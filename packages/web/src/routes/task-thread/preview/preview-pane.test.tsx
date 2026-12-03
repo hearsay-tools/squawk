@@ -24,7 +24,8 @@ vi.mock('@/lib/project-router', async () => {
 
 import { PreviewPane } from './preview-pane'
 import { PreviewErrorBoundary } from './preview-error-boundary'
-import { PreviewSplit, type SplitPaneKind } from './preview-split'
+import { PreviewSplit } from './preview-split'
+import type { PaneTab } from './task-page'
 
 const web: PreviewServer = {
   port: 5173,
@@ -594,7 +595,7 @@ describe('PreviewPane', () => {
 })
 
 /** The split as the task layout drives it: `kind` names the pane, the harness holds the width. */
-function Harness({ kind, pane }: { kind: SplitPaneKind | null; pane?: ReactNode }) {
+function Harness({ kind, pane }: { kind: PaneTab | null; pane?: ReactNode }) {
   const [percent, setPercent] = useState(58)
   const content = pane ?? (kind === 'preview' ? <PreviewPane run={run} servers={[web]} request={{ port: 5173 }} onClose={() => undefined} /> : undefined)
   return (
@@ -606,7 +607,6 @@ function Harness({ kind, pane }: { kind: SplitPaneKind | null; pane?: ReactNode 
 }
 
 const taskMain = () => screen.getByTestId('transcript').closest('[data-slot="task-main"]')!
-const split = () => document.querySelector('[data-slot="task-split"]')!
 const paneSlot = () => document.querySelector('[data-slot="preview-pane"]')
 
 describe('PreviewSplit', () => {
@@ -615,7 +615,6 @@ describe('PreviewSplit', () => {
     expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeTruthy()
     expect(taskMain().hasAttribute('hidden')).toBe(false)
     expect(paneSlot()?.getAttribute('data-kind')).toBe('preview')
-    expect(split().hasAttribute('data-takeover')).toBe(false)
     expect(sockets).toHaveLength(1)
   })
 
@@ -624,41 +623,6 @@ describe('PreviewSplit', () => {
     expect(paneSlot()).toBeNull()
     expect(sockets).toHaveLength(0)
     expect(taskMain().hasAttribute('hidden')).toBe(false)
-  })
-
-  it('at 1179 px a report takes the split under the task header, and the main view steps aside mounted', () => {
-    setWidth(1179)
-    render(<Harness kind="report" pane={<p>report pane</p>} />)
-    const main = taskMain()
-    expect(main.hasAttribute('hidden')).toBe(true)
-    expect(main.contains(screen.getByText('header'))).toBe(true)
-    expect(split().hasAttribute('data-takeover')).toBe(true)
-    expect(screen.getByText('report pane').closest('[data-slot="preview-pane"]')?.hasAttribute('hidden')).toBe(false)
-    expect(paneSlot()?.hasAttribute('data-phone')).toBe(false)
-    expect(screen.queryByRole('separator')).toBeNull()
-  })
-
-  it('at 1179 px only the report takes over: another pane leaves the main view in place', () => {
-    setWidth(1179)
-    render(<Harness kind="changes" pane={<p>changes pane</p>} />)
-    expect(taskMain().hasAttribute('hidden')).toBe(false)
-    expect(split().hasAttribute('data-takeover')).toBe(false)
-  })
-
-  it('on a phone the report is the whole screen and the task view steps aside', () => {
-    setWidth(390)
-    render(<Harness kind="report" pane={<p>report pane</p>} />)
-    expect(taskMain().hasAttribute('hidden')).toBe(true)
-    expect(paneSlot()?.hasAttribute('data-phone')).toBe(true)
-    expect(screen.getByText('report pane')).toBeTruthy()
-  })
-
-  it('at 1180 px the transcript and the report share the row', () => {
-    setWidth(1180)
-    render(<Harness kind="report" pane={<p>report pane</p>} />)
-    expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeTruthy()
-    expect(taskMain().hasAttribute('hidden')).toBe(false)
-    expect(split().hasAttribute('data-takeover')).toBe(false)
   })
 
   it('dropping the pane unmounts it, which closes the socket, and keeps the transcript', () => {

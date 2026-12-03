@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { REPORT_ALLOW, REPORT_CSP, REPORT_SANDBOX, WRAPPER_CSP } from '@/lib/html-report'
 
-import { TaskReportRoute } from './report-reader'
+import { TaskReportRoute, TaskReportTabRoute } from './report-reader'
 
 afterEach(() => {
   cleanup()
@@ -38,6 +38,7 @@ function renderAt(entries: (string | { pathname: string; search: string; state: 
         {extra}
         <Routes>
           <Route path="/p/:projectId/tasks/:id/report" element={<TaskReportRoute />} />
+          <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<TaskReportTabRoute />} />
           <Route path="*" element={<Where />} />
         </Routes>
         <Routes><Route path="*" element={<span data-testid="at"><Where /></span>} /></Routes>
@@ -48,10 +49,10 @@ function renderAt(entries: (string | { pathname: string; search: string; state: 
 const at = () => screen.getByTestId('at').textContent
 const frame = () => document.querySelector<HTMLIFrameElement>('[data-slot="html-report-frame"]')
 
-describe('the HTML report reader', () => {
+describe('the HTML report reader: a report tab and the reader of a worktree file', () => {
   it('renders a published report in an opaque-origin sandbox with the CSP first, plus Download', async () => {
     stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('report.html', '<h1>Quarterly</h1>')) })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt([`/p/a/tasks/r1/report/${ID}`])
     await waitFor(() => expect(frame()).not.toBeNull())
     expect(frame()!.getAttribute('sandbox')).toBe(REPORT_SANDBOX)
     expect(frame()!.getAttribute('allow')).toBe(REPORT_ALLOW)
@@ -77,7 +78,7 @@ describe('the HTML report reader', () => {
     ['#', null],
   ])('moves the loaded report to the route fragment %j without a history entry', async (hash, target) => {
     stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('report.html', '<h2 id="s2">S2</h2>')) })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}${hash}`])
+    renderAt([`/p/a/tasks/r1/report/${ID}${hash}`])
     await waitFor(() => expect(frame()).not.toBeNull())
     const replace = vi.fn()
     Object.defineProperty(frame(), 'contentWindow', { configurable: true, value: { frames: [{ location: { replace } }] } })
@@ -88,15 +89,9 @@ describe('the HTML report reader', () => {
 
   it('explains what it blocked', async () => {
     stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('r.html', '<script>x()</script><script src="https://x.test/a.js"></script><img src="https://x.test/a.png"><img src="b.png">')) })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt([`/p/a/tasks/r1/report/${ID}`])
     await waitFor(() => expect(document.querySelector('[data-slot="html-report-blocked"]')?.textContent).toBe(
       'Blocked for your safety: 1 remote script, 1 remote resource, 1 linked file next to the report. Reports show only what they carry inside the file.'))
-  })
-
-  it('sends a non-HTML publication to Files with the same query, replacing the history entry', async () => {
-    stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('notes.md', '# Notes')) })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
-    await waitFor(() => expect(at()).toBe(`/p/a/tasks/r1/files?artifact=${ID}`))
   })
 
   it('opens an HTML path link from the live file-link route', async () => {
@@ -113,14 +108,14 @@ describe('the HTML report reader', () => {
     ['a server failure', () => json({ error: 'boom' }, 500), 'Could not load this report'],
   ])('names %s and offers Retry', async (_label, response, title) => {
     stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: response })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt([`/p/a/tasks/r1/report/${ID}`])
     expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe(title)
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   })
 
   it('says a report is too large and still offers Download', async () => {
     stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json({ ...file('big.html', ''), content: undefined, size: 900_000, tooLarge: true }) })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt([`/p/a/tasks/r1/report/${ID}`])
     expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe('Too large to preview')
     expect(screen.getByRole('link', { name: 'Download' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Source' })).toBeNull()
@@ -156,7 +151,7 @@ describe('the HTML report reader', () => {
 
   it('toggles Source and back to Preview', async () => {
     stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('report.html', '<h1>Q</h1>')) })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt([`/p/a/tasks/r1/report/${ID}`])
     const toggle = await screen.findByRole('button', { name: 'Source' })
     // The label names the view the button switches to; a pressed state would contradict it.
     expect(toggle.hasAttribute('aria-pressed')).toBe(false)
@@ -173,7 +168,7 @@ describe('the HTML report reader', () => {
       [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('one.html', '<p>One</p>')),
       [`/api/v1/runs/r1/artifacts/${OTHER}`]: () => json(file('two.html', '<p>Two</p>', OTHER)),
     })
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`], <Go to={`/p/a/tasks/r1/report?artifact=${OTHER}`} />)
+    renderAt([`/p/a/tasks/r1/report/${ID}`], <Go to={`/p/a/tasks/r1/report/${OTHER}`} />)
     await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain('<p>One</p>'))
     fireEvent.click(screen.getByRole('button', { name: /^Go / }))
     await waitFor(() => expect(frame()?.getAttribute('srcdoc')).toContain('<p>Two</p>'))
@@ -182,11 +177,12 @@ describe('the HTML report reader', () => {
 })
 
 describe('Back from the reader', () => {
-  const report = () => stubFetch({ [`/api/v1/runs/r1/artifacts/${ID}`]: () => json(file('report.html', '<h1>Q</h1>')) })
+  // Only the reader of a worktree file has Back; a report's tab is left through the tab row.
+  const report = () => stubFetch({ '/api/v1/runs/r1/file-link?path=r.html': () => json({ type: 'file', source: 'worktree', path: '/wt/r.html', size: 9, binary: false, tooLarge: false, content: '<h1>Q</h1>' }) })
 
   it('returns to the previous in-app view', async () => {
     report()
-    renderAt(['/p/a/tasks/r1', `/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt(['/p/a/tasks/r1', '/p/a/tasks/r1/report?path=r.html'])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     await waitFor(() => expect(at()).toBe('/p/a/tasks/r1'))
   })
@@ -195,21 +191,21 @@ describe('Back from the reader', () => {
     report()
     const back = vi.fn()
     vi.stubGlobal('navigation', { canGoBack: true, back })
-    renderAt(['/p/a/tasks/r1', `/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt(['/p/a/tasks/r1', '/p/a/tasks/r1/report?path=r.html'])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     expect(back).toHaveBeenCalledOnce()
   })
 
   it('without the Navigation API, returns to the source the link recorded, past any anchor entries', async () => {
     report()
-    renderAt(['/p/a/tasks/r1', '/p/a/tasks/r1/files?x', { pathname: '/p/a/tasks/r1/report', search: `?artifact=${ID}`, state: { readerFrom: '/p/a/tasks/r1' } }])
+    renderAt(['/p/a/tasks/r1', '/p/a/tasks/r1/files?x', { pathname: '/p/a/tasks/r1/report', search: '?path=r.html', state: { readerFrom: '/p/a/tasks/r1' } }])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     await waitFor(() => expect(at()).toBe('/p/a/tasks/r1'))
   })
 
   it.each([{ readerFrom: '//evil.test/x' }, { readerFrom: 'https://evil.test' }, { readerFrom: 3 }])('ignores a source that is not an in-app path: %o', async state => {
     report()
-    renderAt(['/p/a/tasks/r1', { pathname: '/p/a/tasks/r1/report', search: `?artifact=${ID}`, state }])
+    renderAt(['/p/a/tasks/r1', { pathname: '/p/a/tasks/r1/report', search: '?path=r.html', state }])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     await waitFor(() => expect(at()).toBe('/p/a/tasks/r1'))
   })
@@ -222,7 +218,7 @@ describe('Back from the reader', () => {
     vi.stubGlobal('navigation', navigation)
     // A cold flat link: the legacy redirect replaced the first entry, so its key is not 'default'.
     vi.spyOn(window.history, 'state', 'get').mockReturnValue({ idx: 0, key: 'k', usr: null })
-    renderAt(['/elsewhere', `/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt(['/elsewhere', '/p/a/tasks/r1/report?path=r.html'])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     await waitFor(() => expect(at()).toBe('/p/a/tasks/r1'))
     if (navigation) expect(navigation.back).not.toHaveBeenCalled()
@@ -230,7 +226,7 @@ describe('Back from the reader', () => {
 
   it('goes to the task\'s conversation without in-app history', async () => {
     report()
-    renderAt([`/p/a/tasks/r1/report?artifact=${ID}`])
+    renderAt(['/p/a/tasks/r1/report?path=r.html'])
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     await waitFor(() => expect(at()).toBe('/p/a/tasks/r1'))
   })

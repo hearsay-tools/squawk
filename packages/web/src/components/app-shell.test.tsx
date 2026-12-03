@@ -604,10 +604,10 @@ describe('AppShell', () => {
         useSessionLayoutOwner(routeOwnsScrollArrival(pathname))
         return (
           <>
-            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/report?artifact=a1')}>
+            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/report?path=a.html')}>
               open report
             </button>
-            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/files?artifact=a1', { replace: true })}>
+            <button type="button" onClick={() => navigate('/p/cezar/tasks/run-1/files?path=a.html', { replace: true })}>
               replace with files
             </button>
           </>

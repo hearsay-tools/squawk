@@ -1,16 +1,16 @@
-import { createContext, useContext, useLayoutEffect } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { createContext, useContext, type MouseEvent } from 'react'
+import { Link } from 'react-router'
 
 import { useArtifactMetadata } from '@/api/queries'
+import { ArrowUpRightIcon } from '@/components/design-icons'
 import { isHtmlPath } from '@/lib/html-report'
 import { reportTitle } from '@/lib/report-title'
 
 import { TaskFileContext, taskFileHref, type TaskFileContextValue } from './file-links'
 import { markdownLinks } from './markdown-links'
-import { ReportCardSourcesContext } from './report-selection'
 
-/** A modal host closes before the reader opens. */
-export const ReportOpenContext = createContext<((messageKey: string) => void) | undefined>(undefined)
+/** A modal host (the subagent sheet) closes before the report's tab opens. */
+export const ReportOpenContext = createContext<(() => void) | undefined>(undefined)
 
 /** The stable row identity belongs to the transcript, including nested entry scopes. */
 export const ReportMessageKeyContext = createContext<string | undefined>(undefined)
@@ -56,47 +56,41 @@ export function ReportCards({ text, messageKey }: { text: string; messageKey?: s
   </div>
 }
 
+/** A report's tab: `/tasks/:runId/report/:reportId`, under the link's project, with its fragment
+ *  (hearsay-tools/squawk#4744). */
+export function reportTabHref(reference: Pick<ReportReference, 'artifactId' | 'href'>): string {
+  const target = new URL(reference.href, 'https://cockpit.invalid')
+  return `${target.pathname}/${encodeURIComponent(reference.artifactId)}${target.hash}`
+}
+
+/** A plain click on a report link closes the sheet that holds the card first: beside Session the
+ *  sheet stays mounted and would cover the report tab. Modified clicks open a new tab and leave it. */
+function openOnPlainClick(onOpen: (() => void) | undefined) {
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    onOpen?.()
+  }
+}
+
 function ReportCard({ reference, messageKey }: { reference: ReportReference; messageKey: string }) {
-  const { artifactId, runId, label, href } = reference
+  const { artifactId, runId, label } = reference
   const onOpen = useContext(ReportOpenContext)
-  const sources = useContext(ReportCardSourcesContext)
-  useLayoutEffect(() => sources?.register(artifactId, runId), [sources, artifactId, runId])
+  const context = useContext(TaskFileContext)
   const metadata = useArtifactMetadata(runId, artifactId)
-  const location = useLocation()
-  const navigate = useNavigate()
-  if (metadata.isError) return <Link id={reportButtonId(messageKey, artifactId)} data-slot="report-card-fallback" to={href} state={{ readerFrom: location.pathname + location.search }}>{label}</Link>
+  if (metadata.isError) return <Link id={reportButtonId(messageKey, artifactId)} data-slot="report-card-fallback" to={reportTabHref(reference)} onClick={openOnPlainClick(onOpen)}>{label}</Link>
   const artifact = metadata.data?.artifact
   if (artifact && !isHtmlPath(artifact.name)) return null
-  const query = new URLSearchParams(location.search)
-  query.set('report', artifactId)
-  query.set('card', messageKey)
-  const prior = new URLSearchParams(location.search).has('report') ? location.state as { reportReturnTo?: string; reportReturnKey?: string; reportScrollTop?: number } | null : null
-  const returning = new URLSearchParams(location.search)
-  returning.delete('report')
-  returning.delete('card')
-  const returnTo = `${location.pathname}${returning.size ? `?${returning}` : ''}`
-  const navigation = (window as { navigation?: { currentEntry?: { key?: string } } }).navigation
-  const state = {
-    reportCardEntry: true,
-    reportReturnTo: prior?.reportReturnTo ?? returnTo,
-    reportReturnKey: prior?.reportReturnKey ?? navigation?.currentEntry?.key,
-    reportScrollTop: prior?.reportScrollTop,
-  }
-  const destination = { pathname: location.pathname, search: `?${query}`, hash: new URL(href, 'https://cockpit.invalid').hash }
+  // A report's tab belongs to the task that published it: a worker's report opens the worker's task.
+  const elsewhere = context !== null && context.runId !== runId
   return <section data-slot="report-card" data-artifact-id={artifactId} data-report-run-id={runId} aria-busy={metadata.isPending} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3 text-foreground">
     <h3 className="break-words text-sm font-medium">{artifact ? reportTitle(artifact) : label}</h3>
     <p className="text-xs text-soft-foreground">HTML report</p>
-    <Link id={reportButtonId(messageKey, artifactId)} to={destination} state={state}
-      onClick={event => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-        event.preventDefault()
-        onOpen?.(messageKey)
-        const reportScrollTop =
-          state.reportScrollTop ??
-          (document.querySelector<HTMLElement>('[data-slot="thread-transcript"]') ??
-            document.querySelector<HTMLElement>('[data-slot="main"]'))?.scrollTop
-        void navigate(destination, { state: { ...state, reportScrollTop } })
-      }}
-      className={`inline-flex min-h-tap min-w-tap items-center self-start rounded-md border border-border px-3 text-sm active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${metadata.isPending ? 'text-soft-foreground' : 'text-accent-text'}`}>Read report</Link>
+    <Link id={reportButtonId(messageKey, artifactId)} to={reportTabHref(reference)}
+      aria-label={elsewhere ? 'Read report in its task' : undefined}
+      onClick={openOnPlainClick(onOpen)}
+      className={`inline-flex min-h-tap min-w-tap items-center gap-1 self-start rounded-md border border-border px-3 text-sm active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${metadata.isPending ? 'text-soft-foreground' : 'text-accent-text'}`}>
+      Read report
+      {elsewhere ? <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+    </Link>
   </section>
 }

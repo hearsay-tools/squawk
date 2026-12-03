@@ -86,7 +86,9 @@ it.each([['owner', ownerRun], ['boot', bootRun]])('opens identical publication M
   const selector = '[data-slot="user-bubble"] a[data-streamdown="link"]'
   const href = browser.waitForValue<string>(`document.querySelector(${JSON.stringify(selector)})?.getAttribute('href')`)
   // hearsay-tools/cezarion#2400: a publication opens inside cezarion, in its owner's reader, with
-  // no confirm and no browser handoff. The reader hands this Markdown snapshot on to Files.
+  // no confirm and no browser handoff. The reader route opens a report (an .html name, as the
+  // Reports page lists it) in its tab and hands this Markdown snapshot on to Files
+  // (hearsay-tools/squawk#4744).
   expect(href).toBe(`/p/owner/tasks/${ownerRun}/report?artifact=${publication.id}`)
   browser.click(selector)
   expectOwnerPreview()

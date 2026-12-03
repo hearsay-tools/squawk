@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeHumanWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useContext, useEffect, useLayoutEffect } from 'react'
+import { useEffect } from 'react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -23,6 +23,10 @@ const state = vi.hoisted(() => ({
   headerMounts: [] as string[],
   openedAgents: [] as string[],
   gitMounts: [] as string[],
+  reportsAvailability: 'available' as 'available' | 'absent' | 'unknown',
+  reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string }>, status: 'success' as 'pending' | 'success' | 'error' },
+  reportReads: [] as string[],
+  reportMounts: [] as string[],
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -33,7 +37,20 @@ vi.mock('@/api/queries', () => ({
   useHealth: () => ({ data: { capabilities: { preview: state.preview } }, isError: false }),
 }))
 
-vi.mock('../report-source', () => ({ useReportSource: (runId: string, artifactId?: string, knownSource?: string) => ({ data: artifactId ? knownSource ?? runId : undefined, isPending: false, isError: false, error: null }) }))
+/** One task's reports (hearsay-tools/squawk#4743): the hook reads nothing while Reports is absent. */
+vi.mock('@/api/reports', () => ({
+  useTaskReports: (runId: string, reportId?: string) => {
+    if (state.reportsAvailability !== 'available') return { reports: [], status: state.reportsAvailability === 'absent' ? 'success' : 'pending' }
+    state.reportReads.push(runId)
+    // The hook's answer for the named report: `task-reports.test.tsx` pins when a miss answers.
+    const has = reportId === undefined ? undefined : state.reports.reports.some(report => report.id === reportId) || (state.reports.status === 'success' ? false : undefined)
+    return { ...state.reports, has }
+  },
+}))
+vi.mock('@/lib/capabilities', async (original) => ({
+  ...await original<typeof import('@/lib/capabilities')>(),
+  useReportsAvailability: () => state.reportsAvailability,
+}))
 
 /** The Activity tab's data: one loaded history, and a dock with one subagent row. */
 vi.mock('@/api/run-history', () => ({
@@ -69,7 +86,6 @@ vi.mock('./preview-pane', () => ({
   },
 }))
 
-import { ReportCardSourcesContext } from '../report-selection'
 import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
 import { TaskActivityView } from '../activity-tab'
 
@@ -112,16 +128,15 @@ vi.mock('../../task-git/task-files', () => ({
   },
 }))
 
-vi.mock('../../task-git/report-reader', () => ({ ReportReader: ({ runId, onBack }: {runId: string; onBack: () => void}) => <button onClick={onBack}>report for {runId}</button> }))
 
 /** Session as the layout mounts it: a tab that portals its Activity trigger into the header. */
 vi.mock('../task-thread', () => ({ TaskThreadRoute: () => <SessionTab /> }))
 
 /** The header's props, as data the tests read. The real header has its own tests. */
 vi.mock('../run-header', () => ({
-  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, questionTab }: {
+  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, questionTab, reportTabs }: {
     run: { id: string }
-    tab: string | { kind: string; number: number }
+    tab: string | { kind: string; number?: number; id?: string }
     sessionBeside?: boolean
     pinned?: boolean
     activity?: SessionHeaderRegister
@@ -129,12 +144,14 @@ vi.mock('../run-header', () => ({
     sidePane?: { on: boolean; onChange: (on: boolean) => void }
     previewTab?: boolean
     questionTab?: boolean
+    reportTabs?: Array<{ id: string; title: string }>
   }) => {
     useEffect(() => void state.headerMounts.push(run.id), [])
     return <header
       data-testid="header"
       data-run={run.id}
-      data-tab={typeof tab === 'string' ? tab : `${tab.kind}:${tab.number}`}
+      data-tab={typeof tab === 'string' ? tab : `${tab.kind}:${tab.number ?? tab.id ?? ''}`}
+      data-report-tabs={(reportTabs ?? []).map(report => report.title).join('|')}
       data-beside={String(Boolean(sessionBeside))}
       data-pinned={String(Boolean(pinned))}
       data-preview-tab={String(Boolean(previewTab))}
@@ -157,6 +174,12 @@ import { SIDE_PANE_STORAGE_KEY, SIDE_TAB_STORAGE_KEY, rememberSidePane, remember
 const OLD_SPLIT_KEY = ['cez', 'split', 'workbench'].join('-')
 
 const REPORT_ID = '11111111-1111-4111-8111-111111111111'
+const OTHER_REPORT = '22222222-2222-4222-8222-222222222222'
+/** Two reports of r1: the older first, as a page may list them. */
+const TWO_REPORTS = [
+  { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString() },
+  { id: REPORT_ID, runId: 'r1', title: 'Release findings', createdAt: new Date(Date.UTC(2026, 11, 2, 10)).toISOString() },
+]
 const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-10-28T10:00:00.000Z', answeredAtRegistration: true }
 
 afterEach(() => {
@@ -202,13 +225,12 @@ function Tab({ name }: { name: string }) {
   const pane = usePreviewPane()
   const workbench = useSplitWorkbench()
   const navigate = useNavigate()
-  const sources = useContext(ReportCardSourcesContext)
-  useLayoutEffect(() => sources?.register(REPORT_ID, 'worker'), [sources])
+  const { id } = useParams()
   useEffect(() => mounts(name), [name])
   return (
     <div>
       <span data-testid="tab">{name}</span>
-      <button onClick={() => navigate(`?report=${REPORT_ID}&card=message`)}>Read report</button>
+      <button onClick={() => navigate(`/tasks/${id ?? ''}/report/${REPORT_ID}`)}>Read report</button>
       {pane ? <button type="button" onClick={() => pane.openPane({ port: 5173 })}>open 5173</button> : <span>no pane</span>}
       {pane ? <button type="button" onClick={() => pane.openPane({ port: 5173, run: true })}>run 5173</button> : null}
       {pane ? <span data-testid="removed">{String(pane.worktreeRemoved)}</span> : null}
@@ -231,6 +253,13 @@ function ItemRoute({ kind }: { kind: 'pr' | 'issue' }) {
   </>
 }
 
+/** A report's tab as its route renders it: the report comes from the route's params. */
+function ReportTabRoute() {
+  const { id, reportId } = useParams()
+  useEffect(() => void state.reportMounts.push(reportId ?? ''), [reportId])
+  return <p data-testid="report">{`report ${reportId ?? '?'} of ${id ?? '?'}`}</p>
+}
+
 /** Outside the layout, so it stays mounted on every tab: the URL, how it got there, and links. */
 function Probe() {
   const location = useLocation()
@@ -242,7 +271,7 @@ function Probe() {
     <span data-testid="nav">{type}</span>
     <span data-testid="search">{location.search}</span>
     <button type="button" onClick={() => navigate(-1)}>back</button>
-    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
+    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?path=a.html')}{go(`/tasks/r1/report/${REPORT_ID}`)}{go(`/tasks/r1/report/${OTHER_REPORT}`)}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -256,7 +285,8 @@ function taskRoutes(path: string) {
     <Route path="question" element={<Tab name="question" />} />
     <Route path="commits" element={<Tab name="commits" />} />
     <Route path="commits/:sha" element={<Tab name="commits" />} />
-    <Route path="report" element={<Tab name="report" />} />
+    <Route path="report" element={<Tab name="reader" />} />
+    <Route path="report/:reportId" element={<ReportTabRoute />} />
     <Route path="pr/:n" element={<ItemRoute kind="pr" />} />
     <Route path="issue/:n" element={<ItemRoute kind="issue" />} />
   </Route>
@@ -300,6 +330,10 @@ beforeEach(() => {
   state.headerMounts = []
   state.openedAgents = []
   state.gitMounts = []
+  state.reportsAvailability = 'available'
+  state.reports = { reports: TWO_REPORTS, status: 'success' }
+  state.reportReads = []
+  state.reportMounts = []
   mounts.mockClear()
   listeners.clear()
   viewport(1440)
@@ -391,8 +425,8 @@ describe('TaskPreviewLayout', () => {
     expect(split.hasAttribute('data-session-layout')).toBe(true)
     expect(setOwner).toHaveBeenLastCalledWith(true)
 
-    go('/tasks/r1/report?artifact=a1')
-    expect((await screen.findByTestId('tab')).textContent).toBe('report')
+    go('/tasks/r1/report?path=a.html')
+    expect((await screen.findByTestId('tab')).textContent).toBe('reader')
     expect(layout.hasAttribute('data-session-layout')).toBe(false)
     expect(split.hasAttribute('data-session-layout')).toBe(false)
     expect(setOwner).toHaveBeenLastCalledWith(false)
@@ -439,16 +473,13 @@ describe('TaskPreviewLayout', () => {
     expect(sessionCss).not.toMatch(/:has\([^)]*task-thread/)
   })
 
-  it('opens reports at shipped defaults without reading live-preview events', async () => {
+  it('opens a report tab at shipped defaults without reading live-preview events', async () => {
     state.preview = false
     renderAt('/tasks/r1')
     fireEvent.click(await screen.findByText('Read report'))
-    expect(await screen.findByText('report for worker')).toBeTruthy()
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
     expect(state.agentReads.filter(Boolean)).toEqual([])
-    expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('open')
-    fireEvent.click(screen.getByText('report for worker'))
     expect(document.querySelector('[data-slot="task-split"]')?.getAttribute('data-pane')).toBe('closed')
-    expect(sessionMounts()).toBe(1)
   })
 })
 
@@ -491,8 +522,8 @@ describe('the run header above the split (hearsay-tools/squawk#4695)', () => {
     expect(state.markedUnread).toEqual(['session'])
   })
 
-  it('leaves the full-screen report reader without a header', async () => {
-    renderAt('/tasks/r1/report?artifact=a1')
+  it('leaves the full-screen reader of a worktree file without a header', async () => {
+    renderAt('/tasks/r1/report?path=a.html')
     await screen.findByTestId('tab')
     await act(async () => {})
     expect(screen.queryByTestId('header')).toBeNull()
@@ -592,11 +623,11 @@ describe('the side pane (hearsay-tools/squawk#4695)', () => {
     expect(path()).toBe('/tasks/r1/changes')
   })
 
-  it('a tab with no side-pane layout yet (the report before slice 6) takes the whole page with no switch, and the saved tab stays', async () => {
+  it('the reader of a worktree file is not a tab: it takes the whole page with no switch, and the saved tab stays', async () => {
     rememberSidePane(true)
     rememberSideTab('preview')
-    renderAt('/tasks/r1/report?artifact=a1')
-    expect((await screen.findByTestId('tab')).textContent).toBe('report')
+    renderAt('/tasks/r1/report?path=a.html')
+    expect((await screen.findByTestId('tab')).textContent).toBe('reader')
     expect(switchButton()).toBeNull()
     expect(sidePane()).toBeNull()
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
@@ -617,35 +648,6 @@ describe('the side pane (hearsay-tools/squawk#4695)', () => {
     await screen.findByTestId('header')
     expect(sidePane()).toBeNull()
     expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
-  })
-
-  it('a report covers the side tab and keeps Preview mounted under it; the side tab returns when it closes', async () => {
-    rememberSidePane(true)
-    rememberSideTab('preview')
-    renderAt('/tasks/r1')
-    await screen.findByRole('button', { name: 'pane' })
-    const mountsBefore = [...state.paneMounts]
-    fireEvent.click(screen.getByText('Read report'))
-    await screen.findByText('report for worker')
-    expect(screen.queryByRole('button', { name: 'pane' })).toBeNull()
-    fireEvent.click(screen.getByText('report for worker'))
-    expect(await screen.findByRole('button', { name: 'pane' })).toBeTruthy()
-    expect(state.paneMounts).toEqual(mountsBefore)
-    expect(sessionMounts()).toBe(1)
-  })
-
-  it('a report covers the Changes pane until it closes, and Changes keeps its mount under it', async () => {
-    rememberSidePane(true)
-    renderAt('/tasks/r1')
-    const changes = await screen.findByText('changes pane for r1')
-    fireEvent.click(screen.getByText('Read report'))
-    expect(await screen.findByText('report for worker')).toBeTruthy()
-    expect(changes.isConnected).toBe(true)
-    expect(changes.closest('[hidden]')).not.toBeNull()
-    expect(screen.getByTestId('split').textContent).toBe('true:false')
-    fireEvent.click(screen.getByText('report for worker'))
-    expect(screen.getByText('changes pane for r1')).toBe(changes)
-    expect(changes.closest('[hidden]')).toBeNull()
   })
 
   it('reveals a changed file in the pane by its worktree path, and refuses other paths or a closed pane', async () => {
@@ -998,8 +1000,8 @@ describe('the review strip (hearsay-tools/squawk#4375)', () => {
     expect(document.querySelectorAll('[data-slot="review-strip"]')).toHaveLength(1)
   })
 
-  it('leaves the full-screen report reader alone', async () => {
-    renderAt('/tasks/r1/report')
+  it('leaves the full-screen reader of a worktree file alone', async () => {
+    renderAt('/tasks/r1/report?path=a.html')
     await screen.findByTestId('tab')
     await act(async () => {})
     expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
@@ -1189,6 +1191,156 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     expect(sessionMounts()).toBe(0)
     expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+  })
+})
+
+describe('a report tab (hearsay-tools/squawk#4744)', () => {
+  const report = () => screen.getByTestId('report')
+  const divider = () => document.querySelector('[data-slot="preview-divider"]')
+  const at = `/tasks/r1/report/${REPORT_ID}`
+  const REVIEW = { id: 'r1', status: RUN_STATUS.review, worktreePath: '/w', previewServers: [], steps: [] }
+
+  it('Open /tasks/:id/report/:reportId, side pane off: the report, whole page', async () => {
+    renderAt(at)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(header().dataset.tab).toBe(`report:${REPORT_ID}`)
+    expect(header().dataset.beside).toBe('false')
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
+    // The report fills the page; its body is the one scroller.
+    expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(path()).toBe(at)
+  })
+
+  it('Open /tasks/:id/report/:reportId, side pane on, saved tab Changes: Session and the report; the saved tab stays Changes', async () => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    renderAt(at)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    expect(report().closest('[data-slot="side-pane"]')?.getAttribute('data-tab')).toBe('report')
+    expect(screen.getAllByTestId('tab').map(node => node.textContent)).toEqual(['session'])
+    expect(header().dataset.tab).toBe(`report:${REPORT_ID}`)
+    expect(header().dataset.beside).toBe('true')
+    expect(divider()?.getAttribute('aria-label')).toBe('Resize report')
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
+    expect(path()).toBe(at)
+  })
+
+  it('Open /tasks/:id/report/:reportId; the task has no report with that id: /tasks/:id with a replaced history entry, once the report list has loaded', async () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- `useTaskReports`'s own load status, not a run or wait value
+    state.reports = { reports: [], status: 'pending' }
+    const view = renderAt(at)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    expect(path()).toBe(at)
+    state.reports = { reports: [TWO_REPORTS[0]!], status: 'success' }
+    view.rerenderAt()
+    expect(await screen.findByText('session', { selector: '[data-testid="tab"]' })).toBeTruthy()
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+  })
+
+  it('Open /tasks/:id/report/:reportId; a failed read of the report list does not move the page', async () => {
+    state.reports = { reports: [], status: 'error' }
+    renderAt(at)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    await act(async () => {})
+    expect(path()).toBe(at)
+    expect(header().dataset.reportTabs).toBe('')
+  })
+
+  it('Open /tasks/:id/report/:reportId while the Reports feature is absent: no report tab, no reports request, no redirect; the report view shows', async () => {
+    state.reportsAvailability = 'absent'
+    renderAt(at)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    await act(async () => {})
+    expect(path()).toBe(at)
+    expect(header().dataset.reportTabs).toBe('')
+    expect(state.reportReads).toEqual([])
+  })
+
+  it('the Reports feature absent: the task page shows no report tab and sends no reports request', async () => {
+    state.reportsAvailability = 'absent'
+    renderAt('/tasks/r1')
+    await screen.findByTestId('header')
+    expect(header().dataset.reportTabs).toBe('')
+    expect(state.reportReads).toEqual([])
+  })
+
+  it('one tab per report, newest first; a published or deleted report adds or drops its tab without a reload', async () => {
+    const view = renderAt('/tasks/r1')
+    await screen.findByTestId('header')
+    expect(header().dataset.reportTabs).toBe('Release findings|Older findings')
+    expect(state.reportReads.at(-1)).toBe('r1')
+    state.reports = { reports: [TWO_REPORTS[0]!], status: 'success' }
+    view.rerenderAt()
+    expect(header().dataset.reportTabs).toBe('Older findings')
+    state.reports = { reports: [], status: 'success' }
+    view.rerenderAt()
+    expect(header().dataset.reportTabs).toBe('')
+  })
+
+  it('a move between reports and Changes keeps Session mounted, and each report opens in its own mount', async () => {
+    rememberSidePane(true)
+    renderAt(at)
+    await screen.findByTestId('report')
+    go('/tasks/r1/changes')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    go(`/tasks/r1/report/${OTHER_REPORT}`)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${OTHER_REPORT} of r1`)
+    const first = sidePane()
+    go(at)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${REPORT_ID} of r1`)
+    expect(sidePane()).not.toBe(first)
+    expect(sessionMounts()).toBe(1)
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('changes')
+  })
+
+  it('Read report from Session goes to the report tab: beside Session with the side pane on, the whole page with it off', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1')
+    fireEvent.click(await screen.findByText('Read report'))
+    expect((await screen.findByTestId('report')).closest('[data-slot="side-pane"]')).not.toBeNull()
+    expect(screen.queryByText('changes pane for r1')).toBeNull()
+    expect(sessionMounts()).toBe(1)
+    fireEvent.click(switchButton()!)
+    expect(path()).toBe('/tasks/r1')
+    go(at)
+    expect((await screen.findByTestId('report')).closest('[data-slot="side-pane"]')).toBeNull()
+    expect(screen.queryAllByTestId('tab')).toEqual([])
+  })
+
+  it.each([1024, 390])('at %i px the report takes the whole page with no switch, and the saved values stay', async (px) => {
+    viewport(px)
+    rememberSidePane(true)
+    rememberSideTab('files')
+    renderAt(at)
+    await screen.findByTestId('report')
+    await screen.findByTestId('header')
+    expect(sidePane()).toBeNull()
+    expect(switchButton()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('files')
+  })
+
+  it('the review strip does not show while a report takes the whole page', async () => {
+    state.runs = { r1: { ...REVIEW } }
+    renderAt(at)
+    await screen.findByTestId('report')
+    await act(async () => {})
+    expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
+  })
+
+  it('the review strip shows under both panes while a report is the side tab', async () => {
+    state.runs = { r1: { ...REVIEW } }
+    rememberSidePane(true)
+    renderAt(at)
+    await screen.findByTestId('report')
+    const strip = await screen.findByText('review strip for r1')
+    expect(strip.closest('[data-slot="task-split"]')).toBeNull()
+    expect(strip.closest('[data-slot="task-layout"]')).not.toBeNull()
   })
 })
 

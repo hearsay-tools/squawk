@@ -242,7 +242,7 @@
     "packages/web/e2e/assistant-reply-copy.e2e.ts": 1,
     "packages/web/e2e/github-paging.e2e.ts": 2,
     "packages/web/e2e/github-sidebar.e2e.ts": 1,
-    "packages/web/e2e/html-report-cards.e2e.ts": 3,
+    "packages/web/e2e/html-report-cards.e2e.ts": 2,
     "packages/web/e2e/html-report-reader.e2e.ts": 1,
     "packages/web/e2e/issue-linked-tasks.e2e.ts": 1,
     "packages/web/e2e/mobile-projects.e2e.ts": 5,

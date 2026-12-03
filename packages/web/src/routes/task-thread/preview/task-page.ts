@@ -15,15 +15,16 @@ export const SIDE_TABS = ['activity', 'changes', 'commits', 'files', 'preview'] 
 export type SideTab = (typeof SIDE_TABS)[number]
 /** What the side pane shows when no usable side tab is saved. */
 export const DEFAULT_SIDE_TAB: SideTab = 'changes'
-/** A linked PR or issue: a tab of the task, never a fixed tab (hearsay-tools/squawk#4727). */
-export type LinkedItemTab = 'pr' | 'issue'
+/** A linked PR or issue (hearsay-tools/squawk#4727), or a report the task published
+ *  (hearsay-tools/squawk#4744): a tab of the task, never a fixed tab. */
+export type LinkedItemTab = 'pr' | 'issue' | 'report'
 /** What the side pane can show: a side tab; the open tab Question, which shows only while a
- *  question waits (hearsay-tools/squawk#4711); or a linked PR or issue (hearsay-tools/squawk#4727).
- *  Only a side tab is ever saved. */
+ *  question waits (hearsay-tools/squawk#4711); or a linked item. Only a side tab is ever saved. */
 export type PaneTab = SideTab | 'question' | LinkedItemTab
 
-/** The tab a task route names. The report reader has no side-pane layout until slice 6. */
-export type TaskRouteTab = 'session' | PaneTab | 'report'
+/** The tab a task route names. `reader` is the full-screen reader of a worktree HTML file
+ *  (`/tasks/:id/report?path=…`): not a tab, so it shows alone, with no header. */
+export type TaskRouteTab = 'session' | PaneTab | 'reader'
 
 /** The router's path is `/tasks/:id/...`, or `/p/:projectId/tasks/:id/...`; a host prefix is the
  *  router's basename. Anchored, so a project named `tasks` is not read as the task route. */
@@ -46,9 +47,12 @@ export function taskRouteSegments(pathname: string): string[] {
   return rest.split('/').filter(segment => segment !== '')
 }
 
-/** The tab of a `/tasks/:id/...` pathname, with or without the `/p/:projectId` prefix. */
+/** The tab of a `/tasks/:id/...` pathname, with or without the `/p/:projectId` prefix.
+ *  `/report/:reportId` is a report's tab; `/report` alone is the reader. */
 export function taskRouteTab(pathname: string): TaskRouteTab {
-  const segment = taskRouteSegments(pathname)[0]?.toLowerCase()
+  const [first, second] = taskRouteSegments(pathname)
+  const segment = first?.toLowerCase()
+  if (segment === 'report' && second === undefined) return 'reader'
   return segment === undefined ? 'session' : (ROUTE_TABS[segment] ?? 'session')
 }
 
@@ -63,8 +67,9 @@ export interface TaskPageInput {
   /** Preview can show: the run has a worktree and the host can preview. `undefined` while the run
    *  or the health payload loads. */
   preview: boolean | undefined
-  /** A report is open (`?report=`). Until slice 6 it covers the right-hand pane. */
-  report: boolean
+  /** The task has the report that `/tasks/:id/report/:reportId` names. `undefined` while the
+   *  report list loads, after a failed read, or when the Reports feature is absent. */
+  report: boolean | undefined
   /** A question waits (`questionWaits`). `undefined` while the run loads. */
   question: boolean | undefined
 }
@@ -72,15 +77,13 @@ export interface TaskPageInput {
 export interface TaskPage {
   /** The route's tab, after a redirect. */
   route: TaskRouteTab
-  /** `/tasks/:id/preview` where Preview cannot show, or `/tasks/:id/question` where no question
-   *  waits: go to `/tasks/:id`, replacing the entry. */
+  /** `/tasks/:id/preview` where Preview cannot show, `/tasks/:id/question` where no question
+   *  waits, or a report the task does not have: go to `/tasks/:id`, replacing the entry. */
   redirect: boolean
   /** The left pane, or the whole page: Session or the routed view. */
   main: 'session' | 'route'
   /** The tab beside Session, or null when the side pane does not show. */
   side: PaneTab | null
-  /** The right-hand pane: the side tab, or the report that covers it until it closes. */
-  pane: PaneTab | 'report' | null
   /** The side-pane switch at the end of the tab row. */
   switch: 'hidden' | 'off' | 'on'
   /** The saved side tab becomes this tab. */
@@ -90,7 +93,7 @@ export interface TaskPage {
 }
 
 const isSideTab = (tab: string | null): tab is SideTab => (SIDE_TABS as readonly (string | null)[]).includes(tab)
-const isPaneTab = (tab: string | null): tab is PaneTab => tab === 'question' || tab === 'pr' || tab === 'issue' || isSideTab(tab)
+const isPaneTab = (tab: string | null): tab is PaneTab => tab === 'question' || tab === 'pr' || tab === 'issue' || tab === 'report' || isSideTab(tab)
 
 /** The saved side tab where it can show; Changes for a tab this task cannot show or an unknown string. */
 function usableSideTab(saved: string | null, preview: boolean | undefined): SideTab {
@@ -110,10 +113,12 @@ function previewPlace(side: PaneTab | null, main: TaskPage['main'], route: TaskR
 
 /** What the page shows. See the spec's State restore table (`.ai/specs/2026-12-02-task-page-tabs-and-side-pane.md`). */
 export function deriveTaskPage(input: TaskPageInput): TaskPage {
-  const redirect = (input.route === 'preview' && input.preview === false) || (input.route === 'question' && input.question === false)
+  const redirect = (input.route === 'preview' && input.preview === false)
+    || (input.route === 'question' && input.question === false)
+    || (input.route === 'report' && input.report === false)
   const route: TaskRouteTab = redirect ? 'session' : input.route
   const routeSide = isPaneTab(route) ? route : null
-  const sideable = route === 'session' || routeSide !== null
+  const sideable = route !== 'reader'
   const on = input.sidePane && input.wide && sideable
   const side = on ? (routeSide ?? usableSideTab(input.savedSideTab, input.preview)) : null
   const main = on || route === 'session' ? 'session' : 'route'
@@ -122,9 +127,8 @@ export function deriveTaskPage(input: TaskPageInput): TaskPage {
     redirect,
     main,
     side,
-    pane: input.report ? 'report' : side,
     switch: switchState(input, sideable),
-    // Question and a linked PR or issue show in the side pane but never become the saved side tab.
+    // Question and a linked item show in the side pane but never become the saved side tab.
     remember: on && isSideTab(routeSide) ? routeSide : null,
     preview: previewPlace(side, main, route),
   }

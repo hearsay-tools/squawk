@@ -25,6 +25,7 @@ vi.mock('@/api/reports', () => ({
 function entry(id: string) {
   return { id, runId: 'source', title: `Report ${id}`, name: `${id}.html`, taskTitle: 'Source', createdAt: '2026-11-01T12:00:00Z' }
 }
+/** The report's tab (hearsay-tools/squawk#4744): native Back returns to the shelf. */
 function Reader() {
   const navigate = useNavigate()
   return <button onClick={() => navigate(-1)}>Reader Back</button>
@@ -35,7 +36,7 @@ it.each([false, true])('restores a page-two selection after cache removal (row r
   const client = seedHealthCapabilities(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/p/shop/reports?q=deep-${removed}`]}><Routes>
     <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
-    <Route path="/p/:projectId/tasks/:id/report" element={<Reader />} />
+    <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<Reader />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   await screen.findByRole('link', { name: 'Report 0' })
   fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))
@@ -61,7 +62,7 @@ it('latches a failed deep-page restore at the top and leaves Load more as a manu
   const client = seedHealthCapabilities(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/shop/reports?q=failed-restore']}><Routes>
     <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
-    <Route path="/p/:projectId/tasks/:id/report" element={<Reader />} />
+    <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<Reader />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   await screen.findByRole('link', { name: 'Report 0' })
   fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))
@@ -89,7 +90,7 @@ it('restores scroll position and selection after opening the reader from the pre
   const client = seedHealthCapabilities(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/shop/reports?q=preview-restore']}><Routes>
     <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
-    <Route path="/p/:projectId/tasks/:id/report" element={<Reader />} />
+    <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<Reader />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   await screen.findByRole('link', { name: 'Report 0' })
   fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))

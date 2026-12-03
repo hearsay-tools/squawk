@@ -38,12 +38,6 @@
       "count": 1
     },
     {
-      "file": "html-report-cards.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.click(BACK)",
-      "count": 1
-    },
-    {
       "file": "issue-linked-tasks.e2e.ts",
       "rule": "one-shot-input",
       "site": "browser.press('Tab')",
@@ -96,12 +90,6 @@
       "rule": "one-shot-input",
       "site": "browser.fill('[data-slot=\"composer\"] textarea', 'Tighten the flaky suite end to end.')",
       "count": 1
-    },
-    {
-      "file": "reports.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.click(back)",
-      "count": 2
     },
     {
       "file": "search-focus.e2e.ts",

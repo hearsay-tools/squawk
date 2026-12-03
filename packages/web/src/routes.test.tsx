@@ -192,6 +192,7 @@ describe('pageTitleContext', () => {
     '/p/cezar/tasks/run-1/changes',
     '/p/cezar/tasks/run-1/files',
     '/p/cezar/tasks/run-1/report',
+    '/p/cezar/tasks/run-1/report/0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21',
     '/p/cezar/tasks/run-1/commits/abc123',
     '/p/cezar/tasks/run-1/pr/5',
     '/p/cezar/tasks/run-1/issue/7',
@@ -216,8 +217,10 @@ const ROUTE_CASES: Array<[url: string, route: string]> = [
   // The real R5 tab routes: with fetch never answering they are honestly loading.
   ['/tasks/abc123/changes', 'task-changes'],
   ['/tasks/abc123/files', 'task-files'],
-  // The HTML report reader (hearsay-tools/cezarion#2400).
+  // The reader of a worktree HTML file (hearsay-tools/cezarion#2400), and a report's tab
+  // (hearsay-tools/squawk#4744).
   ['/tasks/abc123/report', 'task-report'],
+  ['/tasks/abc123/report/0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21', 'task-report'],
   // The linked-item tabs (#692): with fetch never answering they are honestly loading.
   ['/tasks/abc123/pr/5', 'task-github-item'],
   ['/tasks/abc123/issue/7', 'task-github-item'],

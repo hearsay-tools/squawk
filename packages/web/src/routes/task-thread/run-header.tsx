@@ -82,26 +82,35 @@ import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegatio
  *    its `cd`. Today's HealthResponse carries no such field, so Terminal renders per current
  *    (local-only) behavior — the gate goes in where the flags are read, `runActionFlags` callers.
  */
+/** A report the task published (hearsay-tools/squawk#4744), by its id: a linked item like a PR. */
+export type ReportTabRef = { kind: 'report'; id: string }
+/** A report's tab in the row, with the report title as its label. */
+export type ReportItemTab = ReportTabRef & { title: string }
+/** A linked item's tab: a linked issue or PR (hearsay-tools/cezarion#692), or a report. */
+export type ItemTab = TaskItemTab | ReportItemTab
+
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
- *  is one of the task's linked issue/PR tabs (#692). */
-export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab
+ *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692) or a report. */
+export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab | ReportTabRef
 
 /** How many item tabs fit inline before the rest go into the "+N" menu (spec #692). */
 const MAX_INLINE_ITEM_TABS = 3
 
-const sameItemTab = (a: TaskItemTab, b: TaskItemTab) => a.kind === b.kind && a.number === b.number
+/** One key per linked item: a report by its id, an issue or PR by its number. */
+const itemKey = (tab: TaskItemTab | ReportTabRef) => (tab.kind === 'report' ? `report:${tab.id}` : `${tab.kind}#${tab.number}`)
+const sameItemTab = (a: TaskItemTab | ReportTabRef, b: TaskItemTab | ReportTabRef) => itemKey(a) === itemKey(b)
 
 /**
  * The item tabs split into what shows inline and what goes into the "+N" menu. The first `max`
  * show inline — unless the ACTIVE tab sits past them, in which case it takes the last inline slot
  * and the tab it displaced moves into the menu, so the tab the reader is on is always visible.
  */
-export function visibleItemTabs(
-  tabs: TaskItemTab[],
-  active: TaskItemTab | null,
+export function visibleItemTabs<Tab extends ItemTab>(
+  tabs: Tab[],
+  active: TaskItemTab | ReportTabRef | null,
   max = MAX_INLINE_ITEM_TABS,
-): { inline: TaskItemTab[]; overflow: TaskItemTab[] } {
+): { inline: Tab[]; overflow: Tab[] } {
   const activeIndex = active ? tabs.findIndex((tab) => sameItemTab(tab, active)) : -1
   if (tabs.length <= max || activeIndex < max) {
     return { inline: tabs.slice(0, max), overflow: tabs.slice(max) }
@@ -110,11 +119,19 @@ export function visibleItemTabs(
   return { inline, overflow: tabs.filter((tab) => !inline.includes(tab)) }
 }
 
-const itemTabPath = (runId: string, tab: TaskItemTab) => `/tasks/${runId}/${tab.kind}/${tab.number}`
+const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
 
 /** An item tab's content: kind icon, `#n`, status glyph. The kind word is screen-reader text, so
- *  the accessible name is "Pull request #801" while the row stays as short as the design draws. */
-function ItemTabLabel({ tab }: { tab: TaskItemTab }) {
+ *  the accessible name is "Pull request #801" while the row stays as short as the design draws.
+ *  A report shows its title, cut to a short width so the row keeps its height. */
+function ItemTabLabel({ tab }: { tab: ItemTab }) {
+  if (tab.kind === 'report') return (
+    <>
+      <FileTextIcon aria-hidden="true" className="mr-1 size-3.5 shrink-0" />
+      <span className="sr-only">Report</span>{' '}
+      <span data-slot="report-tab-title" className="max-w-40 truncate" title={tab.title}>{tab.title}</span>
+    </>
+  )
   const KindIcon = tab.kind === 'pr' ? GitPullRequestIcon : CircleDotIcon
   return (
     <>
@@ -301,9 +318,9 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   previewTab: boolean
   /** The Question tab shows: a question waits (`questionWaits`). */
   questionTab: boolean
-  activeItem: TaskItemTab | null
-  inlineItemTabs: TaskItemTab[]
-  overflowItemTabs: TaskItemTab[]
+  activeItem: TaskItemTab | ReportTabRef | null
+  inlineItemTabs: ItemTab[]
+  overflowItemTabs: ItemTab[]
   phoneBar: boolean
   isDesktop: boolean
 }) {
@@ -327,8 +344,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
   // becomes a tab only once `repoBase` resolves, and Preview only once health loads, so the active
   // link can appear after mount (review g3 #2).
-  const activeKey = activeItem ? `${activeItem.kind}#${activeItem.number}` : String(tab)
-  const tabSignature = `${inlineItemTabs.map((item) => `${item.kind}#${item.number}`).join(',')}|${String(previewTab)}|${String(questionTab)}`
+  const activeKey = activeItem ? itemKey(activeItem) : String(tab)
+  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}`
   useEffect(() => {
     if (isDesktop) return
     tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -379,7 +396,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
       ) : null}
       {inlineItemTabs.map((item) => (
         <TabLink
-          key={`${item.kind}-${item.number}`}
+          key={itemKey(item)}
           to={itemTabPath(run.id, item)}
           active={activeItem !== null && sameItemTab(item, activeItem)}
           replace={phoneBar}
@@ -398,7 +415,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {overflowItemTabs.map((item) => (
-              <DropdownMenuItem key={`${item.kind}-${item.number}`} asChild>
+              <DropdownMenuItem key={itemKey(item)} asChild>
                 <Link to={itemTabPath(run.id, item)} replace={phoneBar}>
                   <ItemTabLabel tab={item} />
                 </Link>
@@ -426,6 +443,7 @@ export function RunHeader({
   sidePane,
   previewTab,
   questionTab,
+  reportTabs,
 }: {
   run: ApiRun
   tab?: RunTab
@@ -446,6 +464,8 @@ export function RunHeader({
   previewTab?: boolean
   /** The Question tab shows: a question waits, whoever answers it. */
   questionTab?: boolean
+  /** One tab per report the task published, newest first (hearsay-tools/squawk#4744). */
+  reportTabs?: ItemTab[] | undefined
 }) {
   const attention = deriveAttention(run)
   const flags = runActionFlags(run)
@@ -479,8 +499,9 @@ export function RunHeader({
   // One status batch for the whole header: the item tabs' glyphs read it (#692), and the Session
   // activity card's chips share the same registry entry.
   const { referenceProjectId, repoBase, requests: referenceRequests } = useRunReferenceRequests(run)
-  // The linked own-repo issues and PRs, one tab each after Files (#692).
-  const itemTabs = useMemo(() => taskItemTabs(run, repoBase), [run, repoBase])
+  // The linked own-repo issues and PRs, one tab each after Files (hearsay-tools/cezarion#692), then the reports
+  // (hearsay-tools/squawk#4744). They fold into "+N" together; the fixed tabs never move.
+  const itemTabs = useMemo<ItemTab[]>(() => [...taskItemTabs(run, repoBase), ...(reportTabs ?? [])], [run, repoBase, reportTabs])
   const activeItem = typeof tab === 'object' ? tab : null
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem)
   const hostOffline = useHostOffline()

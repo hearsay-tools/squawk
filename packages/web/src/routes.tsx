@@ -60,6 +60,10 @@ const TaskReportRoute = lazy(async () => {
   const { TaskReportRoute: route } = await import('./routes/task-git/report-reader')
   return { default: route }
 })
+/** A report's tab (hearsay-tools/squawk#4744): the reader's chunk, on the whole page or beside Session. */
+const TaskReportTabRoute = lazy(() =>
+  import('./routes/task-git/report-reader').then((m) => ({ default: m.TaskReportTabRoute })),
+)
 const TaskCommitsRoute = lazy(() =>
   import('./routes/task-git/task-commits').then((m) => ({ default: m.TaskCommitsRoute })),
 )
@@ -438,12 +442,23 @@ function projectScopeRoute() {
             </Suspense>
           }
         />
-        {/* The HTML report reader (hearsay-tools/cezarion#2400): one full-screen surface on a phone. */}
+        {/* The reader of a worktree HTML file, opened from Files (hearsay-tools/cezarion#2400): one
+            full-screen surface, not a tab. An old `?artifact=` link goes on to the report's tab. */}
         <Route
           path="report"
           element={
             <Suspense fallback={<div data-route="task-report"><h1 className="p-4 text-sm text-soft-foreground">Loading report…</h1></div>}>
               <TaskReportRoute />
+            </Suspense>
+          }
+        />
+        {/* A report the task published is a tab (hearsay-tools/squawk#4744); the layout sends a
+            report the task does not have to Session once the list has loaded. */}
+        <Route
+          path="report/:reportId"
+          element={
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading report…</p>}>
+              <TaskReportTabRoute />
             </Suspense>
           }
         />

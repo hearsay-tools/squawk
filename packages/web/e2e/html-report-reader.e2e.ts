@@ -252,53 +252,37 @@ afterAll(async () => {
 
 const threadPath = () => `/p/reader/tasks/${runId}`
 const readerPath = () => `${threadPath()}/report`
+/** A published report opens in its own tab (hearsay-tools/squawk#4744). */
+const tabPath = (id = publication.id) => `${readerPath()}/${id}`
+const SESSION_TAB = () => `[data-slot="run-tabs"] > a[href="${threadPath()}"]`
 
-it('opens the published link in the reader inside cezarion, with no request leaving the frame', () => {
+it('opens the published link in the report tab inside cezarion, with no request leaving the frame', () => {
   browser.goto(baseUrl + threadPath())
   const href = browser.waitForValue<string>(`document.querySelector(${JSON.stringify(LINK)})?.getAttribute('href')`)
+  // The publication link keeps its form; the reader route sends it on to the report's tab.
   expect(href).toBe(`${readerPath()}?artifact=${publication.id}`)
   browser.evaluate(`document.querySelector(${JSON.stringify(LINK)}).scrollIntoView({ block: 'center', behavior: 'instant' })`)
-  const before = browser.waitForStable<number>(`Math.round(document.querySelector(${JSON.stringify(LINK)}).getBoundingClientRect().top)`, { holdMs: 300, matcher: value => typeof value === 'number' })
   browser.click(LINK)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(readerPath())}`)
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(tabPath())}`)
   expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="link-safety-dialog"]') === null`)).toBe(true)
   expect(browser.evaluate(`document.querySelector(${JSON.stringify(FRAME)}).getAttribute('sandbox')`)).toBe('allow-scripts allow-popups allow-popups-to-escape-sandbox')
   expect(browser.count('[data-slot="html-report-blocked"]')).toBe(1)
-  expectCockpitUntouched(readerPath())
+  expectCockpitUntouched(tabPath())
   expect(hits()).toEqual([])
   browser.screenshot(join(evidenceDir, 'reader-desktop.png'), { viewport: true })
 
-  // An in-page anchor scrolls the report and adds a history entry; reader Back still leaves in one step.
+  // An in-page anchor scrolls the report and adds a history entry; the tab row still leads away.
   const box = browser.evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(FRAME)}).getBoundingClientRect())`) as string
   const frame = JSON.parse(box) as { left: number; top: number }
   const length = browser.evaluate('history.length') as number
   browser.tapAt(frame.left + 60, frame.top + 20)
   browser.waitForFunction(`history.length === ${length + 1}`)
-  browser.click('[data-slot="report-bar"] button[aria-label="Back"]')
-  browser.waitForFunction(`location.pathname === ${JSON.stringify(threadPath())} && document.querySelector(${JSON.stringify(LINK)}) !== null`)
-  const after = browser.waitForStable<number>(`Math.round(document.querySelector(${JSON.stringify(LINK)}).getBoundingClientRect().top)`, { holdMs: 300, matcher: value => typeof value === 'number' })
-  expect(Math.abs(after - before)).toBeLessThanOrEqual(4)
-})
-
-it('leaves the reader in one step after anchor clicks, also without the Navigation API', () => {
-  browser.goto(baseUrl + threadPath())
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(LINK)}) !== null`)
-  browser.evaluate(`document.querySelector(${JSON.stringify(LINK)}).scrollIntoView({ block: 'center', behavior: 'instant' })`)
-  browser.click(LINK)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(readerPath())}`)
-  expectCockpitUntouched(readerPath())
-  // The fallback path for engines without the Navigation API.
-  browser.evaluate(`Object.defineProperty(window, 'navigation', { value: undefined, configurable: true }) === window`)
-  const frame = JSON.parse(browser.evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(FRAME)}).getBoundingClientRect())`) as string) as { left: number; top: number }
-  const length = browser.evaluate('history.length') as number
-  browser.tapAt(frame.left + 60, frame.top + 20)
-  browser.waitForFunction(`history.length === ${length + 1}`)
-  browser.click('[data-slot="report-bar"] button[aria-label="Back"]')
+  browser.click(SESSION_TAB())
   browser.waitForFunction(`location.pathname === ${JSON.stringify(threadPath())} && document.querySelector(${JSON.stringify(LINK)}) !== null`)
 })
 
 it('scrolls an anchor inside the report without requesting the cockpit or an auth page', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+  browser.goto(`${baseUrl}${tabPath()}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   await browser.withCdp(async (request, subscribe) => {
     const { pageSession, session, executionContextId } = await findReport(request, 's2')
@@ -334,20 +318,20 @@ it('scrolls an anchor inside the report without requesting the cockpit or an aut
   })
 })
 
-it.each([['with', false], ['without', true]])('goes to the conversation on Back after a cold flat link, %s the Navigation API', async (_label, removeNavigation) => {
+it('opens the report tab from a cold flat publication link, replacing the link in history', async () => {
   const originalUrl = browser.url()
   await browser.withCdp(async request => {
     const { targetInfos } = await request('Target.getTargets')
     const original = targetInfos.find((target: { type: string; url: string }) => target.type === 'page' && target.url === originalUrl)
-    // A fresh tab: the flat link is its first entry, and the legacy redirect replaces it.
+    // A fresh tab: the flat link is its first entry, and each redirect replaces it.
     const fresh = browser.newTab()
     try {
       browser.switchTab(fresh)
+      const before = browser.evaluate('history.length') as number
       browser.goto(`${baseUrl}/tasks/${runId}/report?artifact=${publication.id}`)
-      browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(readerPath())}`)
-      if (removeNavigation) browser.evaluate(`Object.defineProperty(window, 'navigation', { value: undefined, configurable: true }) === window`)
-      browser.click('[data-slot="report-bar"] button[aria-label="Back"]')
-      browser.waitForFunction(`location.pathname === ${JSON.stringify(threadPath())} && document.querySelector(${JSON.stringify(LINK)}) !== null`)
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(tabPath())}`)
+      // One entry for the link: the project redirect and the reader's both replace it.
+      expect(browser.evaluate('history.length')).toBe(before + 1)
     } finally {
       browser.switchTab(original.targetId)
       await request('Target.closeTarget', { targetId: fresh })
@@ -356,34 +340,34 @@ it.each([['with', false], ['without', true]])('goes to the conversation on Back 
 })
 
 it('runs report scripts without reaching the cockpit, the network or another window', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+  browser.goto(`${baseUrl}${tabPath()}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   const tried = JSON.parse(await waitInReport<string>('s2', 'document.documentElement.dataset.probe ?? ""', value => value !== '')) as Record<string, unknown>
   expect(tried).toMatchObject({ parent: 'SecurityError', top: 'SecurityError', storage: 'SecurityError', cookie: 'SecurityError' })
   expect(tried.topNav).not.toBe('ran')
   expect(tried.parentNav).not.toBe('ran')
-  expectCockpitUntouched(readerPath())
+  expectCockpitUntouched(tabPath())
   expect(hits()).toEqual([])
   expect(browser.text('[data-slot="html-report-blocked"]')).toContain('1 remote script')
 })
 
 it('refuses a report script that moves its own frame away, with no request leaving', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${escape.id}`)
+  browser.goto(`${baseUrl}${tabPath(escape.id)}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   // The browser answers a refused frame navigation with its error page in that frame.
   expect(await waitForFrameUrl(url => url.includes(`${probeOrigin}/`))).toMatch(/^chrome-error:/)
-  expectCockpitUntouched(readerPath())
+  expectCockpitUntouched(tabPath(escape.id))
   expect(hits()).toEqual([])
 })
 
 it('keeps the cockpit and the top window by the sandbox alone, on unprepared HTML', () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+  browser.goto(`${baseUrl}${tabPath()}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   // The spec's own frame, built with the reader's sandbox and the raw report (no cleanup, no CSP, no wrapper).
   browser.evaluate(`(() => { const raw = document.createElement('iframe'); raw.id = 'raw-probe'
     raw.setAttribute('sandbox', document.querySelector(${JSON.stringify(FRAME)}).getAttribute('sandbox'))
     raw.srcdoc = ${JSON.stringify(reportHtml(probeOrigin, true))}; document.body.append(raw) })()`)
-  expectCockpitUntouched(readerPath())
+  expectCockpitUntouched(tabPath())
   const paths = hits().map(hit => hit.path)
   for (const scripted of ['/top', '/parent']) expect(paths).not.toContain(scripted)
   // Without the CSP the frame may send requests; that is the CSP's job, tested next.
@@ -394,13 +378,13 @@ it('keeps the cockpit and the top window by the sandbox alone, on unprepared HTM
 const REPORT_CSP_META = `new DOMParser().parseFromString(document.querySelector(${JSON.stringify(FRAME)}).getAttribute('srcdoc'), 'text/html').querySelector('iframe').getAttribute('srcdoc').match(/<meta http-equiv="Content-Security-Policy"[^>]*>/)[0]`
 
 it('blocks every request but a navigation of the frame by the CSP alone, on unprepared HTML', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+  browser.goto(`${baseUrl}${tabPath()}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   browser.evaluate(`(() => { const meta = ${REPORT_CSP_META}
     const raw = document.createElement('iframe'); raw.id = 'csp-probe'
     raw.setAttribute('sandbox', document.querySelector(${JSON.stringify(FRAME)}).getAttribute('sandbox'))
     raw.srcdoc = ${JSON.stringify(reportHtml(probeOrigin, true))}.replace('<head>', '<head>' + meta); document.body.append(raw) })()`)
-  expectCockpitUntouched(readerPath())
+  expectCockpitUntouched(tabPath())
   // A CSP does not cover navigations: the meta refresh leaves. The wrapper frame closes that gap.
   const paths = await pollFor(() => { const seen = hits().map(hit => hit.path); return seen.length ? seen : undefined }, () => 'the frame did not navigate')
   for (const path of paths) expect(['/refresh', '/script-refresh', '/self']).toContain(path)
@@ -408,7 +392,7 @@ it('blocks every request but a navigation of the frame by the CSP alone, on unpr
 })
 
 it('blocks every request, navigations included, by the wrapper frame alone, on unprepared HTML', () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+  browser.goto(`${baseUrl}${tabPath()}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   // The reader's wrapper document around the raw report: no cleanup, no report CSP of its own.
   browser.evaluate(`(() => { const reader = document.querySelector(${JSON.stringify(FRAME)})
@@ -416,12 +400,12 @@ it('blocks every request, navigations included, by the wrapper frame alone, on u
     const raw = document.createElement('iframe'); raw.id = 'wrapper-probe'
     raw.setAttribute('sandbox', reader.getAttribute('sandbox'))
     raw.srcdoc = reader.getAttribute('srcdoc').replace(/ srcdoc="[^"]*"/, () => ' srcdoc="' + report + '"'); document.body.append(raw) })()`)
-  expectCockpitUntouched(readerPath())
+  expectCockpitUntouched(tabPath())
   expect(hits()).toEqual([])
 })
 
 it('runs tabs, a checkbox and a copy button in an interactive report', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${interactive.id}`)
+  browser.goto(`${baseUrl}${tabPath(interactive.id)}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   await waitInReport<boolean>('panel-b', "document.readyState === 'complete'", Boolean)
   tapReport(20, 20)
@@ -434,7 +418,7 @@ it('runs tabs, a checkbox and a copy button in an interactive report', async () 
 })
 
 it('renders a report that loads Tailwind and Mermaid from CDNs with the pinned copies', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${libraries.id}`)
+  browser.goto(`${baseUrl}${tabPath(libraries.id)}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   const styled = await waitInReport<string>('styled', `(() => { const s = getComputedStyle(document.getElementById('styled'))
     return [s.fontSize, s.fontWeight, s.color, s.borderTopColor, s.paddingTop].join(' ') })()`, value => value.startsWith('30px'))
@@ -450,7 +434,7 @@ it('renders a report that loads Tailwind and Mermaid from CDNs with the pinned c
 // CSP `webrtc` directive. This pins the known residual channel. When it fails, Chrome blocks it:
 // add `webrtc 'block'` to REPORT_CSP and turn this into a block test.
 it('still lets WebRTC ICE traffic leave the report frame, the residual channel ADR 0057 records', async () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${webrtc.id}`)
+  browser.goto(`${baseUrl}${tabPath(webrtc.id)}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
   await waitInReport<string>('rtc', 'document.documentElement.dataset.rtc ?? ""', value => value === 'gathering')
   await pollFor(() => (existsSync(udpFile) && readFileSync(udpFile, 'utf8').trim() ? true : undefined), () => 'no STUN packet reached the probe')
@@ -461,26 +445,30 @@ it('still lets WebRTC ICE traffic leave the report frame, the residual channel A
 // cannot attach to a noreferrer popup (see artifact-project-links.e2e.ts). html-report.test.ts
 // pins the rewrite; the PR records a raw-CDP check of the opened tab.
 it('renders external links for a new tab without opener or referrer', () => {
-  browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+  browser.goto(`${baseUrl}${tabPath()}`)
   const srcdoc = browser.waitForValue<string>(`(() => { const wrapper = document.querySelector(${JSON.stringify(FRAME)})?.getAttribute('srcdoc')
     return wrapper && new DOMParser().parseFromString(wrapper, 'text/html').querySelector('iframe').getAttribute('srcdoc') })()`)
   expect(srcdoc).toContain(`<a id="ext" href="${probeOrigin}/ext" target="_blank" rel="noopener noreferrer">`)
 })
 
-it('fits one full-screen surface with 44-pixel controls at 360×640 in light and dark', () => {
+it('fits the report tab under the tab row with 44-pixel controls at 360×640 in light and dark', () => {
   browser.setViewport(360, 640)
   for (const theme of ['dark', 'light']) {
-    browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+    browser.goto(`${baseUrl}${tabPath()}`)
     browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
-    browser.goto(`${baseUrl}${readerPath()}?artifact=${publication.id}`)
+    browser.goto(`${baseUrl}${tabPath()}`)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null`)
     const layout = browser.waitForStable<string>(`JSON.stringify({
       surface: document.querySelector('[data-route="task-report"]').getBoundingClientRect(),
+      row: document.querySelector('[data-slot="run-tabs"]').getBoundingClientRect(),
       controls: [...document.querySelectorAll('[data-slot="report-bar"] button, [data-slot="report-bar"] a')].map(el => { const r = el.getBoundingClientRect(); return [el.textContent.trim() || el.getAttribute('aria-label'), r.width, r.height] }),
     })`, { holdMs: 300, matcher: value => typeof value === 'string' })
-    const { surface, controls } = JSON.parse(layout) as { surface: DOMRect; controls: [string, number, number][] }
-    expect([surface.x, surface.y, surface.width, surface.height]).toEqual([0, 0, 360, 640])
-    expect(controls.map(([name]) => name).sort()).toEqual(['Back', 'Download', 'Source'])
+    const { surface, row, controls } = JSON.parse(layout) as { surface: DOMRect; row: DOMRect; controls: [string, number, number][] }
+    // The whole width under the tab row, down to the bottom; a phone keeps Download.
+    expect([Math.round(surface.x), Math.round(surface.width)]).toEqual([0, 360])
+    expect(surface.y).toBeGreaterThanOrEqual(row.bottom - 1)
+    expect(surface.bottom).toBeLessThanOrEqual(640.5)
+    expect(controls.map(([name]) => name).sort()).toEqual(['Download', 'Source'])
     for (const [name, width, height] of controls) expect(Math.min(width, height), name).toBeGreaterThanOrEqual(44)
     browser.screenshot(join(evidenceDir, `reader-360-${theme}.png`), { viewport: true })
   }

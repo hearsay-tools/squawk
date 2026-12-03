@@ -58,15 +58,26 @@ describe('report cards', () => {
     expect(container.querySelector('[data-slot="user-bubble"] [data-slot="report-card"]')).toBeNull()
   })
 
-  it('closes the containing sheet before navigating to the reader', () => {
+  it('closes the containing sheet, then goes to the report tab (hearsay-tools/squawk#4744)', () => {
     metadata.mockReturnValue({ isPending: false, data: { artifact: { name: 'findings.html', title: 'Findings' } } })
-    const close = vi.fn(() => expect(screen.getByRole('status').textContent).not.toContain('?report='))
+    const close = vi.fn(() => expect(screen.getByRole('status').textContent).toBe('/p/project-1/tasks/run-1'))
     render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
       <ReportOpenContext.Provider value={close}><ReportCards text={text} messageKey="message-1" /></ReportOpenContext.Provider><Location />
     </TaskFileContext.Provider></MemoryRouter>)
     fireEvent.click(screen.getByRole('link', { name: 'Read report' }))
     expect(close).toHaveBeenCalledOnce()
-    expect(screen.getByRole('status').textContent).toContain(`?report=${artifactId}`)
+    expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
+  })
+
+  it('closes the containing sheet from the fallback link too, when the metadata read failed', () => {
+    metadata.mockReturnValue({ isError: true, error: { status: 500 } })
+    const close = vi.fn(() => expect(screen.getByRole('status').textContent).toBe('/p/project-1/tasks/run-1'))
+    render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
+      <ReportOpenContext.Provider value={close}><ReportCards text={text} messageKey="message-1" /></ReportOpenContext.Provider><Location />
+    </TaskFileContext.Provider></MemoryRouter>)
+    fireEvent.click(screen.getByRole('link', { name: 'findings.html' }))
+    expect(close).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
   })
 
   it('copies the message as plain HTML links without card controls', async () => {
@@ -88,37 +99,32 @@ describe('report cards', () => {
     expect(html).not.toContain('Read report')
     expect(html).not.toContain('report-card')
   })
-  it('loads metadata only and keeps Read working while loading', () => {
+  it('loads metadata only and keeps Read working while loading: Read goes to the report tab with the link fragment', () => {
     metadata.mockReturnValue({ isPending: true })
-    const { container } = setup()
+    const { container } = render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
+      <ReportCards text={`[findings.html](${href}#totals)`} messageKey="message-1" /><Location />
+    </TaskFileContext.Provider></MemoryRouter>)
     expect(screen.getByRole('heading', { name: 'findings.html' })).toBeTruthy()
-    expect(screen.getByText('The answer remains.')).toBeTruthy()
     expect(metadata).toHaveBeenCalledWith('run-1', artifactId)
     expect(container.querySelector('iframe')).toBeNull()
-    fireEvent.click(screen.getByRole('link', { name: 'Read report' }))
-    expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1?report=${artifactId}&card=message-1`)
-    expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toMatchObject({ reportReturnTo: '/p/project-1/tasks/run-1' })
+    const read = screen.getByRole('link', { name: 'Read report' })
+    expect(read.getAttribute('href')).toBe(`/p/project-1/tasks/run-1/report/${artifactId}#totals`)
+    fireEvent.click(read)
+    expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
+    expect(screen.getByRole('status').getAttribute('data-navigation-state')).toBe('null')
   })
-  it('captures conversation scroll when Read is activated', () => {
-    metadata.mockReturnValue({ isPending: true })
-    const scroller = document.createElement('div')
-    scroller.dataset.slot = 'main'
-    scroller.scrollTop = 20
-    document.body.append(scroller)
-    try {
-      setup()
-      scroller.scrollTop = 106
-      fireEvent.click(screen.getByRole('link', { name: 'Read report' }))
-      expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toMatchObject({ reportScrollTop: 106 })
-    } finally { scroller.remove() }
-  })
-  it('keeps the original return entry when another report is already open', () => {
-    metadata.mockReturnValue({ isPending: true })
-    render(<MemoryRouter initialEntries={[{ pathname: '/p/project-1/tasks/run-1', search: '?report=22222222-2222-4222-8222-222222222222&card=older', state: { reportReturnTo: '/p/project-1/tasks/run-1?thread=flat', reportReturnKey: 'original-entry', reportScrollTop: 222 } }]}><TaskFileContext.Provider value={context}>
-      <ReportCards text={text} messageKey="message-1" /><Location />
+  it('a worker’s report goes to the worker’s report tab, and says that it leaves this task', () => {
+    metadata.mockReturnValue({ isPending: false, data: { artifact: { name: 'findings.html', title: 'Findings' } } })
+    render(<MemoryRouter initialEntries={['/p/project-1/tasks/run-1']}><TaskFileContext.Provider value={context}>
+      <ReportCards text={text.replace('tasks/run-1', 'tasks/worker-1')} messageKey="message-1" /><Location />
     </TaskFileContext.Provider></MemoryRouter>)
-    fireEvent.click(screen.getByRole('link', { name: 'Read report' }))
-    expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toMatchObject({ reportReturnTo: '/p/project-1/tasks/run-1?thread=flat', reportReturnKey: 'original-entry', reportScrollTop: 222 })
+    const read = screen.getByRole('link', { name: 'Read report in its task' })
+    expect(read.getAttribute('href')).toBe(`/p/project-1/tasks/worker-1/report/${artifactId}`)
+    expect(read.querySelector('svg')).toBeTruthy()
+    // A report of this task names no other task.
+    cleanup()
+    setup()
+    expect(screen.getByRole('link', { name: 'Read report' }).querySelector('svg')).toBeNull()
   })
   it('uses the metadata title and HTML label after loading', () => {
     metadata.mockReturnValue({ isPending: false, data: { artifact: { id: artifactId, name: 'findings.html', title: 'Release findings' } } })
@@ -127,11 +133,11 @@ describe('report cards', () => {
     expect(screen.getByText('HTML report')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Read report' })).toBeTruthy()
   })
-  it.each([404, 500])('keeps the answer and original reader link after metadata error %s', status => {
+  it.each([404, 500])('keeps the answer and a link to the report tab after metadata error %s', status => {
     metadata.mockReturnValue({ isError: true, error: { status } })
     setup()
     expect(screen.getByText('The answer remains.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'findings.html' }).getAttribute('href')).toBe(href.replace('/files?', '/report?'))
+    expect(screen.getByRole('link', { name: 'findings.html' }).getAttribute('href')).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
     expect(screen.queryByText('HTML report')).toBeNull()
   })
   it('does not show a card for a non-HTML publication', () => {

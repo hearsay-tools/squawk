@@ -31,7 +31,7 @@ const input = (change: Partial<TaskPageInput> = {}): TaskPageInput => ({
   savedSideTab: null,
   wide: true,
   preview: true,
-  report: false,
+  report: undefined,
   question: false,
   ...change,
 })
@@ -48,7 +48,6 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
       redirect: false,
       main: 'session',
       side: null,
-      pane: null,
       switch: 'off',
       remember: null,
       preview: null,
@@ -57,7 +56,7 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
 
   it('Open /tasks/:id, side pane on, no saved side tab: Session and Changes', () => {
     const page = deriveTaskPage(input({ sidePane: true }))
-    expect(page).toMatchObject({ main: 'session', side: 'changes', pane: 'changes', switch: 'on', preview: null })
+    expect(page).toMatchObject({ main: 'session', side: 'changes', switch: 'on', preview: null })
     expect(page.remember).toBeNull()
   })
 
@@ -90,11 +89,11 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     rememberSidePane(true)
     rememberSideTab('activity')
     const page = deriveTaskPage(input({ sidePane: readSidePane(), savedSideTab: readSideTab() }))
-    expect(page).toMatchObject({ route: 'session', main: 'session', side: 'activity', pane: 'activity', switch: 'on', remember: null, preview: null })
+    expect(page).toMatchObject({ route: 'session', main: 'session', side: 'activity', switch: 'on', remember: null, preview: null })
   })
 
   it('Open /tasks/:id/activity: Activity on the whole page with the switch off, beside Session with it on, and on the whole page below 1280 px', () => {
-    expect(deriveTaskPage(input({ route: 'activity' }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'off', remember: null })
+    expect(deriveTaskPage(input({ route: 'activity' }))).toMatchObject({ main: 'route', side: null, switch: 'off', remember: null })
     expect(deriveTaskPage(input({ route: 'activity', sidePane: true, savedSideTab: 'changes' }))).toMatchObject({
       main: 'session',
       side: 'activity',
@@ -107,7 +106,7 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
   it('Side pane on, viewport below 1280 px: the route’s tab on the whole page, no switch, the saved values stay', () => {
     for (const route of ['session', 'changes', 'commits', 'files', 'preview'] as const) {
       const page = deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'preview', wide: false }))
-      expect(page).toMatchObject({ main: route === 'session' ? 'session' : 'route', side: null, pane: null, switch: 'hidden', remember: null })
+      expect(page).toMatchObject({ main: route === 'session' ? 'session' : 'route', side: null, switch: 'hidden', remember: null })
     }
     expect(deriveTaskPage(input({ route: 'preview', sidePane: true, wide: false })).preview).toBe('main')
   })
@@ -119,11 +118,10 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     expect(wide).toMatchObject({ route: 'changes', redirect: false, main: 'session', side: 'changes', remember: 'changes' })
   })
 
-  it('Side pane on, open a tab with no side-pane layout yet (the report before slice 6): that tab on the whole page, no switch, the saved tab stays', () => {
-    expect(deriveTaskPage(input({ route: 'report', sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
+  it('The full-screen reader of a worktree HTML file (/tasks/:id/report?path=…) is not a tab: it shows alone, no switch, the saved tab stays', () => {
+    expect(deriveTaskPage(input({ route: 'reader', sidePane: true, savedSideTab: 'preview' }))).toMatchObject({
       main: 'route',
       side: null,
-      pane: null,
       switch: 'hidden',
       remember: null,
       preview: null,
@@ -138,7 +136,6 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
       redirect: false,
       main: 'session',
       side: route,
-      pane: route,
       switch: 'on',
       remember: route,
       preview: null,
@@ -146,12 +143,12 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
   })
 
   it.each(['files', 'commits'] as const)('Open /tasks/:id, side pane on, saved tab %s: Session and that tab, and the saved tab stays', saved => {
-    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: saved }))).toMatchObject({ route: 'session', main: 'session', side: saved, pane: saved, switch: 'on', remember: null })
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: saved }))).toMatchObject({ route: 'session', main: 'session', side: saved, switch: 'on', remember: null })
   })
 
   it.each(['files', 'commits'] as const)('Open /tasks/:id/%s with the switch off, or below 1280 px: the tab on the whole page', route => {
-    expect(deriveTaskPage(input({ route }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'off', remember: null })
-    expect(deriveTaskPage(input({ route, sidePane: true, wide: false }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'hidden', remember: null })
+    expect(deriveTaskPage(input({ route }))).toMatchObject({ main: 'route', side: null, switch: 'off', remember: null })
+    expect(deriveTaskPage(input({ route, sidePane: true, wide: false }))).toMatchObject({ main: 'route', side: null, switch: 'hidden', remember: null })
   })
 
   it.each([
@@ -161,19 +158,18 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     rememberSidePane(true)
     rememberSideTab('changes')
     const page = deriveTaskPage(input({ route, sidePane: readSidePane(), savedSideTab: readSideTab() }))
-    expect(page).toEqual({ route, redirect: false, main: 'session', side: route, pane: route, switch: 'on', remember: null, preview: null })
+    expect(page).toEqual({ route, redirect: false, main: 'session', side: route, switch: 'on', remember: null, preview: null })
     expect(readSideTab()).toBe('changes')
   })
 
   it.each(['pr', 'issue'] as const)('Open a linked %s, side pane off: the item on the whole page, the switch off', route => {
-    expect(deriveTaskPage(input({ route }))).toMatchObject({ main: 'route', side: null, pane: null, switch: 'off', remember: null })
+    expect(deriveTaskPage(input({ route }))).toMatchObject({ main: 'route', side: null, switch: 'off', remember: null })
   })
 
   it.each(['pr', 'issue'] as const)('Side pane on, viewport below 1280 px, a linked %s: the item on the whole page, no switch, the saved values stay', route => {
     expect(deriveTaskPage(input({ route, sidePane: true, savedSideTab: 'activity', wide: false }))).toMatchObject({
       main: 'route',
       side: null,
-      pane: null,
       switch: 'hidden',
       remember: null,
     })
@@ -213,12 +209,31 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     expect(deriveTaskPage(input({ route: 'preview', preview: undefined }))).toMatchObject({ redirect: false, preview: 'main' })
   })
 
-  it('Open a report (?report=) with the side pane on, before slice 6: Session and the report; the side tab shows again when it closes', () => {
-    const open = deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview', report: true }))
-    expect(open).toMatchObject({ main: 'session', side: 'preview', pane: 'report' })
-    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'preview', report: false }))).toMatchObject({ side: 'preview', pane: 'preview' })
-    // With the side pane off the report still takes the right-hand pane, as before.
-    expect(deriveTaskPage(input({ report: true }))).toMatchObject({ side: null, pane: 'report' })
+  it('Open /tasks/:id/report/:reportId, side pane off: the report, whole page (hearsay-tools/squawk#4744)', () => {
+    expect(deriveTaskPage(input({ route: 'report', report: true }))).toEqual({
+      route: 'report', redirect: false, main: 'route', side: null, switch: 'off', remember: null, preview: null,
+    })
+  })
+
+  it('Open /tasks/:id/report/:reportId, side pane on, saved tab Changes: Session and the report; the saved tab stays Changes (hearsay-tools/squawk#4744)', () => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    const page = deriveTaskPage(input({ route: 'report', report: true, sidePane: readSidePane(), savedSideTab: readSideTab() }))
+    expect(page).toEqual({ route: 'report', redirect: false, main: 'session', side: 'report', switch: 'on', remember: null, preview: null })
+    expect(readSideTab()).toBe('changes')
+  })
+
+  it('Open /tasks/:id/report/:reportId; the task has no report with that id: /tasks/:id with a replaced entry, once the report list has loaded (hearsay-tools/squawk#4744)', () => {
+    // `report` is `undefined` while the list loads, after a failed read and with Reports absent.
+    expect(deriveTaskPage(input({ route: 'report', report: undefined }))).toMatchObject({ redirect: false, route: 'report', main: 'route' })
+    expect(deriveTaskPage(input({ route: 'report', report: false }))).toMatchObject({ redirect: true, route: 'session', main: 'session' })
+    expect(deriveTaskPage(input({ route: 'report', report: false, sidePane: true, savedSideTab: 'activity' }))).toMatchObject({ redirect: true, main: 'session', side: 'activity' })
+  })
+
+  it('Side pane on, viewport below 1280 px, a report: the report on the whole page, no switch, the saved values stay (hearsay-tools/squawk#4744)', () => {
+    expect(deriveTaskPage(input({ route: 'report', report: true, sidePane: true, savedSideTab: 'files', wide: false }))).toMatchObject({
+      main: 'route', side: null, switch: 'hidden', remember: null,
+    })
   })
 
   it('A saved preview target names a server that is no longer registered: the chooser, nothing starts', () => {
@@ -248,7 +263,6 @@ describe('task page state restore: the Question tab (hearsay-tools/squawk#4711)'
     expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true, wide: false }))).toMatchObject({
       main: 'route',
       side: null,
-      pane: null,
       switch: 'hidden',
       remember: null,
     })
@@ -308,7 +322,8 @@ describe('task page routes and saved values', () => {
     expect(taskRouteTab('/tasks/abc/Preview')).toBe('preview')
     expect(taskRouteTab('/tasks/abc/commits')).toBe('commits')
     expect(taskRouteTab('/tasks/abc/files/src')).toBe('files')
-    expect(taskRouteTab('/tasks/abc/report')).toBe('report')
+    expect(taskRouteTab('/tasks/abc/report')).toBe('reader')
+    expect(taskRouteTab('/tasks/abc/report/0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21')).toBe('report')
     expect(taskRouteTab('/tasks/abc/pr/12')).toBe('pr')
     expect(taskRouteTab('/tasks/abc/issue/7')).toBe('issue')
     expect(taskRouteTab('/tasks/abc/unknown')).toBe('session')

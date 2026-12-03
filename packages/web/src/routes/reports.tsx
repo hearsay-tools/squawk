@@ -28,7 +28,10 @@ import { cn } from '@/lib/utils'
 import { NotFoundRoute } from '@/routes/not-found'
 import './reports.css'
 
-// Keep the source entry through both native Back and the reader's fallback navigation.
+/** A report's tab on its task page (hearsay-tools/squawk#4744). */
+const reportTabPath = (report: Report): string => `/tasks/${report.runId}/report/${report.id}`
+
+// Keep the source entry for native Back from the report's tab.
 const positions = new Map<string, { scroll: number; row: string; pages: number }>()
 
 const REPORTS_HEADER = {
@@ -96,8 +99,7 @@ function ReportsShelf() {
   useLayoutEffect(() => {
     if (!result.data || restored.current === key) return
     const saved = positions.get(key)
-    const fallback = (location.state as { filesRestoreKey?: unknown } | null)?.filesRestoreKey === key
-    if (!saved || !scroller.current || (navigationType !== 'POP' && !fallback)) { restored.current = key; return }
+    if (!saved || !scroller.current || navigationType !== 'POP') { restored.current = key; return }
     const row = scroller.current.querySelector<HTMLAnchorElement>(`[data-report-id="${saved.row}"]`)
     if (result.isFetchNextPageError) {
       restored.current = key
@@ -111,7 +113,7 @@ function ReportsShelf() {
     restored.current = key
     scroller.current.scrollTop = row ? saved.scroll : 0
     row?.focus({ preventScroll: true })
-  }, [key, result.data, result.hasNextPage, result.isFetchingNextPage, result.isFetchNextPageError, result.fetchNextPage, location.state, navigationType])
+  }, [key, result.data, result.hasNextPage, result.isFetchingNextPage, result.isFetchNextPageError, result.fetchNextPage, navigationType])
 
   const search = (value: string) => write(current => {
     if (value) current.set('q', value.slice(0, REPORTS_QUERY_MAX))
@@ -204,8 +206,7 @@ function ReportsShelf() {
                           <Link
                             data-report-id={report.id}
                             className="reports-open text-foreground no-underline"
-                            to={`/tasks/${report.runId}/report?artifact=${report.id}`}
-                            state={{ readerFrom: key, filesRestoreKey: key }}
+                            to={reportTabPath(report)}
                             onClick={() => rememberPosition(report.id)}
                           >
                             <span data-slot="report-title" className="min-w-0 truncate">{reportTitle(report)}</span>
@@ -262,7 +263,6 @@ function ReportsShelf() {
             showPreview && selected ? (
               <ReportPreviewPane
                 report={selected}
-                restoreKey={key}
                 onOpenReader={() => rememberPosition(selected.id)}
               />
             ) : null
@@ -276,11 +276,9 @@ function ReportsShelf() {
 
 function ReportPreviewPane({
   report,
-  restoreKey,
   onOpenReader,
 }: {
   report: Report
-  restoreKey: string
   onOpenReader: () => void
 }) {
   const hasQueryClient = useContext(QueryClientContext) !== undefined
@@ -300,8 +298,7 @@ function ReportPreviewPane({
         <Button variant="outline" size="sm" asChild className="shrink-0 py-1.5">
           <Link
             data-slot="reports-preview-open"
-            to={`/tasks/${report.runId}/report?artifact=${report.id}`}
-            state={{ readerFrom: restoreKey, filesRestoreKey: restoreKey }}
+            to={reportTabPath(report)}
             onClick={onOpenReader}
           >
             Open reader
