@@ -6,7 +6,7 @@ import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { RunEvent } from '@open-mercato/cezar-contract';
 import { historyPaths, historyStat } from './history-file.ts';
 
-export { emptyFacts, foldEvent, foldText, stampOf, PROSE_HUMAN_GATE, workerOutcomeKey, type PendingAskFacts, type ArchiveStamp, type TranscriptFacts } from './transcript-facts-fold.ts';
+export { emptyFacts, foldEvent, foldText, hasProjectionId, stampOf, PROSE_HUMAN_GATE, workerOutcomeKey, type PendingAskFacts, type ArchiveStamp, type TranscriptFacts } from './transcript-facts-fold.ts';
 import { emptyFacts, foldEvent, sameStamp, stampOf, type ArchiveStamp, type TranscriptFacts } from './transcript-facts-fold.ts';
 import { readFactsSidecar, type FactsLoadResult } from './transcript-facts-load.ts';
 import { tempSidecarPath, type SidecarCommit } from './transcript-facts-sidecar.ts';
@@ -22,6 +22,9 @@ interface Entry { facts: TranscriptFacts; written: number }
 export class TranscriptFactsIndex {
   private readonly entries = new Map<string, Entry>();
   private readonly warnedWrite = new Set<string>();
+  /** Entries whose indexed facts changed since their last write; written once per event-loop turn. */
+  private readonly dirty = new Map<string, Entry>();
+  private dirtyWrite: NodeJS.Immediate | undefined;
   private stopped = false;
 
   private readonly queue: TranscriptFactsQueue<Entry | undefined>;
@@ -93,7 +96,33 @@ export class TranscriptFactsIndex {
     delete cached.facts.archive;
     const changed = foldEvent(cached.facts, event);
     cached.facts.bytes += lineBytes;
-    if (changed) this.persist(runId, cached);
+    if (changed) this.markDirty(runId, cached);
+  }
+
+  /** One sidecar write per run per event-loop turn, not one per event: each write serializes every
+   *  projection ID, so a burst of projections cost O(n^2) bytes (hearsay-tools/squawk#4682). A write
+   *  lost to a crash leaves an older sidecar, and the next load folds the transcript tail after it. */
+  private markDirty(runId: string, entry: Entry): void {
+    this.dirty.set(runId, entry);
+    this.dirtyWrite ??= setImmediate(() => {
+      this.dirtyWrite = undefined;
+      this.writeDirty();
+    });
+  }
+
+  /** No caller waits on this turn's writes, so no error may escape them. A write that failed and
+   *  left its temp file drops the entry, as `recordWrite` does: the next read rebuilds it. */
+  private writeDirty(): void {
+    for (const [runId, entry] of this.dirty) {
+      if (this.entries.get(runId) !== entry) continue;
+      try {
+        this.persist(runId, entry);
+      } catch (error) {
+        this.entries.delete(runId);
+        this.warnWrite(runId, (error as Error).message);
+      }
+    }
+    this.dirty.clear();
   }
 
   /** The compressor archived `plain` as a `.br` with `stamp`. */
@@ -114,10 +143,12 @@ export class TranscriptFactsIndex {
 
   /** Persist every entry whose byte count moved since its last write. */
   flush(): void {
+    this.cancelDirtyWrite();
     for (const [runId, entry] of this.entries) if (entry.written !== entry.facts.bytes) this.persist(runId, entry);
   }
 
   forget(runId: string): void {
+    this.dirty.delete(runId);
     this.entries.delete(runId);
     this.queue.forget(runId);
   }
@@ -132,6 +163,14 @@ export class TranscriptFactsIndex {
   stop(): void {
     this.stopped = true;
     this.queue.stop();
+    // The store's close flushes what is still dirty; a later turn must not write after it.
+    this.cancelDirtyWrite();
+  }
+
+  private cancelDirtyWrite(): void {
+    if (this.dirtyWrite) clearImmediate(this.dirtyWrite);
+    this.dirtyWrite = undefined;
+    this.dirty.clear();
   }
 
   private entry(runId: string): Entry | undefined {
@@ -183,6 +222,7 @@ export class TranscriptFactsIndex {
   }
 
   private persist(runId: string, entry: Entry): void {
+    if (this.dirty.get(runId) === entry) this.dirty.delete(runId);
     if (this.readOnly) { entry.written = entry.facts.bytes; return; }
     // A worker load of this run must not rename its older snapshot over this write.
     this.queue.revoke(runId);

@@ -1,5 +1,6 @@
 import { WORKER_OUTCOME_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
@@ -8,7 +9,7 @@ import { advancePendingHumanAsk } from '@open-mercato/cezar-contract/ask';
 import { pendingAskOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { RunEvent } from '@open-mercato/cezar-contract';
 import { historyPaths } from './history-file.ts';
-import { emptyFacts, foldEvent, foldText, PROSE_HUMAN_GATE, TranscriptFactsIndex, workerOutcomeKey } from './transcript-facts.ts';
+import { emptyFacts, foldEvent, foldText, hasProjectionId, PROSE_HUMAN_GATE, TranscriptFactsIndex, workerOutcomeKey } from './transcript-facts.ts';
 import { countTranscriptReads, restoreTranscriptReads } from './transcript-reads.testkit.ts';
 
 const questions = [{ header: 'Pick', question: 'Which one?', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }];
@@ -23,6 +24,11 @@ describe('transcript facts fold', () => {
     expect(foldEvent(facts, ev('request-outcome', { projectionId: 'p:2' }))).toBe(true);
     expect(foldEvent(facts, ev('conversation-message', { projectionId: 'p:1' }))).toBe(false);
     expect(facts.projectionIds).toEqual(['p:1', 'p:2']);
+    expect(hasProjectionId(facts, 'p:2')).toBe(true);
+    // A facts object read from a sidecar, or grown outside foldEvent, answers from its array.
+    facts.projectionIds.push('p:3');
+    expect(hasProjectionId(facts, 'p:3')).toBe(true);
+    expect(hasProjectionId(facts, 'p:4')).toBe(false);
   });
 
   it('tracks the pending ask and its delivery receipt', () => {
@@ -170,6 +176,19 @@ describe('transcript facts sidecar', () => {
     index.append(id, event, Buffer.byteLength(text));
   };
   const fresh = () => { const facts = emptyFacts(); foldText(facts, readFileSync(plainPath(), 'utf8')); return facts; };
+  /** The index writes a sidecar as a temp file renamed over it; count those renames. */
+  const countSidecarWrites = () => {
+    const writes = { count: 0 };
+    const renameSync = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === factsPath()) writes.count++;
+      renameSync(from, to);
+    });
+    syncBuiltinESMExports();
+    return writes;
+  };
+  /** The index writes changed facts once the current event-loop turn ends. */
+  const nextTurn = () => new Promise<void>(resolve => setImmediate(resolve));
 
   beforeEach(() => {
     seq = 0;
@@ -268,16 +287,67 @@ describe('transcript facts sidecar', () => {
     expect(readFileSync(factsPath(), 'utf8')).toBe(JSON.stringify(stale));
   });
 
-  it('persists only when an indexed fact changes', () => {
+  it('persists only when an indexed fact changes', async () => {
     const index = new TranscriptFactsIndex(dataDir);
     // The first append loads the run, which saves the facts it built.
     append(index, ev('text', { text: 'hi' }));
     const saved = readFileSync(factsPath(), 'utf8');
     for (let i = 0; i < 5; i++) append(index, ev('text', { text: `t${i}` }));
+    await nextTurn();
     expect(readFileSync(factsPath(), 'utf8')).toBe(saved);
     append(index, ev('conversation-message', { projectionId: 'p:1' }));
+    await nextTurn();
     expect(statSync(factsPath()).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(factsPath(), 'utf8'))).toMatchObject({ version: 1, projectionIds: ['p:1'] });
+  });
+
+  // hearsay-tools/squawk#4682: a write per projection serialized every earlier projection ID again.
+  it('writes changed facts once per event-loop turn, and answers them before the write', async () => {
+    const index = new TranscriptFactsIndex(dataDir);
+    append(index, ev('text', { text: 'hi' }));
+    const writes = countSidecarWrites();
+    for (let i = 0; i < 200; i++) append(index, ev('conversation-message', { projectionId: `p:${i}` }));
+    expect(hasProjectionId(index.get(id)!, 'p:199')).toBe(true);
+    await nextTurn();
+    expect(writes.count).toBe(1);
+    expect(JSON.parse(readFileSync(factsPath(), 'utf8')).projectionIds).toHaveLength(200);
+    append(index, ev('conversation-message', { projectionId: 'p:200' }));
+    index.flush();
+    await nextTurn();
+    expect(writes.count).toBe(2);
+  });
+
+  it('contains a deferred write whose temp file can be neither written nor removed', async () => {
+    const index = new TranscriptFactsIndex(dataDir);
+    append(index, ev('text', { text: 'hi' }));
+    const denied = Object.assign(new Error('read-only facts directory'), { code: 'EACCES' });
+    const { writeFileSync: write, rmSync: remove } = fs;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((path, ...args) => {
+      if (String(path).endsWith('.tmp')) throw denied;
+      return write(path, ...args);
+    });
+    vi.spyOn(fs, 'rmSync').mockImplementation((path, ...args) => {
+      if (String(path).endsWith('.tmp')) throw denied;
+      return remove(path, ...args);
+    });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    append(index, ev('conversation-message', { projectionId: 'p:1' }));
+    await nextTurn();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('read-only facts directory'));
+    restoreTranscriptReads();
+    // The dropped entry is rebuilt from the transcript.
+    expect(index.get(id)?.projectionIds).toEqual(['p:1']);
+  });
+
+  it('writes no changed facts of a forgotten run', async () => {
+    const index = new TranscriptFactsIndex(dataDir);
+    append(index, ev('text', { text: 'hi' }));
+    const writes = countSidecarWrites();
+    append(index, ev('conversation-message', { projectionId: 'p:1' }));
+    index.forget(id);
+    await nextTurn();
+    expect(writes.count).toBe(0);
   });
 
   it('trusts a sidecar whose size matches', () => {

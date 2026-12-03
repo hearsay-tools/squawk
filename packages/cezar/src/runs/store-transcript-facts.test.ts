@@ -102,10 +102,12 @@ describe('RunStore transcript facts (#880)', () => {
     expect(reads.counts.decompress).toBe(1);
   });
 
-  it('deleting a run removes its facts sidecar', () => {
+  it('deleting a run removes its facts sidecar', async () => {
     const { dir, store } = openStore();
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.eventLog.appendEvent(run.id, { type: 'conversation-message', projectionId: 'p:1' });
+    // The index writes changed facts once the current event-loop turn ends.
+    await new Promise<void>(resolve => setImmediate(resolve));
     expect(existsSync(historyPaths(dir, run.id).facts)).toBe(true);
     store.retention.deleteRun(run.id);
     store.close(); stores.pop();
