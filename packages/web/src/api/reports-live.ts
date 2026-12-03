@@ -17,7 +17,12 @@ function compareState(old: ReportsState | undefined, frame: ReportsFrame) {
   return { content: frame.generation !== old.generation, metadata: frame.metadataGeneration !== old.metadataGeneration, reset: false }
 }
 
-/** One fence per project cache, including queries whose first response has not arrived. */
+/**
+ * One fence per project cache, including queries whose first response has not arrived. It owns
+ * every query keyed `[project, 'reports', q, ...]`; index 2 is the search text. A task shelf
+ * (`[project, 'reports', '', { runId }]`) is unsearched: metadata patches its rows in place,
+ * because a task's title or status never changes which reports it published.
+ */
 export class ReportsFence {
   private state?: ReportsState
   private content = 0
@@ -112,10 +117,12 @@ async function getReportsState(projectId: string, signal: AbortSignal): Promise<
   return reportsStateSchema.parse(await unwrap(response, '/reports/state'))
 }
 
-export function useReportsLive(project: string): ReportsFence {
+/** Follows the project's report topic while `enabled`; a disabled shelf demands nothing. */
+export function useReportsLive(project: string, enabled = true): ReportsFence {
   const client = useQueryClient()
   const fence = reportsFence(client, project)
   useEffect(() => {
+    if (!enabled) return
     const offTopic = subscribeTopic(`reports:project:${project}`, value => {
       const parsed = reportsFrameSchema.safeParse(value)
       if (parsed.success) fence.receive(parsed.data, parsed.data.type === 'snapshot')
@@ -140,6 +147,6 @@ export function useReportsLive(project: string): ReportsFence {
     follow()
     const offTransport = onLiveTransport(follow)
     return () => { offTransport(); firstRead?.abort(); offRead?.(); offTopic() }
-  }, [fence, project])
+  }, [enabled, fence, project])
   return fence
 }

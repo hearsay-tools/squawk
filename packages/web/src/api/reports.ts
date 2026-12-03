@@ -1,25 +1,60 @@
 import { useReportsLive } from './reports-live'
+import { useEffect, useMemo } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { reportsResponseSchema, REPORTS_QUERY_MAX } from '@open-mercato/cezar-api-client/contract/reports'
+import { reportsResponseSchema, REPORTS_QUERY_MAX, type Report } from '@open-mercato/cezar-api-client/contract/reports'
+import { useReportsAvailability } from '@/lib/capabilities'
 import { cez, unwrap, init } from './client'
 
-export async function getReports(projectId: string, q: string, before?: string, signal?: AbortSignal) {
+export async function getReports(projectId: string, q: string, before?: string, signal?: AbortSignal, runId?: string) {
   const response = await cez.api.v1.p[':projectId'].reports.$get({
-    param: { projectId }, query: { q: q.slice(0, REPORTS_QUERY_MAX), ...(before ? { before } : {}) },
+    param: { projectId }, query: { q: q.slice(0, REPORTS_QUERY_MAX), ...(before ? { before } : {}), ...(runId ? { runId } : {}) },
   }, init(signal ? { signal } : undefined))
   return reportsResponseSchema.parse(await unwrap(response, '/reports'))
 }
 
-export function useReports(q: string) {
+/** Narrows the shelf to one task's reports. `enabled: false` sends no request and demands no topic. */
+export interface ReportsFilter { runId?: string; enabled?: boolean }
+
+/**
+ * One report shelf. The key is `[scope, 'reports', q]`, and a task filter appends `{ runId }`:
+ * index 2 stays the search text, which the live fence in `reports-live.ts` reads.
+ */
+export function useReports(q: string, filter: ReportsFilter = {}) {
+  const { runId, enabled = true } = filter
   const scope = queryScope()
-  const fence = useReportsLive(scope)
+  const fence = useReportsLive(scope, enabled)
   return useInfiniteQuery({
-    queryKey: [scope, 'reports', q],
+    queryKey: runId ? [scope, 'reports', q, { runId }] : [scope, 'reports', q],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => fence.read(q, () => getReports(scope, q, pageParam, signal)),
+    queryFn: ({ pageParam, signal }) => fence.read(q, () => getReports(scope, q, pageParam, signal, runId)),
     getNextPageParam: page => page.nextCursor ?? undefined,
     staleTime: 0,
     refetchOnWindowFocus: true,
+    enabled,
   })
+}
+
+/** `pending` until every page is read; a failed read is `error`, never a loaded list. */
+export interface TaskReports { reports: Report[]; status: 'pending' | 'success' | 'error' }
+
+const NO_REPORTS: Report[] = []
+
+/**
+ * Every report one task published, from the Reports list and its live updates. It waits while
+ * reports availability is unknown, and reads nothing when the Reports feature is absent.
+ */
+export function useTaskReports(runId: string): TaskReports {
+  const availability = useReportsAvailability()
+  const result = useReports('', { runId, enabled: availability === 'available' })
+  const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = result
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
+  const reports = useMemo(() => data?.pages.flatMap(page => page.reports) ?? NO_REPORTS, [data])
+  if (availability === 'absent') return { reports: NO_REPORTS, status: 'success' }
+  if (availability === 'unknown') return { reports: NO_REPORTS, status: 'pending' }
+  if (result.isError) return { reports, status: 'error' }
+  if (result.isPending || hasNextPage) return { reports, status: 'pending' }
+  return { reports, status: 'success' }
 }

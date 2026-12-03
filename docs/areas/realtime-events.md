@@ -39,7 +39,11 @@ frames require a list reconciliation. The finite twin is
 `GET /api/v1/p/:projectId/reports/state`, every 5 s while visible; each read holds
 15 s of watch demand. Both transports compare all three counters. A shelf fences
 in-flight content/search reads and replays concurrent metadata patches onto
-unfiltered responses. Unrelated workspace events do not invalidate report shelves.
+unsearched responses. A task shelf (`useTaskReports`) reads
+`GET /api/v1/p/:projectId/reports?runId=<id>` under the key
+`[projectId, 'reports', '', { runId }]`: it is unsearched, so metadata patches it in
+place and content frames reconcile it. Unrelated workspace events do not invalidate
+report shelves.
 
 **Plugin live topics.** Bundled features and host plugins register project-scoped topic families through `SquawkPluginApi.registerLiveTopic` (`core/live-topic-registry.ts`, sealed at runtime boot in `boot.ts`). Each registration names a lowercase slug `id` (refusing duplicates and core prefixes `activity`, `health`, `home`), `scope: 'project'`, optional `loopbackReadable` (default `false`), and `publisher(project, context)`. `server/plugin-live-topics.ts` mounts each registration on `socketHub` as `<id>:project:` behind `resolveLiveProject` without exposing the hub to plugins; if a publisher throws, rejects, or returns an invalid publisher, the subscriber receives the hub's `unknown topic` answer and the server logs one warning per topic id.
 

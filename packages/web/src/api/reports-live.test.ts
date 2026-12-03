@@ -153,3 +153,17 @@ it('replays metadata for page one when page two of an unfiltered refetch finishe
   expect(fetch).toHaveBeenCalledTimes(2)
   off(); client.clear()
 })
+
+it('treats a task shelf as unsearched: metadata patches it in place and content reconciles it', () => {
+  const client = new QueryClient(), fence = new ReportsFence(client, 'P')
+  fence.receive(snapshot)
+  const task = ['P', 'reports', '', { runId: epoch }]
+  for (const key of [task, ['P', 'reports', 'Old']]) client.setQueryData(key, { pages: [page()], pageParams: [undefined] })
+  fence.receive(metadata())
+  expect(client.getQueryData<any>(task).pages[0].reports[0].taskTitle).toBe('New')
+  expect(client.getQueryState(task)?.isInvalidated).toBe(false)
+  expect(client.getQueryState(['P', 'reports', 'Old'])?.isInvalidated).toBe(true)
+  fence.receive({ ...snapshot, type: 'content', generation: 1, metadataGeneration: 1 })
+  expect(client.getQueryState(task)?.isInvalidated).toBe(true)
+  client.clear()
+})

@@ -510,4 +510,57 @@ describe('project reports', () => {
   it('validates query shapes and opaque cursors', async () => {
     for (const query of ['?limit=0', '?limit=101', '?limit=no', '?extra=1', '?before=invalid']) expect((await get(query)).status).toBe(400);
   });
+
+  it('filters by task: only its reports, newest first, each row equal to the unfiltered row', async () => {
+    const mine = task('Mine'), other = task('Other');
+    await publish(mine.id, 'one.html', 'One'); await publish(other.id, 'foreign.html', 'Foreign');
+    await publish(mine.id, 'two.html', 'Two'); await publish(mine.id, 'three.html', 'Three');
+    const all = await page();
+    const filtered = await page(`?runId=${mine.id}`);
+    expect(filtered.reports).toEqual(all.reports.filter(row => row.runId === mine.id));
+    expect(filtered.reports.map(row => row.title)).toHaveLength(3);
+    const times = filtered.reports.map(row => row.createdAt);
+    expect(times).toEqual(times.slice().sort().reverse());
+    expect(filtered.total).toBe(3);
+    expect(filtered.nextCursor).toBeNull();
+  });
+
+  it('keeps a task\'s cached rows through the filter after its scan fails', async () => {
+    const run = task(); const cached = await publish(run.id);
+    setRunStatus(store, run.id, RUN_STATUS.done); store.persistence.flush(); await page();
+    await publish(run.id, 'recovered.html');
+    const actualOpen = fs.open;
+    vi.spyOn(fs, 'open').mockImplementation((...args) => {
+      if (String(args[0]).endsWith('/metadata.json')) return Promise.reject(Object.assign(new Error('temporarily unreadable'), { code: 'EIO' }));
+      return actualOpen(...args);
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await reportsIndex(store).reconcile(false, run.id);
+    const unfiltered = (await page()).reports;
+    expect(unfiltered.map(row => row.id)).toEqual([cached.id]);
+    expect((await page(`?runId=${run.id}`)).reports).toEqual(unfiltered);
+  });
+
+  it('combines the task filter with search, limit and cursor; an unknown or report-less task is empty', async () => {
+    const mine = task('Mine'), other = task('Other'), empty = task('No reports');
+    const a = await publish(mine.id, 'budget.html', 'Income');
+    const b = await publish(mine.id, 'plan.html', 'Forecast');
+    await publish(other.id, 'forecast.html', 'Forecast elsewhere');
+    expect((await page(`?runId=${mine.id}&q=forecast`)).reports.map(row => row.id)).toEqual([b.id]);
+    expect((await page(`?runId=${other.id}&q=income`)).reports).toEqual([]);
+    const first = await page(`?runId=${mine.id}&limit=1`);
+    expect(first.total).toBe(2); expect(first.nextCursor).toBeTruthy();
+    const second = await page(`?runId=${mine.id}&limit=1&before=${first.nextCursor}`);
+    expect(second.nextCursor).toBeNull();
+    expect(new Set([...first.reports, ...second.reports].map(row => row.id))).toEqual(new Set([a.id, b.id]));
+    for (const id of [randomUUID(), empty.id]) {
+      const response = await get(`?runId=${id}`);
+      expect(response.status).toBe(200);
+      expect(reportsResponseSchema.parse(await response.json())).toEqual({ reports: [], total: 0, nextCursor: null });
+    }
+  });
+
+  it('refuses a malformed task filter', async () => {
+    for (const query of ['?runId=', '?runId=not-a-task', '?runId=run-1']) expect((await get(query)).status).toBe(400);
+  });
 });

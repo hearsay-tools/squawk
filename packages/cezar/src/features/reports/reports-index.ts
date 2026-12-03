@@ -198,10 +198,10 @@ export class ReportsIndex {
     console.warn(`[hsq] Report missing or deleted: ${row.runId}/${row.id}`);
     return false;
   }
-  private matchingRows(q: string): ReportRow[] {
+  private matchingRows(q: string, runId?: string): ReportRow[] {
     const matches: ReportRow[] = [];
     const warned = new Set<string>();
-    for (const row of this.db.reports.summaries()) {
+    for (const row of this.db.reports.summaries(runId)) {
       const summary = parseStoredSummary(row.summary);
       if (!summary) {
         if (!warned.has(row.runId)) console.warn(`[hsq] Report source task could not be read: ${row.runId}`);
@@ -221,12 +221,13 @@ export class ReportsIndex {
     await this.backfill();
     await this.reconcile();
     const q = query.q?.trim().toLowerCase() ?? '';
-    const matches = this.matchingRows(q);
+    const matches = this.matchingRows(q, query.runId);
+    const filtered = q !== '' || query.runId !== undefined;
     const limit = query.limit ?? 50;
     const reports: Report[] = [];
     while (reports.length <= limit) {
       const count = limit + 1 - reports.length;
-      const rows = q ? matches.filter(row => !before || after(row, before)).slice(0, count) : this.db.reports.page(before, count);
+      const rows = filtered ? matches.filter(row => !before || after(row, before)).slice(0, count) : this.db.reports.page(before, count);
       if (!rows.length) break;
       for (const row of rows) {
         before = cursor(row);
