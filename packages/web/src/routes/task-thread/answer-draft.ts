@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
-import { createRunDraftStore, pageDraftStore } from './run-draft-store'
+import { dropDraftsWhenAnswered } from './answered-draft-drop'
+import { createRunDraftStore, pageDraftStore, type RunDraftStore } from './run-draft-store'
 
 export type AskMode = 'options' | 'reply'
 
@@ -37,7 +38,22 @@ export function answerDraftUnsent(draft: AnswerDraft): boolean {
   )
 }
 
-const useAnswerDraftStore = pageDraftStore(() => createRunDraftStore(EMPTY_ANSWER_DRAFT, answerDraftUnsent))
+/** Drop the run's draft, whichever question it belongs to. */
+function dropRun(store: RunDraftStore<AnswerDraft>, runId: string) {
+  const askId = store.key(runId)
+  if (askId !== undefined) store.drop(runId, askId)
+}
+
+/**
+ * The store also follows the page's run lists, so a question answered or closed while no view of
+ * its run is mounted drops its draft and the reload guard's hold (`dropDraftsWhenAnswered`, the
+ * list form of `questionWaits`). The cache subscription lives as long as the query client.
+ */
+const useAnswerDraftStore = pageDraftStore((client) => {
+  const store = createRunDraftStore(EMPTY_ANSWER_DRAFT, answerDraftUnsent)
+  dropDraftsWhenAnswered(client, (runId) => dropRun(store, runId))
+  return store
+})
 
 /**
  * The draft of one pending question. A run waits on one question at a time, so a card for a
@@ -69,8 +85,7 @@ export function useAnswerDraft(runId: string, askId: string | undefined) {
 export function useDropAnsweredDraft(runId: string, pending: boolean) {
   const store = useAnswerDraftStore()
   useEffect(() => {
-    const askId = store.key(runId)
-    if (!pending && askId !== undefined) store.drop(runId, askId)
+    if (!pending) dropRun(store, runId)
   }, [store, runId, pending])
 }
 
