@@ -7,6 +7,7 @@ import { expect, vi } from 'vitest';
 import type { WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { hasRequestDeadline, hasTaskDeadline, workerWaitEntryToLegacy, workerWaitView, type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
+import { decodeTaskWaitRow } from '../runs/task-wait-codec.ts';
 
 export const terminal = ['review', 'done', 'failed', 'cancelled'];
 /** Every failure names its predicate; `explain` adds state, such as `() => timeline(id)`, lazily. */
@@ -47,19 +48,29 @@ export function formatTimeline(runId: string, events: readonly RunEvent[], after
   }
   return [`events of run ${runId} after seq ${afterSeq}:`, ...(lines.length ? lines : ['  (none)']), 'assertion'].join('\n');
 }
+/** Decode a raw on-disk schema-16 run row (from `readPersistedRuns`) on a shallow copy so readers work on disk or store records alike. */
+function decodedRun(run: RunRecord | undefined): RunRecord | undefined {
+  if (!run) return undefined;
+  const copy: Record<string, unknown> = { ...run };
+  decodeTaskWaitRow(copy);
+  return copy as RunRecord;
+}
 /** The run's worker wait in the legacy `WorkerWait` shape (`workerWaitView`): since
  *  hearsay-tools/cezarion#1235 phase 3a an agent's worker wait is a `worker` entry in the list. */
-export const waitOf = (run: RunRecord | undefined): WorkerWait | undefined => run ? workerWaitView(run) : undefined;
+export const waitOf = (run: RunRecord | undefined): WorkerWait | undefined => {
+  const decoded = decodedRun(run);
+  return decoded ? workerWaitView(decoded) : undefined;
+};
 /** The newest settled worker/request wait (`lastWaits`), in the legacy shape: what `delegation.lastWait` was. */
 export const lastWaitOf = (run: RunRecord | undefined): WorkerWait | undefined => {
-  const entry = (run?.lastWaits ?? []).filter((wait): wait is DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry =>
+  const entry = (decodedRun(run)?.lastWaits ?? []).filter((wait): wait is DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry =>
     (wait.kind === 'task' && wait.relation === 'supervised' && hasTaskDeadline(wait))
     || (wait.kind === 'request' && hasRequestDeadline(wait))).at(-1);
   return entry ? workerWaitEntryToLegacy(entry) : undefined;
 };
 /** The open worker/request entry of a run, for fixtures that move its deadline. */
 export const workerEntryOf = (run: RunRecord | undefined): TaskWaitEntry | RequestWaitEntry | undefined =>
-  (run?.waits ?? []).filter((wait): wait is TaskWaitEntry | RequestWaitEntry =>
+  (decodedRun(run)?.waits ?? []).filter((wait): wait is TaskWaitEntry | RequestWaitEntry =>
     ((wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request') && wait.phase === 'open').at(-1);
 /** The root took input that is not its workers' own messages. An idle worker tells its parent why it
  *  parked (hearsay-tools/cezarion#1327, hearsay-tools/cezarion#2410); a wake's own input is what a

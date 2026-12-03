@@ -5,6 +5,7 @@ import {
   peerResultFromTaskWait,
   storedPeerWaitEntrySchema,
   storedWorkerWaitEntrySchema,
+  taskWaitEntrySchema,
   taskWaitExtraSchema,
   type RequestWaitEntry,
   type StoredPeerWaitEntry,
@@ -306,6 +307,15 @@ function defaultSupervisedOutcomes(stored: StoredWorkerWaitEntry): TaskWaitOutco
   }));
 }
 
+function applyValidatedExtra(
+  extra: TaskWaitExtra | undefined,
+  build: (extra: TaskWaitExtra | undefined) => TaskWaitEntry,
+): TaskWaitEntry {
+  const candidate = build(extra);
+  if (extra === undefined || taskWaitEntrySchema.safeParse(candidate).success) return candidate;
+  return build(undefined);
+}
+
 function decodeStoredSupervisedWait(
   rawEntry: unknown,
   stored: StoredWorkerWaitEntry,
@@ -314,20 +324,20 @@ function decodeStoredSupervisedWait(
   operationId?: string,
 ): TaskWaitEntry {
   const extra = matchExtra(extras, location, rawEntry, stored.id, operationId);
-  return {
+  return applyValidatedExtra(extra, (applied) => ({
     ...copyWaitBase(stored),
     kind: 'task',
     ...(stored.deadline !== undefined ? { deadline: stored.deadline } : {}),
     ...(stored.timeoutSeconds !== undefined ? { timeoutSeconds: stored.timeoutSeconds } : {}),
     ids: stored.workerIds ?? [],
     mode: stored.mode ?? 'any',
-    for: extra?.for ?? ['settled'],
+    for: applied?.for ?? ['settled'],
     relation: 'supervised',
-    revisions: extra?.revisions ?? (stored.revisions ?? []).map(({ workerId, revision }) => ({ taskId: workerId, revision })),
-    outcomes: extra?.outcomes ?? defaultSupervisedOutcomes(stored),
+    revisions: applied?.revisions ?? (stored.revisions ?? []).map(({ workerId, revision }) => ({ taskId: workerId, revision })),
+    outcomes: applied?.outcomes ?? defaultSupervisedOutcomes(stored),
     ...(stored.result !== undefined ? { result: stored.result } : {}),
     ...(stored.wakeInputId !== undefined ? { wakeInputId: stored.wakeInputId } : {}),
-  };
+  }));
 }
 
 function decodeStoredWorkerWait(
@@ -353,20 +363,20 @@ function decodeStoredPeerWait(
   const result = stored.result
     ? { reason: stored.result.reason === 'timeout' ? 'timeout' as const : 'outcome' as const }
     : undefined;
-  return {
+  return applyValidatedExtra(extra, (applied) => ({
     ...copyWaitBase(stored),
     kind: 'task',
     deadline: stored.deadline,
     timeoutSeconds: stored.timeoutSeconds,
     ids: stored.peerIds,
-    mode: extra?.mode ?? 'any',
-    for: extra?.for ?? ['message', 'settled'],
+    mode: applied?.mode ?? 'any',
+    for: applied?.for ?? ['message', 'settled'],
     relation: 'peer',
-    revisions: extra?.revisions ?? stored.peerIds.map((taskId) => ({ taskId, revision: 0 })),
-    outcomes: extra?.outcomes ?? defaultPeerOutcomes(stored),
+    revisions: applied?.revisions ?? stored.peerIds.map((taskId) => ({ taskId, revision: 0 })),
+    outcomes: applied?.outcomes ?? defaultPeerOutcomes(stored),
     ...(result !== undefined ? { result } : {}),
-    ...(extra?.wakeInputId !== undefined ? { wakeInputId: extra.wakeInputId } : {}),
-  };
+    ...(applied?.wakeInputId !== undefined ? { wakeInputId: applied.wakeInputId } : {}),
+  }));
 }
 
 function decodeWaitEntry(

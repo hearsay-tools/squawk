@@ -211,4 +211,42 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     const reencoded = encodeStoredRunRecord(roundTripped!.run);
     expect((reencoded.taskWaitExtras as TaskWaitExtra[])).toHaveLength(1);
   });
+
+  it('drops an extra whose merged wait violates taskWaitEntrySchema while keeping the valid schema-16 wait and receipt', () => {
+    const opId = '33333333-3333-4333-8333-333333333333';
+    const twoPeers = makePeerWait({
+      ids: [P1, P2],
+      mode: 'any',
+      for: ['message', 'settled'],
+      revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }],
+    });
+    const supervised = makeTaskWait({ id: W2, ids: [W1], for: ['settled'] });
+    const run = makeRunRecord({
+      waits: [twoPeers, supervised],
+      waitRegistrations: [{
+        operationId: opId,
+        requestHash: 'a'.repeat(64),
+        deduplicated: false,
+        wait: twoPeers,
+      }],
+    });
+    const stored = encodeStoredRunRecord(run);
+    const storedPeer = (stored.waits as unknown[])[0]!;
+    const storedSupervised = (stored.waits as unknown[])[1]!;
+    const storedReceiptPeer = (stored.waitRegistrations as Array<{ wait: unknown }>)[0]!.wait;
+
+    // Matching-basis extras that individually pass taskWaitExtraSchema but violate taskWaitEntrySchema once merged.
+    stored.taskWaitExtras = [
+      { waitId: twoPeers.id, location: 'wait', basis: entryBasis(storedPeer), mode: 'one' },
+      { waitId: twoPeers.id, location: 'receipt', operationId: opId, basis: entryBasis(storedReceiptPeer), mode: 'one' },
+      { waitId: supervised.id, location: 'wait', basis: entryBasis(storedSupervised), for: ['message'] },
+    ];
+
+    const parsed = parseRunRecords([stored]);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    const decoded = parsed.data[0]!;
+    expect(decoded.waits).toEqual([twoPeers, supervised]);
+    expect(decoded.waitRegistrations?.[0]?.wait).toEqual(twoPeers);
+  });
 });
