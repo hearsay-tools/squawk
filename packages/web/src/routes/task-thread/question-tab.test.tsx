@@ -1,4 +1,5 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import type { ApiRun, RunEvent } from '@open-mercato/cezar-api-client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -26,6 +27,8 @@ vi.mock('@/api/live-workspace-source', () => ({
 }))
 
 import { PreviewSplit } from './preview/preview-split'
+import { deriveTaskPage } from './preview/task-page'
+import { questionCapability } from './preview/task-preview-layout'
 import { QuestionPaneContext, QuestionPaneSlot } from './question-pane'
 import { TaskQuestionRoute } from './question-tab'
 import { resetActivityDisclosureForTests } from './run-activity-dock'
@@ -304,5 +307,41 @@ describe('the answer draft reads the Question tab\'s rule, questionWaits (hearsa
     expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
     view.rerender(session(history(oneQuestion), run))
     expect(screen.queryByRole('textbox', { name: 'Additional comments (optional)' })).toBeNull()
+  })
+})
+
+/** A worker's routed question that closed unanswered (hearsay-tools/squawk#4797): its parent
+ *  stopped, the worker parks on nothing, and the server settled the wait shown for it. */
+const closedRouted = [...routed, event(4, 'human-ask-closed', { askSeq: 2, reason: 'parent-stopped' })]
+const WORKER: ApiRun['delegation'] = { role: 'worker', parentRunId: 'parent-1', permissions: [],
+  workspace: { ownerRunId: 'r1', resourceId: 'r1', kind: 'owned-isolated', path: '/r1', branch: 'r1', baselineSha: 'a'.repeat(40) } }
+const closedWorker = () => taskRun({
+  delegation: WORKER,
+  waits: [{ ...openQuestionWait(2), phase: WAIT_PHASE.cancelled, cancelledAt: '2026-12-03T12:01:00.000Z' }],
+})
+/** What the task layout derives for `/tasks/:id/question` (`TaskPreviewLayout`). */
+const questionRoute = (run: ApiRun) => {
+  const question = questionCapability(run, false)
+  return { question, layout: deriveTaskPage({ route: 'question', sidePane: false, savedSideTab: null, wide: true, preview: true, report: undefined, question }) }
+}
+
+describe('a worker question that closed unanswered (hearsay-tools/squawk#4797)', () => {
+  it('shows the Question tab while the routed question waits', () => {
+    const { question, layout } = questionRoute(taskRun({ delegation: WORKER }))
+    expect(question).toBe(true)
+    expect(layout).toMatchObject({ route: 'question', redirect: false, main: 'route' })
+  })
+
+  it('shows no Question tab once the close settled its wait, and /tasks/:id/question goes to Session', () => {
+    const { question, layout } = questionRoute(closedWorker())
+    expect(question).toBe(false)
+    expect(layout).toMatchObject({ route: 'session', redirect: true, main: 'session', side: null })
+  })
+
+  it('Session pins no question card for the closed question', async () => {
+    const run = closedWorker()
+    render(page(<WholePage run={run} events={closedRouted} />, '/tasks/r1'))
+    await waitFor(() => expect(dock()).not.toBeNull())
+    expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
   })
 })
