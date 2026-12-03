@@ -24,7 +24,7 @@ rule: a tab picks the view, and one switch decides if Session stays beside it.
 After this work:
 
 1. **Every view is a tab.** The tab row holds Session, Activity, Changes, Commits, Files,
-   Preview and each linked PR and issue. An open report is a tab too.
+   Preview, each linked PR and issue, and each report that the task published.
 2. **Side pane off: the selected tab takes the whole page.** This is how the tabs work today.
 3. **Side pane on, from 1280 px: Session stays on the left and the selected tab shows on the
    right.** The browser remembers the switch and the tab, so the next task opens the same way.
@@ -46,7 +46,7 @@ Three more surfaces open from the right today, each as a modal sheet with its ow
 
 The same rule covers them:
 
-6. **Inside a task, a view is a tab.** A pending question is a tab. A subagent or a worker
+6. **Inside a task, a view is a tab.** A pending question is a tab. A subagent or a supervised task
    opens inside the Activity tab, where its row is.
 7. **Outside a task, one sheet.** The Activity pages keep the triage drawer, because no task
    page is under it. It has one width.
@@ -65,10 +65,14 @@ The same rule covers them:
 - **Fixed tab**: Activity, Changes, Commits, Files or Preview. Every task has the first four;
   Preview shows where the host can preview and the task has a worktree. A linked PR, a
   linked issue and a report are not fixed tabs.
-- **Open tab**: Question or Report. It shows only while its item exists. It is not a fixed
-  tab, so the side pane does not remember it.
-- **Agent**: a subagent or a worker of the task. An agent is a row of Activity. It is never a
-  tab.
+- **Open tab**: Question. It shows only while a question waits. It is not a fixed tab, so the
+  side pane does not remember it.
+- **Report tab**: the tab of one report that the task published. It is not a fixed tab and
+  not an open tab. It behaves like a linked PR.
+- **Supervised task**: a task that this task supervises, however it started. A worker is one
+  today.
+- **Agent**: a subagent of the task, or a supervised task. An agent is a row of Activity. It
+  is never a tab.
 - **Question view**: what the Question tab and the triage drawer show for one pending
   question.
 
@@ -77,22 +81,25 @@ The same rule covers them:
 ### Tabs
 
 The order has three groups: Session and the fixed tabs (Activity, Changes, Commits, Files,
-Preview); the open tabs (Question, then Report); the linked items and the `+N` menu. A fixed
-tab never moves when an open tab appears. When the row runs out of room, the linked items
-fold into `+N` first, as today. A tab is a link to its route, as today.
+Preview); the open tab (Question); the linked items and the `+N` menu. The linked items are
+the linked PRs and issues in today's order, then the report tabs, newest first. A fixed tab
+never moves when the open tab or a report tab appears. When the row runs out of room, the
+linked items, report tabs included, fold into `+N` first, as today. A tab is a link to its
+route, as today.
 
 | View | Route | State |
 | --- | --- | --- |
 | Session | `/tasks/:id` | exists |
 | Activity | `/tasks/:id/activity` | new |
-| Activity, on one agent | `/tasks/:id/activity/agent/:agentId`, `/tasks/:id/activity/worker/:workerId` | new |
+| Activity, on one agent | `/tasks/:id/activity/agent/:agentId`, `/tasks/:id/activity/task/:taskId` | new |
 | Changes | `/tasks/:id/changes` | exists |
 | Commits | `/tasks/:id/commits`, `/tasks/:id/commits/:sha` | exists |
 | Files | `/tasks/:id/files` | exists |
 | Preview | `/tasks/:id/preview` | new |
 | PR, issue | `/tasks/:id/pr/:n`, `/tasks/:id/issue/:n` | exists |
 | Question | `/tasks/:id/question` | new |
-| Report | `/tasks/:id/report` | exists as a full-screen reader |
+| Report | `/tasks/:id/report/:reportId` | new |
+| An HTML file of the worktree | `/tasks/:id/report?path=…` | exists as a full-screen reader |
 
 The Preview tab shows under the rule of today's Preview button: the run has a worktree and
 `previewAvailable` holds. Its label is today's `previewToggleLabel` (`Preview`,
@@ -145,7 +152,7 @@ beside Session when it is on; otherwise the view takes the whole page.
 | Any other file link | Opens Files. | Opens Files. |
 | `Show context` on the pending question (`Context` on a phone) | Opens the context in a sheet. | Slice 7: goes to `/tasks/:id/question`. |
 | A subagent row in the transcript or in the Activity popover | Opens the subagent sheet. | Slice 8: goes to `/tasks/:id/activity/agent/:agentId`. |
-| `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: opens the report as a tab. Until then, no change; see [Report until slice 6](#report-until-slice-6). |
+| `Read report` on a report card | Opens the report in the pane, on top of what the pane shows. | Slice 6: goes to `/tasks/:id/report/:reportId`, the report's tab. Until then, no change; see [Report until slice 6](#report-until-slice-6). |
 
 ### Preview
 
@@ -175,6 +182,27 @@ pane through `?report=`, as today:
 
 `PREVIEW_DOCK_QUERY` and the report's takeover stay in the code until slice 6, which removes
 both.
+
+### Reports
+
+A report is not ephemeral. The user comes back to it, so each report is a tab like any other.
+
+- Each report that the task published is its own tab. The tab shows while the report exists.
+  Its label is the report title.
+- The tabs come from the task's published report artifacts: the rows that the Reports page
+  lists for this task (`reportSchema` in `packages/contract/src/reports.ts`: id, runId, title,
+  createdAt). Slice 6 reads them through the task's artifact list (`/runs/:id/artifacts`).
+- The route is `/tasks/:id/report/:reportId`. `reportId` is the report's `id`. It is the
+  artifact id that `?report=` and `?artifact=` carry today, so the identifier does not change;
+  only its place moves from the query to the path. The Reports page links to this route.
+- `/tasks/:id/report?path=…` stays the full-screen reader for an HTML file of the worktree,
+  opened from Files. Such a file is not a published report and gets no tab.
+- A report tab behaves like a linked PR. With the side pane off it takes the whole page. With
+  the side pane on it shows on the right, beside Session. It never becomes the saved side tab
+  (`cez-side-tab`).
+- `Read report` on a card goes to the report's tab. The report no longer covers another pane.
+- A route that names a report the task does not have goes to `/tasks/:id` and replaces the
+  history entry. It waits until the report list has loaded.
 
 ### Activity
 
@@ -226,11 +254,20 @@ Frames Q1 to Q4 show this section.
 
 ### Subagents and workers in Activity
 
-Frames G1 to G3 show this section. A subagent and a worker are the same kind of thing: an
-agent that works for this task. Both are rows of Activity today, and they behave in two
-ways: a subagent row opens a sheet, and a worker row is a link that leaves the task.
+Frames G1 to G3 show this section. A subagent and a supervised task are the same kind of
+thing: an agent that works for this task. Both are rows of Activity today, and they behave
+in two ways: a subagent row opens a sheet, and a worker row is a link that leaves the task.
 
-- A click on a subagent row or a worker row opens that agent inside the Activity view. The
+- Activity lists every task that this task supervises, however it started. The cockpit reads
+  that list through the server read model `RunRelationships`
+  (`packages/cezar/src/server/run-relationships.ts`). The contract helper `listsWorkers`
+  (`packages/contract/src/delegation.ts`) decides if the section shows. The cockpit never
+  reads the list from `delegation` fields. E5 of hearsay-tools/squawk#4589 then changes the
+  source behind the read model; the cockpit does not change for it.
+- New routes and components carry the name "task", not "worker". The section label stays
+  "Workers" until E6 of hearsay-tools/squawk#4589 decides the words.
+- A click on a subagent row or a supervised task's row opens that agent inside the Activity
+  view. The
   list gives way to the agent's transcript under a back row. The back row holds `Activity`
   (back to the list), the agent's name and its state.
 - The agent view is part of the Activity tab. The Activity tab stays marked, and the tab row
@@ -238,13 +275,17 @@ ways: a subagent row opens a sheet, and a worker row is a link that leaves the t
   the saved side tab is Activity.
 - A subagent's transcript is `SessionTranscript` over `subagentEntries`, as in today's sheet.
   It keeps what the sheet does: a pending question or permission request of the subagent
-  renders in place, and a report card opens the report.
-- A worker's transcript is `SessionTranscript` over the worker run's own events. It is read
-  only: no composer and no answer controls. The back row holds `Open task`, which goes to the
-  worker's own task page. A question that the worker routed to its parent shows as it does
-  on the worker's page.
+  renders in place, and a report card goes to the report's tab.
+- A supervised task's row goes to `/tasks/:id/activity/task/:taskId`. It shows a read-only
+  transcript of that task: `SessionTranscript` over the task's own events, with no composer
+  and no answer controls. Every supervised task gets the same view, however it started. The
+  back row holds `Open task`, which goes to that task's own page.
+- A question that the supervised task asked its supervisor shows as it does on that task's
+  page. Until E5 of hearsay-tools/squawk#4589 it is a ledger request, and the read-only
+  `RoutedAsk` card shows it. After E5 it is an ordinary pending ask on the asking task.
 - The same click from another place goes to the same route: an agent row in the Session
-  transcript, and an agent or worker row in the Activity popover. The popover closes.
+  transcript, and a subagent row or a supervised task's row in the Activity popover. The
+  popover closes.
 - The browser's Back returns from the agent view to the list. A route that names an agent the
   task does not have shows the list.
 - The Activity pages (project and global) do not change here. Their rows still open the task.
@@ -287,7 +328,7 @@ bar and the tab row. The tabs work on a phone as they do on desktop with the sid
 - A pending question adds the Question tab, as on desktop. The pinned card keeps its fold
   (hearsay-tools/squawk#4584). Its `Context` button goes to the Question tab; no sheet opens.
   The Question view's card does not fold: the context scrolls above it.
-- A subagent row or a worker row opens the agent view as a page under the header, with the
+- A subagent row or a supervised task's row opens the agent view as a page under the header, with the
   back row.
 
 Frames P1 to P7 show the phone. P3 shows the cost of the Preview tab: on a 760 px screen the
@@ -321,12 +362,13 @@ preview loses 100 px of height to the two header rows.
   holds the status, Archive and the menu. At 390 px the tab row lists the same tabs, the top
   bar has no Preview icon, and the Preview tab shows the preview under the header. While a
   question waits, a Question tab shows the context above the answer controls, on the whole
-  page or beside Session. A subagent row and a worker row open inside Activity. No sheet
-  opens on the task page, and the Activity pages' drawer is 576 px wide.
+  page or beside Session. Each report of the task is a tab. A subagent row and a supervised
+  task's row open inside Activity. No sheet opens on the task page, and the Activity pages'
+  drawer is 576 px wide.
 - Proof: a browser spec walks every tab in both modes at 1440 px, and with no side pane at
   1024 px and 390 px. It reads the panes, the pressed state and the URL. A second browser
   spec answers a question from the Question view in both modes, after it chose an option in
-  Session, and opens a subagent and a worker from their rows. Unit tests pin the case tables
+  Session, and opens a subagent and a supervised task from their rows. Unit tests pin the case tables
   below.
 - Failure: at 1024 px with the saved choice on, the switch does not render and `/tasks/:id/changes`
   shows Changes on the whole page with no Session pane.
@@ -344,6 +386,14 @@ preview loses 100 px of height to the two header rows.
   work goes in this spec and epic. The owner rejected a tab for each subagent ("subagents
   are more like workers than other tabs") and chose that subagents and workers both open
   inside Activity.
+- On 2026-12-03 the owner decided that each report is a tab: "reports are not ephemeral",
+  the user comes back to a report, and the project Reports list made a task's report hard to
+  find. A report tab "should be treated as anything else that's a tab".
+- On 2026-12-03 the owner asked to align Activity with hearsay-tools/squawk#4589
+  (`2026-11-30-task-supervision-primitives.md`). Its planner gave the rules: Activity lists
+  every supervised task through `RunRelationships` and `listsWorkers`, the route is
+  `/tasks/:id/activity/task/:taskId`, the view is the same read-only transcript for every
+  supervised task, and the "Workers" label waits for E6.
 - The sheets and the question, read on `main` at `c5e8f785e`:
   - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
     `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
@@ -405,10 +455,12 @@ parallel.
 5. **Commits and Files in the side pane.** Their lists, sticky chrome and scroll memory
    accept `[data-scroll-root]`. The Changes toolbar (`GitToolbar`) shows in the side pane.
    After this slice the switch renders on every tab.
-6. **Report as a tab.** `Read report` goes to the report's route. A `Report` tab shows while
-   a report is open. With the side pane on it shows beside Session; with it off it takes the
-   whole page. The report no longer covers another pane. Remove the report's takeover and
-   `PREVIEW_DOCK_QUERY`.
+6. **Report tabs.** Add `/tasks/:id/report/:reportId` and one tab for each report that the
+   task published, labelled with the report title, newest first, after the linked PRs and
+   issues. `Read report` and the Reports page go to that route. With the side pane on the
+   report shows beside Session; with it off it takes the whole page. It never becomes the
+   saved side tab. The report no longer covers another pane. Remove `?report=`, the report's
+   takeover and `PREVIEW_DOCK_QUERY`.
 
 7. **Question tab.** Add `/tasks/:id/question`, the Question tab and the Question view, on
    the whole page, in the side pane and on a phone. Move the answer draft from the card to
@@ -417,8 +469,11 @@ parallel.
 8. **Subagents inside Activity.** Add `/tasks/:id/activity/agent/:agentId`. The subagent rows
    in Activity, in the Activity popover and in the Session transcript go to it. Remove
    `SubagentSheet`.
-9. **Workers inside Activity.** Add `/tasks/:id/activity/worker/:workerId` with the read-only
-   worker transcript and `Open task`. The worker rows go to it.
+9. **Supervised tasks inside Activity.** Add `/tasks/:id/activity/task/:taskId` with the
+   read-only transcript of the supervised task and `Open task`. The list comes from
+   `RunRelationships`, and `listsWorkers` decides if the section shows; no component reads
+   `delegation` fields. Every supervised task's row goes to the route. The "Workers" label
+   stays.
 10. **One sheet on the Activity pages.** The triage drawer is 576 px wide. Its `Needs answer`
     body is the Question view. `Open task` goes to the Question tab for that row.
 
@@ -451,7 +506,9 @@ and the run; no component masks the result.
 | Open `/tasks/:id/preview`; the task has no worktree | any | The page goes to `/tasks/:id` with a replaced history entry. With the side pane on and saved tab Preview: Session and Changes. |
 | Open `/tasks/:id/preview`; the host cannot preview (for example under a host prefix) | any | The same: `/tasks/:id`. No Preview tab shows. |
 | The worktree is removed while `/tasks/:id/preview` shows | any | The same: `/tasks/:id`. The saved target stays, for a Continue that restores the worktree. |
-| Open a report (`?report=`) with the side pane on, before slice 6 | on, saved tab | Session and the report. The side tab shows again when the report closes. |
+| Open `/tasks/:id/report/:reportId`, side pane off | any | The report, whole page. |
+| Open `/tasks/:id/report/:reportId`, side pane on, saved tab Changes | on, Changes | Session and the report. The saved tab stays Changes. |
+| Open `/tasks/:id/report/:reportId`; the task has no report with that id | any | The page goes to `/tasks/:id` with a replaced history entry. It waits until the report list has loaded. |
 | A saved preview target names a server that is no longer registered | the target | The Preview chooser. Nothing starts: a restored target never carries `run`. |
 | An old `cez-preview-tasks` entry has `open: true` | the entry | The field is not read. The route decides if Preview shows. |
 | `cez-split-workbench` is `on` from an older version | not read | Side pane off. |
@@ -467,8 +524,8 @@ and the run; no component masks the result.
 | Open `/tasks/:id/activity/agent/:agentId`, side pane on | on, any saved tab | Session and the agent view. The saved tab becomes Activity. |
 | Open `/tasks/:id` after that, side pane on | on, Activity | Session and the Activity list. The agent is not remembered. |
 | Open `/tasks/:id/activity/agent/:agentId`; the id names no agent of the task (also while the history still loads older events) | any | The Activity list, once the history that can hold the agent has loaded. Until then, a loading row. The URL does not change. |
-| Open `/tasks/:id/activity/worker/:workerId`; the id is not a worker of this task | any | The Activity list. |
-| Open `/tasks/:id/activity/worker/:workerId`; the worker's history was deleted | any | The back row with `Open task` hidden, and a line that says the worker's history is gone. |
+| Open `/tasks/:id/activity/task/:taskId`; `RunRelationships` does not list the task as supervised by this task | any | The Activity list. |
+| Open `/tasks/:id/activity/task/:taskId`; the supervised task's history was deleted | any | The back row with `Open task` hidden, and a line that says the task's history is gone. |
 
 ### Removed rule text
 
