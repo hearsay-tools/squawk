@@ -149,8 +149,8 @@ export function useItemTabFit<Tab extends ItemTab>(
   })
 
   const observer = useRef<ResizeObserver | null>(null)
-  /** The folded row's parts width, read after each render that is not a measure. */
-  const folded = useRef(0)
+  /** The folded row's parts width, read on the first render after the measure that set `fit`. */
+  const folded = useRef<{ fit: Fit | null; width: number }>({ fit: null, width: 0 })
   useLayoutEffect(() => {
     const element = row.current
     if (!enabled || !element || typeof ResizeObserver === 'undefined') return
@@ -158,7 +158,7 @@ export function useItemTabFit<Tab extends ItemTab>(
       const current = fitRef.current
       if (!current) return
       const resized = element.clientWidth !== current.width
-      if (resized || Math.abs(partsWidth(element) - folded.current) > SLACK) flushSync(() => setFit(null))
+      if (resized || Math.abs(partsWidth(element) - folded.current.width) > SLACK) flushSync(() => setFit(null))
     })
     observer.current = instance
     instance.observe(element)
@@ -178,7 +178,16 @@ export function useItemTabFit<Tab extends ItemTab>(
     for (const part of watched.current) if (!parts.has(part)) instance.unobserve(part)
     for (const part of parts) instance.observe(part)
     watched.current = parts
-    if (!measuring) folded.current = partsWidth(element)
+  })
+  // The first render after a measure keeps the folded width. A later render that changes a part's
+  // width (Preview's servers) measures again before paint; the observer covers changes outside
+  // React (a status glyph, a web font).
+  useLayoutEffect(() => {
+    const element = row.current
+    if (!enabled || !element || measuring || !fit) return
+    const width = partsWidth(element)
+    if (folded.current.fit !== fit) folded.current = { fit, width }
+    else if (Math.abs(width - folded.current.width) > SLACK) setFit(null)
   })
 
   const settled = enabled && !measuring && fit !== null

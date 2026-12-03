@@ -63,7 +63,7 @@ describe('fittingItemCount', () => {
  * measuring), then the switch. jsdom has no layout: each element reports its `data-width` and
  * the row its `data-room`.
  */
-function Row({ tabs, active, room, enabled = true, renders }: { tabs: ItemTab[]; active: TaskItemTab | null; room: number; enabled?: boolean; renders: string[] }) {
+function Row({ tabs, active, room, enabled = true, changes = 100, renders }: { tabs: ItemTab[]; active: TaskItemTab | null; room: number; enabled?: boolean; changes?: number; renders: string[] }) {
   const ref = useRef<HTMLDivElement>(null)
   const fit = useItemTabFit(ref, tabs, active, 'layout', enabled)
   const { inline, overflow } = visibleItemTabs(tabs, active, fit.max)
@@ -71,7 +71,7 @@ function Row({ tabs, active, room, enabled = true, renders }: { tabs: ItemTab[];
   return (
     <div ref={ref} data-testid="row" data-room={room}>
       <span data-width={100}>Session</span>
-      <span data-width={100}>Changes</span>
+      <span data-width={changes}>Changes</span>
       {inline.map((tab) => <span key={itemKey(tab)} data-item={itemKey(tab)} data-width={80}>{itemKey(tab)}</span>)}
       {overflow.length > 0 || (fit.measuring && tabs.length > 0) ? <button type="button" data-slot="run-tabs-more" data-width={30}>+{overflow.length}</button> : null}
       <span data-width={50}>Switch</span>
@@ -177,12 +177,26 @@ describe('useItemTabFit', () => {
     expect(renders.at(-1)).toBe('0+0 scrolls')
   })
 
-  it('unfolds when a part shrinks while the row keeps its width', () => {
+  it('folds again when a render changes a part while the row keeps its width', () => {
     const renders: string[] = []
     // 440: the trigger and two items fit, all three do not (490).
+    const { container, rerender } = render(<Row tabs={three} active={null} room={440} renders={renders} />)
+    expect(inlineItems(container)).toEqual(['pr#1', 'pr#2'])
+    // A shorter part (Preview's servers in the real row): Changes takes 50, so all three fit.
+    rerender(<Row tabs={three} active={null} room={440} changes={50} renders={renders} />)
+    expect(inlineItems(container)).toEqual(['pr#1', 'pr#2', 'pr#3'])
+    expect(more(container)).toBeNull()
+    // A longer one: Changes takes 150, so one item and the trigger fit (250 + 80 + 50 + 30 = 410).
+    rerender(<Row tabs={three} active={null} room={440} changes={150} renders={renders} />)
+    expect(inlineItems(container)).toEqual(['pr#1'])
+    expect(more(container)).toBe('+2')
+  })
+
+  it('unfolds when a part shrinks outside React while the row keeps its width', () => {
+    const renders: string[] = []
     const { container } = render(<Row tabs={three} active={null} room={440} renders={renders} />)
     expect(inlineItems(container)).toEqual(['pr#1', 'pr#2'])
-    // A shorter label: Changes takes 50 instead of 100, so all three fit in 440.
+    // A web font that loads: Changes takes 50 instead of 100, so all three fit in 440.
     container.querySelector<HTMLElement>('[data-width="100"]:nth-child(2)')!.dataset.width = '50'
     act(() => observers.at(-1)!.callback([], observers.at(-1) as unknown as ResizeObserver))
     expect(inlineItems(container)).toEqual(['pr#1', 'pr#2', 'pr#3'])
