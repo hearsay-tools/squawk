@@ -28,8 +28,10 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 1. **No plugin API without a first-party feature that moves onto it.** A register call arrives
    in the same change as the built-in feature that uses it.
 2. **The three rules of ADR 0065 bind.** Built-in features use the same API as outside plugins.
-   Zero config stays. The API promise starts when Squawk installs plugin packages from npm or git
-   (ADR 0065 rule 3 as amended on 2026-11-24); until then the plugin API and runner kit are
+   Zero config and no extra dependencies stay for core and built-in plugins, while anything that
+   requires configuration or extra dependencies ships as an external plugin (ADR 0065 rule 2 as
+   amended on 2026-12-03). The API promise starts when Squawk installs plugin packages from npm or
+   git (ADR 0065 rule 3 as amended on 2026-11-24); until then the plugin API and runner kit are
    unstable.
 3. **Each step shrinks a list.** A step's acceptance names the entries it removes from
    `packages/cezar/src/lint/layer-import.baseline.json` or from another shrink-only baseline.

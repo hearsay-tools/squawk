@@ -38,9 +38,14 @@ Three rules bind the later steps:
 1. **Built-in features use the same API as outside plugins.** A feature that ships with Squawk
    gets no private hook into the core. When a feature needs something from the core, the API
    gains it for every plugin.
-2. **Zero config stays.** A plugin is discovered or ships enabled, as
-   [AGENTS.md § Zero config](../../AGENTS.md#zero-config) says. No plugin needs a setting before
-   it works.
+2. **Zero config and no extra dependencies stay for core and built-in plugins.** Core and built-in
+   plugins ship enabled or discover what is present with no required configuration, system library,
+   native dependency, external service, or feature-specific runtime dependency, as
+   [AGENTS.md § Zero config](../../AGENTS.md#zero-config) and [VISION.md](../../VISION.md) say.
+   Anything that requires configuration to work or extra dependencies — including first-party
+   features — ships as an external plugin installed outside `@hearsay-tools/squawk`; a missing
+   config or broken plugin still degrades or skips cleanly instead of failing boot.
+   (Amended 2026-12-03 by owner decision. The rule first applied zero config to every plugin.)
 3. **The API promise starts when Squawk installs plugin packages from npm or git.** Until then,
    the plugin API and the runner kit (`@hearsay-tools/squawk/plugin` and its subpaths) are
    unstable: they can change in any release, under the repository's no-compatibility rule. This

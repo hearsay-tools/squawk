@@ -13,7 +13,7 @@ Four pnpm workspaces live under a `private` root ([pnpm-workspace.yaml](pnpm-wor
 
 - **Cross-package imports:** Import by workspace package name, never relative paths across packages.
 - **Contract value imports:** Import contract *values* from their module subpath (`@open-mercato/cezar-contract/<module>` in service; `@open-mercato/cezar-api-client/contract/<module>` in web), never the package root. Import *types* from package roots with `import type` ([docs/areas/http-api.md](docs/areas/http-api.md)).
-- **Dependencies:** Declare each dependency in the workspace that imports it; the root `package.json` holds only cross-workspace dev tooling.
+- **Dependencies:** Declare each dependency in the workspace that imports it; the root `package.json` holds only cross-workspace dev tooling. Keep core and built-in plugins inside `packages/cezar` free of required configuration, system libraries, native addons, external services, and feature-specific runtime dependencies; ship anything that needs them as an external plugin outside `@hearsay-tools/squawk` ([VISION.md](VISION.md), [ADR 0065](docs/adr/0065-define-the-core-by-a-layer-map.md)).
 
 ## Naming and imports
 
