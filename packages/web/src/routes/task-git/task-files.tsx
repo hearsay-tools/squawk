@@ -2,8 +2,8 @@ import { FileTextIcon, FolderTreeIcon } from 'lucide-react'
 import { ChevronRightIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { useNavigationType, useParams, useSearchParams } from 'react-router'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { ApiError } from '@/api/client'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
@@ -16,6 +16,7 @@ import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { worktreeRelative } from '../task-thread/file-links'
 import { TaskFileScope } from '../task-thread/task-file-scope'
 import { LinkedFilePreview } from './linked-file-preview'
+import { reportTabPath, usePublicationKind } from './publication-link'
 import { FilesTree } from './files-tree'
 import { FolderMemoryContext, useFilesViewGeneration, useFilesViewMemory } from './files-view-memory'
 import { GitTabLoadError, GitTabLoading } from './git-tab-loading'
@@ -32,13 +33,14 @@ export function TaskFilesRoute() {
 }
 
 /** Whether the selected file's preview has loaded or failed. It reads the same queries as
- *  LinkedFilePreview (shared cache): a return to Files restores the main pane's offset against the
- *  loaded preview, so it waits for it as well as for the root listing. */
+ *  LinkedFilePreview and PublicationGate (shared cache): a return to Files restores the main
+ *  pane's offset against the loaded preview, so it waits for it as well as for the root listing. */
 function usePreviewSettled(runId: string, path: string | null, artifactId: string | null, conflict: boolean): boolean {
   const live = useFileLink(runId, conflict || artifactId !== null ? null : path)
   const published = useArtifact(runId, conflict ? null : artifactId)
+  const publication = usePublicationKind(runId, conflict ? null : artifactId || null)
   if (conflict || (path === null && artifactId === null)) return true
-  return !(artifactId !== null ? published : live).isPending
+  return !(artifactId !== null ? published : live).isPending && publication !== 'pending'
 }
 
 /**
@@ -109,10 +111,26 @@ function FilesView({ run }: { run: ApiRun }) {
         <PublishedArtifactsSection artifacts={artifacts} artifactId={artifactId} onSelect={id => select('artifact', id)} />
       </>}
     >
-      {conflict ? <p role="alert" className="p-4">Invalid file link: choose either a path or a published artifact.</p> : selected !== null || artifactId !== null || root.isSuccess ? <LinkedFilePreview runId={run.id} path={selected} artifactId={artifactId} worktreePath={run.worktreePath} /> : null}
+      {conflict ? <p role="alert" className="p-4">Invalid file link: choose either a path or a published artifact.</p> : selected !== null || artifactId !== null || root.isSuccess ? <PublicationGate runId={run.id} artifactId={artifactId}><LinkedFilePreview runId={run.id} path={selected} artifactId={artifactId} worktreePath={run.worktreePath} /></PublicationGate> : null}
     </CodeWorkbench>
     <p className="px-4 pb-6 text-xs text-muted-foreground md:px-9">Browsing files is read-only. Worktree contents may differ from your main checkout. Published files are snapshots.</p>
   </ReadingPage>
+}
+
+/**
+ * A publication link for a report goes to the report's tab and replaces the entry, from any source:
+ * a pasted `/files?artifact=` link, or a report row in the published list (hearsay-tools/squawk#4801).
+ * Another artifact stays in Files. So does one whose metadata read failed: Files shows the
+ * artifact's own read, and never sends a link back to `/report?artifact=`, so the two routes
+ * cannot loop. The preview waits for the read, so a report never renders in Files on its way to
+ * its tab; the tree stays mounted, so a selection in Files keeps its place.
+ */
+function PublicationGate({ runId, artifactId, children }: { runId: string; artifactId: string | null; children: ReactNode }) {
+  const location = useLocation()
+  const kind = usePublicationKind(runId, artifactId || null)
+  if (kind === 'pending') return <p role="status" className="p-4">Loading file…</p>
+  if (kind === 'report' && artifactId) return <Navigate replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
+  return children
 }
 
 /** The tree sticks beside the preview and scrolls on its own, sized to the viewport under the
