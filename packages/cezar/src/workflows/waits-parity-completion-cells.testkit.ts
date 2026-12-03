@@ -143,6 +143,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
 
     it(`${runner} U21m a worker message wakes a parent parked on the completion wait and the wait stays open`, async () => {
       const { f, entry } = await completionParkOnMessenger(runner);
+      if (entry.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${entry.kind}`);
       // Inspection shows the parked parent's completion wait, without a deadline (hearsay-tools/cezarion#1301).
       const inspected = await f.inspect();
       expect(inspected).not.toHaveProperty('wait');

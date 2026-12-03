@@ -176,7 +176,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       const other = await worker(p.id, undefined, 'fixture');
       const alias = manager.registerWorkerWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 });
       await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [other.id], timeout_seconds: 600 }), () => workerWaits(p.id).length === 2);
-      expect(workerWaits(p.id).map(wait => [wait.via, wait.ids]).sort()).toEqual([['cez-worker-wait', [w.id]], ['cezar_wait', [other.id]]]);
+      expect(workerWaits(p.id).map(wait => [wait.via, wait.kind === 'task' ? wait.ids : wait.requestIds]).sort()).toEqual([['cez-worker-wait', [w.id]], ['cezar_wait', [other.id]]]);
       expect(workerWaits(p.id).find(wait => wait.via === 'cez-worker-wait')).toMatchObject({ id: alias.id, phase: WAIT_PHASE.open, source: WAIT_SOURCE.agent, deadline: alias.deadline });
       // One engine resolves both, each on its own worker.
       fixtureUpdateRun(w.id, { status: RUN_STATUS.done });

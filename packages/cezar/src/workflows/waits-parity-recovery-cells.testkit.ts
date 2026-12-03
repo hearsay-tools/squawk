@@ -176,6 +176,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       const { p, w } = await parentWithWorker(runner);
       await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
       const wait = workerWaits(p.id)[0]!;
+      if (wait.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${wait.kind}`);
       store.persistence.flush();
       const disk = readPersistedRuns(join(root, '.ai/cezar')).map(row => {
         if (row.id !== p.id) return row;
