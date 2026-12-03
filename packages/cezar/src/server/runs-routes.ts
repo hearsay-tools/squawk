@@ -224,6 +224,36 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
   const delegationService = deps.delegation?.service ?? new DelegationService(deps.workerCleanup);
   delegationService.setDiscovery({ models: modelCatalog, providers: providerStatus });
 
+  const admitOperatorRemoval = (project: ProjectApiEnv['Variables']['project'], id: string, deletion: 'worktree' | 'record') => {
+    const checkout = runCheckout(project, id, 'remove', {
+      claim: 'publish', checksActive: true, deletion,
+      nullClaimError: 'worktree cleanup pending — retry after cleanup is confirmed',
+    });
+    if ('status' in checkout) {
+      if (checkout.status === 404 && project.store.isUnreadable(id)) {
+        return { status: 409 as const, body: { error: UNREADABLE_RUN_ERROR } };
+      }
+      return checkout;
+    }
+    return checkout;
+  };
+
+  const removeOperatorWorkspace = (
+    project: ProjectApiEnv['Variables']['project'],
+    id: string,
+    opts: { captureResult: boolean; recordSurvives: boolean; skipRecordUpdate?: boolean },
+  ) => removeTaskWorkspace(project.root, project.store, id, {
+    mode: 'remove',
+    home,
+    stopActive: false,
+    stopScope: true,
+    discardWork: true,
+    allowHeadOffTaskBranch: true,
+    removeBranch: true,
+    previewHost,
+    ...opts,
+  });
+
   return new Hono<ProjectApiEnv>()
     .post('/runs/wait', jsonZodValidator(taskWaitHttpRequestSchema), async (c) => {
       const { store, manager } = c.get('project');
@@ -896,34 +926,16 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
 
     .post('/runs/:id/remove-worktree', protectFallbackRun('worktree'), async (c) => {
       const project = c.get('project');
-      const { root: repoRoot, store } = project;
       const id = c.req.param('id');
-      const checkout = runCheckout(project, id, 'remove', {
-        claim: 'publish', checksActive: true, deletion: 'worktree',
-        nullClaimError: 'worktree cleanup pending — retry after cleanup is confirmed',
-      });
-      if ('status' in checkout) {
-        if (checkout.status === 404 && store.isUnreadable(id)) return c.json({ error: UNREADABLE_RUN_ERROR }, 409);
-        return c.json(checkout.body, checkout.status);
-      }
+      const checkout = admitOperatorRemoval(project, id, 'worktree');
+      if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { run, release } = checkout;
       try {
         if (taskWorkspaceOf(run).kind === 'project') {
-          store.updateRun(id, { worktreePath: undefined, branch: undefined });
+          project.store.updateRun(id, { worktreePath: undefined, branch: undefined });
           return c.json({ removed: true as const });
         }
-        const outcome = await removeTaskWorkspace(repoRoot, store, id, {
-          mode: 'remove',
-          home,
-          stopActive: false,
-          stopScope: true,
-          discardWork: true,
-          allowHeadOffTaskBranch: true,
-          removeBranch: true,
-          captureResult: true,
-          recordSurvives: true,
-          previewHost,
-        });
+        const outcome = await removeOperatorWorkspace(project, id, { captureResult: true, recordSurvives: true });
         if (outcome.state !== 'complete') {
           return c.json({ error: outcome.error ?? 'the worktree directory could not be removed' }, 409);
         }
@@ -933,39 +945,22 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
 
     .delete('/runs/:id', protectFallbackRun('record'), async (c) => {
       const project = c.get('project');
-      const { root: repoRoot, store } = project;
       const id = c.req.param('id');
-      const checkout = runCheckout(project, id, 'remove', {
-        claim: 'publish', checksActive: true, deletion: 'record',
-        nullClaimError: 'worktree cleanup pending — retry after cleanup is confirmed',
-      });
-      if ('status' in checkout) {
-        if (checkout.status === 404 && store.isUnreadable(id)) return c.json({ error: UNREADABLE_RUN_ERROR }, 409);
-        return c.json(checkout.body, checkout.status);
-      }
+      const checkout = admitOperatorRemoval(project, id, 'record');
+      if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { run, release } = checkout;
       try {
         let teardownWarning: string | undefined;
         if (run.delegation?.role !== 'worker') {
-          const outcome = await removeTaskWorkspace(repoRoot, store, id, {
-            mode: 'remove',
-            home,
-            stopActive: false,
-            stopScope: true,
-            discardWork: true,
-            allowHeadOffTaskBranch: true,
-            removeBranch: true,
-            captureResult: false,
-            recordSurvives: false,
-            skipRecordUpdate: true,
-            previewHost,
+          const outcome = await removeOperatorWorkspace(project, id, {
+            captureResult: false, recordSurvives: false, skipRecordUpdate: true,
           });
           if (outcome.state !== 'complete') {
             return c.json({ error: outcome.error ?? 'worktree cleanup incomplete — retry deletion' }, 409);
           }
           teardownWarning = outcome.teardownWarning;
         }
-        if (!store.retention.deleteRun(id)) {
+        if (!project.store.retention.deleteRun(id)) {
           return c.json({ error: 'history cleanup incomplete — retry deletion' }, 409);
         }
         return c.json({ deleted: true as const, ...(teardownWarning ? { teardownWarning } : {}) });

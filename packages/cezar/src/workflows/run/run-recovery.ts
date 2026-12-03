@@ -122,7 +122,9 @@ export class RunRecovery {
       if (settling) await settling;
     }
     if (familyRootId === undefined) {
-      await recoverInterruptedReclaims(this.context.repoRoot, this.context.store).catch(() => undefined);
+      if (this.context.store.queries.listRunsWithWorktree().some(run => run.workspaceRemoval?.mode === 'reclaim')) {
+        await recoverInterruptedReclaims(this.context.repoRoot, this.context.store).catch(() => undefined);
+      }
       await this.familyReconciler.reconcileRecoveryWorkerFamilies();
     }
     if (this.context.disposed()) return;
