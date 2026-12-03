@@ -120,10 +120,10 @@ function scopeDiagnostic(wait: CiWait, rows: ForgeCheck[], narrowed: boolean, bu
 }
 /**
  * How long a head with no check waits for the next read, or undefined once discovery has ended and
- * the base branch requires no check the head has not shown (hearsay-tools/squawk#4736).
+ * nothing holds it: no required check is missing or unknown (hearsay-tools/squawk#4736).
  */
-function noChecksDelay(missing: readonly string[], discoveryDeadline: number): number | undefined {
-  if (missing.length) return CI_PROBE_MS;
+function noChecksDelay(held: boolean, discoveryDeadline: number): number | undefined {
+  if (held) return CI_PROBE_MS;
   const left = discoveryDeadline - Date.now();
   return left > 0 ? Math.min(CI_PROBE_MS, left) : undefined;
 }
@@ -307,7 +307,8 @@ export class CiWatcherSupervisor {
     const stopped = () => {
       const cancelled = caller.aborted || this.lifetime.signal.aborted;
       if (cancelled) return observe('cancelled');
-      const queryError = lastQueryError ? `${lastQueryError.code}: ${lastQueryError.message}` : '';
+      const readError = lastQueryError ?? required.readError;
+      const queryError = readError ? `${readError.code}: ${readError.message}` : '';
       const unreported = nameList('Required checks not reported on this head: ', required.missing.map(name => clean(name, 256)), 1500) ?? '';
       // 4000 leaves room for the "N more." tail and the joining space under 4096 bytes.
       const lead = [queryError, unreported].filter(Boolean).join(' ');
@@ -356,7 +357,7 @@ export class CiWatcherSupervisor {
       const forced = runsOutcome(runs);
       if (forced && (forced.outcome === 'startup_failure' || (rows.length && !narrowed))) return observe(forced.outcome, noted(forced.diagnostic));
       // A required check the head has not shown yet keeps the wait open (hearsay-tools/squawk#4736).
-      return rows.length && !required.missing.length ? observe(settledOutcome(scoped), noted()) : undefined;
+      return rows.length && !required.holds() ? observe(settledOutcome(scoped), noted()) : undefined;
     };
     try {
       release = await this.slots.acquire(signal);
@@ -373,7 +374,7 @@ export class CiWatcherSupervisor {
             continue;
           }
           if (!rows.length) {
-            const wake = noChecksDelay(required.missing, discoveryDeadline);
+            const wake = noChecksDelay(required.holds(), discoveryDeadline);
             if (wake === undefined) return observe('no_checks');
             await delay(wake, undefined, { signal });
             continue;

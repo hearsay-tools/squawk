@@ -39,6 +39,7 @@ class Github extends GithubCiClient {
   required: string[] = [];
   requiredFailures: Error[] = [];
   requiredReads = 0;
+  mergeable: 'MERGEABLE' | 'CONFLICTING' = 'MERGEABLE';
   override async requiredContexts(): Promise<string[]> {
     this.requiredReads++;
     const failure = this.requiredFailures.shift();
@@ -47,7 +48,7 @@ class Github extends GithubCiClient {
   }
   override async observe(): Promise<GithubChecksObservation> {
     const headSha = this.heads[Math.min(this.reads++, this.heads.length - 1)]!;
-    return {headSha, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks: this.rows};
+    return {headSha, mergeable: this.mergeable, mergeStateStatus: 'CLEAN', checks: this.rows};
   }
   override async workflowRuns(): Promise<GithubWorkflowRuns> { return this.runs; }
   override watch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
@@ -342,6 +343,35 @@ describe('a required check the head has not reported yet (hearsay-tools/squawk#4
     github.rows = [...github.rows, check('build', 'pass')];
     await vi.advanceTimersByTimeAsync(CI_PROBE_MS);
     expect(await result).toMatchObject({outcome: 'passed'});
+  });
+
+  it('a same-name check GitHub marks not required stays out of a required wait', async () => {
+    // Review of hearsay-tools/squawk#4786: a required check may name one app; another app's check of that name is optional.
+    const github = new Github(); github.required = ['build'];
+    github.rows = [check('build', 'pass', {required: true}), check('build', 'fail')];
+    expect(await start(github, {checks: 'required'}).result).toMatchObject({outcome: 'passed'});
+  });
+
+  it.each([
+    ['a failing required check', [check('build', 'fail', {required: true})], 'MERGEABLE', 'failed'],
+    ['a conflict', [check('build', 'pending', {required: true})], 'CONFLICTING', 'conflicting'],
+  ] as const)('a required-check list that keeps failing to load still lets %s end the wait', async (_name, rows, mergeable, outcome) => {
+    const github = new Github(); github.rows = [...rows]; github.mergeable = mergeable;
+    github.requiredFailures = Array.from({length: 50}, () => new CiGithubError('query_timeout', 'GitHub query exceeded ten seconds.', true));
+    expect(await start(github).result).toMatchObject({outcome});
+  });
+
+  it('a required-check list that keeps failing to load holds green checks open, and the deadline names the read error', async () => {
+    vi.useFakeTimers();
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+    const github = new Github(); github.rows = [check('Macroscope', 'pass')];
+    github.requiredFailures = Array.from({length: 50}, () => new CiGithubError('command_failed', 'GitHub query failed.', true));
+    const {result, state} = start(github);
+    await vi.advanceTimersByTimeAsync(CI_DISCOVERY_MS + CI_PROBE_MS);
+    expect(state.settled).toBe(false);
+    deadline.abort();
+    expect(await result).toMatchObject({outcome: 'deadline', diagnostic: 'command_failed: GitHub query failed.'});
   });
 
   it('the activity progress lists a missing required check as pending', async () => {
