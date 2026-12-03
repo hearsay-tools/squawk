@@ -406,3 +406,106 @@ it.runIf(process.platform === 'linux' && isSessionContained())('a job started in
     await scopes.stop(workerId, 5_000);
   }
 }, 40_000);
+
+it.runIf(process.platform === 'linux' && isSessionContained())('plain task: an hsq job survives normal session exit, SIGKILL, and Continue in the outer task container, then ends on scopes.stop', async () => {
+  const dir = scratch();
+  const taskId = randomUUID();
+  let scopeRecord: ScopeRecord | undefined;
+  const store: ScopeStore = {
+    readWorkerScope: () => scopeRecord ?? 'absent',
+    writeWorkerScope: (_id, next) => { scopeRecord = next; },
+    getRun: id => ({ id, workspace: { kind: 'owned', resourceId: randomUUID(), path: dir, branch: 'cez/plain' } }) as unknown as RunRecord,
+    readWorkerExecution: () => undefined,
+    readWorkerProcesses: () => 'absent',
+  };
+  const scopes = new TaskScopes(store);
+  const [jobBin, ...jobPrefix] = ownCommand();
+  const jobJsonFile = join(dir, 'plain-job.json');
+  try {
+    // Session 1 starts an hsq job and exits normally (exit 0).
+    const startScript = `
+      const { execFileSync } = require('child_process');
+      const fs = require('fs');
+      const out = execFileSync(${JSON.stringify(jobBin)}, ${JSON.stringify([...jobPrefix, 'job', 'start', 'plain-survivor', '--dir', dir, '--', process.execPath, '-e', 'setInterval(() => {}, 30000)'])} , { encoding: 'utf8' });
+      fs.writeFileSync(${JSON.stringify(jobJsonFile)}, out);
+      process.exit(0);
+    `;
+    const s1 = spawnSessionLeader(process.execPath, ['-e', startScript], {
+      cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+    });
+    pids.push(s1.pid!);
+    await new Promise<void>(resolve => s1.once('exit', () => resolve()));
+    const job = JSON.parse(readFileSync(jobJsonFile, 'utf8')) as { pid: number; exitFile: string };
+    pids.push(job.pid);
+    expect(jobStatus(dir, 'plain-survivor')).toMatchObject({ state: 'running', pid: job.pid });
+
+    // Session 2 (Continue) runs inside the same outer task container and crashes with SIGKILL: the job survives.
+    const crashMarker = join(dir, 's2.ready');
+    const s2 = spawnSessionLeader(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(crashMarker)}, '1'); setInterval(() => {}, 30000);`], {
+      cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+    });
+    pids.push(s2.pid!);
+    // bound: hang guard while session 2 writes its ready marker.
+    await vi.waitFor(() => expect(existsSync(crashMarker)).toBe(true), { timeout: 10_000, interval: 25 });
+    s2.kill('SIGKILL');
+    await new Promise<void>(resolve => s2.once('exit', () => resolve()));
+    expect(jobStatus(dir, 'plain-survivor')).toMatchObject({ state: 'running', pid: job.pid });
+
+    // Delete / remove-worktree calls scopes.stop, which ends the job in the outer task container.
+    expect(await scopes.stop(taskId, 10_000)).toEqual({ stopped: true });
+    // bound: hang guard; task cgroup.kill already completed.
+    await vi.waitFor(() => {
+      try { process.kill(job.pid, 0); throw new Error('still alive'); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      }
+    }, { timeout: 10_000, interval: 25 });
+  } finally {
+    await scopes.stop(taskId, 5_000);
+  }
+}, 40_000);
+
+it.runIf(posix)('plain task (groups backend): an hsq job survives normal session exit, SIGKILL, and Continue, and stops via stopJob', async () => {
+  const dir = scratch();
+  const taskId = randomUUID();
+  let scopeRecord: ScopeRecord | undefined;
+  const store: ScopeStore = {
+    readWorkerScope: () => scopeRecord ?? 'absent',
+    writeWorkerScope: (_id, next) => { scopeRecord = next; },
+    getRun: id => ({ id, workspace: { kind: 'project', path: dir } }) as unknown as RunRecord,
+    readWorkerExecution: () => undefined,
+    readWorkerProcesses: () => 'absent',
+  };
+  const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+  const [jobBin, ...jobPrefix] = ownCommand();
+  const jobJsonFile = join(dir, 'groups-job.json');
+  const startScript = `
+    const { execFileSync } = require('child_process');
+    const fs = require('fs');
+    const out = execFileSync(${JSON.stringify(jobBin)}, ${JSON.stringify([...jobPrefix, 'job', 'start', 'groups-survivor', '--dir', dir, '--', process.execPath, '-e', 'setInterval(() => {}, 30000)'])} , { encoding: 'utf8' });
+    fs.writeFileSync(${JSON.stringify(jobJsonFile)}, out);
+    process.exit(0);
+  `;
+  const s1 = spawnSessionLeader(process.execPath, ['-e', startScript], {
+    cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+  });
+  pids.push(s1.pid!);
+  await new Promise<void>(resolve => s1.once('exit', () => resolve()));
+  const job = JSON.parse(readFileSync(jobJsonFile, 'utf8')) as { pid: number };
+  pids.push(job.pid);
+  expect(jobStatus(dir, 'groups-survivor')).toMatchObject({ state: 'running', pid: job.pid });
+
+  // Session 2 (Continue) crashes with SIGKILL: the job started via startOwnedGroup survives.
+  const s2Marker = join(dir, 'groups-s2.ready');
+  const s2 = spawnSessionLeader(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(s2Marker)}, '1'); setInterval(() => {}, 30000);`], {
+    cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+  });
+  pids.push(s2.pid!);
+  // bound: hang guard while session 2 writes its ready marker.
+  await vi.waitFor(() => expect(existsSync(s2Marker)).toBe(true), { timeout: 10_000, interval: 25 });
+  s2.kill('SIGKILL');
+  await new Promise<void>(resolve => s2.once('exit', () => resolve()));
+  expect(jobStatus(dir, 'groups-survivor')).toMatchObject({ state: 'running', pid: job.pid });
+
+  // On groups hosts, hsq job stop ends it cleanly.
+  expect(await stopJob(dir, 'groups-survivor', { graceMs: 300 })).toEqual({ name: 'groups-survivor', pid: job.pid, stopped: true });
+}, 40_000);

@@ -1,0 +1,353 @@
+// real-clock: tests drive real child processes and controller-crash recovery without calendar math.
+import '../../built-in-run-slots.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import '../../core/created-runners.testkit.ts';
+import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { acquireInertCiResources } from '../../ci-wait/inert-ci-resources.testkit.ts';
+import { createRunner } from '../../core/runner-registry.ts';
+import * as runners from '../../core/runner-registry.ts';
+import { processStartToken } from '../../core/process-stat.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
+import type { RunLifecycleEvents } from '../../runs/lifecycle.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { RunStore } from '../../runs/store.ts';
+import { ignoreTermSource } from '../../stubborn-child.testkit.ts';
+import { setHostScope } from '../../task-scope/task-scopes.ts';
+import { RunManager } from '../run.ts';
+import type { WorkflowDef } from '../types.ts';
+import { isTaskExecutionEnded } from './task-execution-ended.ts';
+
+sealTestRunners(claudeRunner);
+
+const WORKFLOW: WorkflowDef = {
+  name: 'plain-orphan-recovery',
+  source: 'built-in',
+  steps: [{ id: 'work', name: 'Work', prompt: '{{task}}' }],
+};
+
+const TERM_IGNORING = `${ignoreTermSource()} console.log('ready'); setInterval(() => {}, 30000);`;
+
+function isPidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+
+async function deadPid(): Promise<number> {
+  const proc = spawn(process.execPath, ['-e', '']);
+  await new Promise<void>(resolve => proc.once('exit', () => resolve()));
+  return proc.pid!;
+}
+
+describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeout: 30_000 }, () => {
+  const dirs: string[] = [];
+  const killPids: number[] = [];
+  const managers: RunManager[] = [];
+  const stores: RunStore[] = [];
+
+  beforeEach(() => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    vi.stubEnv('CEZ_REVIEW_GATE', '0');
+    vi.stubEnv('CEZ_AUTONAME', '0');
+  });
+
+  afterEach(() => {
+    for (const manager of managers.splice(0)) manager.dispose();
+    for (const store of stores.splice(0)) store.close();
+    for (const pid of killPids.splice(0)) {
+      try { process.kill(-pid, 'SIGKILL'); } catch { /* already ended */ }
+      try { process.kill(pid, 'SIGKILL'); } catch { /* already ended */ }
+    }
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    setHostScope(undefined);
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function makeRepo(): { root: string; dataDir: string; store: RunStore } {
+    const root = mkdtempSync(join(tmpdir(), 'cez-plain-orphan-'));
+    dirs.push(root);
+    const dataDir = join(root, '.ai/cezar');
+    const store = RunStore.open(dataDir, { keepLive: true });
+    stores.push(store);
+    return { root, dataDir, store };
+  }
+
+  function makeManager(store: RunStore, root: string): RunManager {
+    const manager = new RunManager(store, root, {
+      acquireCiResources: acquireInertCiResources,
+      createRunner,
+      home: testHome(),
+    });
+    managers.push(manager);
+    return manager;
+  }
+
+  async function spawnLiveCli(cwd: string): Promise<{ pid: number; kill: () => void; exited: Promise<void> }> {
+    const proc = spawn(process.execPath, ['-e', TERM_IGNORING], { cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    killPids.push(proc.pid!);
+    const exited = new Promise<void>(resolve => proc.once('exit', () => resolve()));
+    await new Promise<void>(resolve => proc.stdout!.once('data', () => resolve()));
+    return {
+      pid: proc.pid!,
+      kill: () => { try { process.kill(-proc.pid!, 'SIGKILL'); } catch { /* gone */ } try { proc.kill('SIGKILL'); } catch { /* gone */ } },
+      exited,
+    };
+  }
+
+  function writeCrashedPlainSidecars(
+    store: RunStore,
+    dataDir: string,
+    runId: string,
+    controller: { pid: number; startToken?: string },
+    processes: Array<{ pid: number; startToken?: string; pgid?: number }>,
+  ): string {
+    const generation = store.taskExecutions.commitTaskExecutionStart(runId);
+    const recordPath = join(dataDir, 'runs', `${runId}.processes.json`);
+    writeFileSync(recordPath, JSON.stringify({ generation, controller, processes }), { mode: 0o600 });
+    return generation;
+  }
+
+  it.runIf(process.platform !== 'win32')('discovers terminal plain-task .execution.json on restart, settles dead CLI as interrupted, and publishes run.execution-ended once', async () => {
+    const { root, dataDir, store } = makeRepo();
+    const run = store.createRun({
+      title: 'dead plain cli',
+      workflow: WORKFLOW.name,
+      task: 'dead plain cli',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const crashedController = await deadPid();
+    const deadChild = await deadPid();
+    const generation = writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      run.id,
+      { pid: crashedController, startToken: 'dead:1' },
+      [{ pid: deadChild, startToken: 'dead:2', pgid: deadChild }],
+    );
+    // Mark terminal so listRuns() omits this run on reopen — collectOrphanGenerations must find it via runs/*.execution.json.
+    setRunStatus(store, run.id, RUN_STATUS.failed, { error: 'crashed mid-turn' });
+    store.persistence.flush();
+    store.close();
+
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    stores.push(reopened);
+    expect(reopened.queries.listRuns().some(r => r.id === run.id)).toBe(false);
+    expect(isTaskExecutionEnded(reopened.getRun(run.id)!, reopened, () => false)).toBe(false);
+
+    const ended: RunLifecycleEvents['run.execution-ended'][] = [];
+    reopened.lifecycle.subscribe({
+      'run.execution-ended': event => { if (event.runId === run.id) ended.push(event); },
+    });
+
+    const recovered = makeManager(reopened, root);
+    await recovered.recover();
+
+    expect(reopened.taskExecutions.readTaskExecution(run.id)).toMatchObject({
+      generation,
+      phase: 'complete',
+      interrupted: true,
+    });
+    expect(reopened.getRun(run.id)?.executionEnded).toEqual({ revision: 0, at: expect.any(String) });
+    expect(isTaskExecutionEnded(reopened.getRun(run.id)!, reopened, () => false)).toBe(true);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ runId: run.id, status: RUN_STATUS.failed, settled: true, generation });
+  });
+
+  it.runIf(process.platform !== 'win32')('keeps isTaskExecutionEnded false while crashed plain-task CLI lives, arms ORPHAN_BACKOFF, and settles once it exits', async () => {
+    const { root, dataDir, store } = makeRepo();
+    const run = store.createRun({
+      title: 'live plain cli',
+      workflow: WORKFLOW.name,
+      task: 'live plain cli',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const cli = await spawnLiveCli(root);
+    const token = processStartToken(cli.pid);
+    const generation = writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      run.id,
+      { pid: await deadPid(), startToken: 'dead:1' },
+      [{ pid: cli.pid, ...(token ? { startToken: token } : {}), pgid: cli.pid }],
+    );
+    setRunStatus(store, run.id, RUN_STATUS.failed, { error: 'controller crashed' });
+    store.persistence.flush();
+    store.close();
+
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    stores.push(reopened);
+    const ended: RunLifecycleEvents['run.execution-ended'][] = [];
+    reopened.lifecycle.subscribe({
+      'run.execution-ended': event => { if (event.runId === run.id) ended.push(event); },
+    });
+
+    const recovered = makeManager(reopened, root);
+    await recovered.recover();
+
+    // CLI is still live: execution-ended waits and does not publish yet.
+    expect(reopened.taskExecutions.readTaskExecution(run.id)).toMatchObject({ generation, phase: 'starting' });
+    expect(isTaskExecutionEnded(reopened.getRun(run.id)!, reopened, () => false)).toBe(false);
+    expect(ended).toHaveLength(0);
+
+    // Once the live CLI exits, orphan settlement commits interrupted complete and publishes run.execution-ended.
+    cli.kill();
+    await cli.exited;
+    expect(recovered.settleOrphanedWorkerExecution(run.id, { fresh: true })).toBe(true);
+    expect(reopened.taskExecutions.readTaskExecution(run.id)).toMatchObject({
+      generation,
+      phase: 'complete',
+      interrupted: true,
+    });
+    expect(reopened.getRun(run.id)?.executionEnded).toEqual({ revision: 0, at: expect.any(String) });
+    expect(isTaskExecutionEnded(reopened.getRun(run.id)!, reopened, () => false)).toBe(true);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ runId: run.id, status: RUN_STATUS.failed, settled: true, generation });
+  });
+
+  it.runIf(process.platform !== 'win32')('Continue and recovery call stopCrashedGeneration before starting a new generation without spurious execution-ended', async () => {
+    const { root, dataDir, store } = makeRepo();
+    const run = store.createRun({
+      title: 'resume crashed plain',
+      workflow: WORKFLOW.name,
+      task: 'resume crashed plain',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(run.id, 'work', { status: STEP_STATUS.running, sessionId: 'prior-sess', backend: 'claude' });
+    const cli = await spawnLiveCli(root);
+    const token = processStartToken(cli.pid);
+    const priorGen = writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      run.id,
+      { pid: await deadPid(), startToken: 'dead:1' },
+      [{ pid: cli.pid, ...(token ? { startToken: token } : {}), pgid: cli.pid }],
+    );
+    store.taskExecutions.spawnScope(run.id)!.started(cli.pid);
+    setRunStatus(store, run.id, RUN_STATUS.running, { currentStepId: 'work', workflowDef: WORKFLOW });
+    store.persistence.flush();
+    store.close();
+
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    stores.push(reopened);
+
+    let releaseSession!: () => void;
+    const sessionHold = new Promise<void>(resolve => { releaseSession = resolve; });
+    const startedNewSession = new Promise<void>(resolve => {
+      vi.spyOn(runners, 'createRunner').mockResolvedValue({
+        backend: 'claude',
+        specSupport: CLAUDE_SPEC_SUPPORT,
+        systemPromptOnResume: 'resent',
+        interrupt: async () => undefined,
+        run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
+        startSession: () => {
+          resolve();
+          return {
+            open: true,
+            result: sessionHold.then(() => ({ text: 'recovered', toolCalls: [], tokensUsed: 0 })),
+            sendMessage: () => true,
+            sendAgentMessage: () => false,
+            discardQueuedMessages: () => undefined,
+            holdsHumanInput: () => false,
+            interrupt: () => releaseSession(),
+            end: () => releaseSession(),
+          };
+        },
+      });
+    });
+
+    const ended: RunLifecycleEvents['run.execution-ended'][] = [];
+    reopened.lifecycle.subscribe({
+      'run.execution-ended': event => { if (event.runId === run.id) ended.push(event); },
+    });
+
+    const recovered = makeManager(reopened, root);
+    await recovered.recover();
+    await startedNewSession;
+
+    // Crashed CLI was SIGKILLed before the new generation started, and no spurious execution-ended fired.
+    await cli.exited;
+    expect(isPidAlive(cli.pid)).toBe(false);
+    expect(ended).toHaveLength(0);
+    const nextProof = reopened.taskExecutions.readTaskExecution(run.id);
+    expect(nextProof?.generation).not.toBe(priorGen);
+    expect(nextProof?.phase).toBe('starting');
+
+    // Finish the resumed generation and verify execution-ended fires once for the completed generation.
+    releaseSession();
+    // bound: hang guard while resumed mock session settles and writes execution proof.
+    await vi.waitFor(() => {
+      expect(reopened.taskExecutions.readTaskExecution(run.id)?.phase).toBe('complete');
+      expect(ended).toHaveLength(1);
+    }, { timeout: 10_000, interval: 25 });
+    expect(ended[0]).toMatchObject({ runId: run.id, settled: true, generation: nextProof?.generation });
+  });
+
+  it.runIf(process.platform !== 'win32')('refuses Continue without signalling when a live foreign controller owns the plain task, and fails closed on forged .processes.json', async () => {
+    const { root, dataDir, store } = makeRepo();
+
+    // 1. Live foreign controller: Continue refuses and never signals the foreign controller process.
+    const foreignRun = store.createRun({
+      title: 'foreign plain',
+      workflow: WORKFLOW.name,
+      task: 'foreign plain',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(foreignRun.id, 'work', { status: STEP_STATUS.done, sessionId: 'sess-f', backend: 'claude' });
+    const foreignController = await spawnLiveCli(root);
+    const foreignToken = processStartToken(foreignController.pid);
+    writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      foreignRun.id,
+      { pid: foreignController.pid, ...(foreignToken ? { startToken: foreignToken } : {}) },
+      [],
+    );
+    setRunStatus(store, foreignRun.id, RUN_STATUS.failed, { workflowDef: WORKFLOW });
+
+    const manager = makeManager(store, root);
+    const refused = manager.continueRun(foreignRun.id, { text: 'should refuse foreign' });
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain(String(foreignController.pid));
+    expect(isPidAlive(foreignController.pid)).toBe(true);
+
+    // 2. Forged/world-readable .processes.json: fails closed without signalling or finalizing.
+    const forgedRun = store.createRun({
+      title: 'forged plain',
+      workflow: WORKFLOW.name,
+      task: 'forged plain',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(forgedRun.id, 'work', { status: STEP_STATUS.done, sessionId: 'sess-g', backend: 'claude' });
+    const gen = writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      forgedRun.id,
+      { pid: await deadPid(), startToken: 'dead:1' },
+      [],
+    );
+    const procFile = join(dataDir, 'runs', `${forgedRun.id}.processes.json`);
+    chmodSync(procFile, 0o644);
+    setRunStatus(store, forgedRun.id, RUN_STATUS.failed, { workflowDef: WORKFLOW });
+    expect(manager.settleOrphanedWorkerExecution(forgedRun.id, { fresh: true })).toBe(false);
+    expect(store.taskExecutions.readTaskExecution(forgedRun.id)).toMatchObject({ generation: gen, phase: 'starting' });
+    expect(manager.continueRun(forgedRun.id, { text: 'should refuse forged' }).ok).toBe(false);
+    chmodSync(procFile, 0o600);
+    expect(JSON.parse(readFileSync(procFile, 'utf8')).generation).toBe(gen);
+  });
+});

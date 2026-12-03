@@ -29,10 +29,19 @@ vi.mock('../../autosave-commit.ts', async importOriginal => ({
 
 function fakeStore(opts: {
   workerPhase?: 'queued' | 'starting' | 'complete' | undefined;
+  taskExecution?: 'absent' | 'unknown' | 'queued' | 'starting' | 'complete' | undefined;
   ownership?: RunOwnership | undefined;
   db?: RunDatabase | null;
 } = {}): TaskExecutionEndedStore {
   return {
+    ...(opts.taskExecution === undefined ? {} : {
+      taskExecutions: {
+        readTaskExecutionState: () => {
+          if (opts.taskExecution === 'absent' || opts.taskExecution === 'unknown') return opts.taskExecution;
+          return { generation: '00000000-0000-4000-8000-000000000099', phase: opts.taskExecution! };
+        },
+      },
+    }),
     workerExecutions: {
       readWorkerExecution: () => opts.workerPhase
         ? { generation: 'gen-1', phase: opts.workerPhase, pids: [], updatedAt: NOW }
@@ -152,6 +161,67 @@ describe('isTaskExecutionEnded', () => {
     expect(salvaged?.id).toBe(valid.id);
     expect(salvaged?.executionEnded).toBeUndefined();
   });
+
+  describe('tri-state .execution.json proof for plain tasks (E4 S5)', () => {
+    const uuid = '00000000-0000-4000-8000-0000000000aa';
+
+    it('fails closed on unknown .execution.json even with matching executionEnded and held ownership', () => {
+      const run = makeRunRecord({
+        id: uuid,
+        status: RUN_STATUS.done,
+        executionRevision: 2,
+        executionEnded: { revision: 2, at: NOW },
+      });
+      expect(isTaskExecutionEnded(run, fakeStore({ taskExecution: 'unknown', ownership: 'held' }), () => false)).toBe(false);
+    });
+
+    it.each(['queued', 'starting'] as const)('fails closed when present .execution.json has phase %s', phase => {
+      const run = makeRunRecord({
+        id: uuid,
+        status: RUN_STATUS.done,
+        executionRevision: 2,
+        executionEnded: { revision: 2, at: NOW },
+      });
+      expect(isTaskExecutionEnded(run, fakeStore({ taskExecution: phase, ownership: 'held' }), () => false)).toBe(false);
+    });
+
+    it('requires revision agreement and safe ownership even when .execution.json is complete (stale proof after pre-E4 Continue)', () => {
+      const stale = makeRunRecord({
+        id: uuid,
+        status: RUN_STATUS.done,
+        executionRevision: 3,
+        executionEnded: { revision: 2, at: NOW },
+      });
+      for (const ownership of ['foreign', 'fallback', 'quarantined', 'future-owner-state' as unknown as RunOwnership] as const) {
+        expect(isTaskExecutionEnded(stale, fakeStore({ taskExecution: 'complete', ownership }), () => false)).toBe(false);
+      }
+      for (const ownership of ['held', 'free', 'orphaned'] as const) {
+        expect(isTaskExecutionEnded(stale, fakeStore({ taskExecution: 'complete', ownership }), () => false)).toBe(true);
+      }
+      const waitingStale = { ...stale, status: RUN_STATUS.waiting };
+      expect(isTaskExecutionEnded(waitingStale, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
+
+      const matched = { ...stale, executionEnded: { revision: 3, at: NOW } };
+      expect(isTaskExecutionEnded(matched, fakeStore({ taskExecution: 'complete', ownership: 'foreign' }), () => false)).toBe(true);
+      expect(isTaskExecutionEnded(matched, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => true)).toBe(false);
+      expect(isTaskExecutionEnded({ ...matched, stopping: true }, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
+      expect(isTaskExecutionEnded({ ...matched, status: RUN_STATUS.running }, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
+      expect(isTaskExecutionEnded({ ...matched, status: RUN_STATUS.queued }, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
+    });
+
+    it('falls back to E3 executionEnded + runOwnership when .execution.json is absent', () => {
+      const lagging = makeRunRecord({
+        id: uuid,
+        status: RUN_STATUS.done,
+        executionRevision: 2,
+        executionEnded: { revision: 1, at: NOW },
+      });
+      expect(isTaskExecutionEnded(lagging, fakeStore({ taskExecution: 'absent', ownership: 'held' }), () => false)).toBe(true);
+      expect(isTaskExecutionEnded(lagging, fakeStore({ taskExecution: 'absent', ownership: 'foreign' }), () => false)).toBe(false);
+      const matched = { ...lagging, executionEnded: { revision: 2, at: NOW } };
+      expect(isTaskExecutionEnded(matched, fakeStore({ taskExecution: 'absent', ownership: 'foreign' }), () => false)).toBe(true);
+    });
+  });
 });
 
 describe('non-worker executionEnded marker and final autosave timing', () => {
@@ -240,6 +310,7 @@ describe('non-worker executionEnded marker and final autosave timing', () => {
 
       const finalRun = f.store.getRun(id)!;
       expect(finalRun.executionEnded?.revision).toBe(1);
+      expect(f.store.taskExecutions.readTaskExecution(id)?.phase).toBe('complete');
       expect(endedEvents).toHaveLength(1);
       expect(endedEvents[0]).toMatchObject({ runId: id, revision: 1, status: RUN_STATUS.done, settled: true });
       expect(isTaskExecutionEnded(finalRun, f.store, runId => f.manager.isActive(runId))).toBe(true);

@@ -397,3 +397,110 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
     } finally { cleanup.pause(); vi.useRealTimers(); await holder.close(); }
   });
 });
+
+describe('universal plain-task scratch cleanup (E4 S5)', () => {
+  useScratchCleanupFixture();
+  beforeEach(() => { setHostScope({ backend: 'groups', reason: 'test' }); });
+  afterEach(() => { vi.restoreAllMocks(); syncBuiltinESMExports(); vi.useRealTimers(); setHostScope(undefined); });
+
+  function completedPlain(kind: 'owned' | 'project') {
+    const run = store.createRun({
+      title: `plain-${kind}`,
+      task: `plain-${kind}`,
+      workflow: 'quick-task',
+      steps: [],
+      ...(kind === 'project' ? { worktree: false as const } : {}),
+    });
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id);
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    expect(store.taskExecutions.commitTaskExecutionComplete(run.id, generation)).toBe(true);
+    const dataDir = join(root, '.ai/cezar');
+    const scratch = agentTmpDir(dataDir, run.id);
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(join(scratch, 'keep'), 'plain-durable');
+    return { run, generation, dataDir, scratch };
+  }
+
+  it.runIf(process.platform === 'linux').each(['owned', 'project'] as const)(
+    'retains terminal %s plain-task scratch until both scopes.empty and jobsDeletionGate clear',
+    async kind => {
+      const { run, dataDir, scratch } = completedPlain(kind);
+      const holder = await groupHolder(scratch);
+      own(run.id, holder.pid);
+      const exitFile = join(scratch, 'bg.1.exit');
+      const start = processStartToken(process.pid);
+      claimJob(jobPaths(scratch, 'bg'), {
+        name: 'bg', pid: process.pid, ...(start === undefined ? {} : { start }),
+        command: ['x'], startedAt: new Date().toISOString(), log: join(scratch, 'bg.1.log'), exitFile,
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+      try {
+        cleanup.recover();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('plain-durable');
+
+        // Scope clears first, but running hsq job still retains scratch.
+        await holder.close();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('plain-durable');
+
+        // Job exits: both gates clear and scratch is removed.
+        writeFileSync(exitFile, '0\n');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(existsSync(scratch)).toBe(false);
+      } finally {
+        cleanup.pause();
+        await holder.close();
+        removeAgentTmpDir(dataDir, run.id);
+      }
+    },
+  );
+
+  it.each(['execution', 'scope'] as const)('retains plain-task scratch while %s sidecar is unreadable', async sidecar => {
+    const { run, dataDir, scratch } = completedPlain('owned');
+    store.taskExecutions.writeTaskScope(run.id, { workerId: run.id, cgroups: [], jobs: [], groups: [] });
+    const file = join(dataDir, 'runs', `${run.id}.${sidecar}.json`);
+    const original = readFileSync(file);
+    writeFileSync(file, '{corrupt');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+    try {
+      cleanup.recover();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('plain-durable');
+      writeFileSync(file, original);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(existsSync(scratch)).toBe(false);
+    } finally {
+      writeFileSync(file, original);
+      cleanup.pause();
+      removeAgentTmpDir(dataDir, run.id);
+    }
+  });
+
+  it.runIf(process.platform === 'linux')('retains scope-only plain-task scratch while its scope is non-empty and removes it once empty', async () => {
+    const run = store.createRun({ title: 'scope-only', task: 'scope-only', workflow: 'quick-task', steps: [], worktree: false });
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    const dataDir = join(root, '.ai/cezar');
+    const scratch = agentTmpDir(dataDir, run.id);
+    mkdirSync(scratch, { recursive: true });
+    writeFileSync(join(scratch, 'keep'), 'scope-only-durable');
+    const holder = await groupHolder(scratch);
+    own(run.id, holder.pid);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+    try {
+      cleanup.recover();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('scope-only-durable');
+      await holder.close();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(existsSync(scratch)).toBe(false);
+    } finally {
+      cleanup.pause();
+      await holder.close();
+      removeAgentTmpDir(dataDir, run.id);
+    }
+  });
+});

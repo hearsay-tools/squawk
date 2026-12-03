@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pidExists, processStartToken, type RecordedProcess } from '../core/process-stat.ts';
+import { spawnSessionLeader } from '../core/session-process.ts';
+import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { probeCgroups } from './cgroup.ts';
 import { SCOPE_GROUP_CAP, scopeRecordSchema, type ScopeRecord } from './scope.ts';
 import * as groupsModule from './groups.ts';
@@ -209,5 +211,96 @@ describe('TaskScopes', () => {
     expect(pidExists(second.printed)).toBe(true);
     expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
     expect(pidExists(second.printed)).toBe(false);
+  });
+
+  it.runIf(posix)('plain task (no delegation): scopes spawn, refuse under workspaceRemoval, and stop ends owned groups', async () => {
+    const taskId = randomUUID();
+    let record: ScopeRecord | 'unknown' | undefined;
+    let removing = false;
+    const store: ScopeStore = {
+      readWorkerScope: () => record ?? 'absent',
+      writeWorkerScope: (_id, next) => { record = next; },
+      getRun: id => ({
+        id,
+        workspace: { kind: 'owned', resourceId: randomUUID(), path: '/tmp/ws', branch: 'cez/test' },
+        ...(removing ? { workspaceRemoval: { mode: 'remove', requestedAt: new Date().toISOString() } } : {}),
+      }) as unknown as RunRecord,
+      readWorkerExecution: () => undefined,
+      readWorkerProcesses: () => 'absent',
+    };
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const { leader, printed } = await launch(scopes, taskId, 'sleep 30 & echo $!; wait');
+    expect(record).toMatchObject({ workerId: taskId, cgroups: [], jobs: [], groups: [{ pid: leader, pgid: leader }] });
+    expect(scopes.empty(taskId)).toBe(false);
+    removing = true;
+    expect(() => scopes.spawnScope(taskId).command('true', [])).toThrow(/workspace remove has begun/);
+    expect(await scopes.stop(taskId, HANG_GUARD_MS)).toEqual({ stopped: true });
+    expect(pidExists(printed)).toBe(false);
+    expect(scopes.empty(taskId)).toBe(true);
+  });
+
+  it.runIf('base' in cgroupHost)('cgroup: plain task nested session evacuates daemon on normal exit and reaps only session on abnormal exit', async () => {
+    const base = (cgroupHost as { base: string }).base;
+    const taskId = randomUUID();
+    let record: ScopeRecord | undefined;
+    const store: ScopeStore = {
+      readWorkerScope: () => record ?? 'absent',
+      writeWorkerScope: (_id, next) => { record = next; },
+      getRun: id => ({ id, workspace: { kind: 'project', path: '/tmp/proj' } }) as unknown as RunRecord,
+      readWorkerExecution: () => undefined,
+      readWorkerProcesses: () => 'absent',
+    };
+    const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }));
+    const dir = mkdtempSync(join(tmpdir(), 'cez-plain-scope-'));
+    const daemonPidFile = join(dir, 'daemon.pid');
+    const badPidFile = join(dir, 'bad.pid');
+    try {
+      // Session 1 exits normally (0): its detached daemon evacuates up into the plain task container.
+      const normalScript = `
+        const { spawn } = require('child_process');
+        const fs = require('fs');
+        const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${ignoreTermSource()} setInterval(() => {}, 20000);`)}], { detached: true, stdio: 'ignore' });
+        child.unref();
+        fs.writeFileSync(${JSON.stringify(daemonPidFile)}, String(child.pid));
+        process.exit(0);
+      `;
+      const s1 = spawnSessionLeader(process.execPath, ['-e', normalScript], {
+        cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+      });
+      await new Promise<void>(resolve => s1.once('exit', () => resolve()));
+      const daemonPid = Number(readFileSync(daemonPidFile, 'utf8'));
+      started.push(daemonPid);
+      expect(pidExists(daemonPid)).toBe(true);
+      expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}`);
+      expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).not.toContain('/squawk-session-');
+
+      // Session 2 exits abnormally (SIGKILL): its own detached child dies, while Session 1's daemon survives.
+      const crashScript = `
+        const { spawn } = require('child_process');
+        const fs = require('fs');
+        const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${ignoreTermSource()} setInterval(() => {}, 20000);`)}], { detached: true, stdio: 'ignore' });
+        child.unref();
+        fs.writeFileSync(${JSON.stringify(badPidFile)}, String(child.pid));
+        setInterval(() => {}, 20000);
+      `;
+      const s2 = spawnSessionLeader(process.execPath, ['-e', crashScript], {
+        cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+      });
+      // bound: hang guard while session 2 writes its detached child's pid file.
+      await vi.waitFor(() => expect(existsSync(badPidFile)).toBe(true), { timeout: HANG_GUARD_MS, interval: 25 });
+      const badPid = Number(readFileSync(badPidFile, 'utf8'));
+      started.push(badPid);
+      s2.kill('SIGKILL');
+      await new Promise<void>(resolve => s2.once('exit', () => resolve()));
+      // bound: hang guard for session container reap after SIGKILL.
+      await vi.waitFor(() => expect(pidExists(badPid)).toBe(false), { timeout: HANG_GUARD_MS, interval: 25 });
+      expect(pidExists(daemonPid)).toBe(true);
+
+      // scopes.stop ends the evacuated daemon in the outer plain task container.
+      expect(await scopes.stop(taskId, HANG_GUARD_MS)).toEqual({ stopped: true });
+      expect(pidExists(daemonPid)).toBe(false);
+    } finally {
+      await scopes.stop(taskId, HANG_GUARD_MS);
+    }
   });
 });
