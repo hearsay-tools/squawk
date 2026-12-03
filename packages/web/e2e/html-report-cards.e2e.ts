@@ -228,7 +228,7 @@ it.each(['light', 'dark'])('fits the report tab under the tab row on a phone, wi
   browser.setViewport(1440, 900)
 })
 
-it.each([360, 1440])('opens a report from the agent sheet in the tab of the task that published it at %ipx', width => {
+it.each([360, 1440])('opens a report from the agent view inside Activity in the tab of the task that published it at %ipx', width => {
   browser.setViewport(width, 640)
   browser.goto(base + `/p/${projectId}/tasks/${agentRunId}`)
   const trigger = '[data-slot="run-activity-trigger"], [data-slot="run-activity-trigger-mobile"]'
@@ -240,14 +240,15 @@ it.each([360, 1440])('opens a report from the agent sheet in the tab of the task
   browser.evaluate(`document.querySelector('${dock} > button').scrollIntoView({ block: 'center' })`)
   settleVisual(browser, dock, { idle: true })
   browser.click(`${dock} > button`)
-  browser.click('[data-slot="agent-item"] button')
-  const sheetRead = '[data-slot="subagent-sheet"] [data-slot="report-card"] a'
-  browser.waitForFunction(`document.querySelector('${sheetRead}') !== null`)
-  settleVisual(browser, '[data-slot="subagent-sheet"]', { idle: true })
+  // The row goes to the agent's view inside Activity (hearsay-tools/squawk#4712); no sheet opens.
+  browser.click('[data-slot="agent-item"] a')
+  const agentRead = '[data-slot="activity-agent"] [data-slot="report-card"] a'
+  browser.waitForFunction(`document.querySelector('${agentRead}') !== null && location.pathname.includes('/activity/agent/') && document.querySelector('[role="dialog"]') === null`)
+  settleVisual(browser, '[data-slot="activity-agent"]', { idle: true })
   // The report belongs to another task: its link says it leaves this one.
-  expect(browser.evaluate(`document.querySelector('${sheetRead}').getAttribute('aria-label')`)).toBe('Read report in its task')
-  browser.click(sheetRead)
-  browser.waitForFunction(`document.querySelector('[data-slot="subagent-sheet"]') === null && document.querySelector('${MAIN_READER} ${FRAME}') !== null && location.pathname === ${JSON.stringify(reportPath())}`)
+  expect(browser.evaluate(`document.querySelector('${agentRead}').getAttribute('aria-label')`)).toBe('Read report in its task')
+  browser.click(agentRead)
+  browser.waitForFunction(`document.querySelector('[data-slot="activity-agent"]') === null && document.querySelector('${MAIN_READER} ${FRAME}') !== null && location.pathname === ${JSON.stringify(reportPath())}`)
   settleVisual(browser, READER, { idle: true })
 }, 120_000)
 

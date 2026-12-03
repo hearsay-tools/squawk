@@ -71,7 +71,10 @@ const MORE = '[data-slot="run-tabs"] [data-slot="run-tabs-more"]'
 const TRIGGER = '[data-slot="run-status-slot"] [data-slot="run-activity-trigger"]'
 const POPOVER = '[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]'
 const SUBAGENTS = '[data-slot="run-activity-subagents"]'
-const AGENT_ROW = '[data-slot="agent-item"] button'
+const AGENT_ROW = '[data-slot="agent-item"] a'
+/** The second subagent of the AGENTS fixture, `Review the store layer`. */
+const SECOND_AGENT = 'toolu_task_b_1'
+const AGENT_VIEW = '[data-slot="activity-agent"]'
 const DIVIDER = '[data-slot="preview-divider"]'
 
 const path = (id: string, tab = '') => `/p/${projectId}/tasks/${id}${tab ? `/${tab}` : ''}`
@@ -365,10 +368,25 @@ const clickSubagentRow = () => {
   if (browser.evaluate(`document.querySelector('${SUBAGENTS} > button').getAttribute('aria-expanded')`) === 'false') browser.click(`${SUBAGENTS} > button`)
   browser.waitForFunction(`document.querySelectorAll('${AGENT_ROW}').length === 2`)
   browser.evaluate(`document.querySelectorAll('${AGENT_ROW}')[1].scrollIntoView({ block: 'center', behavior: 'instant' })`)
-  browser.click(`[data-slot="agent-item"]:nth-of-type(2) button`)
+  browser.click(`[data-slot="agent-item"]:nth-of-type(2) a`)
 }
 
-const sheetOpen = () => browser.waitForValue<string | null>(`document.querySelector('[data-slot="subagent-sheet"]')?.textContent ?? null`)
+/** Where the agent view shows (the whole page or the side pane) and the agent it names. */
+const AGENT_PLACE = `(() => {
+  const view = document.querySelector('${AGENT_VIEW}');
+  if (!view) return null;
+  return {
+    place: view.closest('aside[data-slot="preview-pane"] [data-slot="side-pane"]') ? 'side' : view.closest('[data-slot="task-main"]') ? 'main' : 'elsewhere',
+    agent: view.getAttribute('data-agent-id'),
+    name: view.querySelector('[data-slot="activity-agent-name"]')?.textContent ?? null,
+    sheet: document.querySelector('[role="dialog"]') !== null,
+  };
+})()`
+const agentShown = (place: 'main' | 'side') => {
+  const expected = { place, agent: SECOND_AGENT, name: 'Review the store layer', sheet: false }
+  expect(browser.waitForValue(AGENT_PLACE, value => isDeepStrictEqual(value, expected))).toEqual(expected)
+}
+const agentGone = () => expect(browser.waitForValue(`document.querySelector('${AGENT_VIEW}') === null`, value => value === true)).toBe(true)
 
 describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('lists Activity after Session at 1440px, and shows it on the whole page with the switch off', () => {
@@ -440,17 +458,38 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expect(width()).toBe(changes)
   })
 
-  it.each(['off', 'on'] as const)('a subagent row goes to /tasks/:id and opens the subagent sheet there, with the switch %s', mode => {
-    open(AGENTS, 1440, mode === 'on' ? { pane: 'on' } : {}, 'activity')
-    expectPage({
-      path: path(AGENTS, 'activity'), current: ['activity'], main: mode === 'on' ? 'session' : 'activity', side: mode === 'on' ? 'activity' : null,
-      switch: mode === 'on' ? 'true' : 'false', saved: { pane: mode === 'on' ? 'on' : null, tab: mode === 'on' ? 'activity' : null },
-    })
+  it.each(['off', 'on'] as const)('a subagent row opens the agent inside Activity with the switch %s; the back row and Back return to the list (hearsay-tools/squawk#4712)', mode => {
+    const on = mode === 'on'
+    open(AGENTS, 1440, on ? { pane: 'on' } : {}, 'activity')
+    const list: Page = {
+      path: path(AGENTS, 'activity'), current: ['activity'], main: on ? 'session' : 'activity', side: on ? 'activity' : null,
+      switch: on ? 'true' : 'false', saved: { pane: on ? 'on' : null, tab: on ? 'activity' : null },
+    }
+    const agent: Page = { ...list, path: path(AGENTS, `activity/agent/${SECOND_AGENT}`) }
+    expectPage(list)
+    if (on) markSession()
     clickSubagentRow()
-    expect(sheetOpen()).toContain('Review the store layer')
-    const landed = { path: path(AGENTS), session: true, side: mode === 'on' ? 'activity' : 'none' }
-    expect(browser.waitForValue(`({ path: location.pathname, session: document.querySelector('[data-slot="task-main"] [data-route="task-thread"]') !== null,
-      side: document.querySelector('[data-slot="side-pane"]')?.dataset.tab ?? 'none' })`, value => isDeepStrictEqual(value, landed))).toEqual(landed)
+    // The Activity tab stays marked, and no tab joins the row for the agent.
+    expectPage(agent)
+    agentShown(on ? 'side' : 'main')
+    settleVisual(browser, AGENT_VIEW, { idle: true })
+    shoot(on ? 'agent-beside-session-1440' : 'agent-page-1440')
+
+    browser.click('[data-slot="activity-back"]')
+    expectPage(list)
+    agentGone()
+
+    clickSubagentRow()
+    expectPage(agent)
+    browser.evaluate('history.back()')
+    expectPage(list)
+    agentGone()
+    if (on) expect(sameSession()).toBe(true)
+
+    // A refresh of the agent's route shows the same agent: the URL is its one source.
+    browser.goto(`${base}${path(AGENTS, `activity/agent/${SECOND_AGENT}`)}`)
+    expectPage(agent)
+    agentShown(on ? 'side' : 'main')
   })
 
   it('shows /tasks/:id/activity on the whole page at 1024px with the saved choice on, and no switch', () => {
@@ -479,6 +518,27 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expect(layout.page).toBeGreaterThanOrEqual(layout.tabs - 0.5)
     expect(browser.waitForValue(`document.querySelector('[data-slot="run-activity-trigger-mobile"]') === null`)).toBe(true)
     shoot('activity-page-390')
+  })
+
+  it('at 390px a subagent row opens the agent as a page under the header, with the back row (hearsay-tools/squawk#4712)', () => {
+    open(AGENTS, 390, {}, 'activity')
+    const agent: Page = { path: path(AGENTS, `activity/agent/${SECOND_AGENT}`), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: null, tab: null } }
+    clickSubagentRow()
+    expectPage(agent)
+    agentShown('main')
+    const layout = waitForSettledSample<{ tabs: number; back: number; transcript: number; viewport: number } | null>(browser, `(() => {
+      const tabs = document.querySelector('[data-slot="run-tabs"]'), back = document.querySelector('${AGENT_VIEW} [data-slot="activity-back-row"]');
+      const transcript = document.querySelector('${AGENT_VIEW} [data-slot="transcript-viewport"]');
+      if (!tabs || !back || !transcript) return null;
+      return { tabs: tabs.getBoundingClientRect().bottom, back: back.getBoundingClientRect().top, transcript: transcript.getBoundingClientRect().bottom, viewport: innerHeight };
+    })()`, value => value !== null)!
+    // Under the two header rows, and the transcript ends inside the screen: it scrolls, not the page.
+    expect(layout.back).toBeGreaterThanOrEqual(layout.tabs - 0.5)
+    expect(layout.transcript).toBeLessThanOrEqual(layout.viewport + 0.5)
+    settleVisual(browser, AGENT_VIEW, { idle: true })
+    shoot('agent-page-390')
+    browser.click('[data-slot="activity-back"]')
+    expectPage({ ...agent, path: path(AGENTS, 'activity') })
   })
 })
 

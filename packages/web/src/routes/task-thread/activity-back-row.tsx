@@ -28,10 +28,13 @@ export function ActivityBackRow({ runId, icon, name, state, action }: {
           Activity
         </Link>
       </Button>
-      <h2 className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium">
-        {icon}
-        <span data-slot="activity-agent-name" className="min-w-0 truncate">{name}</span>
-        <span data-slot="activity-agent-state" className="shrink-0 font-normal text-soft-foreground">{state}</span>
+      {/* In a narrow pane or on a phone the state moves under the name before the name truncates. */}
+      <h2 className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
+        <span className="flex min-w-0 max-w-full items-center gap-2">
+          {icon}
+          <span data-slot="activity-agent-name" className="min-w-0 truncate">{name}</span>
+        </span>
+        <span data-slot="activity-agent-state" className="min-w-0 max-w-full truncate font-normal text-soft-foreground">{state}</span>
       </h2>
       {action}
     </div>

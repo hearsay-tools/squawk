@@ -6,7 +6,7 @@ import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns, recordedRun } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { waitForStatus } from './poll'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
@@ -25,7 +25,7 @@ const record = recordedRun(recordJson)
  * startup, so the fixture must exist before boot, and a terminal (`done`) status keeps
  * `recover()` from touching the run. The server replays it over the per-run SSE stream exactly
  * as it would for any finished run, so this covers the full pipe — store → SSE replay →
- * reducer → collector → dock → sheet.
+ * reducer → collector → dock → the agent view inside Activity.
  *
  * This is the one check the unit gate cannot make: `npm test` never boots the app, so a dock
  * that is correct in jsdom but unmounted in the real cockpit would pass everything else.
@@ -117,6 +117,8 @@ const TRIGGER = '[data-slot="run-activity-trigger"], [data-slot="run-activity-tr
 const DOCK = '[data-slot="run-activity-subagents"]'
 const METER = `${DOCK} [data-slot="run-activity-meta"]`
 const ROW = '[data-slot="agent-item"]'
+/** One agent inside the Activity tab (hearsay-tools/squawk#4712). */
+const AGENT = '[data-slot="activity-agent"]'
 
 function settledClick(selector: string): void {
   // agent-browser samples coordinates before dispatch. Let pending scroll/layout
@@ -177,56 +179,46 @@ describe('the Agents dock against a replayed fan-out', () => {
     browser.screenshot(join(artifactsDir, 'agents-dock-expanded.png'))
   }, 120_000)
 
-  it('a row opens the drill-down sheet with that agent’s output and nobody else’s', () => {
+  it('a row opens that agent inside Activity with its output and nobody else’s; the back row returns to the list (hearsay-tools/squawk#4712)', () => {
     browser.goto(`${baseUrl}/tasks/${RUN_ID}`)
     revealSubagentSection()
     clickThreadControl(`${DOCK} > button`)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 2`)
 
-    // The second agent's row — a real dialog-opening button.
-    clickThreadControl(`${ROW}:nth-of-type(2) button`)
-    browser.waitForFunction(`document.querySelector('[data-slot="subagent-sheet"]') !== null`)
+    // The second agent's row: a link to its view inside the Activity tab, not a dialog opener.
+    expect(browser.evaluate(`document.querySelector('${ROW}:nth-of-type(2) a').hasAttribute('aria-haspopup')`)).toBe(false)
+    clickThreadControl(`${ROW}:nth-of-type(2) a`)
+    browser.waitForFunction(`location.pathname.endsWith('/activity/agent/toolu_task_b_1') && document.querySelector('${AGENT}') !== null`)
+    // The popover closed, and no sheet opened.
+    expect(browser.evaluate(`document.querySelector('[data-slot="run-activity-popover"]') === null && document.querySelector('[role="dialog"]') === null`)).toBe(true)
 
-    const sheet = browser.evaluate(
-      `document.querySelector('[data-slot="subagent-sheet"]').textContent`,
-    ) as string
-    expect(sheet).toContain('Review the store layer')
-    expect(sheet).toContain('code-reviewer')
+    const view = browser.evaluate(`document.querySelector('${AGENT}').textContent`) as string
+    expect(view).toContain('Review the store layer')
+    expect(view).toContain('code-reviewer')
     // Its own tool call…
-    expect(sheet).toContain('runs/store')
-    // …and not the FIRST agent's, which is the whole point of a per-agent panel.
-    expect(sheet).not.toContain('src/middleware.ts')
+    expect(view).toContain('runs/store')
+    // …and not the FIRST agent's, which is the whole point of a per-agent view.
+    expect(view).not.toContain('src/middleware.ts')
+    settleVisual(browser, AGENT, { idle: true })
+    browser.screenshot(join(artifactsDir, 'agents-dock-agent-view.png'))
 
-    // The panel slides in over ~500ms; shooting immediately captures it mid-flight, which
-    // makes the QA artifact look like a rendering bug. Wait for it to reach its rest position.
-    browser.waitForFunction(
-      `Math.abs(document.querySelector('[data-slot="subagent-sheet"]').getBoundingClientRect().right - window.innerWidth) < 2`,
-    )
-    browser.screenshot(join(artifactsDir, 'agents-dock-sheet.png'))
-
-    // Esc returns to the thread without disturbing the dock.
-    browser.press('Escape')
-    browser.waitForFunction(`document.querySelector('[data-slot="subagent-sheet"]') === null`)
-    expect(browser.evaluate(`document.querySelector('${DOCK}') !== null`)).toBe(true)
+    // The back row returns to the Activity list.
+    browser.click('[data-slot="activity-back"]')
+    browser.waitForFunction(`location.pathname.endsWith('/activity') && document.querySelector('${AGENT}') === null && document.querySelector('[data-slot="activity-page"] ${DOCK}') !== null`)
   }, 120_000)
 
   // Rule: .ai/specs/2026-07-21-shared-session-renderer.md (scroll ownership).
   it('the long agent panel scrolls, detaches from follow-tail, and exposes the jump pill', () => {
-    browser.goto(`${baseUrl}/tasks/${RUN_ID}`)
-    revealSubagentSection()
-    clickThreadControl(`${DOCK} > button`)
-    browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 2`)
-    clickThreadControl(`${ROW}:nth-of-type(1) button`)
-    browser.waitForFunction(`document.querySelector('[data-slot="subagent-sheet"] [data-slot="transcript-viewport"]') !== null`)
-
-    browser.waitForFunction(`Math.abs(document.querySelector('[data-slot="subagent-sheet"]').getBoundingClientRect().right - innerWidth) < 2`)
+    // The agent's own route: a refresh or a shared link opens the same view.
+    browser.goto(`${baseUrl}/tasks/${RUN_ID}/activity/agent/toolu_task_a_1`)
+    browser.waitForFunction(`document.querySelector('${AGENT} [data-slot="transcript-viewport"]') !== null`)
     // The shared transcript folds completed streaks; open the actual earlier-tools
     // disclosure before measuring a deliberately long child transcript.
-    settledClick('[data-slot="subagent-sheet"] [data-slot="tool-streak"] button')
-    browser.waitForFunction(`document.querySelector('[data-slot="subagent-sheet"] [data-slot="tool-streak"] [aria-expanded="true"]') !== null`)
+    settledClick(`${AGENT} [data-slot="tool-streak"] button`)
+    browser.waitForFunction(`document.querySelector('${AGENT} [data-slot="tool-streak"] [aria-expanded="true"]') !== null`)
     const metrics = JSON.parse(
       waitForSettledSample(browser, `JSON.stringify((() => {
-        const el = document.querySelector('[data-slot="subagent-sheet"] [data-slot="transcript-viewport"]')
+        const el = document.querySelector('${AGENT} [data-slot="transcript-viewport"]')
         const style = getComputedStyle(el)
         return {
           overflowY: style.overflowY,
@@ -243,14 +235,14 @@ describe('the Agents dock against a replayed fan-out', () => {
     expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
 
     browser.evaluate(`(() => {
-      const el = document.querySelector('[data-slot="subagent-sheet"] [data-slot="transcript-viewport"]')
+      const el = document.querySelector('${AGENT} [data-slot="transcript-viewport"]')
       el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
       el.scrollTop = 0
       el.dispatchEvent(new Event('scroll', { bubbles: true }))
     })()`)
-    browser.waitForFunction(`document.querySelector('[data-slot="subagent-sheet"] [data-slot="jump-to-latest"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${AGENT} [data-slot="jump-to-latest"]') !== null`)
     browser.screenshot(join(artifactsDir, 'agents-dock-long-transcript.png'))
-    settledClick('[data-slot="subagent-sheet"] [data-slot="jump-to-latest"]')
+    settledClick(`${AGENT} [data-slot="jump-to-latest"]`)
   }, 120_000)
 
   it('collapses to a one-line odometer', () => {
