@@ -484,6 +484,19 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     expect(branchExists(root, foreignWt.branch)).toBe(true);
   });
 
+  it('legacy reclaim (normal and discardWork) refuses a receipt-protected path and keeps the checkout', async () => {
+    const teardownSpy = vi.fn(async () => undefined);
+    const rec = store.createRun({ title: 'legacy-over-receipt', workflow: 'quick-task', task: 't', steps: [] });
+    const owned = await createOwnedWorkspace(root, rec.id, git(root, 'rev-parse', 'HEAD'));
+    setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: owned.path, branch: owned.branch });
+    for (const discardWork of [false, true]) {
+      const res = await removeTaskWorkspace(root, store, rec.id, { mode: 'reclaim', home, stopActive: false, stopScope: false, discardWork, removeBranch: false, runTeardown: teardownSpy });
+      expect(res).toMatchObject({ state: 'incomplete', error: expect.stringContaining('protected by an owned workspace receipt') });
+    }
+    expect(teardownSpy).not.toHaveBeenCalled();
+    expect(existsSync(owned.path)).toBe(true);
+  });
+
   it('Class B verified results match observed Git state for branch-only legacy removal and blocked branch delete', async () => {
     const rec = store.createRun({ title: 'branch-only', workflow: 'quick-task', task: 't', steps: [] });
     const branch = `cez/${rec.id.slice(0, 8)}`;

@@ -128,7 +128,6 @@ export async function checkLegacyProtection(
   if (!pathAbsent && target.path && !await isRegisteredLegacyWorktree(repoRoot, target.path, !allowBrokenDiscard)) {
     return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is not a registered Git worktree of this repository` };
   }
-  if (options.mode !== 'remove') return undefined;
   if (!pathAbsent && target.path && protection.paths.has(target.path)) {
     return { runId, state: 'incomplete', remaining: resources, error: `Worktree path ${target.path} is protected by an owned workspace receipt` };
   }
