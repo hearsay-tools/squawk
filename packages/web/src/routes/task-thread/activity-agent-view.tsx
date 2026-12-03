@@ -16,22 +16,28 @@ import { useThreadTaskMetadata } from './thread-task-metadata'
 /** One subagent of the task, as the Activity tab reads it from the task's history. */
 export type ActivityAgent =
   | { state: 'found'; agent: SubagentSummary }
-  /** Not in the loaded history, which cannot hold it yet: the current state has not loaded. */
+  /** Not in the loaded history, which can still hold it: the current state has not loaded, or
+   *  older pages can still load. */
   | { state: 'loading' }
   /** No subagent of the task has this id: the tab shows its list. */
   | { state: 'missing' }
 
+/** What the history can still load: the current state, and pages older than the loaded ones. */
+export type ActivityAgentHistory = { currentComplete: boolean; canLoadOlder: boolean }
+
 /**
- * The subagent an agent route names (hearsay-tools/squawk#4712). The run's current state holds
- * every spawn, so an id it lacks names no agent of the task once it has loaded
- * (`currentComplete`); until then the agent may still come. The lookup is the row's own: the
- * same summary, with no rule that hides a settled fan-out.
+ * The subagent an agent route names (hearsay-tools/squawk#4712). The lookup is the row's own: the
+ * same summary, with no rule that hides a settled fan-out. The run's current state holds the
+ * spawns of the fan-outs that still count. After a later turn it prunes a settled fan-out, so
+ * the loaded pages are read next. An id neither holds names no agent of the task only once the
+ * history can load nothing more that may hold it.
  */
-export function findActivityAgent(run: ApiRun, agentId: string, thread: ThreadState, currentThread: ThreadState, currentComplete: boolean): ActivityAgent {
+export function findActivityAgent(run: ApiRun, agentId: string, thread: ThreadState, currentThread: ThreadState, history: ActivityAgentHistory): ActivityAgent {
   const runIsTerminal = !isSessionOpen(run) && run.status !== 'queued'
   const agent = findSubagent(currentThread.turns, agentId, runIsTerminal, thread.turns)
+    ?? findSubagent(thread.turns, agentId, runIsTerminal)
   if (agent) return { state: 'found', agent }
-  return currentComplete ? { state: 'missing' } : { state: 'loading' }
+  return history.currentComplete && !history.canLoadOlder ? { state: 'missing' } : { state: 'loading' }
 }
 
 const STATUS_WORDS: Record<SubagentSummary['status'], string> = {

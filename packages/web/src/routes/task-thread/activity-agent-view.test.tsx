@@ -152,13 +152,15 @@ const spawn = line(1, { kind: 'tool', id: 'agent_a', name: 'Task', toolKind: 'ta
 const child = (seq: number, item: Record<string, unknown>) => line(seq, { parentItemId: 'agent_a', ...item })
 const firstTool = child(2, { kind: 'tool', id: 'tool_1', name: 'Bash', toolKind: 'execute', title: 'Ran first probe', status: 'completed' })
 const message = child(3, { kind: 'message', id: 'msg_1', role: 'assistant', text: 'The middleware skips the token check.' })
+/** The history holds all it can load. */
+const LOADED = { currentComplete: true, canLoadOlder: false }
 const secondTool = child(4, { kind: 'tool', id: 'tool_2', name: 'Bash', toolKind: 'execute', title: 'Ran second probe', status: 'completed' })
 
 describe('the agent view on a cold load (hearsay-tools/squawk#2463)', () => {
   it('shows the agent message the history page holds between the tools the current state holds', () => {
     const thread = reduceThread([message, secondTool])
     const currentThread = reduceThread([spawn, firstTool, secondTool])
-    const found = findActivityAgent(run(), 'agent_a', thread, currentThread, true)
+    const found = findActivityAgent(run(), 'agent_a', thread, currentThread, LOADED)
     if (found.state !== 'found') throw new Error('agent_a not found')
     render(wrap(<ActivityAgent run={run()} agent={found.agent} thread={thread} currentThread={currentThread} />))
     const text = stream()?.textContent ?? ''
@@ -173,21 +175,50 @@ describe('which agent a route names (hearsay-tools/squawk#4712)', () => {
   const currentThread = reduceThread([spawn, firstTool])
 
   it('finds an agent of the task, with the summary its row shows', () => {
-    expect(findActivityAgent(run(), 'agent_a', currentThread, currentThread, true)).toMatchObject({
+    expect(findActivityAgent(run(), 'agent_a', currentThread, currentThread, LOADED)).toMatchObject({
       state: 'found', agent: { id: 'agent_a', title: 'Audit the auth flow', toolCalls: 1 },
     })
   })
 
   it('waits for the current state while it may still hold the agent', () => {
-    expect(findActivityAgent(run(), 'agent_b', currentThread, currentThread, false)).toEqual({ state: 'loading' })
+    expect(findActivityAgent(run(), 'agent_b', currentThread, currentThread, { currentComplete: false, canLoadOlder: false })).toEqual({ state: 'loading' })
+  })
+
+  it('waits while an older page may still hold the agent', () => {
+    expect(findActivityAgent(run(), 'agent_b', currentThread, currentThread, { currentComplete: true, canLoadOlder: true })).toEqual({ state: 'loading' })
   })
 
   it('names no agent once the current state has loaded without it', () => {
-    expect(findActivityAgent(run(), 'agent_b', currentThread, currentThread, true)).toEqual({ state: 'missing' })
+    expect(findActivityAgent(run(), 'agent_b', currentThread, currentThread, LOADED)).toEqual({ state: 'missing' })
   })
 
   it('marks an agent the ended run left running as stalled', () => {
-    const found = findActivityAgent(run({ status: RUN_STATUS.failed }), 'agent_a', currentThread, currentThread, true)
+    const found = findActivityAgent(run({ status: RUN_STATUS.failed }), 'agent_a', currentThread, currentThread, LOADED)
     expect(found).toMatchObject({ state: 'found', agent: { stalled: true } })
+  })
+})
+
+/** A later turn: the compact context prunes the settled fan-out before it (hearsay-tools/squawk#4712). */
+const laterTurn = line(6, { kind: 'message', id: 'msg_main', role: 'assistant', text: 'All agents reported.' })
+const settledSpawn = line(5, { kind: 'tool', id: 'agent_a', name: 'Task', toolKind: 'task', title: 'Task: Audit the auth flow', status: TOOL_STATUS.completed })
+
+describe('an agent of a settled fan-out after a later turn (hearsay-tools/squawk#4712)', () => {
+  const thread = reduceThread([spawn, firstTool, message, settledSpawn, laterTurn])
+  const prunedCurrent = reduceThread([laterTurn])
+
+  it('is found in the loaded pages when the current state no longer holds it', () => {
+    expect(findActivityAgent(run(), 'agent_a', thread, prunedCurrent, LOADED)).toMatchObject({
+      state: 'found', agent: { id: 'agent_a', title: 'Audit the auth flow', status: 'completed' },
+    })
+  })
+
+  it('shows its transcript from the loaded pages', () => {
+    const found = findActivityAgent(run(), 'agent_a', thread, prunedCurrent, LOADED)
+    if (found.state !== 'found') throw new Error('agent_a not found')
+    render(wrap(<ActivityAgent run={run()} agent={found.agent} thread={thread} currentThread={prunedCurrent} />))
+    const text = stream()?.textContent ?? ''
+    expect(text).toContain('first probe')
+    expect(text).toContain('The middleware skips the token check.')
+    expect(text).not.toContain('All agents reported.')
   })
 })

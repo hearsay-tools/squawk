@@ -1,8 +1,8 @@
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 
 import { useRun } from '@/api/queries'
-import { useRunHistory, type RunHistoryState } from '@/api/run-history'
+import { MAX_HISTORY_PAGES, useRunHistory, type RunHistoryState } from '@/api/run-history'
 import { ReadingPage } from '@/components/page-shell'
 
 import { ActivityAgent, findActivityAgent } from './activity-agent-view'
@@ -33,16 +33,22 @@ export function useTaskThreads(id: string | undefined): {
  * is `/tasks/:id/activity/*`; the sub-path picks the view (`activityView`). At
  * `/tasks/:id/activity/agent/:agentId` the list gives way to that subagent under a back row
  * (hearsay-tools/squawk#4712). A route that names no agent of the task shows the list, once the
- * history that can hold the agent has loaded; the URL does not change.
+ * history that can hold the agent has loaded (`canLoadOlderPage`); the URL does not change.
  */
 export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) {
   const { id } = useParams<{ id: string }>()
   const view = activityView(useLocation().pathname)
   const { run, history, thread, currentThread } = useTaskThreads(id)
   const loaded = history.isPending ? undefined : run.data
+  const canLoadOlder = canLoadOlderPage(history)
   const agent = loaded && view.kind === 'agent'
-    ? findActivityAgent(loaded, view.agentId, thread, currentThread, history.currentComplete)
+    ? findActivityAgent(loaded, view.agentId, thread, currentThread, { currentComplete: history.currentComplete, canLoadOlder })
     : undefined
+  const loadOlder = agent?.state === 'loading' && history.currentComplete && canLoadOlder && !history.isFetchingOlder
+  // One older page at a time: each loaded page changes `retainedPages` and asks again.
+  useEffect(() => {
+    if (loadOlder) void history.loadOlder()
+  }, [loadOlder, history.loadOlder, history.retainedPages])
   if (loaded && agent?.state === 'found') {
     return <AgentPlacement placement={placement}><ActivityAgent key={agent.agent.id} run={loaded} agent={agent.agent} thread={thread} currentThread={currentThread} /></AgentPlacement>
   }
@@ -50,6 +56,13 @@ export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) 
     ? <RunActivityDock presentation="panel" run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
     : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : view.kind === 'agent' ? 'Loading the agent…' : 'Loading activity…'}</p>
   return <ListPlacement placement={placement} agentRoute={view.kind === 'agent'}>{content}</ListPlacement>
+}
+
+/** An older page may hold the agent a route names. The history keeps `MAX_HISTORY_PAGES` pages and
+ *  drops the newest one for each older page past that, which would move Session beside the tab
+ *  away from the latest output: the lookup loads older pages only while the window can grow. */
+function canLoadOlderPage(history: RunHistoryState): boolean {
+  return history.hasOlder && history.olderError === undefined && history.retainedPages < MAX_HISTORY_PAGES
 }
 
 /** An agent: its transcript owns the view's one vertical scroll (ADR 0034), under the back row.

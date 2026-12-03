@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { makeHumanWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect } from 'react'
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,11 @@ const state = vi.hoisted(() => ({
   /** The task's history: what the Activity tab reads its subagents from (hearsay-tools/squawk#4712). */
   historyEvents: [] as unknown[],
   historyComplete: true,
+  /** Pages older than the loaded ones, oldest last; `loadOlder` loads the first. */
+  olderPages: [] as unknown[][],
+  loadedOlder: [] as unknown[],
+  retainedPages: 1,
+  olderLoads: 0,
   gitMounts: [] as string[],
   reportsAvailability: 'available' as 'available' | 'absent' | 'unknown',
   reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string }>, status: 'success' as 'pending' | 'success' | 'error' },
@@ -58,9 +63,27 @@ vi.mock('@/lib/capabilities', async (original) => ({
 /** The Activity tab's data: the task's history, and a dock with one subagent row, a link to the
  *  agent's view as the real row is. The agent view is its own test's (`activity-agent-view.test.tsx`);
  *  here it shows the real back row and the agent it was given. */
-vi.mock('@/api/run-history', () => ({
-  useRunHistory: () => ({ isPending: false, visibleEvents: state.historyEvents, currentEvents: state.historyEvents, currentComplete: state.historyComplete }),
-}))
+vi.mock('@/api/run-history', () => {
+  const loadOlder = async () => {
+    state.olderLoads += 1
+    state.loadedOlder = [...(state.olderPages.shift() ?? []), ...state.loadedOlder]
+    state.retainedPages += 1
+  }
+  return {
+    MAX_HISTORY_PAGES: 5,
+    useRunHistory: () => ({
+      isPending: false,
+      visibleEvents: [...state.loadedOlder, ...state.historyEvents],
+      currentEvents: state.historyEvents,
+      currentComplete: state.historyComplete,
+      hasOlder: state.olderPages.length > 0,
+      isFetchingOlder: false,
+      olderError: undefined,
+      retainedPages: state.retainedPages,
+      loadOlder,
+    }),
+  }
+})
 vi.mock('../run-activity-dock', async () => {
   const { activityAgentPath } = await import('../activity-route')
   return {
@@ -355,6 +378,10 @@ beforeEach(() => {
   state.headerMounts = []
   state.historyEvents = [SPAWN_AGENT_1]
   state.historyComplete = true
+  state.olderPages = []
+  state.loadedOlder = []
+  state.retainedPages = 1
+  state.olderLoads = 0
   state.gitMounts = []
   state.reportsAvailability = 'available'
   state.reports = { reports: TWO_REPORTS, status: 'success' }
@@ -867,6 +894,29 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
     expect(agentView()).toBeNull()
     expect(path()).toBe('/tasks/r1/activity/agent/agent-9')
     expect(screen.getByTestId('nav').textContent).toBe('POP')
+  })
+
+  it('Open /tasks/:id/activity/agent/:agentId of a settled agent that a later turn pruned from the current state: older pages load one at a time until a loaded page holds the agent', async () => {
+    state.historyEvents = []
+    state.olderPages = [[], [SPAWN_AGENT_1]]
+    const view = renderAt('/tasks/r1/activity/agent/agent-1')
+    expect((await screen.findByRole('status')).textContent).toBe('Loading the agent…')
+    await waitFor(() => expect(state.olderLoads).toBe(1))
+    view.rerenderAt()
+    await waitFor(() => expect(state.olderLoads).toBe(2))
+    view.rerenderAt()
+    expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
+    expect(state.olderLoads).toBe(2)
+    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+  })
+
+  it('loads no older page once the history keeps all the pages it can: the Activity list, and Session keeps the latest output', async () => {
+    state.historyEvents = []
+    state.olderPages = [[SPAWN_AGENT_1]]
+    state.retainedPages = 5
+    renderAt('/tasks/r1/activity/agent/agent-1')
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(state.olderLoads).toBe(0)
   })
 
   it('shows an agent that the loaded history holds before the rest has loaded', async () => {

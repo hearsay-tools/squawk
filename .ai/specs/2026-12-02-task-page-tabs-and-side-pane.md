@@ -574,6 +574,7 @@ and the run; no component masks the result.
 | `Show context` on a routed question's pinned card in Session | any | The page goes to `/tasks/:id/question`. No sheet opens. |
 | Open `/tasks/:id/activity/agent/:agentId`, side pane on | on, any saved tab | Session and the agent view. The saved tab becomes Activity. |
 | Open `/tasks/:id` after that, side pane on | on, Activity | Session and the Activity list. The agent is not remembered. |
+| Open `/tasks/:id/activity/agent/:agentId` of a settled agent that a later turn pruned from the current state | any | The agent view, once a loaded page holds the agent. Older pages load one at a time while the history can keep them without dropping its newest page; past that, the Activity list. The URL does not change. |
 | Open `/tasks/:id/activity/agent/:agentId`; the id names no agent of the task (also while the history still loads older events) | any | The Activity list, once the history that can hold the agent has loaded. Until then, a loading row. The URL does not change. |
 | Open `/tasks/:id/activity/task/:taskId`; `RunRelationships` does not list the task as supervised by this task | any | The Activity list. |
 | Open `/tasks/:id/activity/task/:taskId`; the supervised task's history was deleted | any | The back row with `Open task` hidden, and a line that says the task's history is gone. |
