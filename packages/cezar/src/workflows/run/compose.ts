@@ -31,7 +31,7 @@ import { RunLine } from './run-line.ts';
 import { WorktreeAutosave } from './worktree-autosave.ts';
 import { RunSkills } from './run-skills.ts';
 import { InboxClaims } from './inbox-claims.ts';
-import { WorkerExecutions } from './worker-executions.ts';
+import { TaskExecutions } from './task-executions.ts';
 import { TurnBookkeeper } from './turn-bookkeeping.ts';
 import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessionHost } from './squawk-tools.ts';
 import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
@@ -39,7 +39,7 @@ import { AttachmentWriter } from './attachment-writer.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
-import { WorkerOrphans } from './worker-orphans.ts';
+import { TaskOrphans } from './task-orphans.ts';
 import type { StartRunInput } from './types.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import { type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
@@ -63,7 +63,7 @@ import { type WorkerAccountBinding } from '../../delegation/execution-identity.t
 import type { DelegationProvisioner } from '../../delegation/provision.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import { replaceRunProcess } from '../../core/process-usage.ts';
-import { WorkerScratchCleanup } from '../../delegation/scratch-cleanup.ts';
+import { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
 
 import { type PastedContent, type PersistedAttachment } from '../pasted-content.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
@@ -79,7 +79,7 @@ export interface RunModules {
   /** Per-run memory that outlives an execution (ADR 0064). */
   memory: RunMemory;
   memoryGuard: MemoryGuard;
-  workerScratchCleanup: WorkerScratchCleanup;
+  workerScratchCleanup: TaskScratchCleanup;
   completionGateHost: completionGateReads.CompletionGateHost;
   inputReceiptSteps: inputReceipts.InputReceiptSteps;
   inputReceiptHost: inputReceipts.InputReceiptsHost;
@@ -97,8 +97,8 @@ export interface RunModules {
   sessionHelperHost: sessionEvents.SessionHelperHost;
   turnNudges: TurnNudges;
   worktreeAutosave: WorktreeAutosave;
-  orphans: WorkerOrphans;
-  workerExecutions: WorkerExecutions;
+  orphans: TaskOrphans;
+  workerExecutions: TaskExecutions;
   toolServicesSlot: PluginToolServicesSlot;
   /** Runs whose worktree a reclaim, or whose branch a delete, is removing right now
    *  (`claimWorktreeReclaim`, `claimForBranchCleanup`). `continueRun` refuses them. */
@@ -181,7 +181,12 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.memory = memory;
   const releaseRunMemory = (id: string) => modules.memory.releaseIfEnded(id, () => context.store.getRun(id), () => host.isActive(id));
   modules.liveness = memory.liveness;
-  modules.workerScratchCleanup = new WorkerScratchCleanup(context.store, context.dataDir, id => host.isActive(id) || modules.workerExecutions.has(id) || modules.claims.has(id) || !!host.autosaveCleanupBlocker(id));
+  modules.workerScratchCleanup = new TaskScratchCleanup(
+    context.store,
+    context.dataDir,
+    id => host.isActive(id) || modules.workerExecutions.has(id) || modules.claims.has(id) || !!host.autosaveCleanupBlocker(id),
+    dataDir => modules.worktreeAutosave.autosaveCleanupIds(dataDir),
+  );
   modules.completionGateHost = {
     active: host.active,
     pendingHumanAskSeq: id => host.pendingHumanAskSeq(id),
@@ -358,12 +363,12 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       saveWorktree: (id, state, reason) => modules.worktreeAutosave.saveWorktree(id, state, reason),
       trackTurn: (id, task) => modules.workerExecutions.trackTurn(id, task) },
   );
-  modules.orphans = new WorkerOrphans(context,
+  modules.orphans = new TaskOrphans(context,
     { holds: (id, admitting) => modules.workerExecutions.has(id) || host.active.has(id) || modules.line.hasStarting(id) || (!admitting && modules.line.hasQueued(id)),
       reapTerminalScratch: id => modules.runSettlement.reapTerminalScratch(id),
       settleOrphanedWorkerExecution: (id, opts) => host.settleOrphanedWorkerExecution(id, opts) },
   );
-  modules.workerExecutions = new WorkerExecutions(context, modules.orphans,
+  modules.workerExecutions = new TaskExecutions(context, modules.orphans,
     { maintenance: id => modules.claims.blocksStart(id) || !!modules.claims.autosaveStartBlocker(id),
       settleOrphanedWorkerExecution: (id, opts) => host.settleOrphanedWorkerExecution(id, opts),
       reapTerminalScratch: id => modules.runSettlement.reapTerminalScratch(id), queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id),

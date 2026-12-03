@@ -15,7 +15,7 @@ import type { AttachmentWriter } from './attachment-writer.ts';
 import type { TurnBookkeeper } from './turn-bookkeeping.ts';
 import type { QueuedInput } from './queued-input.ts';
 import type { ContinuationAcceptance } from './continuation-acceptance.ts';
-import type { WorkerExecutions } from './worker-executions.ts';
+import type { TaskExecutions } from './task-executions.ts';
 
 interface RunStartHost {
   active: Map<string, ActiveRun>;
@@ -33,7 +33,7 @@ export class RunStart {
   constructor(private readonly context: RunModuleContext, private readonly host: RunStartHost,
     private readonly line: RunLine, private readonly attachments: AttachmentWriter,
     private readonly turnBookkeeper: TurnBookkeeper, private readonly queuedInput: QueuedInput,
-    private readonly continuationAcceptance: ContinuationAcceptance, private readonly workerExecutions: WorkerExecutions) {}
+    private readonly continuationAcceptance: ContinuationAcceptance, private readonly workerExecutions: TaskExecutions) {}
 
   /**
    * Idempotent start (hearsay-tools/cezarion#504, spec 2026-09-24-cez-task-cli). Lookup and create share one

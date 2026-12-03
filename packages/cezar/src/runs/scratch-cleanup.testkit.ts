@@ -1,4 +1,4 @@
-import { spawnCapacityRefusal } from './capacity.ts';
+import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, onTestFinished } from 'vitest';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { RunStore } from '../runs/store.ts';
-import { RunStoreOpenError } from '../runs/store-open-error.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { RunStore } from './store.ts';
+import { RunStoreOpenError } from './store-open-error.ts';
+import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
-import './worker-executions.testkit.ts';
+import '../delegation/worker-executions.testkit.ts';
 
 /** The project root of the current test: a Git repository with one empty commit. */
 export let root: string;

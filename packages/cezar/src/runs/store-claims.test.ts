@@ -17,7 +17,7 @@ import { RUNS_DB_FILE, RunConflictError, RunDatabase } from './run-database.ts';
 import { encodeRunRow } from './run-row.ts';
 import { setRunStatus, blockRunWrites, crashStore, readPersistedRuns, seedRuns } from './run-store.testkit.ts';
 import { agentTmpDir } from './agent-tmpdir.ts';
-import { WorkerScratchCleanup } from '../delegation/scratch-cleanup.ts';
+import { TaskScratchCleanup } from './scratch-cleanup.ts';
 import { RunStore, type RunRecord } from './store.ts';
 import { RUN_IN_USE_ELSEWHERE, RunWriteRefusedError } from './run-claims-topic.ts';
 import { onRunWrite } from './lifecycle-listeners.testkit.ts';
@@ -409,7 +409,7 @@ describe('a run nobody alive owns', () => {
     const scratch = agentTmpDir(dataDir, run.id);
     mkdirSync(scratch, { recursive: true });
     const store = open({ keepLive: true });
-    new WorkerScratchCleanup(store, dataDir, () => false).recover();
+    new TaskScratchCleanup(store, dataDir, () => false).recover();
     expect(existsSync(scratch)).toBe(true);
   });
 });

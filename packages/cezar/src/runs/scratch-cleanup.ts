@@ -1,17 +1,23 @@
-import { autosaveCleanupIds } from '../autosave-cleanup.ts';
-import { agentTmpDirMayExist, removeAgentTmpDir, sweepAgentTmpDirs } from '../runs/agent-tmpdir.ts';
-import { deletionRefusal } from '../runs/removal-slots.ts';
-import { workerEvidenceRunIds } from '../runs/worker-execution.ts';
-import type { RunStore } from '../runs/store.ts';
+import { agentTmpDirMayExist, removeAgentTmpDir, sweepAgentTmpDirs } from './agent-tmpdir.ts';
+import type { RunAccess, RunClaims, RunLookup, RunQueries, StoreHandle, TaskExecutions } from './ports.ts';
+import { deletionRefusal } from './removal-slots.ts';
+import { workerEvidenceRunIds } from './worker-execution.ts';
 import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from '../core/retry-backoff.ts';
 
 type Pending = { at: number; attempts: number; generation?: string | undefined; resourceId?: string | undefined };
+
+/** The store slice `TaskScratchCleanup` reads; avoids importing `store.ts` or any feature. */
+export interface ScratchCleanupStore extends RunLookup, Pick<StoreHandle, 'unavailable'> {
+  readonly queries: Pick<RunQueries, 'listRuns' | 'listWorkerIds' | 'listQuarantinedRunIds'>;
+  readonly claims: Pick<RunAccess, 'writeRefusal'> & Pick<RunClaims, 'listForeignClaimedRunIds'>;
+  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe'>;
+}
 
 /**
  * Keep terminal cleanup intent in the generation checkpoint as well as the index. Retain and
  * retry unknown evidence. One timer serves pending cleanup.
  */
-export class WorkerScratchCleanup {
+export class TaskScratchCleanup {
   private due = new Map<string, Pending>();
   private timer?: NodeJS.Timeout | undefined;
   /** The `at` the timer was armed for; with the clock, it decides what a tick takes. */
@@ -21,7 +27,12 @@ export class WorkerScratchCleanup {
   private enabled = true;
   // Private and overridable so tests need not wait out production cadence.
   private backoff: Backoff = SCRATCH_BACKOFF;
-  constructor(private store: RunStore, private dataDir: string, private busy: (id: string) => boolean) {}
+  constructor(
+    private store: ScratchCleanupStore,
+    private dataDir: string,
+    private busy: (id: string) => boolean,
+    private readAutosaveCleanupIds: (dataDir: string) => string[] | undefined = () => [],
+  ) {}
 
   pause(): void {
     this.enabled = false;
@@ -35,7 +46,7 @@ export class WorkerScratchCleanup {
     this.enabled = true;
     clearTimeout(this.recoveryTimer); this.recoveryTimer = undefined;
     const retained = workerEvidenceRunIds(this.dataDir);
-    const autosaves = autosaveCleanupIds(this.dataDir);
+    const autosaves = this.readAutosaveCleanupIds(this.dataDir);
     // Only runs that can own scratch matter: the live set, and every worker or quarantined run
     // by id (indexed, nothing decoded, #779). Other finished runs were reaped when they ended.
     const live = this.store.queries.listRuns();
@@ -46,7 +57,7 @@ export class WorkerScratchCleanup {
     // their scratch is theirs.
     if (autosaves) sweepAgentTmpDirs(this.dataDir, [...new Set([...live.filter(run =>
       this.busy(run.id) || ['queued', 'running', 'waiting'].includes(run.status)).map(run => run.id), ...owners,
-      ...this.store.claims.listForeignClaimedRunIds(), ...(autosaves ?? [])])]);
+      ...this.store.claims.listForeignClaimedRunIds(), ...autosaves])]);
     if (!retained || !autosaves) { // failed enumeration must not permanently lose a wake source
       this.recoveryTimer = setTimeout(() => this.recover(), 60_000); this.recoveryTimer.unref?.();
     }
@@ -55,7 +66,7 @@ export class WorkerScratchCleanup {
    * in the backoff, so a repeated terminal `run` event cannot reset it; a new generation starts over. */
   schedule(id: string): void {
     const pending = this.due.get(id);
-    if (pending && this.store.workerExecutions.readWorkerExecution(id)?.generation === pending.generation) return;
+    if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation) return;
     this.arm(id, 0, 0);
   }
 
@@ -74,8 +85,8 @@ export class WorkerScratchCleanup {
     if (run && (['queued', 'running', 'waiting'].includes(run.status) ||
       (run.delegation?.role !== 'worker' && run.delegation?.role !== 'invalid'))) return false;
     // Reconstruct older complete checkpoints while the valid terminal index still exists.
-    try { this.store.workerExecutions.retainWorkerScratchCleanup(id); } catch { /* retry unreadable evidence */ }
-    const proof = this.store.workerExecutions.readWorkerExecution(id);
+    try { this.store.taskExecutions.retainTaskScratchCleanup(id); } catch { /* retry unreadable evidence */ }
+    const proof = this.store.taskExecutions.readTaskExecution(id);
     if (run?.delegation?.role === 'worker' && proof && proof.phase !== 'complete') return false;
     return { generation: proof?.generation, resourceId: proof?.scratchCleanup?.resourceId };
   }
@@ -114,12 +125,13 @@ export class WorkerScratchCleanup {
 
   private probe(id: string, { attempts, generation, resourceId }: Pending, now: number): void {
     this.due.delete(id);
-    const execution = this.store.workerExecutions.readWorkerExecution(id);
+    const execution = this.store.taskExecutions.readTaskExecution(id);
     // No await between ownership/generation + holder proof and rm. Admission is synchronous
     // too, so a queued stale callback can never touch the next generation's scratch.
     try {
-      if (generation && resourceId && execution?.generation === generation && !this.busy(id) &&
-        this.store.workerExecutions.workerScratchResourcesSafe(id, generation, resourceId) &&
+      if (generation && execution?.generation === generation && execution.scratchCleanup &&
+        execution.scratchCleanup.resourceId === resourceId && !this.busy(id) &&
+        this.store.taskExecutions.taskScratchResourcesSafe(id, generation, resourceId) &&
         // A deletion gate keeps the scratch, as a running job does (hearsay-tools/squawk#3138).
         deletionRefusal(id, 'scratch', this.dataDir) === undefined) removeAgentTmpDir(this.dataDir, id);
     } catch { /* Transient evidence/read failures retain the durable intent for another wake. */ }

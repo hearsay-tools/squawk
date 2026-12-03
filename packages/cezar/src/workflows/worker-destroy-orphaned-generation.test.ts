@@ -6,7 +6,7 @@ import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, WORKER_OUTCOME_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { WorkerOrphans } from './run/worker-orphans.ts';
+import { TaskOrphans } from './run/task-orphans.ts';
 import { fixtureWork } from './fixture-manager.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { nonDumpableHolder } from '../delegation/non-dumpable.testkit.ts';
@@ -241,7 +241,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
         holders.push(holder); ids.push(w.id);
       }
       // This case owns one small module: only its retry cadence matters.
-      const cadence = new WorkerOrphans({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'),
+      const cadence = new TaskOrphans({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'),
         semaphore: new WorkspaceSemaphore({ home: testHome() }), work: fixtureWork(root), disposed: () => false }, {
         holds: () => false, reapTerminalScratch: () => {},
         settleOrphanedWorkerExecution: (id, options) => cadence.settleOrphanedWorkerExecution(id, options),

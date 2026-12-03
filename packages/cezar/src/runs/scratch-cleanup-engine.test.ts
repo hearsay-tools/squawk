@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentTmpDir, agentTmpEnv } from '../runs/agent-tmpdir.ts';
+import { agentTmpDir, agentTmpEnv } from './agent-tmpdir.ts';
 import { manager, store, root, worker, reopenRuntime, useWorkerWaitFixture } from '../workflows/worker-wait-claude.testkit.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
-import { setRunStatus, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
+import { setRunStatus, readPersistedRuns, seedRuns } from './run-store.testkit.ts';
 
 sealTestRunners();
 

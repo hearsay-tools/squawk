@@ -31,7 +31,7 @@ import { resolvedWaitInputBatch } from './resolved-wait-input-batch.ts';
 import * as inputReceipts from './input-receipts.ts';
 import type { RunModuleContext, SettledTurn } from './types.ts';
 import type { RunLine } from './run-line.ts';
-import type { WorkerExecutions } from './worker-executions.ts';
+import type { TaskExecutions } from './task-executions.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
@@ -285,7 +285,7 @@ type RoutedAnswer = { askSeq: number; source: QuestionAnswerSource; reply: Agent
 export const HELD_HUMAN_INPUT_RECHECK_MS = 250;
 interface InputDeliveryHost {
   active: ReadonlyMap<string, ActiveRun>;
-  line: RunLine; workerExecutions: WorkerExecutions; runSkills: RunSkills; attachments: AttachmentWriter;
+  line: RunLine; workerExecutions: TaskExecutions; runSkills: RunSkills; attachments: AttachmentWriter;
   humanWaits: HumanWaits; workerQuestions: WorkerQuestions; waitEngine: WaitEngine;
   inputReceiptHost: inputReceipts.InputReceiptsHost;
   isActive(id: string): boolean; move(id: string, exit: RunExitId): unknown;

@@ -6,17 +6,16 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentTmpDir, agentTmpDirMayExist, agentTmpEnv, removeAgentTmpDir } from '../runs/agent-tmpdir.ts';
+import { agentTmpDir, agentTmpDirMayExist, agentTmpEnv, removeAgentTmpDir } from './agent-tmpdir.ts';
 import { store, root, worker, reopenStore, useScratchCleanupFixture } from './scratch-cleanup.testkit.ts';
-import { groupHolder, readableHolder } from './non-dumpable.testkit.ts';
+import { groupHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
-import { WorkerScratchCleanup } from './scratch-cleanup.ts';
+import { TaskScratchCleanup } from './scratch-cleanup.ts';
 import { claimJob, jobPaths } from '../features/jobs/job.ts';
 import { processStartToken } from '../detached-process.ts';
-import { setRunStatus, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
+import { setRunStatus, readPersistedRuns, seedRuns } from './run-store.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import { workerExecutionsOf } from './worker-executions.ts';
 
 // os.tmpdir reads Node's original environment even after the workflow fixture replaces process.env.
 const nativeEnvironment = process.env;
@@ -28,7 +27,7 @@ function setTmpRoot(value: string | undefined) {
 
 /** Records `pid`'s group in the worker's scope, as a spawn site does. The host backend is pinned to
  * process groups, so the same test holds on every host. */
-const own = (runId: string, pid: number) => workerExecutionsOf(store).scopes.spawnScope(runId).started(pid);
+const own = (runId: string, pid: number) => store.taskExecutions.scopes.spawnScope(runId).started(pid);
 
 describe('durable scratch cleanup evidence', () => {
   useScratchCleanupFixture();
@@ -57,7 +56,7 @@ describe('durable scratch cleanup evidence', () => {
     const start = processStartToken(process.pid);
     claimJob(jobPaths(scratch, 'bench'), { name: 'bench', pid: process.pid, ...(start === undefined ? {} : { start }), command: ['x'],
       startedAt: new Date().toISOString(), log: join(scratch, 'bench.1.log'), exitFile });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       cleanup.recover(); await vi.advanceTimersByTimeAsync(120_000);
@@ -83,7 +82,7 @@ describe('durable scratch cleanup evidence', () => {
     const exited = once(child, 'exit'); await once(child.stdout, 'data');
     own(run.id, child.pid!);
     const write = async () => { const done = once(child.stdout, 'data'); child.stdin.write('still writable\n'); await done; };
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       expect(readlinkSync(`/proc/${child.pid}/cwd`)).toBe(scratch);
       setTmpRoot('/tmp');
@@ -123,7 +122,7 @@ describe('durable scratch cleanup evidence', () => {
     expect(dirname(scratch)).toBe(oldRoot);
     const pointer = join(agentTmpDir(dataDir, run.id), '.cez-fallback');
     setTmpRoot('/tmp');
-    let cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    let cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       chmodSync(oldRoot, 0o500);
@@ -132,7 +131,7 @@ describe('durable scratch cleanup evidence', () => {
       expect(existsSync(pointer)).toBe(true);
       expect(readFileSync(pointer, 'utf8')).toBe(scratch);
       // A new cleanup instance must recover even if recursive rm already removed .cez-owner.
-      cleanup.pause(); cleanup = new WorkerScratchCleanup(store, dataDir, () => false); cleanup.recover();
+      cleanup.pause(); cleanup = new TaskScratchCleanup(store, dataDir, () => false); cleanup.recover();
       await vi.advanceTimersByTimeAsync(60_000);
       expect(existsSync(scratch)).toBe(true);
       chmodSync(oldRoot, 0o700);
@@ -148,7 +147,7 @@ describe('durable scratch cleanup evidence', () => {
     const priorTmpdir = process.env.TMPDIR, oldRoot = mkdtempSync('/tmp/cez-old-'); setTmpRoot(oldRoot);
     const { run, dataDir, scratch } = await completed('fallback');
     expect(dirname(scratch)).toBe(oldRoot); setTmpRoot('/tmp');
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     const displaced = `${scratch}.original`, pointer = join(agentTmpDir(dataDir, run.id), '.cez-fallback');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -174,7 +173,7 @@ describe('durable scratch cleanup evidence', () => {
     const { run, dataDir, scratch } = await completed(location);
     const holder = await groupHolder(scratch);
     own(run.id, holder.pid);
-    let cleanup: WorkerScratchCleanup | undefined;
+    let cleanup: TaskScratchCleanup | undefined;
     try {
       // A real process in the worker's scope; no liveness read is mocked.
       await holder.write();
@@ -192,7 +191,7 @@ describe('durable scratch cleanup evidence', () => {
       if (mode === 'corrupt') expect(store.unavailable?.kind).toBe('corrupt');
       expect(store.getRun(run.id)?.delegation?.role).not.toBe('worker');
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+      cleanup = new TaskScratchCleanup(store, dataDir, () => false);
       cleanup.recover(); await vi.advanceTimersByTimeAsync(120_000);
       expect(existsSync(join(scratch, 'keep'))).toBe(true);
       expect(existsSync(join(dataDir, 'runs', `${run.id}.execution.json`))).toBe(true);
@@ -216,7 +215,7 @@ describe('durable scratch cleanup evidence', () => {
     } else writeFileSync(evidence, '{corrupt');
     store.close(); seedRuns(dataDir, []);
     reopenStore(); vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       cleanup.recover(); await vi.advanceTimersByTimeAsync(120_000);
       expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('durable');
@@ -232,7 +231,7 @@ describe('durable scratch cleanup evidence', () => {
     mkdirSync(orphan, { recursive: true });
     store.close(); seedRuns(dataDir, []);
     reopenStore(); vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       chmodSync(files, 0);
       cleanup.recover(); await vi.advanceTimersByTimeAsync(120_000);
@@ -279,7 +278,7 @@ describe('durable scratch cleanup evidence', () => {
     const path = join(dataDir, 'runs', `${run.id}.${sidecar}.json`), evidence = readFileSync(path);
     writeFileSync(path, '{unreadable');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       cleanup.recover(); await vi.advanceTimersByTimeAsync(120_000);
       expect(existsSync(join(scratch, 'keep'))).toBe(true);
@@ -293,7 +292,7 @@ describe('durable scratch cleanup evidence', () => {
   it.runIf(process.platform === 'linux' && process.getuid?.() !== 0)('permission denial retains a scratch cleanup intent until its path becomes readable', async () => {
     const { run, dataDir, scratch } = await completed();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       chmodSync(dirname(scratch), 0);
       expect(existsSync(scratch)).toBe(false); // the ambiguous check the old retry path used
@@ -304,6 +303,25 @@ describe('durable scratch cleanup evidence', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(existsSync(scratch)).toBe(false);
     } finally { chmodSync(dirname(scratch), 0o700); cleanup.pause(); vi.useRealTimers(); }
+  });
+  it('respects injected autosaveCleanupIds: spares listed ids and defers sweep when enumeration fails', async () => {
+    const dataDir = join(root, '.ai/cezar');
+    const kept = agentTmpDir(dataDir, 'autosave-kept');
+    const orphan = agentTmpDir(dataDir, 'ordinary-orphan');
+    mkdirSync(kept, { recursive: true });
+    mkdirSync(orphan, { recursive: true });
+    let autosaves: string[] | undefined = undefined;
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => autosaves);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      cleanup.recover();
+      expect(existsSync(kept)).toBe(true);
+      expect(existsSync(orphan)).toBe(true);
+      autosaves = ['autosave-kept'];
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(existsSync(kept)).toBe(true);
+      expect(existsSync(orphan)).toBe(false);
+    } finally { cleanup.pause(); vi.useRealTimers(); }
   });
 });
 
@@ -323,17 +341,17 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
     return { run, dataDir, scratch };
   }
   /** One probe is one ownership check of one id. */
-  const probes = () => vi.mocked(store.workerExecutions.workerScratchResourcesSafe).mock.calls.length;
+  const probes = () => vi.mocked(store.taskExecutions.taskScratchResourcesSafe).mock.calls.length;
   type Due = Map<string, { at: number; attempts: number; generation?: string }>;
-  const dueOf = (cleanup: WorkerScratchCleanup) => (cleanup as unknown as { due: Due }).due;
+  const dueOf = (cleanup: TaskScratchCleanup) => (cleanup as unknown as { due: Due }).due;
 
   it.runIf(process.platform === 'linux')('a held dir backs off to hourly and is still removed once its holder exits', async () => {
     const { run, dataDir, scratch } = await completed();
     const holder = await groupHolder(scratch);
     own(run.id, holder.pid);
-    vi.spyOn(store.workerExecutions, 'workerScratchResourcesSafe');
+    vi.spyOn(store.taskExecutions, 'taskScratchResourcesSafe');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       const before = probes();
       cleanup.schedule(run.id);
@@ -360,7 +378,7 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
     const holder = await groupHolder(scratch);
     own(run.id, holder.pid);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const cleanup = new WorkerScratchCleanup(store, dataDir, () => false);
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false);
     try {
       cleanup.schedule(run.id);
       await vi.advanceTimersByTimeAsync(20 * 60_000);
