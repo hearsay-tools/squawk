@@ -37,14 +37,16 @@ test('typecheck uses the smallest Blacksmith runner only for PRs and dispatches'
 test('typecheck keeps minimum Node, its bounded download retry and an independent full check', () => {
   const build = ci.jobs['build-and-package'];
   const setups = job => job.steps.filter(step => step.uses?.startsWith('actions/setup-node@') || step.uses === './.github/actions/node-dist');
-  assert.equal(setups(leaf).length, 4, 'the node-dist download, setup-node, and the fallback and its retry for a merge ref without node-dist');
+  assert.equal(setups(leaf).length, 5, 'the node-dist download, setup-node and its retry, and the fallback and its retry for a merge ref without node-dist');
   assert.deepEqual(setups(leaf), setups(build));
   assert.equal(leaf['timeout-minutes'], build['timeout-minutes']);
+  const install = build.steps.find(step => step.name === 'Install pnpm dependencies');
   assert.deepEqual(leaf.steps.filter(step => step.run && ['Install dependencies', 'Install pnpm dependencies', 'Typecheck'].includes(step.name)), [
     { name: 'Install dependencies', if: "hashFiles('pnpm-lock.yaml') == ''", run: 'npm ci' },
-    { name: 'Install pnpm dependencies', if: "hashFiles('pnpm-lock.yaml') != ''", run: 'pnpm install --frozen-lockfile' },
+    { name: 'Install pnpm dependencies', if: "hashFiles('pnpm-lock.yaml') != ''", 'timeout-minutes': 10, run: install.run },
     { name: 'Typecheck', run: 'npm run typecheck' },
   ]);
+  assert.match(install.run, /\bpnpm install --frozen-lockfile\b/);
   assert.ok(ci.jobs['unit-tests'].steps.some(step => step.run === 'npm run test:unit:${{ matrix.suite }}'));
   assert.deepEqual(ci.jobs['unit-tests'].needs, build.needs);
   assert.deepEqual(build.needs, ['queue-proof', 'pr-test-input'], 'heavy build starts beside typecheck, preflight and review');

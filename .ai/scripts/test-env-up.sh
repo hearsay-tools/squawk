@@ -555,10 +555,11 @@ ensure_browser() {
       TMP="$BROWSER_COMMAND.tmp.$$"
       log "installing agent-browser ($ASSET)"
       if command -v curl >/dev/null 2>&1; then
-        curl -fL --retry 3 --connect-timeout 30 --max-time 600 -o "$TMP" "$URL" || {
+        # --retry alone skips refused or reset connections (hearsay-tools/squawk#4735).
+        curl -fL --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 600 -o "$TMP" "$URL" || {
           BROWSER_NOTES="download failed: $URL"; rm -f "$TMP"; persist_browser_launch; return 0; }
       elif command -v wget >/dev/null 2>&1; then
-        wget -T 30 -t 3 -O "$TMP" "$URL" || { BROWSER_NOTES="download failed: $URL"; rm -f "$TMP"; persist_browser_launch; return 0; }
+        wget -T 30 -t 3 --retry-connrefused --waitretry=5 -O "$TMP" "$URL" || { BROWSER_NOTES="download failed: $URL"; rm -f "$TMP"; persist_browser_launch; return 0; }
       else
         BROWSER_NOTES="no built-in HTTP downloader is available"; persist_browser_launch; return 0
       fi
