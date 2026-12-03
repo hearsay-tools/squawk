@@ -396,7 +396,7 @@ itself took 30 seconds on Blacksmith versus 22 seconds on the same-head GitHub
 control, so no execution-speed gain is claimed. Rounding and other organization
 usage are unknown; this is an allocation estimate, not a guaranteed free bill. See the [allocation report](../benchmarks/ci-runner-allocation-2026-10.md).
 
-On merge groups and manual dispatches, the full Vitest suite runs once across the eight `.node-version` shards. Main pushes reuse eligible exact-SHA queue proof or run full CI as a fallback. PRs select tests as described above. There is no second full-suite floor matrix. The build/package job checks compatibility at the minimum version; it does not claim full Vitest coverage there once `.node-version` moves on. Its Node download keeps a bounded time and one retry for stalled downloads (hearsay-tools/cezarion#1214), now inside the node-dist action. The Vitest sequencer keeps its measured weights, upper-quartile fallback for new files and complete test inventory. Individual test timeouts remain unchanged.
+On merge groups and manual dispatches, the full Vitest suite runs once across the eight `.node-version` shards. Main pushes reuse eligible exact-SHA queue proof or run full CI as a fallback. PRs select tests as described above. There is no second full-suite floor matrix. The build/package job checks compatibility at the minimum version; it does not claim full Vitest coverage there once `.node-version` moves on. Its Node download keeps a bounded time and retries for stalled downloads (hearsay-tools/cezarion#1214), now inside the node-dist action (§ Transient setup failures). The Vitest sequencer keeps its measured weights, upper-quartile fallback for new files and complete test inventory. Individual test timeouts remain unchanged.
 
 The [four-shard measurement](../benchmarks/vitest-four-shards.md) records the fixed-source
 comparison, runner cost, failures and coverage investigation. Four workers per shard,
@@ -661,6 +661,26 @@ matrix (`release-candidate-tests.yml`, run by Nightly and Release). It keeps `ch
 and the token, because resolving `lts/*` needs the manifest. When it shows a newer LTS line
 than `.node-version`, the maintainer who bumps `.node-version` moves the Vitest and browser
 shards and the other `.node-version` jobs with it.
+
+### Transient setup failures
+
+A network or registry fault in a setup step used to fail or hang a job before any test ran,
+and only a manual rerun cleared it (hearsay-tools/squawk#4735). `ci.yml` bounds and retries
+these steps:
+
+| Step | First attempt | Retry |
+| --- | --- | --- |
+| `Set up pnpm` | 2 min, `continue-on-error` | `Retry pnpm setup`, 2 min |
+| `Set up Node.js` with a `cache` (it runs `pnpm store path`) | 3 min, `continue-on-error` | `Retry Node.js setup`, 3 min |
+| `Install pnpm dependencies` | `timeout 4m`, in the step | A second `timeout 4m` attempt after 10 s, in the same step; the step has 10 min |
+| `Install Node.js from nodejs.org` (node-dist) | 45 s per file | 2 more attempts after 5 s and 10 s, 5 min at most for both files |
+
+The retry step runs only when the first attempt's `outcome` is not `success`, and it has no
+`continue-on-error`, so a second failure fails the job. A green install takes at most about
+2 min, so a 4-min attempt fails only on a hang. `full-suite.yml` runs the same install body.
+`.ai/scripts/test-env-up.sh` retries the agent-browser download on every error,
+refused connections included. No step caches a toolchain or binary (§ Node setup without
+GitHub API calls). `.github/scripts/ci.workflow.test.cjs` checks each pair and the install body.
 
 ### Checking issue citations
 

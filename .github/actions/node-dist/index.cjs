@@ -12,9 +12,11 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const DIST_URL = 'https://nodejs.org/dist';
-// One retry for a stalled or broken download (hearsay-tools/cezarion#1214).
-const ATTEMPTS = 2;
-const ATTEMPT_TIMEOUT_MS = 60_000;
+// Retries for a stalled or broken download (hearsay-tools/cezarion#1214), with a growing
+// pause so a short nodejs.org outage can pass (hearsay-tools/squawk#4735).
+const ATTEMPTS = 3;
+const ATTEMPT_TIMEOUT_MS = 45_000;
+const RETRY_PAUSES_MS = [5_000, 10_000];
 
 // The same match setup-node uses for a plain-text version file.
 function parseVersion(text) {
@@ -60,24 +62,28 @@ async function fetchBytes(url, fetchImpl, timeoutMs) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function withRetry(label, attempt, log) {
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function withRetry(label, attempt, { log, sleep }) {
   for (let n = 1; ; n += 1) {
     try {
       return await attempt();
     } catch (error) {
       if (n >= ATTEMPTS) throw error;
-      log(`${label} failed (${error.message}); retrying once`);
+      const wait = RETRY_PAUSES_MS[n - 1];
+      log(`${label} failed (${error.message}); attempt ${n + 1} of ${ATTEMPTS} in ${wait / 1000} s`);
+      await sleep(wait);
     }
   }
 }
 
-async function download({ url, sha256, file, get, log }) {
+async function download({ url, sha256, file, get, retry }) {
   return withRetry(`Download of ${url}`, async () => {
     const bytes = await get(url);
     const actual = crypto.createHash('sha256').update(bytes).digest('hex');
     if (actual !== sha256) throw new Error(`SHA-256 of ${url} is ${actual}, SHASUMS256.txt says ${sha256}`);
     fs.writeFileSync(file, bytes);
-  }, log);
+  }, retry);
 }
 
 // Windows ships bsdtar as System32\tar.exe, which reads zip; Git's GNU tar on PATH does not.
@@ -91,7 +97,7 @@ function unpack(archive, destination, platform) {
 
 async function install({
   version, platform = process.platform, arch = os.arch(), toolCache, tempDir,
-  distUrl = DIST_URL, fetchImpl = fetch, timeoutMs = ATTEMPT_TIMEOUT_MS, log = console.log,
+  distUrl = DIST_URL, fetchImpl = fetch, timeoutMs = ATTEMPT_TIMEOUT_MS, log = console.log, sleep = pause,
 }) {
   const destination = toolDir(toolCache, version, arch);
   const marker = `${destination}.complete`;
@@ -102,9 +108,10 @@ async function install({
   const file = archiveName(version, platform, arch);
   const base = `${distUrl}/v${version}`;
   const get = (url) => fetchBytes(url, fetchImpl, timeoutMs);
-  const sums = await withRetry(`Download of ${base}/SHASUMS256.txt`, () => get(`${base}/SHASUMS256.txt`), log);
+  const retry = { log, sleep };
+  const sums = await withRetry(`Download of ${base}/SHASUMS256.txt`, () => get(`${base}/SHASUMS256.txt`), retry);
   const archive = path.join(tempDir, file);
-  await download({ url: `${base}/${file}`, sha256: expectedSha256(sums.toString('utf8'), file), file: archive, get, log });
+  await download({ url: `${base}/${file}`, sha256: expectedSha256(sums.toString('utf8'), file), file: archive, get, retry });
   fs.rmSync(marker, { force: true });
   unpack(archive, destination, platform);
   fs.writeFileSync(marker, '');
@@ -131,4 +138,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { ATTEMPTS, ATTEMPT_TIMEOUT_MS, archiveName, expectedSha256, install, main, parseVersion, resolveVersion, toolDir };
+module.exports = { ATTEMPTS, ATTEMPT_TIMEOUT_MS, RETRY_PAUSES_MS, archiveName, expectedSha256, install, main, parseVersion, resolveVersion, toolDir };
