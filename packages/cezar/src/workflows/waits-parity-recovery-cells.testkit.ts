@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { it as registerTest, expect, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import type { WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { TaskWaitEntry } from '@open-mercato/cezar-contract';
 
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { root, manager, store, until, worker, toolGenerationOf, fixtureUpdateRun, restart, terminal, semaphore } from './worker-wait-core.testkit.ts';
@@ -30,8 +30,8 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       await until(wire.held);
       const w = await worker(run.id, undefined, 'fixture');
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
-      expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.worker });
+      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
+      expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
       if (!('wait' in registered)) throw Error('registration refused');
       const wait = registered.wait;
       wire.release();
@@ -48,7 +48,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     it(`${runner} U9w clean close with a worker wait open leaves the run recoverable and the next resolution delivers`, async () => {
       const { p, w } = await parentWithWorker(runner);
       const tools = manager.squawkToolHandlers(p.id, toolGenerationOf(p.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
       if (!('wait' in registered)) throw Error('registration refused');
       const wait = registered.wait;
       sessionOf(p.id).end();
@@ -69,7 +69,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     async function messageWakeWithoutSession(opening = 'Worker progress u14m') {
       const f = await conversingParent(runner);
       const failure = persistentWakeFailure(root, runner, { opening, unread: true });
-      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.worker, worker_ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       sessionOf(f.p.id).end();
       await until(() => !manager.isActive(f.p.id));
       return { ...f, failure };
@@ -125,7 +125,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
 
     it(`${runner} U14i an idle close while a message waits for admission charges no failed delivery, and the next admission delivers it`, async () => {
       const f = await conversingParent(runner);
-      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.worker, worker_ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       expect(manager.isActive(f.p.id)).toBe(true);
       // Every slot is taken: the scheduler refuses the message's wake admission.
       const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
@@ -172,10 +172,11 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     /** A parent on `runner`'s wire parked on a worker wait, written back to disk as an older build
      *  left it (the wait in `delegation.wait`, the list empty, `inputs` its only agent inputs), and
      *  restarted: upgrade-on-read and recovery decide what wakes it. */
-    async function restartLegacyParked(legacy: (wait: WorkerWaitEntry) => Record<string, unknown>, inputs: (parentId: string, workerId: string, wait: WorkerWaitEntry) => unknown[], completion = false) {
+    async function restartLegacyParked(legacy: (wait: TaskWaitEntry) => Record<string, unknown>, inputs: (parentId: string, workerId: string, wait: TaskWaitEntry) => unknown[], completion = false) {
       const { p, w } = await parentWithWorker(runner);
-      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
+      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
       const wait = workerWaits(p.id)[0]!;
+      if (wait.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${wait.kind}`);
       store.persistence.flush();
       const disk = readPersistedRuns(join(root, '.ai/cezar')).map(row => {
         if (row.id !== p.id) return row;
@@ -185,14 +186,20 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       await restart(false, disk);
       return { p, wait };
     }
-    const legacyOf = (wait: WorkerWaitEntry) => ({ id: wait.id, workerIds: wait.workerIds, revisions: wait.revisions, deadline: wait.deadline, outcomes: [] });
+    const legacyOf = (wait: TaskWaitEntry) => ({
+      id: wait.id,
+      workerIds: wait.ids,
+      revisions: wait.revisions.map(({ taskId, revision }) => ({ workerId: taskId, revision })),
+      deadline: wait.deadline,
+      outcomes: [],
+    });
 
     it(`${runner} U9u after an upgrade, a cancelled worker wait's queued wake is delivered as ordinary input and the wait stays cancelled`, async () => {
       const text = 'Worker wait cancelled, u9u marker';
       const { p, wait } = await restartLegacyParked(wait => ({ ...legacyOf(wait), phase: 'wake-pending', reason: 'cancelled', wakeId: wait.id }),
         (parentId, _workerId, wait) => [{ id: wait.id, parentRunId: parentId, source: 'lifecycle', text, createdAt: new Date().toISOString() }]);
       await until(() => delivered(p.id, wait.id) && prompted(runner, text).length > 0);
-      expect(settled(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.worker, phase: WAIT_PHASE.cancelled });
+      expect(settled(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.task, phase: WAIT_PHASE.cancelled });
       expect(workerWaits(p.id)).toEqual([]);
       await until(() => store.getRun(p.id)?.status === 'waiting');
     });
@@ -214,7 +221,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       const { p, wait } = await restartLegacyParked(wait => ({ ...legacyOf(wait), mode: 'all', phase: 'wake-pending', reason: 'outcome', wakeId: wait.id }),
         (parentId, _workerId, wait) => [{ id: wait.id, parentRunId: parentId, source: 'lifecycle', text: (text = workerWake(wait)), createdAt: new Date().toISOString() }], true);
       await until(() => delivered(p.id, wait.id) && prompted(runner, text).length > 0);
-      expect(settled(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.worker, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.delivered });
+      expect(settled(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.delivered });
       expect(workerWaits(p.id)).toEqual([]);
       expect(store.getRun(p.id)?.delegation).not.toHaveProperty('completion');
       expect(store.getRun(p.id)?.delegation).not.toHaveProperty('wait');

@@ -38,8 +38,8 @@ export function deadlineCells(runners: string[], it: typeof registerTest = regis
             const peer = kind === 'peer' ? store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner, steps: [] }) : undefined;
             if (peer) setRunStatus(store, peer.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['wait', 'steer'], receipts: [] } });
             const request: SquawkWaitRequestInput = kind === 'process'
-              ? { kind, pid: pid!, exit_file: `u29-${index}.exit`, timeout_seconds: 600 + index }
-              : { kind, peer_ids: [peer!.id], timeout_seconds: 600 + index };
+              ? { kind: WAIT_KIND.process, pid: pid!, exit_file: `u29-${index}.exit`, timeout_seconds: 600 + index }
+              : { kind: WAIT_KIND.task, ids: [peer!.id], timeout_seconds: 600 + index };
             const registered = await tools.registerWait(request, 'cezar_wait', new AbortController().signal);
             if (!('wait' in registered)) throw Error('registration refused');
             waits.push(registered.wait);

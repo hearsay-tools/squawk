@@ -1,13 +1,12 @@
 import { registerPrWaitKind } from './ci-wait/pr-wait-kind.ts';
-import { registerPeerWaitKind, registerWorkerWaitKind } from './delegation/wait-kinds.ts';
+import { registerRequestWaitKind } from './delegation/request-wait-kind.ts';
 import { registerCoreWaitKinds, registerSubagentWaitKind } from './workflows/run/wait-kinds.ts';
 
-/** Shell composition: the forge, delegation, the runner's subagent wait and the core kinds, in the
- *  historical row order that policy lists keep. It only registers; the boot boundary seals. */
+/** Shell composition: the forge, delegation request waits, the runner's subagent wait and the core
+ *  kinds (including core `task` waits), in row order. It only registers; the boot boundary seals. */
 export function registerBuiltInWaitKinds(): void {
   registerPrWaitKind();
-  registerWorkerWaitKind();
-  registerPeerWaitKind();
+  registerRequestWaitKind();
   registerSubagentWaitKind();
   registerCoreWaitKinds();
 }

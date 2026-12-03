@@ -366,8 +366,8 @@ describe('TaskWebhook', () => {
     expect(calls).toEqual([]);
 
     // Same-rung transitions under waiting-on-workers: waiting-workers -> waiting-other -> waiting-workers.
-    const workerWait = makeWorkerWait({ id: '00000000-0000-4000-8000-000000000101', workerIds: ['00000000-0000-4000-8000-000000000111'] });
-    const peerWait = makePeerWait({ id: '00000000-0000-4000-8000-000000000102', peerIds: ['00000000-0000-4000-8000-000000000122'] });
+    const workerWait = makeWorkerWait({ id: '00000000-0000-4000-8000-000000000101', ids: ['00000000-0000-4000-8000-000000000111'] });
+    const peerWait = makePeerWait({ id: '00000000-0000-4000-8000-000000000102', ids: ['00000000-0000-4000-8000-000000000122'] });
     setRunStatus(store, run.id, RUN_STATUS.waiting, { waits: [workerWait] });
     setRunStatus(store, run.id, RUN_STATUS.waiting, { waits: [peerWait] });
     setRunStatus(store, run.id, RUN_STATUS.waiting, { waits: [workerWait] });

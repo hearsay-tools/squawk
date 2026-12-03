@@ -37,7 +37,7 @@ const card = (runs: readonly RunRecord[], id: string, options?: Parameters<typeo
   if (!found) throw new Error(`no card for ${id}`);
   return found;
 };
-const outcome = (workerId: string) => ({ workerId, status: WORKER_OUTCOME_STATUS.done, revision: 0, observedAt: iso(-1_000) });
+const outcome = (taskId: string) => ({ taskId, revision: 0, reason: 'settled' as const, relation: 'supervised' as const, status: WORKER_OUTCOME_STATUS.done, observedAt: iso(-1_000) });
 
 describe('the activity snapshot', () => {
   it('stamps the read time and validates against the contract', () => {
@@ -269,17 +269,17 @@ describe('the state table', () => {
       agentInputs: [0, 1, 2].map((n) => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: randomUUID(), text: `m${n}`, createdAt: iso(-1_000), ...(n === 2 ? { deliveredAt: iso(0) } : {}) })) as never,
     }, { kind: WAIT_KIND.human, since: '2026-10-26T00:00:00.000Z', detail: { reason: 'budget', queuedMessages: 2 } }],
     ['needs-permission', { status: RUN_STATUS.running, hasPendingPermission: true }, undefined],
-    ['waiting-on-workers, one entry', { status: RUN_STATUS.waiting, waits: [makeWorkerWait({ mode: 'all', workerIds: [worker, other], outcomes: [outcome(worker)] as never })] },
+    ['waiting-on-workers, one entry', { status: RUN_STATUS.waiting, waits: [makeWorkerWait({ mode: 'all', ids: [worker, other], outcomes: [outcome(worker)] })] },
       { kind: 'workers', since: '2026-10-26T00:00:00.000Z', deadline: '2026-10-26T00:05:00.000Z', detail: { owed: 1, total: 2, settled: 1, mode: 'all', recipientRunIds: [] } }],
     ['waiting-on-workers, several entries naming one worker', {
       status: RUN_STATUS.waiting,
-      waits: [makeWorkerWait({ mode: 'one', workerIds: [worker], registeredAt: iso(-4_000) }), makeWorkerWait({ mode: 'any', workerIds: [worker, other], registeredAt: iso(-1_000), deadline: iso(30_000) })],
+      waits: [makeWorkerWait({ mode: 'one', ids: [worker], registeredAt: iso(-4_000) }), makeWorkerWait({ mode: 'any', ids: [worker, other], registeredAt: iso(-1_000), deadline: iso(30_000) })],
     }, { kind: 'workers', since: iso(-4_000), deadline: iso(30_000), detail: { owed: 2, total: 2, settled: 0, recipientRunIds: [] } }],
     ['waiting-on-workers, one shared worker reported', {
       status: RUN_STATUS.waiting,
       waits: [
-        makeWorkerWait({ workerIds: [worker], outcomes: [{ workerId: worker, status: RUN_STATUS.done, observedAt: iso(-500) }], registeredAt: iso(-4_000) }),
-        makeWorkerWait({ workerIds: [worker, other], outcomes: [{ workerId: worker, status: RUN_STATUS.done, observedAt: iso(-500) }], registeredAt: iso(-1_000), deadline: iso(30_000) }),
+        makeWorkerWait({ ids: [worker], outcomes: [{ taskId: worker, revision: 0, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt: iso(-500) }], registeredAt: iso(-4_000) }),
+        makeWorkerWait({ ids: [worker, other], outcomes: [{ taskId: worker, revision: 0, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt: iso(-500) }], registeredAt: iso(-1_000), deadline: iso(30_000) }),
       ],
     }, { kind: 'workers', detail: { owed: 1, total: 2, settled: 1 } }],
     ['waiting-on-subagents', { status: RUN_STATUS.waiting, waits: [makeSubagentWait()] },
@@ -288,7 +288,7 @@ describe('the state table', () => {
     ['waiting-for-command', { status: RUN_STATUS.waiting, waits: [makeProcessWait({ note: 'npm test' })] }, { kind: WAIT_KIND.process, detail: { pid: 4242, note: 'npm test' } }],
     ['monitoring', { status: RUN_STATUS.waiting, waits: [makeTimerWait({ note: 'check deploy', deadline: iso(60_000) })] },
       { kind: WAIT_KIND.timer, since: '2026-10-26T00:00:00.000Z', deadline: iso(60_000), detail: { wakeAt: iso(60_000), note: 'check deploy' } }],
-    ['peer wait', { status: RUN_STATUS.waiting, waits: [makePeerWait({ peerIds: [worker, other] }), makePeerWait({ peerIds: [other], deadline: iso(10_000) })] },
+    ['peer wait', { status: RUN_STATUS.waiting, waits: [makePeerWait({ ids: [worker, other] }), makePeerWait({ ids: [other], deadline: iso(10_000) })] },
       { kind: 'peers', since: '2026-10-26T00:00:00.000Z', deadline: iso(10_000), detail: { peerRunIds: [worker, other] } }],
     ['usage-limit', { status: RUN_STATUS.waiting, autoResumeAt: iso(600_000) }, { kind: 'usage-limit', detail: { resumeAt: iso(600_000) } }],
     ['waiting-for-capacity, queued', { status: RUN_STATUS.queued }, undefined],
@@ -342,7 +342,7 @@ describe('the state table', () => {
       const workerRun = makeWorker(root);
       const request = addRequest(root, root, workerRun);
       const answered = addRequest(root, root, workerRun);
-      root.waits = [makeWorkerWait({ workerIds: [workerRun.id] }),
+      root.waits = [makeWorkerWait({ ids: [workerRun.id] }),
         makeWorkerRequestWait({ requestIds: [request.id, answered.id], requestOutcomes: [{ requestId: answered.id, status: 'replied', observedAt: iso(-1_000) }] })];
       const wait = card([root, workerRun], root.id).wait;
       expect(wait).toMatchObject({ kind: 'workers', detail: { owed: 2, total: 3, settled: 1, recipientRunIds: [workerRun.id] } });

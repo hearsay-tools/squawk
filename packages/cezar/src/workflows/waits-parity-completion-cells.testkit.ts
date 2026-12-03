@@ -47,7 +47,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
       const { second: w, entry } = await ignoreRefusal(runner, p.id, reply, () => workerWaits(p.id)[0]?.phase === 'open');
       // Only Squawk's completion wait is open: no implicit live-worker re-check timer beside it.
       expect(store.getRun(p.id)?.waits).toEqual([entry]);
-      expect(entry).toMatchObject({ kind: WAIT_KIND.worker, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', workerIds: [w.id], phase: WAIT_PHASE.open });
+      expect(entry).toMatchObject({ kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', ids: [w.id], phase: WAIT_PHASE.open });
       expect(entry).not.toHaveProperty('deadline');
       expect(entry).not.toHaveProperty('timeoutSeconds');
       expect(listed(p.id, entry.id)).toEqual(entry);
@@ -77,7 +77,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
       const { second: c, entry } = await ignoreRefusal(runner, w.id, reply, () => workerWaits(w.id)[0]?.phase === 'open');
       expect(store.getRun(c.id)?.delegation).toMatchObject({ parentRunId: r.id, supervisorRunId: w.id });
       expect(store.getRun(w.id)?.waits).toEqual([entry]);
-      expect(entry).toMatchObject({ kind: WAIT_KIND.worker, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', workerIds: [c.id], phase: WAIT_PHASE.open });
+      expect(entry).toMatchObject({ kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', ids: [c.id], phase: WAIT_PHASE.open });
       await expectPoolCapacity(runner, w.id, false);
       const rootInputs = store.getRun(r.id)?.agentInputs?.length ?? 0;
       fixtureUpdateRun(c.id, { status: RUN_STATUS.done });
@@ -112,7 +112,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
       expect(store.getRun(c.id)).toMatchObject({ status: RUN_STATUS.queued, delegation: { supervisorRunId: w.id } });
       const entry = workerWaits(r.id)[0]!;
       expect(store.getRun(r.id)?.waits).toEqual([entry]);
-      expect(entry).toMatchObject({ kind: WAIT_KIND.worker, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, workerIds: [c.id], phase: WAIT_PHASE.open });
+      expect(entry).toMatchObject({ kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, ids: [c.id], phase: WAIT_PHASE.open });
       expect(prompted(runner, liveRefusal(first))).toHaveLength(1);
       await expectPoolCapacity(runner, r.id, false);
       slow = undefined;
@@ -143,11 +143,12 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
 
     it(`${runner} U21m a worker message wakes a parent parked on the completion wait and the wait stays open`, async () => {
       const { f, entry } = await completionParkOnMessenger(runner);
+      if (entry.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${entry.kind}`);
       // Inspection shows the parked parent's completion wait, without a deadline (hearsay-tools/cezarion#1301).
       const inspected = await f.inspect();
       expect(inspected).not.toHaveProperty('wait');
       expect(inspected.completionWait).toEqual({ id: entry.id, via: WAIT_VIA.completion, workerIds: [f.w.id], mode: 'all', phase: 'parked',
-        outcomes: [], revisions: entry.revisions, wakeId: entry.id });
+        outcomes: [], revisions: entry.revisions.map(({ taskId, revision }) => ({ workerId: taskId, revision })), wakeId: entry.id });
       const turns = turnEnds(f.p.id);
       const id = await f.progress('Worker progress u21m');
       await until(() => delivered(f.p.id, id) && prompted(runner, 'Worker progress u21m').length > 0);

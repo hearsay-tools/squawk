@@ -44,11 +44,11 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       const tools = handlers(p.id);
       const ci = await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
       expect(ci.answer).toMatchObject({ ok: true, kind: WAIT_KIND.pr });
-      const answer = (await tools.registerWait({ kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
-      expect(answer).toMatchObject({ ok: true, kind: WAIT_KIND.worker });
+      const answer = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+      expect(answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
       if (!answer.ok) throw Error('refused');
-      expect(answer.open_waits.map(wait => wait.kind).sort()).toEqual(['pr', 'worker']);
-      expect(entryOf(p.id, answer.wait_id)).toMatchObject({ kind: WAIT_KIND.worker, via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open, workerIds: [w.id], outcomes: [], revisions: [{ workerId: w.id, revision: 0 }] });
+      expect(answer.open_waits.map(wait => wait.kind).sort()).toEqual(['pr', 'task']);
+      expect(entryOf(p.id, answer.wait_id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open, ids: [w.id], outcomes: [], revisions: [{ taskId: w.id, revision: 0 }] });
       const delegation = store.getRun(p.id)?.delegation;
       expect(delegation?.role === 'root' ? delegation.wait : undefined).toBeUndefined();
     } finally { release(); }
@@ -64,7 +64,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       expect(() => manager.registerWorkerListWait(p.id, { workerIds: [b.id, a.id], timeoutSeconds: 30 }, 'cezar_wait')).toThrow('Deadline change refused');
       const all = manager.registerWorkerListWait(p.id, { workerIds: [a.id, b.id], mode: 'all', timeoutSeconds: 600 }, 'cezar_wait');
       expect(all.id).not.toBe(first.id);
-      expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'worker')).toHaveLength(2);
+      expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'task')).toHaveLength(2);
     } finally { release(); }
   });
 
@@ -80,7 +80,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       expect(() => manager.registerWorkerListWait(p.id, { workerIds: subsets[16]!, timeoutSeconds: 600 }, 'cezar_wait'))
         .toThrow(expect.objectContaining({ code: 'capacity_limit' }));
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.worker, worker_ids: subsets[17]!, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+      const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.task, ids: subsets[17]!, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
       expect(answer).toMatchObject({ ok: false, code: 'capacity' });
       expect(warn).toHaveBeenCalledExactlyOnceWith(`[hsq] wait registration refused: capacity`);
       // A repeat of an open wait is not a new one, and is still answered at capacity.
@@ -94,7 +94,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
     manager.reconcileWorkerWaits();
-    expect(entryOf(p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' }, outcomes: [{ workerId: w.id, status: WORKER_OUTCOME_STATUS.done }] });
+    expect(entryOf(p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' }, outcomes: [{ taskId: w.id, status: WORKER_OUTCOME_STATUS.done }] });
     // Owed, not delivered: the turn in progress takes nothing until its own end.
     expect(inputOf(p.id, entry.id)).toMatchObject({ source: 'lifecycle' });
     expect(inputOf(p.id, entry.id)?.text).toContain(`Worker wait ${entry.id} (terminal outcome)`);
@@ -118,7 +118,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       expect(entryOf(p.id, entry.id)?.phase).toBe('open');
       // Storage has recovered (the fault was one write), and nothing else touches the family.
       await until(() => entryOf(p.id, entry.id)?.phase === 'resolved');
-      expect(entryOf(p.id, entry.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [{ workerId: w.id, status: WORKER_OUTCOME_STATUS.done }] });
+      expect(entryOf(p.id, entry.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [{ taskId: w.id, status: WORKER_OUTCOME_STATUS.done }] });
       expect(warn).toHaveBeenCalledExactlyOnceWith(`[hsq] worker wait checkpoint failed; retrying in 1 second`);
     } finally { release(); }
   });
@@ -179,8 +179,8 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       const w = await worker(p.id);
       const wait = manager.registerWorkerWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 });
       expect(workerWaitResultSchema.parse({ wait, instruction: 'End your turn.' }).wait)
-        .toEqual({ id: wait.id, workerIds: [w.id], revisions: [{ workerId: w.id, revision: 0 }], deadline: wait.deadline, phase: 'registered', outcomes: [], wakeId: wait.id });
-      expect(entryOf(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.worker, via: WAIT_VIA['cez-worker-wait'], phase: WAIT_PHASE.open, timeoutSeconds: 600 });
+        .toEqual({ id: wait.id, workerIds: [w.id], mode: 'any', revisions: [{ workerId: w.id, revision: 0 }], deadline: wait.deadline, phase: 'registered', outcomes: [], wakeId: wait.id });
+      expect(entryOf(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA['cez-worker-wait'], phase: WAIT_PHASE.open, timeoutSeconds: 600 });
       // `cez worker wait` and `cezar_wait` land in the same list.
       expect(manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait').id).toBe(wait.id);
     } finally { release(); }
@@ -217,7 +217,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
     const tools = handlers(p.id);
-    const workers = (await tools.registerWait({ kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
     const timer = (await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'beside workers' }, 'cezar_wait', new AbortController().signal)).answer;
     if (!workers.ok || !timer.ok) throw Error('refused');
     release();
@@ -225,7 +225,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     fireCapturedTimer(timer.wait_id);
     await until(() => settledOf(p.id, timer.wait_id)?.phase === 'delivered' && store.getRun(p.id)?.status === 'waiting');
     expect(inputOf(p.id, timer.wait_id)?.deliveredAt).toBeDefined();
-    expect(entryOf(p.id, workers.wait_id)).toMatchObject({ kind: WAIT_KIND.worker, phase: WAIT_PHASE.open, workerIds: [w.id] });
+    expect(entryOf(p.id, workers.wait_id)).toMatchObject({ kind: WAIT_KIND.task, phase: WAIT_PHASE.open, ids: [w.id] });
     expect(inputOf(p.id, workers.wait_id)).toBeUndefined();
     expect(store.getRun(w.id)?.status).toBe('queued');
   });
@@ -237,6 +237,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const w = await worker(p.id);
     fixtureUpdateRun(w.id, { status: RUN_STATUS.review });
     await collect(w.id);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, kind: 'request' as const, text: 'one more thing?',
       createdAt: new Date().toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
     store.commitConversation(p.id, { messages: [request], outcomes: [] });

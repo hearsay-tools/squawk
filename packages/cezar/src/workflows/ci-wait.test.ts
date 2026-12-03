@@ -79,16 +79,18 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
     const w = await worker(p.id);
     const ci = await register(p.id);
     const now = new Date().toISOString();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, kind: 'request' as const, text: 'Which module?', createdAt: now,
       deadline: new Date(Date.now() + 600_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
     store.commitConversation(p.id, { messages: [request], outcomes: [] }, { recipientRunId: w.id,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       input: { id: request.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: request.text, createdAt: now, conversation: { senderRunId: p.id, recipientRunId: w.id, kind: 'request' } } });
     const workers = manager.registerWorkerWait(p.id, { workerIds: [w.id], timeoutSeconds: 30 });
     const requests = manager.registerRequestWait(p.id, { requestIds: [request.id], timeoutSeconds: 30 });
     expect([workers.phase, requests.phase]).toEqual(['registered', 'registered']);
     const waits = store.getRun(p.id)!.waits!;
-    expect(waits.map(wait => [wait.id, wait.kind, wait.phase])).toEqual([[ci.id, 'pr', 'open'], [workers.id, 'worker', 'open'], [requests.id, 'worker', 'open']]);
-    expect(waits.find(wait => wait.id === workers.id)).toMatchObject({ via: WAIT_VIA['cez-worker-wait'], workerIds: [w.id] });
+    expect(waits.map(wait => [wait.id, wait.kind, wait.phase])).toEqual([[ci.id, 'pr', 'open'], [workers.id, 'task', 'open'], [requests.id, 'request', 'open']]);
+    expect(waits.find(wait => wait.id === workers.id)).toMatchObject({ via: WAIT_VIA['cez-worker-wait'], ids: [w.id] });
     expect(waits.find(wait => wait.id === requests.id)).toMatchObject({ via: WAIT_VIA['cez-worker-wait'], requestIds: [request.id] });
   });
 

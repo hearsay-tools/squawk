@@ -76,6 +76,7 @@ describeWaitCells(() => {
     const text = 'Please also update the changelog.';
     await blockedDone(run.id, () => {
       const input = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: run.id, text, createdAt: new Date().toISOString(),
+        // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
         conversation: { senderRunId: randomUUID(), recipientRunId: run.id, kind: 'request' as const } };
       store.commitAgentInputs(run.id, enqueueAgentInput(store.getRun(run.id)!, input));
       manager.deliverConversationInput(run.id);

@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
-import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
@@ -706,7 +706,7 @@ describe('the tasks table under worst-case row content', () => {
       delegation: {
         role: 'root',
         permissions: [],
-        receipts: [],
+        receipts: [{ workerId: '22222222-2222-4222-8222-222222222222', requestId: '33333333-3333-4333-8333-333333333333', requestHash: 'a'.repeat(64) }],
         wait: {
           id: '11111111-1111-4111-8111-111111111111',
           workerIds: ['22222222-2222-4222-8222-222222222222'],
@@ -718,6 +718,13 @@ describe('the tasks table under worst-case row content', () => {
       },
       archived: false,
       steps: [],
+    } satisfies Partial<RunRecord>),
+    ({
+      id: '22222222-2222-4222-8222-222222222222', title: 'Awaited live child', workflow: 'default', task: 'awaited live child',
+      status: RUN_STATUS.waiting, createdAt: ago(49 * 60_000), tokensUsed: 0, archived: false, steps: [],
+      delegation: { role: 'worker', parentRunId: 'worst-wrapping', permissions: [],
+        workspace: { ownerRunId: '22222222-2222-4222-8222-222222222222', resourceId: '44444444-4444-4444-8444-444444444444', kind: 'owned-isolated', path: '/tmp/worst-awaited-worker', branch: 'cez/22222222', baselineSha: 'a'.repeat(40) } },
+      waits: [{ id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: ago(49 * 60_000), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: new Date(now + 3_600_000).toISOString() }],
     } satisfies Partial<RunRecord>),
     ({
       id: 'worst-unbroken',
@@ -825,12 +832,12 @@ describe('the tasks table under worst-case row content', () => {
       delegation?: { role: string; wait?: { phase: string } } | undefined
       waits?: Array<{ kind: string; phase: string }>
     }>
-    expect(runs.map((r) => r.id).sort()).toEqual(['worst-unbroken', 'worst-wrapping'])
+    expect(runs.map((r) => r.id).sort()).toEqual(['22222222-2222-4222-8222-222222222222', 'worst-unbroken', 'worst-wrapping'])
     const parked = runs.find((r) => r.id === 'worst-wrapping')
     expect(parked?.status).toBe('waiting')
     expect(parked?.delegation?.role).toBe('root')
     expect(parked?.delegation?.wait).toBeUndefined()
-    expect(parked?.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.worker, phase: WAIT_PHASE.open })])
+    expect(parked?.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.task, phase: WAIT_PHASE.open })])
     expect(parked?.workflow).toBe('workflow-name-that-is-deliberately-too-long-for-its-column')
   })
 

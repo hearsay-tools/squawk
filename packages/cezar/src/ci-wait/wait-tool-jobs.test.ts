@@ -17,7 +17,7 @@ describe('cezar_wait without the jobs feature', () => {
     expect(fields().exit_file!.description).toContain('`hsq job start`');
     expect(fields().pid!.description).toContain('the job start command printed');
     // The text the default install sends, byte for byte.
-    expect(digest(waitToolDefinition.description)).toBe('29c107b0dcc20512a32bc3de0218d463a581460f501dcd1747ccd2e63a835c4d');
+    expect(digest(waitToolDefinition.description)).toBe('d0c7f033bc02602c06f4b0918ae065528040b997cdd4f9e2f1b45afb477eb9ec');
   });
 
   it('names no job command once the sealed CLI has no job command', () => {

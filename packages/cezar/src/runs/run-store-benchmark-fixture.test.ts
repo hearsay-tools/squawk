@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { generateRunFixture, isLiveRun, liveRunCount, pickSaveTarget } from '../../scripts/benchmark-run-store-fixture.ts';
 import { parseRunRecords, upgradeLegacyWaits } from './store.ts';
+import { decodeTaskWaitRow } from './task-wait-codec.ts';
 import { reconcileLoadedRun } from './loaded-run-exits.ts';
 
 /** Smoke test for the #779 benchmark fixture: it must be reproducible and must be what the real
@@ -25,7 +26,10 @@ describe('run-store benchmark fixture', { timeout: 30_000 }, () => {
     // Nothing stripped, defaulted or caught: every field the generator writes survives the parse,
     // except the schema-3 wait fields (`lastCiWait`), which store schema 4 reads into the wait list.
     const upgraded = JSON.parse(JSON.stringify(records));
-    for (const record of upgraded) upgradeLegacyWaits(record);
+    for (const record of upgraded) {
+      upgradeLegacyWaits(record);
+      decodeTaskWaitRow(record);
+    }
     expect(upgraded.some((record: { lastWaits?: unknown }) => record.lastWaits !== undefined)).toBe(true);
     expect(parsed.data).toEqual(upgraded);
     // `storedDelegationStateSchema` quarantines bad authority instead of failing; check it strictly.

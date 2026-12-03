@@ -117,7 +117,7 @@ for (const mode of ['fresh', 'continuation'] as const) {
           expect(sentTexts(sent, `Workers are still live: ${w.id}.`)).toEqual([expect.stringContaining(COMPLETION_WILL_WAIT)]);
           expect(completionNudges(p.id)).toEqual([expect.objectContaining({ message: `${COMPLETION_NUDGE_NOTE} (1/${MAX_AUTO_CONTINUES}): workers_outstanding` })]);
           expect(waitOf(store.getRun(p.id))).toBeUndefined();
-          expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'worker') ?? []).toEqual([]);
+          expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'task' || wait.kind === 'request') ?? []).toEqual([]);
           expect(manager.finish(p.id)).toBe(false);
           expect(store.getRun(p.id)?.delegation).not.toHaveProperty('finishRequestedAt');
           expect(store.getRun(p.id)?.delegation).not.toHaveProperty('completion');

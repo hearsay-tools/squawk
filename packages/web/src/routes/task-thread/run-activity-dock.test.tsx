@@ -339,8 +339,8 @@ describe('RunActivityDock — the workers section', () => {
   it('keeps a worker request wait under status without a Workers section', async () => {
     renderDock(run({ id: doneWorkerId, status: RUN_STATUS.waiting,
       delegation: { role: 'worker', permissions: [], parentRunId: parentId, workspace },
-      waits: [{ kind: WAIT_KIND.worker, id: 'request-wait', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: at,
-        deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, requestIds: [parentId], revisions: [], outcomes: [] }],
+      waits: [{ kind: WAIT_KIND.request, id: 'request-wait', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: at,
+        deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, requestIds: [parentId], requestOutcomes: [] }],
     }), [])
     expect(section('workers')).toBeNull()
     expect(document.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Waiting for parent reply')

@@ -23,6 +23,7 @@ export const ATTENTION_RANK = {
 } as const;
 
 export type AttentionBucket = keyof typeof ATTENTION_RANK;
+export const ATTENTION_BUCKETS = ['permission', 'error', 'waiting', 'running', 'unseen', 'none'] as const satisfies readonly AttentionBucket[];
 
 /** The dot tones the cockpit's design system defines (`--success`/`--pending`/`--danger`/
  *  `--accent-strong`/`--info`/`--status-running`, plus the neutral `--soft-foreground`). Named
@@ -148,9 +149,10 @@ export function attentionOfRung(rung: AttentionRung): Attention {
   return rung === 'waiting-for-capacity' ? CAPACITY : { rung, ...PRESENTATION_OF_RUNG[rung] };
 }
 
-/** A worker wait owes its wake as a resolved list entry (hearsay-tools/cezarion#1235, #1301). */
+/** A supervised task or request wait owes its wake as a resolved list entry (hearsay-tools/cezarion#1235, #1301). */
 function owesWorkerWake(run: AttentionInput): boolean {
-  return Array.isArray(run.waits) && run.waits.some((wait) => wait?.kind === 'worker' && wait.phase === 'resolved');
+  return Array.isArray(run.waits) && run.waits.some((wait) =>
+    wait?.phase === 'resolved' && ((wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request'));
 }
 
 /** Worker waits in the list include Squawk's completion wait (hearsay-tools/cezarion#1301).

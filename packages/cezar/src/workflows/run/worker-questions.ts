@@ -94,6 +94,7 @@ export class WorkerQuestions {
     if ('undeliverable' in routing) { this.answerUndelivered(workerId, ask.seq, routing.undeliverable); return; }
     const { state } = routing;
     const input = { id: message.id, source: 'agent' as const, parentRunId: parentId, text: message.text, createdAt: now,
+      // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
       conversation: { senderRunId: workerId, recipientRunId: parentId, kind: 'request' as const } };
     if (!commitNewMessage(this.context.store, parentId, { ...state, messages: [...state.messages, message] }, { recipientRunId: parentId, input },
       () => this.answerUndelivered(workerId, ask.seq, 'its message ID is already in use in the parent conversation'))) return;

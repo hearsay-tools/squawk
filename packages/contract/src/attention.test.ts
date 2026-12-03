@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkerWaitEntry } from './waits.ts';
+import type { RequestWaitEntry, TaskWaitEntry } from './waits.ts';
 import { computeWaitingOn, type WaitingOnInput } from './waiting-on.ts';
 import { ATTENTION_RANK, ATTENTION_RUNGS, attentionOfRung, deriveAttention, deriveWebhookState, needsYou, rungNeedsYou, WEBHOOK_TRIGGERS, workerWaitLabel, workersWaitingLabel, type Attention, type AttentionInput, type AttentionRung } from './attention.ts';
 import { runStatusSchema } from './run-status.ts';
@@ -179,16 +179,16 @@ describe('attentionOfRung', () => {
   });
 });
 
-/** A worker wait is a list entry (hearsay-tools/cezarion#1235), Squawk's completion wait included
- *  (hearsay-tools/cezarion#1301): `delegation.wait` is never read. */
-const workerEntry = (over: Partial<WorkerWaitEntry> = {}): WorkerWaitEntry => ({
-  kind: WAIT_KIND.worker, id: '88888888-8888-4888-8888-888888888880', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
-  deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, workerIds: ['child'], revisions: [], outcomes: [],
+/** A supervised task wait is a list entry, Squawk's completion wait included: `delegation.wait` is never read. */
+const workerEntry = (over: Partial<TaskWaitEntry> = {}): TaskWaitEntry => ({
+  kind: WAIT_KIND.task, id: '88888888-8888-4888-8888-888888888880', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+  deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
+  ids: ['child'], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [],
   ...over,
-} as WorkerWaitEntry);
-const completionEntry = (over: Partial<WorkerWaitEntry> = {}): WorkerWaitEntry => {
+} as TaskWaitEntry);
+const completionEntry = (over: Partial<TaskWaitEntry> = {}): TaskWaitEntry => {
   const { deadline: _deadline, timeoutSeconds: _timeout, ...entry } = workerEntry({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, ...over });
-  return { ...entry, mode: 'all' } as WorkerWaitEntry;
+  return { ...entry, mode: 'all' } as TaskWaitEntry;
 };
 
 describe('workersWaitingLabel', () => {
@@ -204,9 +204,9 @@ describe('workersWaitingLabel', () => {
     const input: AttentionInput = {
       status: RUN_STATUS.waiting,
       waits: [
-        workerEntry({ workerIds: ['a', 'b'], outcomes: [{ workerId: 'a', status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-10-19T10:03:00.000Z' }] }),
-        completionEntry({ id: '88888888-8888-4888-8888-888888888882', workerIds: ['b', 'c'] }),
-        workerEntry({ id: '88888888-8888-4888-8888-888888888883', workerIds: ['d'], phase: WAIT_PHASE.resolved }),
+        workerEntry({ ids: ['a', 'b'], outcomes: [{ taskId: 'a', revision: 0, reason: 'settled', relation: 'supervised', status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-10-19T10:03:00.000Z' }] }),
+        completionEntry({ id: '88888888-8888-4888-8888-888888888882', ids: ['b', 'c'] }),
+        workerEntry({ id: '88888888-8888-4888-8888-888888888883', ids: ['d'], phase: WAIT_PHASE.resolved }),
       ],
     };
     expect(workersWaitingLabel(input)).toBe('waiting on 2 workers');
@@ -236,7 +236,7 @@ describe('workersWaitingLabel', () => {
 });
 
 describe('delegation rungs', () => {
-  const parkedRoot = (waits: WorkerWaitEntry[] = [workerEntry()]): AttentionInput => ({
+  const parkedRoot = (waits: (TaskWaitEntry | RequestWaitEntry)[] = [workerEntry()]): AttentionInput => ({
     status: RUN_STATUS.waiting, waits, delegation: { role: 'root' },
   } as unknown as AttentionInput);
 
@@ -248,13 +248,13 @@ describe('delegation rungs', () => {
   });
 
   it('a root parked on its own workers is bucket none — the CLI must not stop an attention wait on it', () => {
-    expect(deriveAttention(parkedRoot([workerEntry({ workerIds: ['a', 'b'] })]))).toEqual({
+    expect(deriveAttention(parkedRoot([workerEntry({ ids: ['a', 'b'] })]))).toEqual({
       rung: 'waiting-on-workers', bucket: 'none', tone: 'running', shape: 'workers', pulse: false, label: 'waiting on 2 workers',
     });
   });
 
   it("reads a root on Cezar's completion wait, which has no deadline, as waiting on its workers", () => {
-    expect(deriveAttention(parkedRoot([completionEntry({ workerIds: ['a', 'b'] })]))).toEqual({
+    expect(deriveAttention(parkedRoot([completionEntry({ ids: ['a', 'b'] })]))).toEqual({
       rung: 'waiting-on-workers', bucket: 'none', tone: 'running', shape: 'workers', pulse: false, label: 'waiting on 2 workers',
     });
     expect(deriveAttention(parkedRoot([completionEntry({ phase: WAIT_PHASE.resolved })])).label).toBe('waiting for capacity');
@@ -309,7 +309,7 @@ describe('delegation rungs', () => {
 
   // hearsay-tools/cezarion#1995: a run parked on named peers is never Needs you.
   it('a run parked on a peer wait waits outside itself, in no bucket', () => {
-    expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [makePeerWait({ peerIds: ['cccccccc-cccc-4ccc-8ccc-ccccccccccc1', 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2'] })] }))
+    expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [makePeerWait({ ids: ['cccccccc-cccc-4ccc-8ccc-ccccccccccc1', 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2'] })] }))
       .toMatchObject({ rung: 'waiting-on-workers', bucket: 'none', shape: 'ring', label: 'waiting on 2 tasks' });
   });
 
@@ -388,7 +388,7 @@ describe('open waits', () => {
   // (hearsay-tools/cezarion#1233): the workers' label and their owed wake stay on top.
   it('keeps a parked or wake-pending worker wait above open CI and timer waits', () => {
     const root = (phase: 'parked' | 'wake-pending', waits: unknown[]) => ({
-      status: RUN_STATUS.waiting, waits: [...waits, workerEntry({ workerIds: ['a'], phase: phase === 'parked' ? 'open' : 'resolved' })], delegation: { role: 'root' },
+      status: RUN_STATUS.waiting, waits: [...waits, workerEntry({ ids: ['a'], phase: phase === 'parked' ? 'open' : 'resolved' })], delegation: { role: 'root' },
     } as unknown as AttentionInput);
     for (const waits of [[openTimer()], [openCi()], [openCi(), openTimer()]]) {
       expect(deriveAttention(root('parked', waits))).toMatchObject({ shape: 'workers', label: 'waiting on 1 worker' });
@@ -410,11 +410,16 @@ describe('open waits', () => {
 // hearsay-tools/cezarion#1235 (phase 3a): worker waits are wait-list entries.
 describe('computeWaitingOn and worker entries', () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `99999999-9999-4999-8999-99999999999${i}`);
-  const workerWait = (id: string, workerIds: string[], reported: string[] = []): WorkerWaitEntry => ({
-    kind: WAIT_KIND.worker, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+  const workerWait = (id: string, workerIds: string[], reported: string[] = []): TaskWaitEntry => ({
+    kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
     deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
-    workerIds, revisions: [],
-    outcomes: reported.map((workerId) => ({ workerId, status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-10-19T10:03:00.000Z' })),
+    ids: workerIds, mode: 'any', for: ['settled'], relation: 'supervised', revisions: [],
+    outcomes: reported.map((taskId) => ({ taskId, revision: 0, reason: 'settled', relation: 'supervised', status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-10-19T10:03:00.000Z' })),
+  });
+  const requestWait = (id: string, requestIds: string[]): RequestWaitEntry => ({
+    kind: WAIT_KIND.request, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+    deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
+    requestIds, requestOutcomes: [],
   });
   const ci = {
     kind: WAIT_KIND.pr, id: '11111111-1111-4111-8111-111111111111', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
@@ -450,9 +455,8 @@ describe('computeWaitingOn and worker entries', () => {
   });
 
   it('counts each unanswered request once across request waits', () => {
-    const request = (id: string, requestIds: string[]): WorkerWaitEntry => ({ ...workerWait(id, ['99999999-9999-4999-8999-999999999990']), requestIds });
     const [r1, r2] = ['77777777-7777-4777-8777-777777777771', '77777777-7777-4777-8777-777777777772'];
-    expect(computeWaitingOn({ waits: [request('88888888-8888-4888-8888-888888888881', [r1]), request('88888888-8888-4888-8888-888888888882', [r1, r2])] }))
+    expect(computeWaitingOn({ waits: [requestWait('88888888-8888-4888-8888-888888888881', [r1]), requestWait('88888888-8888-4888-8888-888888888882', [r1, r2])] }))
       .toEqual({ kind: 'workers', count: 2, replies: true });
   });
 
@@ -477,11 +481,7 @@ describe('computeWaitingOn and worker entries', () => {
   });
 
   it('keeps the parent-reply and worker-reply wording for request entries', () => {
-    const request: WorkerWaitEntry = {
-      kind: WAIT_KIND.worker, id: '88888888-8888-4888-8888-888888888881', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
-      deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
-      requestIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'], requestOutcomes: [],
-    };
+    const request = requestWait('88888888-8888-4888-8888-888888888881', ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1']);
     expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [request], delegation: { role: 'root' } } as unknown as AttentionInput))
       .toMatchObject({ shape: 'workers', label: 'waiting on worker replies' });
     expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [request], delegation: { role: 'worker' } } as unknown as AttentionInput))
@@ -500,7 +500,7 @@ describe('computeWaitingOn and worker entries', () => {
 
   it("counts Cezar's completion wait beside an agent's worker entry, on a summary and a record", () => {
     const entry = workerWait('88888888-8888-4888-8888-888888888881', ids(1));
-    const completion = completionEntry({ id: '88888888-8888-4888-8888-888888888882', workerIds: ['a', 'b'] });
+    const completion = completionEntry({ id: '88888888-8888-4888-8888-888888888882', ids: ['a', 'b'] });
     expect(computeWaitingOn({ waits: [entry, completion] })).toEqual({ kind: 'workers', count: 3 });
     expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [entry, completion] } as unknown as AttentionInput).label).toBe('waiting on 3 workers');
     const summary = { status: RUN_STATUS.waiting, delegation: { role: 'root' }, waitingOn: { kind: 'workers', count: 3 } } as unknown as AttentionInput;

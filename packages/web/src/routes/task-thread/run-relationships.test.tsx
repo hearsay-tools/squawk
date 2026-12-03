@@ -145,10 +145,10 @@ it.each([true, false])('keeps every one of 32 worker links newest first (receipt
 
 it.each([root, child])('shows request waiting for either participant ($id)', run => {
   if (!run.delegation || run.delegation.role === 'invalid') throw Error('fixture');
-  // A request wait is a worker entry in the wait list (hearsay-tools/cezarion#1301).
+  // A request wait is a request entry in the wait list.
   setup({ ...run, status: RUN_STATUS.waiting, waits: [{
-    kind: WAIT_KIND.worker, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: at,
-    deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, workerIds: [], requestIds: [workerId], revisions: [], outcomes: [],
+    kind: WAIT_KIND.request, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: at,
+    deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, requestIds: [workerId], requestOutcomes: [],
   }] });
   expect(screen.getByText(run.delegation.role === 'worker' ? /Waiting for parent reply/ : /Waiting for worker replies/)).toBeTruthy();
 });
@@ -157,8 +157,8 @@ it.each([root, child])('shows request waiting for either participant ($id)', run
 // waiting on its workers, and the note says nothing ends the wait but their settlement.
 it('shows a parent parked on Cezar\'s completion wait, which has no deadline', () => {
   setup({ ...root, status: RUN_STATUS.waiting, waits: [{
-    kind: WAIT_KIND.worker, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: at,
-    phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', workerIds: [workerId], revisions: [], outcomes: [],
+    kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: at,
+    phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', for: ['settled'], relation: 'supervised', ids: [workerId], revisions: [], outcomes: [],
   }] });
   expect(screen.getByText(`Waiting for 1 worker. No deadline: Squawk wakes this task when they have all settled.`)).toBeTruthy();
   expect(screen.queryByText(/Deadline:/)).toBeNull();
@@ -167,8 +167,8 @@ it('shows a parent parked on Cezar\'s completion wait, which has no deadline', (
 // hearsay-tools/squawk#3819: a worker that started a worker parks on the same wait and shows the same note.
 it('shows a supervising worker parked on the completion wait', () => {
   setup({ ...child, status: RUN_STATUS.waiting, delegation: { ...child.delegation!, spawnGrant: { kinds: ['shared'], live: 1 } } as ApiRun['delegation'], waits: [{
-    kind: WAIT_KIND.worker, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: at,
-    phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', workerIds: [parentId], revisions: [], outcomes: [],
+    kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: at,
+    phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', for: ['settled'], relation: 'supervised', ids: [parentId], revisions: [], outcomes: [],
   }] });
   expect(screen.getByText(/^Waiting for 1 worker\. No deadline: Squawk wakes this task when they have all settled\.$/)).toBeTruthy();
 });
@@ -176,9 +176,9 @@ it('shows a supervising worker parked on the completion wait', () => {
 // hearsay-tools/cezarion#2588: waits [A, B] and [A] are two pending workers, as the Activity row says.
 it('counts each pending worker once across overlapping open waits', () => {
   const otherWorker = '10000000-0000-4000-8000-000000000009'
-  const wait = (id: string, workerIds: string[], deadline: string) => ({
-    kind: WAIT_KIND.worker, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: at,
-    deadline, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, workerIds, revisions: [], outcomes: [],
+  const wait = (id: string, ids: string[], deadline: string) => ({
+    kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: at,
+    deadline, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids, mode: 'any' as const, for: ['settled' as const], relation: 'supervised' as const, revisions: [], outcomes: [],
   })
   setup({ ...root, status: RUN_STATUS.waiting, waits: [
     wait('10000000-0000-4000-8000-000000000003', [workerId, otherWorker], '2026-09-06T00:10:00.000Z'),
@@ -449,10 +449,16 @@ it('does not claim an ordinary task has no workers while its lookup is empty', a
   expect(within(screen.getByRole('group', { name: 'Task relationships' })).queryByText('No workers')).toBeNull()
 })
 
-type WorkerEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'worker' }>
-const waitEntry = (extra: Partial<WorkerEntry> = {}): WorkerEntry => makeWorkerWait({
+type TaskEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'task' }>
+type RequestEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'request' }>
+const waitEntry = (extra: Partial<TaskEntry> = {}): TaskEntry => makeWorkerWait({
   id: workerId, registeredAt: at, deadline: at, turnId: 'turn-1', timeoutSeconds: 600,
-  workerIds: [workerId], revisions: [], outcomes: [], ...extra,
+  ids: [workerId], revisions: [], outcomes: [], ...extra,
+})
+const requestWaitEntry = (extra: Partial<RequestEntry> = {}): RequestEntry => ({
+  kind: WAIT_KIND.request, id: workerId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
+  registeredAt: at, deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
+  requestIds: [workerId], requestOutcomes: [], ...extra,
 })
 
 it.each([
@@ -461,7 +467,7 @@ it.each([
   ['running', 'open', true, 'Request wait registered — the agent is finishing its turn'],
   ['running', 'resolved', true, 'Conversation update queued for this task'],
 ] as const)('shows the %s %s wait note (requests: %s)', (status, phase, requests, text) => {
-  setup({ ...root, status, waits: [waitEntry({ phase, ...(requests ? { workerIds: undefined, requestIds: [workerId] } : {}) })] })
+  setup({ ...root, status, waits: [requests ? requestWaitEntry({ phase }) : waitEntry({ phase })] })
   const note = screen.getByText(new RegExp(text))
   expect(note.textContent).toBe(text + '. Deadline: ' + at)
   expect(note.querySelector('time')?.getAttribute('datetime')).toBe(at)

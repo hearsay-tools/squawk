@@ -12,7 +12,7 @@ import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
-import { type AskErrorCode, type WaitErrorCode, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type WorkerWaitEntry, type DeadlinedWorkerWaitEntry, type ProcessWaitEntry, type PeerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { type AskErrorCode, type WaitErrorCode, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { squawkAskRequestSchema, builtInSquawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
@@ -35,7 +35,7 @@ export class WaitGroup {
 }
 
 Object.freeze(WaitGroup.prototype);
-type RegisteredWait = Extract<Wait, { kind: 'plugin' }> | PrWaitEntry | TimerWaitEntry | WorkerWaitEntry | ProcessWaitEntry | PeerWaitEntry;
+type RegisteredWait = Extract<Wait, { kind: 'plugin' }> | PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry;
 const OPEN_REGISTERED = openRegistered;
 Object.freeze(WaitGroup);
 export function createWaitGroup(): WaitGroup { return new WaitGroup(); }
@@ -74,39 +74,54 @@ export class WaitRegistry {
     for (const task of this.pendingRegistrations.values()) task.abort.abort();
     this.pendingRegistrations.clear();
   }
-  /** `cez worker wait`: an alias into the wait list, answered in the legacy `WorkerWait` shape
-   *  (hearsay-tools/cezarion#1235). */
+  /** `hsq worker wait`: an alias into the wait list, answered in the legacy `WorkerWait` shape. */
   registerWorkerWait(parentId: string, request: WorkerWaitRequest): WorkerWait {
     const parsed = workerWaitRequestSchema.parse(request);
-    return workerWaitEntryToLegacy(this.registerWorkerListWait(parentId, parsed, 'cez-worker-wait'));
+    return workerWaitEntryToLegacy(WAIT_KINDS.task.registerTask(this.port, parentId, {
+      ids: parsed.workerIds,
+      ...(parsed.mode === undefined ? {} : { mode: parsed.mode }),
+      timeoutSeconds: parsed.timeoutSeconds,
+    }, 'cez-worker-wait', undefined, 'supervised'));
   }
 
-  /** A `worker` wait in the list (hearsay-tools/cezarion#1235), registered by its row. */
+  /** A supervised `task` or `request` wait in the list, registered by its row. */
   registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number },
-    via: 'cezar_wait' | 'cez-worker-wait', registration?: RegistrationIdentity): DeadlinedWorkerWaitEntry {
-    return WAIT_KINDS.worker.registerList(this.port, runId, request, via, registration);
+    via: 'cezar_wait' | 'cez-worker-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry {
+    if (request.workerIds) {
+      return WAIT_KINDS.task.registerTask(this.port, runId, {
+        ids: request.workerIds,
+        ...(request.mode === undefined ? {} : { mode: request.mode }),
+        timeoutSeconds: request.timeoutSeconds,
+      }, via, registration, 'supervised');
+    }
+    return WAIT_KINDS.request.registerList(this.port, runId, {
+      requestIds: request.requestIds ?? [],
+      ...(request.mode === undefined ? {} : { mode: request.mode }),
+      timeoutSeconds: request.timeoutSeconds,
+    }, via, registration);
   }
 
   /** Squawk's wait on the workers or requests the completion gate named, registered by its row. */
-  registerCompletionWait(runId: string, workerIds: string[], requestIds?: string[]): WorkerWaitEntry | undefined {
-    return WAIT_KINDS.worker.registerCompletion(this.port, runId, workerIds, requestIds);
+  registerCompletionWait(runId: string, workerIds: string[], requestIds?: string[]): TaskWaitEntry | RequestWaitEntry | undefined {
+    if (requestIds?.length) return WAIT_KINDS.request.registerCompletion(this.port, runId, requestIds);
+    return WAIT_KINDS.task.registerCompletion(this.port, runId, workerIds);
   }
 
   /** Both roles can select their own requests without acquiring worker-management authority.
-   *  `cez message wait --request`: an alias into the wait list (hearsay-tools/cezarion#1235). */
+   *  `hsq message wait --request`: an alias into the wait list. */
   registerRequestWait(runId: string, request: RequestWaitRequest): WorkerWait {
     const parsed = requestWaitRequestSchema.parse(request);
-    return workerWaitEntryToLegacy(this.registerWorkerListWait(runId, parsed, 'cez-worker-wait'));
+    return workerWaitEntryToLegacy(WAIT_KINDS.request.registerList(this.port, runId, parsed, 'cez-worker-wait'));
   }
 
-  /** `cezar_wait` kind `peer` and `cez message wait --peer` (hearsay-tools/cezarion#1995), registered by its row. */
-  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait', registration?: RegistrationIdentity): PeerWaitEntry {
-    return WAIT_KINDS.peer.registerPeer(this.port, runId, request, via, registration);
+  /** `hsq message wait --peer`, registered on the core `task` row with `expectedRelation: 'peer'`. */
+  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry {
+    return WAIT_KINDS.task.registerTask(this.port, runId, { ids: request.peerIds, timeoutSeconds: request.timeoutSeconds }, via, registration, 'peer');
   }
 
-  /** `cez message cancel-wait` on a peer wait, through its row; a settled one comes back as it is. */
-  cancelPeerWait(runId: string, waitId: string): PeerWaitEntry {
-    return WAIT_KINDS.peer.cancelPeer(this.port, runId, waitId);
+  /** `hsq message cancel-wait` on a peer `task` wait, through its row; a settled one comes back as it is. */
+  cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry {
+    return WAIT_KINDS.task.cancelPeer(this.port, runId, waitId) as DeadlinedTaskWaitEntry;
   }
 
   /** The checks every wait registration shares: the session that called is the run's current one,
@@ -168,7 +183,7 @@ export class WaitRegistry {
     const parsed = builtInSquawkWaitRequestSchema.parse(request);
     const registration = registrationIdentity(parsed);
     const replay = replayRegistration(this.context.store.getRun(runId), registration);
-    if (replay) return replay as PrWaitEntry | TimerWaitEntry | WorkerWaitEntry | ProcessWaitEntry | PeerWaitEntry;
+    if (replay) return replay as RegisteredWait;
     const { refuse, assertCanRegister } = this.registrationGate(runId, generation, capabilitySignal);
     const { state: active, run } = assertCanRegister();
     const handler = waitRequestRow(parsed.kind).registerRequest;

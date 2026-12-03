@@ -1,5 +1,5 @@
 import { createKeyedRegistry } from '../../core/registry.ts';
-import type { Wait, PluginWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
 import type { BuiltInWaitKindRow } from './wait-kinds.ts';
 import type { AskErrorCode, BuiltInSquawkWaitRequest, WaitErrorCode, WaitVia } from '@open-mercato/cezar-contract';
@@ -45,7 +45,8 @@ export interface WaitWatchContext {
   /** The wait as last armed or observed. */
   wait: Wait;
   signal: AbortSignal;
-  resolve(result?: WaitResult): void;
+  resolve(result?: WaitResult, observed?: TaskWaitEntry | RequestWaitEntry): void;
+  refresh(previous: Wait, next: Wait): boolean;
   disposed(): boolean;
   /** Whether the wait's timer is armed. */
   deadlineArmed(): boolean;
@@ -138,7 +139,7 @@ const registry = createKeyedRegistry<string, WaitKindRow>({
   bootHint: 'Register core and feature wait kinds, then call sealWaitKinds() at the runtime boot boundary.',
 });
 const requestOwners = new Map<string, WaitKindRow>();
-const builtInNames = new Set(['human', 'timer', 'process', 'pr', 'worker', 'request', 'peer', 'subagent', 'plugin']);
+const builtInNames = new Set(['human', 'timer', 'process', 'pr', 'task', 'request', 'worker', 'peer', 'subagent', 'plugin']);
 /** Throws what `registerWaitKind` would throw for this row, without registering it. */
 export function checkWaitKindRegistration(row: WaitKindRegistration): void {
   if (!row.kind || row.kind.length > 64 || row.kind === 'plugin' || (row.isPlugin && builtInNames.has(row.kind))) {

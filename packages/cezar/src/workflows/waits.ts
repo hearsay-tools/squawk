@@ -3,7 +3,7 @@ import { WAIT_KINDS, waitPolicyForWait } from './run/wait-kinds.ts';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract/waits';
 import type { PeerWaitResult } from '@open-mercato/cezar-contract/delegation';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
-import type { AgentInput, CiWait, OpenWait, PrWaitEntry, RunRecord, Wait, WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { AgentInput, CiWait, OpenWait, PrWaitEntry, RequestWaitEntry, RunRecord, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 
 /**
  * Pure wait-list readers and agent-facing text. RunManager owns registration, resolution and
@@ -73,7 +73,7 @@ export function openWaitList(waits: readonly Wait[]): OpenWait[] {
     : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'plugin'>, deadline: ('deadline' in wait ? wait.deadline : undefined)!, summary: waitPolicyForWait(wait).summary(wait) });
 }
 
-export { identicalWait, identicalWorkerWait, identicalPeerWait, timerWaitEntry, processWaitEntry } from './run/wait-kinds.ts';
+export { identicalWait, identicalTaskWait, identicalRequestWait, timerWaitEntry, processWaitEntry } from './run/wait-kinds.ts';
 
 
 
@@ -96,7 +96,7 @@ export function hasPrWait(run: Pick<RunRecord, 'waits'>): boolean {
 
 export type WaitResult = CiWaitResult | ProcessWaitResult | PeerWaitResult | SubagentWaitResult | Record<string, unknown>;
 
-export function settledWaitEntry(latest: Wait, result: WaitResult | undefined, observed: WorkerWaitEntry | undefined, resolvedAt: string): Wait {
+export function settledWaitEntry(latest: Wait, result: WaitResult | undefined, observed: TaskWaitEntry | RequestWaitEntry | undefined, resolvedAt: string): Wait {
   return waitPolicyForWait(latest).resolve(latest, result, observed, resolvedAt);
 }
 

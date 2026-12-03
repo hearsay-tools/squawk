@@ -45,6 +45,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
       const wait = manager.registerWorkerWait(f.p.id, { workerIds: [f.w.id], timeoutSeconds: 600 });
       const progressId = randomUUID(); const requestId = randomUUID();
       await f.service.send(f.workerCaller, { id: progressId, recipientRunId: f.p.id, kind: 'progress', text: 'Working mock:hold', timeoutSeconds: 600 });
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id: requestId, recipientRunId: f.p.id, kind: 'request', text: 'Need a decision mock:hold', timeoutSeconds: 600 });
       if (mode === 'inbox') {
         const generation = randomUUID();
@@ -57,7 +58,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
         const submitted = JSON.stringify(send.mock.calls);
         expect(submitted).toContain(`Still open: worker wait ${wait.id}`);
       }
-      expect(workerEntryOf(store.getRun(f.p.id))).toMatchObject({ id: wait.id, phase: WAIT_PHASE.open, workerIds: [f.w.id] });
+      expect(workerEntryOf(store.getRun(f.p.id))).toMatchObject({ id: wait.id, phase: WAIT_PHASE.open, ids: [f.w.id] });
       expect(lastWaitOf(store.getRun(f.p.id))).toBeUndefined();
       expect(store.getRun(f.p.id)?.delegation).toMatchObject({ conversation: { outcomes: [] } });
     } finally { capacity.mockRestore(); f.close(); }
@@ -77,6 +78,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
       capacity.mockRestore(); await semaphore.release();
       await until(() => send.mock.calls.some(call => call[1]?.includes(progressId)));
       expect(manager.canClaimInboxInput(f.p.id, progressId)).toBe(false);
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id: requestId, recipientRunId: f.p.id, kind: 'request', text: 'Need a decision mock:hold', timeoutSeconds: 600 });
       const generation = randomUUID();
       const claim = manager.reserveInboxInputs(f.p.id, generation, [requestId])!;

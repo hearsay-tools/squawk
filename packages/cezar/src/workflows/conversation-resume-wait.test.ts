@@ -24,10 +24,12 @@ describe('request wait during a parent-resumed opening turn', { timeout: 30_000 
     manager.finish(w.id); await until(() => !manager.isActive(w.id));
     rmSync(release);
     const now = new Date().toISOString();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), senderRunId: w.id, recipientRunId: p.id, kind: 'request' as const,
       text: 'Need a decision from parent', createdAt: now, deadline: new Date(Date.now() + 600_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
     const opening = { ...request, id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, text: 'Continue the task' };
     const input = { id: opening.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: opening.text, createdAt: now,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       conversation: { senderRunId: p.id, recipientRunId: w.id, kind: 'request' as const } };
     try {
       expect(manager.continueRun(w.id, { text: opening.text }, true, { rootId: p.id, state: { messages: [request, opening], outcomes: [] }, input }).ok).toBe(true);

@@ -2,7 +2,7 @@ import type { ConversationMessage } from './conversations.ts';
 import type { DelegationState, RunDelegationSummary } from './delegation.ts';
 import type { RunRecord } from './runs.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
-import type { PeerWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, SubagentWaitEntry, TimerWaitEntry, Wait, WaitingOn, WorkerWaitEntry } from './waits.ts';
+import type { PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, SubagentWaitEntry, TaskWaitEntry, TimerWaitEntry, Wait, WaitingOn } from './waits.ts';
 
 /**
  * What a run waits on, read from its wait list in `waits.ts`. The attention ladder, the run
@@ -43,24 +43,35 @@ export function requestsToPeers(delegation: WaitingOnInput['delegation'], reques
   return !!requestIds?.some((id) => toPeers.has(id));
 }
 
-/** One target of a worker entry: a request when the entry waits on replies, else a worker. Its key
- *  names the kind, so every count over several entries (`computeWaitingOn`, the activity view)
- *  counts each target once with the same keys (hearsay-tools/cezarion#2588). */
+/** One target of a supervised task or request wait: a request when the entry waits on replies,
+ *  else a supervised task. Its key names the kind, so every count over several entries
+ *  (`computeWaitingOn`, the activity view) counts each target once with the same keys
+ *  (hearsay-tools/cezarion#2588). */
 export interface WorkerWaitTarget { key: string; settled: boolean }
 
-export function workerWaitTargets(wait: Pick<WorkerWaitEntry, 'requestIds' | 'requestOutcomes' | 'workerIds' | 'outcomes'>): WorkerWaitTarget[] {
-  if (wait.requestIds) {
-    const answered = new Set(wait.requestOutcomes?.map((outcome) => outcome.requestId));
-    return wait.requestIds.map((id) => ({ key: `request:${id}`, settled: answered.has(id) }));
+export function workerWaitTargets(
+  wait: Pick<TaskWaitEntry, 'kind' | 'ids' | 'outcomes'> | Pick<RequestWaitEntry, 'kind' | 'requestIds' | 'requestOutcomes'>,
+): WorkerWaitTarget[] {
+  if (wait.kind === 'request') {
+    const answered = new Set((wait.requestOutcomes ?? []).map((outcome) => outcome.requestId));
+    return (wait.requestIds ?? []).map((id) => ({ key: `request:${id}`, settled: answered.has(id) }));
   }
-  const reported = new Set(wait.outcomes?.map((outcome) => outcome.workerId));
-  return (wait.workerIds ?? []).map((id) => ({ key: `worker:${id}`, settled: reported.has(id) }));
+  const reported = new Set((wait.outcomes ?? []).map((outcome) => outcome.taskId));
+  return (wait.ids ?? []).map((id) => ({ key: `worker:${id}`, settled: reported.has(id) }));
 }
 
-/** The distinct workers and requests still owed over every open worker entry; undefined when there
- *  is none. A worker in two open waits counts once (hearsay-tools/cezarion#2588). */
+function isSupervisedOrRequestWait(wait: Wait): wait is (TaskWaitEntry & { relation: 'supervised' }) | RequestWaitEntry {
+  return (wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request';
+}
+
+function isPeerTaskWait(wait: Wait): wait is TaskWaitEntry & { relation: 'peer' } {
+  return wait.kind === 'task' && wait.relation === 'peer';
+}
+
+/** The distinct supervised tasks and requests still owed over every open entry; undefined when
+ *  there is none. A target in two open waits counts once (hearsay-tools/cezarion#2588). */
 function workersOwed(open: readonly Wait[]): number | undefined {
-  const entries = open.filter((wait): wait is WorkerWaitEntry => wait.kind === 'worker');
+  const entries = open.filter(isSupervisedOrRequestWait);
   if (!entries.length) return undefined;
   return new Set(entries.flatMap((wait) => workerWaitTargets(wait).filter((target) => !target.settled).map((target) => target.key))).size;
 }
@@ -82,13 +93,13 @@ export function computeWaitingOn(run: WaitingOnInput): WaitingOn | undefined {
   if (isUsageLimitHold(run)) return { kind: 'usage-limit', at: run.autoResumeAt };
   const workers = workersOwed(open);
   if (workers !== undefined) {
-    const entries = open.filter((wait): wait is WorkerWaitEntry => wait.kind === 'worker');
-    const replies = entries.every((wait) => wait.requestIds !== undefined);
-    const peers = replies && entries.some((wait) => requestsToPeers(run.delegation, wait.requestIds));
+    const entries = open.filter(isSupervisedOrRequestWait);
+    const replies = entries.every((wait) => wait.kind === 'request');
+    const peers = replies && entries.some((wait) => wait.kind === 'request' && requestsToPeers(run.delegation, wait.requestIds));
     return { kind: 'workers', count: workers, ...(replies ? { replies: true as const } : {}), ...(peers ? { peers: true as const } : {}) };
   }
-  const peerWaits = open.filter((wait): wait is PeerWaitEntry => wait.kind === 'peer');
-  if (peerWaits.length) return { kind: 'peers', count: new Set(peerWaits.flatMap((wait) => wait.peerIds)).size };
+  const peerWaits = open.filter(isPeerTaskWait);
+  if (peerWaits.length) return { kind: 'peers', count: new Set(peerWaits.flatMap((wait) => wait.ids)).size };
   const subagentWaits = open.filter((wait): wait is SubagentWaitEntry => wait.kind === 'subagent');
   // Each running child once, however many open entries name it (hearsay-tools/cezarion#2588).
   if (subagentWaits.length) return { kind: 'subagents', count: new Set(subagentWaits.flatMap((wait) => wait.children.filter((child) => child.status === 'running').map((child) => child.id))).size };

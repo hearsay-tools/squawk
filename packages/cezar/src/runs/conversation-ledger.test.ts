@@ -4,6 +4,7 @@ import type { ConversationMessage, ConversationState, RequestOutcome, RunRecord 
 import { acceptedRequest, StoredConversationLedger, type ConversationArchiveReads } from './conversation-ledger.ts';
 
 const message = (id: string, senderRunId: string, recipientRunId: string, createdAt: string, extra: Partial<ConversationMessage> = {}): ConversationMessage =>
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   ({ id, senderRunId, recipientRunId, kind: 'request', text: id, createdAt, requestHash: id, state: 'accepted', ...extra });
 const root = (id: string, conversation?: ConversationState): RunRecord =>
   ({ id, delegation: { role: 'root', receipts: [], ...(conversation ? { conversation } : {}) } }) as unknown as RunRecord;

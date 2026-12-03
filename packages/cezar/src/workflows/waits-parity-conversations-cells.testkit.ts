@@ -119,7 +119,10 @@ export function conversationsCells(runners: string[], it: typeof registerTest = 
       expect(listed(f.p.id, wait.id)).toMatchObject({ phase: WAIT_PHASE.open });
       const id = await peer.progress('Peer progress u19w');
       await until(() => delivered(f.p.id, id) && settled(f.p.id, wait.id)?.phase === WAIT_PHASE.delivered);
-      expect(settled(f.p.id, wait.id)).toMatchObject({ result: { reason: 'message', peerRunId: peer.id, messageId: id } });
+      expect(settled(f.p.id, wait.id)).toMatchObject({
+        result: { reason: 'outcome' },
+        outcomes: [expect.objectContaining({ taskId: peer.id, reason: 'message', messageId: id })],
+      });
       await until(() => prompted(runner, 'Peer progress u19w').length > 0 && prompted(runner, `Peer wait ${wait.id}`).length > 0);
       expect(prompted(runner, `Peer wait ${wait.id}`)[0]).toContain(`task ${peer.id} sent message ${id}`);
     });

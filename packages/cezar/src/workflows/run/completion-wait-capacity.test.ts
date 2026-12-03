@@ -46,7 +46,7 @@ it('a full wait list silently refuses the completion wait before commit or recon
 it('below capacity the completion wait commits before reconcile and notice', () => {
   const f = fixture(15);
   const entry = f.registry.registerCompletionWait(f.run.id, [f.worker.id]);
-  expect(entry).toMatchObject({ kind: WAIT_KIND.worker, via: WAIT_VIA.completion, source: WAIT_SOURCE.cezar, phase: WAIT_PHASE.open });
+  expect(entry).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.completion, source: WAIT_SOURCE.cezar, phase: WAIT_PHASE.open });
   expect(f.store.getRun(f.run.id)?.waits).toHaveLength(16);
   expect(f.commit).toHaveBeenCalledWith(f.run.id, entry);
   expect(f.reconcileWorkerWaits).toHaveBeenCalledWith(f.run.id);
@@ -61,7 +61,7 @@ it('waits on a blocker that another worker supervises, and opens no wait when no
   const f = fixture(0);
   const supervised = f.store.getRun(f.worker.id)!.delegation!;
   f.store.updateRun(f.worker.id, { delegation: { ...supervised, supervisorRunId: randomUUID() } as typeof supervised });
-  expect(f.registry.registerCompletionWait(f.run.id, [f.worker.id, randomUUID()])).toMatchObject({ via: WAIT_VIA.completion, workerIds: [f.worker.id] });
+  expect(f.registry.registerCompletionWait(f.run.id, [f.worker.id, randomUUID()])).toMatchObject({ via: WAIT_VIA.completion, ids: [f.worker.id] });
   f.commit.mockClear();
   expect(f.registry.registerCompletionWait(f.run.id, [randomUUID()])).toBeUndefined();
   expect(f.commit).not.toHaveBeenCalled();

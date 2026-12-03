@@ -90,10 +90,10 @@ describe('session provisioning', () => {
     expect(instructions).toContain('Messages wake you and close no wait');
     expect(instructions).toContain('cancel-wait <wait-id> stops one wait');
   });
-  // hearsay-tools/cezarion#1995: the peer wait and the request kind are taught where the request wait is.
-  it('teaches the peer wait and cezar_wait kinds request and peer', () => {
+  // hearsay-tools/cezarion#1995, hearsay-tools/squawk#4704: the peer wait and the request/task kinds are taught where the request wait is.
+  it('teaches the peer wait and cezar_wait kinds request and task', () => {
     const { instructions } = provision()!;
-    expect(instructions).toMatch(/wait --peer <task-id> \[--peer <another-task-id>\] --timeout-seconds <1-7200> \(or cezar_wait with kind "peer"\)/);
+    expect(instructions).toMatch(/wait --peer <task-id> \[--peer <another-task-id>\] --timeout-seconds <1-7200> \(or cezar_wait with kind "task"\)/);
     expect(instructions).toContain('(or cezar_wait with kind "request") to register a request wait');
     expect(instructions).toContain("except a named peer's message to a peer wait");
   });
@@ -216,6 +216,7 @@ describe('session provisioning', () => {
     });
     it('both off still issues a credential while a peer request it accepted is open', async () => {
       const lone = root({});
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.caller, { id: randomUUID(), recipientRunId: lone.id, kind: 'request', text: 'Check this', timeoutSeconds: 600 });
       f.store.updateRun(lone.id, { allowWorkers: false, allowMessaging: false });
       const session = provision(lone.id)!;

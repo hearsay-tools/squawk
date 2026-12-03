@@ -60,7 +60,9 @@ describe('compactConversation (hearsay-tools/squawk#4192)', () => {
   });
 
   it('never archives an open request or a routed question whose ask is still open', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const open = message({ kind: 'request', createdAt: ago(10 * TIMED_OUT_ACTIVE_MS) });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const question = message({ kind: 'request', senderRunId: 'worker', recipientRunId: 'parent', question: { questions: [{ question: 'Which?', header: 'Pick' }] } });
     const answered: RequestOutcome = { requestId: question.id, status: 'replied', observedAt: ago(MINUTE) };
     const state = ledger([open, question], [answered]);
@@ -72,10 +74,14 @@ describe('compactConversation (hearsay-tools/squawk#4192)', () => {
   });
 
   it('archives a settled request with its outcome after the window, a timed-out one after 24 h, and keeps one whose reply is not delivered', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const replied = message({ kind: 'request' });
     const reply = message({ kind: 'reply', senderRunId: 'worker', recipientRunId: 'parent', requestId: replied.id });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const timedOut = message({ kind: 'request' });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const expired = message({ kind: 'request' });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const waiting = message({ kind: 'request' });
     const outcomes: RequestOutcome[] = [
       { requestId: replied.id, status: 'replied', observedAt: ago(MINUTE), replyId: reply.id },
@@ -92,6 +98,7 @@ describe('compactConversation (hearsay-tools/squawk#4192)', () => {
   });
 
   it('moves a late reply\'s outcome to its archived request once it is old enough and shown', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = message({ kind: 'request' });
     const late: RequestOutcome = { requestId: request.id, status: 'replied-late', observedAt: ago(MINUTE), replyId: id() };
     const fresh: RequestOutcome = { ...late, observedAt: ago(1_000) };

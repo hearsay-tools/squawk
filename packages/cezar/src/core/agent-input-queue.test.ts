@@ -369,6 +369,7 @@ function inboxFixture(store: RunStore, manager: RunManager, dir: string, runId: 
   store.commitDelegation([{ id: runId, delegation: { role: 'root', permissions: [], receipts: [], conversation: { messages: [], outcomes: [] } } }]);
   const enqueue = (text: string) => {
     const entry: AgentInput = { ...input, id: randomUUID(), text, parentRunId: runId,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       conversation: { senderRunId: randomUUID(), recipientRunId: runId, kind: 'request' } };
     store.commitAgentInputs(runId, [...(store.getRun(runId)?.agentInputs ?? []), entry]);
     return entry;
@@ -427,6 +428,7 @@ it('inbox cannot reserve an input in the durable opening Continue prompt', async
 
 it('inbox cannot reserve an input in the active opening Continue prompt', async () => {
   const first = { ...input, id: randomUUID(), text: 'opening input',
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     conversation: { senderRunId: randomUUID(), recipientRunId: randomUUID(), kind: 'request' as const } };
   await withLiveInputRun(({ store, manager, runId }) => {
     const later = { ...input, id: randomUUID(), text: 'later input', conversation: first.conversation };

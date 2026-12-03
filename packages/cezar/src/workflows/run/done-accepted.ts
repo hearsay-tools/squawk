@@ -19,6 +19,7 @@ import { acceptedDoneHolds } from './turn-settler.ts';
 function instruction(input: AgentInput): string | undefined {
   if (input.source !== 'agent') return undefined;
   if (!input.conversation) return 'a new instruction from the parent';
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   if (input.conversation.kind !== 'request' && input.conversation.kind !== 'follow-up') return undefined;
   return input.conversation.relationship === 'peer' ? 'a new peer request' : 'a new agent request';
 }

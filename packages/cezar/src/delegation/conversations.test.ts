@@ -12,6 +12,7 @@ const lookupOf = (runs: readonly RunRecord[]) => (id: string) => runs.find(run =
 function records() {
   const root = { id: randomUUID(), status: RUN_STATUS.running, delegation: { role: 'root', permissions: [], receipts: [], conversation: { messages: [], outcomes: [] } } } as unknown as RunRecord;
   const worker = { id: randomUUID(), status: RUN_STATUS.running, delegation: { role: 'worker' } } as unknown as RunRecord;
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const request: ConversationMessage = { id: randomUUID(), senderRunId: root.id, recipientRunId: worker.id, kind: 'request', text: 'question', createdAt: now, deadline: '2026-09-08T20:10:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' };
   if (root.delegation?.role !== 'root') throw Error('fixture'); root.delegation.conversation!.messages.push(request);
   return { root, worker, request };

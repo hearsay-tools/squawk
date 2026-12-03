@@ -68,6 +68,7 @@ class CompactionPass {
 
   archivable(message: ConversationMessage, outcome: RequestOutcome | undefined): boolean {
     // An accepted request without an outcome is open: it never leaves the row.
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     if (message.kind === 'request' && message.state === 'accepted' && !outcome) return false;
     if (!outcome) return this.old(message.createdAt, ACTIVITY_CLOSED_WINDOW_MS) && this.deliverySettled(message);
     if (!this.old(outcome.observedAt, outcomeWindow(outcome))) return false;

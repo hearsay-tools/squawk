@@ -353,6 +353,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       // The request is in the parent's conversation, and it wakes the parent.
       const requestId = String(routed()!.messageId);
       const conversation = store.getRun(p.id)?.delegation?.role === 'root' ? (store.getRun(p.id)!.delegation as { conversation?: { messages: Array<{ id: string; kind: string; senderRunId: string }> } }).conversation : undefined;
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       expect(conversation?.messages.find(message => message.id === requestId)).toMatchObject({ kind: 'request', senderRunId: w.id });
       await until(() => delivered(p.id, requestId) && prompted(runner, question).length > 0);
       const wakes = store.getRun(w.id)?.automaticWakes ?? 0;
@@ -423,6 +424,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         if (delegation.role !== 'root') throw Error('root fixture');
         return delegation.conversation;
       };
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       expect(conversation()?.messages.find(message => message.id === requestId)).toMatchObject({ kind: 'request', senderRunId: w.id });
       expect(conversation()?.outcomes.filter(outcome => outcome.requestId === requestId)).toEqual([]);
       const text = 'automatic steer U25';

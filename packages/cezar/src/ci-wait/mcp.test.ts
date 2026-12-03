@@ -15,11 +15,13 @@ async function connect(env: NodeJS.ProcessEnv) {
   return { client, close: async () => { await client.close(); await server.close(); } };
 }
 
-// A trigger line names a situation, never the schema. One exception: research task 77dfb5c4
-// tested the cezar_ask trigger that names its context field (hearsay-tools/cezarion#1458).
+// A trigger line names a situation, never the schema. Exceptions: research task 77dfb5c4 tested
+// the cezar_ask trigger that names its context field (hearsay-tools/cezarion#1458), and cezar_wait's
+// `for` parameter shares the ordinary English preposition ("waiting on CI for a PR").
 function expectNoSchemaKeyIn(instructions: string, env: NodeJS.ProcessEnv) {
   for (const { definition } of squawkTools(env)) {
-    const keys = Object.keys(definition.inputSchema.properties ?? {}).filter(key => !(definition.name === 'cezar_ask' && key === 'context'));
+    const keys = Object.keys(definition.inputSchema.properties ?? {})
+      .filter(key => !(definition.name === 'cezar_ask' && key === 'context') && !(definition.name === 'cezar_wait' && key === 'for'));
     for (const key of keys) expect(instructions).not.toMatch(new RegExp(`\\b${key}\\b`));
   }
 }
@@ -62,20 +64,23 @@ describe('cezar-ci MCP server instructions', () => {
   });
 
   // hearsay-tools/cezarion#1235: the worker kind is advertised through the MCP tool listing, with the contract's bounds.
-  it('lists the worker fields of cezar_wait with their bounds', async () => {
+  it('lists the task and request fields of cezar_wait with their bounds', async () => {
     const { client, close } = await connect({});
     try {
       const wait = (await client.listTools()).tools.find(tool => tool.name === 'cezar_wait')!;
       const properties = wait.inputSchema.properties as Record<string, any>;
-      expect(properties.kind.enum).toEqual(['pr', 'worker', 'request', 'peer', 'timer', 'process']);
-      for (const [key, kind] of [['worker_ids', 'worker'], ['request_ids', 'request'], ['peer_ids', 'peer']]) {
+      expect(properties.kind.enum).toEqual(['pr', 'task', 'request', 'timer', 'process']);
+      expect(properties.worker_ids).toBeUndefined();
+      expect(properties.peer_ids).toBeUndefined();
+      for (const [key, kind] of [['ids', 'task'], ['request_ids', 'request']]) {
         expect(properties[key!]).toMatchObject({ type: 'array', minItems: 1, maxItems: 32 });
         expect(properties[key!].description).toMatch(new RegExp(`^kind "${kind}":`));
       }
+      expect(properties.for).toMatchObject({ type: 'array', minItems: 1, maxItems: 3 });
       expect(properties.mode.enum).toEqual(['one', 'any', 'all']);
-      expect(properties.timeout_seconds.description).toMatch(/kind "worker", "request" or "peer": 1–7200, default 600/);
-      expect(wait.description).toMatch(/worker/);
-      expect((await client.listTools()).tools.find(tool => tool.name === 'cezar_cancel_wait')!.description).toMatch(/worker/);
+      expect(properties.timeout_seconds.description).toMatch(/kind "task" or "request": 1–7200, default 600/);
+      expect(wait.description).toMatch(/kind "task"/);
+      expect((await client.listTools()).tools.find(tool => tool.name === 'cezar_cancel_wait')!.description).toMatch(/task/);
     } finally { await close(); }
   });
 

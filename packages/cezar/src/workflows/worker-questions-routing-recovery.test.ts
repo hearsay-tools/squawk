@@ -108,6 +108,7 @@ it('answers a worker that registered a request wait before asking', async () => 
     const f = await askedPair();
     try {
       const request = randomUUID();
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       await f.service.send(f.workerCaller, { id: request, recipientRunId: f.p.id, kind: 'request', text: 'Which module? mock:hold', timeoutSeconds: 600 });
       // The wait a turn registered before its ask: a list entry since hearsay-tools/cezarion#1235,
       // which the answer leaves open.

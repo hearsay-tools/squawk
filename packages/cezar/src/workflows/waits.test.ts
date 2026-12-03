@@ -2,7 +2,7 @@ import '../built-in-wait-kinds.testkit.ts';
 import { makePluginWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { describe, expect, it } from 'vitest';
 import { ciWaitSchema } from '@open-mercato/cezar-contract/ci-wait';
-import type { PrWaitEntry, HumanWaitEntry, ProcessWaitEntry, TimerWaitEntry, Wait, WorkerWaitEntry } from '@open-mercato/cezar-contract';
+import type { PrWaitEntry, HumanWaitEntry, ProcessWaitEntry, RequestWaitEntry, TaskWaitEntry, TimerWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { chargesBudget, ciWatchRequest, identicalWait, isSquawkHumanWait, isMonitoringTimer, MONITORING_WAKE_NUDGE, openWaitList, openWaits, openWaitsFooter, resolvedWaits, waitResultText } from './waits.ts';
 import { normalizePrUrl } from '../ci-wait/pr-wait-kind.ts';
 
@@ -123,17 +123,17 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
       registeredAt: '2026-10-17T10:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: 4 };
     const hidden: HumanWaitEntry = { ...human, source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] };
     expect(openWaitsFooter([human, ci()])).toBe(
-      `Still open: your question ${human.id} to the user; CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. The user's reply answers your question; call cezar_cancel_wait for any CI, worker, request, peer, process or subagent wait or timer you no longer need.`);
+      `Still open: your question ${human.id} to the user; CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. The user's reply answers your question; call cezar_cancel_wait for any CI, task, request, process or subagent wait or timer you no longer need.`);
     expect(openWaitsFooter([human])).toBe(`Still open: your question ${human.id} to the user. The user's reply answers it.`);
     expect(openWaitsFooter([hidden])).toBeUndefined();
   });
 
   it('footer lists an open worker wait', () => {
-    const base = { id: '77777777-7777-4777-8777-777777777777', kind: WAIT_KIND.worker, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], turnId: 'turn-1', timeoutSeconds: 600, mode: 'any',
+    const base = { id: '77777777-7777-4777-8777-777777777777', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], turnId: 'turn-1', timeoutSeconds: 600, mode: 'any',
       registeredAt: '2026-10-17T10:00:00.000Z', deadline: '2026-10-17T10:10:00.000Z', phase: WAIT_PHASE.open } as const;
     const w = '88888888-8888-4888-8888-888888888888', x = '99999999-9999-4999-8999-999999999999';
-    const byWorker: WorkerWaitEntry = { ...base, workerIds: [w, x], revisions: [], outcomes: [] };
-    const byRequest: WorkerWaitEntry = { ...base, id: '77777777-7777-4777-8777-777777777778', requestIds: [w], requestOutcomes: [] };
+    const byWorker: TaskWaitEntry = { ...base, kind: WAIT_KIND.task, ids: [w, x], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] };
+    const byRequest: RequestWaitEntry = { ...base, kind: WAIT_KIND.request, id: '77777777-7777-4777-8777-777777777778', requestIds: [w], requestOutcomes: [] };
     expect(openWaitsFooter([byWorker])).toBe(`Still open: worker wait ${byWorker.id} on 2 workers, deadline ${base.deadline}. Call cezar_cancel_wait for any you no longer need.`);
     // hearsay-tools/cezarion#1995: a wait on replies never says "worker".
     expect(openWaitsFooter([byRequest])).toContain(`request wait ${byRequest.id} on 1 reply, deadline`);
@@ -142,10 +142,10 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
     // Beside a question, the cancel guidance covers worker waits too.
     const human: HumanWaitEntry = { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
       registeredAt: '2026-10-17T10:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: 4 };
-    expect(openWaitsFooter([human, byWorker])).toContain('call cezar_cancel_wait for any CI, worker, request, peer, process or subagent wait or timer you no longer need.');
+    expect(openWaitsFooter([human, byWorker])).toContain('call cezar_cancel_wait for any CI, task, request, process or subagent wait or timer you no longer need.');
     // Squawk's completion wait has no deadline (hearsay-tools/cezarion#1301).
     const { deadline: _deadline, timeoutSeconds: _timeout, ...undated } = byWorker;
-    const completion: WorkerWaitEntry = { ...undated, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all' };
+    const completion: TaskWaitEntry = { ...undated, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all' };
     expect(openWaitsFooter([completion])).toBe(`Still open: worker wait ${completion.id} on 2 workers, no deadline. Call cezar_cancel_wait for any you no longer need.`);
   });
 

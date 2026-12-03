@@ -14,7 +14,7 @@ import { continuationMessageSchema, queuedMessageSchema } from './queued-message
 // consumes them rather than redeclaring. One-way on purpose — see the header of `./workflows.ts`.
 import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
-import { waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
+import { taskWaitExtraSchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
 import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import { completionControlsShape, taskAccessShape } from './task-options.ts';
@@ -232,6 +232,8 @@ export const runRecordSchema = z.object({
   waits: z.array(waitSchema).optional(), waitRegistrations: z.array(waitRegistrationReceiptSchema).optional(),
   /** Settled waits, newest last, capped at `LAST_WAITS_LIMIT`. */
   lastWaits: z.array(waitSchema).optional(),
+  /** E3-only task wait extras persisted beside schema-16 on-disk entries (Decision 4). */
+  taskWaitExtras: z.array(taskWaitExtraSchema).optional(),
   /** Retained recovery observation when previous wait metadata cannot be trusted. */
   lastWaitsError: z.string().max(256).optional(),
   /** Automatic wakes (timers and nudges) spent since the user last wrote; the budget survives

@@ -18,7 +18,7 @@ import { squawkToolHandlers } from './run/squawk-tools.ts';
 import type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 export type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
-import { type PeerWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type TimerWaitEntry, type WaitVia, type WorkerWaitEntry, type DeadlinedWorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, type TurnEndOutcome } from './turn-end.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
@@ -289,6 +289,7 @@ export class RunManager {
       }),
       this.#store.lifecycle.subscribe({
         'run.execution-ended': (event) => this.#modules.familyReconciler.onExecutionEnded(event),
+        'run.attention-changed': (event) => this.#modules.familyReconciler.onAttentionChanged(event),
         'run.deleted': ({ runId }) => this.#modules.familyReconciler.onRunDeleted(runId),
       }),
       this.#store.lifecycle.subscribe({
@@ -423,7 +424,7 @@ export class RunManager {
 
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer { return this.#modules.runFinish.acceptDone(runId, generation, request, signal); }
 
-  async registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | WorkerWaitEntry | ProcessWaitEntry | PeerWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry> { return this.#modules.waitRegistry.registerWait(runId, request, via, generation, capabilitySignal); }
+  async registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry> { return this.#modules.waitRegistry.registerWait(runId, request, via, generation, capabilitySignal); }
   cancelWait(runId: string, waitId: string, generation: string) { return this.#modules.waitRegistry.cancelWait(runId, waitId, generation); }
 
 
@@ -597,10 +598,10 @@ export class RunManager {
   finishBlockedReason(runId: string): string | undefined { return completionGateReads.finishBlockedReason(this.#context, this.#modules.completionGateHost, runId); }
 
   registerWorkerWait(parentId: string, request: WorkerWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerWorkerWait(parentId, request); }
-  registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-worker-wait'): DeadlinedWorkerWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }
+  registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-worker-wait'): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }
   registerRequestWait(runId: string, request: RequestWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerRequestWait(runId, request); }
-  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait'): PeerWaitEntry { return this.#modules.waitRegistry.registerPeerWait(runId, request, via); }
-  cancelPeerWait(runId: string, waitId: string): PeerWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
+  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait'): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerPeerWait(runId, request, via); }
+  cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
 
   #hasUnansweredHumanAsk(runId: string): boolean {
     return pendingAskFacts.hasUnansweredHumanAsk(runId, this.#active, id => this.#pendingHumanAskSeq(id));

@@ -397,7 +397,7 @@ describe('restart repairs on a settled family without a conversation (#779)', ()
       const root = store.getRun(parentId);
       expect(root?.delegation).not.toHaveProperty('wait');
       expect(root?.waits ?? []).toEqual([]);
-      expect(root?.lastWaits).toEqual([expect.objectContaining({ id: waitId, kind: WAIT_KIND.worker, phase: WAIT_PHASE.cancelled })]);
+      expect(root?.lastWaits).toEqual([expect.objectContaining({ id: waitId, kind: WAIT_KIND.task, phase: WAIT_PHASE.cancelled })]);
       store.persistence.flush();
       expect(store.queries.heldIds()).not.toContain(parentId);
     });

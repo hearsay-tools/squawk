@@ -43,7 +43,7 @@ it('refuses a human Continue on a routed question whose session is gone', async 
       expect(answer).toMatchObject({ ok: false, code: 'worker_questions', workers: [{ worker_id: f.w.id, reason: 'question' }] });
       expect(answer.ok === false && answer.message).toContain(`hsq message reply ${f.w.id} '<answer>' --id <new-UUID> --request-id ${f.questionId}`);
       expect(store.getRun(f.p.id)?.status).toBe(RUN_STATUS.waiting);
-      expect(store.getRun(f.p.id)?.waits?.filter(wait => wait.kind === 'worker') ?? []).toEqual([]);
+      expect(store.getRun(f.p.id)?.waits?.filter(wait => wait.kind === 'task' || wait.kind === 'request') ?? []).toEqual([]);
       expect(manager.finishBlockedReason(f.p.id)).toContain(f.w.id);
     } finally { f.close(); }
   });

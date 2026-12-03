@@ -69,8 +69,8 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     await restart(false, disk);
     await until(() => !!store.getRun(p.id)?.agentInputs?.find(input => input.id === wait.id)?.deliveredAt);
     expect(store.getRun(p.id)?.agentInputs).toHaveLength(1);
-    expect(store.getRun(p.id)?.lastWaits).toEqual([expect.objectContaining({ id: wait.id, kind: WAIT_KIND.worker, phase: WAIT_PHASE.cancelled })]);
-    expect(store.getRun(p.id)?.waits?.filter(entry => entry.kind === 'worker') ?? []).toEqual([]);
+    expect(store.getRun(p.id)?.lastWaits).toEqual([expect.objectContaining({ id: wait.id, kind: WAIT_KIND.task, phase: WAIT_PHASE.cancelled })]);
+    expect(store.getRun(p.id)?.waits?.filter(entry => entry.kind === 'task' || entry.kind === 'request') ?? []).toEqual([]);
     await until(() => store.getRun(p.id)?.status === 'waiting');
   });
 

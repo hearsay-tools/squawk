@@ -242,8 +242,9 @@ function singleRunnerCells(): void {
     });
     await until(() => store.getRun(p.id)?.status === 'waiting' && workerWaits(p.id)[0]?.phase === 'open');
     const entry = workerWaits(p.id)[0]!;
-    expect(entry.workerIds).toEqual([live.id]);
-    expect(entry.revisions).toEqual([{ workerId: live.id, revision: expect.any(Number) }]);
+    if (entry.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${entry.kind}`);
+    expect(entry.ids).toEqual([live.id]);
+    expect(entry.revisions).toEqual([{ taskId: live.id, revision: expect.any(Number) }]);
   });
 }
 

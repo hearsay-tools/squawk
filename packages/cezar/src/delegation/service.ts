@@ -82,7 +82,7 @@ import {
 } from '@open-mercato/cezar-contract/delegation';
 import type { AgentInput } from '@open-mercato/cezar-contract';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
-import { completionWaitEntry, peerWaitView, workerCompletionWaitProjection, workerWaitEntryToLegacy, type DeadlinedWorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { completionWaitEntry, peerWaitView, workerCompletionWaitProjection, workerWaitEntryToLegacy, type DeadlinedTaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { RunStore, RunRecord } from '../runs/store.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../runs/conversation-identity.ts';
 import { workerDestroyView, workerOutcome, workerObservation } from '../runs/delegation-state.ts';
@@ -813,7 +813,10 @@ export class DelegationService {
    *  deadline, which that shape requires, so inspection shows it as `completionWait`
    *  (hearsay-tools/cezarion#1301). */
   private inspectedWait(parent: RunRecord, workerId: string): WorkerWait | undefined {
-    const entry = (parent.waits ?? []).filter((wait): wait is DeadlinedWorkerWaitEntry => wait.kind === 'worker' && WAIT_KINDS.worker.hasDeadline(wait) && !!wait.workerIds?.includes(workerId)).at(-1);
+    const entry = (parent.waits ?? [])
+      .filter((wait): wait is DeadlinedTaskWaitEntry =>
+        wait.kind === 'task' && wait.relation === 'supervised' && WAIT_KINDS.task.hasDeadline(wait) && wait.ids.includes(workerId))
+      .at(-1);
     return entry ? workerWaitEntryToLegacy(entry) : undefined;
   }
   /** A result is kept where the family keeps results: on the record of the task that holds the receipts. */
@@ -896,14 +899,14 @@ export class DelegationService {
     const supervisorId = supervisorIdOf(sender);
     // hearsay-tools/cezarion#1235: a supervised task's request wait is a list entry, open or settled,
     // and is checked through its supervisor pair whatever operate grant the task holds.
-    const wait = supervisorId === undefined ? undefined : entries.find(entry => entry.id === waitId && entry.kind === 'worker');
-    const requestIds = wait?.kind === 'worker' ? wait.requestIds ?? [] : [];
+    const wait = supervisorId === undefined ? undefined : entries.find(entry => entry.id === waitId && entry.kind === 'request');
+    const requestIds = wait?.kind === 'request' ? wait.requestIds : [];
     if (supervisorId !== undefined) this.conversationPair(caller, supervisorId);
     for (const requestId of requestIds) this.ownRequest(caller, requestId);
-    // Any other wait is on workers or peers: the `wait` grant covers it.
+    // Any other wait is on tasks or peers: the `wait` grant covers it.
     if (!requestIds.length) authorizeCancelWait(caller, sender, project.id);
-    // A peer wait is cancelled through the list too (hearsay-tools/cezarion#1995).
-    if (entries.some(entry => entry.id === waitId && entry.kind === 'peer')) {
+    // A peer task wait is cancelled through the list too (hearsay-tools/cezarion#1995).
+    if (entries.some(entry => entry.id === waitId && entry.kind === 'task' && entry.relation === 'peer')) {
       return { wait: peerWaitView(project.manager.cancelPeerWait(caller.runId, waitId)) };
     }
     return { wait: project.manager.cancelWorkerWait(caller.runId, waitId) };

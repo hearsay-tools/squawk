@@ -115,14 +115,14 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
         resolveWait = () => fireTimer(wait.id);
       } else if (kind === 'worker') {
         const w = await worker(run.id, undefined, 'claude');
-        const wait = await openWait(run.id, { kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 });
+        const wait = await openWait(run.id, { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 });
         waitId = wait.id;
         expected = `Worker wait ${wait.id}`;
         resolveWait = () => fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
       } else if (kind === 'peer') {
         const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
         await until(() => store.getRun(peer.id)?.status === 'waiting');
-        const wait = await openWait(run.id, { kind: WAIT_KIND.peer, peer_ids: [peer.id], timeout_seconds: 600 });
+        const wait = await openWait(run.id, { kind: WAIT_KIND.task, ids: [peer.id], timeout_seconds: 600 });
         waitId = wait.id;
         expected = `Peer wait ${wait.id}`;
         resolveWait = () => {
@@ -311,10 +311,10 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     nativeWire('claude');
     const now = new Date().toISOString();
     const resolveMigrated = (runId: string, id: string, workerId: string) => {
-      store.commitWait(runId, makeWorkerWait({ id, phase: WAIT_PHASE.open, workerIds: [workerId], mode: 'one' }));
+      store.commitWait(runId, makeWorkerWait({ id, phase: WAIT_PHASE.open, ids: [workerId], mode: 'one' }));
       store.commitWait(runId, makeWorkerWait({
-        id, phase: WAIT_PHASE.resolved, workerIds: [workerId], mode: 'one', resolvedAt: now,
-        outcomes: [{ workerId, status: RUN_STATUS.done, observedAt: now, revision: 0 }],
+        id, phase: WAIT_PHASE.resolved, ids: [workerId], mode: 'one', resolvedAt: now,
+        outcomes: [{ taskId: workerId, revision: 0, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt: now }],
       }));
     };
     const { p, w } = await delegatingParent({ task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude', permissions: ['spawn', 'wait'] })

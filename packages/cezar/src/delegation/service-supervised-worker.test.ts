@@ -107,7 +107,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     const { wait } = await f.service.wait(W.w, { workerIds: [C.id], timeoutSeconds: 600 });
     await C.finish();
     await until(() => waitsOf(W.id).some(entry => entry.id === wait.id && entry.phase !== 'open'));
-    expect(waitsOf(W.id).find(entry => entry.id === wait.id)).toMatchObject({ kind: WAIT_KIND.worker, result: { reason: 'outcome' }, outcomes: [{ workerId: C.id }] });
+    expect(waitsOf(W.id).find(entry => entry.id === wait.id)).toMatchObject({ kind: WAIT_KIND.task, result: { reason: 'outcome' }, outcomes: [{ taskId: C.id }] });
     expect(waitsOf(f.parent.id)).toEqual([]);
     expect(run(f.parent.id).agentInputs ?? []).toEqual([]);
 
@@ -157,6 +157,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     const W = await supervisor();
     const C = await child(W.w);
     const [question, followUp, answer] = [randomUUID(), randomUUID(), randomUUID()];
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(await f.service.send(W.w, { id: question, recipientRunId: C.id, kind: 'request', text: 'what did you find?', timeoutSeconds: 600 })).toMatchObject({ message: { state: 'accepted' } });
     const { wait } = await f.service.waitRequests(W.w, { requestIds: [question], timeoutSeconds: 600 });
     await f.service.followUp(W.w, { id: followUp, recipientRunId: C.id, kind: 'follow-up', requestId: question, text: 'the short form', timeoutSeconds: 600 });
@@ -168,6 +169,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     await until(() => waitsOf(W.id).some(entry => entry.id === wait.id && entry.phase !== 'open'));
 
     const open = randomUUID();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await f.service.send(W.w, { id: open, recipientRunId: C.id, kind: 'request', text: 'one more', timeoutSeconds: 600 });
     const second = await f.service.waitRequests(W.w, { requestIds: [open], timeoutSeconds: 600 });
     expect((await f.service.cancelWait(W.w, { waitId: second.wait.id })).wait).toMatchObject({ id: second.wait.id, reason: 'cancelled' });
@@ -219,6 +221,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     expect([W.id, C.id].map(id => run(id).status)).toEqual([RUN_STATUS.running, RUN_STATUS.running]);
     // The failed root only stores the ledger: a request between the two live workers stays open, and its reply resolves it.
     const [question, answer] = [randomUUID(), randomUUID()];
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(await f.service.send(W.w, { id: question, recipientRunId: C.id, kind: 'request', text: 'still there?', timeoutSeconds: 600 })).toMatchObject({ message: { state: 'accepted' } });
     f.manager.reconcileWorkerWaits(f.parent.id);
     expect((await f.service.conversation(W.w, { recipientRunId: C.id })).outcomes).toEqual([]);

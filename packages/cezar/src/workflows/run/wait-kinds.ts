@@ -5,12 +5,29 @@ import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-
 import { runningSubagents } from '@open-mercato/cezar-contract/waits';
 import { SUBAGENT_WAIT_DEADLINE_SECONDS, TIMER_MIN_SECONDS, TIMER_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { randomUUID } from 'node:crypto';
-import type { TimerWaitEntry, PrWaitEntry, ProcessWaitEntry, PeerWaitEntry, WorkerWaitEntry, DeadlinedWorkerWaitEntry, HumanWaitEntry, BuiltInSquawkWaitRequestInput as SquawkWaitRequestInput, WaitVia, SubagentWaitEntry, SubagentChild } from '@open-mercato/cezar-contract';
-import type { Wait, WaitPhase, BuiltInSquawkWaitRequest as SquawkWaitRequest } from '@open-mercato/cezar-contract';
+import type {
+  TimerWaitEntry,
+  PrWaitEntry,
+  ProcessWaitEntry,
+  TaskWaitEntry,
+  DeadlinedTaskWaitEntry,
+  RequestWaitEntry,
+  DeadlinedRequestWaitEntry,
+  HumanWaitEntry,
+  TaskWaitFor,
+  TaskWaitRelation,
+  BuiltInSquawkWaitRequestInput as SquawkWaitRequestInput,
+  WaitVia,
+  SubagentWaitEntry,
+  SubagentChild,
+  RequestOutcome,
+} from '@open-mercato/cezar-contract';
+import type { Wait, BuiltInSquawkWaitRequest as SquawkWaitRequest } from '@open-mercato/cezar-contract';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
 import type { FiredBy } from '../run-states.ts';
 import type { RegistrationIdentity } from './wait-registration.ts';
 import { isSquawkHumanWait, isUserAnsweredKind, SUBAGENT_SUPERSEDED_RESULT, waitInputId } from '../../runs/wait-helpers.ts';
+import { registerTaskWaitKind } from './task-wait-kind.ts';
 
 /** Each wait kind: its deadline, whether it keeps a slot while it is the top wait, who resolves it. */
 export type WaitKindSpec = {
@@ -32,15 +49,23 @@ type RegistrationRequest = {
   process: Extract<SquawkWaitRequest, { kind: 'process' }>;
 };
 /** `handler`: the registered row's own `registerRequest` serves the request. */
-type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; peer: 'handler'; worker: 'handler'; human: 'none'; subagent: 'none'; plugin: 'none' };
+type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; task: 'handler'; request: 'handler'; human: 'none'; subagent: 'none'; plugin: 'none' };
 
-/** The targets a worker or request wait records at registration. */
-export type WorkerTarget = Pick<WorkerWaitEntry, 'workerIds' | 'requestIds' | 'outcomes' | 'requestOutcomes' | 'revisions'>;
-/** A worker or request wait the CLI or `cezar_wait` names. */
-export type WorkerListRequest = { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number };
-type WorkerListVia = 'cezar_wait' | 'cez-worker-wait';
-type PeerListVia = 'cezar_wait' | 'cez-message-wait';
-type PeerRequest = { peerIds: string[]; timeoutSeconds: number };
+/** A task wait the CLI or `cezar_wait` names. */
+export type TaskListRequest = { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number };
+/** A request wait the CLI or `cezar_wait` names. */
+export type RequestListRequest = { requestIds: string[]; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number };
+type TaskListVia = 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait';
+type RequestListVia = 'cezar_wait' | 'cez-worker-wait';
+
+export type TaskWaitEntryRequest = {
+  ids: string[];
+  mode: 'one' | 'any' | 'all';
+  for: TaskWaitFor[];
+  relation: TaskWaitRelation;
+  revisions: { taskId: string; revision: number }[];
+  timeoutSeconds: number;
+};
 
 export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   is: (wait: Wait) => wait is Extract<Wait, { kind: K }>;
@@ -52,9 +77,9 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   resultText: (wait: Wait, workerStatus: (workerId: string) => string) => string;
   footerItem: (wait: Wait) => string;
   footerKinds: readonly { order: number; text: string }[];
-  resolve: (latest: Wait, result: WaitResult | undefined, observed: WorkerWaitEntry | undefined, resolvedAt: string) => Wait;
+  resolve: (latest: Wait, result: WaitResult | undefined, observed: TaskWaitEntry | RequestWaitEntry | undefined, resolvedAt: string) => Wait;
   inputId: (wait: Wait) => string;
-  answerKind: (wait: Wait) => Exclude<Wait['kind'], 'human' | 'subagent'> | 'request' | undefined;
+  answerKind: (wait: Wait) => Exclude<Wait['kind'], 'human' | 'subagent'> | undefined;
   hasDeadline: (wait: Wait) => boolean;
   registration: RegistrationPath[K];
   requestKinds: readonly SquawkWaitRequest['kind'][];
@@ -62,8 +87,8 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
 
   entry: {
     pr: (...args: never[]) => PrWaitEntry; timer: typeof timerWaitEntry; process: typeof processWaitEntry;
-    peer: (request: PeerRequest, via: PeerListVia, turnId: () => string) => PeerWaitEntry;
-    worker: (request: Pick<WorkerListRequest, 'mode' | 'timeoutSeconds'>, via: WorkerListVia, now: number, turnId: string, target: WorkerTarget) => DeadlinedWorkerWaitEntry;
+    task: (request: TaskWaitEntryRequest, via: TaskListVia, now: number, turnId: string) => DeadlinedTaskWaitEntry;
+    request: (request: RequestListRequest, via: RequestListVia, now: number, turnId: string) => DeadlinedRequestWaitEntry;
     human: typeof askWaitEntry; subagent: typeof subagentWaitEntry; plugin: undefined;
   }[K];
 
@@ -72,9 +97,9 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   repeatTimeout: (wait: Wait) => number | undefined;
   requestedTimeout: (request: SquawkWaitRequest) => number | undefined;
 
-  chargesWake: K extends 'process' | 'peer' | 'subagent' ? (wait: Wait) => boolean : boolean;
+  chargesWake: K extends 'process' | 'task' | 'subagent' ? (wait: Wait) => boolean : boolean;
   /** The result ends the wait without what the agent waited for: a failed, cancelled or timed-out
-   *  check, process, worker, request, peer or subagent. Such a result withdraws an accepted
+   *  check, process, task, request or subagent. Such a result withdraws an accepted
    *  `cezar_done`; a success keeps it (hearsay-tools/squawk#2587). A human wait has no such
    *  result: the user's answer is a human message. */
   failedResult: (wait: Wait) => boolean;
@@ -84,22 +109,31 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   timersDisabled: K extends 'timer' | 'process' ? true : false;
   userAnswers: boolean;
   holdsConversationInput: boolean;
-  runnerResumeCancels: readonly WaitPhase[];
+  runnerResumeCancels: readonly Wait['phase'][];
 } & {
   pr: {};
   process: {};
   plugin: {};
   subagent: { supersededResult: { reason: 'superseded' } };
-  worker: {
-    completionEntry: (turnId: string, target: WorkerTarget) => WorkerWaitEntry;
-    duplicateWorker: typeof identicalWorkerWait;
-    workerListTarget: (request: Extract<SquawkWaitRequest, { kind: 'worker' | 'request' }>) => {
-      workerIds?: string[]; requestIds?: string[]; mode?: 'one' | 'any' | 'all'; timeoutSeconds: number;
-    };
-    /** `cez worker wait`, `cez message wait --request` and `cezar_wait`'s worker and request kinds. */
-    registerList: (port: WaitRegistryPort, runId: string, request: WorkerListRequest, via: WorkerListVia, registration?: RegistrationIdentity) => DeadlinedWorkerWaitEntry;
-    /** Squawk's own wait on the workers or requests that block a done. */
-    registerCompletion: (port: WaitRegistryPort, runId: string, workerIds: string[], requestIds?: string[]) => WorkerWaitEntry | undefined;
+  task: {
+    completionEntry: (turnId: string, ids: string[], revisions: { taskId: string; revision: number }[]) => TaskWaitEntry;
+    duplicateTask: typeof identicalTaskWait;
+    /** `cezar_wait` kind `task`, `hsq worker wait`, and `hsq message wait --peer`. */
+    registerTask: (port: WaitRegistryPort, runId: string, request: TaskListRequest, via: TaskListVia, registration?: RegistrationIdentity, expectedRelation?: TaskWaitRelation) => DeadlinedTaskWaitEntry;
+    /** Squawk's own wait on the live supervised workers that block a done. */
+    registerCompletion: (port: WaitRegistryPort, runId: string, workerIds: string[]) => TaskWaitEntry | undefined;
+    /** `hsq message cancel-wait` on a peer task wait. */
+    cancelPeer: (port: WaitRegistryPort, runId: string, waitId: string) => TaskWaitEntry;
+  };
+  request: {
+    completionEntry: (turnId: string, requestIds: string[]) => RequestWaitEntry;
+    duplicateRequest: typeof identicalRequestWait;
+    /** `hsq message wait --request` and `cezar_wait` kind `request`. */
+    registerList: (port: WaitRegistryPort, runId: string, request: RequestListRequest, via: RequestListVia, registration?: RegistrationIdentity) => DeadlinedRequestWaitEntry;
+    /** Squawk's own wait on the open requests that block a done. */
+    registerCompletion: (port: WaitRegistryPort, runId: string, requestIds: string[]) => RequestWaitEntry | undefined;
+    /** Reconcile one open request wait entry against conversation outcomes. */
+    reconcileEntry: <E extends RequestWaitEntry>(entry: E, requestOutcomes: readonly RequestOutcome[], now: string) => { entry: E; reason?: 'outcome' | 'timeout' };
   };
   human: {
     aliasEntry: typeof humanAliasEntry;
@@ -111,13 +145,6 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
     monitoringNudge: string;
     monitoringEntry: typeof monitoringTimerEntry;
     duplicateMonitoring: (waits: readonly Wait[], via: WaitVia) => boolean;
-  };
-  peer: {
-    duplicatePeer: typeof identicalPeerWait;
-    /** `cez message wait --peer` and `cezar_wait`'s peer kind. */
-    registerPeer: (port: WaitRegistryPort, runId: string, request: PeerRequest, via: PeerListVia, registration?: RegistrationIdentity) => PeerWaitEntry;
-    /** `cez message cancel-wait` on a peer wait. */
-    cancelPeer: (port: WaitRegistryPort, runId: string, waitId: string) => PeerWaitEntry;
   };
 }[K];
 
@@ -305,21 +332,32 @@ export function identicalWait(waits: readonly Wait[], request: SquawkWaitRequest
     wait.phase === 'open' && row.duplicate(wait, request, turnId, context));
 }
 
-/**
- * The open worker wait a registration repeats (hearsay-tools/cezarion#1235): the same target kind,
- * the same ids in any order and the same mode (`any` when omitted), whatever its timeout.
- */
-export function identicalWorkerWait(waits: readonly Wait[], target: { workerIds?: readonly string[]; requestIds?: readonly string[] | undefined; mode?: string | undefined }): WorkerWaitEntry | undefined {
-  const key = (ids: readonly string[] | undefined) => ids ? [...ids].sort().join(',') : undefined;
-  return waits.find((wait): wait is WorkerWaitEntry => wait.kind === 'worker' && wait.phase === 'open' &&
-    key(wait.workerIds) === key(target.workerIds) && key(wait.requestIds) === key(target.requestIds) && (wait.mode ?? 'any') === (target.mode ?? 'any'));
+/** The open task wait a registration repeats: same relation, same ids in any order, same `for`, same mode. */
+export function identicalTaskWait(
+  waits: readonly Wait[],
+  target: { ids: readonly string[]; mode?: string | undefined; for: readonly TaskWaitFor[]; relation: TaskWaitRelation },
+): TaskWaitEntry | undefined {
+  const key = (items: readonly string[]) => [...items].sort().join(',');
+  return waits.find((wait): wait is TaskWaitEntry =>
+    wait.kind === 'task'
+    && wait.phase === 'open'
+    && wait.relation === target.relation
+    && key(wait.ids) === key(target.ids)
+    && key(wait.for) === key(target.for)
+    && wait.mode === (target.mode ?? 'any'));
 }
 
-/** The open peer wait a registration repeats (hearsay-tools/cezarion#1995): the same peers in any
- *  order, whatever its timeout. */
-export function identicalPeerWait(waits: readonly Wait[], peerIds: readonly string[]): PeerWaitEntry | undefined {
-  const key = (ids: readonly string[]) => [...ids].sort().join(',');
-  return waits.find((wait): wait is PeerWaitEntry => wait.kind === 'peer' && wait.phase === 'open' && key(wait.peerIds) === key(peerIds));
+/** The open request wait a registration repeats: same requestIds in any order and same mode (`any` when omitted). */
+export function identicalRequestWait(
+  waits: readonly Wait[],
+  target: { requestIds: readonly string[]; mode?: string | undefined },
+): RequestWaitEntry | undefined {
+  const key = (items: readonly string[]) => [...items].sort().join(',');
+  return waits.find((wait): wait is RequestWaitEntry =>
+    wait.kind === 'request'
+    && wait.phase === 'open'
+    && key(wait.requestIds) === key(target.requestIds)
+    && (wait.mode ?? 'any') === (target.mode ?? 'any'));
 }
 
 /** The stored row that serves a tool request kind, including request waits in the worker row. */
@@ -535,6 +573,7 @@ function registerBuiltInWaitKind(kind: Exclude<CoreWaitKind, 'plugin'>): void {
 }
 export function registerCoreWaitKinds(): void {
   for (const kind of coreRows) registerBuiltInWaitKind(kind);
+  registerTaskWaitKind();
 }
 /** The runner's native subagent wait, through the same registry. */
 export function registerSubagentWaitKind(): void {

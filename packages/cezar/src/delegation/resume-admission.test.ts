@@ -44,6 +44,7 @@ describe('resume with worker services (hearsay-tools/squawk#3901)', () => {
     f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation);
     expect(f.store.workerExecutions.scopes.empty(workerId)).toBe(false);
     await expect(f.service.send(f.caller, { id: randomUUID(), recipientRunId: workerId,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', text: 'Continue the work', resume: true, timeoutSeconds: 600 })).resolves.toMatchObject({ effect: 'applied' });
     expect(f.store.workerExecutions.readWorkerExecution(workerId)?.generation).not.toBe(generation);
     expect(sleeper.exitCode).toBeNull();

@@ -1,87 +1,62 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { AgentInput, RunRecord } from '@open-mercato/cezar-contract';
-import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
+import type { RunRecord } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makePeerWait, makeTimerWait, WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makePeerWait, makeTimerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
-import { delegationWaitRefusal, peerWaitEntry, peerWaitOf, peerWaitResult, runsAwaitingPeer, workerListTarget } from './wait-scope.ts';
+import { delegationWaitRefusal, peerTaskWaitOf, resolveTaskWaitScope, runsAwaitingPeer } from './wait-scope.ts';
+import { WAIT_KINDS } from './run/wait-kinds.ts';
 
-// The peer wait's pure rules (hearsay-tools/cezarion#1995, spec 2026-10-27-task-communication-protocol § 7).
+// Pure task-wait scope and peer-wait lookup rules (E3, spec 2026-12-02-task-waits.md Decision 2).
 const root = (over: Partial<RunRecord> = {}): RunRecord => makeRunRecord({ id: randomUUID(), status: RUN_STATUS.running,
   delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] }, ...over });
 const lookup = (...runs: RunRecord[]) => (id: string) => runs.find(run => run.id === id);
-/** The store's two reads `peerWaitResult` needs: a record, and whether a missing one is unreadable. */
-const peers = (unreadable: string[], ...runs: RunRecord[]) => ({ getRun: lookup(...runs), isUnreadable: (id: string) => unreadable.includes(id) });
-const request = (peerIds: string[]) => ({ peerIds, timeoutSeconds: 600 });
-const turn = () => 'turn-1';
-const peerInput = (senderRunId: string, over: Partial<AgentInput> = {}): AgentInput => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: senderRunId,
-  text: 'hello', createdAt: new Date().toISOString(), conversation: { senderRunId, recipientRunId: 'self', kind: 'progress', relationship: 'peer' }, ...over });
 
-describe('peerWaitEntry', () => {
-  it('builds an open wait on root peers, with its deadline', () => {
-    const [a, b] = [root(), root({ delegation: undefined })];
-    const entry = peerWaitEntry(a, request([b.id]), WAIT_VIA['cez-message-wait'], turn, lookup(a, b));
-    expect(entry).toMatchObject({ phase: WAIT_PHASE.open, peerIds: [b.id], timeoutSeconds: 600, via: WAIT_VIA['cez-message-wait'], turnId: 'turn-1' });
+describe('resolveTaskWaitScope and taskWaitEntry', () => {
+  it('authorizes supervised and peer targets, defaults for by relation, and refuses mixing or message on supervised', () => {
+    const a = root();
+    const b = root({ delegation: undefined });
+    const workerId = randomUUID();
+    const worker = makeRunRecord({ id: workerId, status: RUN_STATUS.running,
+      delegation: { role: 'worker', permissions: [], parentRunId: a.id, workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: '/w', branch: 'w', baselineSha: 'a'.repeat(40) } } });
+    const getRun = lookup(a, b, worker);
+
+    expect(resolveTaskWaitScope(a, [worker.id], undefined, getRun)).toEqual({ relation: 'supervised', for: ['settled'] });
+    expect(resolveTaskWaitScope(a, [worker.id], ['attention', 'settled'], getRun)).toEqual({ relation: 'supervised', for: ['attention', 'settled'] });
+    expect(resolveTaskWaitScope(a, [b.id], undefined, getRun)).toEqual({ relation: 'peer', for: ['message', 'settled'] });
+    expect(resolveTaskWaitScope(a, [b.id], ['attention'], getRun)).toEqual({ relation: 'peer', for: ['attention'] });
+
+    expect(() => resolveTaskWaitScope(a, [worker.id], ['message'], getRun)).toThrow(expect.objectContaining({ code: 'invalid_input' }));
+    expect(() => resolveTaskWaitScope(a, [worker.id, b.id], undefined, getRun)).toThrow(expect.objectContaining({ code: 'denied_scope' }));
+
+    const entry = WAIT_KINDS.task.entry({
+      ids: [b.id], mode: 'any', for: ['message', 'settled'], relation: 'peer',
+      revisions: [{ taskId: b.id, revision: 0 }], timeoutSeconds: 600,
+    }, WAIT_VIA['cez-message-wait'], Date.now(), 'turn-1');
+    expect(entry).toMatchObject({ phase: WAIT_PHASE.open, ids: [b.id], relation: 'peer', for: ['message', 'settled'], timeoutSeconds: 600, via: WAIT_VIA['cez-message-wait'], turnId: 'turn-1' });
     expect(Date.parse(entry.deadline) - Date.parse(entry.registeredAt)).toBe(600_000);
   });
 
-  it('refuses with denied_scope a worker registrant, a worker peer, itself, an unknown task and a family deleting its history', () => {
+  it('refuses with denied_scope a worker peer registrant, itself, an unknown task and a family deleting its history', () => {
     const a = root(); const b = root();
     const worker = makeRunRecord({ id: randomUUID(), status: RUN_STATUS.running,
       delegation: { role: 'worker', permissions: [], parentRunId: a.id, workspace: { ownerRunId: 'w', resourceId: randomUUID(), kind: 'owned-isolated', path: '/w', branch: 'w', baselineSha: 'a'.repeat(40) } } });
     const deleting = root({ delegation: { role: 'root', permissions: [], receipts: [], historyDeletion: 'pending' } });
-    const refused = (self: RunRecord, ids: string[]) => () => peerWaitEntry(self, request(ids), WAIT_VIA.cezar_wait, turn, lookup(a, b, worker, deleting));
-    expect(refused(worker, [b.id])).toThrow(expect.objectContaining({ code: 'denied_scope' }));
-    for (const ids of [[b.id, worker.id], [a.id], [randomUUID()], [deleting.id]]) expect(refused(a, ids)).toThrow(expect.objectContaining({ code: 'denied_scope' }));
-  });
-
-  it('returns the open wait the same peers repeat, and refuses a full wait list', () => {
-    const b = root(); const c = root();
-    const open = makePeerWait({ peerIds: [b.id, c.id] });
-    const a = root({ waits: [open] });
-    expect(peerWaitEntry(a, request([c.id, b.id]), WAIT_VIA.cezar_wait, turn, lookup(a, b, c))).toBe(open);
-    const full = root({ waits: Array.from({ length: WAIT_LIMIT }, () => makeTimerWait()) });
-    expect(() => peerWaitEntry(full, request([b.id]), WAIT_VIA.cezar_wait, turn, lookup(full, b))).toThrow(expect.objectContaining({ code: 'capacity_limit' }));
+    const getRun = lookup(a, b, worker, deleting);
+    expect(() => resolveTaskWaitScope(worker, [b.id], undefined, getRun)).toThrow(expect.objectContaining({ code: 'denied_scope' }));
+    for (const ids of [[b.id, worker.id], [a.id], [randomUUID()], [deleting.id]]) {
+      expect(() => resolveTaskWaitScope(a, ids, undefined, getRun)).toThrow(expect.objectContaining({ code: 'denied_scope' }));
+    }
   });
 });
 
-describe('peerWaitResult', () => {
-  it('a named peer\'s unreceived message comes first, even when that peer has settled', () => {
-    const b = root({ status: RUN_STATUS.done });
-    const input = peerInput(b.id);
-    const wait = makePeerWait({ peerIds: [b.id] });
-    expect(peerWaitResult(root({ agentInputs: [input] }), wait, peers([], b))).toEqual({ reason: 'message', peerRunId: b.id, messageId: input.id });
-    expect(peerWaitResult(root(), wait, peers([], b))).toEqual({ reason: 'settled', peerRunId: b.id });
-  });
-
-  it('ignores a received message, one an inbox read holds, a family message and another peer\'s message', () => {
-    const b = root(); const other = root();
-    const wait = makePeerWait({ peerIds: [b.id] });
-    const claim = { receiptId: randomUUID(), generation: 'g', expiresAt: new Date(Date.now() + 60_000).toISOString() };
-    const inputs = [peerInput(b.id, { deliveredAt: new Date().toISOString() }), peerInput(b.id, { inboxClaim: claim }), peerInput(other.id),
-      peerInput(b.id, { conversation: { senderRunId: b.id, recipientRunId: 'self', kind: 'progress' } })];
-    expect(peerWaitResult(root({ agentInputs: inputs }), wait, peers([], b, other))).toBeUndefined();
-  });
-
-  it('a deleted peer is settled, and a peer whose row is unreadable is not', () => {
-    const gone = randomUUID();
-    expect(peerWaitResult(root(), makePeerWait({ peerIds: [gone] }), peers([]))).toEqual({ reason: 'settled', peerRunId: gone });
-    // The store reads an unreadable row as no record too; that peer may still be live.
-    expect(peerWaitResult(root(), makePeerWait({ peerIds: [gone] }), peers([gone]))).toBeUndefined();
-  });
-});
-
-describe('cezar_wait kinds worker and request', () => {
-  it('map onto the worker entry target, and policy refusals onto the tool codes', () => {
-    const [w, r] = [randomUUID(), randomUUID()];
-    expect(workerListTarget({ kind: WAIT_KIND.worker, worker_ids: [w], timeout_seconds: 600 })).toEqual({ workerIds: [w], timeoutSeconds: 600 });
-    expect(workerListTarget({ kind: 'request', request_ids: [r], mode: 'all', timeout_seconds: 60 })).toEqual({ requestIds: [r], mode: 'all', timeoutSeconds: 60 });
+describe('delegationWaitRefusal', () => {
+  it('maps policy refusals onto tool codes', () => {
     const policy = (code: ConstructorParameters<typeof DelegationPolicyError>[0]) => new DelegationPolicyError(code, 'x');
     expect(delegationWaitRefusal(policy('denied_scope'), () => true)).toBe('denied_scope');
     expect(delegationWaitRefusal(policy('capacity_limit'), () => true)).toBe('capacity');
+    expect(delegationWaitRefusal(policy('invalid_input'), () => true)).toBe('invalid_request');
     expect(delegationWaitRefusal(policy('incompatible_state'), () => true)).toBe('root_finish_pending');
     expect(delegationWaitRefusal(policy('incompatible_state'), () => false)).toBe('unavailable');
     expect(delegationWaitRefusal(new MessagingOffError(), () => true)).toBe('messaging_off');
@@ -90,17 +65,17 @@ describe('cezar_wait kinds worker and request', () => {
 });
 
 describe('the runs that wait on a peer', () => {
-  it('lists runs whose open peer wait names it, and finds a settled wait by id', () => {
+  it('lists runs whose open peer task wait names it, and finds a settled wait by id', () => {
     const peer = randomUUID();
-    const open = makePeerWait({ peerIds: [peer] });
-    const settled = makePeerWait({ peerIds: [peer], phase: WAIT_PHASE.cancelled });
-    const waiting = root({ waits: [open] });
+    const open = makePeerWait({ ids: [peer] });
+    const settled = makePeerWait({ ids: [peer], phase: WAIT_PHASE.cancelled });
+    const waiting = root({ waits: [open, makeTimerWait()] });
     const runs = () => [waiting, root({ lastWaits: [settled] }), root()];
     expect(runsAwaitingPeer(peer, runs)).toEqual([waiting.id]);
     expect(runsAwaitingPeer(root({ id: peer, status: RUN_STATUS.done }), runs)).toEqual([waiting.id]);
     // A live peer settles no wait, and the live set is not read for it.
     expect(runsAwaitingPeer(root({ id: peer }), () => { throw new Error('read'); })).toEqual([]);
-    expect(peerWaitOf(root({ lastWaits: [settled] }), settled.id)).toBe(settled);
-    expect(() => peerWaitOf(waiting, randomUUID())).toThrow(expect.objectContaining({ code: 'denied_scope' }));
+    expect(peerTaskWaitOf(root({ lastWaits: [settled] }), settled.id)).toBe(settled);
+    expect(() => peerTaskWaitOf(waiting, randomUUID())).toThrow(expect.objectContaining({ code: 'denied_scope' }));
   });
 });

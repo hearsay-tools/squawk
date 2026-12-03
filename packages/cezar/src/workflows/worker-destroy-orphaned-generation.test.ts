@@ -213,10 +213,10 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       // The parent's worker wait is a wait-list entry (hearsay-tools/cezarion#1301).
       // Keep the parent wait open beyond the shipped 15-minute fast window.
       const waitId = randomUUID(); const now = Date.now();
-      reopened.commitWait(parent.id, { kind: WAIT_KIND.worker, id: waitId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: new Date(now).toISOString(),
+      reopened.commitWait(parent.id, { kind: WAIT_KIND.task, id: waitId, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: new Date(now).toISOString(),
         deadline: new Date(now + 1_800_000).toISOString(), timeoutSeconds: 1_800, phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all',
-        workerIds: [w.id], revisions: [{ workerId: w.id, revision: 0 }], outcomes: [] });
-      const wait = () => { const run = reopened.getRun(parent.id); return [...(run?.waits ?? []), ...(run?.lastWaits ?? [])].find((entry): entry is Extract<typeof entry, { kind: 'worker' }> => entry.id === waitId && entry.kind === 'worker'); };
+        ids: [w.id], for: ['settled'], relation: 'supervised', revisions: [{ taskId: w.id, revision: 0 }], outcomes: [] });
+      const wait = () => { const run = reopened.getRun(parent.id); return [...(run?.waits ?? []), ...(run?.lastWaits ?? [])].find((entry): entry is Extract<typeof entry, { kind: 'task' }> => entry.id === waitId && entry.kind === 'task'); };
       try {
         await other.recover();
         expect(reopened.workerExecutions.readWorkerExecution(w.id)?.phase).toBe('starting');
@@ -225,8 +225,8 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
         child.proc.kill('SIGKILL'); await child.exited;
         await vi.advanceTimersByTimeAsync(window === 'inside' ? 15_000 : 30_000);
         expect(reopened.workerExecutions.readWorkerExecution(w.id)?.phase).toBe('complete');
-        expect(wait()?.outcomes?.some(outcome => outcome.workerId === w.id)).toBe(true);
-        expect(wait()!.outcomes).toEqual([expect.objectContaining({ workerId: w.id, revision: 0, status: WORKER_OUTCOME_STATUS.failed })]);
+        expect(wait()?.outcomes?.some(outcome => outcome.taskId === w.id)).toBe(true);
+        expect(wait()!.outcomes).toEqual([expect.objectContaining({ taskId: w.id, revision: 0, status: WORKER_OUTCOME_STATUS.failed })]);
       } finally { vi.useRealTimers(); other.dispose(); reopened.persistence.flush(); }
     });
 

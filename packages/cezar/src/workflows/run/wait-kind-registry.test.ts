@@ -53,7 +53,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   const schema = waitToolDefinition.inputSchema;
   expect(schema).toEqual(flatWaitInputSchema());
   expect(agentToolMetadata(agentTool('cezar_wait')!).inputSchema).toEqual(schema);
-  expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'worker', 'request', 'peer', 'timer', 'process', 'fixture'] });
+  expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'task', 'request', 'timer', 'process', 'fixture'] });
   expect(schema.properties.target).toEqual({ type: 'string', description: 'The fixture target.' });
   expect(schema.properties.timeout_seconds).toMatchObject({ minimum: 1, maximum: 7200, default: 1800 });
   expect(schema.properties.seconds).toMatchObject({ minimum: 60, maximum: 7200 });

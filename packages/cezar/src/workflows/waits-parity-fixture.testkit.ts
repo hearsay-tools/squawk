@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { vi, expect, onTestFinished, describe, beforeEach, afterEach, it as registerTest } from 'vitest';
 import { WAIT_PHASE, WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import type { CiWaitResult, ProcessWaitResult, Wait, HumanWaitEntry, WorkerWaitEntry, ConversationMessage, RunRecord } from '@open-mercato/cezar-contract';
+import type { CiWaitResult, ProcessWaitResult, Wait, HumanWaitEntry, RequestWaitEntry, TaskWaitEntry, ConversationMessage, RunRecord } from '@open-mercato/cezar-contract';
 import type { RunnerFactory } from '../core/agent-runner.ts';
 import { useRunners, runnersUnderTest } from '../core/runners-under-test.testkit.ts';
 import { FixtureAdapter } from '../runners/fixture/fixture-adapter.testkit.ts';
@@ -169,8 +169,9 @@ export const gated = (id: string) => store.getRun(id)?.status === 'waiting' && h
 export const answerOf = (id: string) => (asks(id).at(-1) as unknown as { questions: Array<{ header: string; options?: Array<{ label: string }> }> })
   .questions.map(question => `${question.header}: ${question.options?.[0]!.label ?? 'cez-dev'}`).join('\n');
 
-// hearsay-tools/cezarion#1235 phase 3a: worker waits in the list.
-export const workerWaits = (id: string) => (store.getRun(id)?.waits ?? []).filter((wait): wait is WorkerWaitEntry => wait.kind === 'worker');
+// hearsay-tools/cezarion#1235 phase 3a: worker and request waits in the list.
+export const workerWaits = (id: string) => (store.getRun(id)?.waits ?? []).filter((wait): wait is TaskWaitEntry | RequestWaitEntry =>
+  (wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request');
 export const workerWake = (wait: Wait) => `Worker wait ${wait.id} (terminal outcome)`;
 export const delivered = (id: string, inputId: string) => !!store.getRun(id)?.agentInputs?.find(input => input.id === inputId)?.deliveredAt;
 export const conversationOf = (id: string): ConversationMessage[] => {

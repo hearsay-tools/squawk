@@ -313,7 +313,8 @@ export class WakeAdmission {
   restoreWorkerWaitInputs(runId: string): void {
     const run = this.context.store.getRun(runId);
     for (const wait of resolvedWaits(run ?? {})) {
-      if (!run || !WAIT_KINDS.worker?.is(wait) || run.agentInputs?.some(input => input.id === waitInputId(wait))) continue;
+      const isRestorable = (WAIT_KINDS.task?.is(wait) && wait.relation === 'supervised') || WAIT_KINDS.request?.is(wait);
+      if (!run || !isRestorable || run.agentInputs?.some(input => input.id === waitInputId(wait))) continue;
       if ((this.context.store.getRun(runId)?.agentInputs ?? []).filter(input => !input.deliveredAt).length >= 32) return;
       this.context.store.commitWait(runId, wait, { id: waitInputId(wait), parentRunId: runId, source: 'lifecycle', createdAt: wait.resolvedAt ?? new Date().toISOString(),
         text: waitResultText(wait, { workerStatus: this.host.waitEngine.workerStatus }) });
@@ -432,6 +433,6 @@ function parkTopKeepsSlot(run: RunRecord, top: WaitingOn['kind'] | undefined): b
   const selected = computeWaitingOn(run);
   const selectedWait = selected && 'waitId' in selected ? openWaits(run).find(wait => wait.id === selected.waitId) : undefined;
   if (selectedWait) return waitPolicyForWait(selectedWait).keepsSlot;
-  const kind = top === 'workers' ? 'worker' : top === 'peers' ? 'peer' : top === 'subagents' ? 'subagent' : top;
+  const kind = top === 'workers' || top === 'peers' ? 'task' : top === 'subagents' ? 'subagent' : top;
   return WAIT_KINDS[kind].keepsSlot;
 }

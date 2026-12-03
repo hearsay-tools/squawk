@@ -205,24 +205,26 @@ describe('private preview-serve route', () => {
   });
 });
 
-it('cezar_wait advertises worker, request and peer fields with their bounds', () => {
+it('cezar_wait advertises task and request fields with their bounds', () => {
   const schema = waitToolDefinition.inputSchema as { properties: Record<string, any> };
-  expect(schema.properties.kind.enum).toEqual(['pr', 'worker', 'request', 'peer', 'timer', 'process']);
-  expect(schema.properties.kind.description).toMatch(/worker/);
-  // hearsay-tools/cezarion#1995: each id list belongs to one kind.
-  for (const [key, kind] of [['worker_ids', 'worker'], ['request_ids', 'request'], ['peer_ids', 'peer']]) {
+  expect(schema.properties.kind.enum).toEqual(['pr', 'task', 'request', 'timer', 'process']);
+  expect(schema.properties.kind.description).toMatch(/task/);
+  expect(schema.properties.worker_ids).toBeUndefined();
+  expect(schema.properties.peer_ids).toBeUndefined();
+  for (const [key, kind] of [['ids', 'task'], ['request_ids', 'request']]) {
     expect(schema.properties[key!]).toMatchObject({ type: 'array', minItems: 1, maxItems: 32 });
     expect(schema.properties[key!].description).toMatch(new RegExp(`^kind "${kind}":`));
   }
+  expect(schema.properties.for).toMatchObject({ type: 'array', minItems: 1, maxItems: 3 });
+  expect(schema.properties.for.items.enum).toEqual(['settled', 'attention', 'message']);
   expect(schema.properties.mode.enum).toEqual(['one', 'any', 'all']);
-  expect(schema.properties.mode.description).toMatch(/^kind "worker" or "request":/);
+  expect(schema.properties.mode.description).toMatch(/^kind "task" or "request":/);
   // One flat field serves every kind: it advertises ci's bounds and names the others in the description.
   expect(schema.properties.timeout_seconds).toMatchObject({ minimum: 1, maximum: 7200 });
-  expect(schema.properties.timeout_seconds.description).toMatch(/kind "worker", "request" or "peer".*7200.*600/);
+  expect(schema.properties.timeout_seconds.description).toMatch(/kind "task" or "request".*7200.*600/);
+  expect(waitToolDefinition.description).toMatch(/kind "task"/);
   expect(waitToolDefinition.description).toMatch(/kind "request"/);
-  expect(waitToolDefinition.description).toMatch(/kind "peer"/);
-  expect(waitToolDefinition.description).toMatch(/worker/);
-  expect(squawkTools().find(tool => tool.definition.name === 'cezar_cancel_wait')!.definition.description).toMatch(/worker/);
+  expect(squawkTools().find(tool => tool.definition.name === 'cezar_cancel_wait')!.definition.description).toMatch(/task/);
 });
 
 // hearsay-tools/cezarion#1446: the process kind, and the exit-file recipe every runner can follow.
@@ -311,13 +313,12 @@ describe('wait result guidance', () => {
 });
 
 it.each([
-  { kind: WAIT_KIND.worker, worker_ids: ['11111111-1111-4111-8111-111111111111'] },
-  { kind: 'request', request_ids: ['11111111-1111-4111-8111-111111111111'] },
-  { kind: WAIT_KIND.peer, peer_ids: ['11111111-1111-4111-8111-111111111111'] },
+  { kind: WAIT_KIND.task, ids: ['11111111-1111-4111-8111-111111111111'] },
+  { kind: WAIT_KIND.request, request_ids: ['11111111-1111-4111-8111-111111111111'] },
 ])('names the accepted timeout range above the $kind bound', request => {
   const result = squawkWaitRequestSchema.safeParse({ ...request, timeout_seconds: 7201 });
   expect(result.success).toBe(false);
-  expect(waitInvalidInput(result.success ? undefined : result.error)).toBe('`timeout_seconds` must be an integer between 1 and 7200 (kind "pr", "process", "worker", "request" or "peer").');
+  expect(waitInvalidInput(result.success ? undefined : result.error)).toBe('`timeout_seconds` must be an integer between 1 and 7200 (kind "pr", "process", "task" or "request").');
 });
 
 it('accepts stuck observations and advertises the fixed queued-check bound', () => {

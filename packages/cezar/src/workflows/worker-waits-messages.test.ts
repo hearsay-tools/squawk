@@ -67,7 +67,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     // The wake turn lists the wait that stays open.
     expect(JSON.stringify(send.mock.calls)).toContain(`Still open: worker wait ${entry.id}`);
     await until(() => store.getRun(f.p.id)?.status === 'waiting');
-    expect(entryOf(f.p.id, entry.id)).toMatchObject({ kind: WAIT_KIND.worker, phase: WAIT_PHASE.open, workerIds: [f.w.id] });
+    expect(entryOf(f.p.id, entry.id)).toMatchObject({ kind: WAIT_KIND.task, phase: WAIT_PHASE.open, ids: [f.w.id] });
   });
 
   // Review Focus 2: a reply resolves only the request wait that names it.
@@ -102,7 +102,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     expect(manager.sendMessage(f.p.id, [{ type: 'text', text: 'mock:agent-echo human update' }])).toBe(true);
     await until(() => store.eventLog.readEvents(f.p.id).some(event => event.type === 'text' && String(event.text).includes('human update')));
     await until(() => store.getRun(f.p.id)?.status === 'waiting');
-    expect(entryOf(f.p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, workerIds: [f.w.id] });
+    expect(entryOf(f.p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, ids: [f.w.id] });
   });
 
   it('a worker message reaches a parent with a pending cezar_ask card beside it; the card stays answerable', async () => {
@@ -156,7 +156,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     await until(() => delivered(f.p.id, id));
     expect(resumed).toHaveBeenCalledWith(f.p.id, { waitWake: true }, true);
     await until(() => store.getRun(f.p.id)?.status === 'waiting');
-    expect(entryOf(f.p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, workerIds: [idle.id] });
+    expect(entryOf(f.p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, ids: [idle.id] });
   });
 
   // hearsay-tools/cezarion#1301: a blocked done opens no completion wait, so a worker's request to

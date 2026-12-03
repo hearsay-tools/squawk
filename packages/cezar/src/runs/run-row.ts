@@ -1,6 +1,7 @@
 import { ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 
+import { encodeStoredRunRecord } from './task-wait-codec.ts';
 import type { RunRowInput } from './run-database.ts';
 // Type-only: the store imports this module, so a value import back would be a cycle.
 import type { RunRecord } from './store.ts';
@@ -81,7 +82,7 @@ export function automationRunsOf(run: RunRecord): Array<[string, string | null]>
  * Encode a record, its summary and all query columns for one upsert. data may include preserved
  * raw fields. Live process usage is attached by readers and is never persisted here.
  */
-export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(run)): RunRowInput {
+export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(encodeStoredRunRecord(run))): RunRowInput {
   const worker = run.delegation?.role === 'worker' ? run.delegation : undefined;
   return {
     id: run.id,

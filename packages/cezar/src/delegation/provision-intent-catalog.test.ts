@@ -103,6 +103,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const steps = () => f.store.getRun(child.workerId)!.steps.filter(step => step.id === 'inspect' || step.id === 'verify').map(step => [step.id, step.status]);
     expect(steps()).toEqual([['inspect', 'waiting'], ['verify', 'pending']]);
     expect(f.store.eventLog.readEvents(child.workerId).filter(event => event.type === 'check-output')).toEqual([]);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await controller.service.send(caller, { id: randomUUID(), recipientRunId: child.workerId, kind: 'request', text: 'Finish the review', resume: true, timeoutSeconds: 600 });
     await until(() => sessions.length === 3);
     doneTurn(sessions[2]!, 'reviewed');

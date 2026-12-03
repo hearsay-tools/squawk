@@ -12,6 +12,7 @@ import {
 
 // #505 PR B: a worker question travels as a conversation request carrying the structured ask.
 const question = { questions: [{ header: 'DB', question: 'Which database?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] };
+// oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
 const message = (extra: Record<string, unknown>) => ({ id: randomUUID(), senderRunId: randomUUID(), recipientRunId: randomUUID(), kind: 'request',
   text: 'Which database?', createdAt: '2026-09-24T10:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted', ...extra });
 

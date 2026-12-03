@@ -42,9 +42,9 @@ export async function removeAfterOwnedWork(root: string, ownedWork: Promise<void
  *  (hearsay-tools/cezarion#1235, #1301): no session is needed to seed it. Returns its id. */
 export function seedWorkerWait(store: RunStore, parentId: string, workerIds: string[]): string {
   const id = randomUUID(); const now = Date.now();
-  store.commitWait(parentId, { kind: WAIT_KIND.worker, id, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: new Date(now).toISOString(),
+  store.commitWait(parentId, { kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: new Date(now).toISOString(),
     deadline: new Date(now + 600_000).toISOString(), timeoutSeconds: 600, phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all',
-    workerIds, revisions: workerIds.map(workerId => ({ workerId, revision: 0 })), outcomes: [] });
+    ids: workerIds, for: ['settled'], relation: 'supervised', revisions: workerIds.map(taskId => ({ taskId, revision: 0 })), outcomes: [] });
   return id;
 }
 

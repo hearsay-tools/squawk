@@ -22,6 +22,7 @@ afterEach(() => { vi.useRealTimers(); for (const db of open.splice(0)) db.close(
 const row = (id: string, members: string[] | null = null): RunRowInput => ({ id, createdAt: '2026-11-24T00:00:00.000Z', status: RUN_STATUS.running,
   archived: false, live: true, data: JSON.stringify({ id }), summary: JSON.stringify({ id }), conversationMembers: members, automationRuns: null });
 const message = (id: string, senderRunId: string, recipientRunId: string, createdAt: string, extra: Partial<ConversationMessage> = {}): ConversationMessage =>
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   ({ id, senderRunId, recipientRunId, kind: 'request', text: id, createdAt, requestHash: 'a'.repeat(64), state: 'accepted', ...extra });
 const members = (db: RunDatabase, id: string) => db.indexRows(CONVERSATION_MEMBERS_INDEX, id)?.map(([member]) => member) ?? null;
 

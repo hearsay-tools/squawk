@@ -68,6 +68,7 @@ function readLedger(store: ActivityRequestStore, rootId: string, clock: { nowIso
   const settled = new Set(state.outcomes.map((outcome) => outcome.requestId));
   const requests = new Map<string, ConversationMessage>();
   for (const message of state.messages) {
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     if (message.kind !== 'request') continue;
     requests.set(message.id, message);
     if (message.state !== 'accepted' || settled.has(message.id)) continue;

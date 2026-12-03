@@ -12,13 +12,28 @@ import type { Wait } from '@open-mercato/cezar-api-client'
  * monitoring park, the agent's timer, since hearsay-tools/cezarion#1301.
  */
 
-/** The agent's open wait on one worker; `requestIds` with empty `workerIds` waits on replies. */
+/** The agent's open wait on one supervised task; `requestIds` builds a `request` wait instead. */
 export function workerWait(over: Record<string, unknown> = {}): Wait {
-  return {
-    kind: WAIT_KIND.worker, id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
+  const base = {
+    id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'],
     registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
-    timeoutSeconds: 600, workerIds: ['00000000-0000-4000-8000-000000000001'], revisions: [], outcomes: [],
-    ...over,
+    timeoutSeconds: 600,
+  }
+  if ('requestIds' in over && over.requestIds !== undefined) {
+    const { workerIds: _w, revisions: _r, outcomes: _o, ...rest } = over
+    return { ...base, kind: WAIT_KIND.request, requestIds: over.requestIds as string[], requestOutcomes: [], ...rest } as Wait
+  }
+  const { workerIds, ...rest } = over
+  return {
+    ...base,
+    kind: WAIT_KIND.task,
+    ids: (workerIds as string[] | undefined) ?? ['00000000-0000-4000-8000-000000000001'],
+    mode: 'any',
+    for: ['settled'],
+    relation: 'supervised',
+    revisions: [],
+    outcomes: [],
+    ...rest,
   } as Wait
 }
 

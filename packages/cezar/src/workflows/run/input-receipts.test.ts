@@ -27,11 +27,13 @@ afterEach(() => { vi.restoreAllMocks(); store.close(); rmSync(root, { recursive:
 function opening() {
   const parent = store.createRun({ title: 'parent', workflow: 'quick-task', task: 'parent', steps: [] });
   const recipient = store.createRun({ title: 'recipient', workflow: 'quick-task', task: 'recipient', steps: [] });
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const message = { id: randomUUID(), senderRunId: parent.id, recipientRunId: recipient.id, kind: 'request' as const,
     text: 'Resume the work', createdAt: new Date().toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const, resumed: true as const };
   store.commitDelegation([{ id: parent.id, delegation: { role: 'root', permissions: [], receipts: [] } }]);
   store.commitConversation(parent.id, { messages: [message], outcomes: [] }, { recipientRunId: recipient.id,
     input: { id: message.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: parent.id, text: message.text, createdAt: message.createdAt,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       conversation: { senderRunId: parent.id, recipientRunId: recipient.id, kind: 'request' } } });
   store.updateRun(recipient.id, { continuationMessage: { id: 'continue-1', agentInputId: message.id,
     text: message.text, createdAt: message.createdAt, origin: 'lifecycle' } });

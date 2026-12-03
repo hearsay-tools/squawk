@@ -28,6 +28,7 @@ const worker = '55555555-5555-4555-8555-555555555555'
 const requestId = '33333333-3333-4333-8333-333333333333'
 const replyId = '44444444-4444-4444-8444-444444444444'
 const envelope = { requestHash: 'a'.repeat(64), state: 'accepted', createdAt: '2026-10-28T12:00:00.000Z' }
+// oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
 const peerRequest = { ...envelope, id: requestId, senderRunId: self, recipientRunId: peer, kind: 'request', relationship: 'peer', text: 'Is the schema frozen?' }
 const peerReply = { ...envelope, id: replyId, senderRunId: peer, recipientRunId: self, kind: 'reply', relationship: 'peer', requestId, text: 'Frozen since Monday.', createdAt: '2026-10-28T12:01:00.000Z' }
 

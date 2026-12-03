@@ -23,6 +23,7 @@ const INVALID_PENDING_RECEIPT_STATUS = 'pending';
 
 describe('message inbox contract', () => {
   const at = '2026-09-06T12:00:00.000Z';
+  // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
   const message = { id: randomUUID(), senderRunId: randomUUID(), recipientRunId: randomUUID(), kind: 'request',
     text: 'Need a decision', createdAt: at, requestHash: 'a'.repeat(64), state: 'accepted' };
   const outcome = { requestId: message.id, status: 'replied', observedAt: at, replyId: randomUUID() };
@@ -86,6 +87,7 @@ describe('durable conversations', () => {
   }
   it('reserves incoming messages across workers, preserves outcomes and acknowledges exact IDs', async () => {
     const a = await worker(); const b = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: a.id, kind: 'request', text: 'Question', timeoutSeconds: 600 });
     const reply = await f.service.reply(a.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'reply', requestId: request.message.id, text: 'Answer', timeoutSeconds: 600 });
     const update = await f.service.send(b.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'progress', text: 'Update', timeoutSeconds: 600 });
@@ -103,6 +105,7 @@ describe('durable conversations', () => {
   });
   it('keeps new arrivals outside a live receipt and leaves request obligations pending', async () => {
     const w = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const first = await f.service.send(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'request', text: 'Need decision', timeoutSeconds: 600 });
     const batch = await f.service.inbox(f.caller);
     const later = await f.service.send(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'progress', text: 'More context', timeoutSeconds: 600 });
@@ -213,6 +216,7 @@ describe('durable conversations', () => {
   it.each(['queued', 'running', 'waiting'] as const)('accepts a two-hour request for an active %s recipient', async status => {
     const w = await worker();
     setRunStatus(f.store, w.id, status);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'Review', timeoutSeconds: 7200 });
     expect(sent.message.state).toBe('accepted');
     expect(Date.parse(sent.message.deadline!) - Date.parse(sent.message.createdAt)).toBe(7_200_000);
@@ -220,6 +224,7 @@ describe('durable conversations', () => {
   it.each(['queued', 'running', 'waiting'] as const)('refuses an extended --resume deadline for a %s worker without accepting input', async status => {
     const w = await worker();
     setRunStatus(f.store, w.id, status);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await expect(f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request',
       text: 'Review', resume: true, timeoutSeconds: 86400 })).rejects.toMatchObject({ code: 'incompatible_state' });
     expect(f.store.getRun(w.id)?.agentInputs ?? []).toEqual([]);
@@ -227,6 +232,7 @@ describe('durable conversations', () => {
   });
   it('keeps a cancelled request cancelled when a reply arrives', async () => {
     const w = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'Report', timeoutSeconds: 600 });
     const cancelled = await f.service.cancelRequest(f.caller, { requestId: sent.message.id });
     const reply = await f.service.reply(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'reply', requestId: sent.message.id, text: 'Report', timeoutSeconds: 600 });
@@ -238,6 +244,7 @@ describe('durable conversations', () => {
     try {
       vi.setSystemTime(new Date('2026-10-18T10:00:00.000Z'));
       const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id,
+        // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
         kind: 'request', text: 'Report back', timeoutSeconds: 600 });
       vi.setSystemTime(new Date('2026-10-18T10:45:00.000Z'));
       if (observed) expect((await f.service.conversation(f.caller, { recipientRunId: w.id })).outcomes[0]?.status).toBe('timed-out');
@@ -260,15 +267,18 @@ describe('durable conversations', () => {
     } finally { vi.useRealTimers(); }
   });
   it('atomically accepts one obligation and input across concurrent retries and restart', async () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const w = await worker(); const request = { id: randomUUID(), recipientRunId: w.id, kind: 'request' as const, text: 'Which file?', timeoutSeconds: 600 };
     const [a, b] = await Promise.all([f.service.send(f.caller, request), f.service.send(f.caller, request)]);
     expect(b).toEqual({ ...a, effect: 'unchanged' }); expect(f.store.getRun(w.id)?.agentInputs).toHaveLength(1);
     await expect(f.service.send(f.caller, { ...request, text: 'changed' })).rejects.toMatchObject({ code: 'invalid_input' });
     const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
     expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ conversation: { messages: [a.message], outcomes: [] } });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(reopened.getRun(w.id)?.agentInputs?.[0]).toMatchObject({ id: request.id, conversation: { senderRunId: f.parent.id, recipientRunId: w.id, kind: 'request' } }); reopened.persistence.flush();
   });
   it('allows worker request, parent follow-up and reply, preserving first settlement and late replies', async () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const w = await worker(); const req = await f.service.send(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'request', text: 'Approve approach?', timeoutSeconds: 600 });
     await f.service.followUp(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, requestId: req.message.id, kind: 'follow-up', text: 'More context', timeoutSeconds: 600 });
     const reply = { id: randomUUID(), recipientRunId: w.id, requestId: req.message.id, kind: 'reply' as const, text: 'Yes', timeoutSeconds: 600 };
@@ -279,6 +289,7 @@ describe('durable conversations', () => {
   });
   it('rejects peer routes, forged callers, secrets and unrelated correlation before accepting', async () => {
     const a = await worker(); const b = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const req = { id: randomUUID(), recipientRunId: b.id, kind: 'request' as const, text: 'hello', timeoutSeconds: 600 };
     await expect(f.service.send(a.caller, req)).rejects.toMatchObject({ code: 'denied_scope' });
     await expect(f.service.send({ ...f.caller }, req)).rejects.toMatchObject({ code: 'denied_scope' });
@@ -289,6 +300,7 @@ describe('durable conversations', () => {
   });
   it('records rejected terminal delivery without creating an obligation', async () => {
     const w = await worker(); setRunStatus(f.store, w.id, RUN_STATUS.review);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'question', timeoutSeconds: 600 });
     expect(sent).toMatchObject({ delivery: 'not-delivered', message: { state: 'continuation-required' } });
     expect(f.store.getRun(w.id)?.agentInputs ?? []).toEqual([]);
@@ -298,12 +310,14 @@ describe('durable conversations', () => {
   it('publishes neither ledger nor input when atomic persistence fails', async () => {
     const w = await worker();
     vi.spyOn(runPersistence(f.store), 'persist').mockImplementationOnce(() => { throw Error('disk unavailable'); });
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await expect(f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'question', timeoutSeconds: 600 })).rejects.toThrow('disk unavailable');
     expect(f.store.getRun(f.parent.id)?.delegation).not.toHaveProperty('conversation');
     expect(f.store.getRun(w.id)?.agentInputs ?? []).toEqual([]);
   });
   it('keeps rejected receipts rejected after Continue and replays event projections without extra inputs', async () => {
     const w = await worker(); setRunStatus(f.store, w.id, RUN_STATUS.review);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), recipientRunId: w.id, kind: 'request' as const, text: 'question', timeoutSeconds: 600 };
     const first = await f.service.send(f.caller, request);
     setRunStatus(f.store, w.id, RUN_STATUS.running);
@@ -323,6 +337,7 @@ describe('durable conversations', () => {
 
   it('records a late message reply after parent Finish without waking the terminal parent', async () => {
     const w = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'question', timeoutSeconds: 600 });
     const parent = f.store.getRun(f.parent.id)!;
     if (parent.delegation?.role !== 'root') throw Error('fixture');
@@ -338,6 +353,7 @@ describe('durable conversations', () => {
   it('redacts recognizable secrets before the ledger, queue, receipts, inspection, disk and event projections', async () => {
     vi.stubEnv('CEZ_REDACT_SECRETS', '1');
     const w = await worker(); const token = 'ghp_' + 'syntheticTokenForRedaction'.repeat(2);
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), recipientRunId: w.id, kind: 'request' as const, text: `Inspect ${token}`, timeoutSeconds: 600 };
     const sent = await f.service.send(f.caller, request);
     expect(sent.message.text).toBe('Inspect [REDACTED]');
@@ -365,6 +381,7 @@ describe('durable conversations', () => {
   });
   it('repairs cancellation projection and wake reconciliation on retry without another settlement', async () => {
     const w = await worker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const sent = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'request', text: 'question', timeoutSeconds: 600 });
     const reconcile = vi.spyOn(f.manager, 'reconcileWorkerWaits');
     vi.spyOn(f.store.eventLog, 'appendEvent').mockImplementationOnce(() => { throw Error('projection unavailable'); });

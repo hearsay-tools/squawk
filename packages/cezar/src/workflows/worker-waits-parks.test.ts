@@ -144,17 +144,41 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const disk = before.map(record => record.id === settles.id ? after.find(next => next.id === settles.id)! : record);
     expect(disk.find(record => record.id === p.id)).toMatchObject({ waits: expect.arrayContaining([expect.objectContaining({ id: observed.id, phase: WAIT_PHASE.open })]) });
     const deadlineClock = observationClock(delay => delay !== undefined && delay > 0 &&
-      /\bat (?:[^ (\n]+\.)?armWorkerDeadline \(/.test(new Error().stack ?? ''));
+      /\bat (?:[^ (\n]+\.)?armFamilyWaitDeadline \(/.test(new Error().stack ?? ''));
     await restart(false, disk);
     expect(entryOf(p.id, deadline.id)).toMatchObject({ phase: WAIT_PHASE.open, deadline: deadline.deadline });
     await until(() => settledOf(p.id, observed.id)?.phase === 'delivered');
-    expect(settledOf(p.id, observed.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [{ workerId: settles.id, status: WORKER_OUTCOME_STATUS.done }] });
+    expect(settledOf(p.id, observed.id)).toMatchObject({ result: { reason: 'outcome' }, outcomes: [{ taskId: settles.id, status: WORKER_OUTCOME_STATUS.done }] });
     await until(() => store.getRun(p.id)?.status === 'waiting');
     // The deadline of the wait still open is armed again; its expiry wakes the parent.
     const clockDate = vi.spyOn(Date.prototype, 'toISOString').mockReturnValue(deadline.deadline);
     try { deadlineClock.fire(deadlineClock.captured - 1); } finally { clockDate.mockRestore(); }
     await until(() => settledOf(p.id, deadline.id)?.phase === 'delivered');
     expect(settledOf(p.id, deadline.id)).toMatchObject({ result: { reason: 'timeout' } });
+  });
+
+  it('restart resolves a supervised wait whose worker row is absent as deleted, while an unreadable worker row stays pending', async () => {
+    const { run: p, release } = await heldParent();
+    const missing = await worker(p.id);
+    const unreadable = await worker(p.id);
+    const missingWait = manager.registerWorkerListWait(p.id, { workerIds: [missing.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const unreadableWait = manager.registerWorkerListWait(p.id, { workerIds: [unreadable.id], timeoutSeconds: 600 }, 'cezar_wait');
+    release();
+    await until(() => parkedOn(p.id, missingWait.id));
+    store.persistence.flush();
+    const before = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string }>;
+    // Drop `missing` (no retained result) and corrupt `unreadable` so `store.isUnreadable` is true.
+    const disk = before
+      .filter(record => record.id !== missing.id)
+      .map(record => record.id === unreadable.id ? { ...record, status: 'not-a-valid-status' } : record);
+    await restart(false, disk);
+    expect(store.isUnreadable(unreadable.id)).toBe(true);
+    await until(() => settledOf(p.id, missingWait.id)?.phase === 'delivered');
+    expect(settledOf(p.id, missingWait.id)).toMatchObject({
+      result: { reason: 'outcome' },
+      outcomes: [expect.objectContaining({ taskId: missing.id, reason: 'deleted' })],
+    });
+    expect(entryOf(p.id, unreadableWait.id)).toMatchObject({ phase: WAIT_PHASE.open });
   });
 
   it('ci + worker open: top wait workers holds no slot; after the worker wait resolves and is delivered, the ci park keeps a monitoring slot', async () => {
@@ -165,7 +189,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const w = await worker(p.id);
     const tools = manager.squawkToolHandlers(p.id, toolGenerationOf(p.id));
     const ci = (await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
-    const workers = (await tools.registerWait({ kind: WAIT_KIND.worker, worker_ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
     if (!ci.ok || !workers.ok) throw Error('refused');
     release();
     await until(() => parkedOn(p.id, workers.wait_id));

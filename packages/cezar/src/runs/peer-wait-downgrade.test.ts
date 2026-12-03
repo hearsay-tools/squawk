@@ -16,7 +16,7 @@ vi.mock('@open-mercato/cezar-contract/waits', async importOriginal => {
   const actual = await importOriginal<typeof import('@open-mercato/cezar-contract/waits')>();
   const { z } = await import('zod');
   return { ...actual, waitSchema: z.discriminatedUnion('kind', [actual.prWaitEntrySchema, actual.timerWaitEntrySchema,
-    actual.humanWaitEntrySchema, actual.workerWaitEntrySchema, actual.processWaitEntrySchema]) };
+    actual.humanWaitEntrySchema, actual.storedWorkerWaitEntrySchema, actual.processWaitEntrySchema]) };
 });
 
 const stored = (waits: unknown[]) => JSON.parse(JSON.stringify(makeRunRecord({ id: 'downgraded', status: RUN_STATUS.waiting, waits: waits as never })));

@@ -19,6 +19,7 @@ describe('reply scope before direction guidance', () => {
     const requestId = randomUUID();
     // Persist an outgoing request directly so an absent peer ledger stays absent.
     f.store.commitConversation(f.parent.id, { messages: [{ id: requestId, senderRunId: f.parent.id, recipientRunId: peer.id,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', relationship: 'peer', text: 'Question', state: 'accepted', requestHash: 'a'.repeat(64),
       createdAt: new Date().toISOString(), deadline: new Date(Date.now() + 600_000).toISOString() }], outcomes: [] });
     return { id: randomUUID(), recipientRunId: peer.id, kind: 'reply', requestId, text: 'Answer', timeoutSeconds: 600 };

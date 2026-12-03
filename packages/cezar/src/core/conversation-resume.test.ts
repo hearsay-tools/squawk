@@ -29,6 +29,7 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       const caller = credentials.authenticate(credentials.issue('project', parentRunId, randomUUID()))!;
       let service = new DelegationService();
       service.registerProject({ home: testHome(), id: 'project', root: repoRoot, store, manager });
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       const request = { id: randomUUID(), recipientRunId: runId, kind: 'request' as const, timeoutSeconds: 600,
         resume: true, text: 'mock:agent-echo Check the corrected result' };
       try {

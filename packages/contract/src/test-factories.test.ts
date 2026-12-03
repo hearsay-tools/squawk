@@ -66,7 +66,7 @@ describe('the wait factories', () => {
   it('build an entry the contract accepts, one for each kind', () => {
     const waits = all();
     for (const wait of waits) expect(waitSchema.parse(wait)).toEqual(wait);
-    expect(waits.map((wait) => wait.kind)).toEqual([WAIT_KIND.timer, WAIT_KIND.pr, WAIT_KIND.human, WAIT_KIND.worker, WAIT_KIND.worker, WAIT_KIND.process]);
+    expect(waits.map((wait) => wait.kind)).toEqual([WAIT_KIND.timer, WAIT_KIND.pr, WAIT_KIND.human, WAIT_KIND.task, WAIT_KIND.request, WAIT_KIND.process]);
   });
 
   it('give each entry its own id, so a list of them has no duplicate', () => {

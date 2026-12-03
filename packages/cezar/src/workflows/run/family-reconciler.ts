@@ -1,24 +1,23 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { holdsOwedResults } from '../waits.ts';
-import { runsAwaitingPeer } from '../wait-scope.ts';
+import { runsAwaitingPeer, runsAwaitingTaskAttention } from '../wait-scope.ts';
 import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { CommitSource } from '../../runs/run-persistence.ts';
 import type { RunLifecycleEvents } from '../../runs/lifecycle.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { WorkerWaitEntry } from '@open-mercato/cezar-contract/waits';
-import type { RequestOutcome } from '@open-mercato/cezar-contract';
-import { historyDeletionPending, executionBlockedByRootFinish } from './run-guards.ts';
+import type { RequestWaitEntry, TaskWaitEntry, TaskWaitOutcome } from '@open-mercato/cezar-contract/waits';
+import type { RequestOutcome, WorkerOutcome } from '@open-mercato/cezar-contract';
+import { historyDeletionPending, executionBlockedByRootFinish, familyOf } from './run-guards.ts';
 import { repairFailedRootFinish } from '../completion-policy.ts';
 import { reconcileConversationState, projectConversationEvents, rootsAwaitingPeer, settledRunFamilies } from '../../delegation/conversations.ts';
-import { reconcileWorkerEntry } from '../../delegation/wait.ts';
-import { workerOutcome } from '../../runs/delegation-state.ts';
 import { workerOutcomeKey } from '../../runs/transcript-facts.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/supervised.ts';
-import { familyRecordOf, isFamilyRecord, receiptsOf } from '../../runs/task-rights.ts';
+import { isFamilyRecord } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
+import { allSupervisedTargetsDestroyed, reconcileTaskWait } from './task-wait-reconcile.ts';
 
 interface FamilyReconcilerHost {
   reapTerminalScratch(id: string): void;
@@ -32,7 +31,20 @@ interface FamilyReconcilerHost {
   reconcileWorkerWaits(id?: string): void;
 }
 
-type WorkerObservations = ReturnType<FamilyReconciler['workerObservations']>;
+const WORKER_EVENT_STATUSES = new Set<WorkerOutcome['status']>(['review', 'done', 'failed', 'cancelled']);
+
+function toWorkerEventOutcome(outcome: TaskWaitOutcome): WorkerOutcome | undefined {
+  if (outcome.reason !== 'settled' || !outcome.status || !WORKER_EVENT_STATUSES.has(outcome.status as WorkerOutcome['status'])) {
+    return undefined;
+  }
+  return {
+    workerId: outcome.taskId,
+    revision: outcome.revision,
+    status: outcome.status as WorkerOutcome['status'],
+    observedAt: outcome.observedAt,
+    ...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
+  };
+}
 
 export class FamilyReconciler {
   readonly onDelegationRun = (run: RunRecord, source?: CommitSource): void => {
@@ -92,6 +104,15 @@ export class FamilyReconciler {
     try { for (const id of rootsAwaitingPeer(this.context.store, runId)) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
   };
 
+  readonly onAttentionChanged = ({ run }: RunLifecycleEvents['run.attention-changed']): void => {
+    if (this.context.disposed() || this.host.recoveringRun(run)) return;
+    const { supervised, peerIds } = runsAwaitingTaskAttention(run.id, () => this.context.store.queries.listRuns());
+    for (const familyId of new Set(supervised.map((waiter) => familyOf(waiter)))) {
+      this.host.reconcileWorkerWaits(familyId);
+    }
+    if (peerIds.length) this.host.waitEngine.resolvePeerWaits(peerIds);
+  };
+
   /** Runs whose scratch reap waits for the recovery that holds them. */
   private readonly deferredReaps = new Set<string>();
   /** After recovery: reap the scratch of each held run that recovery left terminal. */
@@ -133,6 +154,7 @@ export class FamilyReconciler {
       projectConversationEvents(this.context.store, this.context.store.getRun(root.id)!);
       this.host.retireSettledQuestions(root.id);
       this.timers.clear('request-deadline', root.id);
+      // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
       const deadlines = next?.messages.filter(message => message.kind === 'request' && message.deadline &&
         !next.outcomes.some(outcome => outcome.requestId === message.id)).map(message => Date.parse(message.deadline!)) ?? [];
       if (deadlines.length) {
@@ -240,8 +262,7 @@ export class FamilyReconciler {
         }
         if (this.endStoppedParent(parent)) continue;
         if (executionBlockedByRootFinish(this.context.store, parent)) continue;
-        const observed = (now: string) => this.workerObservations(parent, now);
-        this.reconcileWorkerEntries(parent, observed);
+        this.reconcileWorkerEntries(parent);
       }
     } finally { this.reconcilingWorkers = false; this.reconcilingFamily = undefined; }
   }
@@ -249,11 +270,11 @@ export class FamilyReconciler {
   /**
    * A parent that can no longer answer ends what its workers wait on it for
    * (hearsay-tools/cezarion#2410). A parent being stopped closes their questions now, however long its
-   * stop takes. A settled one also cancels its worker waits, which lets a stored wait upgraded onto a
-   * finished root go (hearsay-tools/cezarion#1301), and its live workers. A failed root keeps the
-   * family's live workers (hearsay-tools/squawk#3337): they run to their own end, and the root
-   * collects them after a Continue. A settled worker, failed or not, cancels the live workers it
-   * started: they work in its directory. A recovering parent is left to recovery. True when the
+   * stop takes. A settled one also cancels its supervised task and request waits, which lets a stored
+   * wait upgraded onto a finished root go (hearsay-tools/cezarion#1301), and its live workers. A failed
+   * root keeps the family's live workers (hearsay-tools/squawk#3337): they run to their own end, and
+   * the root collects them after a Continue. A settled worker, failed or not, cancels the live workers
+   * it started: they work in its directory. A recovering parent is left to recovery. True when the
    * parent is settled, so the pass skips the rest.
    */
   private endStoppedParent(parent: RunRecord): boolean {
@@ -261,7 +282,11 @@ export class FamilyReconciler {
     if (parent.stopping && parent.delegation?.role === 'root' && !recovering) this.host.closeRoutedQuestions(parent.id);
     if (['queued', 'running', 'waiting'].includes(parent.status)) return false;
     if (recovering) return true;
-    const stale = (WAIT_KINDS.worker?.select(parent.waits ?? []) ?? []).filter(wait => wait.phase === 'open' || wait.phase === 'resolved').map(wait => wait.id);
+    const waits = parent.waits ?? [];
+    const stale = [
+      ...(WAIT_KINDS.task?.select(waits) ?? []).filter((wait) => wait.relation === 'supervised'),
+      ...(WAIT_KINDS.request?.select(waits) ?? []),
+    ].filter((wait) => wait.phase === 'open' || wait.phase === 'resolved').map((wait) => wait.id);
     if (stale.length) this.host.waitEngine.cancel(parent.id, stale);
     this.host.closeRoutedQuestions(parent.id);
     for (const child of this.endedWith(parent)) this.host.cancel(child.id);
@@ -277,82 +302,74 @@ export class FamilyReconciler {
     return workers.filter(isLiveWorker);
   }
 
-  /** The settled outcomes a run's worker waits can observe now: each worker of its family whose
-   *  execution is provably complete, and each deleted worker's retained result. A wait names the
-   *  workers it reads, and registration checked that the run may wait on each. */
-  private workerObservations(parent: RunRecord, now: string) {
-    const family = familyRecordOf(parent, id => this.context.store.getRun(id));
-    const outcomes = familyWorkers(this.context.store.queries, parent).flatMap(child => {
-      const outcome = workerOutcome(child, now);
-      return outcome && this.context.store.workerExecutions.readWorkerExecution(child.id)?.phase === 'complete' ? [outcome] : [];
-    });
-    // Explicit history deletion replaces the live execution proof with a completed
-    // parent receipt. Keep its acknowledged outcome while other all-wait workers run.
-    const deletedResults = new Map(receiptsOf(family).flatMap(receipt => {
-      const result = this.context.store.workerResults.readDeletedWorkerResult(family!.id, receipt.workerId);
-      return result ? [[receipt.workerId, result] as const] : [];
-    }));
-    for (const result of deletedResults.values()) {
-      if (result.status === 'review' || result.status === 'done' || result.status === 'failed' || result.status === 'cancelled') {
-        outcomes.push({ workerId: result.workerId, revision: result.revision, status: result.status, observedAt: result.observedAt,
-          ...(result.error ? { summary: result.error } : {}) });
-      }
-    }
-    return { outcomes, deletedResults };
-  }
-
   /** The outcomes of the requests a wait names, from the family conversation: they settle request waits. */
-  private requestOutcomesOf(run: RunRecord, entry: WorkerWaitEntry): RequestOutcome[] {
+  private requestOutcomesOf(run: RunRecord, entry: RequestWaitEntry): RequestOutcome[] {
     const rootId = run.delegation?.role === 'root' ? run.id : run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined;
-    return rootId === undefined ? [] : (entry.requestIds ?? []).flatMap(id => this.context.store.conversations.findOutcome(rootId, id) ?? []);
+    return rootId === undefined ? [] : entry.requestIds.flatMap((id) => this.context.store.conversations.findOutcome(rootId, id) ?? []);
   }
 
   /**
-   * Reconcile a run's open `worker` entries (hearsay-tools/cezarion#1235): the same observation
-   * rules as the old engine's wait had (an unsettled wait follows a re-run worker's revision; an
-   * observation without current proof is dropped). A satisfied or overdue entry resolves through
-   * `resolveWait`, unless every worker it names was destroyed while the turn that waits on them is
-   * still executing: nothing is left to await, so it is cancelled. Any other entry has its deadline
-   * armed. Messages never resolve one.
+   * Reconcile a run's supervised `task` waits (via core `reconcileTaskWait`) and `request` waits
+   * (via `WAIT_KINDS.request.reconcileEntry`).
    */
-  private reconcileWorkerEntries(parent: RunRecord, observe: (now: string) => WorkerObservations): void {
-    const entries = WAIT_KINDS.worker?.select(parent.waits ?? []) ?? [];
-    if (!entries.length) return;
+  private reconcileWorkerEntries(parent: RunRecord): void {
     const now = new Date().toISOString();
-    const { outcomes, deletedResults } = observe(now);
-    const destroyed = (entry: WorkerWaitEntry) => !!entry.workerIds?.length && this.isExecutingWorkerWaitTurn(parent.id) && entry.workerIds.every(id => {
-      const child = this.context.store.getRun(id)?.delegation;
-      return child?.role === 'worker' ? child.destroy?.phase === 'complete' : deletedResults.get(id)?.cleanup === 'complete';
-    });
-    // A result still owed for workers the executing turn has since destroyed is no longer news.
-    const retired = entries.filter(entry => entry.phase === 'resolved' && destroyed(entry)).map(entry => entry.id);
+    this.reconcileSupervisedTaskWaits(parent, now);
+    this.reconcileRequestWaits(parent, now);
+  }
+
+  private reconcileSupervisedTaskWaits(parent: RunRecord, now: string): void {
+    const entries = (WAIT_KINDS.task?.select(parent.waits ?? []) ?? []).filter((wait) => wait.relation === 'supervised');
+    if (!entries.length) return;
+    const isExecuting = (id: string) => this.isExecutingWorkerWaitTurn(id);
+    const retired = entries
+      .filter((entry) => entry.phase === 'resolved' && allSupervisedTargetsDestroyed(parent, entry, this.context.store, isExecuting))
+      .map((entry) => entry.id);
     if (retired.length) this.host.waitEngine.cancel(parent.id, retired);
-    for (const entry of entries.filter(wait => wait.phase === 'open')) {
-      let selected = entry;
-      if (entry.workerIds) {
-        const revisions = entry.workerIds.map(workerId => {
-          const metadata = this.context.store.getRun(workerId)?.delegation;
-          return { workerId, revision: metadata?.role === 'worker' ? metadata.executionRevision ?? 0 : deletedResults.get(workerId)?.revision ?? 0 };
-        });
-        if (JSON.stringify(entry.revisions) !== JSON.stringify(revisions)) selected = { ...selected, revisions };
-        const proven = (selected.outcomes ?? []).filter(previous => outcomes.some(current =>
-          current.workerId === previous.workerId && (current.revision ?? 0) === (previous.revision ?? 0)));
-        if (proven.length !== (selected.outcomes ?? []).length) selected = { ...selected, outcomes: proven };
-      }
-      const { entry: next, reason } = reconcileWorkerEntry(selected, outcomes, now, this.requestOutcomesOf(parent, selected));
-      if (reason && destroyed(next)) {
+    for (const entry of entries.filter((wait) => wait.phase === 'open')) {
+      const { entry: next, reason } = reconcileTaskWait(parent, entry, {
+        store: this.context.store,
+        isActive: (id) => this.host.isActive(id),
+        now,
+      });
+      if (reason && allSupervisedTargetsDestroyed(parent, next, this.context.store, isExecuting)) {
         this.host.waitEngine.cancel(parent.id, [entry.id]);
-      } else if (reason) {
-        if (!this.host.waitEngine.resolveWorkerWait(parent.id, entry, { ...next, result: { reason } })) continue;
-      } else {
-        this.host.waitEngine.refresh(parent.id, entry, next);
+      } else if (!this.applyWaitReconcile(parent.id, entry, next, reason)) {
+        continue;
       }
-      const recorded = this.context.store.transcriptFacts.transcriptFacts(parent.id).workerOutcomeKeys;
-      for (const outcome of next.outcomes ?? []) {
-        if (!recorded.includes(workerOutcomeKey(entry.id, outcome.workerId, outcome.revision ?? 0))) {
-          this.context.store.eventLog.appendEvent(parent.id, { type: 'worker-outcome', waitId: entry.id, outcome });
-        }
+      this.recordWorkerOutcomeEvents(parent.id, entry.id, next.outcomes);
+    }
+  }
+
+  private applyWaitReconcile<T extends TaskWaitEntry | RequestWaitEntry>(
+    parentId: string,
+    entry: T,
+    next: T,
+    reason: 'outcome' | 'timeout' | undefined,
+  ): boolean {
+    if (reason) return this.host.waitEngine.resolveWorkerWait(parentId, entry, { ...next, result: { reason } });
+    this.host.waitEngine.refresh(parentId, entry, next);
+    return true;
+  }
+
+  private recordWorkerOutcomeEvents(parentId: string, waitId: string, outcomes: readonly TaskWaitOutcome[]): void {
+    const recorded = this.context.store.transcriptFacts.transcriptFacts(parentId).workerOutcomeKeys;
+    for (const raw of outcomes) {
+      const outcome = toWorkerEventOutcome(raw);
+      if (!outcome) continue;
+      if (!recorded.includes(workerOutcomeKey(waitId, outcome.workerId, outcome.revision ?? 0))) {
+        this.context.store.eventLog.appendEvent(parentId, { type: 'worker-outcome', waitId, outcome });
       }
+    }
+  }
+
+  private reconcileRequestWaits(parent: RunRecord, now: string): void {
+    const requestRow = WAIT_KINDS.request;
+    if (!requestRow) return;
+    const entries = requestRow.selectOpen(parent.waits ?? []);
+    for (const entry of entries) {
+      const { entry: next, reason } = requestRow.reconcileEntry(entry, this.requestOutcomesOf(parent, entry), now);
+      this.applyWaitReconcile(parent.id, entry, next, reason);
     }
   }
 

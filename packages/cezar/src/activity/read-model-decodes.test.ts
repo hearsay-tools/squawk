@@ -31,6 +31,7 @@ describe('an activity snapshot decodes each cold run once', () => {
 
   beforeEach(() => {
     dataDir = join(mkdtempSync(join(tmpdir(), 'cez-activity-decodes-')), '.ai/cezar');
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request: ConversationMessage = { id: randomUUID(), senderRunId: sender, recipientRunId: recipient, kind: 'request', relationship: 'peer',
       text: 'Which branch?', createdAt: iso(-5_000), requestHash: 'a'.repeat(64), state: 'accepted' };
     const root = (id: string, messages: ConversationMessage[]) => makeRunRecord({ id, status: RUN_STATUS.done,

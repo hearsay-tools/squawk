@@ -1007,6 +1007,7 @@ describe('parent/worker conversation transcript', () => {
 
   it('deduplicates replay, links both participants and preserves a human ask', () => {
     const senderRunId = '11111111-1111-4111-8111-111111111111', recipientRunId = '22222222-2222-4222-8222-222222222222', id = '33333333-3333-4333-8333-333333333333';
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const message = { id, senderRunId, recipientRunId, kind: 'request', text: 'Please inspect the parser', createdAt: '2026-09-08T12:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' };
     const outcome = { requestId: id, status: 'replied', observedAt: message.createdAt };
     const events = asRunEvents([{ type: 'ask.requested', requestId: 'human', questions: [{ header: 'Proceed?', question: 'Proceed?', options: [] }] }, { type: 'conversation-message', message, delivery: 'queued' }, { type: 'conversation-message', message, delivery: 'queued' }, { type: 'request-outcome', outcome }, { type: 'request-outcome', outcome }]);
@@ -1034,6 +1035,7 @@ describe('parent/worker conversation transcript', () => {
     const parent = '11111111-1111-4111-8111-111111111111'
     const alpha = '22222222-2222-4222-8222-222222222222'
     const bravo = '55555555-5555-4555-8555-555555555555'
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const reqA = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', senderRunId: parent, recipientRunId: alpha, kind: 'request', text: 'Ping both workers', createdAt: '2026-09-08T12:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' }
     const reqB = { ...reqA, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', recipientRunId: bravo }
     const reply = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', senderRunId: alpha, recipientRunId: parent, kind: 'reply', requestId: reqA.id, text: 'Got it — Alpha pong', createdAt: '2026-09-08T12:01:00.000Z', requestHash: 'b'.repeat(64), state: 'accepted' }
@@ -1082,6 +1084,7 @@ describe('parent/worker conversation transcript', () => {
     const alpha = '22222222-2222-4222-8222-222222222222'
     const bravo = '55555555-5555-4555-8555-555555555555'
     const first = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', senderRunId: parent, recipientRunId: alpha,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', text: 'Ping both workers', createdAt: '2026-09-08T12:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' }
     const second = { ...first, id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', recipientRunId: bravo,
       createdAt: '2026-09-08T12:03:00.000Z' }
@@ -1102,6 +1105,7 @@ describe('parent/worker conversation transcript', () => {
     const parent = '11111111-1111-4111-8111-111111111111'
     const alpha = '22222222-2222-4222-8222-222222222222'
     const request = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', senderRunId: parent, recipientRunId: alpha,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
       kind: 'request', text: 'Inspect', createdAt: '2026-09-20T12:00:00Z', requestHash: 'a'.repeat(64), state: 'accepted' }
     const reply = { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', senderRunId: alpha, recipientRunId: parent,
       kind: 'reply', requestId: request.id, text: 'Late answer' }
