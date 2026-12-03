@@ -69,10 +69,8 @@ function staleInLog(log) {
 
 // The patch guard reports with core.info, so its stale message is only in the job log.
 function jobStaleMessage(job, annotationsOf, logOf) {
-  const notes = annotationsOf(job);
-  const note = notes.find(candidate => STALE_INPUT.test(candidate.message));
-  if (note) return note.message;
-  return notes.length ? undefined : staleInLog(logOf(job));
+  const note = annotationsOf(job).find(candidate => STALE_INPUT.test(candidate.message));
+  return note ? note.message : staleInLog(logOf(job));
 }
 
 // Gates fail whenever a job they need failed, so only the other failed jobs count.

@@ -163,6 +163,9 @@ test('the patch guard writes its stale message to the log, not an annotation', (
   const diagnosis = diagnosed(fixture);
   assert.equal(diagnosis.kind, 'stale-input');
   assert.equal(diagnosis.message, 'PR head or base changed during the patch check; run CI for the current revision.');
+  const warned = diagnosed({...fixture, annotations: {6: [{message: 'Node.js 20 actions are deprecated.'}]}});
+  assert.equal(warned.kind, 'stale-input');
+  assert.equal(warned.message, diagnosis.message);
   const echoOnly = diagnosed({...fixture, logs: {6: `2026-11-11T20:08:00.0Z ${echoed}\nreal failure\n`}});
   assert.equal(echoOnly.kind, 'other');
 });
