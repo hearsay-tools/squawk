@@ -1,9 +1,10 @@
 'use strict';
-// resolve-codex-thread.cjs: a Codex thread is resolved only after Codex answers a bare 👍
-// to the fixed question on the current head; every other thread stays for the owner.
+// resolve-codex-thread.cjs: a Codex thread is resolved only after Codex confirms the fix
+// (a bare 👍 or a first "Yes … addressed" line) to the fixed question on the current head;
+// every other thread stays for the owner.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { QUESTION, THREAD_QUERY, RESOLVE_MUTATION, decideResolution, resolveCodexThread } = require('./resolve-codex-thread.cjs');
+const { QUESTION, THREAD_QUERY, RESOLVE_MUTATION, confirms, decideResolution, resolveCodexThread } = require('./resolve-codex-thread.cjs');
 
 const REPO = 'hearsay-tools/squawk';
 const PR = 4651;
@@ -71,12 +72,40 @@ test('force-pushes to other commits before the head was pushed do not matter: a 
   assert.equal(decide(confirmed, { forcePushes: [forcePush('b'.repeat(40), -20), forcePush(HEAD, 0)] }).outcome, 'resolve');
 });
 
-test('any answer but a bare 👍 is refused and hands back the reply', () => {
-  for (const body of ['👎\nThe 409 path still marks the worktree unavailable.', '## Yes — addressed\nThe current head contains the fix.',
-    '👍 mostly, but -1 is still wrong', '👍\nThe issue still exists for -1.', '👍\n\n [View task →](https://example.test/x)']) {
+// Codex's real confirmations on hearsay-tools/squawk#4557, hearsay-tools/squawk#4594, hearsay-tools/squawk#4651,
+// hearsay-tools/squawk#4751 and hearsay-tools/squawk#4767.
+const CONFIRMATIONS = [
+  '👍\n\n [View task →](https://chatgpt.com/s/cd_6b114c1819a4819181e0bda1de49f757)',
+  '## Answer\n\n**Yes, this is addressed in the current PR head, `d8ea78681940dff5638bd406c71ddb5756a88565`.**\n\nThe updated specification now:',
+  '## Resolution\n\n**Yes—this finding is resolved at the current PR head, `4af2382a4890f0b763f83333e175060b7ed34420`.**\n\n- `AskReplyDraft` now exposes',
+  '## Yes — addressed\n\nThe current PR head is `a87f3eb687bbdee3d75adbfbf0e67e52751fa03c`, containing the targeted fix.',
+  'Yes—this is addressed in commit `3983935d1`.\n- The implementation selects the latest Codex 👀 reaction',
+  '### Review-thread status\n\nYes, this finding is addressed by commit `96bb00713`.\n- `TaskChangesRoute` now keys',
+  'Yes, this has been fixed in the current head.',
+  '## Answer\n\n**Yes, this is now fully resolved.**',
+];
+
+test('a bare 👍 or a first "Yes … addressed" line confirms the fix, in every form Codex used', () => {
+  for (const body of CONFIRMATIONS) {
+    assert.equal(confirms(body), true, body);
+    assert.equal(decide([FINDING, human(QUESTION, 2), codex(body, 3)]).outcome, 'resolve', body);
+  }
+});
+
+test('a hedged, negative or other answer is refused and hands back the reply', () => {
+  for (const body of ['👎\nThe 409 path still marks the worktree unavailable.', '👍 mostly, but -1 is still wrong',
+    '👍\nThe issue still exists for -1.', '👍\n\n [View task →](https://example.test/x)',
+    '## Answer\n\n**Yes, this is partially addressed: -1 still fails.**', 'Yes, but the 409 path is not addressed.',
+    "Yes, this isn't fully fixed yet.", '## Answer\n\n**No, this is not addressed in the current PR head.**',
+    'The review thread is ready to be resolved: the reported issue was fixed in commit `3983935d1`.',
+    '## Answer\n\nThe finding is addressed.\n\nYes, the test covers it.', 'Yesterday this was fixed.', '',
+    'Yes, this will be addressed in the next commit.', 'Yes, this should be fixed.', 'Yes, this would be resolved once the test lands.',
+    'Yes, this can be fixed by comparing with zero.', 'Yes, this may be resolved.', 'Yes, this appears to be addressed.',
+    'Yes, this is going to be fixed.', "Yes, it'll be addressed.", 'Yes, I will get it fixed.', 'Yes, this gets addressed by the follow-up.',
+    'Yes — addressed soon']) {
     const decision = decide([FINDING, human(QUESTION, 2), codex(body, 3)]);
     assert.equal(decision.outcome, 'refused', body);
-    assert.match(decision.reason, /did not answer with a bare 👍/);
+    assert.match(decision.reason, /did not confirm the fix/);
   }
 });
 

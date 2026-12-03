@@ -16,19 +16,31 @@
 //   - after the current head was pushed (its first check suite, or a later force-push to
 //     it), another author asked QUESTION in the thread, and no force-push to another
 //     commit came after that push;
-//   - Codex's first reply after that question is a bare 👍 (only its task link may follow);
+//   - Codex's first reply after that question confirms the fix: a bare 👍, or a first
+//     line (after an optional heading) "Yes … addressed|resolved|fixed" with no hedge;
 //   - the head did not move during the check.
 const { parseArgs } = require('node:util');
 const { ghReader, splitRepo, graphqlClient } = require('./review-apps.cjs');
 
 // A longer question that sets an answer format makes Codex re-review the PR instead of
 // answering. Its review receipt says "Didn't find any major issues" even when the
-// finding is not fixed, so only a bare 👍 counts (live probe, hearsay-tools/squawk#4734).
+// finding is not fixed, so a receipt never counts (live probe, hearsay-tools/squawk#4734).
+// Codex answers the plain question with a bare 👍 or with a free-text confirmation whose
+// first line, after an optional heading, starts with "Yes": "## Answer / **Yes, this is
+// addressed in the current PR head, `<sha>`.**", "## Yes — addressed", "Yes—this is
+// addressed in commit `<sha>`." (17 replies sampled on 2026-12-03).
 const QUESTION = '@codex, is this addressed?';
 const ASKED = /^@codex,?\s+is this addressed\??$/i;
 const RECEIPT = '<!-- codex-review-receipt:v1 -->';
 const CODEX_LOGIN = 'chatgpt-codex-connector';
-const ADDRESSED = '👍';
+const THUMBS_UP = '👍';
+// A confirmation states a finished fix, in the forms Codex uses: "Yes, this is addressed",
+// "Yes—this finding is resolved", "Yes, this has been fixed", or a bare "Yes — addressed".
+// A future or conditional form ("will be", "going to be", "it'll be") never says "is
+// addressed", so it does not count. A hedge (negation, limit, uncertainty) refuses too.
+const AFFIRMED = /\b(?:is|are|was|were|been)\s+(?:(?:now|fully)\s+)*(?:addressed|resolved|fixed)\b|^yes\W+(?:addressed|resolved|fixed)\W*$/i;
+const HEDGE = new RegExp(String.raw`\b(?:not|no|partial|partially|but|however|except|only|unless|although|still|`
+  + String.raw`will|would|should|could|can|may|might|must|shall|going|once|if|after|when|next|soon|later|pending|planned|expected|likely|probably|appears|seems)\b|n['’]t\b|['’]ll\b`, 'i');
 
 const THREAD_QUERY = `query($id: ID!) {
   node(id: $id) {
@@ -55,7 +67,17 @@ const RESOLVE_MUTATION = `mutation($id: ID!) {
 const isCodex = (comment) => comment?.author?.__typename === 'Bot' && comment.author.login === CODEX_LOGIN;
 // Codex appends a link to its task under an answer: `[View task →](https://chatgpt.com/…)`.
 const TASK_LINK = /^\[View task →\]\(https:\/\/chatgpt\.com\/[^\s)]*\)$/;
-const answerText = (body) => String(body ?? '').split('\n').map((line) => line.trim()).filter((line) => line && !TASK_LINK.test(line)).join('\n');
+const answerLines = (body) => String(body ?? '').split('\n').map((line) => line.trim()).filter((line) => line && !TASK_LINK.test(line));
+const plain = (line = '') => line.replace(/^[#>*_\s]+/, '').replace(/[*_\s]+$/, '');
+
+/** Whether Codex's reply confirms the fix: a bare 👍, or a first "Yes … addressed" line. */
+function confirms(body) {
+  const lines = answerLines(body);
+  if (lines.length === 1 && lines[0] === THUMBS_UP) return true;
+  const [first, second] = lines;
+  const answer = /^#/.test(first ?? '') && !/^yes\b/i.test(plain(first)) ? plain(second) : plain(first);
+  return /^yes\b/i.test(answer) && AFFIRMED.test(answer) && !HEDGE.test(answer);
+}
 const refuse = (reason, reply = null) => ({ outcome: 'refused', reason, reply });
 
 /**
@@ -104,8 +126,8 @@ function decideResolution({ thread, pullNumber, fullName, head, suites }) {
   if (String(reply.body).includes(RECEIPT)) {
     return refuse('Codex re-reviewed the PR instead of answering; a review receipt is not a confirmation: check the finding against your fix', reply);
   }
-  if (answerText(reply.body) === ADDRESSED) return { outcome: 'resolve', reason: 'Codex confirmed the fix on the current head', reply };
-  return refuse('Codex did not answer with a bare 👍: read its reply and act on it; the owner resolves the thread', reply);
+  if (confirms(reply.body)) return { outcome: 'resolve', reason: 'Codex confirmed the fix on the current head', reply };
+  return refuse('Codex did not confirm the fix (a bare 👍, or a first line "Yes … addressed" with no hedge): read its reply and act on it; the owner resolves the thread', reply);
 }
 
 async function readThread(github, threadId) {
@@ -164,4 +186,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { QUESTION, THREAD_QUERY, RESOLVE_MUTATION, decideResolution, resolveCodexThread };
+module.exports = { QUESTION, THREAD_QUERY, RESOLVE_MUTATION, confirms, decideResolution, resolveCodexThread };
