@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react'
 
+import { useIsDesktop } from '@/lib/use-desktop'
+
 import { AskCard, AskContext } from './ask-card'
 import { useComposerDraft } from './composer-draft'
 import { TaskFileScope } from './task-file-scope'
@@ -89,6 +91,8 @@ function QuestionViewCard({
   onAnswered,
 }: Omit<QuestionViewProps, 'card'>) {
   const composerDraft = useComposerDraft(run.id)
+  // A phone gets the pinned card's one-row header and footer (spec frame P7); the view never folds.
+  const phone = !useIsDesktop()
   return (
     <AskCard
       ask={ask}
@@ -96,7 +100,14 @@ function QuestionViewCard({
       projectId={projectId}
       surface="question"
       replyMode={allowReply}
-      replyDraft={allowReply ? { value: composerDraft.text, onValueChange: composerDraft.setText, clearSent: composerDraft.clearSent } : undefined}
+      replyDraft={allowReply ? {
+        value: composerDraft.text,
+        onValueChange: composerDraft.setText,
+        clearSent: composerDraft.clearSent,
+        attachments: composerDraft.attachments,
+        onAttachmentsChange: composerDraft.setAttachments,
+        clearSentAttachments: composerDraft.clearSentAttachments,
+      } : undefined}
       renderFreeTextReply={allowReply ? renderFreeTextReply : undefined}
       onShowOrigin={onShowOrigin}
       onStop={onStop}
@@ -105,6 +116,7 @@ function QuestionViewCard({
       finishing={finishing}
       delivery={delivery}
       onAnswered={onAnswered}
+      compact={phone}
     />
   )
 }

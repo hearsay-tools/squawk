@@ -1,16 +1,15 @@
-import { useId, useRef, type ReactNode, type RefObject } from 'react'
+import { useId, type ReactNode } from 'react'
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
-import { ChevronDownIcon, ChevronUpIcon, XIcon } from '@/components/design-icons'
+import { ChevronDownIcon, ChevronUpIcon } from '@/components/design-icons'
 
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
+import type { PendingAttachment } from '@/components/composer/composer-attachments'
+import { ComposerThumbs } from '@/components/composer/composer-parts'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
-import { Markdown } from './markdown'
-import { TaskFileScope } from './task-file-scope'
 
 export interface FreeTextReplyRenderProps {
   value: string
@@ -45,10 +44,9 @@ export function PendingAskHeader({
   onModeChange,
   showModeSwitch,
   stepLabel,
-  hasSheetContext,
-  showContextButtonRef,
-  onOpenContext,
+  contextRunId,
   onShowOrigin,
+  compact,
   onFold,
 }: {
   stepped: boolean
@@ -56,31 +54,17 @@ export function PendingAskHeader({
   onModeChange: (next: 'options' | 'reply') => void
   showModeSwitch: boolean
   stepLabel: string
-  hasSheetContext: boolean
-  showContextButtonRef?: RefObject<HTMLButtonElement | null> | undefined
-  onOpenContext: () => void
+  /** Offer `Show context`, a link to this task's Question tab. */
+  contextRunId: string | undefined
   onShowOrigin: (() => void) | undefined
-  /** The phone's pinned card (hearsay-tools/squawk#4584): one row of mode switch, Context and fold. */
+  /** A phone (hearsay-tools/squawk#4584): one row of mode switch, Context or the origin icon, and
+   *  the fold control when the card folds. */
+  compact: boolean
+  /** The pinned card's fold control. The Question view's card never folds. */
   onFold?: (() => void) | undefined
 }) {
-  const compact = onFold !== undefined
-  const contextControl = hasSheetContext ? (
-    <Button
-      ref={showContextButtonRef}
-      type="button"
-      variant="ghost"
-      size="sm"
-      data-slot="ask-show-context"
-      aria-label={compact ? 'Show context' : undefined}
-      className={cn(
-        'px-2 text-xs font-medium text-link-foreground underline underline-offset-4',
-        compact && 'ms-auto',
-      )}
-      onClick={onOpenContext}
-    >
-      <FileTextIcon aria-hidden="true" className="size-3.5" />
-      {compact ? 'Context' : 'Show context'}
-    </Button>
+  const contextControl = contextRunId !== undefined ? (
+    <ShowContextLink runId={contextRunId} compact={compact} className={compact ? 'ms-auto' : undefined} />
   ) : onShowOrigin && compact ? (
     // The long label does not fit the one-row phone header at 320 px: an icon keeps its name.
     <Button
@@ -114,18 +98,20 @@ export function PendingAskHeader({
         ) : null}
         {modeSwitch}
         {contextControl}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          data-slot="ask-fold"
-          aria-label="Fold the question"
-          aria-expanded="true"
-          className={cn('shrink-0 text-muted-foreground', !contextControl && 'ms-auto')}
-          onClick={onFold}
-        >
-          <ChevronDownIcon aria-hidden="true" className="size-4" />
-        </Button>
+        {onFold ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            data-slot="ask-fold"
+            aria-label="Fold the question"
+            aria-expanded="true"
+            className={cn('shrink-0 text-muted-foreground', !contextControl && 'ms-auto')}
+            onClick={onFold}
+          >
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </Button>
+        ) : null}
       </div>
     )
   }
@@ -372,11 +358,16 @@ export function AskCommentStep({
 export function AskFreeTextBody({
   value,
   onValueChange,
+  attachments = [],
+  onRemoveAttachment,
   disabled,
   renderFreeTextReply,
 }: {
   value: string
   onValueChange: (next: string) => void
+  /** The task composer's staged attachments: the reply sends them with the text. */
+  attachments?: readonly PendingAttachment[] | undefined
+  onRemoveAttachment?: ((index: number) => void) | undefined
   disabled: boolean
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
 }) {
@@ -402,6 +393,9 @@ export function AskFreeTextBody({
         onChange={(event) => onValueChange(event.target.value)}
         className="bg-card text-base md:text-[13px]"
       />
+      {attachments.length > 0 ? (
+        <ComposerThumbs images={attachments} readOnly={disabled} onRemove={(index) => onRemoveAttachment?.(index)} className="px-0 pbs-0" />
+      ) : null}
     </div>
   )
 }
@@ -681,88 +675,32 @@ export function ShowOriginLink({
 }
 
 /**
- * Non-destructive context sheet (hearsay-tools/squawk#4374): opens directly from `ask.context`
- * on the pending ask payload so selections and drafts stay intact even when the thread has
- * moved hundreds of messages past the origin turn.
+ * `Show context` on the pinned card (`Context` on a phone): a link to the task's Question tab,
+ * where the context scrolls above the question and its answer controls (hearsay-tools/squawk#4711).
+ * The phone swaps the entry, as its tabs do.
  */
-export function AskContextSheet({
-  open,
-  onOpenChange,
+export function ShowContextLink({
   runId,
-  context,
-  onShowOrigin,
-  returnFocusRef,
+  compact = false,
+  className,
 }: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
   runId: string
-  context: string
-  onShowOrigin: (() => void) | undefined
-  returnFocusRef?: RefObject<HTMLButtonElement | null> | undefined
+  compact?: boolean | undefined
+  className?: string | undefined
 }) {
-  const closingToOriginRef = useRef(false)
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        showCloseButton={false}
-        data-slot="ask-context-sheet"
-        className="flex w-full max-w-[540px] flex-col gap-0 p-0 sm:max-w-[540px]"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          if (closingToOriginRef.current) {
-            closingToOriginRef.current = false
-            onShowOrigin?.()
-            return
-          }
-          returnFocusRef?.current?.focus()
-        }}
-      >
-        <SheetHeader className="relative shrink-0 border-b border-border px-5 py-4 pr-14">
-          <SheetTitle>Question context</SheetTitle>
-          <SheetDescription>
-            Your selections and drafts stay intact while you read.
-          </SheetDescription>
-          <SheetClose asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Close"
-              className="absolute inset-bs-2 end-2"
-            >
-              <XIcon aria-hidden="true" className="size-4" />
-            </Button>
-          </SheetClose>
-        </SheetHeader>
-        <div
-          data-slot="ask-context"
-          role="region"
-          aria-label="Context"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain break-words px-5 py-4 text-sm text-foreground"
-        >
-          <TaskFileScope runId={runId}>
-            <Markdown breaks>{context}</Markdown>
-          </TaskFileScope>
-        </div>
-        {onShowOrigin ? (
-          <div className="flex shrink-0 items-center justify-end border-t border-border px-5 py-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-slot="ask-show-origin"
-              onClick={() => {
-                closingToOriginRef.current = true
-                onOpenChange(false)
-                onShowOrigin()
-              }}
-            >
-              Show where it was asked
-            </Button>
-          </div>
-        ) : null}
-      </SheetContent>
-    </Sheet>
+    <Button
+      asChild
+      variant="ghost"
+      size="sm"
+      data-slot="ask-show-context"
+      aria-label={compact ? 'Show context' : undefined}
+      className={cn('px-2 text-xs font-medium text-link-foreground underline underline-offset-4', className)}
+    >
+      <Link to={`/tasks/${runId}/question`} replace={compact}>
+        <FileTextIcon aria-hidden="true" className="size-3.5" />
+        {compact ? 'Context' : 'Show context'}
+      </Link>
+    </Button>
   )
 }

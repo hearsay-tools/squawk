@@ -8,6 +8,7 @@ import { Command, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 
 import { useNow } from '@/lib/use-now'
+import { cn } from '@/lib/utils'
 import { formatElapsed } from './dictation'
 import {
   composerAriaBusy,
@@ -227,14 +228,17 @@ export function ComposerThumbs({
   images,
   readOnly,
   onRemove,
+  className,
 }: {
   images: readonly ComposerThumb[]
   readOnly: boolean
   onRemove: (index: number) => void
+  /** Replaces the composer's own inset, for a host with its own padding. */
+  className?: string | undefined
 }) {
   if (images.length === 0) return null
   return (
-    <div data-slot="composer-thumbs" className="flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pbs-3 md:flex-wrap md:overflow-visible">
+    <div data-slot="composer-thumbs" className={cn('flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pbs-3 md:flex-wrap md:overflow-visible', className)}>
       {images.map((attachment, index) => (
         <button
           key={`${attachment.name}-${index}`}

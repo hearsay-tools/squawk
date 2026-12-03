@@ -2,6 +2,7 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { Outlet, useLocation, useParams } from 'react-router'
 
 import type { ApiRun, HealthResponse } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { useHealth, useRun } from '@/api/queries'
 import { useSessionLayoutOwner } from '@/components/shell-contexts'
@@ -16,6 +17,7 @@ import { ReportCardSourcesContext, useConversationReport } from '../report-selec
 import type { RunTab } from '../run-header'
 import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister } from '../session-header'
 import { ThreadLoading } from '../thread-loading'
+import { QuestionPaneContext, QuestionPaneSlot } from '../question-pane'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { PreviewSplit } from './preview-split'
@@ -67,6 +69,7 @@ export function TaskPreviewLayout() {
   const prefs = useSidePanePrefs()
   const report = useConversationReport(id)
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
+  const question = questionCapability(run.data, run.isError)
   const page = deriveTaskPage({
     route: taskRouteTab(location.pathname),
     sidePane: prefs.sidePane,
@@ -74,6 +77,7 @@ export function TaskPreviewLayout() {
     wide,
     preview,
     report: report.selection !== null,
+    question,
   })
   const pane = usePreviewPaneState(id, page.preview)
   // Activity keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
@@ -81,7 +85,8 @@ export function TaskPreviewLayout() {
   const width = page.pane === 'activity' ? activityWidth : pane
   const sessionPath = `/tasks/${id ?? ''}`
   const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
-  const locked = page.main === 'session' || page.preview === 'main'
+  // The whole-page Question view pins its card under the scrolling context, as Session does.
+  const locked = page.main === 'session' || page.preview === 'main' || page.route === 'question'
   useSessionLayoutOwner(locked)
   const revealRef = useRef<((path: string) => boolean) | null>(null)
   const workbench = useWorkbench(page, wide, prefs, navigation.goSession, revealRef, run.data?.worktreePath)
@@ -90,7 +95,8 @@ export function TaskPreviewLayout() {
   const livePreview = run.data && preview === true
     ? <LivePreview run={run.data} state={pane} onClose={navigation.closePreview} />
     : <p role="status" className="p-6 text-sm text-muted-foreground">Opening the preview…</p>
-  const side = sidePaneContent(page, run.data, livePreview, revealRef)
+  const [questionSlot, setQuestionSlot] = useState<HTMLElement | null>(null)
+  const side = sidePaneContent(page, run.data, livePreview, revealRef, setQuestionSlot)
   // A report covers the side tab until it closes. The side tab keeps its place in the tree under
   // it, so a live preview keeps its stream and Changes keeps its scroll.
   const reportShown = page.pane === 'report'
@@ -103,10 +109,11 @@ export function TaskPreviewLayout() {
   const readerRoute = page.route === 'report'
   const reviewRun = run.data && showsReviewGate(run.data) && !readerRoute ? run.data : undefined
   return <ReportCardSourcesContext.Provider value={report.registry}>
+    <QuestionPaneContext.Provider value={page.side === 'question' ? questionSlot : null}>
     <SplitWorkbenchContext.Provider value={workbench}>
       <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
         <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
-          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} preview={preview === true} onSwitch={workbench.setOn}>
+          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
             <PreviewSplit kind={page.pane} pane={paneContent} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
               {main}
             </PreviewSplit>
@@ -116,6 +123,7 @@ export function TaskPreviewLayout() {
       </PreviewProvider>
     </SplitWorkbenchContext.Provider>
     {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
+    </QuestionPaneContext.Provider>
   </ReportCardSourcesContext.Provider>
 }
 
@@ -137,6 +145,14 @@ export function previewCapability({ run, runFailed, health, healthFailed }: {
   if (health === undefined) return healthFailed ? false : undefined
   if (!previewAvailable(health)) return false
   return run === undefined ? undefined : true
+}
+
+/** A question waits (`questionWaits`), for the Question tab and its route. Unknown while the
+ *  run loads; a fetch that failed reads as no, so `/tasks/:id/question` goes to Session, which
+ *  shows the error. */
+export function questionCapability(run: ApiRun | undefined, runFailed: boolean): boolean | undefined {
+  if (run) return questionWaits(run)
+  return runFailed ? false : undefined
 }
 
 /** The two saved values, read once per mount and written through on each change. */
@@ -206,8 +222,9 @@ function useWorkbench(page: TaskPage, wide: boolean, prefs: SidePanePrefs, goSes
 }
 
 /** The side tab's view. Changes and Activity scroll on their own and mark themselves the scroll
- *  root (ADR 0034). */
-function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef): ReactNode {
+ *  root (ADR 0034); the Question view's context does. Session portals the Question view into its slot. */
+function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: ReactNode, revealRef: RevealRef, registerQuestion: (element: HTMLElement | null) => void): ReactNode {
+  if (page.side === 'question') return <QuestionPaneSlot register={registerQuestion} />
   if (page.side === 'preview') return <div data-slot="side-pane" data-tab="preview" className="h-full">{livePreview}</div>
   if (page.side === 'activity') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}><ActivityPane /></Suspense>
   if (page.side !== 'changes') return null
@@ -234,11 +251,12 @@ function headerTab(page: TaskPage, item: TaskItemTab | null): RunTab {
 
 /** The run header above the split, once the run has loaded (the routes show their own loading and
  *  error states below it). Session portals its Activity trigger into the header's status slot. */
-function TaskHeaderFrame({ run, page, item, preview, onSwitch, children }: {
+function TaskHeaderFrame({ run, page, item, preview, question, onSwitch, children }: {
   run: ApiRun | undefined
   page: TaskPage
   item: TaskItemTab | null
   preview: boolean
+  question: boolean
   onSwitch: (on: boolean) => void
   children: ReactNode
 }) {
@@ -251,7 +269,7 @@ function TaskHeaderFrame({ run, page, item, preview, onSwitch, children }: {
   // push the tab down when the header arrives.
   return <SessionHeaderContext.Provider value={slots.value}>
     <Suspense fallback={page.main === 'session' ? <ThreadLoading /> : null}>
-      {header && run ? <TaskHeader run={run} page={page} item={item} preview={preview} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
+      {header && run ? <TaskHeader run={run} page={page} item={item} preview={preview} question={question} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
       {children}
       {header ? <RunHeaderGate /> : null}
     </Suspense>
@@ -260,11 +278,12 @@ function TaskHeaderFrame({ run, page, item, preview, onSwitch, children }: {
 
 /** The run header, from the first render after its chunk has loaded. Its own component, so the
  *  boundary's retry reads the loaded chunk. */
-function TaskHeader({ run, page, item, preview, onSwitch, register, onMarkedUnread }: {
+function TaskHeader({ run, page, item, preview, question, onSwitch, register, onMarkedUnread }: {
   run: ApiRun
   page: TaskPage
   item: TaskItemTab | null
   preview: boolean
+  question: boolean
   onSwitch: (on: boolean) => void
   register: SessionHeaderRegister
   onMarkedUnread: () => void
@@ -276,13 +295,14 @@ function TaskHeader({ run, page, item, preview, onSwitch, register, onMarkedUnre
     run={run}
     tab={headerTab(page, item)}
     sessionBeside={page.side !== null}
-    pinned={page.main === 'session' || page.preview === 'main'}
+    pinned={page.main === 'session' || page.preview === 'main' || page.route === 'question'}
     // The pill opens the Activity popover where Session is mounted; while the side pane shows
     // Activity it is the static chip (hearsay-tools/squawk#4726).
     activity={page.main === 'session' && page.pane !== 'activity' ? register : undefined}
     onMarkedUnread={onMarkedUnread}
     sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
     previewTab={preview}
+    questionTab={question}
   />
 }
 

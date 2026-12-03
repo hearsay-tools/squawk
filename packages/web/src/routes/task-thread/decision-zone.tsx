@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { Composer } from '@/components/composer/composer'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils'
 
 import { AskCard, type AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
-import { useAnswerDraft, useDropAnsweredDraft, waitsOnQuestionCard, type AskMode } from './answer-draft'
+import { useAnswerDraft, useDropAnsweredDraft, type AskMode } from './answer-draft'
 import { AutoResumeHint } from './auto-resume-hint'
 import { useComposerDraft } from './composer-draft'
 import type { useContinueAction } from './follow-up-engine'
@@ -25,12 +26,17 @@ import type { useStopAction } from './stop-action'
 import { JumpToLatestPill, type ThreadScrollControls } from './thread-scroller'
 import { threadFilePaths, type ThreadAsk, type ThreadState } from './thread-state'
 import type { useFinishRun } from './use-finish-run'
+import { firstAnswerControl } from './pending-ask-navigation'
+import { QuestionPanePortal, useLeaveQuestionTab } from './question-pane'
+import { QuestionView } from './question-view'
 import type { useSendMessage } from '@/api/queries'
 
 export interface ThreadDecisionZoneProps {
   run: ApiRun
   thread: ThreadState
   pinnedAsk: ThreadAsk | undefined
+  /** The side pane shows the Question view beside Session (hearsay-tools/squawk#4711). */
+  besideQuestion: boolean
   pendingQuestions: number
   scroll: ThreadScrollControls
   onJump: () => void
@@ -55,7 +61,8 @@ export type PendingAskFold = ReturnType<typeof usePendingAskFold>
 
 /**
  * The phone fold of the pinned question (hearsay-tools/squawk#4584). The state belongs to one
- * question id, so a new question arrives open. Desktop never folds. `open` opens the card at
+ * question id, so a new question arrives open. Desktop folds only beside the side pane's Question
+ * view (`askCardFold`), never by this state. `open` opens the card at
  * once, so a focus that follows finds its answer controls: every path that moves to the
  * pending question ("Go to the question", Jump to latest) calls it first.
  */
@@ -71,8 +78,25 @@ export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
   return { phone, folded, open, setFolded }
 }
 
-/** The card's fold props, with focus moved to the control that took the tapped one's place. */
-function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null>): AskCardFold | undefined {
+/** The side pane's Question view: its card's first answer control, in the mode it shows. */
+function questionViewControl(): HTMLElement | null {
+  const card = document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"] [data-slot="ask-card"]')
+  if (!card) return null
+  const reply = card.dataset.askMode === 'reply' ? card.querySelector<HTMLElement>('textarea:not(:disabled)') : null
+  return reply ?? firstAnswerControl(card)
+}
+
+/** While the side pane shows the Question view, its card is the one answer form: Session's card
+ *  is the folded row, and the row moves focus to the view (hearsay-tools/squawk#4711). */
+const BESIDE_QUESTION_FOLD: AskCardFold = {
+  folded: true,
+  onFoldChange: () => questionViewControl()?.focus(),
+}
+
+/** The card's fold props, with focus moved to the control that took the tapped one's place. A
+ *  routed question's card holds no answer form, so it stays open beside the Question view. */
+function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null>, besideQuestion: boolean): AskCardFold | undefined {
+  if (besideQuestion) return BESIDE_QUESTION_FOLD
   if (!fold.phone) return undefined
   return {
     folded: fold.folded,
@@ -127,7 +151,7 @@ function resolveDecisionZoneView({
  */
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
-    run, thread, pinnedAsk, pendingQuestions, scroll, onJump, onShowOrigin,
+    run, thread, pinnedAsk, besideQuestion, pendingQuestions, scroll, onJump, onShowOrigin,
     sessionOpen, attention, queued, continuable, continueAction,
     stopAction, finishAction, needsAnswer, sendMessage, reply,
     providerBlocked, providerReason, removedRunnerNotice, fold,
@@ -139,8 +163,13 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   // The pinned question's answer draft holds its mode, so the composer below follows the card.
   const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
-  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || waitsOnQuestionCard(run))
+  // The draft stays while its card is pinned, or while the record's wait carries the card: the
+  // Question tab's rule, so a draft outlives a return from that tab.
+  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || questionWaits(run))
   const [composerPending, setComposerPending] = useState(false)
+  const cardFold = askCardFold(fold, dockRef, besideQuestion && pinnedAsk?.routedToParent !== true)
+  const cardActions = askCardActions(run, canStop, stopAction, finishAction)
+  const leaveQuestion = useLeaveQuestionTab(run.id)
 
   const {
     hasPendingAsk,
@@ -155,7 +184,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     askMode,
     replyPending: reply.isPending,
     composerPending,
-    folded: fold.folded,
+    folded: cardFold?.folded === true,
   })
 
   return (
@@ -213,12 +242,15 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             hideReplyBody
             delivery={reply}
             onShowOrigin={onShowOrigin}
-            onStop={canStop ? stopAction.stop : undefined}
-            stopping={stopAction.stopping}
-            onFinish={offersComposerFinish(run) ? () => finishAction.mutateAsync() : undefined}
-            finishing={finishAction.isPending}
-            fold={askCardFold(fold, dockRef)}
+            {...cardActions}
+            fold={cardFold}
           />
+        ) : null}
+        {besideQuestion && pinnedAsk !== undefined ? (
+          // The side pane's Question view shares Session's reply delivery: one in-flight guard.
+          <QuestionPanePortal>
+            <QuestionView key={pinnedAsk.id} run={run} ask={pinnedAsk} delivery={reply} onShowOrigin={onShowOrigin} onAnswered={leaveQuestion} {...cardActions} />
+          </QuestionPanePortal>
         ) : null}
 
         <div
@@ -256,6 +288,21 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
       </div>
     </div>
   )
+}
+
+/** The pinned card's Stop and Finish, the same wherever the question's card shows. */
+export function askCardActions(
+  run: ApiRun,
+  canStop: boolean,
+  stopAction: ReturnType<typeof useStopAction>,
+  finishAction: ReturnType<typeof useFinishRun>,
+) {
+  return {
+    onStop: canStop ? stopAction.stop : undefined,
+    stopping: stopAction.stopping,
+    onFinish: offersComposerFinish(run) ? () => finishAction.mutateAsync() : undefined,
+    finishing: finishAction.isPending,
+  }
 }
 
 function DecisionStatusLine({
@@ -410,7 +457,8 @@ function ThreadComposer(props: ThreadComposerProps) {
   const phone = !useIsDesktop()
   const delivery = resolveComposerDelivery(props, phone)
   const allowEmpty = !hasPendingAsk && continuable && !needsAnswer
-  // The task's composer text outlives Session, so the Question view's reply field shows it too.
+  // The task's composer text and attachments outlive Session, so the Question view's reply field
+  // shows the text, and Session shows both again when it mounts.
   const draft = useComposerDraft(run.id)
 
   return (
@@ -418,6 +466,8 @@ function ThreadComposer(props: ThreadComposerProps) {
       {...threadSkillContext(run, continuable, continueAction)}
       value={draft.text}
       onValueChange={draft.setText}
+      attachments={draft.attachments}
+      onAttachmentsValueChange={draft.setAttachments}
       draftPersisted
       onPendingChange={onComposerPendingChange}
       onStop={canStop ? stopAction.stop : undefined}
@@ -437,6 +487,7 @@ function ThreadComposer(props: ThreadComposerProps) {
       onSubmit={async (text, images) => {
         await delivery.onSubmit(text, images)
         draft.clearSent(text)
+        draft.clearSentAttachments(images)
       }}
       disabled={delivery.disabled}
       disabledReason={delivery.disabledReason}

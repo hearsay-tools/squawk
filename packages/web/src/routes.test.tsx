@@ -297,6 +297,11 @@ describe('scoped route map (/p/:projectId)', () => {
     }
   })
 
+  // hearsay-tools/squawk#4711: the Question tab has a route of its own under the task layout.
+  it('the Question tab has a route', () => {
+    expect(matchProjectRoute(`/p/${BOOT}/tasks/abc123/question`)?.pattern).toBe('/tasks/:id/question')
+  })
+
   // MCP lives inside Agent config; Keyboard has no settings page.
   const unknown = [
     '/nope-404',

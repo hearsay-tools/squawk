@@ -1,4 +1,9 @@
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
+import { WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterEach, describe, expect, it } from 'vitest'
+
+import { openQuestionWait } from '@/test/run-summary-fixture'
 
 import { PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory } from './preview-memory'
 import { restoredRequest } from './preview-state'
@@ -27,6 +32,7 @@ const input = (change: Partial<TaskPageInput> = {}): TaskPageInput => ({
   wide: true,
   preview: true,
   report: false,
+  question: false,
   ...change,
 })
 
@@ -184,6 +190,52 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     localStorage.setItem(OLD_SPLIT_KEY, 'on')
     expect(readSidePane()).toBe(false)
     expect(deriveTaskPage(input({ sidePane: readSidePane() }))).toMatchObject({ side: null, switch: 'off' })
+  })
+})
+
+/** The Question rows of the State restore table (hearsay-tools/squawk#4711) that the derivation
+ *  proves whole. The navigation, the replaced entry and the mounts are pinned in
+ *  `task-preview-layout.test.tsx`; the folded row, the drafts and the cards in `question-tab.test.tsx`. */
+describe('task page state restore: the Question tab (hearsay-tools/squawk#4711)', () => {
+  it('Open /tasks/:id/question below 1280 px, side pane on: the Question view, whole page; Session is not mounted', () => {
+    expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true, wide: false }))).toMatchObject({
+      main: 'route',
+      side: null,
+      pane: null,
+      switch: 'hidden',
+      remember: null,
+    })
+  })
+
+  it('A routed question waits: the Question tab reads the same record, so the route shows', () => {
+    // A worker whose cezar_ask was routed to its parent: its agent human wait stays open until the
+    // parent's reply delivers the answer (`human-input-delivered`, source parent).
+    const worker = {
+      delegation: { role: 'worker', parentRunId: 'p1', permissions: [] },
+      waits: [openQuestionWait(4)],
+    } as unknown as ApiRun
+    const routed = deriveTaskPage(input({ route: 'question', question: questionWaits(worker), sidePane: true, savedSideTab: 'changes' }))
+    expect(routed).toMatchObject({ route: 'question', redirect: false, main: 'session', side: 'question', remember: null })
+    // The parent's reply settles the wait: the route goes to /tasks/:id and the saved side tab shows.
+    const answered = { ...worker, waits: [{ ...openQuestionWait(4), phase: WAIT_PHASE.delivered }] } as unknown as ApiRun
+    expect(deriveTaskPage(input({ route: 'question', question: questionWaits(answered), sidePane: true, savedSideTab: 'changes' })))
+      .toMatchObject({ route: 'session', redirect: true, side: 'changes' })
+  })
+
+  it('the switch on the Question tab turns the side pane on with the Question view; the saved side tab does not change', () => {
+    rememberSideTab('changes')
+    const page = deriveTaskPage(input({ route: 'question', question: true, sidePane: true, savedSideTab: readSideTab() }))
+    expect(page).toMatchObject({ side: 'question', switch: 'on', remember: null })
+    expect(readSideTab()).toBe('changes')
+  })
+
+  it('a saved side tab that reads question is not a fixed tab: Session and Changes', () => {
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'question', question: true }))).toMatchObject({ side: 'changes' })
+  })
+
+  it('reads /tasks/:id/question as the Question tab', () => {
+    expect(taskRouteTab('/tasks/t1/question')).toBe('question')
+    expect(taskRouteTab('/p/cezar/tasks/t1/question')).toBe('question')
   })
 })
 

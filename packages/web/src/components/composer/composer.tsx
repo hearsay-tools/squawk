@@ -134,6 +134,12 @@ export interface ComposerProps {
    */
   value?: string
   onValueChange?: (text: string) => void
+  /**
+   * Controlled attachments (pass BOTH or neither), as `value` is for the text: the task thread
+   * keeps them in the run's composer draft, so they outlive Session's mount.
+   */
+  attachments?: PendingAttachment[] | undefined
+  onAttachmentsValueChange?: ((attachments: PendingAttachment[]) => void) | undefined
   /** The host stores the text itself (the /new draft writes localStorage), so unsent text alone
    *  does not hold back the reload on upgrade. Attachments and a dictation in progress still do. */
   draftPersisted?: boolean
@@ -326,6 +332,31 @@ function composerRestoreFailedDraft(
   setImages((current) => [...messageImages, ...current].slice(0, MAX_ATTACHMENTS))
 }
 
+/**
+ * The staged attachments, owned here or by the host. `imagesRef` mirrors them for reads inside
+ * event handlers, and an update resolves against it rather than through a setState updater
+ * (StrictMode double-invokes those in dev — see addFiles / #double-paste).
+ */
+function useComposerImages(
+  value: PendingAttachment[] | undefined,
+  onValueChange: ((attachments: PendingAttachment[]) => void) | undefined,
+) {
+  const [internalImages, setInternalImages] = useState<PendingAttachment[]>([])
+  const images = value ?? internalImages
+  const imagesRef = useRef(images)
+  imagesRef.current = images
+  const onValueChangeRef = useRef(onValueChange)
+  onValueChangeRef.current = onValueChange
+  const setImages = useCallback((next: PendingAttachment[] | ((current: PendingAttachment[]) => PendingAttachment[])) => {
+    const resolved = typeof next === 'function' ? next(imagesRef.current) : next
+    // Two pasted files can resolve before the next render: each reads the other's result.
+    imagesRef.current = resolved
+    setInternalImages(resolved)
+    onValueChangeRef.current?.(resolved)
+  }, [])
+  return { images, imagesRef, setImages }
+}
+
 function useComposerText(value: string | undefined, onValueChange: ((text: string) => void) | undefined) {
   const [internalText, setInternalText] = useState('')
   const text = value ?? internalText
@@ -349,14 +380,10 @@ export function Composer(props: ComposerProps) {
     footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
     autocompleteSkills, skillRunner, skillAccount, quickReplies, getMentionCandidates, ref,
-    draftPersisted,
+    draftPersisted, attachments, onAttachmentsValueChange,
   } = composerInput(props)
   const { text, textRef, setText } = useComposerText(value, onValueChange)
-  const [images, setImages] = useState<PendingAttachment[]>([])
-  // Mirrors `images` for reads inside event handlers that must not run through a setState updater
-  // (StrictMode double-invokes those in dev — see addFiles / #double-paste).
-  const imagesRef = useRef(images)
-  imagesRef.current = images
+  const { images, imagesRef, setImages } = useComposerImages(attachments, onAttachmentsValueChange)
   const onAttachmentsChangeRef = useRef(onAttachmentsChange)
   onAttachmentsChangeRef.current = onAttachmentsChange
   useEffect(() => {

@@ -227,11 +227,22 @@ Frames Q1 to Q4 show this section.
 
 - The Question tab shows while the task has a pending question, whoever answers it. There
   are two kinds, and one Question tab serves both:
-  - A question for the user: `asksQuestion(run)` holds (`packages/contract/src/waiting-on.ts`).
-    The run record has an open human wait that an agent's question opened. The Activity
-    pages name their `Needs answer` row from the same wait.
+  - A question for the user: the run record has an open human wait that an agent opened,
+    the wait carries at least one parsable question, and the transcript shows its card (the
+    wait has its `askSeq`).
   - A routed question: this task routed the question to its supervisor.
-  The cockpit reads both from the run record or the server read model, never from events.
+  One predicate, `questionWaits(run)` (`packages/contract/src/waiting-on.ts`), names both:
+  an open human wait that carries a question whose card the transcript shows. A routed
+  question keeps that wait open until the supervisor's reply delivers it. The tab, its dot,
+  the `/tasks/:id/question` route, `Show context` on the pinned card and the answer-draft
+  drop all read it. These waits ask no question: a monitoring-line wait, a schedule gate, a
+  native ask with no parsable questions, and a `cezar_ask` wait before its turn end shows the
+  card. A recovered or legacy ask shows its card in the transcript but has none on its wait:
+  its pinned card offers `Show where it was asked` instead of `Show context`. The task still needs the user and its status says Needs you
+  (`asksQuestion` is unchanged), but no Question tab shows; Session's composer answers it.
+  The cockpit reads the rule from the run record, never from events. Later links to
+  `/tasks/:id/question`, such as `Open task` in the Activity drawer (slices 9 and 10), use
+  the same predicate.
 - The tab carries a `StatusDot` in the pending tone. It shows on every tab of the task, so a
   question is visible from Changes or Preview too. A permission request is not a question
   and adds no tab.
@@ -419,6 +430,8 @@ preview loses 100 px of height to the two header rows.
   routed to the supervisor use the same Question tab and view, with a read-only card until
   E5?") with "One Question tab for both". A routed question shows in the same tab and view
   with the read-only `RoutedAsk` card. `AskContextSheet` goes away for it too.
+- Planner decision 2026-12-03 on PR hearsay-tools/squawk#4759: a monitoring-line wait has no
+  card; the tab shows while its content exists, as a report tab does.
 - The sheets and the question, read on `main` at `c5e8f785e`:
   - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
     `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
@@ -542,7 +555,7 @@ and the run; no component masks the result.
 | `cez-split-workbench` is `on` from an older version | not read | Side pane off. |
 | Open `/tasks/:id/question`, a question waits, side pane off | off | The Question view, whole page. |
 | Open `/tasks/:id/question`, a question waits, side pane on, saved tab Changes | on, Changes | Session with the folded row, and the Question view. The saved tab stays Changes. |
-| Open `/tasks/:id/question`; no question waits (answered here, answered in another browser, or the run ended) | any | The page goes to `/tasks/:id` with a replaced history entry. It waits until the run has loaded. With the side pane on: Session and the saved side tab. |
+| Open `/tasks/:id/question`; no question waits: `questionWaits(run)` is false (answered here, answered in another browser, the run ended, or the open wait has no card) | any | The page goes to `/tasks/:id` with a replaced history entry. It waits until the run has loaded. With the side pane on: Session and the saved side tab. `Loading the question…` shows only while the run loads, never after a card-less wait has loaded. |
 | The question is answered while `/tasks/:id/question` shows | any | The same: `/tasks/:id`. |
 | A second question arrives while `/tasks/:id/question` shows the first, now answered | any | The Question view shows the new question with an empty draft. No navigation. |
 | Options chosen in Session's pinned card; then `Show context` | the draft of that question id | The Question view shows the same chosen options, comment, mode and step. |

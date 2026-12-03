@@ -42,3 +42,9 @@ export function openHumanWait(askSeq?: number): HumanWaitEntry {
     ...(askSeq === undefined ? {} : { askSeq }),
   }
 }
+
+/** An open human wait that carries its card, shown as `askSeq`: a question waits (`questionWaits`),
+ *  so the task shows the Question tab (hearsay-tools/squawk#4711). */
+export function openQuestionWait(askSeq = 2): HumanWaitEntry {
+  return { ...openHumanWait(askSeq), context: 'Context for the question.', questions: [{ header: 'Pick', question: 'Which way?' }] }
+}

@@ -1119,6 +1119,43 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     expect(previewLink()?.querySelector('[data-slot="preview-live-dot"]')?.getAttribute('data-tone')).toBe('success')
   })
 
+  // hearsay-tools/squawk#4711: the open tab sits after the fixed tabs and before the linked items.
+  it('shows the Question tab with its pending dot after Preview while a question waits, current only on the Question tab', () => {
+    const renderQuestionTab = (tab: RunTab) => {
+      stubFetch()
+      const value: PreviewPane = { open: false, live: false, openPane: vi.fn() }
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <PreviewPaneContext.Provider value={value}>
+            <MemoryRouter initialEntries={['/tasks/r1']}>
+              <Routes>
+                <Route path="/tasks/:id" element={<RunHeader run={withWorktree([5173])} tab={tab} previewTab questionTab />} />
+              </Routes>
+            </MemoryRouter>
+          </PreviewPaneContext.Provider>
+        </QueryClientProvider>,
+      )
+    }
+    renderQuestionTab('changes')
+    expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
+      'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173', 'Question, waiting for an answer',
+    ])
+    const question = tabRow().getByRole('link', { name: /^Question/ })
+    expect(question.getAttribute('href')).toMatch(/\/tasks\/r1\/question$/)
+    expect(question.getAttribute('aria-current')).toBeNull()
+    expect(question.querySelector('[data-slot="question-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
+    cleanup()
+    renderQuestionTab('question')
+    expect(tabRow().getByRole('link', { name: /^Question/ }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('has no Question tab while no question waits', async () => {
+    stubFetch()
+    renderHeader(withWorktree([5173]))
+    await act(async () => {})
+    expect(tabRow().queryByRole('link', { name: /^Question/ })).toBeNull()
+  })
+
   it('is absent without previewTab, as on a run Preview cannot show', async () => {
     stubFetch()
     renderHeader(withWorktree([5173]))

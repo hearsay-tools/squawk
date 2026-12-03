@@ -54,20 +54,22 @@ function transcript(runId: string, sessionId: string, ask: Record<string, unknow
     lines.push({ type: 'item.completed', stepId: 'task', item: { kind: 'message', id: `update_${index}`, role: 'assistant', text: `Update ${index}: the empty choice has two names today, and I compared both.` } })
   }
   lines.push({ type: 'item.completed', stepId: 'task', item: { kind: 'reasoning', id: 'thinking', text: LONG_THOUGHT } })
-  lines.push({ type: 'ask.requested', stepId: 'task', requestId: `ask-${runId}`, context: 'The proposal: one name everywhere.', ...ask })
+  const card = { context: 'The proposal: one name everywhere.', ...ask }
+  lines.push({ type: 'ask.requested', stepId: 'task', requestId: `ask-${runId}`, ...card })
   const askSeq = lines.length
   return {
-    askSeq,
+    // The record's open wait carries the card, as a live `cezar_ask` wait does: a question waits.
+    wait: { askSeq, ...card },
     ndjson: lines.map((line, index) => JSON.stringify({ ...line, seq: index + 1, ts: new Date(Date.parse(now) + index * 10).toISOString(), runId })).join('\n') + '\n',
   }
 }
 
-function waitingRun(id: string, title: string, sessionId: string, askSeq: number) {
+function waitingRun(id: string, title: string, sessionId: string, wait: Record<string, unknown>) {
   return {
     id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: now,
     tokensUsed: 0, archived: false,
     steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId }],
-    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_1', askSeq }],
+    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_1', ...wait }],
   } satisfies Partial<RunRecord> & { id: string }
 }
 
@@ -101,9 +103,9 @@ beforeAll(async () => {
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${STEPS_ID}.ndjson`), steps.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${BARE_ID}.ndjson`), bare.ndjson)
   seedRuns(dataRoot, [
-    waitingRun(FOUR_ID, 'Name the empty model choice', 'a0000000-0000-4000-8000-000000004584', four.askSeq),
-    waitingRun(STEPS_ID, 'Answer three steps', 'a0000000-0000-4000-8000-000000004585', steps.askSeq),
-    waitingRun(BARE_ID, 'Answer without context', 'a0000000-0000-4000-8000-000000004586', bare.askSeq),
+    waitingRun(FOUR_ID, 'Name the empty model choice', 'a0000000-0000-4000-8000-000000004584', four.wait),
+    waitingRun(STEPS_ID, 'Answer three steps', 'a0000000-0000-4000-8000-000000004585', steps.wait),
+    waitingRun(BARE_ID, 'Answer without context', 'a0000000-0000-4000-8000-000000004586', bare.wait),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot, { CEZ_AUTONAME: '0' }),
@@ -173,10 +175,10 @@ const cardSample = `(() => {
     transcript: main.getBoundingClientRect().height,
     viewport: innerHeight,
     bodyScrolls: body ? body.scrollHeight > body.clientHeight + 1 : false,
-    headerRows: rows('[data-slot="ask-header"] > :is(button, div)'),
+    headerRows: rows('[data-slot="ask-header"] > :is(a, button, div)'),
     footerRows: rows('[data-slot="ask-footer"] button'),
     rowsFit: [...card.querySelectorAll('[data-slot="ask-header"], [data-slot="ask-footer"]')].every(el => el.scrollWidth <= el.clientWidth),
-    controls: [...card.querySelectorAll('button, textarea')].filter(el => el.checkVisibility())
+    controls: [...card.querySelectorAll('a, button, textarea')].filter(el => el.checkVisibility())
       .map(el => { const box = el.getBoundingClientRect(); return { name: el.getAttribute('aria-label') ?? el.textContent.trim().slice(0, 24), width: box.width, height: box.height } }),
   };
 })()`

@@ -2,11 +2,12 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-clie
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
+import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard } from './ask-card'
 import type { ThreadAsk } from './thread-state'
@@ -51,6 +52,8 @@ const activeRun: ApiRun = {
   archived: false,
   runner: 'claude',
   steps: [],
+  // The question's card is shown, so the Question tab shows (`questionWaits`).
+  waits: [openQuestionWait()],
 }
 
 const step = (extra: Partial<StepState> = {}): StepState => ({
@@ -338,39 +341,32 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
     })
   })
 
-  it('opens Show context in a non-destructive sheet with a 44px Close control, restores focus on close, and offers Show where it was asked', async () => {
-    const onShowOrigin = vi.fn()
+  // Changed by hearsay-tools/squawk#4711: Show context was a sheet over the card; it now goes to
+  // the Question tab. Preserved: the decision zone keeps the context out of the fixed dock, and
+  // the chosen options stay (the draft belongs to the question id).
+  it('Show context on the pinned card goes to /tasks/:id/question; no sheet opens and the chosen options stay', () => {
     render(withRunners(
-      <MemoryRouter>
-        <AskCard
-          ask={{ ...twoQuestionAsk, placement: 'pinned', context: 'Full architectural rationale in [decision](/tmp/decision.md).' }}
-          run={activeRun}
-          surface="decision-zone"
-          onShowOrigin={onShowOrigin}
-        />
+      <MemoryRouter initialEntries={[`/tasks/${activeRun.id}`]}>
+        <Routes>
+          <Route path="/tasks/:id" element={(
+            <AskCard
+              ask={{ ...twoQuestionAsk, placement: 'pinned', context: 'Full architectural rationale in [decision](/tmp/decision.md).' }}
+              run={activeRun}
+              surface="decision-zone"
+              onShowOrigin={vi.fn()}
+            />
+          )} />
+          <Route path="/tasks/:id/question" element={<p>question tab</p>} />
+        </Routes>
       </MemoryRouter>,
     ))
-    // In decision-zone mode, context is behind Show context rather than bloating the fixed dock.
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
-    const showContext = screen.getByRole('button', { name: /Show context/ })
+    const showContext = screen.getByRole('link', { name: /Show context/ })
+    expect(showContext.getAttribute('href')).toBe(`/tasks/${activeRun.id}/question`)
     fireEvent.click(showContext)
-    const contextRegion = screen.getByRole('region', { name: 'Context' })
-    expect(contextRegion.textContent).toContain('Full architectural rationale')
-    const fileLink = within(contextRegion).getByRole('link', { name: 'decision' })
-    expect(fileLink.getAttribute('href')).toBe(`/tasks/${activeRun.id}/files?path=%2Ftmp%2Fdecision.md`)
-    const closeBtn = screen.getByRole('button', { name: 'Close' })
-    expect(closeBtn.className).toContain('size-tap')
-    // Closing via Close restores focus to Show context while preserving selections.
-    fireEvent.click(closeBtn)
-    expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
-    await waitFor(() => expect(document.activeElement).toBe(showContext))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
-    // Reopening and choosing Show where it was asked invokes onShowOrigin with selection intact.
-    fireEvent.click(showContext)
-    fireEvent.click(screen.getByRole('button', { name: 'Show where it was asked' }))
-    expect(onShowOrigin).toHaveBeenCalledOnce()
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('question tab')).toBeTruthy()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('supports optional comment on single-question asks and disables one-tap send while open', () => {
@@ -562,6 +558,34 @@ describe('AskCard for a worker question routed to its parent (#505)', () => {
     ))
     expect(screen.getByRole('link', { name: 'parent task' }).getAttribute('href')).toBe(`/p/acme/tasks/${parentId}`)
     expect(document.querySelector('[data-slot="ask-routed-hint"]')?.textContent).toContain('Routed to parent')
+  })
+
+  it('Show context on a routed question\'s pinned card in Session: a link to /tasks/:id/question, no sheet (hearsay-tools/squawk#4711)', () => {
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned', routedToParent: true, parentRunId: parentId }} run={activeRun} surface="decision-zone" />
+      </MemoryRouter>,
+    ))
+    const link = screen.getByRole('link', { name: 'Show context' })
+    expect(link.getAttribute('href')).toBe(`/tasks/${activeRun.id}/question`)
+    fireEvent.click(link)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
+  })
+
+  // A recovered or legacy ask has its card in the transcript but none on its wait: no Question tab,
+  // so `Show context` would go to a route that sends the user back.
+  it('offers no Show context while no question waits, and offers Show where it was asked instead (hearsay-tools/squawk#4711)', () => {
+    const onShowOrigin = vi.fn()
+    const recovered = { ...activeRun, waits: [openHumanWait(2)] }
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned' }} run={recovered} surface="decision-zone" onShowOrigin={onShowOrigin} />
+        <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned', routedToParent: true, parentRunId: parentId }} run={recovered} surface="decision-zone" onShowOrigin={onShowOrigin} />
+      </MemoryRouter>,
+    ))
+    expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Show where it was asked' })).toHaveLength(2)
   })
 
   it('shows the chips again once the question falls back to the human', () => {
@@ -805,8 +829,8 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
 
   it('folds to one expandable row and keeps a typed comment when it opens again', () => {
     renderFoldable({ ...singleAsk, context: 'Why it matters.' })
-    // The compact header: the context button reads "Context" and keeps its spoken name.
-    expect(screen.getByRole('button', { name: 'Show context' }).textContent).toBe('Context')
+    // The compact header: the context link reads "Context" and keeps its spoken name.
+    expect(screen.getByRole('link', { name: 'Show context' }).textContent).toBe('Context')
     expect(document.querySelector('[data-slot="ask-hint"]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
@@ -841,6 +865,20 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(origin.textContent).toBe('')
     fireEvent.click(origin)
     expect(onShowOrigin).toHaveBeenCalledOnce()
+  })
+
+  // hearsay-tools/squawk#4711, spec frame P7: the Question view on a phone.
+  it('gives the Question view card on a phone the one-row header with no fold control', () => {
+    const onShowOrigin = vi.fn()
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...singleAsk, placement: 'pinned', context: 'Why it matters.' }} run={activeRun} surface="question" onShowOrigin={onShowOrigin} replyMode compact />
+    </MemoryRouter>))
+    expect(document.querySelector('[data-slot="ask-header"]')?.getAttribute('data-compact')).toBe('true')
+    expect(document.querySelector('[data-slot="ask-card"]')?.hasAttribute('data-folded')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Show where it was asked' }).textContent).toBe('')
+    expect(document.querySelector('[data-slot="ask-hint"]')).toBeNull()
   })
 
   it('has no fold control without the fold prop', () => {

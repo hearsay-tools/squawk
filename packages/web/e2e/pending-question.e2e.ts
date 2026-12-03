@@ -23,6 +23,7 @@ const RUN_ID = 'abababab-1495-4222-8333-cdcdcdcdcdcd'
 const OTHER_ID = 'abababab-1495-4222-8333-efefefefefef'
 const now = '2026-10-23T10:00:00.000Z'
 const LATER_MESSAGES = 260
+const PENDING_QUESTIONS = [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }]
 const ASK_CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: keep the full proposal visible in the transcript.`).join('\n\n')
 
 const lines: Array<Record<string, unknown>> = [
@@ -36,7 +37,7 @@ lines.push(
   { type: 'human-input-delivered', stepId: 'task', askSeq: answeredSeq },
   { type: 'user-message', stepId: 'task', text: 'Earlier: main\nNotes: Keep the filters.\nKeep every column.', imageCount: 0 },
   { type: 'turn.started', turnId: 'turn_2', stepId: 'task' },
-  { type: 'ask.requested', stepId: 'task', requestId: 'pending-question', context: ASK_CONTEXT, questions: [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }] },
+  { type: 'ask.requested', stepId: 'task', requestId: 'pending-question', context: ASK_CONTEXT, questions: PENDING_QUESTIONS },
 )
 const pendingSeq = lines.length
 for (let index = 1; index <= LATER_MESSAGES; index += 1) {
@@ -52,7 +53,7 @@ const RUNS = [
   record(RUN_ID, 'Answer a question far above the tail', {
     status: RUN_STATUS.waiting,
     steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId: 'a0000000-0000-4000-8000-000000001495' }],
-    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA["ask-line"], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_2', askSeq: pendingSeq }],
+    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA["ask-line"], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_2', askSeq: pendingSeq, context: ASK_CONTEXT, questions: PENDING_QUESTIONS }],
   }),
   record(OTHER_ID, 'Another finished task'),
 ]
@@ -60,6 +61,7 @@ const RUNS = [
 const MAIN = `document.querySelector('[data-slot="thread-transcript"]')`
 const PILL = '[data-slot="jump-to-latest"]'
 const PINNED = '[data-slot="ask-card"][data-pinned="true"]'
+const QUESTION_VIEW = '[data-route="task-question"] [data-slot="question-view"]'
 const FIRST_CHIP = `${PINNED} [data-slot="ask-question"] button`
 const cursorRequests = `performance.getEntriesByType('resource').filter((entry) => {
   const url = new URL(entry.name)
@@ -175,28 +177,27 @@ describe.each([
     expect(Number(browser.evaluate(cursorRequests))).toBe(0)
   })
 
-  it('opens long active context in a non-destructive sheet and replays the earlier decision', () => {
+  // Changed by hearsay-tools/squawk#4711: `Show context` opened a sheet over the card; it now goes
+  // to the Question tab, and the view's `Show where it was asked` goes back to Session.
+  it('opens long active context in the Question tab and replays the earlier decision', () => {
     openTask(width, height, query)
     browser.click('[data-slot="ask-show-context"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="ask-context-sheet"] [data-slot="ask-context"]') !== null`)
-    browser.waitForFunction(
-      `Math.abs(document.querySelector('[data-slot="ask-context-sheet"]').getBoundingClientRect().right - window.innerWidth) < 2`,
-    )
+    browser.waitForFunction(`location.pathname.endsWith('/tasks/${RUN_ID}/question') && document.querySelector('${QUESTION_VIEW} [data-slot="ask-context"]') !== null`)
     const context = waitForSettledSample<{ content: number; text: string }>(
       browser,
       `(() => {
-        const region = document.querySelector('[data-slot="ask-context-sheet"] [data-slot="ask-context"]')
+        const region = document.querySelector('${QUESTION_VIEW} [data-slot="question-view-context"]')
         if (!region) return null
         return { content: region.scrollHeight, text: region.textContent ?? '' }
       })()`,
       () => true,
-      '[data-slot="ask-context-sheet"] [data-slot="ask-context"]',
+      `${QUESTION_VIEW} [data-slot="ask-context"]`,
     )
     expect(context.text).toContain('Context paragraph 1:')
     expect(context.text).toContain('Context paragraph 40:')
     expect(context.content).toBeGreaterThan(height)
-    browser.click('[data-slot="ask-context-sheet"] [data-slot="ask-show-origin"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="ask-context-sheet"]') === null && document.querySelector('[data-slot="ask-origin"]') !== null`)
+    browser.click(`${QUESTION_VIEW} [data-slot="ask-show-origin"]`)
+    browser.waitForFunction(`document.querySelector('${QUESTION_VIEW}') === null && document.querySelector('[data-slot="ask-origin"]') !== null`)
     browser.waitForStable(`window.__cezIdle !== false`, { holdMs: 100 })
     // Scroll to the top of the loaded older history before reading the earlier answered ask:
     // the 40-paragraph origin context row below it can otherwise push `[data-slot="ask-answers"]`
@@ -231,11 +232,8 @@ describe.each([
   it('"Show where it was asked" loads older history and focuses the marker', () => {
     openTask(width, height, query)
     browser.click('[data-slot="ask-show-context"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="ask-context-sheet"]') !== null`)
-    browser.evaluate(`(() => {
-      const btn = [...document.querySelectorAll('[data-slot="ask-context-sheet"] button')].find(el => el.textContent?.includes('Show where it was asked'))
-      btn.focus()
-    })()`)
+    browser.waitForFunction(`document.querySelector('${QUESTION_VIEW} [data-slot="ask-show-origin"]') !== null`)
+    browser.evaluate(`document.querySelector('${QUESTION_VIEW} [data-slot="ask-show-origin"]').focus()`)
     browser.press('Enter')
     browser.waitForValue(`(() => {
       const marker = document.querySelector('[data-slot="ask-origin"]')
