@@ -57,6 +57,27 @@ describe('CommitDetail', () => {
     expect(pane.className).not.toContain('overflow-hidden')
   })
 
+  it('reveals against the nearest pane that scrolls on its own, else the shell main', () => {
+    // The pane sits below the shell main's top (0) but above the side pane's top (200).
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.hasAttribute('data-scroll-root') ? 200 : this.getAttribute('data-slot') === 'main' ? 0 : 100
+      return { top, bottom: top + 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: top, toJSON: () => ({}) }
+    })
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    const tree = (sha: string, sidePane: boolean) => {
+      const detail = <CommitDetail commit={loaded(sha)} sha={sha} slot="task-commit-detail" />
+      return <main data-slot="main">{sidePane ? <div data-scroll-root>{detail}</div> : detail}</main>
+    }
+    const inMain = render(tree('a1', false))
+    inMain.rerender(tree('b2', false))
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    inMain.unmount()
+    const inSidePane = render(tree('a1', true))
+    inSidePane.rerender(tree('b2', true))
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves the scroll alone when the pane top is already visible', () => {
     const { scrollIntoView, select } = renderPane('a1', 40)
     select('b2')

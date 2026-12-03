@@ -9,6 +9,7 @@ import { CenteredState } from '@/components/centered-state'
 import { Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { DiffStat, Sha } from '@/components/data-primitives'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
 import { gitAge } from '@/routes/repo-git/git-sections'
 import { DiffViewMenu, DiffViewToggles } from '@/routes/task-git/diff-controls'
@@ -53,7 +54,7 @@ export function CommitDetail({
       data-sha={sha}
       aria-label="Selected commit"
       // `overflow-clip`, not `overflow-hidden`: clipping without a scroll container, so the diff's
-      // sticky file headers stick to the shell's scroller.
+      // sticky file headers stick to the view's scroller.
       className={cn('min-w-0 flex-1 scroll-mt-4 overflow-clip rounded-xl border border-border bg-card', className)}
     >
       {commit.isPending ? (
@@ -118,7 +119,7 @@ function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string
     if (first.current === sha) return
     first.current = ''
     const node = section.current
-    const scroller = node?.closest<HTMLElement>('[data-slot="main"]')
+    const scroller = scrollRootOf(node)
     if (!node || !scroller) return
     if (node.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
       const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches

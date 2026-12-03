@@ -5,6 +5,7 @@ import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import type { DiffStat } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { highlight, highlightSync, langForPath, type SynToken } from '@/lib/highlighter'
+import { scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
 
 import {
@@ -48,9 +49,6 @@ import type { DiffFileChange, DiffNoteAnchor, DiffProps } from './types'
 import { overlaySegments } from './word-diff'
 
 
-/** The diff scrolls with the nearest of these: a pane that scrolls on its own (the side pane
- *  marks itself `data-scroll-root`), else the app shell's main. */
-const DIFF_SCROLLER = '[data-scroll-root], [data-slot="main"]'
 /**
  * The default `<Diff>` renderer (R5 Step 1.4) — our own implementation of the facade
  * contract, loaded lazily by `diff.tsx`. Unified and split layouts over the pure row
@@ -204,7 +202,7 @@ export function DiffView({
     <div
       ref={(el) => {
         rootRef.current = el
-        if (el) scrollElRef.current = el.closest<HTMLElement>(DIFF_SCROLLER)
+        if (el) scrollElRef.current = scrollRootOf(el)
       }}
       data-slot="diff"
       data-mode={mode}
@@ -241,7 +239,7 @@ export function DiffView({
 /**
  * The file cards through virtua, on the app shell's scroller (`[data-slot="main"]`) — the one
  * scroll owner, exactly as the thread does it — or on a pane that scrolls on its own
- * (`DIFF_SCROLLER`). No `shift`: a diff only ever changes in place,
+ * (`scrollRootOf`, lib/scroll-root.ts). No `shift`: a diff only ever changes in place,
  * so start-anchored offsets stay correct.
  *
  * No measurement cache (the thread's `CacheSnapshot` trick): virtua's snapshot is only valid
@@ -294,7 +292,7 @@ function VirtualFiles({
     <div
       ref={(el) => {
         containerRef.current = el
-        if (el) scrollElRef.current = el.closest<HTMLElement>(DIFF_SCROLLER)
+        if (el) scrollElRef.current = scrollRootOf(el)
       }}
       data-slot="diff-files"
       data-virtualized="true"
