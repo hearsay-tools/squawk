@@ -26,7 +26,7 @@ State may be **written**, never **required**. User state uses the [platform root
 
 Practical rules:
 
-- When a feature seems to need configuration, the design is wrong. Discover it, or default it.
+- Core and built-ins discover or default; anything needing config or extra deps is an external plugin.
 - Features that widen exposure or cost use opt-in `HSQ_*` flags (`CEZ_*` fallback). [Automations](docs/areas/automations.md)
   and [workers](docs/adr/0058-task-workers.md) are opt-out.
 - A missing dependency, an absent peer, a read-only home: degrade to a smaller working cockpit, never fail the boot.
