@@ -13,10 +13,13 @@ export const workerExecutionSchema = z.object({
   // A crashed controller's generation, settled once its recorded sessions were gone: what it left
   // in the worker's scope is stopped by the next Continue (ADR 0032).
   interrupted: z.literal(true).optional(),
-  scratchCleanup: z.object({ resourceId: z.string().uuid(), path: z.string().refine(isAbsolute) }).strict().optional(),
+  scratchCleanup: z.object({ resourceId: z.string().uuid().optional(), path: z.string().refine(isAbsolute) }).strict().optional(),
 }).strict().refine(proof => ((!proof.neverMaterialized && !proof.scratchCleanup && !proof.abandoned && !proof.interrupted) || proof.phase === 'complete') &&
   !(proof.abandoned && proof.neverMaterialized));
 export type WorkerExecution = z.infer<typeof workerExecutionSchema>;
+
+const WORKER_EVIDENCE_PATTERN = /^([0-9a-f-]{36})\.(?:identity|execution|processes)\.json(?:\..*\.tmp)?$/i;
+const WORKER_IDENTITY_PATTERN = /^([0-9a-f-]{36})\.identity\.json(?:\..*\.tmp)?$/i;
 
 /** Presence, not parseability, reserves scratch. Unknown evidence must never turn into an
  * orphan merely because runs.json was missing, partly salvaged, or unreadable. Undefined
@@ -24,20 +27,29 @@ export type WorkerExecution = z.infer<typeof workerExecutionSchema>;
  * project move left in `.ai/cezar/` keeps its evidence there; only such a task's own evidence
  * files reserve it, so a kept task that never was a worker stays deletable. */
 export function workerEvidenceRunIds(dataDir: string): string[] | undefined {
+  return matchingEvidenceRunIds(dataDir, WORKER_EVIDENCE_PATTERN);
+}
+
+/** Orphan `<uuid>.identity.json` sidecars that refuse non-worker history deletion (E4 Decision 4). */
+export function workerIdentityRunIds(dataDir: string): string[] | undefined {
+  return matchingEvidenceRunIds(dataDir, WORKER_IDENTITY_PATTERN);
+}
+
+function matchingEvidenceRunIds(dataDir: string, pattern: RegExp): string[] | undefined {
   let kept: Set<string>;
   try { kept = new Set(legacyRunsBeside(dataDir)); } catch { return undefined; } // an unreadable list: uncertain
-  const own = evidenceIdsIn(join(dataDir, 'runs'));
+  const own = evidenceIdsIn(join(dataDir, 'runs'), pattern);
   // Every listed task resolves to the same legacy directory, `.ai/cezar/` beside `dataDir`.
-  const legacy = kept.size === 0 ? [] : evidenceIdsIn(join(runDataDir(dataDir, [...kept][0]!), 'runs'));
+  const legacy = kept.size === 0 ? [] : evidenceIdsIn(join(runDataDir(dataDir, [...kept][0]!), 'runs'), pattern);
   if (own === undefined || legacy === undefined) return undefined;
   return [...new Set([...own, ...legacy.filter(id => kept.has(id))])];
 }
 
-function evidenceIdsIn(dir: string): string[] | undefined {
+function evidenceIdsIn(dir: string, pattern: RegExp): string[] | undefined {
   try {
     if (!lstatSync(dir).isDirectory() || realpathSync(dir) !== resolve(dir)) return undefined;
     return readdirSync(dir).flatMap(name => {
-      const match = /^([0-9a-f-]{36})\.(?:identity|execution|processes)\.json(?:\..*\.tmp)?$/i.exec(name);
+      const match = pattern.exec(name);
       return match && z.string().uuid().safeParse(match[1]).success ? [match[1]!] : [];
     });
   } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : undefined; }
