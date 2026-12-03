@@ -9,8 +9,8 @@
 //   SETTLED <head>  no app is reviewing the head and no thread is unresolved: stop
 //                   watching for reviews (exit 0)
 //   PENDING <head>  an app can still post on the head: run it again in 5 minutes (exit 1)
-//   THREADS <head>  a review thread is unresolved: answer it; the reviewer or the
-//                   owner resolves it (exit 1)
+//   THREADS <head>  a review thread is unresolved: answer it; the owner resolves it,
+//                   or resolve-codex-thread.cjs resolves a Codex thread (exit 1)
 // An error exits 2. Each app reads its state from the signals it leaves on GitHub.
 // Replacing a review app changes only REVIEW_APPS.
 const { execFileSync } = require('node:child_process');
@@ -120,7 +120,7 @@ async function decideReviews({ github, read, owner, repo, pullNumber, now = Date
 const NEXT_STEP = {
   settled: 'No review app can post on this head. Stop watching for reviews; run this again after the next push.',
   pending: 'A review can still arrive. Run this again in 5 minutes with a timer wait: a pr wait does not wake on reviews.',
-  threads: 'Answer each thread you have not answered. The reviewer or the owner resolves it; an answered thread does not stop a hand-off.',
+  threads: 'Answer each thread you have not answered. The owner resolves it; with merge authority, resolve a Codex thread with resolve-codex-thread.cjs. An answered thread does not stop a hand-off.',
 };
 
 function gh(...args) {

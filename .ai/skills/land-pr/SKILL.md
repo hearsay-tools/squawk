@@ -54,6 +54,10 @@ Each item must hold at the same current head:
    `node .github/scripts/review-apps.cjs --pr <n>`. Require `SETTLED H`: zero
    unresolved threads, including outdated and human threads, and no review app
    that can still post on `H`. An earlier verdict is not evidence for this gate.
+   With merge authority, resolve a Codex thread only through
+   `node .github/scripts/resolve-codex-thread.cjs` after Codex answers `👍`
+   ([Review apps](../../../docs/sdlc/ci.md#review-apps)), and record the answer's
+   link in the PR body or campaign state. Every other thread stays for the owner.
    Queue admission reads the same threads again
    ([merge-queue-admission.cjs](../../../.github/scripts/merge-queue-admission.cjs)).
    `needs-qa` has `qa-approved` when present.
