@@ -185,6 +185,15 @@ export class HumanWaits {
     this.host.waitEngine.cancel(runId, ids, { onCommitFailure: 'skip', log: `[hsq] human wait checkpoint failed` });
   }
 
+  /** A question that closes unanswered leaves no wait shown for it (hearsay-tools/squawk#4797): the
+   *  agent's human wait shown as its `askSeq` settles `cancelled`, so no card or Question tab stays
+   *  on a closed question. A refused write throws, so the close stays pending for the next sweep. */
+  withdrawQuestionWaits(runId: string, askSeq: number): void {
+    const ids = WAIT_KINDS.human.selectOpen(this.context.store.getRun(runId)?.waits ?? [])
+      .filter(wait => !isSquawkHumanWait(wait) && wait.askSeq === askSeq).map(wait => wait.id);
+    if (ids.length) this.host.waitEngine.cancel(runId, ids);
+  }
+
   /** Whether a closing session leaves the run waits to park on. Squawk's own human waits end with the
    *  session, even when the store refused their cancellation (`withdrawSquawkHumanWaits`). */
   holdsAgentWaits(runId: string): boolean {

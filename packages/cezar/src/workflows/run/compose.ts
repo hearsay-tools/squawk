@@ -276,6 +276,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     providerOwnsInboxInput: (id, inputId) => modules.inboxClaims.providerOwnsInboxInput(id, inputId), reconcileWorkerWaits: id => host.reconcileWorkerWaits(id),
     openHumanAlias: (id, state, via, card) => modules.humanWaits.openHumanAlias(id, state, via, card), prepareHumanAsk: state => modules.humanWaits.prepareHumanAsk(state),
     markHumanWaitSurfaced: (id, wait, card) => modules.humanWaits.markHumanWaitSurfaced(id, wait, card), withdrawSquawkHumanWaits: id => modules.humanWaits.withdrawSquawkHumanWaits(id),
+    withdrawQuestionWaits: (id, askSeq) => modules.humanWaits.withdrawQuestionWaits(id, askSeq),
     routeWorkerQuestion: id => modules.workerQuestions.routeWorkerQuestion(id), noticeParkedWorker: id => modules.workerQuestions.noticeParkedWorker(id),
     retireUnreadParentQuestion: (id, request) => modules.workerQuestions.retireUnreadParentQuestion(id, request),
     deleteUnreadInput: (id, input) => { host.active.get(id)?.inputState.forgetUnreadInput(input); },

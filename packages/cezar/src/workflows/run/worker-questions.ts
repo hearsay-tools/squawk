@@ -34,6 +34,7 @@ interface WorkerQuestionsHost {
   prepareHumanAsk(state: ActiveRun): void;
   markHumanWaitSurfaced(id: string, wait: HumanWaitEntry, card?: AskRequest): void;
   withdrawSquawkHumanWaits(id: string): void;
+  withdrawQuestionWaits(id: string, askSeq: number): void;
   routeWorkerQuestion(id: string): void;
   noticeParkedWorker(id: string): void;
   retireUnreadParentQuestion(id: string, request: string): void;
@@ -178,14 +179,18 @@ export class WorkerQuestions {
     this.context.store.eventLog.appendEvent(workerId, { type: 'worker-question-undelivered', askSeq, reason: reason ?? 'the parent could not take it' });
   }
 
-  /** The worker's pending question closes unanswered (hearsay-tools/cezarion#2410), and Squawk's own
-   *  human wait for it goes. Idempotent: a question that already closed is left alone. */
+  /** The worker's pending question closes unanswered (hearsay-tools/cezarion#2410): the agent's wait
+   *  shown for it and Squawk's own human wait go. Idempotent: a question that already closed is left
+   *  alone. */
   closeQuestion(workerId: string, askSeq: number, reason: QuestionCloseReason, detail?: string): void {
     if (this.context.store.transcriptFacts.transcriptFacts(workerId).pendingAsk?.seq !== askSeq) return;
     // An answer accepted for it and not yet taken goes first, so no later turn reads it as an
-    // unrelated message. A failed write leaves the question pending for the next sweep.
-    try { for (const id of this.queuedAnswerIds(workerId)) this.host.retireUnreadParentQuestion(workerId, id); }
-    catch (error) { console.warn(`[hsq] worker question not closed: ${error instanceof Error ? error.message : String(error)}`); return; }
+    // unrelated message, and the wait shown for it goes before the close (hearsay-tools/squawk#4797).
+    // A failed write leaves the question pending for the next sweep.
+    try {
+      for (const id of this.queuedAnswerIds(workerId)) this.host.retireUnreadParentQuestion(workerId, id);
+      this.host.withdrawQuestionWaits(workerId, askSeq);
+    } catch (error) { console.warn(`[hsq] worker question not closed: ${error instanceof Error ? error.message : String(error)}`); return; }
     if (detail) this.context.store.eventLog.appendEvent(workerId, { type: 'note', tone: 'warning', message: `Question not delivered to the parent: ${detail}.` });
     this.context.store.eventLog.appendEvent(workerId, { type: 'human-ask-closed', askSeq, reason });
     this.host.withdrawSquawkHumanWaits(workerId);
