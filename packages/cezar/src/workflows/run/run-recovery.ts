@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -41,6 +42,9 @@ interface RunRecoveryHost {
   finishNonWorkerExecution(id: string): void;
   pump(): Promise<void>; recover(family?: string): Promise<void>;
 }
+
+const uuidSchema = z.uuid();
+function isUuid(id: string): boolean { return uuidSchema.safeParse(id).success; }
 
 export class RunRecovery {
   /** What the recovery in progress covers: every run at boot (`family` undefined), or the one
@@ -90,21 +94,21 @@ export class RunRecovery {
     // has no live/deferred anchor, but orphan settlement still appends its lifecycle event.
     // Prepare only eligible starting generations' families before any repair mutation;
     // retain IDs, never an ownership or execution snapshot, across readiness.
-    const { orphanWorkerIds, orphanFactIds } = this.collectOrphanWorkerGenerations(familyRootId, inScope);
+    const { orphanIds, orphanFactIds } = this.collectOrphanGenerations(familyRootId, inScope);
     await this.context.store.transcriptFacts.prepareTranscriptFacts(orphanFactIds);
     if (this.context.disposed()) return;
     this.familyReconciler.setRecoveryFactsPending(false);
     // Recovery reads the live set (#779): `listRuns()` is the runs `open` loaded by the `live`
-    // column, and finished runs have nothing to recover. The worker passes below go through
-    // indexed queries instead.
+    // column, and finished runs have nothing to recover. The orphan passes below also scan
+    // `runs/*.execution.json` and indexed worker IDs.
     this.recoverUnreadInputs(inScope);
     // #469: a generation whose processes died with the old controller is finalized first, so it
     // re-launches through the ordinary Continue path; live task scratch is retained.
-    // Any worker, finished or not, may hold a generation a dead controller left `starting`. Its
-    // private proof is read first, so only those workers' records are decoded: settling and
+    // Any task, finished or not, may hold a generation a dead controller left `starting`. Its
+    // private proof is read first, so only those tasks' records are decoded: settling and
     // re-probing are no-ops for every other proof phase.
-    // Another process's workers are its own to settle.
-    this.settleOrphanWorkerGenerations(orphanWorkerIds, inScope);
+    // Another process's tasks are its own to settle.
+    this.settleOrphanGenerations(orphanIds, inScope);
     this.host.reconcileWorkerWaits(familyRootId);
     const live = this.context.store
       .queries.listRuns()
@@ -170,23 +174,38 @@ export class RunRecovery {
     return adoption;
   }
 
-  /** The workers in scope whose generation a dead controller left `starting`, and the members of
-   *  their families, whose transcript facts recovery prepares before it settles them. */
-  private collectOrphanWorkerGenerations(
+  /** The tasks in scope whose generation a dead controller left `starting`, and the members of
+   *  their families, whose transcript facts recovery prepares before it settles them. Scans
+   *  `listRuns()`, `listWorkerIds()`, and `runs/*.execution.json` (E4 S5). */
+  private collectOrphanGenerations(
     familyRootId: string | undefined,
     inScope: (run: RunRecord) => boolean,
-  ): { orphanWorkerIds: string[]; orphanFactIds: Set<string> } {
-    const workerIds = familyRootId === undefined ? this.context.store.queries.listWorkerIds() : this.context.store.queries.listWorkersOf(familyRootId).map((run) => run.id);
-    const orphanWorkerIds: string[] = [];
+  ): { orphanIds: string[]; orphanFactIds: Set<string> } {
+    const candidateIds = familyRootId === undefined
+      ? new Set([
+        ...this.context.store.queries.listRuns().map(run => run.id),
+        ...this.context.store.queries.listWorkerIds(),
+        ...(this.context.store.taskExecutions.listExecutionRunIds() ?? []),
+      ])
+      : new Set(this.context.store.queries.listFamilyRunIds(familyRootId));
+    const orphanIds: string[] = [];
     const orphanFactIds = new Set<string>();
-    for (const id of workerIds) {
-      if (this.context.store.workerExecutions.readWorkerExecution(id)?.phase !== 'starting' || this.context.store.claims.writeRefusal(id)) continue;
+    for (const id of candidateIds) {
+      if (!isUuid(id)) continue;
+      if (this.context.store.taskExecutions.readTaskExecution(id)?.phase !== 'starting' || this.context.store.claims.writeRefusal(id)) continue;
       const run = this.context.store.getRun(id);
-      if (run?.delegation?.role !== 'worker' || !inScope(run)) continue;
-      orphanWorkerIds.push(id);
-      for (const member of this.context.store.queries.listFamilyRunIds(run.delegation.parentRunId)) orphanFactIds.add(member);
+      if (!run || run.delegation?.role === 'invalid' || !inScope(run)) continue;
+      orphanIds.push(id);
+      const familyRoot = run.delegation?.role === 'worker'
+        ? run.delegation.parentRunId
+        : run.delegation?.role === 'root' ? run.id : undefined;
+      if (familyRoot !== undefined) {
+        for (const member of this.context.store.queries.listFamilyRunIds(familyRoot)) orphanFactIds.add(member);
+      } else {
+        orphanFactIds.add(id);
+      }
     }
-    return { orphanWorkerIds, orphanFactIds };
+    return { orphanIds, orphanFactIds };
   }
 
   /** Recovery's first pass over the live set: the input state a dead controller left behind. */
@@ -211,11 +230,11 @@ export class RunRecovery {
   }
 
   /** Settles each orphaned `starting` generation, or re-probes it when its proof does not settle. */
-  private settleOrphanWorkerGenerations(orphanWorkerIds: string[], inScope: (run: RunRecord) => boolean): void {
-    for (const id of orphanWorkerIds) {
+  private settleOrphanGenerations(orphanIds: string[], inScope: (run: RunRecord) => boolean): void {
+    for (const id of orphanIds) {
       const run = this.context.store.getRun(id);
       if (!run || !inScope(run)) continue;
-      if (this.context.store.workerExecutions.readWorkerExecution(id)?.phase === 'starting' && !this.context.store.claims.writeRefusal(id) &&
+      if (this.context.store.taskExecutions.readTaskExecution(id)?.phase === 'starting' && !this.context.store.claims.writeRefusal(id) &&
         !this.host.settleOrphanedWorkerExecution(id)) this.host.orphans.armOrphanReprobe(id);
     }
   }

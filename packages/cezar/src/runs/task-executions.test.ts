@@ -135,19 +135,24 @@ describe('RunStore.taskExecutions core topic', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it('reads tri-state execution records and keeps plain task spawnScope disabled in S2', () => {
-    const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
-    expect(store.taskExecutions.spawnScope(run.id)).toBeUndefined();
-    expect(store.taskExecutions.readTaskExecutionState(run.id)).toBe('absent');
+  it('reads tri-state execution records and returns spawnScope for plain, project, shared, and worker tasks', () => {
+    const owned = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
+    const project = store.createRun({ title: 'project', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    expect(store.taskExecutions.spawnScope(owned.id)).toBeDefined();
+    expect(store.taskExecutions.spawnScope(project.id)).toBeDefined();
+    expect(store.taskExecutions.spawnScope('not-a-uuid')).toBeUndefined();
+    expect(store.taskExecutions.spawnScope(randomUUID())).toBeUndefined();
+    expect(store.taskExecutions.readTaskExecutionState(owned.id)).toBe('absent');
 
     const generation = randomUUID();
-    store.taskExecutions.writeTaskExecution(run.id, { generation, phase: 'complete' }, true);
-    expect(store.taskExecutions.readTaskExecutionState(run.id)).toEqual({ generation, phase: 'complete' });
+    store.taskExecutions.writeTaskExecution(owned.id, { generation, phase: 'complete' }, true);
+    expect(store.taskExecutions.readTaskExecutionState(owned.id)).toEqual({ generation, phase: 'complete' });
+    expect(store.taskExecutions.listExecutionRunIds()).toEqual([owned.id]);
 
-    const path = store.taskExecutions.executionPath(run.id);
+    const path = store.taskExecutions.executionPath(owned.id);
     chmodSync(path, 0o644);
-    expect(store.taskExecutions.readTaskExecutionState(run.id)).toBe('unknown');
-    expect(store.taskExecutions.readTaskExecution(run.id)).toBeUndefined();
+    expect(store.taskExecutions.readTaskExecutionState(owned.id)).toBe('unknown');
+    expect(store.taskExecutions.readTaskExecution(owned.id)).toBeUndefined();
   });
 
   it('reads scope records with both worker and task Windows job names', () => {

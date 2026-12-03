@@ -170,6 +170,7 @@ export interface TaskExecutions {
   scopePath(id: string, write?: boolean): string;
   readTaskExecution(id: string): WorkerExecution | undefined;
   readTaskExecutionState(id: string): WorkerExecution | 'absent' | 'unknown';
+  listExecutionRunIds(): string[] | undefined;
   writeTaskExecution(id: string, proof: WorkerExecution, fresh?: boolean): void;
   readTaskProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
   readTaskScope(id: string): ScopeRecord | 'absent' | 'unknown';
@@ -179,9 +180,10 @@ export interface TaskExecutions {
   taskResourceHolders(id: string, generation: string, resourceId?: string, opts?: { admittingQueued?: boolean }): 'safe' | number[];
   retainTaskScratchCleanup(id: string): void;
   taskScratchResourcesSafe(id: string, generation: string, resourceId?: string): boolean;
+  plainScopeOnlyScratchSafe(id: string): boolean;
   commitTaskExecutionStart(id: string): string;
   appendTaskProcess(id: string, generation: string, pid: number, pgid?: number): boolean;
-  commitTaskExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean }): boolean;
+  commitTaskExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean; publish?: boolean }): boolean;
 }
 
 /** A worker's execution, scope and processes (`delegation/worker-executions.ts`, `store.workerExecutions`). */

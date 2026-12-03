@@ -6,7 +6,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PreviewStopRequest, PreviewStopResult, PreviewClientMessage, PreviewQuality, PreviewServer, PreviewServerMessage, PreviewStateMessage } from '@open-mercato/cezar-contract';
 
-import type { RunAccess, RunEventLog, RunLookup, WorkerExecutions } from '../runs/ports.ts';
+import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../runs/ports.ts';
 import { recordAgentBrowser } from './agent-marker.ts';
 import { attachedSchema, ChromiumMissingError, launchBrowser, readOsRelease, waitForExit, type BrowserExit, type BrowserHandle } from './browser-launch.ts';
 import { AgentCdpLink, type AgentClient } from './cdp-proxy.ts';
@@ -32,7 +32,7 @@ export type RunContext = {
   title: string;
   worktreePath: string;
   dataDir: string;
-  store: RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Partial<{ readonly claims: Pick<RunAccess, 'writeRefusal'>; readonly workerExecutions: Pick<WorkerExecutions, 'spawnScope'> }>;
+  store: RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Partial<{ readonly claims: Pick<RunAccess, 'writeRefusal'>; readonly taskExecutions: Pick<TaskExecutions, 'spawnScope'>; readonly workerExecutions: Pick<WorkerExecutions, 'spawnScope'> }>;
 };
 
 export type PreviewTarget = { port: number } | { url: string } | { agent: true };
@@ -223,8 +223,9 @@ export class PreviewHost implements PreviewHostLike {
     const previous = entry.servers.get(port);
     if (owned(previous) && this.stopping.has(previous)) return;
     if (this.heldByOther(entry, server)) return;
-    // A worker's preview server is the worker's: it starts in its scope, so destroy ends it (ADR 0032).
-    const dev = this.deps.createServer({ server, worktreePath: entry.ctx.worktreePath, dir: this.runDir(entry.ctx), scope: entry.ctx.store.workerExecutions?.spawnScope(entry.ctx.runId) });
+    // Every task's preview server starts in its task scope, so delete/remove-worktree ends it (E4 S5, ADR 0032).
+    const scope = entry.ctx.store.taskExecutions?.spawnScope(entry.ctx.runId) ?? entry.ctx.store.workerExecutions?.spawnScope(entry.ctx.runId);
+    const dev = this.deps.createServer({ server, worktreePath: entry.ctx.worktreePath, dir: this.runDir(entry.ctx), scope });
     // A DevServer is born `starting` without emitting it, so the host records that transition, before
     // it reserves the port: a refused record write leaves no live entry and no held port behind.
     try { this.recordState(entry, port, 'starting', dev); }

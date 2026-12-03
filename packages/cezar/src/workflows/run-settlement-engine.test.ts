@@ -15,7 +15,7 @@ import type { RunLifecycleEvents } from '../runs/lifecycle.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import { worktreeDiff } from '../git-worktree.ts';
-import { deletionRefusal } from '../runs/removal-slots.ts';
+import { TaskScratchCleanup } from '../runs/scratch-cleanup.ts';
 
 sealTestRunners();
 
@@ -23,14 +23,6 @@ vi.mock('../git-worktree.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../git-worktree.ts')>(),
   worktreeDiff: vi.fn(async () => 'a changed file'),
 }));
-
-vi.mock('../runs/removal-slots.ts', async importOriginal => {
-  const actual = await importOriginal<typeof import('../runs/removal-slots.ts')>();
-  return {
-    ...actual,
-    deletionRefusal: vi.fn((...args: Parameters<typeof actual.deletionRefusal>) => actual.deletionRefusal(...args)),
-  };
-});
 
 /** Success settlement through the public manager: completion deferral, usage-limit holds and
  *  disposal cross RunFinish, the session and the manager. `run-settlement.test.ts` covers what
@@ -513,7 +505,7 @@ describe('successful run settlement on the engine', () => {
       });
 
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      vi.mocked(deletionRefusal).mockImplementation(() => { throw new Error('injected: scratch gate exploded'); });
+      const scheduleSpy = vi.spyOn(TaskScratchCleanup.prototype, 'schedule').mockImplementation(() => { throw new Error('injected: scratch gate exploded'); });
       runnerHook.runner = {
         backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
         run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => {},
@@ -538,7 +530,7 @@ describe('successful run settlement on the engine', () => {
         });
         expect(warn).toHaveBeenCalled();
       } finally {
-        vi.mocked(deletionRefusal).mockReset();
+        scheduleSpy.mockRestore();
         warn.mockRestore();
         stop();
       }

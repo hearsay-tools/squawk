@@ -116,20 +116,25 @@ export class RunStart {
   /** Read and hydrate mutable queued input in the same synchronous tick as dequeue. */
   launchQueuedRun(runId: string, job: PendingJob | undefined, continuation: PendingContinuation | undefined): void {
     if (continuation) {
-      void (async () => {
-        const hydrated = this.queuedInput.hydrateQueuedContinuation(runId, continuation);
-        await this.context.work.track('runContinuation', this.host.runContinuation(
-          runId,
-          hydrated.stepId,
-          hydrated.sessionId,
-          hydrated.backend,
-          hydrated.prompt,
-          hydrated.images,
-          hydrated.persistedImages,
-          hydrated.persistedAttachments,
-        ));
-      })().catch((err: unknown) => this.continuationAcceptance.failCrashedContinuation(runId, err))
-        .finally(() => this.workerExecutions.finishWorkerExecution(runId));
+      void this.context.work.track('runContinuation', (async () => {
+        try {
+          const hydrated = this.queuedInput.hydrateQueuedContinuation(runId, continuation);
+          await this.host.runContinuation(
+            runId,
+            hydrated.stepId,
+            hydrated.sessionId,
+            hydrated.backend,
+            hydrated.prompt,
+            hydrated.images,
+            hydrated.persistedImages,
+            hydrated.persistedAttachments,
+          );
+        } catch (err: unknown) {
+          this.continuationAcceptance.failCrashedContinuation(runId, err);
+        } finally {
+          await this.workerExecutions.finishWorkerExecution(runId);
+        }
+      })());
       return;
     }
     if (!job) return;
@@ -137,20 +142,24 @@ export class RunStart {
     // or a stacked message that landed while the run waited is honored. Entered
     // in the same synchronous tick as the `pendingJobs.delete` above, so no
     // handler can observe a half-dequeued run.
-    void (async () => {
-      const input = this.queuedInput.hydrateQueuedInput(runId, atTaskHead.jobInput(job));
-      await this.context.work.track('execute', this.host.execute(runId, atTaskHead.jobWorkflow(job), input, job.startAt));
-    })().catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err);
-      this.host.move(runId, 'fail-crash', { error: `engine crashed: ${message}` });
-      const state = this.host.active.get(runId);
-      if (state) {
-        clearIdleTimer(state);
-        clearAutosaveTimer(state);
+    void this.context.work.track('execute', (async () => {
+      try {
+        const input = this.queuedInput.hydrateQueuedInput(runId, atTaskHead.jobInput(job));
+        await this.host.execute(runId, atTaskHead.jobWorkflow(job), input, job.startAt);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.host.move(runId, 'fail-crash', { error: `engine crashed: ${message}` });
+        const state = this.host.active.get(runId);
+        if (state) {
+          clearIdleTimer(state);
+          clearAutosaveTimer(state);
+        }
+        this.line.unmarkStarting(runId);
+        this.host.dropActive(runId);
+      } finally {
+        await this.workerExecutions.finishWorkerExecution(runId);
       }
-      this.line.unmarkStarting(runId);
-      this.host.dropActive(runId);
-    }).finally(() => this.workerExecutions.finishWorkerExecution(runId));
+    })());
   }
 
 }

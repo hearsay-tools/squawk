@@ -194,9 +194,14 @@ export class ContinuationAcceptance {
         ...queuedPatch,
       }, undefined, conversation, workerOverride, identityStaged);
     }
-    this.context.store.archive.setArchived(runId, false);
-    this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
-    this.context.store.persistence.flush();
+    try {
+      this.context.store.archive.setArchived(runId, false);
+      this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
+      this.context.store.persistence.flush();
+    } catch (error) {
+      void this.host.finishWorkerExecution(runId);
+      throw error;
+    }
     return undefined;
   }
 
@@ -283,7 +288,12 @@ export class ContinuationAcceptance {
     if (run.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, exit, acceptedPatch, continuationStep, conversation, workerOverride, false);
     }
-    this.context.store.move(runId, exit, { ...acceptedPatch, ...this.nonWorkerRevisionPatch(runId, run) });
+    try {
+      this.context.store.move(runId, exit, { ...acceptedPatch, ...this.nonWorkerRevisionPatch(runId, run) });
+    } catch (error) {
+      void this.host.finishWorkerExecution(runId);
+      throw error;
+    }
   }
 
   private dispatchAcceptedContinuation(runId: string, toLine: boolean, stepId: string,
@@ -298,9 +308,15 @@ export class ContinuationAcceptance {
       return { ok: true };
     }
     this.line.markStarting(runId);
-    void this.context.work.track('runContinuation', this.host.runContinuation(runId, stepId, resumeSessionId, targetRunner, prompt, images))
-      .catch((err: unknown) => this.failCrashedContinuation(runId, err))
-      .finally(() => this.host.finishWorkerExecution(runId));
+    void this.context.work.track('runContinuation', (async () => {
+      try {
+        await this.host.runContinuation(runId, stepId, resumeSessionId, targetRunner, prompt, images);
+      } catch (err: unknown) {
+        this.failCrashedContinuation(runId, err);
+      } finally {
+        await this.host.finishWorkerExecution(runId);
+      }
+    })());
     return { ok: true };
   }
 

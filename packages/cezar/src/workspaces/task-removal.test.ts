@@ -743,7 +743,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       return latest!;
     }
 
-    it('creates plain owned receipt + marker, handles reclaim -> rematerialize -> Continue -> DELETE, remove-worktree, and writes no S5 sidecars', async () => {
+    it('creates plain owned receipt + marker, handles reclaim -> rematerialize -> Continue -> DELETE, remove-worktree, and writes/cleans S5 sidecars', async () => {
       const baseSha = git(root, 'rev-parse', 'HEAD');
       const manager = createFixtureManager(store, root);
 
@@ -759,7 +759,12 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const loc = await receiptLocation(root, owned);
       expect((await readReceipt(loc))?.workspace.kind).toBe('owned-isolated');
       expect(await readIdentityFile(join(await liveGitDir(root, owned), 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
-      expect(sidecarsFor(projectPaths(root).write, run.id)).toEqual([]);
+      // E4 S5: plain tasks write execution, processes, and scope sidecars (and DELETE removes them).
+      expect(sidecarsFor(projectPaths(root).write, run.id).sort()).toEqual([
+        `${run.id}.execution.json`,
+        `${run.id}.processes.json`,
+        `${run.id}.scope.json`,
+      ]);
 
       // Reclaim directory -> branch & receipt kept, reclaimedAt stamped.
       expect(await reclaimWorktree(root, store, store.getRun(run.id)!, { home })).toEqual(expect.any(String));
@@ -775,15 +780,17 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(existsSync(owned.path)).toBe(true);
       expect(await verifyOwnedWorkspace(root, continued)).toEqual(owned);
       expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
-      expect(sidecarsFor(projectPaths(root).write, run.id)).toEqual([]);
+      expect(store.taskExecutions.readTaskExecution(run.id)?.phase).toBe('complete');
 
-      // DELETE removes worktree, branch, and run cleanly after rematerialization.
+      // DELETE removes worktree, branch, run, and all S5 sidecars cleanly after rematerialization.
       const deleted = await removeTaskWorkspace(root, store, run.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
       expect(deleted).toMatchObject({ state: 'complete', remaining: [] });
       expect(store.retention.deleteRun(run.id)).toBe(true);
+      store.persistence.flush();
       expect(existsSync(owned.path)).toBe(false);
       expect(branchExists(root, owned.branch)).toBe(false);
       expect(store.getRun(run.id)).toBeUndefined();
+      expect(sidecarsFor(projectPaths(root).write, run.id)).toEqual([]);
 
       // 2. Create -> remove-worktree removes worktree & branch cleanly while keeping the run record.
       const forRm = manager.startRun(workflow, { task: 'mock:cezar-done remove wt' });
@@ -797,7 +804,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       expect(store.getRun(forRm.id)?.worktreePath).toBeUndefined();
     });
 
-    it('sets project workspace for --no-worktree and non-Git tasks without receipts or sidecars, and deletes cleanly', async () => {
+    it('sets project workspace for --no-worktree and non-Git tasks without receipts, writes S5 sidecars, and deletes cleanly', async () => {
       const baseSha = git(root, 'rev-parse', 'HEAD');
       const manager = createFixtureManager(store, root);
       const noWt = manager.startRun(workflow, { task: 'mock:cezar-done no worktree', worktree: false });
@@ -805,9 +812,15 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       const settledNoWt = await waitUntilSettled(manager, store, noWt.id);
       expect(settledNoWt.workspace).toEqual({ kind: 'project', path: realpathSync(root), baselineSha: baseSha });
       expect(existsSync(join(root, '.git', 'cezar-owned-workspaces'))).toBe(false);
-      expect(sidecarsFor(projectPaths(root).write, noWt.id)).toEqual([]);
+      expect(sidecarsFor(projectPaths(root).write, noWt.id).sort()).toEqual([
+        `${noWt.id}.execution.json`,
+        `${noWt.id}.processes.json`,
+        `${noWt.id}.scope.json`,
+      ]);
       expect(await removeTaskWorkspace(root, store, noWt.id, removeOpts())).toMatchObject({ state: 'complete', remaining: [] });
       expect(store.retention.deleteRun(noWt.id)).toBe(true);
+      store.persistence.flush();
+      expect(sidecarsFor(projectPaths(root).write, noWt.id)).toEqual([]);
       expect(existsSync(join(root, 'base.txt'))).toBe(true);
 
       const nonGit = mkdtempSync(join(tmpdir(), 'cez-s4-nongit-'));
@@ -819,9 +832,15 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
         expect(plain.workspace?.kind).toBe('owned');
         const settledNonGit = await waitUntilSettled(nonGitMgr, nonGitStore, plain.id);
         expect(settledNonGit.workspace).toEqual({ kind: 'project', path: realpathSync(nonGit) });
-        expect(sidecarsFor(projectPaths(nonGit).write, plain.id)).toEqual([]);
+        expect(sidecarsFor(projectPaths(nonGit).write, plain.id).sort()).toEqual([
+          `${plain.id}.execution.json`,
+          `${plain.id}.processes.json`,
+          `${plain.id}.scope.json`,
+        ]);
         expect(await removeTaskWorkspace(nonGit, nonGitStore, plain.id, removeOpts())).toMatchObject({ state: 'complete', remaining: [] });
         expect(nonGitStore.retention.deleteRun(plain.id)).toBe(true);
+        nonGitStore.persistence.flush();
+        expect(sidecarsFor(projectPaths(nonGit).write, plain.id)).toEqual([]);
       } finally {
         await drainFixtureManagers(nonGit);
         nonGitStore.close();

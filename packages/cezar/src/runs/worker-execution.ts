@@ -18,8 +18,9 @@ export const workerExecutionSchema = z.object({
   !(proof.abandoned && proof.neverMaterialized));
 export type WorkerExecution = z.infer<typeof workerExecutionSchema>;
 
-const WORKER_EVIDENCE_PATTERN = /^([0-9a-f-]{36})\.(?:identity|execution|processes)\.json(?:\..*\.tmp)?$/i;
+const WORKER_EVIDENCE_PATTERN = /^([0-9a-f-]{36})\.(?:identity|execution|processes|scope)\.json(?:\..*\.tmp)?$/i;
 const WORKER_IDENTITY_PATTERN = /^([0-9a-f-]{36})\.identity\.json(?:\..*\.tmp)?$/i;
+const TASK_EXECUTION_PATTERN = /^([0-9a-f-]{36})\.execution\.json$/i;
 
 /** Presence, not parseability, reserves scratch. Unknown evidence must never turn into an
  * orphan merely because runs.json was missing, partly salvaged, or unreadable. Undefined
@@ -33,6 +34,11 @@ export function workerEvidenceRunIds(dataDir: string): string[] | undefined {
 /** Orphan `<uuid>.identity.json` sidecars that refuse non-worker history deletion (E4 Decision 4). */
 export function workerIdentityRunIds(dataDir: string): string[] | undefined {
   return matchingEvidenceRunIds(dataDir, WORKER_IDENTITY_PATTERN);
+}
+
+/** UUIDs with a committed `<uuid>.execution.json` sidecar (used by restart orphan recovery, E4 S5). */
+export function taskExecutionRunIds(dataDir: string): string[] | undefined {
+  return matchingEvidenceRunIds(dataDir, TASK_EXECUTION_PATTERN);
 }
 
 function matchingEvidenceRunIds(dataDir: string, pattern: RegExp): string[] | undefined {
