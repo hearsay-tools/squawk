@@ -204,8 +204,8 @@ The inventory on `main` at `24bf0ced0` is in the epic's Agent context comment. A
 
 Slice A2 records `squeal status src/plugin/index.ts --json` (`.selection.testFiles`) before and
 after the `z` re-export, and so does each slice that adds to the kit. The re-export must not
-raise the count, because the main entry already loads `zod`. An answer whose `selection.reason`
-is `unsynced` is incomplete and is taken again.
+raise the count, because the main entry already loads `zod`. An answer whose `selection.complete`
+is not `true` is incomplete and is taken again.
 
 ## Case tables
 

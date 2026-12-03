@@ -36,11 +36,14 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 4. **`main` stays usable after each slice**, at shipped defaults.
 5. **Each step reports what Squeal selects.** A step that adds a port or moves a feature behind
    registration counts, before and after, the test files that Squeal selects for the files it
-   moves (`squeal status <path> --json`, `.selection.testFiles`; an answer with
-   `selection.reason` `unsynced` is incomplete). A split that keeps every module behind one
-   facade does not lower the count, and neither does a port that test fixtures still build in
-   full. A port lowers it only when its consumers import its type and the fixtures build only
-   the ports a test uses.
+   moves, and records the commit SHA. Count with `squeal status <path> --wait 60000 --json` and
+   read `.selection.testFiles | length` only when `.selection.complete` is `true`; otherwise ask
+   again. `selection.reason` does not say whether the count is complete. A split that keeps every
+   module behind one facade does not lower the count, and neither does a port that test fixtures
+   still build in full. A port lowers it only when its consumers import its type and the fixtures
+   build only the ports a test uses. Before a step sets a reduction target for a file, it measures
+   the folder floor: the count for a file in the same folder that no shared testkit imports (for
+   `features/`, `features/jobs/command.ts`). A target goes only on a file above that floor.
 
 ## Steps
 
