@@ -58,7 +58,7 @@ can have a different id on each runner, such as `implement-issue` or
 brief that names a skill, read that account's list:
 
 ```sh
-curl -s "$HSQ_COCKPIT_URL/api/v1/p/$HSQ_PROJECT_ID/runner-skills?runner=<runner>&account=<account>"
+curl -s "$HSQ_COCKPIT_URL/api/v1/p/$HSQ_PROJECT_ID/runner-skills?runner=<runner>&account=<account>&refresh=1"
 ```
 
 [Skills § Lists and accounts](../../../docs/areas/skills.md#lists-and-accounts)
