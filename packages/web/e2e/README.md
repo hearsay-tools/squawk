@@ -415,7 +415,7 @@ under the new values. The watcher logs why it stopped a server to `.ai/qa/test-e
 
 ## When browser specs run in CI
 
-Pull request CI (`pull_request_target`), merge-group jobs, `main` pushes without queue
+Pull request CI (`pull_request`), merge-group jobs, `main` pushes without queue
 proof, and manual dispatches run all eight full cockpit browser E2E shards and require
 `TEST_E2E_STATUS=passed`. Only merge groups keep the whole-shard rerun and flake reports. For local iteration on
 specific specs, run `squeal run browser <spec paths> --wait 60000`. See

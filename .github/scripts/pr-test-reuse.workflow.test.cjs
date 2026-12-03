@@ -22,10 +22,10 @@ test('queue suites always execute, PR Vitest selects with eight shards, and PR b
   const { jobs } = ci();
   const vitestJob = jobs.vitest, vitestStep = name => vitestJob.steps.find(s => s.id === name);
   assert.deepEqual(vitestJob.strategy.matrix.shard, [1, 2, 3, 4, 5, 6, 7, 8]);
-  for (const event of ['merge_group', 'pull_request_target', 'push', 'workflow_dispatch']) {
+  for (const event of ['merge_group', 'pull_request', 'push', 'workflow_dispatch']) {
     const ctx = context(event);
     assert.equal(evaluate(vitestJob.if, ctx), true, `vitest ${event}`);
-    assert.equal(evaluate(vitestStep('collect_pr').if, ctx), event === 'pull_request_target');
+    assert.equal(evaluate(vitestStep('collect_pr').if, ctx), event === 'pull_request');
     assert.equal(evaluate(vitestStep('record').if, ctx), event === 'merge_group');
   }
   const vitest = vitestStep('collect_pr');
@@ -36,14 +36,14 @@ test('queue suites always execute, PR Vitest selects with eight shards, and PR b
 
   const browserJob = jobs['cockpit-browser'];
   assert.deepEqual(browserJob.strategy.matrix.shard, [1, 2, 3, 4, 5, 6, 7, 8]);
-  for (const event of ['merge_group', 'pull_request_target', 'push', 'workflow_dispatch']) {
+  for (const event of ['merge_group', 'pull_request', 'push', 'workflow_dispatch']) {
     assert.equal(evaluate(browserJob.if, context(event)), true, `cockpit-browser ${event}`);
   }
   assert.equal(browserJob.steps.find(s => s.id === 'e2e-pr'), undefined, 'no PR browser selection step remains');
   const browserStep = name => browserJob.steps.find(s => s.id === name);
   const e2ePlain = browserStep('e2e_plain');
   const e2e = browserStep('e2e');
-  for (const event of ['merge_group', 'pull_request_target', 'push', 'workflow_dispatch']) {
+  for (const event of ['merge_group', 'pull_request', 'push', 'workflow_dispatch']) {
     const ctx = context(event);
     assert.equal(evaluate(e2ePlain.if, ctx), event !== 'merge_group', `e2e_plain ${event}`);
     assert.equal(evaluate(e2e.if, ctx), event === 'merge_group', `e2e ${event}`);
@@ -56,14 +56,14 @@ test('queue suites always execute, PR Vitest selects with eight shards, and PR b
 test('native PR suites keep immutable input resolution and block on a failed resolver', () => {
   const { jobs } = ci();
   const input = jobs['pr-test-input'];
-  assert.equal(input.steps[0].with.ref, '${{ github.workflow_sha }}');
+  assert.equal(input.steps[0].with.ref, '${{ github.event.pull_request.base.ref }}');
   assert.equal(input.steps[0].with['persist-credentials'], false);
   assert.deepEqual(input.permissions, { contents: 'read', 'pull-requests': 'read' });
-  for (const event of ['pull_request_target', 'merge_group', 'push', 'workflow_dispatch']) {
-    assert.equal(evaluate(input.if, context(event)), event === 'pull_request_target');
+  for (const event of ['pull_request', 'merge_group', 'push', 'workflow_dispatch']) {
+    assert.equal(evaluate(input.if, context(event)), event === 'pull_request');
   }
   for (const id of ['vitest', 'cockpit-browser']) {
-    const ctx = context('pull_request_target');
+    const ctx = context('pull_request');
     const checkout = jobs[id].steps.find(s => s.uses?.startsWith('actions/checkout@'));
     assert.equal(evaluate(checkout.with.ref, ctx), 'immutable-sha');
     assert.equal(checkout.with['persist-credentials'], false);

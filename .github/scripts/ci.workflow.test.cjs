@@ -29,7 +29,7 @@ test('the classifier and label-gate jobs fetch one commit, and history only for 
   assert.equal(classifyCheckout.with['fetch-depth'], 1, 'a depth of 0 fetches every branch and tag');
   const patchHistory = classify.steps.find(step => step.name === 'Fetch the history the patch check compares');
   const fetchesPatch = (event, valid = '') => runInNewContext(patchHistory.if, { github: { event_name: event }, steps: { 'resolve-dispatch': { outputs: { valid } } } });
-  assert.deepEqual(['push', 'merge_group', 'workflow_dispatch', 'pull_request_target'].map(event => fetchesPatch(event)), [false, false, false, true]);
+  assert.deepEqual(['push', 'merge_group', 'workflow_dispatch', 'pull_request'].map(event => fetchesPatch(event)), [false, false, false, true]);
   assert.equal(classify['timeout-minutes'], 5);
   assert.equal(classifyCheckout.with['persist-credentials'], false);
 
@@ -38,7 +38,7 @@ test('the classifier and label-gate jobs fetch one commit, and history only for 
   assert.equal(gatesCheckout.with['fetch-depth'], 1, 'a depth of 0 fetches every branch and tag');
   const baselineHistory = gates.steps.find(step => step.name === 'Fetch the history the baseline check compares');
   const fetchesBaseline = (event, valid = '') => runInNewContext(baselineHistory.if, { github: { event_name: event }, steps: { 'resolve-dispatch': { outputs: { valid } } } });
-  assert.deepEqual(['push', 'merge_group', 'workflow_dispatch', 'pull_request_target'].map(event => fetchesBaseline(event)), [false, false, false, true]);
+  assert.deepEqual(['push', 'merge_group', 'workflow_dispatch', 'pull_request'].map(event => fetchesBaseline(event)), [false, false, false, true]);
   assert.equal(fetchesBaseline('workflow_dispatch', 'true'), true, 'a dispatched release PR runs the baseline check');
   assert.equal(gates['timeout-minutes'], 5);
   assert.equal(gatesCheckout.with['persist-credentials'], false);
@@ -63,11 +63,11 @@ function runShell(command, env = {}, cwd = repoRoot) {
   return spawnSync('bash', ['-e', '-c', command], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, CANCELLED: 'false', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'success', TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'success', SURFACE_RESULT: 'success', CLONE_GATE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success', EVENT_NAME: 'pull_request_target', ...env },
+    env: { ...process.env, CANCELLED: 'false', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'success', TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'success', SURFACE_RESULT: 'success', CLONE_GATE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success', EVENT_NAME: 'pull_request', ...env },
   });
 }
 
-function runClassification({ apiOutput, fileObjects, changedFiles, apiFails = false, classifierFails = false, eventName = 'pull_request_target' }) {
+function runClassification({ apiOutput, fileObjects, changedFiles, apiFails = false, classifierFails = false, eventName = 'pull_request' }) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cezar-ci-workflow-'));
   const outputPath = path.join(tempDir, 'github-output');
   const ghPath = path.join(tempDir, 'gh');
@@ -140,15 +140,16 @@ test('the required aggregate depends on the cockpit browser job', () => {
 
 test('CI classifies pull request changes from a trusted base checkout', () => {
   const ci = workflow();
-  assert.ok(ci.on.pull_request_target, 'CI must use the trusted pull_request_target trigger');
-  assert.deepEqual(ci.on.pull_request_target.branches, ['main', 'release/**']);
+  assert.ok(ci.on.pull_request, 'CI must use the pull_request trigger');
+  assert.equal(ci.on.pull_request_target, undefined, 'CI must not declare pull_request_target');
+  assert.deepEqual(ci.on.pull_request.branches, ['main', 'release/**']);
   const job = ci.jobs['change-surface'];
   assert.ok(job, 'expected a change-surface job');
   assert.deepEqual(job.permissions, { contents: 'read', 'pull-requests': 'read' });
   assert.equal(job.outputs.surface, '${{ steps.classify.outputs.surface }}');
   const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
   assert.ok(checkout, 'expected a checkout step');
-  assert.equal(checkout.if, "github.event_name == 'pull_request_target' || github.event_name == 'merge_group' || steps['resolve-dispatch'].outputs.valid == 'true'");
+  assert.equal(checkout.if, "github.event_name == 'pull_request' || github.event_name == 'merge_group' || steps['resolve-dispatch'].outputs.valid == 'true'");
   assert.equal(checkout.with.ref, "${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || steps['resolve-dispatch'].outputs.base_sha }}");
   assert.equal(checkout.with['persist-credentials'], false);
   const classify = job.steps.find((step) => step.id === 'classify');
@@ -158,16 +159,18 @@ test('CI classifies pull request changes from a trusted base checkout', () => {
   assert.match(classify.run, /if ! files=/);
 });
 
-test('PR jobs use reviewed merge inputs from the trusted target workflow', () => {
+test('PR jobs use reviewed merge inputs without unsafe PR checkout opt-outs', () => {
   const ci = workflow();
-  for (const name of ['typecheck', 'unit-tests', 'build-and-package', 'vitest', 'cockpit-browser']) {
+  for (const name of ['typecheck', 'unit-tests', 'build-and-package', 'vitest', 'cockpit-browser', 'vitest-coverage-merge']) {
     const checkout = ci.jobs[name].steps.find((step) => step.uses?.startsWith('actions/checkout@'));
     if (['vitest', 'cockpit-browser'].includes(name)) {
       assert.match(checkout.with.ref, /needs\.pr-test-input\.outputs\.sha/);
+    } else if (name === 'vitest-coverage-merge') {
+      assert.match(checkout.with.ref, /format\('refs\/pull\/\{0\}\/merge', github\.event\.pull_request\.number\)/);
     } else {
       assert.match(checkout.with.ref, /format\('refs\/pull\/\{0\}\/merge', github\.event\.pull_request\.number \|\| inputs\.pr_number\)/);
     }
-    assert.equal(checkout?.with?.['allow-unsafe-pr-checkout'], true, `${name} must opt in to fork PR merge checkout explicitly`);
+    assert.equal(checkout?.with?.['allow-unsafe-pr-checkout'], undefined, `${name} must not opt in to unsafe PR checkout under pull_request`);
     assert.equal(checkout?.with?.['persist-credentials'], false, `${name} must not persist GITHUB_TOKEN into a PR checkout`);
   }
 });
@@ -289,7 +292,7 @@ test('docs-only PRs skip both matrices but cannot bypass the required build', ()
   for (const name of ['vitest', 'cockpit-browser']) {
     // Actions permits hyphens in property names; JavaScript requires brackets.
     const condition = ci.jobs[name].if.replace(/needs\.([a-z]+-[a-z]+)/g, "needs['$1']");
-    assert.equal(runInNewContext(condition, { github: { event_name: 'pull_request_target', event: { pull_request: { base: { ref: 'main' } } } }, cancelled: () => false, needs: {
+    assert.equal(runInNewContext(condition, { github: { event_name: 'pull_request', event: { pull_request: { base: { ref: 'main' } } } }, cancelled: () => false, needs: {
       'queue-proof': { result: 'success', outputs: { verified: 'false' } }, preflight: { result: 'success' },
       'change-surface': { outputs: { surface } }, 'classify-pr': { outputs: { bump_pr: 'false' } },
     } }), false, name);
@@ -311,7 +314,7 @@ test('docs-only PRs skip both matrices but cannot bypass the required build', ()
 
 test('classification is not a path filter and build-and-package follows queue proof and immutable inputs without surface skips', () => {
   const ci = workflow();
-  assert.equal(ci.on.pull_request_target.paths, undefined);
+  assert.equal(ci.on.pull_request.paths, undefined);
   assert.equal(ci.on.push.paths, undefined);
   assert.match(ci.jobs['build-and-package'].if, /!cancelled\(\)/);
   assert.deepEqual(ci.jobs['build-and-package'].needs, ['queue-proof', 'pr-test-input']);
@@ -484,7 +487,7 @@ test('bot-authored release/v* PRs skip Vitest and cockpit E2E via classify-pr fi
 test('CI runs on push to main and publishes dev snapshots from main', () => {
   const ci = workflow();
   assert.deepEqual(ci.on.push.branches, ['main']);
-  assert.equal(ci.concurrency.group, 'ci-${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}');
+  assert.equal(ci.concurrency.group, "ci-${{ github.workflow }}-${{ (github.event.pull_request.number || inputs.pr_number) && 'pr-' || '' }}${{ github.event.pull_request.number || inputs.pr_number || github.ref }}");
   assert.equal(ci.concurrency['cancel-in-progress'], true);
   const publishIf = ci.jobs['publish-snapshot'].if;
   assert.match(publishIf, /github\.ref == 'refs\/heads\/main'/);
@@ -541,7 +544,8 @@ test('verification bindings keep the final gate in CI and reserve local full bro
   assert.ok(prepare, 'same-repository PR snapshots must remain reachable');
   assert.equal(prepare.needs, 'verify');
   assert.deepEqual(prepare.permissions, { contents: 'read' });
-  assert.match(prepare.if, /pull_request_target/);
+  assert.match(prepare.if, /github\.event_name == 'pull_request'/);
+  assert.doesNotMatch(prepare.if, /pull_request_target/);
   assert.match(prepare.if, /head.repo.full_name == github.repository/);
   assert.doesNotMatch(JSON.stringify(prepare), /secrets\.|id-token|pull-requests: write/);
   assert.match(stepsText(prepare), /--pack-only/);
@@ -739,13 +743,13 @@ test('event routing keeps one PR verifier and preserves push/manual publication 
   const ci = workflow();
   for (const base of ['main']) {
     const authoritative = ['pull_request', 'pull_request_target'].filter(event => ci.on[event]?.branches.includes(base));
-    assert.deepEqual(authoritative, ['pull_request_target']);
+    assert.deepEqual(authoritative, ['pull_request']);
     assert.ok(ci.on.push.branches.includes(base));
   }
   assert.ok(Object.hasOwn(ci.on, 'workflow_dispatch'));
   for (const [event, ref, fork, prepare, publish] of [
-    ['pull_request_target', 'refs/heads/main', false, true, false],
-    ['pull_request_target', 'refs/heads/main', true, false, false],
+    ['pull_request', 'refs/heads/main', false, true, false],
+    ['pull_request', 'refs/heads/main', true, false, false],
     ['push', 'refs/heads/main', false, false, true],
     ['push', 'refs/heads/develop', false, false, false],
     ['workflow_dispatch', 'refs/heads/main', false, false, false],
@@ -806,7 +810,7 @@ async function baselineGateSources(script, eventName) {
   };
   const load = name => modules[name] ?? { checkPullRequest: async () => { checked = true; } };
   const run = new (async () => {}).constructor('require', 'context', 'github', 'core', 'process', script);
-  await run(load, { eventName, sha: 'workflow-sha' }, {}, {}, { env: { RUNNER_TEMP: os.tmpdir() } });
+  await run(load, { eventName, sha: 'workflow-sha', payload: { pull_request: { base: { ref: 'main' } } } }, {}, {}, { env: { RUNNER_TEMP: os.tmpdir() } });
   assert.ok(checked, `${eventName} must call the gate it loaded`);
   return shown;
 }
@@ -823,22 +827,23 @@ test('baseline growth is required through trusted pr-label-gates with default PR
   assert.equal(job.permissions.contents, 'read');
   assert.equal(job.permissions['pull-requests'], 'read');
   const check = job.steps[checkIndex];
-  assert.equal(check.if, "github.event_name == 'pull_request_target' || steps['resolve-dispatch'].outputs.valid == 'true'");
-  // The check measures from the merge base of the workflow commit and the PR head, so only the events
-  // that run it fetch history, and only that commit's.
+  assert.equal(check.if, "github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true'");
+  // The check measures from the merge base of the live base branch tip and the PR head, so only the events
+  // that run it fetch history.
   const history = job.steps.findIndex(step => step.name === 'Fetch the history the baseline check compares');
   assert.ok(checkoutIndex < history && history < checkIndex);
   assert.equal(job.steps[history].if, check.if);
-  assert.equal(job.steps[history].run, 'git fetch --no-tags --unshallow origin "$GITHUB_SHA"');
-  // The checkout is the event's base.sha, which can predate the gate; the workflow's own commit cannot.
+  assert.match(job.steps[history].run, /git fetch --no-tags --unshallow origin "\+refs\/heads\/\$\{BASE_REF\}:refs\/remotes\/origin\/\$\{BASE_REF\}"/);
+  assert.match(job.steps[history].run, /git fetch --no-tags --unshallow origin "\$GITHUB_SHA"/);
+  // The checkout is the event's base.sha, which can predate the gate; the fetched base branch tip cannot.
   // A dispatch runs at the dispatched PR head, so only the checked-out trusted base may supply its gate.
-  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request_target'), ['workflow-sha:.github/scripts/baseline-growth.cjs']);
+  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request'), ['refs/remotes/origin/main:.github/scripts/baseline-growth.cjs']);
   assert.deepEqual(await baselineGateSources(check.with.script, 'workflow_dispatch'), ['HEAD:.github/scripts/baseline-growth.cjs']);
   assert.ok(ci.jobs.preflight.needs.includes('pr-label-gates'));
   assert.ok(ci.jobs.verify.needs.includes('pr-label-gates'));
   assert.equal(ci.jobs.vitest.needs.includes('pr-label-gates'), false, 're-running a label gate must not re-run Vitest shards');
   assert.equal(ci.jobs['cockpit-browser'].needs.includes('pr-label-gates'), false);
-  assert.equal(ci.on.pull_request_target.types, undefined, 'label changes must not cancel and restart CI');
+  assert.equal(ci.on.pull_request.types, undefined, 'label changes must not cancel and restart CI');
 });
 
 test('the test line budget runs next to the baseline check from the same trusted commit', async () => {
@@ -856,14 +861,14 @@ test('the test line budget runs next to the baseline check from the same trusted
       'resolve-dispatch': { outputs: { valid } },
     },
   });
-  assert.equal(evalIf('pull_request_target', '', 'success', 'success'), true);
+  assert.equal(evalIf('pull_request', '', 'success', 'success'), true);
   assert.equal(evalIf('workflow_dispatch', 'true', 'success', 'success'), true);
   assert.equal(evalIf('workflow_dispatch', '', 'skipped', 'skipped'), false);
-  assert.equal(evalIf('pull_request_target', '', 'failure', 'skipped'), false);
-  assert.equal(evalIf('pull_request_target', '', 'success', 'failure'), false);
-  assert.equal(evalIf('pull_request_target', '', 'success', 'success', true), false);
+  assert.equal(evalIf('pull_request', '', 'failure', 'skipped'), false);
+  assert.equal(evalIf('pull_request', '', 'success', 'failure'), false);
+  assert.equal(evalIf('pull_request', '', 'success', 'success', true), false);
   const sources = ['.github/scripts/baseline-growth.cjs', '.github/scripts/test-budget.cjs'];
-  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request_target'), sources.map(s => `workflow-sha:${s}`));
+  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request'), sources.map(s => `refs/remotes/origin/main:${s}`));
   assert.deepEqual(await baselineGateSources(check.with.script, 'workflow_dispatch'), sources.map(s => `HEAD:${s}`));
 });
 
@@ -873,9 +878,9 @@ test('the patch check runs trusted workflow code after the history fetch for eve
   const historyIndex = job.steps.findIndex(step => step.name === 'Fetch the history the patch check compares');
   assert.ok(historyIndex >= 0 && checkIndex > historyIndex);
   const check = job.steps[checkIndex];
-  assert.equal(check.if, "github.event_name == 'pull_request_target'");
+  assert.equal(check.if, "github.event_name == 'pull_request'");
   assert.equal(check.with.retries, 0);
-  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request_target'), ['workflow-sha:.github/scripts/missing-patches.cjs']);
+  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request'), ['refs/remotes/origin/main:.github/scripts/missing-patches.cjs']);
 });
 
 test('the complexity gate runs the workflow commit and reads the pull request head as Git data', () => {
@@ -883,15 +888,16 @@ test('the complexity gate runs the workflow commit and reads the pull request he
   const job = ci.jobs['complexity-gate'];
   const checkouts = job.steps.filter(step => step.uses?.startsWith('actions/checkout@'));
   assert.equal(checkouts.length, 1);
-  // On pull_request_target github.sha is the current tip of the base branch. The event's base.sha is the
-  // tip from when the PR opened and can lack the scripts this workflow calls (hearsay-tools/cezarion#1834).
-  // In a merge group github.sha is the combined commit, which holds the pull request's own scripts, so the
-  // group's base SHA supplies the trusted code there.
-  assert.equal(checkouts[0].with.ref, '${{ github.event.merge_group.base_sha || github.sha }}');
+  // On pull_request github.sha is the synthetic merge commit and base.sha is the tip from when the PR
+  // opened (which can lack scripts, hearsay-tools/cezarion#1834), so base.ref checks out the current tip
+  // of the base branch. In a merge group github.sha is the combined commit, so the group's base SHA
+  // supplies the trusted code there.
+  assert.equal(checkouts[0].with.ref, '${{ github.event.merge_group.base_sha || github.event.pull_request.base.ref || github.sha }}');
   const { runInNewContext } = require('node:vm');
   // Actions expressions read a missing property as null, so optional chaining stands in for that.
   const ref = (event) => runInNewContext(checkouts[0].with.ref.replace(/^\$\{\{\s*|\s*\}\}$/g, '').replaceAll('.', '?.'), { github: { sha: 'workflow-sha', event } });
   assert.equal(ref({}), 'workflow-sha');
+  assert.equal(ref({ pull_request: { base: { ref: 'main' } } }), 'main');
   assert.equal(ref({ merge_group: { base_sha: 'group-base-sha' } }), 'group-base-sha');
   assert.equal(checkouts[0].with['persist-credentials'], false);
   assert.equal(checkouts[0].with['fetch-depth'], 1);
@@ -909,7 +915,7 @@ test('the complexity gate runs on pull requests, merge groups and bare dispatche
   const ci = workflow();
   const condition = ci.jobs['complexity-gate'].if.replace(/^\$\{\{\s*|\s*\}\}$/g, '');
   const runs = (eventName, prNumber = '') => runInNewContext(condition, { github: { event_name: eventName }, inputs: { pr_number: prNumber } });
-  assert.deepEqual(['pull_request_target', 'merge_group', 'push', 'workflow_dispatch'].map(event => runs(event)), [true, true, false, true]);
+  assert.deepEqual(['pull_request', 'merge_group', 'push', 'workflow_dispatch'].map(event => runs(event)), [true, true, false, true]);
   assert.equal(runs('workflow_dispatch', '42'), false, 'a dispatched release PR changes manifests only');
   const gate = ci.jobs.verify.steps.find(step => step.name === 'Require every verification job');
   assert.equal(gate.env.COMPLEXITY_GATE_RESULT, "${{ needs['complexity-gate'].result }}");
@@ -917,8 +923,8 @@ test('the complexity gate runs on pull requests, merge groups and bare dispatche
     EVENT_NAME: event, COMPLEXITY_GATE_RESULT: result, UNIT_TESTS_RESULT: 'success', BUILD_AND_PACKAGE_RESULT: 'success', VITEST_RESULT: 'success',
     COCKPIT_BROWSER_RESULT: 'success', CHANGE_SURFACE: 'full-matrix', BUMP_PR: 'false',
   }).status;
-  assert.equal(verify('pull_request_target', 'success'), 0);
-  for (const result of ['failure', 'cancelled', 'skipped', '']) assert.notEqual(verify('pull_request_target', result), 0, result);
+  assert.equal(verify('pull_request', 'success'), 0);
+  for (const result of ['failure', 'cancelled', 'skipped', '']) assert.notEqual(verify('pull_request', result), 0, result);
   for (const result of ['failure', 'cancelled', 'skipped', '']) assert.notEqual(verify('merge_group', result), 0, `merge_group ${result}`);
   assert.equal(verify('merge_group', 'success'), 0);
   assert.equal(verify('workflow_dispatch', 'skipped'), 0);
@@ -979,8 +985,8 @@ fi
   const run = (env, cwd = dir) => spawnSync('bash', ['-e', '-c', step.run], { cwd, encoding: 'utf8', env: {
     PR_READ_MARKER: path.join(bin, 'pr-read'),
     PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GH_TOKEN: 'unused',
-    GITHUB_REPOSITORY: 'owner/repo', PR_NUMBER: '7', EXPECTED_HEAD_SHA: head, EVENT_NAME: 'pull_request_target',
-    GITHUB_SHA: tip, FAKE_PR: JSON.stringify({ head: { sha: head }, labels: [] }), ...env,
+    GITHUB_REPOSITORY: 'owner/repo', PR_NUMBER: '7', EXPECTED_HEAD_SHA: head, EVENT_NAME: 'pull_request',
+    GITHUB_SHA: 'synthetic-merge-sha', FAKE_PR: JSON.stringify({ head: { sha: head }, labels: [] }), ...env,
   } });
   // A pull request from the fork point that adds the one bottom decision point, and the merge group
   // that the queue builds from the base tip and that pull request.
@@ -1107,7 +1113,7 @@ test('every complexity gate event works from a one-commit checkout and never fet
   const { prHead, groupHead } = f.queued(8);
   const lacksUnrelated = ({ git }) => assert.ok(!git('rev-list', '--all').split('\n').includes(unrelated), 'an unrelated branch was fetched');
 
-  const pr = gateCheckout(t, f, f.tip, 'pull_request_target');
+  const pr = gateCheckout(t, f, f.tip, 'pull_request');
   const failed = f.run({}, pr.work);
   assert.equal(failed.status, 1, failed.stdout + failed.stderr);
   assert.match(failed.stdout, /over: complexity 21 \(new function; limit 20\)/);
@@ -1146,7 +1152,7 @@ test('clone gate uses trusted tooling and is required for PRs and merge groups',
   assert.match(step.run, /node \.github\/scripts\/check-clones.cjs --base "\$base" --head "\$head"/);
   const verify = ci.jobs.verify.steps[0];
   assert.equal(verify.env.CLONE_GATE_RESULT, "${{ needs['clone-gate'].result }}");
-  for (const event of ['pull_request_target', 'merge_group']) {
+  for (const event of ['pull_request', 'merge_group']) {
     for (const status of ['failure', 'cancelled', 'skipped']) {
       assert.notEqual(runShell(verify.run, { EVENT_NAME: event, CLONE_GATE_RESULT: status }).status, 0);
     }

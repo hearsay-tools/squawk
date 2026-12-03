@@ -13,7 +13,7 @@ const yaml = require('yaml');
 
 const repoRoot = path.join(__dirname, '..', '..');
 const ci = () => yaml.parse(fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8'));
-const EVENTS = ['pull_request_target', 'workflow_dispatch', 'merge_group', 'push'];
+const EVENTS = ['pull_request', 'workflow_dispatch', 'merge_group', 'push'];
 const step = (job, id) => job.steps.find((s) => s.id === id || s.name === id);
 // Squeal's GitHub Action (hearsay-tools/squeal spec 018 D20) puts `squeal` on the PATH and never
 // fails the job. Like every action here it is pinned to a full commit SHA; the comment names its
@@ -72,7 +72,7 @@ test('only merge groups run the shard under squeal ci record; every other run as
   for (const [event, inputs, recording] of runs) {
     const ctx = context(event, inputs);
     const name = `${event} ${JSON.stringify(inputs)}`;
-    assert.equal(expression(collect.if, ctx), event !== 'pull_request_target' && !recording, `${name} collect`);
+    assert.equal(expression(collect.if, ctx), event !== 'pull_request' && !recording, `${name} collect`);
     for (const s of recorded) assert.equal(expression(s.if, ctx), recording, `${name} ${s.name}`);
   }
   assert.equal(record.env.VITEST_FILE_DURATION_CAP, collect.env.VITEST_FILE_DURATION_CAP);
@@ -85,7 +85,7 @@ test('only merge groups run the shard under squeal ci record; every other run as
   // The recorded command is the shard command without its own V8 coverage, which only the plain
   // command adds: Squeal's provider yields to a project's coverage (squeal spec 020 D13.1).
   const command = record.run.split('\n')[0];
-  const COVERAGE = " ${{ (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') && '--coverage.enabled' || '' }}";
+  const COVERAGE = " ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && '--coverage.enabled' || '' }}";
   assert.equal(command, 'set -- npm test -- --shard=${{ matrix.shard }}/8 --maxWorkers=4');
   assert.equal(`set -- ${collect.run}`, `${command}${COVERAGE}`);
   const upload = step(vitest, 'Upload Squeal parts');

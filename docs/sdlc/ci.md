@@ -1,13 +1,14 @@
 # Continuous integration
 
-`.github/workflows/ci.yml` uses only `pull_request_target` for PR verification on
+`.github/workflows/ci.yml` uses only `pull_request` for PR verification on
 `main` and `release/**` maintenance branches. Pushes to `main` and manual
 dispatch still run CI.
-The trusted base defines classification and the required checks; PR code runs
-with read-only repository permissions and no publishing credentials. Each PR
-has one concurrency group, so a new head cancels its predecessor without a
-competing same-head `pull_request` run. Failed or cancelled verification never
-satisfies the required aggregate.
+Gate jobs check out the base branch (`base.sha` or `base.ref`) for classification and
+policy checks; PR code runs with read-only repository permissions and no publishing
+credentials. Each PR has one concurrency group, so a new head cancels its predecessor.
+Failed or cancelled verification never satisfies the required aggregate.
+(`pr-readiness.yml` and `rerun-label-gates.yml` stay on `pull_request_target`
+because they need board secrets or `actions: write` without checking out PR code.)
 
 The PR-shape classifier checks out only one commit. Fetching every branch and
 tag can consume its five-minute job budget before classification. Only the PR
@@ -336,7 +337,7 @@ intentionally trading single-run latency for lower concurrency on a shared host.
 
 ### Selected PR tests
 
-On `pull_request_target`, all eight jobs remain present, with the same required
+On `pull_request`, all eight jobs remain present, with the same required
 check names and coverage artifacts. Each job resolves the complete selection
 before Vitest assigns files to its shard. A small selection can leave some shards
 empty; `--passWithNoTests=true` permits those empty partitions only after a
@@ -568,7 +569,7 @@ Bot-authored `release/v*` version-bump PRs skip Vitest and cockpit browser E2E o
  The shared check lives in `.github/scripts/release-bump-pr.cjs` (loaded from the trusted base checkout) and feeds CI `classify-pr`. The required CI aggregate still runs `typecheck`, `unit-tests` and `build-and-package` and accepts `skipped` for Vitest/cockpit only on that verified shape. A human-authored `release/v*` PR still runs the full matrix.
 
 Release finalization creates bump PRs with a repository-scoped GitHub App token,
-which emits native `pull_request_target` CI. It waits for that run and never
+which emits native `pull_request` CI. It waits for that run and never
 starts a competing dispatch. The App client only creates the PR; verification
 keeps read-only permissions and the required aggregate name stays unchanged.
 CI and review recognize the configured `RELEASE_APP_BOT_LOGIN`
@@ -646,8 +647,8 @@ logs `Found in cache` and makes no network call for Node itself. Each `setup-nod
 sets `token: ''`, so a lookup miss falls back to an unauthenticated manifest read or to
 nodejs.org instead of spending the repository's quota. The action takes only exact versions:
 `node-version: '24.21.0'` or `node-version-file: .node-version`. It is not cached with
-`actions/cache`: `ci.yml` runs under `pull_request_target`, whose caches land in the base
-branch scope, where a PR job could plant an unverified Node binary.
+`actions/cache`, so every run verifies the nodejs.org archive against `SHASUMS256.txt`
+rather than trusting a cached binary.
 
 Jobs that check out a ref that can predate the action (a rollback release candidate or the
 LXC canary) first check out the action from the workflow's own
@@ -1042,14 +1043,13 @@ The release workflow's verification job also uses `blacksmith-4vcpu-ubuntu-2404`
 
 ### Proving a `ci.yml` change
 
-A PR that edits `ci.yml`, or a workflow it calls, does not run its own definition.
-CI triggers on `pull_request_target`, which loads the workflow from the base branch,
-so every check on the PR can pass while a new step never ran. To prove a `ci.yml`
-change before merge, push the branch and run `gh workflow run ci.yml --ref <branch>`
+A `pull_request` run on a PR that edits `ci.yml` runs the PR's own `ci.yml` definition on
+the PR merge commit. To prove a `ci.yml` change against the full un-selected matrix or a
+bare branch before merge, push the branch and run `gh workflow run ci.yml --ref <branch>`
 without `-f pr_number`, which only bot release PRs take. The dispatched run uses the
 branch's `ci.yml` on the pushed head, with the full matrix. It skips both publishing
 jobs, so it publishes nothing: `publish-snapshot` runs only on a push to `main`, and
-`prepare-pr-snapshot` only on `pull_request_target`. It also skips queue admission, which runs only in a merge group. The dispatched run does not satisfy the PR's required checks (see
+`prepare-pr-snapshot` only on `pull_request`. It also skips queue admission, which runs only in a merge group. The dispatched run does not satisfy the PR's required checks (see
 § Diagnostic dispatch), so cite its run ID in the PR's
 Verification section. Run `38979957113` proved the new `Lint workflows` step of
 hearsay-tools/cezarion#1199.
@@ -1080,17 +1080,17 @@ Under GitHub degradation, CI can fail in ways that Re-run failed jobs cannot fix
 node .github/scripts/ci-recovery.cjs --pr <number>
 ```
 
-The script makes read-only `gh` calls from your host, so it works while Actions is degraded. It reads the PR head's latest `pull_request_target` CI run and prints the case and its recovery command. A close and reopen starts a new event, and `cancel-in-progress` cancels every run of the PR that is still pending. GitHub can deliver events late during an incident, so close and reopen only when the table says so:
+The script makes read-only `gh` calls from your host, so it works while Actions is degraded. It reads the PR head's latest native PR (`pull_request` or `pull_request_target`) CI run and prints the case and its recovery command. A close and reopen starts a new event, and `cancel-in-progress` cancels every run of the PR that is still pending. GitHub can deliver events late during an incident, so close and reopen only when the table says so:
 
 | Case | Check that confirms it | Recovery |
 | --- | --- | --- |
-| No CI run exists on the live head | `gh run list --workflow ci.yml --event pull_request_target --limit 20 --json databaseId,headSha,createdAt,status,displayTitle`: no run for another PR was created after this PR's last update (`gh pr view <number> --json updatedAt`). GitHub is delivering events late | Wait. Do not close and reopen: that cancels the late run and leaves cancelled and failed checks beside the green run. Run the script again after another PR's run starts |
+| No CI run exists on the live head | `gh run list --workflow ci.yml --event pull_request --limit 20 --json databaseId,headSha,createdAt,status,displayTitle`: no run for another PR was created after this PR's last update (`gh pr view <number> --json updatedAt`). GitHub is delivering events late | Wait. Do not close and reopen: that cancels the late run and leaves cancelled and failed checks beside the green run. Run the script again after another PR's run starts |
 | No CI run exists on the live head, and GitHub delivers events | The same list shows a run for another PR created after this PR's last update, or no run for another PR in the 60 min since that update | The event was dropped. Close and reopen once: `gh pr close <number> && gh pr reopen <number>` |
 | A run on the live head failed only with `PR changed; rerun CI for the current head/base`, `The pull request changed after this run started`, `PR head or base changed during the patch check` or `PR merge input moved` | The failed jobs' annotations. The event was delivered late, and the PR's head or base moved before the run started. It is not a code defect | A rerun replays the same event and fails the same way. When GitHub delivers events (the two rows above), close and reopen once, or push a new head. Merging `main` is not necessary. While events arrive late, wait for the newer event |
 | A run on an older head failed | The run's `headSha` differs from `gh pr view <number> --json headRefOid` | That run does not decide this PR. Diagnose the live head |
 | A flaky job failed | The failing job's log | `gh run rerun <run-id> --failed` (Re-run failed jobs) |
 | A needed job ended `abandoned` | A gate job's error names a job that `was never created (abandoned)`, or a completed run has no `Review preflight` or `Unit, build, E2E, and package` job | A full rerun, without `--failed`: `gh run rerun <run-id>`. If that attempt fails the same way, push a new head |
-| `startup_failure` with 0 jobs on `pull_request_target` | `gh run list --event pull_request_target --limit 20`: other PRs' runs created within an hour of the failed run also ended `startup_failure`. The cause is GitHub-side; do not change the PR. If no other PR failed, the cause is this PR or a repository setting | GitHub cannot re-run it. Wait until another PR's run starts, then `gh pr close <number> && gh pr reopen <number>` |
+| `startup_failure` with 0 jobs on `pull_request` | `gh run list --event pull_request --limit 20`: other PRs' runs created within an hour of the failed run also ended `startup_failure`. The cause is GitHub-side; do not change the PR. If no other PR failed, the cause is this PR or a repository setting | GitHub cannot re-run it. Wait until another PR's run starts, then `gh pr close <number> && gh pr reopen <number>` |
 | A job queued for more than 15 minutes; the run may be marked failed and "cannot be retried" | `gh api repos/hearsay-tools/squawk/actions/runs/<run-id>/attempts/<n>/jobs`: a job still `queued` 15 minutes after its `created_at`. A job normally starts within seconds | `gh pr close <number> && gh pr reopen <number>`: the reopened event starts a fresh native run on the same head. Push a new head only if that run also stays queued. Do not push an empty commit |
 
 Other PRs' runs confirm a GitHub-side incident, not githubstatus.com: on 2026-11-09 the status page showed no incident for the two hours of PR startup failures. A diagnostic dispatch is not a recovery: it does not produce the native required check.
@@ -1103,7 +1103,7 @@ Independent automatic discovery uses official PR associations from the verified 
 
 GitHub can coalesce pending jobs for one PR; each surviving job reads live evidence. A and B have independent event discovery and separate PR locks; neither discovery job shares a cross-PR pending slot. Manual `pr_number` dispatch recovers dropped or eventless changes. Delivery and scheduling still depend on GitHub, so this is not a lossless-delivery claim. GitHub Actions has no review-thread event for manual reopening or resolution, so neither change triggers readiness or the review signal. After either manual change, dispatch **PR Readiness** with `pr_number` to refresh the board.
 
-**Validation limit:** native `pull_request_target` CI uses main's definition until merge. A final-head bare dispatch proves changed verification workflow files but skips queue admission. The parent must dispatch the final branch before merge. Local fixtures do not prove live postmerge GitHub events or queue semantics.
+**Validation limit:** `pr-readiness.yml` runs from `main`'s definition until merge (`pull_request_target` and `workflow_run`). Local fixtures do not prove live postmerge GitHub events or queue semantics.
 
 ### Stable release recovery
 
@@ -1507,7 +1507,7 @@ forward during its build, because the entries ahead merged or left, passes the
 final reread. The evidence of a refusal lists the first 10 entries with their
 `state`. It also requires the reviewed queue rules (build concurrency 1
 or 2, every other setting exact), an unchanged open non-draft main PR, a successful
-`Unit, build, E2E, and package` job in the newest native `pull_request_target` run of
+`Unit, build, E2E, and package` job in the newest native PR (`pull_request` or `pull_request_target`) run of
 this repository's `ci.yml` on the PR head, and no unresolved review thread. That run
 must be complete, and its conclusion may be `success` or `failure`: the job is the
 gate, so a failed job outside it, such as `Prepare PR snapshot archives`, does not

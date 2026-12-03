@@ -33,7 +33,7 @@ function fixture(fork = false) {
     { type: 'pull_request', parameters: { required_review_thread_resolution: true } }],
     entry: { id: 'entry', position: 1, headCommit: { oid: SHA }, baseCommit: { oid: BASE }, pullRequest: { number: 7, headRefOid: HEAD } },
     pr: { number: 7, state: 'open', draft: false, base: { sha: BASE, ref: 'main', repo: { full_name: 'o/r' } }, head: { sha: HEAD, ref: 'feature', repo: { full_name: headRepo } } },
-    run: { id: 20, run_attempt: 1, workflow_id: 3, path: '.github/workflows/ci.yml', event: 'pull_request_target',
+    run: { id: 20, run_attempt: 1, workflow_id: 3, path: '.github/workflows/ci.yml', event: 'pull_request',
       repository: { full_name: 'o/r' }, head_repository: { full_name: headRepo }, head_sha: HEAD, head_branch: 'feature',
       status: 'completed', conclusion: 'success', pull_requests: [{ number: 7, head: { sha: HEAD }, base: { ref: 'main' } }] },
     jobs: [{ id: 1, name: 'Unit, build, E2E, and package', status: 'completed', conclusion: 'success' }],
@@ -47,7 +47,10 @@ function fixture(fork = false) {
     else if (route === 'POST /graphql') data = graphqlResponse(s, args);
     else if (route.endsWith('/pulls/{pull_number}')) data = s.pr;
     else if (route.endsWith('/workflows/{workflow_id}')) data = { id: 3, path: '.github/workflows/ci.yml', state: 'active' };
-    else if (route.endsWith('/workflows/{workflow_id}/runs')) data = { total_count: s.runs?.length ?? 1, workflow_runs: s.runs ?? [s.run] };
+    else if (route.endsWith('/workflows/{workflow_id}/runs')) {
+      const list = (s.runs ?? [s.run]).filter(r => !args?.event || r.event === args.event);
+      data = { total_count: list.length, workflow_runs: list };
+    }
     else if (route.endsWith('/runs/{run_id}/jobs')) data = { total_count: s.jobs.length, jobs: s.jobs };
     else if (route.endsWith('/runs/{run_id}')) data = s.run;
     else throw new Error(`unexpected ${route}`);

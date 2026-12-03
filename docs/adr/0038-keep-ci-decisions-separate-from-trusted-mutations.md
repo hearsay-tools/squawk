@@ -10,8 +10,8 @@ trusting an uploaded artifact’s metadata.
 Model calls receive only their required credentials and tools. Intake choices are bounded by
 the prefetched candidate set; a decision engine cannot invent another target. CI runs no automated reviewer
 (2026-11-15); the CodeRabbit admission of 2026-11-02 is removed. Merge-queue admission
-refuses drafts and any unresolved review thread, and requires the newest native
-`pull_request_target` run on the PR head to have passed the `verify` aggregate.
+refuses drafts and any unresolved review thread, and requires the newest native PR
+(`pull_request` or `pull_request_target`) run on the PR head to have passed the `verify` aggregate.
 Heavy verification runs beside typecheck and preflight once its skip inputs
 are ready. The `verify` aggregate requires all of them (2026-11-12,
 hearsay-tools/cezarion#3342, replacing the preflight ordering of hearsay-tools/cezarion#2727),

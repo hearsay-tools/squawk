@@ -44,8 +44,8 @@ test('the required shards run once, with coverage only on PRs and dispatches', (
   const runs = jobs.vitest.steps.filter((step) => step.run?.startsWith('npm test --'));
   assert.equal(runs.length, 1);
   assert.equal(runs[0]['continue-on-error'], undefined, 'test failures must block');
-  for (const event of ['pull_request_target', 'workflow_dispatch', 'merge_group', 'push']) {
-    const expected = ['pull_request_target', 'workflow_dispatch'].includes(event);
+  for (const event of ['pull_request', 'workflow_dispatch', 'merge_group', 'push']) {
+    const expected = ['pull_request', 'workflow_dispatch'].includes(event);
     const command = runs[0].run.replace(/\$\{\{.*?\}\}/g, (raw) => raw.includes('matrix.shard') ? '1' : expression(raw, context(event)));
     assert.equal(command.trim(), `${SHARD_RUN.replace('${{ matrix.shard }}', '1')}${expected ? ' --coverage.enabled' : ''}`);
     // A merge group has room to rerun a failed shard (ci-queue-rerun.workflow.test.cjs).
@@ -59,7 +59,7 @@ test('coverage publication follows eligible shards, including failures, but neve
   const upload = named(jobs.vitest, 'Upload shard coverage').if;
   const missing = named(jobs.vitest, 'Report a missing shard coverage report').if;
   const shardContext = (event, options) => ({ ...context(event, options), steps: { collect: { outcome: 'skipped' }, 'collect_pr': { outcome: 'skipped' }, upload: { outcome: 'skipped' } }, always: () => true });
-  for (const event of ['pull_request_target', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'workflow_dispatch']) {
     assert.equal(expression(upload, context(event)), true);
     assert.equal(expression(merge, context(event)), true);
     assert.equal(expression(merge, context(event, { shards: 'failure' })), true);
@@ -70,7 +70,7 @@ test('coverage publication follows eligible shards, including failures, but neve
     assert.equal(expression(upload, context(event)), false);
     assert.equal(expression(merge, context(event)), false);
   }
-  assert.equal(expression(merge, context('pull_request_target', { cancelled: true })), false);
+  assert.equal(expression(merge, context('pull_request', { cancelled: true })), false);
 
 });
 
@@ -94,7 +94,7 @@ test('no coverage job is a required check, a verify dependency or a merge-queue 
 test('the CRAP report runs after a merged coverage report on PRs and bare dispatches only', () => {
   const { jobs } = ci();
   const report = jobs['crap-report'].if;
-  for (const event of ['pull_request_target', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'workflow_dispatch']) {
     assert.equal(expression(report, context(event)), true, event);
     assert.equal(expression(report, context(event, { merged: 'skipped' })), false, `${event}: no coverage`);
     assert.equal(expression(report, context(event, { cancelled: true })), false, `${event}: cancelled`);
@@ -106,7 +106,7 @@ test('the CRAP report runs after a merged coverage report on PRs and bare dispat
 test('the CRAP report scores the tested commit from trusted code and uploads one report named for the head', () => {
   const { jobs } = ci();
   const job = jobs['crap-report'];
-  assert.equal(named(job, 'Check out the trusted workflow commit').with.ref, '${{ github.sha }}');
+  assert.equal(named(job, 'Check out the trusted workflow commit').with.ref, '${{ github.event.pull_request.base.ref || github.sha }}');
   assert.equal(named(job, 'Download merged coverage').with.name, 'vitest-coverage-${{ github.event.pull_request.head.sha || github.sha }}');
   const score = named(job, 'Score changed functions');
   assert.equal(score.env.TESTED_SHA, '${{ needs.pr-test-input.outputs.sha || github.sha }}');
@@ -245,11 +245,11 @@ test('a shard that produced no report warns with its number and says where the v
 test('shard warnings use the selected PR or full dispatch collection outcome', t => {
   const step = named(ci().jobs.vitest, 'Report a missing shard coverage report');
   const directory = sandbox(t);
-  for (const event of ['pull_request_target', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'workflow_dispatch']) {
     for (const outcome of ['success', 'failure']) {
       const ctx = { ...context(event), steps: {
-        collect: { outcome: event === 'pull_request_target' ? 'skipped' : outcome },
-        collect_pr: { outcome: event === 'pull_request_target' ? outcome : 'skipped' },
+        collect: { outcome: event === 'pull_request' ? 'skipped' : outcome },
+        collect_pr: { outcome: event === 'pull_request' ? outcome : 'skipped' },
       } };
       const collect = expression(step.env.COLLECT, ctx);
       assert.equal(collect, outcome, `${event}: collection result`);

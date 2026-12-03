@@ -107,12 +107,18 @@ function validPull(pr, fullName, entry) {
     && pr.base?.ref === 'main' && pr.base.repo?.full_name === fullName
     && pr.head?.sha === entry.pullRequest.headRefOid && typeof pr.head.repo?.full_name === 'string';
 }
+const NATIVE_PR_EVENTS = ['pull_request', 'pull_request_target'];
+function matchesPullAssociation(run, fullName, pr) {
+  if (run.pull_requests?.some(p => p.number === pr.number && p.head?.sha === pr.head.sha && p.base?.ref === 'main')) return true;
+  // GitHub REST responses can return pull_requests: [] for fork pull_request runs.
+  return run.event === 'pull_request' && pr.head.repo.full_name !== fullName
+    && Array.isArray(run.pull_requests) && run.pull_requests.length === 0;
+}
 function nativeRun(run, fullName, workflowId, entry, pr) {
   return positive(run?.id) && positive(run.run_attempt) && run.workflow_id === workflowId && run.path === CI_PATH
     && run.repository?.full_name === fullName && run.head_repository?.full_name === pr.head.repo.full_name
-    && run.event === 'pull_request_target' && run.head_sha === entry.pullRequest.headRefOid
-    && run.head_branch === pr.head.ref && run.pull_requests?.some(p => p.number === pr.number
-      && p.head?.sha === pr.head.sha && p.base?.ref === 'main');
+    && NATIVE_PR_EVENTS.includes(run.event) && run.head_sha === entry.pullRequest.headRefOid
+    && run.head_branch === pr.head.ref && matchesPullAssociation(run, fullName, pr);
 }
 function boundedGraphql(read) {
   // Use the same bounded request transport for GraphQL and thread pagination.
@@ -169,7 +175,9 @@ async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now,
   diagnostics.check = 'native workflow identity';
   const workflow = await read('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}', { workflow_id: 'ci.yml' });
   if (!positive(workflow?.id) || workflow.path !== CI_PATH || workflow.state !== 'active') throw new Error('CI workflow unavailable');
-  const runs = () => readCiRuns(read, workflow.id, pr.head.sha, 'pull_request_target');
+  const runs = async () => (await Promise.all(
+    NATIVE_PR_EVENTS.map(event => readCiRuns(read, workflow.id, pr.head.sha, event)),
+  )).flat();
   diagnostics.check = 'native CI';
   const latest = newest(await runs());
   const run = latest && await read('GET /repos/{owner}/{repo}/actions/runs/{run_id}', { run_id: latest.id });

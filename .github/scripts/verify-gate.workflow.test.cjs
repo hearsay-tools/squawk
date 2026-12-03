@@ -8,7 +8,7 @@ const { runInNewContext } = require('node:vm');
 const yaml = require('yaml');
 const ci = yaml.parse(fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'), 'utf8'));
 const heavy = ['build-and-package', 'vitest', 'cockpit-browser'];
-function context(event = 'pull_request_target', base = 'main') {
+function context(event = 'pull_request', base = 'main') {
   return { github: { event_name: event, event: { pull_request: { base: { ref: base } } } },
     needs: { preflight: { result: 'success' },
       'queue-proof': { result: 'success', outputs: { verified: 'false' } },
@@ -21,7 +21,7 @@ function evaluate(value, ctx) {
   return runInNewContext(value.replace(/^\$\{\{\s*|\s*\}\}$/g, '').replace(/needs\.([\w-]+)/g, "needs['$1']"), ctx);
 }
 function shell(job, overrides = {}) {
-  const env = { PATH: process.env.PATH, BASH_ENV: '/dev/null', CANCELLED: 'false', EVENT_NAME: 'pull_request_target',
+  const env = { PATH: process.env.PATH, BASH_ENV: '/dev/null', CANCELLED: 'false', EVENT_NAME: 'pull_request',
     PR_NUMBER: '', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'skipped', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'success',
     SURFACE_RESULT: 'success', COMPLEXITY_RESULT: 'success', CLONE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success',
     CLONE_GATE_RESULT: 'success', TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', BUILD_AND_PACKAGE_RESULT: 'success',
@@ -66,7 +66,7 @@ test('verify requires queue admission for a merge group and for no other event',
     assert.notEqual(shell('verify', { EVENT_NAME: 'merge_group', QUEUE_ADMISSION_RESULT: result }).status, 0, result);
   }
   assert.equal(shell('verify', { EVENT_NAME: 'merge_group', QUEUE_ADMISSION_RESULT: 'success' }).status, 0);
-  for (const event of ['pull_request_target', 'push', 'workflow_dispatch']) {
+  for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
     assert.equal(shell('verify', { EVENT_NAME: event, QUEUE_ADMISSION_RESULT: 'skipped' }).status, 0, event);
   }
 });
@@ -77,7 +77,7 @@ test('queue admission starts only for a merge group whose verification jobs did 
   assert.equal(run('merge_group'), true);
   assert.equal(run('merge_group', { failed: true }), false);
   assert.equal(run('merge_group', { cancelled: true }), false);
-  for (const event of ['pull_request_target', 'push', 'workflow_dispatch']) assert.equal(run(event), false, event);
+  for (const event of ['pull_request', 'push', 'workflow_dispatch']) assert.equal(run(event), false, event);
 });
 test('only existing trusted docs/infra/bump exemptions skip shards, never build/package', () => {
   for (const surface of ['docs-only', 'infra-only']) {
@@ -95,7 +95,7 @@ test('cancellation cannot release work or green required gates', () => {
   for (const id of ['preflight', 'verify']) assert.notEqual(shell(id, { CANCELLED: 'true' }).status, 0);
 });
 
-for (const event of ['pull_request_target', 'merge_group', 'workflow_dispatch', 'push']) {
+for (const event of ['pull_request', 'merge_group', 'workflow_dispatch', 'push']) {
   for (const result of ['failure', 'cancelled', 'skipped', '', 'pending']) {
     test(`${event}: typecheck/preflight ${result} lets heavy jobs start but fails the aggregate`, () => {
       const ctx = context(event);
@@ -127,7 +127,7 @@ test('preflight requires all applicable cheap gates and permits only exact queue
   assert.equal(shell('preflight', { EVENT_NAME: 'merge_group', LABEL_GATES_RESULT: 'skipped' }).status, 0);
   assert.equal(shell('verify', { EVENT_NAME: 'merge_group', QUEUE_ADMISSION_RESULT: 'success', LABEL_GATES_RESULT: 'skipped' }).status, 0);
   for (const result of ['failure', 'skipped', 'cancelled', '']) {
-    assert.notEqual(shell('verify', { EVENT_NAME: 'pull_request_target', LABEL_GATES_RESULT: result }).status, 0, result);
+    assert.notEqual(shell('verify', { EVENT_NAME: 'pull_request', LABEL_GATES_RESULT: result }).status, 0, result);
   }
   assert.equal(shell('preflight', { EVENT_NAME: 'push', PROOF_VERIFIED: 'true', TYPECHECK_RESULT: 'skipped' }).status, 0);
   assert.notEqual(shell('preflight', { PROOF_VERIFIED: 'true', TYPECHECK_RESULT: 'skipped' }).status, 0);
