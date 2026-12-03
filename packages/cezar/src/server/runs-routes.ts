@@ -34,6 +34,7 @@ import {
   taskResultQuerySchema,
   taskResultSchema,
 } from '@open-mercato/cezar-contract/task-result';
+import { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
 import { artifactPreview, loadFileLink, rasterMime } from './file-link.ts';
 import { listArtifacts, readArtifact, readArtifactMetadata } from '../task-files/artifact-kind.ts';
 import { loadConfig } from '../config.ts';
@@ -96,6 +97,7 @@ import {
   startRunInput,
 } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
+import { holdTaskWait } from './task-wait.ts';
 import type { WorkspaceProjects } from './workspace-projects.ts';
 
 const UNREADABLE_RUN_ERROR = `this run could not be read by this Squawk: its record in runs.db does not fit this version (a newer Squawk may have written it). It is left in the database untouched.`;
@@ -224,6 +226,11 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
   delegationService.setDiscovery({ models: modelCatalog, providers: providerStatus });
 
   return new Hono<ProjectApiEnv>()
+    .post('/runs/wait', jsonZodValidator(taskWaitHttpRequestSchema), async (c) => {
+      const { store, manager } = c.get('project');
+      const result = await holdTaskWait(store, (id) => manager.isActive(id), c.req.valid('json'), c.req.raw.signal);
+      return result.ok ? c.json(result.response, 200) : c.json({ error: result.error }, 503);
+    })
     .use('/runs/:id', adoptFallbackControl, requireRunControl)
     .use('/runs/:id/*', adoptFallbackControl, requireRunControl)
     .get('/runs', (c) => c.json(c.get('project').store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run))))
