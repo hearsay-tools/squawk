@@ -1,11 +1,14 @@
+// real-clock: static fixture timestamps are stored in SQLite rows and never compared to wall clock.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
-import { RUNS_DB_FILE } from './run-database.ts';
+import { RUN_DATABASE_SCHEMA_VERSION, RUNS_DB_FILE } from './run-database.ts';
 import { RunStore } from './store.ts';
+import { taskWorkspaceOf } from './task-workspace.ts';
 
 /**
  * Saved runs stay a one-way door across the persistence move (hearsay-tools/squawk#4043): the
@@ -69,5 +72,112 @@ describe('runs saved before the persistence move', () => {
       store.close();
     }
     expect(storedRuns()).toEqual(fixture.after.runs);
+  });
+});
+
+describe('saved runs with optional E4 workspace fields', () => {
+  const SHA = 'a'.repeat(40);
+  const ROOT_ID = '11111111-1111-4111-8111-111111111111';
+  const WORKER_OWNED_ID = '22222222-2222-4222-8222-222222222222';
+  const WORKER_SHARED_ID = '33333333-3333-4333-8333-333333333333';
+  const RES_OWNED = '44444444-4444-4444-8444-444444444444';
+  const RES_SHARED = '55555555-5555-4555-8555-555555555555';
+
+  function insertRawRun(seq: number, record: Record<string, unknown>): void {
+    const db = new DatabaseSync(join(dataDir, RUNS_DB_FILE));
+    try {
+      const delegation = record.delegation as { parentRunId?: string } | undefined;
+      db.prepare(`INSERT INTO runs (
+        seq, id, created_at, finished_at, status, archived, live,
+        parent_run_id, client_request_id, group_id, worktree_path, branch, base_branch, revision, summary, data
+      ) VALUES (?, ?, ?, NULL, ?, 0, 0, ?, NULL, NULL, ?, ?, ?, 1, ?, ?)`).run(
+        seq,
+        String(record.id),
+        String(record.createdAt),
+        String(record.status),
+        delegation?.parentRunId ?? null,
+        typeof record.worktreePath === 'string' ? record.worktreePath : null,
+        typeof record.branch === 'string' ? record.branch : null,
+        typeof record.baseBranch === 'string' ? record.baseBranch : null,
+        JSON.stringify({ id: record.id, title: record.title, status: record.status, createdAt: record.createdAt, archived: false }),
+        JSON.stringify(record),
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  function rawRecord(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      id,
+      title: `run ${id}`,
+      workflow: 'quick-task',
+      task: 'work',
+      status: RUN_STATUS.done,
+      createdAt: '2026-12-03T12:00:00.000Z',
+      tokensUsed: 0,
+      archived: false,
+      steps: [],
+      ...extra,
+    };
+  }
+
+  it('keeps schema version 16 and decodes saved pre-E4 shapes, E4 workspace fields, and malformed values', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+    insertRawRun(100, rawRecord('plain-no-wt', { worktree: false, baseBranch: SHA }));
+    insertRawRun(101, rawRecord('plain-removed', { status: RUN_STATUS.done }));
+    insertRawRun(102, rawRecord('plain-reclaimed', { worktreeReclaimedAt: '2026-12-02T00:00:00.000Z', branch: 'cez/reclaim' }));
+    insertRawRun(103, rawRecord(WORKER_OWNED_ID, {
+      delegation: {
+        role: 'worker',
+        parentRunId: ROOT_ID,
+        permissions: [],
+        workspace: { ownerRunId: WORKER_OWNED_ID, resourceId: RES_OWNED, kind: 'owned-isolated', path: '/wt/w1', branch: 'cez/22222222', baselineSha: SHA },
+      },
+    }));
+    insertRawRun(104, rawRecord(WORKER_SHARED_ID, {
+      delegation: {
+        role: 'worker',
+        parentRunId: ROOT_ID,
+        permissions: [],
+        workspace: { ownerRunId: WORKER_SHARED_ID, resourceId: RES_SHARED, kind: 'shared', path: '/wt/root', hostRunId: ROOT_ID, baselineSha: SHA },
+      },
+    }));
+    insertRawRun(105, rawRecord('e4-fields', {
+      workspace: { kind: 'owned', resourceId: RES_OWNED, path: '/wt/e4', branch: 'cez/e4', baselineSha: SHA },
+      workspaceRemoval: { mode: 'reclaim', requestedAt: '2026-12-03T12:05:00.000Z' },
+    }));
+    insertRawRun(106, rawRecord('e4-malformed', {
+      workspace: { kind: 'owned', resourceId: 'not-a-uuid' },
+      workspaceRemoval: { mode: 'invalid' },
+    }));
+
+    const store = RunStore.open(dataDir);
+    try {
+      expect(taskWorkspaceOf(store.getRun('plain-no-wt')!)).toEqual({ kind: 'project', origin: 'legacy' });
+      expect(taskWorkspaceOf(store.getRun('plain-removed')!)).toEqual({ kind: 'owned', origin: 'removed' });
+      expect(taskWorkspaceOf(store.getRun('plain-reclaimed')!)).toEqual({ kind: 'owned', branch: 'cez/reclaim', origin: 'legacy' });
+      expect(taskWorkspaceOf(store.getRun(WORKER_OWNED_ID)!)).toEqual({
+        kind: 'owned', resourceId: RES_OWNED, path: '/wt/w1', branch: 'cez/22222222', baselineSha: SHA, origin: 'delegation',
+      });
+      expect(taskWorkspaceOf(store.getRun(WORKER_SHARED_ID)!)).toEqual({
+        kind: 'shared', resourceId: RES_SHARED, path: '/wt/root', hostRunId: ROOT_ID, baselineSha: SHA, origin: 'delegation',
+      });
+
+      const withE4 = store.getRun('e4-fields')!;
+      expect(withE4.workspace).toEqual({ kind: 'owned', resourceId: RES_OWNED, path: '/wt/e4', branch: 'cez/e4', baselineSha: SHA });
+      expect(withE4.workspaceRemoval).toEqual({ mode: 'reclaim', requestedAt: '2026-12-03T12:05:00.000Z' });
+      expect(taskWorkspaceOf(withE4)).toEqual({ kind: 'owned', resourceId: RES_OWNED, path: '/wt/e4', branch: 'cez/e4', baselineSha: SHA, origin: 'record' });
+
+      const salvaged = store.getRun('e4-malformed')!;
+      expect(salvaged.workspace).toBeUndefined();
+      expect(salvaged.workspaceRemoval).toBeUndefined();
+
+      // Plain tasks created in S1 still write no `workspace` field.
+      const createdPlain = store.createRun({ title: 'plain', task: 't', workflow: 'quick-task', steps: [] });
+      expect(createdPlain.workspace).toBeUndefined();
+    } finally {
+      store.close();
+    }
   });
 });

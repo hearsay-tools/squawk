@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BranchClass, RepoBranchesResponse } from '@open-mercato/cezar-contract';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { getTracking } from '../core/git.ts';
 import {

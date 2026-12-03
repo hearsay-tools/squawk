@@ -9,7 +9,7 @@ import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { RunStore } from '../runs/store.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { planOwnedWorkspace } from './workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 import './worker-executions.testkit.ts';
 

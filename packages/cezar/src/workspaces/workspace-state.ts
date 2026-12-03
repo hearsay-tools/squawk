@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { WORKER_CHANGED_PATHS_CAP, type WorkerChangeReport } from '@open-mercato/cezar-contract/delegation';
 import { git } from '../git-command.ts';
 import { entryExists } from './entry-exists.ts';
-import { workerDataDirectory, writeWorkerDataFile } from './context.ts';
+import { workerDataDirectory, writeWorkerDataFile } from './workspace-data.ts';
 
 /** How many status entries one recorded state keeps; one hash covers the rest. */
 export const STATE_ENTRY_CAP = 5_000;

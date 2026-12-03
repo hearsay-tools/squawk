@@ -94,6 +94,13 @@ export async function ensureOwnedWorkspace(repoRoot: string, run: RunRecord): Pr
   return createOwnedWorkspace(repoRoot, run.id, workspace.baselineSha, workspace);
 }
 
+export async function readOwnedHead(repoRoot: string, run: RunRecord): Promise<string> {
+  const workspace = await verifyOwnedWorkspace(repoRoot, run);
+  const result = await workspaceGit(workspace.path, ['rev-parse', '--verify', 'HEAD^{commit}'], undefined, 1024);
+  if (!result.ok) throw new Error('Owned workspace Git rev-parse failed');
+  return result.stdout.trim();
+}
+
 export async function readOwnedDiff(repoRoot: string, run: RunRecord): Promise<WorkerDiff> {
   let scratch: string | undefined;
   try {

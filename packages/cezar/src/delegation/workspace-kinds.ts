@@ -7,9 +7,10 @@ import type { RunRecord } from '../runs/store.ts';
 import type { WorkerSettlement, WorkerWorkspaceOpened, WorkerWorkspacePort, WorkerWorkspaceRequest } from '../workflows/run/worker-workspace-port.ts';
 import { placeWorkerAttachments, prepareWorkerContext, verifyWorkerContext } from './context.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { SHARED_NO_DIFF, planSharedWorkspace, readSharedHead, sharedContextSources, verifySharedContext, verifySharedWorkspace } from './shared-workspace.ts';
-import { ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, verifyOwnedWorkspace } from './workspace.ts';
-import { clearWorkspaceEnds, recordWorkspaceEnd, recordWorkspaceStart, workspaceChangeReport, type WorkspaceReportTarget } from './workspace-state.ts';
+import { SHARED_NO_DIFF, planSharedWorkspace, readSharedHead, verifySharedWorkspace } from '../workspaces/shared-workspace-core.ts';
+import { ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, readOwnedHead, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { clearWorkspaceEnds, recordWorkspaceEnd, recordWorkspaceStart, workspaceChangeReport, type WorkspaceReportTarget } from '../workspaces/workspace-state.ts';
+import { sharedContextSources, verifySharedContext } from './shared-workspace.ts';
 
 export type WorkspaceResource = Exclude<WorkerDestroy['remaining'][number], 'process'>;
 
@@ -101,21 +102,18 @@ const isolated: WorkspaceKind = {
     await runGit(['rev-parse', '--verify', '--quiet', `refs/heads/${workspace.branch}^{commit}`], { cwd: repoRoot, timeout: 30_000 })
       .catch(() => { throw new Error(`branch ${workspace.branch} is missing`); });
   },
-  async readHead(repoRoot, run) {
-    const workspace = await verifyOwnedWorkspace(repoRoot, run);
-    return (await runGit(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: workspace.path, timeout: 30_000, maxBuffer: 1024 })).stdout.trim();
-  },
+  readHead: readOwnedHead,
   readDiff: readOwnedDiff,
   async changeReport() { return undefined; },
   // The teardown and removal modules load at the first destroy: a process that destroys no worker never loads them.
   async teardown(repoRoot, config, workspace) {
-    return (await import('./worktree-teardown.ts')).runWorktreeTeardown(repoRoot, config, ownedWorkspace(workspace));
+    return (await import('../workspaces/worktree-teardown.ts')).runWorktreeTeardown(repoRoot, config, ownedWorkspace(workspace));
   },
   async work(repoRoot, workspace) {
-    return (await import('./workspace-work.ts')).workspaceWork(repoRoot, ownedWorkspace(workspace));
+    return (await import('../workspaces/workspace-work.ts')).workspaceWork(repoRoot, ownedWorkspace(workspace));
   },
   async remove(repoRoot, workspace, { previewHost, assertCurrent, assertUnheld, waitMs, discardWork, landedContent }) {
-    return (await import('./owned-workspace-release.ts')).releaseThenRemoveOwnedWorkspace({ previewHost }, repoRoot, ownedWorkspace(workspace), assertCurrent, assertUnheld,
+    return (await import('../workspaces/owned-workspace-release.ts')).releaseThenRemoveOwnedWorkspace({ previewHost }, repoRoot, ownedWorkspace(workspace), assertCurrent, assertUnheld,
       { ...(waitMs === undefined ? {} : { waitMs }), ...(discardWork ? { discardWork } : {}), ...(landedContent ? { landedContent } : {}) });
   },
 };

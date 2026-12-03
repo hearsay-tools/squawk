@@ -4,7 +4,7 @@
     "mutator": "StringLiteral",
     "original": "'prepared'",
     "replacement": "\"\"",
-    "reason": "removeOwnedWorkspace in packages/cezar/src/delegation/workspace-removal.ts passes this checkpoint only to removeBranch, which replaces the phase with 'worktree-removed' before its first checkpoint write; the value is never written or read."
+    "reason": "removeOwnedWorkspace in packages/cezar/src/workspaces/workspace-removal.ts passes this checkpoint only to removeBranch, which replaces the phase with 'worktree-removed' before its first checkpoint write; the value is never written or read."
   },
   {
     "function": "keepingRefs",

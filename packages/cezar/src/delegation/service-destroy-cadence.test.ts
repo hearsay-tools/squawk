@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 
 import { fixture, scheduledDestroyAttempts, workerCleanupInternals } from './service.testkit.ts';
-import { WORKTREE_LOCK_BUSY_PREFIX } from './workspace-removal.ts';
+import { WORKTREE_LOCK_BUSY_PREFIX } from '../workspaces/workspace-removal.ts';
 import { DelegationService } from './service.ts';
 
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';

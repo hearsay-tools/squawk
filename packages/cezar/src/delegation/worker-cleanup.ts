@@ -11,8 +11,8 @@ import { describeProcesses, isCurrentProcess, recordedProcessLive } from '../cor
 import { workspaceDirectoryRemoved, workspaceKind, type WorkspaceResource } from './workspace-kinds.ts';
 import { loadConfig } from '../config.ts';
 import { DESTROY_ATTENTION_ATTEMPTS, DESTROY_BACKOFF, retryDelayMs, type Backoff } from '../core/retry-backoff.ts';
-import { WORKTREE_LOCK_BUSY_PREFIX } from './workspace-removal.ts';
-import { describeWork } from './workspace-work.ts';
+import { WORKTREE_LOCK_BUSY_PREFIX } from '../workspaces/workspace-removal.ts';
+import { describeWork } from '../workspaces/workspace-work.ts';
 import { workerExecutionsOf } from './worker-executions.ts';
 
 /** Destroy is idempotent, so a worker that moved under one attempt only needs another. */

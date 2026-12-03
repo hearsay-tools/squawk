@@ -10,7 +10,7 @@ import type { WorkerSpawnRequest } from '@open-mercato/cezar-contract';
 import './created-runners.testkit.ts';
 import { fixture } from '../delegation/service.testkit.ts';
 import { parentFileSnapshotPath, placeWorkerAttachments } from '../delegation/context.ts';
-import { ensureOwnedWorkspace, readOwnedDiff } from '../delegation/workspace.ts';
+import { ensureOwnedWorkspace, readOwnedDiff } from '../workspaces/workspace.ts';
 import { autosaveCommit } from '../autosave-commit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 

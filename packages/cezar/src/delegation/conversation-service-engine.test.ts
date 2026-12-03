@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { fixture } from './service-engine.testkit.ts';
 import { FRESH_SESSION_NOTICE } from './service.ts';
-import { ensureOwnedWorkspace } from './workspace.ts';
+import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 

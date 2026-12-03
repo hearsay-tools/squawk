@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture } from './service.testkit.ts';
 import { parentFileSnapshotPath, prepareWorkerContext, verifyWorkerContext } from './context.ts';
-import { ensureOwnedWorkspace, planOwnedWorkspace } from './workspace.ts';
+import { ensureOwnedWorkspace, planOwnedWorkspace } from '../workspaces/workspace.ts';
 import type { WorkerSpawnRequest } from '@open-mercato/cezar-contract';
 
 sealTestRunners();

@@ -27,7 +27,6 @@ const SEAL_ALLOWLIST = new Set([
   'runs/lifecycle-registry.ts',
   'runs/removal-slots.ts',
   'runs/worker-executions-registry.ts',
-  'runs/worker-workspace-evidence-registry.ts',
   'task-files/kind.ts',
   'workflows/step-kind-registry.ts',
   'ci-wait/tool-registry.ts',
@@ -51,7 +50,6 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   const runners = await import('./core/runner-registry.ts');
   const slots = await import('./runs/removal-slots.ts');
   const workers = await import('./runs/worker-executions-registry.ts');
-  const workerEvidence = await import('./runs/worker-workspace-evidence-registry.ts');
   const steps = await import('./workflows/step-kind-registry.ts');
   const tools = await import('./ci-wait/tool-registry.ts');
   const waits = await import('./workflows/run/wait-kind-registry.ts');
@@ -65,7 +63,7 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
     cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
-    workers: workers.workerExecutionsSealed(), workerEvidence: workerEvidence.workerWorkspaceEvidenceSealed(), steps: steps.stepKindsSealed(),
+    workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
     taskFileKinds: taskFileKinds.taskFileKindsSealed(),
@@ -78,7 +76,7 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, workerEvidence: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs']);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);

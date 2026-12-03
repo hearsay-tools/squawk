@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { runArtifactCommand } from '../task-files/artifact-cli.ts';
-import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import { Home } from '../home/home.ts';
 import { holdCockpitLease } from '../home/leases.ts';

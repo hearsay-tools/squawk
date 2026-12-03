@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { fixture } from './service.testkit.ts';
-import { ensureOwnedWorkspace } from './workspace.ts';
+import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 import { projectConversationEvents } from './conversations.ts';
 import { conversationSendResultSchema, conversationSendEffectSchema, requestOutcomeSchema, conversationInspectResultSchema, conversationStateSchema, inboxReceiptRequestSchema, inboxReceiptResultSchema, inboxReserveResultSchema } from '@open-mercato/cezar-contract/conversations';
 import { inboxClaimSchema } from '@open-mercato/cezar-contract/agent-input';

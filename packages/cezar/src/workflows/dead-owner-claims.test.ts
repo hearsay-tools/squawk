@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { planOwnedWorkspace } from '../delegation/workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { agentTmpDir } from '../runs/agent-tmpdir.ts';
 import { RUNS_DB_FILE, RunDatabase } from '../runs/run-database.ts';
 import { setRunStatus, crashStore } from '../runs/run-store.testkit.ts';

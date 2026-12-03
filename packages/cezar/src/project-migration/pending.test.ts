@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { removeOwnedWorkspace } from '../delegation/workspace-removal.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { LEGACY_RUNS_FILE } from '../legacy-runs.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';

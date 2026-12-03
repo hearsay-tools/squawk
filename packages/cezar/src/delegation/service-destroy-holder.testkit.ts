@@ -21,7 +21,7 @@ import { CredentialRegistry, type Caller } from './credentials.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { DelegationService, type DelegationManager, type WorkerCleanupFactory } from './service.ts';
 import { workerCleanups } from './worker-cleanup.ts';
-import { ensureOwnedWorkspace } from './workspace.ts';
+import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 
 /**
  * The destroy path of `DelegationService` over a real store, Git repository and `workerCleanups`,

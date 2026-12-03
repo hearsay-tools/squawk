@@ -146,7 +146,7 @@
       "count": 2
     },
     {
-      "file": "delegation/workspace-manager-recovery.test.ts",
+      "file": "workspaces/workspace-manager-recovery.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => {",
       "count": 1

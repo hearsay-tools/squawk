@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareBenchmarkEnv } from './benchmark-home.ts';
-import { installWindowsIdentityStore } from '../src/delegation/windows-identity-store.ts';
+import { installWindowsIdentityStore } from '../src/workspaces/windows-identity-store.ts';
 import { seedRuns } from '../src/runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../src/runs/store.ts';
 

@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { resolveAgentTmpDir } from '../runs/agent-tmpdir.ts';
-import { ensureOwnedWorkspace } from '../delegation/workspace.ts';
+import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 import * as runners from '../core/runner-registry.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { RunManager } from './run.ts';

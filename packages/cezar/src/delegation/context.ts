@@ -1,13 +1,14 @@
 import { runDataDir } from '../legacy-runs.ts';
 import { fallbackProjectWriteError } from '../project-paths.ts';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { lstat, mkdir, open, realpath, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parentFileRefusal, type WorkerInput, type WorkerInputRecipe, type WorkerSpawnRequest, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { resolveAttachmentPath } from '../workflows/attachment-path.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { runGit } from '../git-command.ts';
+import { workerDataDirectory, writeWorkerDataFile } from '../workspaces/workspace-data.ts';
 
 export const WORKER_CONTEXT_BYTES = 8 * 1024 * 1024;
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -53,31 +54,10 @@ async function readCanonicalFile(
   if (entry.dev !== read.stat.dev || entry.ino !== read.stat.ino) throw changed();
   return read.bytes;
 }
-/** The worker's own data directory: its copied inputs and what Squawk records about its workspace. */
-export async function workerDataDirectory(dataDir: string, workerId: string): Promise<string> {
-  // A worker the project move left in `.ai/cezar/` keeps its inputs there (`legacy-runs.ts`).
-  const root = await realpath(runDataDir(dataDir, workerId));
-  const runs = join(root, 'runs');
-  if (await realpath(runs) !== runs) throw invalidContext();
-  return join(runs, `${workerId}-images`);
-}
 function copyName(index: number) { return `worker-context-${index}.input`; }
 /** Where a `parent-file` input's owned snapshot lives; its recipe `path` names the worker worktree copy instead. */
 export async function parentFileSnapshotPath(dataDir: string, workspace: WorkerWorkspace, index: number): Promise<string> {
   return join(await workerDataDirectory(dataDir, workspace.ownerRunId), copyName(index));
-}
-/** Write one file of the worker's data directory through a temporary name; a redirected directory is refused. */
-export async function writeWorkerDataFile(path: string, bytes: Buffer): Promise<void> {
-  const dir = dirname(path);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  if (await realpath(dir) !== dir) throw invalidContext();
-  const temporary = join(dir, `.context-${randomUUID()}.tmp`);
-  const file = await open(temporary, 'wx', 0o600);
-  try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
-  try {
-    if (await realpath(dir) !== dir) throw invalidContext();
-    await rename(temporary, path);
-  } finally { await rm(temporary, { force: true }); }
 }
 async function attachmentBytes(dataDir: string, parentId: string, id: string, limit: number) {
   const source = resolveAttachmentPath(dataDir, parentId, id);

@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunStore } from '../runs/store.ts';
-import { createOwnedWorkspace, planOwnedWorkspace } from '../delegation/workspace.ts';
-import { durableRun, fixture, git, managers, WORKSPACE_TEST_TIMEOUT_MS } from '../delegation/workspace-fixture.testkit.ts';
+import { createOwnedWorkspace, planOwnedWorkspace } from '../workspaces/workspace.ts';
+import { durableRun, fixture, git, managers, WORKSPACE_TEST_TIMEOUT_MS } from '../workspaces/workspace-fixture.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 sealTestRunners();

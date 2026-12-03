@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, vi } from 'vitest';
 
 import { fixture } from './service.testkit.ts';
 import type { fixture as engineFixture } from './service-engine.testkit.ts';
-import { ensureOwnedWorkspace } from './workspace.ts';
+import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 
 import { workerDestroyView } from '../runs/delegation-state.ts';
 import { workerCleanups } from './worker-cleanup.ts';

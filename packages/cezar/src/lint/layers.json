@@ -7,6 +7,7 @@
       "workflows/",
       "home/",
       "workspace/",
+      "workspaces/",
       "process-wait/",
       "ci-wait/",
       "plugin/",

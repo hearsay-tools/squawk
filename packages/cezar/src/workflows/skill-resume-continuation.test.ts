@@ -21,7 +21,7 @@ import { openingInput } from '../core/skill-trigger.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import { planOwnedWorkspace } from '../delegation/workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { workerWorkflowHash } from '../delegation/execution-identity.ts';
 import { RunStore } from '../runs/store.ts';
 import { RunManager } from './run.ts';

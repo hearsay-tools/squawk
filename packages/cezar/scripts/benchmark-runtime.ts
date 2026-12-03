@@ -1,7 +1,7 @@
 import { registerBuiltInWaitKinds, sealBuiltInWaitKinds } from '../src/built-in-wait-kinds.ts';
 import { registerBuiltInStepKinds, sealBuiltInStepKinds } from '../src/workflows/step-kind-registry.ts';
 import { registerBuiltInTools, sealBuiltInTools } from '../src/built-in-tools.ts';
-import { installWindowsIdentityStore } from '../src/delegation/windows-identity-store.ts';
+import { installWindowsIdentityStore } from '../src/workspaces/windows-identity-store.ts';
 import { installPluginResolveHook } from '../src/plugin/resolve-hook.ts';
 import { registerBuiltInRunSlots, sealBuiltInRunSlots } from '../src/built-in-run-slots.ts';
 import { registerBuiltInLaunchParts, sealBuiltInLaunchParts } from '../src/built-in-launch-parts.ts';

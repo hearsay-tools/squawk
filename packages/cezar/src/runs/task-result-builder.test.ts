@@ -12,7 +12,7 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
-import { createOwnedWorkspace } from '../delegation/workspace.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -287,7 +287,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     });
   });
 
-  it('builds a worker task result through the registered adapter and preserves strict worker summary scoping', async () => {
+  it('builds a worker task result directly from core workspaces/ and preserves strict worker summary scoping', async () => {
     const parent = store.createRun({ title: 'root', workflow: 'quick-task', task: 'coordinate', steps: [] });
     setRunStatus(store, parent.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     const workerId = randomUUID();

@@ -8,9 +8,9 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { releaseEndedWorkerBranches } from './family-end.ts';
 import { RunStore } from '../runs/store.ts';
 import { projectPaths } from '../project-paths.ts';
-import { removeOwnedWorkspace } from './workspace-removal.ts';
-import { createOwnedWorkspace } from './workspace.ts';
-import { durableRun, fixture, git, stores, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
+import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
+import { createOwnedWorkspace } from '../workspaces/workspace.ts';
+import { durableRun, fixture, git, stores, WORKSPACE_TEST_TIMEOUT_MS } from '../workspaces/workspace-fixture.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 

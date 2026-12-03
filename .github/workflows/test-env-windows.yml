@@ -6,14 +6,14 @@ on:
       - '.ai/scripts/e2e.sh'
       - '.github/scripts/test-env-windows*'
       - '.github/workflows/test-env-windows.yml'
-      - 'packages/cezar/src/delegation/windows-workspace*'
+      - 'packages/cezar/src/workspaces/windows-workspace*'
       - 'packages/cezar/scripts/windows-workspace-identity.*'
-      - 'packages/cezar/src/delegation/workspace.ts'
-      - 'packages/cezar/src/delegation/workspace-git.ts'
-      - 'packages/cezar/src/delegation/workspace-record.ts'
-      - 'packages/cezar/src/delegation/workspace-removal.ts'
-      - 'packages/cezar/src/delegation/identity-file-store.ts'
-      - 'packages/cezar/src/delegation/windows-identity-store.ts'
+      - 'packages/cezar/src/workspaces/workspace.ts'
+      - 'packages/cezar/src/workspaces/workspace-git.ts'
+      - 'packages/cezar/src/workspaces/workspace-record.ts'
+      - 'packages/cezar/src/workspaces/workspace-removal.ts'
+      - 'packages/cezar/src/workspaces/identity-file-store.ts'
+      - 'packages/cezar/src/workspaces/windows-identity-store.ts'
       - '.github/actions/node-dist/**'
   workflow_dispatch: {}
 permissions:
@@ -42,10 +42,11 @@ jobs:
         shell: pwsh
         run: |
           git fetch --depth=1 origin e6dc1c64cd966b94898d1a7f0db2e400ffa46b31
-          $file = 'packages/cezar/src/delegation/windows-workspace-identity.ts'
-          git show "e6dc1c64cd966b94898d1a7f0db2e400ffa46b31:$file" > $file
+          $oldFile = 'packages/cezar/src/delegation/windows-workspace-identity.ts'
+          $file = 'packages/cezar/src/workspaces/windows-workspace-identity.ts'
+          git show "e6dc1c64cd966b94898d1a7f0db2e400ffa46b31:$oldFile" > $file
           try {
-            $output = npm test -- packages/cezar/src/delegation/windows-workspace-security.test.ts -t 'Restricted process execution policy' 2>&1 | Out-String
+            $output = npm test -- packages/cezar/src/workspaces/windows-workspace-security.test.ts -t 'Restricted process execution policy' 2>&1 | Out-String
             $failed = $LASTEXITCODE -ne 0
             Write-Output $output
             if (!$failed -or $output -notmatch 'running\s+scripts\s+is\s+disabled') {
@@ -56,7 +57,7 @@ jobs:
           }
           $global:LASTEXITCODE = 0
       - name: Verify private Windows workspace identities
-        run: npm test -- packages/cezar/src/delegation/windows-workspace-security.test.ts packages/cezar/src/delegation/windows-workspace-identity.test.ts
+        run: npm test -- packages/cezar/src/workspaces/windows-workspace-security.test.ts packages/cezar/src/workspaces/windows-workspace-identity.test.ts
       - name: Probe native process lifetime and Git Bash identity
         shell: pwsh
         run: ./.github/scripts/test-env-windows-probe.ps1

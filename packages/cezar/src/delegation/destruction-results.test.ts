@@ -14,7 +14,7 @@ import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 
 import { fixture, scheduledDestroyAttempts } from './service.testkit.ts';
 import { completedWorker, DISCARD, interruptParentDeletion } from './destruction-results.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { planOwnedWorkspace } from './workspace.ts';
+import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { RunStore } from '../runs/store.ts';
 import { RunDatabase, RUNS_IMPORT_COMPLETE_KEY } from '../runs/run-database.ts';
 import { encodeRunRow } from '../runs/run-row.ts';
