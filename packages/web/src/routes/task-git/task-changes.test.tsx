@@ -16,7 +16,7 @@ import { TaskPreviewLayout } from '../task-thread/preview/task-preview-layout'
 import { resetReviewNotesDrafts, reviewNotesDraft } from '../task-thread/review-notes-drafts'
 import { GitToolbar } from './git-toolbar'
 import { resetSelectedFiles, selectedFile, setSelectedFile } from './selected-file'
-import { ChangesPane, TaskChangesRoute } from './task-changes'
+import { ChangesPane, ChangesView, TaskChangesRoute } from './task-changes'
 
 afterEach(() => {
   act(() => resetToasts())
@@ -860,6 +860,58 @@ describe('the task\'s selected file on the Changes tab', () => {
 
     expect(selectedFile('r1')).toBe('notes.md')
     expect(scrolled()).toEqual(['notes.md'])
+  })
+})
+
+// hearsay-tools/squawk#4729: the side pane renders this view beside Session, so Commit, Push, Draft PR
+// and the view switches work there as on the whole page; it adds only the transcript's reveal.
+describe('ChangesView in the side pane', () => {
+  const renderView = (revealRef: { current: ((path: string) => boolean) | null }) =>
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <ChangesView run={PARKED} revealRef={revealRef} />
+          <Toaster />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+  it('shows the git toolbar above the changes: Commit opens the dialog, Push and Draft PR post, the view switches apply, and a changed file reveals', async () => {
+    const sent = stubFetch({
+      ...parkedRun,
+      'POST /api/v1/runs/r1/git/push': () => jsonResponse({ pushed: true, branch: 'cez/abc12345', remote: 'origin', upstreamSet: false }),
+      'POST /api/v1/runs/r1/pr': () => jsonResponse({ url: 'https://github.com/acme/demo/pull/9' }),
+    })
+    const revealRef: { current: ((path: string) => boolean) | null } = { current: null }
+    renderView(revealRef)
+    await waitFor(() => expect(toolbarAction('push')?.disabled).toBe(false))
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+    expect(document.querySelector('[data-slot="git-toolbar"] ~ [data-slot="code-workbench"]')).not.toBeNull()
+
+    fireEvent.click(toolbarAction('commit')!)
+    expect(await screen.findByRole('dialog', { name: 'Commit changes' })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    fireEvent.click(toolbarAction('push')!)
+    await screen.findByText('Pushed cez/abc12345 to origin', { exact: true })
+    fireEvent.click(toolbarAction('create-pr')!)
+    await waitFor(() => expect(sent.filter(request => request.method === 'POST').map(request => request.path)).toEqual(['/api/v1/runs/r1/git/push', '/api/v1/runs/r1/pr']))
+
+    const wrap = document.querySelector<HTMLButtonElement>('[data-slot="wrap-toggle"]')!
+    expect(wrap.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(wrap)
+    await waitFor(() => expect(document.querySelector('[data-slot="wrap-toggle"]')?.getAttribute('aria-pressed')).toBe('false'))
+
+    expect(revealRef.current?.('README.md')).toBe(false)
+    const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    try {
+      act(() => { expect(revealRef.current?.('src/util/a.ts')).toBe(true) })
+    } finally {
+      HTMLElement.prototype.scrollIntoView = realScrollIntoView
+    }
+    expect(selectedFile('r1')).toBe('src/util/a.ts')
   })
 })
 

@@ -82,47 +82,52 @@ export function GitToolbar({
       {/* Below md the action row takes a full line of its own and spans the content gutter
           edge to edge: the buttons share the width, the overflow menu closes it flush right,
           so the row lines up with the branch chip above and the Changed files card below. */}
-      <span className={cn('flex items-center gap-2 max-md:w-full', !onPreviewChange && 'md:ml-auto')}>
+      {/* From md the view toggles and the git actions wrap onto two lines where the row runs out
+          of room, as in a narrow side pane (hearsay-tools/squawk#4729). */}
+      <span className={cn('flex items-center gap-2 max-md:w-full md:flex-wrap md:gap-y-2', !onPreviewChange && 'md:ml-auto')}>
         {/* View toggles — layout preferences, not git actions, so not the policy's business.
             Hidden below md: phones force unified (the parent owns that rule), and their View menu
             sits beside the branch chip above. */}
         <DiffViewToggles mode={mode} wrap={wrap} onModeChange={onModeChange} onWrapChange={onWrapChange} disabled={previewActive} />
         <span aria-hidden="true" className="hidden h-5 w-px bg-border md:block" />
 
-        <span data-slot="git-toolbar-actions" className="flex items-center gap-1.5 max-md:flex-1 max-md:[&>*]:flex-1">
-          {bar.secondary.map((action) => (
-            <ActionButton key={action.id} action={action} variant="outline" onAction={onAction} />
-          ))}
-          <ActionButton action={bar.primary} variant={bar.primaryVariant} onAction={onAction} />
-        </span>
+        {/* The actions and their overflow menu wrap as one group, so the menu never takes a line alone. */}
+        <span className="flex items-center gap-2 max-md:flex-1">
+          <span data-slot="git-toolbar-actions" className="flex items-center gap-1.5 max-md:flex-1 max-md:[&>*]:flex-1">
+            {bar.secondary.map((action) => (
+              <ActionButton key={action.id} action={action} variant="outline" onAction={onAction} />
+            ))}
+            <ActionButton action={bar.primary} variant={bar.primaryVariant} onAction={onAction} />
+          </span>
 
-        {bar.menu.length > 0 ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="More git actions"
-                className="max-md:border max-md:border-border max-md:bg-card"
-              >
-                <EllipsisVerticalIcon aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" data-slot="git-toolbar-menu">
-              {bar.menu.map((action) => (
-                <DropdownMenuItem
-                  key={action.id}
-                  disabled={!action.enabled}
-                  title={action.reason}
-                  onSelect={() => onAction(action.id)}
+          {bar.menu.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="More git actions"
+                  className="max-md:border max-md:border-border max-md:bg-card"
                 >
-                  {ACTION_ICONS[action.id]}
-                  {action.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
+                  <EllipsisVerticalIcon aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" data-slot="git-toolbar-menu">
+                {bar.menu.map((action) => (
+                  <DropdownMenuItem
+                    key={action.id}
+                    disabled={!action.enabled}
+                    title={action.reason}
+                    onSelect={() => onAction(action.id)}
+                  >
+                    {ACTION_ICONS[action.id]}
+                    {action.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </span>
       </span>
     </div>
   )

@@ -78,7 +78,7 @@ function CommitsView({ run }: { run: ApiRun }) {
           subtitle="This task hasn't committed anything on its branch. Autosave commits and any the agent makes appear here."
         />
       ) : (
-        <CommitsWorkspace run={run} commits={commits.data.commits} selectedSha={selectedSha} />
+        <CommitsWorkspace run={run} commits={commits.data.commits} selectedSha={selectedSha} named={sha !== undefined} />
       )}
     </ReadingPage>
   )
@@ -88,10 +88,13 @@ function CommitsWorkspace({
   run,
   commits,
   selectedSha,
+  named,
 }: {
   run: ApiRun
   commits: RunCommit[]
   selectedSha: string | undefined
+  /** The URL names the selected commit. */
+  named: boolean
 }) {
   const activeCommit = useRunCommit(run.id, selectedSha)
   const commitStats = useCommitStats(run.id, commits)
@@ -142,6 +145,7 @@ function CommitsWorkspace({
           slot="task-commit-preview"
           heading="h3"
           diffRef={diffRef}
+          revealOnArrival={named}
           loadFileText={(path) => fileTextOf(() => getRunCommitFile(run.id, selectedSha, path))}
         />
       ) : null}

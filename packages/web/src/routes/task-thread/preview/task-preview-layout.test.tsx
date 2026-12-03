@@ -4,7 +4,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { makeHumanWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useContext, useEffect, useLayoutEffect } from 'react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionLayoutOwnerContext } from '@/components/shell-contexts'
@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   markedUnread: [] as string[],
   headerMounts: [] as string[],
   openedAgents: [] as string[],
+  gitMounts: [] as string[],
 }))
 
 vi.mock('@/api/queries', () => ({
@@ -77,7 +78,7 @@ vi.mock('../review-strip', () => ({
 }))
 
 vi.mock('../../task-git/task-changes', () => ({
-  ChangesPane: ({ run, revealRef }: { run: { id: string }; revealRef?: { current: ((path: string) => boolean) | null } }) => {
+  ChangesView: ({ run, revealRef }: { run: { id: string }; revealRef?: { current: ((path: string) => boolean) | null } }) => {
     useEffect(() => {
       if (!revealRef) return
       revealRef.current = (path) => {
@@ -87,6 +88,27 @@ vi.mock('../../task-git/task-changes', () => ({
       return () => { revealRef.current = null }
     }, [revealRef])
     return <p>changes pane for {run.id}</p>
+  },
+}))
+
+/** Commits and Files as their routes render them: what they read from the router's params and query. */
+vi.mock('../../task-git/task-commits', () => ({
+  TaskCommitsRoute: () => {
+    const { id, sha } = useParams()
+    const navigate = useNavigate()
+    useEffect(() => void state.gitMounts.push('commits'), [])
+    return <>
+      <p data-testid="commits">{`commits of ${id ?? '?'} at ${sha ?? 'newest'}`}</p>
+      <button type="button" onClick={() => navigate(`/tasks/${id ?? ''}/commits/def`)}>commit row def</button>
+    </>
+  },
+}))
+vi.mock('../../task-git/task-files', () => ({
+  TaskFilesRoute: () => {
+    const { id } = useParams()
+    const [query] = useSearchParams()
+    useEffect(() => void state.gitMounts.push('files'), [])
+    return <p data-testid="files">{`files of ${id ?? '?'} at ${query.get('path') ?? 'none'}`}</p>
   },
 }))
 
@@ -218,7 +240,9 @@ function Probe() {
   return <nav>
     <span data-testid="path">{location.pathname}</span>
     <span data-testid="nav">{type}</span>
-    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/question')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
+    <span data-testid="search">{location.search}</span>
+    <button type="button" onClick={() => navigate(-1)}>back</button>
+    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -231,6 +255,7 @@ function taskRoutes(path: string) {
     <Route path="files" element={<Tab name="files" />} />
     <Route path="question" element={<Tab name="question" />} />
     <Route path="commits" element={<Tab name="commits" />} />
+    <Route path="commits/:sha" element={<Tab name="commits" />} />
     <Route path="report" element={<Tab name="report" />} />
     <Route path="pr/:n" element={<ItemRoute kind="pr" />} />
     <Route path="issue/:n" element={<ItemRoute kind="issue" />} />
@@ -274,6 +299,7 @@ beforeEach(() => {
   state.markedUnread = []
   state.headerMounts = []
   state.openedAgents = []
+  state.gitMounts = []
   mounts.mockClear()
   listeners.clear()
   viewport(1440)
@@ -566,12 +592,11 @@ describe('the side pane (hearsay-tools/squawk#4695)', () => {
     expect(path()).toBe('/tasks/r1/changes')
   })
 
-  it('a tab with no side-pane layout yet takes the whole page with no switch, and the saved tab stays', async () => {
+  it('a tab with no side-pane layout yet (the report before slice 6) takes the whole page with no switch, and the saved tab stays', async () => {
     rememberSidePane(true)
     rememberSideTab('preview')
-    renderAt('/tasks/r1/files')
-    expect((await screen.findByTestId('tab')).textContent).toBe('files')
-    await screen.findByTestId('header')
+    renderAt('/tasks/r1/report?artifact=a1')
+    expect((await screen.findByTestId('tab')).textContent).toBe('report')
     expect(switchButton()).toBeNull()
     expect(sidePane()).toBeNull()
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('preview')
@@ -1158,6 +1183,122 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     rememberSideTab('activity')
     renderAt('/tasks/r1/pr/12')
     await screen.findByTestId('item')
+    await screen.findByTestId('header')
+    expect(sidePane()).toBeNull()
+    expect(switchButton()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+  })
+})
+
+describe('Commits and Files in the side pane (hearsay-tools/squawk#4729)', () => {
+  const divider = () => document.querySelector('[data-slot="preview-divider"]')
+
+  it.each([
+    ['files', 'Resize files', 'files of r1 at none'],
+    ['commits', 'Resize commits', 'commits of r1 at newest'],
+  ] as const)('Open /tasks/:id/%s, side pane on, saved tab Changes (after slice 5): Session and the tab, which scrolls on its own; the saved tab becomes the tab', async (tab, dividerName, text) => {
+    rememberSidePane(true)
+    rememberSideTab('changes')
+    renderAt(`/tasks/r1/${tab}`)
+    expect((await screen.findByTestId(tab)).textContent).toBe(text)
+    expect(screen.getByTestId(tab).closest('[data-slot="side-pane"]')?.getAttribute('data-tab')).toBe(tab)
+    expect(sidePane()?.hasAttribute('data-scroll-root')).toBe(true)
+    expect(sidePane()?.className).toContain('overflow-y-auto')
+    expect(screen.getAllByTestId('tab').map(node => node.textContent)).toEqual(['session'])
+    expect(header().dataset.tab).toBe(tab)
+    expect(header().dataset.beside).toBe('true')
+    expect(divider()?.getAttribute('aria-label')).toBe(dividerName)
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe(tab)
+    expect(path()).toBe(`/tasks/r1/${tab}`)
+  })
+
+  it.each(['files', 'commits'] as const)('Open /tasks/:id, side pane on, saved tab %s: Session and that tab, with no navigation', async tab => {
+    rememberSidePane(true)
+    rememberSideTab(tab)
+    renderAt('/tasks/r1')
+    expect((await screen.findByTestId(tab)).closest('[data-slot="side-pane"]')?.getAttribute('data-tab')).toBe(tab)
+    expect(header().dataset.tab).toBe(tab)
+    expect(path()).toBe('/tasks/r1')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe(tab)
+  })
+
+  it('/tasks/:id/commits/:sha with the switch on shows that commit in the pane; a row click updates it in place, with one mount and one scroller', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/commits/abc')
+    expect((await screen.findByTestId('commits')).textContent).toBe('commits of r1 at abc')
+    const pane = sidePane()
+    fireEvent.click(screen.getByRole('button', { name: 'commit row def' }))
+    expect((await screen.findByTestId('commits')).textContent).toBe('commits of r1 at def')
+    expect(path()).toBe('/tasks/r1/commits/def')
+    expect(sidePane()).toBe(pane)
+    // The saved tab's view at /tasks/:id keeps the same mount too.
+    go('/tasks/r1')
+    expect((await screen.findByTestId('commits')).textContent).toBe('commits of r1 at newest')
+    expect(sidePane()).toBe(pane)
+    expect(state.gitMounts).toEqual(['commits'])
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it("Files in the pane reads the route's query, and opens anew on another path", async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/files')
+    expect((await screen.findByTestId('files')).textContent).toBe('files of r1 at none')
+    const pane = sidePane()
+    go('/tasks/r1/files?path=src/a.ts')
+    expect((await screen.findByTestId('files')).textContent).toBe('files of r1 at src/a.ts')
+    expect(sidePane()).toBe(pane)
+    expect(state.gitMounts).toEqual(['files'])
+    // At /tasks/:id the saved tab opens as an arrival does, in a scroller of its own.
+    go('/tasks/r1')
+    expect((await screen.findByTestId('files')).textContent).toBe('files of r1 at none')
+    expect(sidePane()).not.toBe(pane)
+    expect(state.gitMounts).toEqual(['files', 'files'])
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('a move between Commits, Files, Changes and Session keeps Session mounted, and each tab opens in its own scroller', async () => {
+    rememberSidePane(true)
+    renderAt('/tasks/r1/changes')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    go('/tasks/r1/commits')
+    await screen.findByTestId('commits')
+    const commits = sidePane()
+    go('/tasks/r1/files')
+    await screen.findByTestId('files')
+    expect(sidePane()).not.toBe(commits)
+    expect(screen.queryByTestId('commits')).toBeNull()
+    go('/tasks/r1')
+    expect(await screen.findByTestId('files')).toBeTruthy()
+    expect(sessionMounts()).toBe(1)
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('files')
+  })
+
+  it.each(['files', 'commits'] as const)('switch off: /tasks/:id/%s takes the whole page; the switch brings Session in beside it with no URL change, then goes to /tasks/:id', async tab => {
+    renderAt(`/tasks/r1/${tab}`)
+    expect((await screen.findByTestId('tab')).textContent).toBe(tab)
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(0)
+    expect(header().dataset.beside).toBe('false')
+    expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(switchButton()!)
+    expect((await screen.findByTestId(tab)).closest('[data-slot="side-pane"]')).not.toBeNull()
+    expect(path()).toBe(`/tasks/r1/${tab}`)
+    expect(sessionMounts()).toBe(1)
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe(tab)
+    fireEvent.click(switchButton()!)
+    expect(path()).toBe('/tasks/r1')
+    expect(sidePane()).toBeNull()
+  })
+
+  it.each(['files', 'commits'] as const)('below 1280 px /tasks/:id/%s takes the whole page with no switch, and the saved values stay', async tab => {
+    viewport(1024)
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    renderAt(`/tasks/r1/${tab}`)
+    expect((await screen.findByTestId('tab')).textContent).toBe(tab)
     await screen.findByTestId('header')
     expect(sidePane()).toBeNull()
     expect(switchButton()).toBeNull()

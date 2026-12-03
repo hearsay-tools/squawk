@@ -49,7 +49,12 @@ export function TaskChangesRoute() {
   return <ChangesView key={run.data.id} run={run.data} />
 }
 
-function ChangesView({ run }: { run: ApiRun }) {
+/**
+ * The Changes tab: the git toolbar, the Changes body and the commit dialog. The route renders it on
+ * the whole page and the side pane beside Session (hearsay-tools/squawk#4729), so both show the
+ * same actions. The side pane passes `revealRef` for the transcript's file links (see `ChangesPane`).
+ */
+export function ChangesView({ run, revealRef }: { run: ApiRun; revealRef?: { current: ((path: string) => boolean) | null } | undefined }) {
   const health = useHealth()
   // The remote that decides whether Push is offered comes from the PROJECT-scoped `/repo`, not
   // from `/api/health.repo`: health is bound to the boot folder, so a Squawk booted outside a git
@@ -165,7 +170,7 @@ function ChangesView({ run }: { run: ApiRun }) {
         onAction={onAction}
       />
 
-      <ChangesPane run={run} mode={effectiveMode} wrap={wrap} preview={preview} />
+      <ChangesPane run={run} mode={effectiveMode} wrap={wrap} preview={preview} revealRef={revealRef} />
 
       <CommitDialog run={run} open={commitOpen} onOpenChange={setCommitOpen} />
     </ReadingPage>
@@ -173,13 +178,13 @@ function ChangesView({ run }: { run: ApiRun }) {
 }
 
 /**
- * The Changes body without the run header and git toolbar: the repointed-HEAD note, the file
+ * The Changes body without the git toolbar: the repointed-HEAD note, the file
  * tree and the diff over `GET /api/runs/:id/changes` (or the read-only stored snapshot from
  * `GET /api/runs/:id/result` when `/changes` returns 409 because the worktree is gone). It reads
  * the same queries as the toolbar above it. The selected file is the task's own
  * (`selected-file.ts`): the diff scrolls to it once the changes load, and a tree pick updates it.
  * At the review gate each diff line takes a note for the Send back box (live worktrees only).
- * The side pane passes `revealRef`: while the pane is mounted it holds a function that
+ * The side pane passes `revealRef` through `ChangesView`: while the pane is mounted it holds a function that
  * selects and reveals a changed file and answers false for any other path.
  */
 export function ChangesPane({ run, mode = 'unified', wrap = true, preview = false, revealRef }: {

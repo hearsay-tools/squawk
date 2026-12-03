@@ -10,9 +10,8 @@ export const SIDE_PANE_STORAGE_KEY = 'cez-side-pane'
 /** The side tab the side pane shows at `/tasks/:id`: a fixed tab that has a side-pane layout. */
 export const SIDE_TAB_STORAGE_KEY = 'cez-side-tab'
 
-/** The fixed tabs with a side-pane layout, which `cez-side-tab` can save. Commits and Files follow
- *  in a later slice. */
-export const SIDE_TABS = ['activity', 'changes', 'preview'] as const
+/** The fixed tabs, which `cez-side-tab` can save: every one has a side-pane layout. */
+export const SIDE_TABS = ['activity', 'changes', 'commits', 'files', 'preview'] as const
 export type SideTab = (typeof SIDE_TABS)[number]
 /** What the side pane shows when no usable side tab is saved. */
 export const DEFAULT_SIDE_TAB: SideTab = 'changes'
@@ -23,8 +22,8 @@ export type LinkedItemTab = 'pr' | 'issue'
  *  Only a side tab is ever saved. */
 export type PaneTab = SideTab | 'question' | LinkedItemTab
 
-/** The tab a task route names. */
-export type TaskRouteTab = 'session' | PaneTab | 'commits' | 'files' | 'report'
+/** The tab a task route names. The report reader has no side-pane layout until slice 6. */
+export type TaskRouteTab = 'session' | PaneTab | 'report'
 
 /** The router's path is `/tasks/:id/...`, or `/p/:projectId/tasks/:id/...`; a host prefix is the
  *  router's basename. Anchored, so a project named `tasks` is not read as the task route. */

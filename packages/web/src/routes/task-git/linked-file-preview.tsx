@@ -23,7 +23,10 @@ export function LinkedFilePreview({
   const query = artifactId ? published : live
   const parentContext = useContext(TaskFileContext)
   const location = useLocation()
-  const readerHref = location.pathname.replace(/\/files\/?$/, '/report') + location.search
+  // From the task's own path, `[/p/<project>]/tasks/<id>`: the side pane shows Files at the bare
+  // task URL too (hearsay-tools/squawk#4729).
+  const task = /^(?:\/p\/[^/]+)?\/tasks\/[^/]+/.exec(location.pathname)?.[0] ?? location.pathname.replace(/\/files\/?$/, '')
+  const readerHref = `${task}/report${location.search}`
   const data = query.data
   const context = useMemo(() => data?.type === 'file' && data.source !== 'artifact'
     ? { runId, ...parentContext, basePath: data.path } : null, [data, parentContext, runId])

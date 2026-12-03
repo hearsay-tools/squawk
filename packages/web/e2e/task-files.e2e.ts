@@ -57,6 +57,10 @@ beforeAll(async () => {
   mkdirSync(join(dataRoot, 'src'))
   writeFileSync(join(dataRoot, 'src', 'hello.ts'), "export const greeting = 'hello from the files tab'\n", 'utf8')
   writeFileSync(join(dataRoot, 'logo.png'), PNG)
+  // Taller than the side pane and its tree (hearsay-tools/squawk#4729): both scroll.
+  writeFileSync(join(dataRoot, 'src', 'long.ts'), Array.from({ length: 300 }, (_, n) => `export const longLine${n} = ${n}`).join('\n') + '\n', 'utf8')
+  mkdirSync(join(dataRoot, 'many'))
+  for (let n = 0; n < 60; n += 1) writeFileSync(join(dataRoot, 'many', `file-${String(n).padStart(2, '0')}.txt`), `file ${n}\n`, 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
 
@@ -249,6 +253,51 @@ describe('the Files tab against a live dry-run worktree', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true })
       browser.setViewport(1440, 900)
+    }
+  })
+
+  // hearsay-tools/squawk#4729: beside Session the pane scrolls on its own (`data-scroll-root`), the
+  // shell's main does not, and the Files scroll memory reads the pane as it reads the main.
+  it('in the side pane: the pane scrolls while the main does not, the tree stays in view, and Back restores both offsets', () => {
+    const PANE = `document.querySelector('aside[data-slot="preview-pane"] [data-slot="side-pane"][data-tab="files"]')`
+    const TREE = `(${PANE}).querySelector('[data-slot="files-tree-pane"]')`
+    const MAIN = `document.querySelector('[data-slot="main"]')`
+    browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/files`)}`)
+    browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
+    try {
+      browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/files`)}`)
+      browser.waitForFunction(`(${PANE})?.querySelector('[data-slot="files-dir"][data-path="many"]') != null`)
+      // One folder at a time: an open folder's listing moves the rows below it.
+      browser.click('[data-slot="side-pane"] [data-slot="files-dir"][data-path="src"]')
+      browser.waitForFunction(`(${PANE}).querySelector('[data-slot="files-file"][data-path="src/long.ts"]') != null`)
+      browser.click('[data-slot="side-pane"] [data-slot="files-dir"][data-path="many"]')
+      browser.waitForFunction(`(${PANE}).querySelector('[data-slot="files-file"][data-path="many/file-59.txt"]') != null`)
+      browser.evaluate(`(${PANE}).querySelector('[data-slot="files-file"][data-path="src/long.ts"]').click()`)
+      browser.waitForFunction(`(${PANE}).querySelector('[data-slot="file-preview-code"]')?.textContent.includes('longLine299') ?? false`)
+
+      browser.waitForFunction(`(() => {
+        const pane = ${PANE}, tree = ${TREE}
+        if (Math.abs(tree.scrollTop - 120) > 1) { tree.scrollTop = 120; tree.dispatchEvent(new Event('scroll')); return false }
+        if (Math.abs(pane.scrollTop - 900) > 1) { pane.scrollTop = 900; pane.dispatchEvent(new Event('scroll')); return false }
+        return true
+      })()`)
+      const view = browser.waitForStable<{ treeTop: number; treeInPane: boolean; main: number; mainOverflowY: string }>(`(() => {
+        const pane = (${PANE}).getBoundingClientRect(), tree = (${TREE}).getBoundingClientRect()
+        return { treeTop: Math.round(tree.top - pane.top), treeInPane: tree.bottom <= pane.bottom + 1, main: ${MAIN}.scrollTop, mainOverflowY: getComputedStyle(${MAIN}).overflowY }
+      })()`, { holdMs: 200 })
+      // At 1440px the pane is narrower than 900px, so the tree stacks above the preview and stays
+      // pinned to the pane's top while the preview scrolls under it.
+      expect(view).toEqual({ treeTop: 0, treeInPane: true, main: 0, mainOverflowY: 'hidden' })
+
+      // A file pick pushes history; Back reopens the previous file at both offsets.
+      browser.evaluate(`(${TREE}).querySelector('[data-slot="files-file"][data-path="README.md"]').click()`)
+      browser.waitForFunction(`location.search === '?path=README.md'`)
+      browser.evaluate('history.back()')
+      browser.waitForFunction(`location.search === '?path=src%2Flong.ts' && ((${PANE})?.querySelector('[data-slot="file-preview-code"]')?.textContent.includes('longLine299') ?? false)`)
+      const restored = browser.waitForStable<{ tree: number; pane: number }>(`(() => ({ tree: Math.round((${TREE}).scrollTop), pane: Math.round((${PANE}).scrollTop) }))()`, { holdMs: 200, matcher: (value) => value.pane > 0 })
+      expect(restored).toEqual({ tree: 120, pane: 900 })
+    } finally {
+      browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
     }
   })
 
