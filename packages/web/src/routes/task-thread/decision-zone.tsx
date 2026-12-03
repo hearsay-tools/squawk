@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { Composer } from '@/components/composer/composer'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
@@ -26,7 +27,7 @@ import { JumpToLatestPill, type ThreadScrollControls } from './thread-scroller'
 import { threadFilePaths, type ThreadAsk, type ThreadState } from './thread-state'
 import type { useFinishRun } from './use-finish-run'
 import { firstAnswerControl } from './pending-ask-navigation'
-import { QuestionPanePortal, taskWaitsOnQuestion, useLeaveQuestionTab } from './question-pane'
+import { QuestionPanePortal, useLeaveQuestionTab } from './question-pane'
 import { QuestionView } from './question-view'
 import type { useSendMessage } from '@/api/queries'
 
@@ -34,8 +35,6 @@ export interface ThreadDecisionZoneProps {
   run: ApiRun
   thread: ThreadState
   pinnedAsk: ThreadAsk | undefined
-  /** Session cannot name the pinned question yet: its current context loads. */
-  pinnedLoading: boolean
   /** The side pane shows the Question view beside Session (hearsay-tools/squawk#4711). */
   besideQuestion: boolean
   pendingQuestions: number
@@ -152,7 +151,7 @@ function resolveDecisionZoneView({
  */
 export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const {
-    run, thread, pinnedAsk, pinnedLoading, besideQuestion, pendingQuestions, scroll, onJump, onShowOrigin,
+    run, thread, pinnedAsk, besideQuestion, pendingQuestions, scroll, onJump, onShowOrigin,
     sessionOpen, attention, queued, continuable, continueAction,
     stopAction, finishAction, needsAnswer, sendMessage, reply,
     providerBlocked, providerReason, removedRunnerNotice, fold,
@@ -164,9 +163,9 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
   // The pinned question's answer draft holds its mode, so the composer below follows the card.
   const askMode = useAnswerDraft(run.id, pinnedAsk?.id).draft.mode
-  // The draft stays while its card is pinned, or while the context that names it loads and the
-  // record still asks: the Question tab's rule, so a draft outlives a return from that tab.
-  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || (pinnedLoading && taskWaitsOnQuestion(run)))
+  // The draft stays while its card is pinned, or while the record's wait carries the card: the
+  // Question tab's rule, so a draft outlives a return from that tab.
+  useDropAnsweredDraft(run.id, pinnedAsk !== undefined || questionWaits(run))
   const [composerPending, setComposerPending] = useState(false)
   const cardFold = askCardFold(fold, dockRef, besideQuestion && pinnedAsk?.routedToParent !== true)
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)

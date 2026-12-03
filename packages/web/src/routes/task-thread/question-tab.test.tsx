@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { RunHistoryState } from '@/api/run-history'
-import { openHumanWait } from '@/test/run-summary-fixture'
+import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
 import { RUNNERS_PATH, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 
 /** What the whole-page Question tab reads: the run record and its history. */
@@ -65,7 +65,7 @@ function history(events: RunEvent[], change: Partial<RunHistoryState> = {}): Run
 const taskRun = (extra: Partial<ApiRun> = {}): ApiRun => ({
   id: 'r1', title: 'Import', workflow: 'quick-task', task: 'Import the rows', status: RUN_STATUS.waiting,
   createdAt: '2026-12-03T12:00:00.000Z', tokensUsed: 0, archived: false, runner: 'claude', steps: [], finishBlocked: null,
-  waits: [openHumanWait(2)], ...extra,
+  waits: [openQuestionWait(2)], ...extra,
 }) as ApiRun
 
 const CONTEXT = 'The import found 212 duplicate rows.'
@@ -297,7 +297,7 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
     // Another browser answers the first question; the agent asks a second one.
     const later = [...twoQuestions, ...answer(3), event(5, 'turn.started', { turnId: 'turn_2' }),
       askEvent('ask_columns', [{ header: 'Columns', question: 'Which columns should stay?', options: [{ label: 'All' }, { label: 'Only the key' }] }], 6)]
-    serve(taskRun({ waits: [openHumanWait(6)] }), later)
+    serve(taskRun({ waits: [openQuestionWait(6)] }), later)
     screenView.rerender(ui())
     await waitFor(() => expect(view()?.textContent).toContain('Which columns should stay?'))
     expect(within(view()).getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('false')
@@ -315,14 +315,21 @@ describe('the Question tab on the whole page (hearsay-tools/squawk#4711)', () =>
   })
 })
 
-describe('a question whose wait has no questions attached yet (hearsay-tools/squawk#4711)', () => {
-  it('keeps the Question tab, the route and the answer draft while Session\'s context loads', async () => {
-    // The record's open wait names the question by `askSeq` only: no questions on it.
+describe('the tab, the route and the answer draft read one rule: questionWaits (hearsay-tools/squawk#4711)', () => {
+  const routePage = (run: ApiRun) => deriveTaskPage({ route: 'question', sidePane: false, savedSideTab: null, wide: true, preview: true, report: false, question: questionCapability(run, false) })
+
+  it('a wait with no card yet shows no tab, and the route goes to /tasks/:id', () => {
+    // The record's open wait names the question by `askSeq` only: the card is not attached yet.
     const run = taskRun({ waits: [openHumanWait(2)] })
-    expect(run.waits?.[0]).not.toHaveProperty('questions')
+    expect(questionCapability(run, false)).toBe(false)
+    expect(routePage(run)).toMatchObject({ redirect: true, route: 'session' })
+  })
+
+  it('keeps the Question tab, the route and the answer draft while Session\'s context loads', async () => {
+    const run = taskRun()
+    expect(run.waits?.[0]).toHaveProperty('questions')
     expect(questionCapability(run, false)).toBe(true)
-    expect(deriveTaskPage({ route: 'question', sidePane: false, savedSideTab: null, wide: true, preview: true, report: false, question: questionCapability(run, false) }))
-      .toMatchObject({ redirect: false, route: 'question' })
+    expect(routePage(run)).toMatchObject({ redirect: false, route: 'question' })
 
     const client = seedRunners(createQueryClient())
     const session = (state: RunHistoryState, record: ApiRun) => (

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { makeHumanWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useContext, useEffect, useLayoutEffect } from 'react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router'
@@ -999,7 +999,9 @@ describe('the review strip (hearsay-tools/squawk#4375)', () => {
 })
 
 describe('the Question tab (hearsay-tools/squawk#4711)', () => {
-  const asking = () => { state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], waits: [makeHumanWait()] } }
+  const card = [{ header: 'Pick', question: 'Which way?' }]
+  const waiting = (wait: ReturnType<typeof makeHumanWait>) => { state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], waits: [wait] } }
+  const asking = () => waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card }))
 
   it('switch off: /tasks/:id/question shows the Question view on the whole page, bounded like Session, under the Question tab', async () => {
     asking()
@@ -1031,6 +1033,20 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     expect((await screen.findByTestId('tab')).textContent).toBe('session')
     expect(path()).toBe('/tasks/r1')
     expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+  })
+
+  // Planner decision 2026-12-03 on hearsay-tools/squawk#4759: an open human wait without a card asks
+  // no question. The task still needs the user, and Session's composer answers it.
+  it.each([
+    { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'] } },
+    { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'] } },
+  ])('Open /tasks/:id/question, no question waits: $name shows no tab, and the route goes to /tasks/:id', async ({ wait }) => {
+    waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
+    renderAt('/tasks/r1/question')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+    expect(header().dataset.questionTab).toBe('false')
   })
 
   it('waits for the run before it decides, so a loading run does not leave /tasks/:id/question', async () => {

@@ -52,17 +52,18 @@ function transcript(runId: string, sessionId: string, ask: Record<string, unknow
   const askSeq = lines.length
   lines.push(...after.map(line => ({ ...line, askSeq })))
   return {
-    askSeq,
+    // The record's open wait carries the card, as a live `cezar_ask` wait does: a question waits.
+    wait: { askSeq, context: ask.context, questions: ask.questions },
     ndjson: lines.map((line, index) => JSON.stringify({ ...line, seq: index + 1, ts: new Date(Date.parse(now) + index * 10).toISOString(), runId })).join('\n') + '\n',
   }
 }
 
-function waitingRun(id: string, title: string, sessionId: string, askSeq: number, extra: Partial<RunRecord> = {}) {
+function waitingRun(id: string, title: string, sessionId: string, wait: Record<string, unknown>, extra: Partial<RunRecord> = {}) {
   return {
     id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: now,
     tokensUsed: 0, archived: false,
     steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId }],
-    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_1', askSeq }],
+    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_1', ...wait }],
     ...extra,
   } satisfies Partial<RunRecord> & { id: string }
 }
@@ -109,8 +110,8 @@ beforeAll(async () => {
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
-    waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.askSeq),
-    waitingRun(WORKER, 'Worker asks its parent', 'a0000000-0000-4000-8000-000000004712', routed.askSeq, {
+    waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.wait),
+    waitingRun(WORKER, 'Worker asks its parent', 'a0000000-0000-4000-8000-000000004712', routed.wait, {
       delegation: {
         role: 'worker', parentRunId: PARENT, permissions: [],
         workspace: { ownerRunId: WORKER, resourceId: randomUUID(), kind: 'owned-isolated', path: join(dataRoot, '.ai/cezar/worktrees', WORKER), branch: `cez/${WORKER.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },

@@ -2,6 +2,7 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { Outlet, useLocation, useParams } from 'react-router'
 
 import type { ApiRun, HealthResponse } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { useHealth, useRun } from '@/api/queries'
 import { useSessionLayoutOwner } from '@/components/shell-contexts'
@@ -16,7 +17,7 @@ import { ReportCardSourcesContext, useConversationReport } from '../report-selec
 import type { RunTab } from '../run-header'
 import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister } from '../session-header'
 import { ThreadLoading } from '../thread-loading'
-import { QuestionPaneContext, QuestionPaneSlot, taskWaitsOnQuestion } from '../question-pane'
+import { QuestionPaneContext, QuestionPaneSlot } from '../question-pane'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { PreviewSplit } from './preview-split'
@@ -146,11 +147,11 @@ export function previewCapability({ run, runFailed, health, healthFailed }: {
   return run === undefined ? undefined : true
 }
 
-/** A question waits (`taskWaitsOnQuestion`), for the Question tab and its route. Unknown while the
+/** A question waits (`questionWaits`), for the Question tab and its route. Unknown while the
  *  run loads; a fetch that failed reads as no, so `/tasks/:id/question` goes to Session, which
  *  shows the error. */
 export function questionCapability(run: ApiRun | undefined, runFailed: boolean): boolean | undefined {
-  if (run) return taskWaitsOnQuestion(run)
+  if (run) return questionWaits(run)
   return runFailed ? false : undefined
 }
 

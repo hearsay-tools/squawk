@@ -61,9 +61,9 @@ export function useAnswerDraft(runId: string, askId: string | undefined) {
 
 /**
  * Drop the run's draft once the run has no pending question card. `pending` must come from the
- * authoritative state (the pinned ask, or the run's open question while the context that names it
- * loads), not from the loaded history, which may not hold the question. A later gate without a
- * card does not keep the draft.
+ * authoritative state (the pinned ask, or `questionWaits`: the run's open wait on a card), not from
+ * the loaded history, which may not hold the question. A later gate without a card does not keep
+ * the draft.
  * This covers a reply sent from the composer and an answer given in another browser.
  */
 export function useDropAnsweredDraft(runId: string, pending: boolean) {

@@ -1,21 +1,7 @@
 import { createContext, useCallback, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { asksQuestion } from '@open-mercato/cezar-api-client/contract/waits'
 import { useNavigate } from '@/lib/project-router'
-
-/**
- * The task has a pending question, whoever answers it (spec 2026-12-02 "Question",
- * hearsay-tools/squawk#4711): a question for the user, or a worker's question routed to its
- * parent. Both read the run record's open human wait (`asksQuestion`): a routed question keeps the
- * worker's wait open until the parent's reply settles it. The wait counts before its questions
- * are attached. The Question tab, the redirect from `/tasks/:id/question` and the answer draft
- * read this one rule, so none of them flickers while the record catches up.
- */
-export function taskWaitsOnQuestion(run: Pick<ApiRun, 'waits'>): boolean {
-  return asksQuestion(run)
-}
 
 /**
  * The side pane's Question view (hearsay-tools/squawk#4711). The task layout renders the slot;

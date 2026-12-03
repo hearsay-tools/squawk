@@ -335,7 +335,6 @@ export function ThreadView({
             run={run}
             thread={thread}
             pinnedAsk={pinnedAsk}
-            pinnedLoading={historyLoading}
             besideQuestion={paneKind === 'question'}
             pendingQuestions={pendingQuestions}
             scroll={scroll}

@@ -1,10 +1,10 @@
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { openHumanWait } from '@/test/run-summary-fixture'
+import { openQuestionWait } from '@/test/run-summary-fixture'
 
-import { taskWaitsOnQuestion } from '../question-pane'
 import { PREVIEW_MEMORY_STORAGE_KEY, readPreviewMemory } from './preview-memory'
 import { restoredRequest } from './preview-state'
 import {
@@ -259,13 +259,13 @@ describe('task page state restore: the Question tab (hearsay-tools/squawk#4711)'
     // parent's reply delivers the answer (`human-input-delivered`, source parent).
     const worker = {
       delegation: { role: 'worker', parentRunId: 'p1', permissions: [] },
-      waits: [openHumanWait(4)],
+      waits: [openQuestionWait(4)],
     } as unknown as ApiRun
-    const routed = deriveTaskPage(input({ route: 'question', question: taskWaitsOnQuestion(worker), sidePane: true, savedSideTab: 'changes' }))
+    const routed = deriveTaskPage(input({ route: 'question', question: questionWaits(worker), sidePane: true, savedSideTab: 'changes' }))
     expect(routed).toMatchObject({ route: 'question', redirect: false, main: 'session', side: 'question', remember: null })
     // The parent's reply settles the wait: the route goes to /tasks/:id and the saved side tab shows.
-    const answered = { ...worker, waits: [{ ...openHumanWait(4), phase: WAIT_PHASE.delivered }] } as unknown as ApiRun
-    expect(deriveTaskPage(input({ route: 'question', question: taskWaitsOnQuestion(answered), sidePane: true, savedSideTab: 'changes' })))
+    const answered = { ...worker, waits: [{ ...openQuestionWait(4), phase: WAIT_PHASE.delivered }] } as unknown as ApiRun
+    expect(deriveTaskPage(input({ route: 'question', question: questionWaits(answered), sidePane: true, savedSideTab: 'changes' })))
       .toMatchObject({ route: 'session', redirect: true, side: 'changes' })
   })
 

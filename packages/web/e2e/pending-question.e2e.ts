@@ -23,6 +23,7 @@ const RUN_ID = 'abababab-1495-4222-8333-cdcdcdcdcdcd'
 const OTHER_ID = 'abababab-1495-4222-8333-efefefefefef'
 const now = '2026-10-23T10:00:00.000Z'
 const LATER_MESSAGES = 260
+const PENDING_QUESTIONS = [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }]
 const ASK_CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: keep the full proposal visible in the transcript.`).join('\n\n')
 
 const lines: Array<Record<string, unknown>> = [
@@ -36,7 +37,7 @@ lines.push(
   { type: 'human-input-delivered', stepId: 'task', askSeq: answeredSeq },
   { type: 'user-message', stepId: 'task', text: 'Earlier: main\nNotes: Keep the filters.\nKeep every column.', imageCount: 0 },
   { type: 'turn.started', turnId: 'turn_2', stepId: 'task' },
-  { type: 'ask.requested', stepId: 'task', requestId: 'pending-question', context: ASK_CONTEXT, questions: [{ header: 'Approach', question: 'Which approach should I take?', options: [{ label: 'Minimal', description: 'Small change' }, { label: 'Expanded', description: 'Wider change' }] }] },
+  { type: 'ask.requested', stepId: 'task', requestId: 'pending-question', context: ASK_CONTEXT, questions: PENDING_QUESTIONS },
 )
 const pendingSeq = lines.length
 for (let index = 1; index <= LATER_MESSAGES; index += 1) {
@@ -52,7 +53,7 @@ const RUNS = [
   record(RUN_ID, 'Answer a question far above the tail', {
     status: RUN_STATUS.waiting,
     steps: [{ id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.running, iterations: 1, tokensUsed: 0, sessionId: 'a0000000-0000-4000-8000-000000001495' }],
-    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA["ask-line"], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_2', askSeq: pendingSeq }],
+    waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA["ask-line"], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn_2', askSeq: pendingSeq, context: ASK_CONTEXT, questions: PENDING_QUESTIONS }],
   }),
   record(OTHER_ID, 'Another finished task'),
 ]

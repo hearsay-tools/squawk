@@ -299,7 +299,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   sessionBeside: boolean
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab: boolean
-  /** The Question tab shows: a question waits (`taskWaitsOnQuestion`). */
+  /** The Question tab shows: a question waits (`questionWaits`). */
   questionTab: boolean
   activeItem: TaskItemTab | null
   inlineItemTabs: TaskItemTab[]

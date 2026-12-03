@@ -35,6 +35,7 @@ export {
   computeWaitingOn,
   asksHuman,
   asksQuestion,
+  questionWaits,
   hasResolvedWait,
   resolveWaitingOn,
   type WaitingOnInput,

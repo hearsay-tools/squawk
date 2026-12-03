@@ -62,7 +62,7 @@ export interface TaskPageInput {
   preview: boolean | undefined
   /** A report is open (`?report=`). Until slice 6 it covers the right-hand pane. */
   report: boolean
-  /** A question waits (`taskWaitsOnQuestion`). `undefined` while the run loads. */
+  /** A question waits (`questionWaits`). `undefined` while the run loads. */
   question: boolean | undefined
 }
 
