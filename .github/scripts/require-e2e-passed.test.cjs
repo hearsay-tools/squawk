@@ -44,9 +44,11 @@ test('CI reads the last TEST_E2E_STATUS when the log contains more than one', ()
   assert.equal(skippedThenPassed.status, 0, skippedThenPassed.stderr);
 });
 
-test('CI rejects any non-passed TEST_E2E_STATUS even on pull_request_target', () => {
-  for (const status of ['skipped', 'failed', 'not-selected']) {
-    const result = evaluate(`TEST_E2E_STATUS=${status}\n`, 'pull_request_target');
-    assert.notEqual(result.status, 0, status);
+test('CI rejects any non-passed TEST_E2E_STATUS on PR events', () => {
+  for (const event of ['pull_request', 'pull_request_target']) {
+    for (const status of ['skipped', 'failed', 'not-selected']) {
+      const result = evaluate(`TEST_E2E_STATUS=${status}\n`, event);
+      assert.notEqual(result.status, 0, `${event}:${status}`);
+    }
   }
 });

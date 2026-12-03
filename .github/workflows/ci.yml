@@ -1,9 +1,10 @@
 name: CI
 
 on:
-  # The target trigger is installed on main. One PR event owns verification;
-  # PR publishing is isolated in publish-pr-snapshot.yml after this run completes.
-  pull_request_target:
+  # One PR event owns verification. Fork PR approval and branch-scoped caching
+  # come from pull_request; PR publishing is isolated in publish-pr-snapshot.yml
+  # after this run completes.
+  pull_request:
     branches:
       - main
       - release/**
@@ -26,7 +27,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
+  # Prefix PR groups with `pr-` so the transition PR's pull_request run does not
+  # cancel main's pull_request_target run while both triggers coexist, while PR
+  # events and PR-targeted workflow_dispatch still share one group.
+  group: ci-${{ github.workflow }}-${{ (github.event.pull_request.number || inputs.pr_number) && 'pr-' || '' }}${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -110,7 +114,7 @@ jobs:
           ' >> "$GITHUB_OUTPUT"
       # A merge group classifies with the classifier from its base, like a PR.
       - name: Check out trusted pull request base
-        if: github.event_name == 'pull_request_target' || github.event_name == 'merge_group' || steps['resolve-dispatch'].outputs.valid == 'true'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || steps['resolve-dispatch'].outputs.valid == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || steps['resolve-dispatch'].outputs.base_sha }}
@@ -141,7 +145,7 @@ jobs:
               exit 0
             fi
           # Push and dispatch are never docs-only; classify-pr owns the dispatch version-stamp skip.
-          elif [ "$EVENT_NAME" != "pull_request_target" ]; then
+          elif [ "$EVENT_NAME" != "pull_request" ]; then
             echo "surface=full-matrix" >> "$GITHUB_OUTPUT"
             exit 0
           else
@@ -205,13 +209,15 @@ jobs:
           # One commit. A depth of 0 fetches every branch and tag, about six times
           # main's own history, and took up to 3.5 minutes on a busy host.
           fetch-depth: 1
-      # The patch check measures from the merge base of the workflow commit and
+      # The patch check measures from the merge base of the base branch tip and
       # the PR head, so it needs their history; other events read none.
       - name: Fetch the history the patch check compares
-        if: github.event_name == 'pull_request_target'
-        run: git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: git fetch --no-tags --unshallow origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
       - name: Require GitHub patches for changed text files
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           retries: 0
@@ -220,7 +226,8 @@ jobs:
             const path = require('node:path');
             const { execFileSync } = require('node:child_process');
             const gate = path.join(process.env.RUNNER_TEMP, 'missing-patches.cjs');
-            fs.writeFileSync(gate, execFileSync('git', ['show', `${context.sha}:.github/scripts/missing-patches.cjs`]));
+            const trusted = `refs/remotes/origin/${context.payload.pull_request.base.ref}`;
+            fs.writeFileSync(gate, execFileSync('git', ['show', `${trusted}:.github/scripts/missing-patches.cjs`]));
             const { checkPullRequest } = require(gate);
             await checkPullRequest({ github, context, core });
       - id: classify
@@ -248,7 +255,7 @@ jobs:
               exit 0
             fi
             # Feed the existing classifier the API-validated PR context.
-            export EVENT_NAME=pull_request_target HEAD_REF="$DISPATCH_HEAD_REF" PR_AUTHOR="$DISPATCH_PR_AUTHOR"
+            export EVENT_NAME=pull_request HEAD_REF="$DISPATCH_HEAD_REF" PR_AUTHOR="$DISPATCH_PR_AUTHOR"
             if ! pages="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files")" \
               || ! count="$(printf '%s' "$pages" | jq -er 'map(.[]) | length')" \
               || [ "$count" != "$DISPATCH_CHANGED_FILES" ]; then
@@ -260,7 +267,7 @@ jobs:
             echo 'bump_pr=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "${EVENT_NAME}" = pull_request_target ] && [ -n "${PR_NUMBER:-}" ]; then
+          if [ "${EVENT_NAME}" = pull_request ] && [ -n "${PR_NUMBER:-}" ]; then
             if ! LIVE_HEAD_SHA="$(gh api "/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq .head.sha)"; then
               echo 'bump_pr=false' >> "$GITHUB_OUTPUT"
               exit 0
@@ -285,7 +292,7 @@ jobs:
   # never the eight Vitest shards that depend on classify-pr.outputs.bump_pr.
   pr-label-gates:
     name: Check baseline growth and test budget
-    if: ${{ github.event_name == 'pull_request_target' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '') }}
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -295,49 +302,56 @@ jobs:
       - *resolve-dispatch
       - name: Check out trusted base
         id: checkout
-        if: github.event_name == 'pull_request_target' || steps['resolve-dispatch'].outputs.valid == 'true'
+        if: github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha || steps['resolve-dispatch'].outputs.base_sha }}
           persist-credentials: false
           fetch-depth: 1
       # The baseline and test-budget checks measure from the merge base of the
-      # workflow commit and the PR head, so they need their history.
+      # base branch tip and the PR head, so they need their history.
       - name: Fetch the history the baseline check compares
         id: history
-        if: github.event_name == 'pull_request_target' || steps['resolve-dispatch'].outputs.valid == 'true'
-        run: git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+        if: github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            git fetch --no-tags --unshallow origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          else
+            git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+          fi
       # Required through pr-label-gates -> preflight / verify, including docs/infra-only PRs.
       # Only trusted base code runs here; the head is read from Git as data.
       - name: Reject baseline growth
-        if: github.event_name == 'pull_request_target' || steps['resolve-dispatch'].outputs.valid == 'true'
+        if: github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
-          # pull_request_target runs this workflow from the base branch tip (context.sha), but the
-          # checkout above is the event's base.sha, which GitHub does not move when the branch
-          # advances: load the gate from the workflow's own commit. A dispatch runs at the
-          # dispatched PR head, so it loads the gate from the checked-out trusted base instead.
+          # Load the gate from the live base branch tip on pull_request (the event's base.sha
+          # does not move when the base advances). A dispatch runs at the dispatched PR head,
+          # so it loads the gate from the checked-out trusted base instead.
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
             const { execFileSync } = require('node:child_process');
             const gate = path.join(process.env.RUNNER_TEMP, 'baseline-growth.cjs');
-            const trusted = context.eventName === 'pull_request_target' ? context.sha : 'HEAD';
+            const trusted = context.eventName === 'pull_request' ? `refs/remotes/origin/${context.payload.pull_request.base.ref}` : 'HEAD';
             fs.writeFileSync(gate, execFileSync('git', ['show', `${trusted}:.github/scripts/baseline-growth.cjs`]));
             const { checkPullRequest } = require(gate);
             await checkPullRequest({ github, context, core });
       # Net test lines against the merge base (docs/sdlc/ci.md § Test line budget). Same trust
-      # rules as the baseline check: the workflow commit's own scripts, the head read as Git data.
+      # rules as the baseline check: the base branch's own scripts, the head read as Git data.
       # Runs even if Reject baseline growth failed so the PR surfaces both label failures together.
       - name: Check the test line budget
-        if: (!cancelled() && steps.checkout.outcome == 'success' && steps.history.outcome == 'success') && (github.event_name == 'pull_request_target' || steps['resolve-dispatch'].outputs.valid == 'true')
+        if: (!cancelled() && steps.checkout.outcome == 'success' && steps.history.outcome == 'success') && (github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
             const { execFileSync } = require('node:child_process');
-            const trusted = context.eventName === 'pull_request_target' ? context.sha : 'HEAD';
+            const trusted = context.eventName === 'pull_request' ? `refs/remotes/origin/${context.payload.pull_request.base.ref}` : 'HEAD';
             // test-budget.cjs requires baseline-growth.cjs from its own directory.
             for (const file of ['.github/scripts/baseline-growth.cjs', '.github/scripts/test-budget.cjs']) {
               fs.writeFileSync(path.join(process.env.RUNNER_TEMP, path.basename(file)), execFileSync('git', ['show', `${trusted}:${file}`]));
@@ -346,19 +360,18 @@ jobs:
             await checkPullRequest({ github, context, core });
 
   # Function complexity ratchet (hearsay-tools/cezarion#1800). Like the baseline-growth
-  # step in pr-label-gates, it runs trusted code and reads the pull request head as Git
-  # data: the head is fetched, never checked out, so no head code runs here.
-  # `github.sha` is the workflow's own commit, the current tip of the base branch on
-  # pull_request_target. The event's `base.sha` is the tip from when the PR opened, and
-  # a checkout of it can lack scripts that this workflow calls. @babel/parser installs
-  # from that commit's lockfile with lifecycle scripts off. A merge group runs the same
-  # gate on the combined commit against the base tip it will land on, since two pull
-  # requests that each pass alone can add up to growth; its code comes from the group's
-  # base SHA, because `github.sha` there is the combined commit. A bare dispatch gates
-  # the dispatched branch against main, which proves this job before merge.
+  # step in pr-label-gates, it runs trusted base-branch code and reads the pull request
+  # head as Git data: the head is fetched, never checked out, so no head code runs here.
+  # On pull_request, `github.sha` is the synthetic merge commit and `base.sha` is the tip
+  # from when the PR opened, so the checkout pins `base.ref` (the current base-branch tip).
+  # @babel/parser installs from that commit's lockfile with lifecycle scripts off. A merge
+  # group runs the same gate on the combined commit against the base tip it will land on,
+  # since two pull requests that each pass alone can add up to growth; its code comes from
+  # the group's base SHA, because `github.sha` there is the combined commit. A bare dispatch
+  # gates the dispatched branch against main, which proves this job before merge.
   complexity-gate:
     name: Check function complexity
-    if: ${{ github.event_name == 'pull_request_target' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '') }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -368,7 +381,7 @@ jobs:
       - name: Check out the trusted workflow commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.merge_group.base_sha || github.sha }}
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.ref || github.sha }}
           persist-credentials: false
           # One commit. A depth of 0 fetches every branch and tag; see classify-pr.
           fetch-depth: 1
@@ -442,7 +455,7 @@ jobs:
           set -euo pipefail
           growth=()
           pr=
-          if [ "$EVENT_NAME" = pull_request_target ]; then
+          if [ "$EVENT_NAME" = pull_request ]; then
             pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             if ! jq -e --arg head "$EXPECTED_HEAD_SHA" '.head.sha == $head' <<<"$pr" >/dev/null; then
               echo "::error::The pull request changed after this run started. Re-run CI for the current head." >&2
@@ -455,7 +468,7 @@ jobs:
               echo "::error::The pull request changed during the fetch. Re-run CI for the current head." >&2
               exit 1
             fi
-            base="$GITHUB_SHA"
+            base="$(git rev-parse HEAD)"
           elif [ "$EVENT_NAME" = merge_group ]; then
             head="$GROUP_HEAD_SHA"
             base="$GROUP_BASE_SHA"
@@ -481,7 +494,7 @@ jobs:
 
   clone-gate:
     name: Check new code clones
-    if: ${{ github.event_name == 'pull_request_target' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '') }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -491,7 +504,7 @@ jobs:
       - name: Check out the trusted workflow commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.merge_group.base_sha || github.sha }}
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.ref || github.sha }}
           persist-credentials: false
           # One commit. A depth of 0 fetches every branch and tag; see classify-pr.
           fetch-depth: 1
@@ -563,7 +576,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = pull_request_target ]; then
+          if [ "$EVENT_NAME" = pull_request ]; then
             pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
             if ! jq -e --arg head "$EXPECTED_HEAD_SHA" '.head.sha == $head' <<<"$pr" >/dev/null; then
               echo "::error::The pull request changed after this run started. Re-run CI for the current head." >&2
@@ -576,7 +589,7 @@ jobs:
               echo "::error::The pull request changed during the fetch. Re-run CI for the current head." >&2
               exit 1
             fi
-            base="$GITHUB_SHA"
+            base="$(git rev-parse HEAD)"
           elif [ "$EVENT_NAME" = merge_group ]; then
             head="$GROUP_HEAD_SHA"
             base="$GROUP_BASE_SHA"
@@ -597,7 +610,7 @@ jobs:
     name: Typecheck
     needs: queue-proof
     if: ${{ !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') }}
-    runs-on: ${{ (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     env:
       # Workflow lint pins. actionlint 1.7.10 is the first release that reads YAML
@@ -622,9 +635,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (github.event.pull_request.number || steps['resolve-dispatch'].outputs.valid == 'true') && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr_number) || github.sha }}
-          # CI intentionally executes the PR merge result under pull_request_target;
-          # opt out of checkout's fork protection for this reviewed, read-only gate.
-          allow-unsafe-pr-checkout: true
           persist-credentials: false
           fetch-depth: 2
 
@@ -814,12 +824,12 @@ jobs:
           test "$CANCELLED" = false
           test "$CLASSIFY_RESULT" = success
           test "$SURFACE_RESULT" = success
-          if [ "$EVENT_NAME" = pull_request_target ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "${PR_NUMBER:-}" ]; }; then
+          if [ "$EVENT_NAME" = pull_request ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "${PR_NUMBER:-}" ]; }; then
             test "$LABEL_GATES_RESULT" = success
           else
             test "$LABEL_GATES_RESULT" = success -o "$LABEL_GATES_RESULT" = skipped
           fi
-          if [ "$EVENT_NAME" = pull_request_target ] || [ "$EVENT_NAME" = merge_group ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ -z "$PR_NUMBER" ]; }; then
+          if [ "$EVENT_NAME" = pull_request ] || [ "$EVENT_NAME" = merge_group ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ -z "$PR_NUMBER" ]; }; then
             test "$COMPLEXITY_RESULT" = success
             test "$CLONE_RESULT" = success
           else
@@ -840,7 +850,7 @@ jobs:
   unit-tests:
     name: Unit tests (${{ matrix.suite }})
     needs: [queue-proof, pr-test-input]
-    if: ${{ !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && (github.event_name != 'pull_request_target' || needs.pr-test-input.result == 'success') }}
+    if: ${{ !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && (github.event_name != 'pull_request' || needs.pr-test-input.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -860,9 +870,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (github.event.pull_request.number || steps['resolve-dispatch'].outputs.valid == 'true') && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr_number) || github.sha }}
-          # CI intentionally executes the PR merge result under pull_request_target;
-          # opt out of checkout's fork protection for this reviewed, read-only gate.
-          allow-unsafe-pr-checkout: true
           persist-credentials: false
 
       # Select the installer from the checked-out merge result: this trusted-base
@@ -952,7 +959,7 @@ jobs:
   build-and-package:
     name: Build and package
     needs: [queue-proof, pr-test-input]
-    if: ${{ !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && (github.event_name != 'pull_request_target' || needs.pr-test-input.result == 'success') }}
+    if: ${{ !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && (github.event_name != 'pull_request' || needs.pr-test-input.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -968,9 +975,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (github.event.pull_request.number || steps['resolve-dispatch'].outputs.valid == 'true') && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr_number) || github.sha }}
-          # CI intentionally executes the PR merge result under pull_request_target;
-          # opt out of checkout's fork protection for this reviewed, read-only gate.
-          allow-unsafe-pr-checkout: true
           persist-credentials: false
 
       # Select the installer from the checked-out merge result: this trusted-base
@@ -1080,7 +1084,7 @@ jobs:
     # Vitest covers, and their script tests run under unit-tests.
     needs: [ queue-proof, change-surface, classify-pr, pr-test-input ]
     if: >-
-      !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true' && (github.event_name != 'pull_request_target' || needs.pr-test-input.result == 'success')
+      !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true' && (github.event_name != 'pull_request' || needs.pr-test-input.result == 'success')
     strategy:
       fail-fast: false
       matrix:
@@ -1089,7 +1093,7 @@ jobs:
     # Coverage now shares the required test run on PRs and dispatches. Keep the
     # previous coverage job bound there; main gets 20 minutes. A merge group gets 40,
     # room for the shard to run twice (docs/sdlc/ci.md § Rerun of a failed queue shard).
-    timeout-minutes: ${{ (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') && 25 || github.event_name == 'merge_group' && 40 || 20 }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && 25 || github.event_name == 'merge_group' && 40 || 20 }}
 
     permissions:
       contents: read
@@ -1101,12 +1105,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pr-test-input.outputs.sha || (steps['resolve-dispatch'].outputs.valid == 'true' && format('refs/pull/{0}/merge', inputs.pr_number)) || github.sha }}
-          allow-unsafe-pr-checkout: true
           persist-credentials: false
           fetch-depth: 100
 
       - name: Fetch PR selection base
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: git fetch --no-tags --depth=100 origin "$PR_BASE" || echo "Selection base unavailable; selectors fall back to full suites."
@@ -1177,7 +1180,7 @@ jobs:
 
       - name: Run selected PR unit suites
         id: collect_pr
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           VITEST_FILE_DURATION_CAP: '1'
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -1187,8 +1190,8 @@ jobs:
         id: collect
         env:
           VITEST_FILE_DURATION_CAP: '1'
-        run: npm test -- --shard=${{ matrix.shard }}/8 --maxWorkers=4 ${{ (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') && '--coverage.enabled' || '' }}
-        if: github.event_name != 'pull_request_target' && github.event_name != 'merge_group'
+        run: npm test -- --shard=${{ matrix.shard }}/8 --maxWorkers=4 ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && '--coverage.enabled' || '' }}
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
 
       # Merge groups (the run whose SHA becomes main) run the same command under
       # `squeal ci record`, which returns the command's exit code and output and writes
@@ -1259,7 +1262,7 @@ jobs:
 
       - name: Upload shard coverage
         id: upload
-        if: (!cancelled() && (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch'))
+        if: (!cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'))
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -1270,11 +1273,11 @@ jobs:
           overwrite: true
 
       - name: Report a missing shard coverage report
-        if: always() && (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') && ((steps.collect.outcome != 'success' && steps.collect_pr.outcome != 'success') || steps.upload.outcome != 'success')
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && ((steps.collect.outcome != 'success' && steps.collect_pr.outcome != 'success') || steps.upload.outcome != 'success')
         continue-on-error: true
         env:
           SHARD: ${{ matrix.shard }}
-          COLLECT: ${{ github.event_name == 'pull_request_target' && steps.collect_pr.outcome || steps.collect.outcome }}
+          COLLECT: ${{ github.event_name == 'pull_request' && steps.collect_pr.outcome || steps.collect.outcome }}
           UPLOAD: ${{ steps.upload.outcome }}
         run: |
           if [ "$COLLECT" != success ]; then
@@ -1634,7 +1637,7 @@ jobs:
   vitest-coverage-merge:
     name: Merge Vitest coverage
     needs: [vitest]
-    if: ${{ !cancelled() && (github.event_name == 'pull_request_target' || github.event_name == 'workflow_dispatch') && needs.vitest.result != 'skipped' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.vitest.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -1647,7 +1650,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.sha }}
-          allow-unsafe-pr-checkout: true
           persist-credentials: false
           sparse-checkout: |
             .github/scripts
@@ -1745,7 +1747,7 @@ jobs:
   crap-report:
     name: Report CRAP for changed functions
     needs: [pr-test-input, vitest-coverage-merge]
-    if: ${{ !cancelled() && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && needs.vitest-coverage-merge.result == 'success' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')) && needs.vitest-coverage-merge.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -1757,22 +1759,32 @@ jobs:
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.base.ref || github.sha }}
           persist-credentials: false
           fetch-depth: 1
 
       - name: Install Node.js from nodejs.org
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
         continue-on-error: true
         uses: ./.github/actions/node-dist
         with:
           node-version-file: .node-version
 
       - name: Set up Node.js
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
         continue-on-error: true
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
           token: ''
+
+      - name: Set up Node.js without node-dist
+        # The checked-out base ref predates the node-dist action: the previous setup.
+        if: hashFiles('.github/actions/node-dist/action.yml') == ''
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
 
       - name: Download merged coverage
         id: download
@@ -1832,7 +1844,7 @@ jobs:
     # Same docs-only, infra-only, and verified bump-PR skips as Vitest.
     needs: [ queue-proof, change-surface, classify-pr, pr-test-input ]
     if: >-
-      !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true' && (github.event_name != 'pull_request_target' || needs.pr-test-input.result == 'success')
+      !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true' && (github.event_name != 'pull_request' || needs.pr-test-input.result == 'success')
     strategy:
       fail-fast: false
       matrix:
@@ -1851,7 +1863,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.pr-test-input.outputs.sha || (steps['resolve-dispatch'].outputs.valid == 'true' && format('refs/pull/{0}/merge', inputs.pr_number)) || github.sha }}
-          allow-unsafe-pr-checkout: true
           persist-credentials: false
           fetch-depth: 100
 
@@ -2081,14 +2092,14 @@ jobs:
           fi
           test "$CLASSIFY_RESULT" = success
           test "$SURFACE_RESULT" = success
-          if [ "$EVENT_NAME" = pull_request_target ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "${PR_NUMBER:-}" ]; }; then
+          if [ "$EVENT_NAME" = pull_request ] || { [ "$EVENT_NAME" = workflow_dispatch ] && [ -n "${PR_NUMBER:-}" ]; }; then
             test "$LABEL_GATES_RESULT" = success
           else
             test "$LABEL_GATES_RESULT" = success -o "$LABEL_GATES_RESULT" = skipped
           fi
           # The complexity ratchet runs on pull requests, merge groups and bare dispatches.
           # Other events skip it, and a pull request or a merge group may never skip it.
-          if [ "$EVENT_NAME" = pull_request_target ] || [ "$EVENT_NAME" = merge_group ]; then
+          if [ "$EVENT_NAME" = pull_request ] || [ "$EVENT_NAME" = merge_group ]; then
             test "$COMPLEXITY_GATE_RESULT" = success
             test "$CLONE_GATE_RESULT" = success
           else
@@ -2275,7 +2286,7 @@ jobs:
     needs: verify
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -2341,7 +2352,7 @@ jobs:
 
   pr-test-input:
     name: Resolve immutable PR test inputs
-    if: github.event_name == 'pull_request_target'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2350,20 +2361,20 @@ jobs:
     outputs:
       sha: ${{ steps.input.outputs.sha }}
     steps:
-      - name: Check out trusted workflow revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out trusted base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ github.event.pull_request.base.ref }}
           persist-credentials: false
       - id: input
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           retries: 0
           script: |-
+            const { execFileSync } = require('node:child_process');
             const { resolvePrTestInput } = require('./.github/scripts/pr-test-input.cjs');
+            const workflowSha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
             const input = await resolvePrTestInput({ github, ...context.repo,
               pullNumber: context.payload.pull_request.number, head: context.payload.pull_request.head.sha,
-              workflowSha: process.env.WORKFLOW_SHA, headRepository: context.payload.pull_request.head.repo.full_name });
+              workflowSha, headRepository: context.payload.pull_request.head.repo?.full_name });
             core.setOutput('sha', input.sha);
-        env:
-          WORKFLOW_SHA: ${{ github.workflow_sha }}

@@ -312,7 +312,7 @@ also reused. The `existing` input needs no bump PR.
 ### Release App setup
 
 Stable patch/minor/major releases create the version-bump PR with a short-lived
-GitHub App installation token. This emits `pull_request_target`, so the real CI
+GitHub App installation token. This emits native `pull_request` CI, so the real CI
 aggregate appears in the PR and satisfies the existing branch ruleset. This is
 maintainer infrastructure; Squawk users do not configure an App.
 
@@ -370,7 +370,7 @@ recognized. An arbitrary bot or a configured human login gets no skip.
 
 After this workflow change merges, run the next intended patch/minor/major
 release from the updated branch. Its PR should be authored by the App; CI should
-start with event `pull_request_target`, skip Vitest/cockpit only for a verified
+start with event `pull_request`, skip Vitest/cockpit only for a verified
 bump, and show **Unit, build, E2E, and package** passing in the PR Checks tab.
 Confirm with `gh pr checks PR_NUMBER --required`. A successful Actions run alone
 is insufficient evidence. This final live check requires the App setup and the

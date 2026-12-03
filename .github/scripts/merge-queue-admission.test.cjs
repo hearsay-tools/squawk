@@ -38,8 +38,28 @@ test('admission diagnostics redact signed URLs and prevent workflow command inje
   assert.match(diagnostic, /example.test\/path/);
   assert.doesNotMatch(diagnostic, /private|::error::/);
 });
-for (const fork of [false, true]) test(`valid native head admitted (fork=${fork})`, async () => {
-  const h = fixture(fork); assert.equal((await h.run()).pullNumber, 7);
+for (const event of ['pull_request', 'pull_request_target']) {
+  for (const fork of [false, true]) test(`valid native head admitted (event=${event}, fork=${fork})`, async () => {
+    const h = fixture(fork);
+    h.s.run.event = event;
+    assert.equal((await h.run()).pullNumber, 7);
+  });
+}
+test('fork pull_request run with empty pull_requests association is admitted, while same-repo empty association fails', async () => {
+  const fork = fixture(true);
+  fork.s.run.event = 'pull_request';
+  fork.s.run.pull_requests = [];
+  assert.equal((await fork.run()).pullNumber, 7);
+
+  const forkWrong = fixture(true);
+  forkWrong.s.run.event = 'pull_request';
+  forkWrong.s.run.pull_requests = [{ number: 8, head: { sha: HEAD }, base: { ref: 'main' } }];
+  await assert.rejects(forkWrong.run);
+
+  const sameRepo = fixture(false);
+  sameRepo.s.run.event = 'pull_request';
+  sameRepo.s.run.pull_requests = [];
+  await assert.rejects(sameRepo.run);
 });
 for (const [label, mutate] of Object.entries({
   'build concurrency 2': s => { s.rules[0].parameters.max_entries_to_build = 2; },
@@ -225,9 +245,10 @@ test('a PR turned draft during admission is refused by the final PR read', async
 });
 test('one admission reads each record once, apart from the race re-reads', async () => {
   const h = fixture(); await h.run();
-  // rules, queue, PR, workflow, runs, run, jobs, threads; final run, runs, queue, PR.
-  assert.equal(h.s.calls.length, 12);
+  // rules, queue, PR, workflow, runs (pull_request + pull_request_target), run, jobs, threads; final run, runs (2 events), queue, PR.
+  assert.equal(h.s.calls.length, 14);
   assert.equal(h.s.calls.filter(route => route.endsWith('/rules/branches/{branch}')).length, 1);
+  assert.equal(h.s.calls.filter(route => route.endsWith('/workflows/{workflow_id}/runs')).length, 4);
 });
 test('the thread read shares the admission deadline, so no retry wait passes it', async () => {
   const h = fixture(); let clock = 0; const sleeps = [];

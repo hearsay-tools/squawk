@@ -16,7 +16,7 @@ const yaml = require('yaml');
 
 const repoRoot = path.join(__dirname, '..', '..');
 const ci = () => yaml.parse(fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8'));
-const EVENTS = ['pull_request_target', 'workflow_dispatch', 'merge_group', 'push'];
+const EVENTS = ['pull_request', 'workflow_dispatch', 'merge_group', 'push'];
 const OUTCOMES = ['success', 'failure', 'skipped', 'cancelled'];
 const LIST = '"$RUNNER_TEMP/failed-test-files.txt"';
 
@@ -152,8 +152,8 @@ test('a merge group gives each shard room for two runs inside the queue\'s check
     assert.equal(minutes(id, 'merge_group'), 40, id);
     assert.ok(minutes(id, 'merge_group') < queueTimeout, `${id} ends before the queue drops the entry`);
   }
-  assert.deepEqual(['pull_request_target', 'workflow_dispatch', 'push'].map((event) => minutes('vitest', event)), [25, 25, 20]);
-  assert.deepEqual(['pull_request_target', 'workflow_dispatch', 'push'].map((event) => minutes('cockpit-browser', event)), [30, 30, 30]);
+  assert.deepEqual(['pull_request', 'workflow_dispatch', 'push'].map((event) => minutes('vitest', event)), [25, 25, 20]);
+  assert.deepEqual(['pull_request', 'workflow_dispatch', 'push'].map((event) => minutes('cockpit-browser', event)), [30, 30, 30]);
 });
 
 test('a browser shard ships the first run\'s failure bundles before the rerun clears them', () => {

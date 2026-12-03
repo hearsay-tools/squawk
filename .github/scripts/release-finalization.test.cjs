@@ -123,7 +123,7 @@ async function fixture(t, base = 'main', { historyCommits = 0, subject = 'source
   const { parse } = await import('yaml');
   const workflow = parse(fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8'));
   const ci = parse(fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'));
-  const nativeCiEnabled = ci.on.pull_request_target.branches.some(pattern =>
+  const nativeCiEnabled = (ci.on.pull_request ?? ci.on.pull_request_target).branches.some(pattern =>
     pattern === base || (pattern === 'release/**' && base.startsWith('release/')));
   const outputs = { release: { version: '0.12.1', published: 'true', publishedNames: '@wjarka/cezarion,cezarion', runCommand: 'npx cezarion@0.12.1', rootName: '@wjarka/cezarion' } };
   const errors = [];

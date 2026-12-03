@@ -27,7 +27,7 @@ test('the job starts only after a merge-group CI run, with a narrow token and on
   assert.deepEqual(w.jobs.report.permissions, { actions: 'read', contents: 'read', issues: 'write' });
   assert.deepEqual(w.concurrency, { group: 'queue-flake-reports', queue: 'max', 'cancel-in-progress': false });
   const runs = (event) => runInNewContext(w.jobs.report.if.replaceAll('==', '==='), { github: { event: { workflow_run: { event } } } });
-  assert.deepEqual(['merge_group', 'push', 'pull_request_target', 'workflow_dispatch'].map(runs), [true, false, false, false]);
+  assert.deepEqual(['merge_group', 'push', 'pull_request', 'pull_request_target', 'workflow_dispatch'].map(runs), [true, false, false, false, false]);
 });
 
 test('the job has no checkout of the queued commit and runs none of its code', () => {
