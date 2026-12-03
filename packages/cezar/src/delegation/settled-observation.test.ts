@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { workspaceKindOf } from './workspace-kinds.ts';
 
 sealTestRunners();
 
@@ -25,11 +24,11 @@ describe('worker settlement observations (hearsay-tools/squawk#3901)', () => {
     const workerId = await worker();
     const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId);
     setRunStatus(f.store, workerId, RUN_STATUS.review);
-    const run = f.store.getRun(workerId)!;
-    vi.spyOn(workspaceKindOf(run), 'readHead').mockImplementationOnce(async () => {
+    const originalSourceDataDir = f.store.claims.sourceDataDir.bind(f.store.claims);
+    vi.spyOn(f.store.claims, 'sourceDataDir').mockImplementationOnce((id) => {
       expect(f.store.workerExecutions.readWorkerExecution(workerId)?.phase).toBe('starting');
       f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation);
-      return f.sha;
+      return originalSourceDataDir(id);
     });
     const collected = await f.service.collect(f.caller, { workerId });
     const inspected = await f.service.inspect(f.caller, { workerId });

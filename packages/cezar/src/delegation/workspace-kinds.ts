@@ -8,7 +8,7 @@ import type { WorkerSettlement, WorkerWorkspaceOpened, WorkerWorkspacePort, Work
 import { placeWorkerAttachments, prepareWorkerContext, verifyWorkerContext } from './context.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { SHARED_NO_DIFF, planSharedWorkspace, readSharedHead, verifySharedWorkspace } from '../workspaces/shared-workspace-core.ts';
-import { ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, readOwnedHead, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { clearWorkspaceEnds, recordWorkspaceEnd, recordWorkspaceStart, workspaceChangeReport, type WorkspaceReportTarget } from '../workspaces/workspace-state.ts';
 import { sharedContextSources, verifySharedContext } from './shared-workspace.ts';
 
@@ -102,10 +102,7 @@ const isolated: WorkspaceKind = {
     await runGit(['rev-parse', '--verify', '--quiet', `refs/heads/${workspace.branch}^{commit}`], { cwd: repoRoot, timeout: 30_000 })
       .catch(() => { throw new Error(`branch ${workspace.branch} is missing`); });
   },
-  async readHead(repoRoot, run) {
-    const workspace = await verifyOwnedWorkspace(repoRoot, run);
-    return (await runGit(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: workspace.path, timeout: 30_000, maxBuffer: 1024 })).stdout.trim();
-  },
+  readHead: readOwnedHead,
   readDiff: readOwnedDiff,
   async changeReport() { return undefined; },
   // The teardown and removal modules load at the first destroy: a process that destroys no worker never loads them.

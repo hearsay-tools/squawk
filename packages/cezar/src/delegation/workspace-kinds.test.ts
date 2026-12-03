@@ -15,6 +15,7 @@ vi.mock('../workspaces/workspace.ts', () => ({
   planOwnedWorkspace: vi.fn(async (...args: unknown[]) => { calls.push(`plan ${JSON.stringify(args)}`); return workspace; }),
   ensureOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`ensure ${repoRoot} ${record.id}`); return workspace; }),
   verifyOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`verify ${repoRoot} ${record.id}`); return workspace; }),
+  readOwnedHead: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`head ${repoRoot} ${record.id}`); return 'b'.repeat(40); }),
   readOwnedDiff: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`diff ${repoRoot} ${record.id}`); return { workerId: record.id, baselineSha: workspace.baselineSha, diff: 'patch', truncated: false }; }),
 }));
 vi.mock('./context.ts', () => ({
@@ -84,10 +85,8 @@ describe('the isolated workspace kind', () => {
   });
 
   it('reads the head of the verified workspace', async () => {
-    runGit.mockResolvedValue({ stdout: `${'b'.repeat(40)}\n` });
     expect(await isolated.readHead('/repo', run)).toBe('b'.repeat(40));
-    expect(calls).toEqual([`verify /repo ${run.id}`]);
-    expect(runGit).toHaveBeenCalledWith(['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: workspace.path, timeout: 30_000, maxBuffer: 1024 });
+    expect(calls).toEqual([`head /repo ${run.id}`]);
   });
 
   it('is resumable while the verified workspace still has its branch', async () => {

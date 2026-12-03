@@ -20,7 +20,7 @@ import type {
 import { ownsDirectory, WORKER_SUMMARY_PAGE_CHARS } from '@open-mercato/cezar-contract/delegation';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { toPublicTaskResult, workerResultToStoredTaskResult } from '@open-mercato/cezar-contract/task-result';
-import { git, runGit } from '../git-command.ts';
+import { git } from '../git-command.ts';
 import { diffFromMergeBase, resolveTaskDiffAnchor } from '../git-diff-base.ts';
 import { withPrivateIndex } from '../git-private-index.ts';
 import { isSafeGitRef } from '../git-refs.ts';
@@ -30,7 +30,7 @@ import { runDataDir } from '../legacy-runs.ts';
 import { artifactContentPath, artifactDirectory, listArtifacts, readArtifact } from '../task-files/artifact-kind.ts';
 import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attachment-path.ts';
 import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-core.ts';
-import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { readOwnedDiff, readOwnedHead } from '../workspaces/workspace.ts';
 import { workspaceChangeReport } from '../workspaces/workspace-state.ts';
 import { workerObservation } from './delegation-state.ts';
 import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions, WorkerResults } from './ports.ts';
@@ -388,11 +388,7 @@ async function readWorkerHeadEvidence(
   };
   try {
     const live = ownsDirectory(delegation.workspace)
-      ? (await runGit(['rev-parse', '--verify', 'HEAD^{commit}'], {
-          cwd: (await verifyOwnedWorkspace(repoRoot, run)).path,
-          timeout: 30_000,
-          maxBuffer: 1024,
-        })).stdout.trim()
+      ? await readOwnedHead(repoRoot, run)
       : await readSharedHead(repoRoot, run);
     if (!COMMIT_SHA_RE.test(live)) throw new Error('invalid HEAD');
     return { state: 'available', sha: live };
