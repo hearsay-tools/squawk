@@ -10,6 +10,11 @@ import {
   TASK_RESULT_DIFF_MAX_CHARS,
   taskResultIdSchema,
 } from '@open-mercato/cezar-contract/task-result';
+import {
+  TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
+  taskWaitHttpForSchema,
+  taskWaitHttpModeSchema,
+} from '@open-mercato/cezar-contract/task-wait';
 import { openUrl } from '../open-url.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
@@ -31,7 +36,7 @@ import {
   waitForTasks,
   workerParent,
 } from './operations.ts';
-import { DEFAULT_WAIT_UNTIL, readLog, type WaitMode, type WaitUntil } from './watch.ts';
+import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, readLog, type WaitFor, type WaitMode } from './watch.ts';
 
 /**
  * `cez task` — start, watch and steer cockpit tasks from a terminal or a bot (#504, spec
@@ -47,8 +52,6 @@ export interface TaskIo {
   stdin?: () => Promise<string>;
   discover?: (options: DiscoverOptions) => Promise<Cockpit>;
   open?: (url: string) => void;
-  /** `wait`'s poll interval; tests shorten it. */
-  pollMs?: number;
 }
 
 type FlagSpec = { type: 'string' | 'boolean'; multiple?: boolean; help: string };
@@ -69,10 +72,14 @@ interface Operation {
 const STATUS_VALUES = runStatusSchema.options.join(', ');
 const TASK_TEXT_MAX_CHARS = 100_000;
 const DEFAULT_TIMEOUT_SECONDS = 600;
-const MAX_TIMEOUT_SECONDS = 1_800;
+const MAX_TIMEOUT_SECONDS = TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
 const TIMEOUT_FLAG: FlagSpec = { type: 'string', help: `<1-${MAX_TIMEOUT_SECONDS}>  Give up after this many seconds (default ${DEFAULT_TIMEOUT_SECONDS}).` };
-/** Shared by `wait`, `start --wait` (#553) and `log --follow` (#931): attention is the default, settled the opt-in. */
-const UNTIL_FLAG: FlagSpec = { type: 'string', help: '<attention|settled> attention (default): stop when the task needs you or ends; settled: terminal status only.' };
+/** Shared by `wait`, `start --wait` and `log --follow` (E3 Decision 3): attention is the default, settled the opt-in. */
+const FOR_FLAG: FlagSpec = {
+  type: 'string',
+  multiple: true,
+  help: '<attention|settled>[,…] attention (default): stop when the task needs you or ends; settled: terminal status (plus execution ended on wait / start --wait). Repeatable or comma-separated.',
+};
 
 export const OPERATIONS: Record<string, Operation> = {
   start: {
@@ -95,7 +102,7 @@ export const OPERATIONS: Record<string, Operation> = {
       'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default on).` },
       'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default on).' },
       wait: { type: 'boolean', help: '               Then wait until the task needs you or ends (see wait).' },
-      until: UNTIL_FLAG,
+      for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
       notify: { type: 'boolean', help: '             POST status changes to the project webhook (default off).' },
       'no-notify': { type: 'boolean', help: '          Do not notify the project webhook (the default).' },
@@ -126,17 +133,17 @@ export const OPERATIONS: Record<string, Operation> = {
       since: { type: 'string', help: '<seq>           Only events after this seq.' },
       'max-chars': { type: 'string', help: '<n>        Keep the newest lines within n characters (default 8000).' },
       follow: { type: 'boolean', help: '             Keep streaming until the task needs you or ends (see wait), or the timeout.' },
-      until: UNTIL_FLAG,
+      for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
     },
   },
   wait: {
     args: '<id>...',
-    description: 'Block until the tasks need you (default) or settle; exit 0 done/review/attention, 1 failed/cancelled, 3 timeout.',
+    description: 'Block on the server until the tasks need you (default) or settle; exit 0 done/review/attention, 1 failed/cancelled, 3 timeout.',
     positionals: [1, 32],
     flags: {
-      mode: { type: 'string', help: '<any|all>        Return on the first task or on all of them (default all).' },
-      until: UNTIL_FLAG,
+      mode: { type: 'string', help: '<one|any|all>    Return on one task (requires 1 id), on the first matching task (default any), or on all of them.' },
+      for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
     },
   },
@@ -208,14 +215,16 @@ const ATTENTION_HELP = [
   '    it resumes itself at that time.',
   '  - attention: waiting | error | permission ends a wait or a follow; attentionLabel says why',
   '    ("needs you", "needs review", "failed").',
-  '  --until attention (default) stops when the task needs you or ends. --until settled is the',
-  '  opt-in for autonomous runs and bots that want terminal state only (done/review/failed/cancelled).',
+  '  --for attention (default) stops when the task needs you or ends. --for settled is the',
+  '  opt-in for autonomous runs and bots that want terminal state only (done/review/failed/cancelled;',
+  '  wait and start --wait also wait for execution to end). Repeat --for or pass comma-separated values to combine conditions.',
+  '  wait defaults to --mode any (or --mode one for 1 id, --mode all for every id).',
   commandText('  cez task wait <id>                   # default: stops when the task needs you'),
-  commandText('  cez task wait <id> --until settled   # terminal status only'),
+  commandText('  cez task wait <id> --for settled     # terminal status only'),
   commandText("  cez task start '…' --wait            # returns as soon as the agent parks for follow-up"),
-  commandText("  cez task start '…' --wait --autonomous --until settled   # runs to completion, then returns"),
+  commandText("  cez task start '…' --wait --autonomous --for settled   # runs to completion, then returns"),
   commandText('  cez task log <id> --follow             # default: stops when the task needs you'),
-  commandText('  cez task log <id> --follow --until settled   # streams until a terminal status'),
+  commandText('  cez task log <id> --follow --for settled   # streams until a terminal status'),
   '',
 ];
 
@@ -362,7 +371,7 @@ function parseOperation(argv: string[]) {
   const operation = OPERATIONS[name];
   if (!operation) usageError(`unknown operation '${name}'`);
   const parsed = strictParse(name, argv, index, operation);
-  const values = parsed.values as Record<string, string | boolean | undefined>;
+  const values = parsed.values as Values;
   applyLeading(values, leading);
   if (!values.help) {
     const [min, max] = operation.positionals;
@@ -372,7 +381,7 @@ function parseOperation(argv: string[]) {
   return { name, values, positionals: parsed.positionals };
 }
 
-function positiveInt(value: string | boolean | undefined, flag: string, max: number): number | undefined {
+function positiveInt(value: Values[string], flag: string, max: number): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > max) {
     usageError(`--${flag} must be an integer from 1 to ${max}`);
@@ -380,28 +389,43 @@ function positiveInt(value: string | boolean | undefined, flag: string, max: num
   return Number(value);
 }
 
-function nonNegativeInt(value: string | boolean | undefined, flag: string): number | undefined {
+function nonNegativeInt(value: Values[string], flag: string): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !/^\d+$/.test(value)) usageError(`--${flag} must be a non-negative integer`);
   return Number(value);
 }
 
-function timeoutMs(values: Record<string, string | boolean | undefined>): number {
+function timeoutMs(values: Values): number {
   return (positiveInt(values['timeout-seconds'], 'timeout-seconds', MAX_TIMEOUT_SECONDS) ?? DEFAULT_TIMEOUT_SECONDS) * 1_000;
 }
 
-function oneOf<T extends string>(value: string | boolean | undefined, flag: string, allowed: readonly T[], fallback: T): T {
+function oneOf<T extends string>(value: Values[string], flag: string, allowed: readonly T[], fallback: T): T {
   if (value === undefined) return fallback;
   if (typeof value !== 'string' || !allowed.includes(value as T)) usageError(`--${flag} must be one of ${allowed.join(', ')}`);
   return value as T;
 }
 
-function waitUntil(values: Values): WaitUntil {
-  return oneOf<WaitUntil>(values.until, 'until', ['settled', 'attention'], DEFAULT_WAIT_UNTIL);
+const WAIT_FOR_VALUES: readonly WaitFor[] = taskWaitHttpForSchema.options;
+
+function waitFor(values: Values): WaitFor[] {
+  const raw = values.for;
+  if (raw === undefined) return [...DEFAULT_WAIT_FOR];
+  const inputs = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+  const seen = new Set<WaitFor>();
+  for (const chunk of inputs) {
+    const parts = chunk.split(',').map((entry) => entry.trim()).filter(Boolean);
+    if (parts.length === 0) usageError(`--for must be one of ${WAIT_FOR_VALUES.join(', ')}`);
+    for (const part of parts) {
+      if (!WAIT_FOR_VALUES.includes(part as WaitFor)) usageError(`--for must be one of ${WAIT_FOR_VALUES.join(', ')}`);
+      seen.add(part as WaitFor);
+    }
+  }
+  if (seen.size === 0) usageError(`--for must be one of ${WAIT_FOR_VALUES.join(', ')}`);
+  return [...seen];
 }
 
 function waitMode(values: Values): WaitMode {
-  return oneOf<WaitMode>(values.mode, 'mode', ['any', 'all'], 'all');
+  return oneOf<WaitMode>(values.mode, 'mode', taskWaitHttpModeSchema.options, DEFAULT_WAIT_MODE);
 }
 
 function listLimit(values: Values): number {
@@ -427,7 +451,7 @@ function validateResultFlags(values: Values, positionals: string[]): void {
   resultMaxChars(values);
 }
 
-function statuses(value: string | boolean | undefined) {
+function statuses(value: Values[string]) {
   if (typeof value !== 'string') return undefined;
   const list = value.split(',').map((entry) => entry.trim()).filter(Boolean);
   const invalid = list.find((entry) => !runStatusSchema.safeParse(entry).success);
@@ -435,27 +459,30 @@ function statuses(value: string | boolean | undefined) {
   return new Set(list);
 }
 
+function validateStartFlags(values: Values): void {
+  const issue = skillFlagIssue({
+    skill: values.skill as string | undefined,
+    workflow: values.workflow as string | undefined,
+  });
+  if (issue) usageError(issue);
+  const runner = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
+  if (runner.issue) usageError(runner.issue);
+  if (values.notify && values['no-notify']) usageError('--notify and --no-notify cannot be used together');
+  if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
+}
+
 /** Every flag check `execute` makes, run up front so a bad flag never waits on discovery. */
 function validateFlags(name: string, values: Values, positionals: string[]): void {
-  if (name === 'start') {
-    const issue = skillFlagIssue({
-      skill: values.skill as string | undefined,
-      workflow: values.workflow as string | undefined,
-    });
-    if (issue) usageError(issue);
-    const runner = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
-    if (runner.issue) usageError(runner.issue);
-    if (values.notify && values['no-notify']) usageError('--notify and --no-notify cannot be used together');
-    if (values.until !== undefined && !values.wait) usageError('--until needs --wait');
-  }
-  if (name === 'log' && values.until !== undefined && !values.follow) usageError('--until needs --follow');
+  if (name === 'start') validateStartFlags(values);
+  if (name === 'log' && values.for !== undefined && !values.follow) usageError('--for needs --follow');
   if (name === 'result') validateResultFlags(values, positionals);
   // Strict parseArgs gives each flag only to the operations that list it.
   if (values.off && (values.message !== undefined || values['message-file'] !== undefined)) usageError('--off takes no note');
   statuses(values.status);
   listLimit(values);
-  waitMode(values);
-  waitUntil(values);
+  const mode = waitMode(values);
+  if (name === 'wait' && mode === 'one' && positionals.length !== 1) usageError('--mode one requires exactly one task id');
+  waitFor(values);
   logSince(values);
   if (name === 'log') logMaxChars(values);
   if (name === 'wait' || name === 'log' || values.wait) timeoutMs(values);
@@ -468,7 +495,7 @@ async function refuseWorkerNotify(cockpit: Cockpit, id: string): Promise<void> {
   }
 }
 
-type Values = Record<string, string | boolean | undefined>;
+type Values = Record<string, string | boolean | string[] | undefined>;
 
 /** The boolean start flags, each sent only when given, so an absent flag keeps the server default. */
 function startToggles(values: Values) {
@@ -483,7 +510,7 @@ function startToggles(values: Values) {
 }
 type Printer = (value: unknown) => void;
 
-async function start(cockpit: Cockpit, io: TaskIo, values: Values, task: string, print: Printer): Promise<number> {
+async function start(cockpit: Cockpit, values: Values, task: string, print: Printer): Promise<number> {
   const waitMs = values.wait ? timeoutMs(values) : undefined;
   const { runner } = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
   // The webhook is opt-in: only `--notify` subscribes the task, and the server refuses it on a
@@ -503,13 +530,12 @@ async function start(cockpit: Cockpit, io: TaskIo, values: Values, task: string,
   if (waitMs === undefined) { print(started); return EXIT.ok; }
   const waited = await waitForTasks(cockpit, {
     ids: [started.id],
-    mode: 'all',
-    until: waitUntil(values),
+    mode: DEFAULT_WAIT_MODE,
+    for: waitFor(values),
     timeoutMs: waitMs,
-    pollMs: io.pollMs,
   });
-  const final = waited.runs[0]!;
-  print({ ...started, ...final, until: waited.until, timedOut: waited.timedOut });
+  const { matched: _matched, reason: _reason, ...final } = waited.runs[0]!;
+  print({ ...started, ...final, for: waited.for, timedOut: waited.timedOut });
   return waited.exitCode;
 }
 
@@ -530,15 +556,14 @@ async function notify(cockpit: Cockpit, id: string, values: Values, text: string
   return EXIT.ok;
 }
 
-async function wait(cockpit: Cockpit, io: TaskIo, values: Values, positionals: string[], print: Printer): Promise<number> {
+async function wait(cockpit: Cockpit, values: Values, positionals: string[], print: Printer): Promise<number> {
   const waited = await waitForTasks(cockpit, {
     ids: positionals,
     mode: waitMode(values),
-    until: waitUntil(values),
+    for: waitFor(values),
     timeoutMs: timeoutMs(values),
-    pollMs: io.pollMs,
   });
-  print({ until: waited.until, runs: waited.runs, timedOut: waited.timedOut });
+  print({ for: waited.for, runs: waited.runs, timedOut: waited.timedOut });
   return waited.exitCode;
 }
 
@@ -548,7 +573,7 @@ async function log(cockpit: Cockpit, id: string, io: TaskIo, values: Values): Pr
   // An unknown run is the history route's 404, passed through. Without --follow the replay
   // ends at its boundary; the deadline is only a backstop there.
   return readLog(cockpit, id, {
-    afterSeq: since, maxChars, follow: values.follow === true, until: waitUntil(values),
+    afterSeq: since, maxChars, follow: values.follow === true, for: waitFor(values),
     deadline: Date.now() + (values.follow ? timeoutMs(values) : 45_000),
     print: (line) => io.stdout(line),
   });
@@ -619,13 +644,13 @@ async function execute(
   const id = positionals[0]!;
   switch (name) {
     case 'start':
-      return start(cockpit, io, values, text!, print);
+      return start(cockpit, values, text!, print);
     case 'send':
       return send(cockpit, values, id, text!, print);
     case 'notify':
       return notify(cockpit, id, values, text, print);
     case 'wait':
-      return wait(cockpit, io, values, positionals, print);
+      return wait(cockpit, values, positionals, print);
     case 'log':
       return log(cockpit, id, io, values);
     case 'status':

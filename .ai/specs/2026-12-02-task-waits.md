@@ -1,5 +1,5 @@
 # Task waits: derived facts, one wait on tasks, and server-held client waits
-Status: active
+Status: done
 
 Epic: E3 (hearsay-tools/squawk#4702) of [the task supervision track](2026-11-30-task-supervision-primitives.md),
 under hearsay-tools/squawk#4589. Approved by the owner on 2026-12-02.
@@ -153,6 +153,33 @@ total and non-e2e (unit) counts are listed so S4's before/after delta is exact:
 | `packages/cezar/src/task-cli/operations.ts` | 225 | 109 | `true` |
 | `packages/cezar/src/features/mcp/tools.ts` | 151 | 35 | `true` |
 | `packages/cezar/src/server/runs-routes.ts` | 293 | 177 | `true` |
+
+### After Squeal rule-5 selection counts (E3 S1–S4)
+
+Measured on S4 commit `f20d6e1bd` (based on `main` `fadfdfa81`, 2026-12-03) with
+`squeal status <path> --json` (stdout `.selection.testFiles.length` and `.selection.complete`;
+`complete: true` on all 15 surviving/new rows). Squeal at `f20d6e1bd` includes 117 `e2e` files
+(vs 116 at `72fef02a7`), so both total and non-e2e (unit) counts and unit deltas are recorded:
+
+| Path | Baseline total (`72fef02a7`) | Baseline unit | After total (`f20d6e1bd`) | After unit (non-e2e) | Unit delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `packages/cezar/src/runs/lifecycle.ts` | 863 | 747 | 835 | 718 | −29 | `true` |
+| `packages/cezar/src/workflows/run/wait-engine.ts` | 585 | 469 | 589 | 472 | +3 | `true` |
+| `packages/cezar/src/workflows/run/wait-kinds.ts` | 850 | 734 | 858 | 741 | +7 | `true` |
+| `packages/cezar/src/workflows/run/wait-registry.ts` | 587 | 471 | 591 | 474 | +3 | `true` |
+| `packages/cezar/src/workflows/wait-scope.ts` | 815 | 699 | 857 | 740 | +41 | `true` |
+| `packages/cezar/src/workflows/run/family-reconciler.ts` | 542 | 426 | 545 | 428 | +2 | `true` |
+| `packages/cezar/src/delegation/wait.ts` | 540 | 424 | removed in S2 | — | — | — |
+| `packages/cezar/src/delegation/wait-kinds.ts` | 752 | 636 | removed in S2 | — | — | — |
+| `packages/cezar/src/delegation/conversations.ts` | 745 | 629 | 750 | 633 | +4 | `true` |
+| `packages/cezar/src/features/webhooks/webhook.ts` | 159 | 43 | 160 | 43 | 0 | `true` |
+| `packages/cezar/src/task-cli/watch.ts` | 233 | 117 | 234 | 117 | 0 | `true` |
+| `packages/cezar/src/task-cli/operations.ts` | 225 | 109 | 226 | 109 | 0 | `true` |
+| `packages/cezar/src/features/mcp/tools.ts` | 151 | 35 | 152 | 35 | 0 | `true` |
+| `packages/cezar/src/server/runs-routes.ts` | 293 | 177 | 295 | 178 | +1 | `true` |
+| `packages/cezar/src/workflows/run/task-wait-kind.ts` | — | — | 852 | 735 | new | `true` |
+| `packages/cezar/src/workflows/run/task-wait-reconcile.ts` | — | — | 852 | 735 | new | `true` |
+| `packages/cezar/src/server/task-wait.ts` | — | — | 294 | 177 | new | `true` |
 
 ## Decisions
 
@@ -407,7 +434,7 @@ export const taskWaitHttpRequestSchema = z.object({
   }
 });
 
-export const taskWaitEntrySchema = z.object({
+export const taskWaitHttpEntrySchema = z.object({
   id: z.string().min(1),
   status: z.union([runStatusSchema, z.enum(['missing', 'unreadable', 'unknown'])]),
   attention: attentionBucketSchema.optional(),
@@ -422,7 +449,7 @@ export const taskWaitHttpResponseSchema = z.object({
   timedOut: z.boolean(),
   for: z.array(z.enum(['attention', 'settled'])),
   mode: z.enum(['one', 'any', 'all']),
-  runs: z.array(taskWaitEntrySchema),
+  runs: z.array(taskWaitHttpEntrySchema),
 }).strict();
 ```
 
@@ -956,7 +983,7 @@ npm run lint
 ### S3 (hearsay-tools/squawk#4705) — Server-held HTTP wait route (`POST /api/v1/p/:projectId/runs/wait`)
 
 - **What:**
-  - Add `taskWaitHttpRequestSchema`, `taskWaitEntrySchema`, and `taskWaitHttpResponseSchema` in
+  - Add `taskWaitHttpRequestSchema`, `taskWaitHttpEntrySchema`, and `taskWaitHttpResponseSchema` in
     `packages/contract/src/task-wait.ts` and export from `packages/contract/src/index.ts`.
   - Implement `packages/cezar/src/server/task-wait.ts` (`holdTaskWait`), which matches only
     through `matchTaskWait` and `combineTaskWaitMode` (Decision 2): immediate snapshot check,

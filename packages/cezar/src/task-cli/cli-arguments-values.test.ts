@@ -42,10 +42,13 @@ describe('cez task', () => {
     });
 
     it.each([
-      { argv: ['wait', 'x', '--mode', 'some'], error: '--mode must be one of any, all' },
-      { argv: ['wait', 'x', '--until', 'later'], error: '--until must be one of settled, attention' },
-      { argv: ['start', 'x', '--wait', '--until', 'later'], error: '--until must be one of settled, attention' },
-      { argv: ['log', 'x', '--follow', '--until', 'later'], error: '--until must be one of settled, attention' },
+      { argv: ['wait', 'x', '--mode', 'some'], error: '--mode must be one of one, any, all' },
+      { argv: ['wait', 'x', '--for', 'later'], error: '--for must be one of attention, settled' },
+      { argv: ['wait', 'x', '--for', 'message'], error: '--for must be one of attention, settled' },
+      { argv: ['wait', 'x', '--for', ''], error: '--for must be one of attention, settled' },
+      { argv: ['wait', 'x', '--for', 'attention,later'], error: '--for must be one of attention, settled' },
+      { argv: ['start', 'x', '--wait', '--for', 'later'], error: '--for must be one of attention, settled' },
+      { argv: ['log', 'x', '--follow', '--for', 'later'], error: '--for must be one of attention, settled' },
     ])('refuses an unknown choice for $argv', async ({ argv, error }) => {
       expect(await run(argv)).toBe(64);
       expect(last()).toMatchObject({ code: 'invalid_input', error, usage: { operations: expect.any(Array) } });
@@ -58,25 +61,37 @@ describe('cez task', () => {
       expect(last()).toMatchObject({ created: true, status: RUN_STATUS.queued });
     });
 
-    it('defaults wait mode to all when terminal runs have mixed results', async () => {
+    it('defaults wait mode to any (exit 0 when any matched run succeeded) and supports --mode all and --mode one', async () => {
       const done = await start('done');
       const failed = await start('failed');
       setRunStatus(ctx.store, done, RUN_STATUS.done);
       setRunStatus(ctx.store, failed, RUN_STATUS.failed);
-      expect(await run(['wait', done, failed, '--timeout-seconds', '1800'])).toBe(1);
-      expect(last()).toMatchObject({ until: 'attention', timedOut: false, runs: [
-        { id: done, status: RUN_STATUS.done }, { id: failed, status: RUN_STATUS.failed },
+      // Default mode is `any`: both done and failed match, so exit 0 because not every matched run failed.
+      expect(await run(['wait', done, failed, '--timeout-seconds', '1800'])).toBe(0);
+      expect(last()).toMatchObject({ for: ['attention'], timedOut: false, runs: [
+        { id: done, status: RUN_STATUS.done, matched: true },
+        { id: failed, status: RUN_STATUS.failed, matched: true },
       ] });
+      // Explicit --mode all requires every run to succeed -> exit 1 when one failed.
+      expect(await run(['wait', done, failed, '--mode', 'all', '--timeout-seconds', '1800'])).toBe(1);
+      // Explicit --mode one accepts exactly one id.
+      expect(await run(['wait', done, '--mode', 'one', '--timeout-seconds', '1800'])).toBe(0);
+      expect(last()).toMatchObject({ for: ['attention'], timedOut: false, runs: [{ id: done, status: RUN_STATUS.done, matched: true }] });
     });
 
-    it.each(['attention', 'settled'])('accepts wait --until %s without a dependent flag', async (until) => {
+    it.each([
+      { flags: ['--for', 'attention'], expected: ['attention'] },
+      { flags: ['--for', 'settled'], expected: ['settled'] },
+      { flags: ['--for', 'attention,settled'], expected: ['attention', 'settled'] },
+      { flags: ['--for', 'attention', '--for', 'settled'], expected: ['attention', 'settled'] },
+    ])('accepts wait $flags without a dependent flag', async ({ flags, expected }) => {
       const id = await start();
       setRunStatus(ctx.store, id, RUN_STATUS.done);
-      expect(await run(['wait', id, '--until', until, '--mode', 'any', '--timeout-seconds', '1800'])).toBe(0);
-      expect(last()).toMatchObject({ until, timedOut: false, runs: [{ id, status: RUN_STATUS.done }] });
+      expect(await run(['wait', id, ...flags, '--mode', 'any', '--timeout-seconds', '1800'])).toBe(0);
+      expect(last()).toMatchObject({ for: expected, timedOut: false, runs: [{ id, status: RUN_STATUS.done, matched: true }] });
     });
 
-    it('accepts start --wait --until settled after the cockpit finishes the run', async () => {
+    it('accepts start --wait --for settled after the cockpit finishes the run', async () => {
       const fetch = globalThis.fetch;
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
         const response = await fetch(url, init);
@@ -87,18 +102,23 @@ describe('cez task', () => {
         return response;
       });
       try {
-        expect(await run(['start', 'finish now', '--wait', '--until', 'settled', '--timeout-seconds', '1800'])).toBe(0);
-        expect(last()).toMatchObject({ status: RUN_STATUS.done, created: true, until: 'settled', timedOut: false });
+        expect(await run(['start', 'finish now', '--wait', '--for', 'settled', '--timeout-seconds', '1800'])).toBe(0);
+        expect(last()).toMatchObject({ status: RUN_STATUS.done, created: true, for: ['settled'], timedOut: false });
       } finally { fetchSpy.mockRestore(); }
     });
 
-    it.each(['attention', 'settled'])('accepts log --follow --until %s and inclusive numeric limits', async (until) => {
+    it.each([
+      { flags: ['--for', 'attention'], expected: ['attention'] },
+      { flags: ['--for', 'settled'], expected: ['settled'] },
+      { flags: ['--for', 'attention,settled'], expected: ['attention', 'settled'] },
+    ])('accepts log --follow $flags and inclusive numeric limits', async ({ flags, expected }) => {
       const id = await start();
       ctx.store.eventLog.appendEvent(id, { type: 'text', text: 'visible log line' });
       setRunStatus(ctx.store, id, RUN_STATUS.done);
       const offset = ctx.out.length;
-      expect(await run(['log', id, '--follow', '--until', until, '--since', '0', '--max-chars', '1000000', '--timeout-seconds', '1800'])).toBe(0);
+      expect(await run(['log', id, '--follow', ...flags, '--since', '0', '--max-chars', '1000000', '--timeout-seconds', '1800'])).toBe(0);
       expect(ctx.out.slice(offset).join('\n')).toContain('visible log line');
+      expect(last()).toMatchObject({ id, status: RUN_STATUS.done, for: expected, timedOut: false });
     });
 
     it('forwards model and effort with the selected workflow', async () => {

@@ -231,7 +231,7 @@ export async function runMonitoringRow(
   const attention = (label: string, wants: boolean) => {
     const record = run();
     expect(deriveAttention(record).label).toBe(label);
-    expect(endsWait({ id: p.id, status: record.status, ...attentionFields(record) }, 'attention')).toBe(wants);
+    expect(endsWait({ id: p.id, status: record.status, ...attentionFields(record) }, ['attention'])).toBe(wants);
     expect(projectStatus(record as unknown as ApiRun, 'http://localhost/task')).toMatchObject({ attentionLabel: label });
   };
   const send = async (prompt: string) => {

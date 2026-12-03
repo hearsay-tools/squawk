@@ -511,8 +511,14 @@ a stored result under `runs/<runId>-results/` with pre-removal capture, top-leve
 `task_result`, and read-only cockpit stored-diff fallback in Changes, Split workbench, and
 `RunDiff`. `layer-import.baseline.json` stays at **47** entries (**30** in `delegation/`), and
 `RUN_DATABASE_SCHEMA_VERSION` stays at **16**. E3 (hearsay-tools/squawk#4702,
-[spec](2026-12-02-task-waits.md)) is approved: S1–S4 are hearsay-tools/squawk#4703 to
-hearsay-tools/squawk#4706. Each later part gets its issue when it can start.
+[spec](2026-12-02-task-waits.md)) is done on 2026-12-03 across S1–S4 (hearsay-tools/squawk#4703 to
+hearsay-tools/squawk#4706): `runs/lifecycle.ts` publishes `run.attention-changed` and
+`run.execution-ended`, `features/webhooks/` subscribes to `run.attention-changed`, core
+`kind: 'task'` and delegation `kind: 'request'` replace `worker`/`peer` in memory and on
+`cezar_wait` (with schema-16 boundary mapping and `taskWaitExtras`), and `POST /runs/wait` holds
+`hsq task wait`, `hsq task start --wait`, and MCP `task_wait` on the server with `--for`/`for`
+and default `mode: 'any'` (plus `one`). `layer-import.baseline.json` drops to **44** entries
+(**27** in `delegation/`), and `RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
 The spec of each later part confirms its part of the design, and the task supervision spec says
 which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
 
@@ -537,6 +543,31 @@ while the `681e5e5b7` baseline excluded the manual browser group):
 | `packages/cezar/src/runs/task-result-commit.ts` | — | 815 | `true` | 699 | new |
 | `packages/cezar/src/runs/task-result-builder.ts` | — | 795 | `true` | 679 | new |
 | `packages/cezar/src/runs/task-result-preparation.ts` | — | 742 | `true` | 626 | new |
+
+Squeal rule-5 selection counts for E3 (`squeal status <path> --json`, stdout
+`.selection.testFiles | length` and `.selection.complete`; all 15 surviving/new rows
+`complete: true`; measured on S4 commit `f20d6e1bd` based on `main` `fadfdfa81`; each after
+total includes 117 browser E2E specs vs 116 at `72fef02a7`):
+
+| File | Baseline total (`72fef02a7`) | Baseline unit | After total (`f20d6e1bd`) | After unit (non-e2e) | Unit delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `packages/cezar/src/runs/lifecycle.ts` | 863 | 747 | 835 | 718 | −29 | `true` |
+| `packages/cezar/src/workflows/run/wait-engine.ts` | 585 | 469 | 589 | 472 | +3 | `true` |
+| `packages/cezar/src/workflows/run/wait-kinds.ts` | 850 | 734 | 858 | 741 | +7 | `true` |
+| `packages/cezar/src/workflows/run/wait-registry.ts` | 587 | 471 | 591 | 474 | +3 | `true` |
+| `packages/cezar/src/workflows/wait-scope.ts` | 815 | 699 | 857 | 740 | +41 | `true` |
+| `packages/cezar/src/workflows/run/family-reconciler.ts` | 542 | 426 | 545 | 428 | +2 | `true` |
+| `packages/cezar/src/delegation/wait.ts` | 540 | 424 | removed in S2 | — | — | — |
+| `packages/cezar/src/delegation/wait-kinds.ts` | 752 | 636 | removed in S2 | — | — | — |
+| `packages/cezar/src/delegation/conversations.ts` | 745 | 629 | 750 | 633 | +4 | `true` |
+| `packages/cezar/src/features/webhooks/webhook.ts` | 159 | 43 | 160 | 43 | 0 | `true` |
+| `packages/cezar/src/task-cli/watch.ts` | 233 | 117 | 234 | 117 | 0 | `true` |
+| `packages/cezar/src/task-cli/operations.ts` | 225 | 109 | 226 | 109 | 0 | `true` |
+| `packages/cezar/src/features/mcp/tools.ts` | 151 | 35 | 152 | 35 | 0 | `true` |
+| `packages/cezar/src/server/runs-routes.ts` | 293 | 177 | 295 | 178 | +1 | `true` |
+| `packages/cezar/src/workflows/run/task-wait-kind.ts` | — | — | 852 | 735 | new | `true` |
+| `packages/cezar/src/workflows/run/task-wait-reconcile.ts` | — | — | 852 | 735 | new | `true` |
+| `packages/cezar/src/server/task-wait.ts` | — | — | 294 | 177 | new | `true` |
 
 ## Evidence
 

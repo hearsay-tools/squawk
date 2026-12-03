@@ -153,7 +153,7 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
       version: '0.0.0-test',
       providerAuth: connectedProviderAuth(),
       squawkPort: () => boundPort || undefined,
-      httpRoutes: [createMcpHttpRoute({ pollMs: 25, heartbeatMs: 1_000 })],
+      httpRoutes: [createMcpHttpRoute({ heartbeatMs: 1_000 })],
     });
     const started = await new Promise<ServerType>((resolve) => {
       const s = serve({ fetch: app.fetch, port: requestedPort, hostname: '127.0.0.1' }, () => resolve(s));
@@ -355,8 +355,10 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
       expect(waited.isError).toBe(false);
       expect(waited.data).toMatchObject({
         project: cockpit.projectA,
+        for: ['attention'],
+        mode: 'any',
         timedOut: false,
-        runs: [expect.objectContaining({ id, status: RUN_STATUS.waiting, attention: 'waiting' })],
+        runs: [expect.objectContaining({ id, status: RUN_STATUS.waiting, attention: 'waiting', matched: true })],
       });
 
       expect((await callTool(client, 'task_send', { project: cockpit.projectA, id, text: 'Continue via HTTP MCP' })).isError).toBe(false);
@@ -392,15 +394,26 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
       const id = started.data.id as string;
 
       const ac = new AbortController();
-      let pollCount = 0;
-      let resolvePolled!: () => void;
-      const twoPolls = new Promise<void>((resolve) => { resolvePolled = resolve; });
-      const origListSummaries = cockpit.storeA.queries.listRunSummaries.bind(cockpit.storeA.queries);
-      const listRunsSpy = vi.spyOn(cockpit.storeA.queries, 'listRunSummaries').mockImplementation((...args) => {
-        pollCount += 1;
-        if (pollCount >= 2) resolvePolled();
-        return origListSummaries(...args);
+      let activeSubscriptions = 0;
+      let resolveSubscribed!: () => void;
+      let resolveUnsubscribed!: () => void;
+      const subscribed = new Promise<void>((resolve) => { resolveSubscribed = resolve; });
+      const unsubscribed = new Promise<void>((resolve) => { resolveUnsubscribed = resolve; });
+      const origSubscribe = cockpit.storeA.lifecycle.subscribe.bind(cockpit.storeA.lifecycle);
+      const subscribeSpy = vi.spyOn(cockpit.storeA.lifecycle, 'subscribe').mockImplementation((handlers) => {
+        activeSubscriptions += 1;
+        resolveSubscribed();
+        const inner = origSubscribe(handlers);
+        let disposed = false;
+        return () => {
+          if (disposed) return;
+          disposed = true;
+          activeSubscriptions -= 1;
+          inner();
+          if (activeSubscriptions === 0) resolveUnsubscribed();
+        };
       });
+      const listSummariesSpy = vi.spyOn(cockpit.storeA.queries, 'listRunSummaries');
       try {
         const response = await fetch(`${cockpit.origin}/api/v1/mcp`, {
           method: 'POST',
@@ -415,28 +428,17 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
         });
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('text/event-stream');
-        await twoPolls;
+        await subscribed;
+        expect(activeSubscriptions).toBe(1);
+        expect(listSummariesSpy).not.toHaveBeenCalled();
+
         ac.abort(new Error('client disconnected'));
         await expect(response.text()).rejects.toThrow();
-
-        // Poll until `pollCount` stays unchanged across 3 consecutive 50 ms intervals (6x the 25 ms
-        // pollMs), proving server-side polling ceased without relying on a single fixed settle delay.
-        // Real time is needed here because the live HTTP server and 25 ms poll loop run on real timers.
-        let stableChecks = 0;
-        let lastCount = pollCount;
-        const deadline = Date.now() + 12_000;
-        while (stableChecks < 3 && Date.now() < deadline) { // bound: 12 s max wait for server polling to stabilize after abort
-          await new Promise((resolve) => setTimeout(resolve, 50)); // bound: 2x 25 ms pollMs interval
-          if (pollCount === lastCount) {
-            stableChecks += 1;
-          } else {
-            lastCount = pollCount;
-            stableChecks = 0;
-          }
-        }
-        expect(stableChecks).toBe(3);
+        await unsubscribed;
+        expect(activeSubscriptions).toBe(0);
       } finally {
-        listRunsSpy.mockRestore();
+        subscribeSpy.mockRestore();
+        listSummariesSpy.mockRestore();
       }
 
       // Server remains healthy and responsive immediately after client abort.

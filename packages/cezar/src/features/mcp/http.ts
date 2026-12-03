@@ -24,7 +24,6 @@ export const MCP_KEEP_ALIVE_MS = 15_000;
 
 export interface McpHttpHandlerOptions {
   env?: NodeJS.ProcessEnv | undefined;
-  pollMs?: number | undefined;
   heartbeatMs?: number | undefined;
   keepAliveMs?: number | undefined;
 }
@@ -206,7 +205,6 @@ export async function handleMcpHttpRequest(
     fetch: inProcessFetch,
     allowedProject: verified.project,
     requestSignal: abortController.signal,
-    pollMs: options.pollMs,
     heartbeatMs: options.heartbeatMs,
   });
   // Stateless mode: omit sessionIdGenerator so no Mcp-Session-Id is issued.
