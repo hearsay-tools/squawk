@@ -49,6 +49,34 @@ each transition there, including the plan revision, worker baseline, reviewed
 head, landing result and acceptance evidence. Reconcile it against Squawk, Git
 and GitHub before resuming work.
 
+### Worker skills
+
+Each runner account loads its own skills: repository skills from the tracked
+`.agents/skills/`, and `apptension-sdlc` from that account's plugins. One skill
+can have a different id on each runner, such as `implement-issue` or
+`apptension-sdlc:implement-issue`. Before you pick a runner and account for a
+brief that names a skill, read that account's list:
+
+```sh
+curl -s "$HSQ_COCKPIT_URL/api/v1/p/$HSQ_PROJECT_ID/runner-skills?runner=<runner>&account=<account>&refresh=1"
+```
+
+[Skills § Lists and accounts](../../../docs/areas/skills.md#lists-and-accounts)
+describes the response. `source: unavailable` counts as missing. Name each skill
+by the id the list returns.
+
+When a skill is missing, prefer a runner and account that lists it. Otherwise
+give the worker your own installed copy: put its `SKILL.md` path in the brief,
+and tell the worker to read and follow it and to find the skills it names in
+the sibling folders. Say in the brief that a skill read from that folder counts
+as installed and listed in the session: skills stop when a skill they need is
+missing from the session, and a read file does not join the runner's list.
+Every other check in the skill still applies. Take the path from your own runner's list (`path`), or,
+when your runner's list has no paths, from the base directory your runner shows
+when it loads the skill. Never copy a skill's steps into a brief: the copy
+drifts. Only a worker on this host can read the path. Record each item's
+runner, account and skill source in state.
+
 ## 1. Admit work
 
 Fetch `origin` and fast-forward this coordinator to `origin/main`; record its
@@ -110,7 +138,8 @@ For each free slot:
    `.ai/qa/campaign/`: [cleanup](references/cleanup-worker-brief.md) or
    [feature](references/feature-delivery.md#worker-brief). Include the merge
    authority verbatim, the coordinator id, the expected evidence and any
-   mandatory PR-opening release check.
+   mandatory PR-opening release check. Name each skill by the id or path
+   that [worker skills](#worker-skills) found for the worker's account.
 4. Use `hsq worker spawn --baseline parent-head --request-id <UUID>
    --context-file <brief> '<task>'` with the runner, model and (when
    advertised) effort chosen for the item's complexity from discovered
