@@ -278,9 +278,9 @@ function dropLegacyWaitFields(row: Record<string, unknown>, agentWaits: AgentWai
  *   On a finished run the fields are stale and only dropped.
  * - `hasPendingHumanAsk: true` on a `waiting` run with no open human wait (phase 4b,
  *   hearsay-tools/cezarion#1236): an open `human` wait, `ask-line`, with no `askSeq`. Recovery shows
- *   it (`surfaceHumanWait`), which attaches it to the question still pending in the transcript
- *   instead of raising a second card. Anywhere else the summary is dropped: the human wait it stood
- *   beside since phase 2 already says the same.
+ *   it (`surfaceHumanWait`), which attaches it to the question still pending in the transcript, with
+ *   that question's card (hearsay-tools/squawk#4798), instead of raising a second card. Anywhere else
+ *   the summary is dropped: the human wait it stood beside since phase 2 already says the same.
  *
  * - `delegation.wait`/`lastWait` registered by the agent (store schema 6, hearsay-tools/cezarion#1235)
  *   → `workerWaitEntry`, then settled by what became of the wake input (`wakeId`, else the wait's own

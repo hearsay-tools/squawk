@@ -524,8 +524,9 @@ function PendingAskContent({
   useOnHostRecover(() => {
     setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
   })
-  // `Show context` goes to the Question tab, so it shows only where that tab does: a recovered or
-  // legacy ask, whose wait has no card, would send it to a route that redirects back.
+  // `Show context` goes to the Question tab, so it shows only where that tab does: a wait without
+  // a card (a native ask with no parsable questions) would send it to a route that redirects back.
+  // Recovered and legacy asks carry their card on the wait, as a live ask does (hearsay-tools/squawk#4798).
   const contextRunId = surface === 'decision-zone' && ask.context && questionWaits(run) ? run.id : undefined
   const replyDockedOutside = state.mode === 'reply' && hideReplyBody
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`

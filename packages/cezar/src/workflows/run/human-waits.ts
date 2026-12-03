@@ -4,6 +4,7 @@ import { transitionTurnBoundary } from './turn-boundary.ts';
 import { retireNudge } from './turn-nudges.ts';
 import { randomUUID } from 'node:crypto';
 import { type HumanWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
+import { askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { AskRequest } from '../../core/ask.ts';
 import { PROSE_HUMAN_GATE } from '../../runs/transcript-facts.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -121,15 +122,23 @@ export class HumanWaits {
   }
 
   /** Record which question a human wait is shown as: the pending card or gate, whose answer settles
-   *  it. A card shown in place of the wait's own replaces it. A wait already shown is left alone. */
+   *  it. A card shown in place of the wait's own replaces it; a wait without a card takes the pending
+   *  ask's (hearsay-tools/squawk#4798). A wait already shown is left alone. */
   markHumanWaitSurfaced(runId: string, wait: HumanWaitEntry, shownCard?: AskRequest): void {
     const askSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
     const latest = WAIT_KINDS.human.select(this.context.store.getRun(runId)?.waits ?? []).find(entry => entry.id === wait.id);
     if (askSeq === undefined || !latest || latest.phase !== 'open' || latest.askSeq !== undefined) return;
     const { questions: _questions, context: _context, ...kept } = latest;
-    const card = shownCard ?? humanWaitCard(latest);
+    const card = shownCard ?? humanWaitCard(latest) ?? this.pendingAskCard(runId, askSeq);
     try { this.context.store.commitWait(runId, { ...kept, ...(card ? askCardFields(card) : {}), askSeq }); }
     catch (error) { console.warn(`[hsq] human wait checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
+  /** The card of the pending structured ask `askSeq` names, as its `ask.requested` stored it. None
+   *  for a prose human gate, or for an ask whose card fails the schema a live card passes. */
+  pendingAskCard(runId: string, askSeq: number): AskRequest | undefined {
+    const ask = this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk;
+    return ask?.seq === askSeq ? askRequestOf(ask) : undefined;
   }
 
   /**

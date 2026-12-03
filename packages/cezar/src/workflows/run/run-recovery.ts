@@ -11,6 +11,7 @@ import type { HumanWaits } from './human-waits.ts';
 import type { InboxClaims } from './inbox-claims.ts';
 import type { TaskOrphans } from './task-orphans.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { askCardFields } from './turn-markers.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
@@ -281,7 +282,8 @@ export class RunRecovery {
   }
 
   /** An unanswered `ask.requested` with no open human wait (a row written before every ask opened
-   *  one) gets an open agent wait shown as that ask. Answer delivery still reads the transcript.
+   *  one) gets an open agent wait shown as that ask, with its card (hearsay-tools/squawk#4798).
+   *  Answer delivery still reads the transcript.
    *  Squawk's own wait not shown as that ask is replaced, as the live ask does: a crash between
    *  saving the ask and replacing it leaves that wait open (review of #1437). */
   private adoptTranscriptAsk(runId: string): boolean {
@@ -290,7 +292,8 @@ export class RunRecovery {
     if (askSeq === undefined || !this.context.store.getRun(runId) || human.some(wait => !isSquawkHumanWait(wait) || wait.askSeq === askSeq)) return false;
     this.host.humanWaits.withdrawSquawkHumanWaits(runId);
     if (WAIT_KINDS.human.select(openWaits(this.context.store.getRun(runId) ?? {})).length) return false;
-    return this.host.waitEngine.open(runId, undefined, WAIT_KINDS.human.recoveredEntry(askSeq), {
+    const card = this.host.humanWaits.pendingAskCard(runId, askSeq);
+    return this.host.waitEngine.open(runId, undefined, WAIT_KINDS.human.recoveredEntry(askSeq, card && askCardFields(card)), {
       withdraw: false, onCommitFailure: { log: `[hsq] human wait checkpoint failed` }, park: false,
     }).status === 'opened';
   }
