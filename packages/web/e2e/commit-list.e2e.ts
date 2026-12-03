@@ -47,6 +47,8 @@ let baseUrl: string
 /** The newest commit's sha — the only one the fixture gives a real diff (the rest are
  *  `--allow-empty` for speed), so the routing test must click THAT row specifically. */
 let newestSha = ''
+/** The oldest commit's sha: its row sits at the end of the list. */
+let oldestSha = ''
 
 
 /**
@@ -124,6 +126,7 @@ beforeAll(async () => {
     commits: Array<{ sha: string }>
   }
   newestSha = commits.commits[0]?.sha ?? ''
+  oldestSha = commits.commits.at(-1)?.sha ?? ''
 
   browser = AgentBrowser.open(sessionId)
   browser.setViewport(1440, 900)
@@ -275,6 +278,23 @@ describe('the task Commits tab in the side pane', () => {
         return { path: location.pathname.endsWith('/commits/${sha}'), samePane: pane === window.__commitsPane, inView: top >= box.top - 1 && top < box.bottom, main: ${MAIN}.scrollTop }
       })()`, { holdMs: 300 })
       expect(opened).toEqual({ path: true, samePane: true, inView: true, main: 0 })
+    } finally {
+      browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
+    }
+  }, 60_000)
+
+  it('opens a deep link to a commit with the commit in view, below the stacked list', () => {
+    expect(oldestSha).toMatch(/^[0-9a-f]{40}$/)
+    browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
+    try {
+      browser.goto(`${baseUrl}/tasks/${RUN_ID}/commits/${oldestSha}`)
+      browser.waitForFunction(`(${PANE})?.querySelector('[data-slot="task-commit-preview"][data-sha="${oldestSha}"]') != null && (${PANE}).querySelectorAll('[data-slot="commit-row"]').length > 0`)
+      const arrived = browser.waitForStable<{ inView: boolean; main: number }>(`(() => {
+        const pane = ${PANE}, box = pane.getBoundingClientRect()
+        const top = pane.querySelector('[data-slot="task-commit-preview"][data-sha="${oldestSha}"]').getBoundingClientRect().top
+        return { inView: top >= box.top - 1 && top < box.bottom, main: ${MAIN}.scrollTop }
+      })()`, { holdMs: 300 })
+      expect(arrived).toEqual({ inView: true, main: 0 })
     } finally {
       browser.evaluate(`localStorage.removeItem('cez-side-pane')`)
     }

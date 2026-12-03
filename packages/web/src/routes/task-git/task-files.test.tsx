@@ -381,6 +381,26 @@ describe('the Files tab route', () => {
     expect(screen.queryByRole('link', { name: 'Open reader' })).toBeNull()
   })
 
+  it.each([
+    ['/tasks/r1', '/tasks/r1/report?path=report.html'],
+    ['/p/demo/tasks/r1', '/p/demo/tasks/r1/report?path=report.html'],
+  ])('links the reader from the task path when the side pane shows Files at the bare task URL %s (hearsay-tools/squawk#4729)', async (at, reader) => {
+    stubFetch()
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={[`${at}?path=report.html`]}>
+          <ShellMain>
+            <Routes>
+              <Route path="/tasks/:id" element={<TaskFilesRoute />} />
+              <Route path="/p/:projectId/tasks/:id" element={<TaskFilesRoute />} />
+            </Routes>
+          </ShellMain>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect((await screen.findByRole('link', { name: 'Open reader' })).getAttribute('href')).toBe(reader)
+  })
+
   it('shows an HTML file as a sandboxed preview first, with View source and Open reader', async () => {
     stubFetch()
     renderFilesRoute('?path=report.html')

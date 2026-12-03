@@ -27,6 +27,7 @@ export function CommitDetail({
   heading: Heading = 'h2',
   diffRef,
   loadFileText,
+  revealOnArrival = false,
   className,
 }: {
   commit: UseQueryResult<RepoCommitPayload, Error>
@@ -36,13 +37,16 @@ export function CommitDetail({
   diffRef?: { current: DiffHandle | null }
   /** The file as this commit holds it: expands the diff's unchanged-line gaps. */
   loadFileText?: (path: string) => Promise<string | null>
+  /** The URL named this commit: reveal the first selection once too, as a new one, so a deep
+   *  link below a stacked list shows its diff. */
+  revealOnArrival?: boolean
   className?: string
 }) {
   const desktop = useIsDesktop()
   const [mode, setMode] = useState<DiffMode>('unified')
   const [wrap, setWrap] = useState(true)
   const section = useRef<HTMLElement>(null)
-  useRevealOnSelect(section, sha)
+  useRevealOnSelect(section, sha, revealOnArrival)
 
   // 409 = the server's answer (unknown sha, not a hash): a dead link, not an outage.
   const refused = commit.isError && commit.error instanceof ApiError && commit.error.status === 409
@@ -111,14 +115,17 @@ export function CommitDetail({
   )
 }
 
-/** After a new selection (not the first render), bring the pane's top into view when it sits
- *  outside the scroller's visible area: above it, or below it where the commit list stacks above
- *  the detail (a narrow side pane, hearsay-tools/squawk#4729). */
-function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string) {
+/** After a new selection, or once on arrival when `onArrival` says so, bring the pane's top into
+ *  view when it sits outside the scroller's visible area: above it, or below it where the commit
+ *  list stacks above the detail (a narrow side pane, hearsay-tools/squawk#4729). */
+function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string, onArrival: boolean) {
   const first = useRef(sha)
+  const arrived = useRef(false)
   useLayoutEffect(() => {
-    if (first.current === sha) return
-    first.current = ''
+    if (first.current === sha) {
+      if (!onArrival || arrived.current) return
+      arrived.current = true
+    } else first.current = ''
     const node = section.current
     const scroller = scrollRootOf(node)
     if (!node || !scroller) return
@@ -132,5 +139,5 @@ function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string
       // which would stop a smooth scroll partway.
       node.scrollIntoView?.({ block: 'start', behavior: 'auto' })
     }
-  }, [section, sha])
+  }, [section, sha, onArrival])
 }

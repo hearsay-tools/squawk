@@ -58,6 +58,23 @@ describe('CommitDetail', () => {
     expect(scrollIntoView.mock.calls[0]?.[0]).toEqual({ block: 'start', behavior: 'auto' })
   })
 
+  it('reveals the first selection once when the URL named it and the list has its rows, as a deep link below a stacked list (hearsay-tools/squawk#4729)', () => {
+    const scrollIntoView = vi.fn()
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.getAttribute('data-slot') === 'main' ? 0 : 900
+      return { top, bottom: top + 600, left: 0, right: 100, width: 100, height: 600, x: 0, y: top, toJSON: () => ({}) }
+    })
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    const tree = (arrival: boolean) => <main data-slot="main"><CommitDetail commit={loaded('a1')} sha="a1" slot="task-commit-preview" revealOnArrival={arrival} /></main>
+    const view = render(tree(false))
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    view.rerender(tree(true))
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior: 'auto' })
+    view.rerender(tree(false))
+    view.rerender(tree(true))
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
   it('clips its corners without becoming a scroll container, so the file headers can stick', () => {
     renderPane('a1', 0)
     const pane = document.querySelector('[data-slot="repo-commit-preview"]')!
