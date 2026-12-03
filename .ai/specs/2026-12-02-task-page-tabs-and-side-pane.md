@@ -74,7 +74,10 @@ The same rule covers them:
 - **Agent**: a subagent of the task, or a supervised task. An agent is a row of Activity. It
   is never a tab.
 - **Question view**: what the Question tab and the triage drawer show for one pending
-  question.
+  question. The question is for the user or routed to this task's supervisor; the view is
+  the same for both, and only its card differs.
+- **Routed question**: a question that this task routed to its supervisor, such as a
+  worker's question to its parent. The supervisor answers it, not the user here.
 
 ## Behavior
 
@@ -218,19 +221,33 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
 
 Frames Q1 to Q4 show this section.
 
-- The Question tab shows while `asksQuestion(run)` holds (`packages/contract/src/waiting-on.ts`):
-  the run record has an open human wait that an agent's question opened. The Activity pages
-  name their `Needs answer` row from the same wait. The tab carries a `StatusDot` in the pending tone. It shows on every tab of the task, so a
+- The Question tab shows while the task has a pending question, whoever answers it. There
+  are two kinds, and one Question tab serves both:
+  - A question for the user: `asksQuestion(run)` holds (`packages/contract/src/waiting-on.ts`).
+    The run record has an open human wait that an agent's question opened. The Activity
+    pages name their `Needs answer` row from the same wait.
+  - A routed question: this task routed the question to its supervisor.
+  The cockpit reads both from the run record or the server read model, never from events.
+- The tab carries a `StatusDot` in the pending tone. It shows on every tab of the task, so a
   question is visible from Changes or Preview too. A permission request is not a question
   and adds no tab.
 - The Question view has two parts. The context (`AskContext`) scrolls. The question and the
   answer controls (`AskCard`) stay pinned under it. A question with no context shows the
   card alone, at the top of the view.
-- The view's card has the same controls as the pinned card in Session: the options, `Write a
-  reply`, the comment, Stop and Finish. In place of `Show context` it has `Show where it was
-  asked`, which goes to Session and reveals the question's place in the transcript.
-- Session keeps its pinned card for a quick answer. `Show context` goes to
-  `/tasks/:id/question`; no sheet opens.
+- For a question for the user, the view's card has the same controls as the pinned card in
+  Session: the options, `Write a reply`, the comment, Stop and Finish. In place of `Show
+  context` it has `Show where it was asked`, which goes to Session and reveals the question's
+  place in the transcript.
+- For a routed question, the view's card is the read-only `RoutedAsk` body: the questions,
+  the line that it is answered in the parent task, and a link to the parent. It has no
+  answer controls. The rules below on the answer draft and the folded row apply to a
+  question for the user only.
+- Only the card differs between the two kinds. The tab, the view and its layout are the same.
+  E5 of hearsay-tools/squawk#4589 makes a routed question an ordinary pending ask whose answer
+  controls follow the actor and its grants. That change then touches only the card.
+  `RoutedAsk` stays until E5.
+- Session keeps its pinned card for a quick answer. `Show context` on the pinned card goes to
+  `/tasks/:id/question` for both kinds; no sheet opens.
 - One answer form shows at a time. While the side pane shows the Question view, the pinned
   card in Session is the folded row (`FoldedAskRow`). A click on the row moves focus to the
   first option in the side pane.
@@ -248,7 +265,7 @@ Frames Q1 to Q4 show this section.
 
 | The user clicks | Side pane off | Side pane on |
 | --- | --- | --- |
-| `Show context`, or the Question tab | The Question view, whole page. | The Question view on the right. Session stays mounted on the left with the folded row. |
+| `Show context`, or the Question tab | The Question view, whole page. | The Question view on the right. Session stays mounted on the left with the folded row. For a routed question Session keeps its read-only card, because it holds no answer form. |
 | The switch, on the Question tab | The side pane turns on: Session on the left, the Question view on the right. The saved side tab does not change. | The side pane turns off and the page goes to `/tasks/:id`: Session with its pinned card. |
 | Send, or an option that sends | The page goes to `/tasks/:id` and replaces the history entry. | The side pane shows the saved side tab. The URL becomes `/tasks/:id`. |
 
@@ -394,6 +411,10 @@ preview loses 100 px of height to the two header rows.
   every supervised task through `RunRelationships` and `listsWorkers`, the route is
   `/tasks/:id/activity/task/:taskId`, the view is the same read-only transcript for every
   supervised task, and the "Workers" label waits for E6.
+- On 2026-12-03 the owner answered the planner task 11490112 ("Slice 7b: may a question
+  routed to the supervisor use the same Question tab and view, with a read-only card until
+  E5?") with "One Question tab for both". A routed question shows in the same tab and view
+  with the read-only `RoutedAsk` card. `AskContextSheet` goes away for it too.
 - The sheets and the question, read on `main` at `c5e8f785e`:
   - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
     `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
@@ -465,7 +486,10 @@ parallel.
 7. **Question tab.** Add `/tasks/:id/question`, the Question tab and the Question view, on
    the whole page, in the side pane and on a phone. Move the answer draft from the card to
    one holder per question id. `Show context` goes to the route. Session's pinned card is the
-   folded row while the side pane shows the Question view. Remove `AskContextSheet`.
+   folded row while the side pane shows the Question view. A routed question shows the same
+   tab and view, with the read-only `RoutedAsk` body as its card; read it from the run record
+   or the server read model. Build the view so that only the card changes at E5. Remove
+   `AskContextSheet`, also for the routed card. Keep `RoutedAsk`.
 8. **Subagents inside Activity.** Add `/tasks/:id/activity/agent/:agentId`. The subagent rows
    in Activity, in the Activity popover and in the Session transcript go to it. Remove
    `SubagentSheet`.
@@ -521,6 +545,8 @@ and the run; no component masks the result.
 | Reply text typed in Session's composer in `Write a reply` mode; then `Show context` | the task's composer draft | The Question view's reply field shows the text. |
 | A draft exists for question A; question A is answered elsewhere and question B arrives | the draft of A | B opens with an empty draft. A's draft is dropped. |
 | Open `/tasks/:id/question` below 1280 px, side pane on | on | The Question view, whole page. Session is not mounted, so no folded row shows. |
+| A routed question waits | any | The Question tab shows with its dot. The Question view shows the context above the read-only `RoutedAsk` card: no answer controls. |
+| `Show context` on a routed question's pinned card in Session | any | The page goes to `/tasks/:id/question`. No sheet opens. |
 | Open `/tasks/:id/activity/agent/:agentId`, side pane on | on, any saved tab | Session and the agent view. The saved tab becomes Activity. |
 | Open `/tasks/:id` after that, side pane on | on, Activity | Session and the Activity list. The agent is not remembered. |
 | Open `/tasks/:id/activity/agent/:agentId`; the id names no agent of the task (also while the history still loads older events) | any | The Activity list, once the history that can hold the agent has loaded. Until then, a loading row. The URL does not change. |
