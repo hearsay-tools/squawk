@@ -151,3 +151,28 @@ it('State restore row "a cached list refreshes": offline, a cached list stays pe
     onlineManager.setOnline(true)
   }
 })
+
+it('State restore row "the read of the report list fails": a live patch after a failed read does not make the cached list loaded', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'store unavailable' }), { status: 409 }))
+    .mockResolvedValueOnce(body([A, B]))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const key = ['P', 'reports', '', { runId }]
+  client.setQueryData(key, { pages: [{ reports: [B], total: 1, nextCursor: null }], pageParams: [undefined] })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTaskReports(runId), { wrapper })
+  // bound: React must deliver the failed read to the hook.
+  await waitFor(() => expect(result.current.status).toBe('error'))
+  // A metadata frame patches the cache by hand, as the live fence does; that is no read.
+  act(() => { client.setQueryData(key, { pages: [{ reports: [{ ...B, taskTitle: 'Renamed' }], total: 1, nextCursor: null }], pageParams: [undefined] }) })
+  // bound: React must deliver the patched cache to the hook.
+  await waitFor(() => expect(result.current.reports).toEqual([{ ...B, taskTitle: 'Renamed' }]))
+  // oxlint-disable-next-line cez/test-enum-literal -- the hook's own read status, not a run or step status
+  expect(result.current.status).toBe('pending')
+  await act(async () => { await client.refetchQueries({ queryKey: key }) })
+  // bound: React must deliver the successful read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [A, B], status: 'success' }))
+  client.clear()
+})

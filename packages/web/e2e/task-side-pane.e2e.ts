@@ -374,7 +374,9 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('lists Activity after Session at 1440px, and shows it on the whole page with the switch off', () => {
     open(WALK, 1440)
     expectPage({ path: path(WALK), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
-    const names = browser.waitForValue<string[] | null>(`(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.getAttribute('aria-label') ?? a.textContent.trim()) : null })()`)
+    const names = browser.waitForValue<string[] | null>(`(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.getAttribute('aria-label') ?? a.textContent.trim()) : null })()`,
+      // The report's tab joins when the task's report list has loaded.
+      value => value?.length === 7)
     expect(names).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173', expect.stringMatching(/^Report/)])
     // On Session the pill opens the popover.
     expect(pill('trigger')).toBe('trigger')

@@ -1,6 +1,6 @@
 import { useReportsLive } from './reports-live'
-import { useEffect, useMemo } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { hashKey, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { reportsResponseSchema, REPORTS_QUERY_MAX, type Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { useReportsAvailability } from '@/lib/capabilities'
@@ -16,6 +16,9 @@ export async function getReports(projectId: string, q: string, before?: string, 
 /** Narrows the shelf to one task's reports. `enabled: false` sends no request and demands no topic. */
 export interface ReportsFilter { runId?: string; enabled?: boolean }
 
+const reportsQueryKey = (scope: string, q: string, runId: string | undefined) =>
+  runId ? [scope, 'reports', q, { runId }] : [scope, 'reports', q]
+
 /**
  * One report shelf. The key is `[scope, 'reports', q]`, and a task filter appends `{ runId }`:
  * index 2 stays the search text, which the live fence in `reports-live.ts` reads.
@@ -25,7 +28,7 @@ export function useReports(q: string, filter: ReportsFilter = {}) {
   const scope = queryScope()
   const fence = useReportsLive(scope, enabled)
   return useInfiniteQuery({
-    queryKey: runId ? [scope, 'reports', q, { runId }] : [scope, 'reports', q],
+    queryKey: reportsQueryKey(scope, q, runId),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => fence.read(q, () => getReports(scope, q, pageParam, signal, runId)),
     getNextPageParam: page => page.nextCursor ?? undefined,
@@ -35,9 +38,10 @@ export function useReports(q: string, filter: ReportsFilter = {}) {
   })
 }
 
-/** `success` only after a read answered since this hook mounted, with every page read and no read
- *  in flight or paused offline: a cached list can miss a report published after it was cached. A
- *  failed read is `error`, never a loaded list. */
+/** `success` only when the last read from the server since this hook mounted succeeded, every page
+ *  is read and no read is in flight or paused offline: a cached list, or one a live update patched
+ *  by hand after a failed read, can miss a report published since. A failed read is `error`, never
+ *  a loaded list. */
 export interface TaskReports { reports: Report[]; status: 'pending' | 'success' | 'error' }
 
 const NO_REPORTS: Report[] = []
@@ -49,6 +53,8 @@ const NO_REPORTS: Report[] = []
 export function useTaskReports(runId: string): TaskReports {
   const availability = useReportsAvailability()
   const enabled = availability === 'available'
+  // Before `useReports`, so it listens before the query's first read starts.
+  const read = useLastReadSucceeded(reportsQueryKey(queryScope(), '', runId))
   const result = useReports('', { runId, enabled })
   const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = result
   useEffect(() => {
@@ -59,6 +65,20 @@ export function useTaskReports(runId: string): TaskReports {
   if (availability === 'absent') return { reports: NO_REPORTS, status: 'success' }
   if (availability === 'unknown') return { reports: NO_REPORTS, status: 'pending' }
   if (result.isError) return { reports, status: 'error' }
-  if (result.isPending || result.fetchStatus !== 'idle' || !result.isFetchedAfterMount || hasNextPage) return { reports, status: 'pending' }
+  if (result.isPending || result.fetchStatus !== 'idle' || !read || hasNextPage) return { reports, status: 'pending' }
   return { reports, status: 'success' }
+}
+
+/** Whether the last read of `queryKey` from the server since mount succeeded. A cache write by
+ *  hand (`setQueryData`, as the live fence's metadata patch) is no read and changes nothing. */
+function useLastReadSucceeded(queryKey: readonly unknown[]): boolean {
+  const client = useQueryClient()
+  const hash = hashKey(queryKey)
+  const [last, setLast] = useState<{ hash: string; ok: boolean } | null>(null)
+  useEffect(() => client.getQueryCache().subscribe(event => {
+    if (event.type !== 'updated' || event.query.queryHash !== hash) return
+    if (event.action.type === 'success' && !event.action.manual) setLast({ hash, ok: true })
+    else if (event.action.type === 'error') setLast({ hash, ok: false })
+  }), [client, hash])
+  return last?.hash === hash && last.ok
 }
