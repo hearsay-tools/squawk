@@ -101,6 +101,15 @@ it("carries git's stderr when worktree add fails", async () => {
   expect(await branchExists(repo)).toBe(false);
 });
 
+it('keeps plain-task freshOnly worktree add unbounded and single-attempt without worker retry (A3)', async () => {
+  const { repo, adds } = await slowGit(['fail', 'pass']);
+  await expect(createWorktree(repo, WORKER, 'main', { freshOnly: true, addTimeoutMs: null, retryFreshAdd: false }))
+    .rejects.toThrow('git worktree add failed: fatal: example failure');
+  expect(await adds()).toHaveLength(1);
+  expect(existsSync(worktreePathFor(repo, WORKER))).toBe(false);
+  expect(await branchExists(repo)).toBe(false);
+});
+
 it('waits in the lock queue while another task holds the lock, with a claim that names the worker', async () => {
   const { repo } = await slowGit([]);
   let release!: () => void; let entered!: () => void;

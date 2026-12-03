@@ -16,12 +16,12 @@ import { cleanupSafety, workerFamilyEnded } from '../runs/retention.ts';
 import { assertRunSlotsSealed } from '../runs/removal-slots.ts';
 import { isLiveRecord } from '../runs/run-row.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { RunAccess, RunFamilyReads, RunLookup, RunQueries, RunWrites, StoreHandle, WorkerExecutions } from '../runs/ports.ts';
+import type { RunAccess, RunFamilyReads, RunLookup, RunQueries, RunReads, RunWrites, StoreHandle, WorkerExecutions } from '../runs/ports.ts';
 import { ownedWorkspaceReceipts } from '../workspaces/workspace-record.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
 import { workspaceKind } from './workspace-kinds.ts';
 
-export type FamilyEndStore = RunLookup & { readonly queries: Pick<RunFamilyReads, 'listWorkersOf'> & Partial<Pick<RunQueries, 'verifiedWorkerReleases'>> } & Pick<RunWrites, 'commitDelegation'> &
+export type FamilyEndStore = RunLookup & Partial<Pick<RunReads, 'isUnreadable'>> & { readonly queries: Pick<RunFamilyReads, 'listWorkersOf'> & Partial<Pick<RunQueries, 'verifiedWorkerReleases'>> } & Pick<RunWrites, 'commitDelegation'> &
   { readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution' | 'workerResourcesSafe'> } & Pick<StoreHandle, 'unavailable'> & { readonly claims: Pick<RunAccess, 'sourceDataDir'> };
 
 const SETTLED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', 'review']);
@@ -32,6 +32,21 @@ export function endedWorkerBranch(run: RunRecord, store: Pick<FamilyEndStore, 'g
   if (run.delegation?.role !== 'worker' || run.delegation.destroy || isLiveRecord(run) || !SETTLED.has(run.status)) return false;
   return workerFamilyEnded(run, (id) => store.getRun(id)) && !existsSync(run.delegation.workspace.path) &&
     !store.queries.listWorkersOf(run.delegation.parentRunId).some(isLiveRecord);
+}
+
+async function isDueForBranchRelease(
+  repoRoot: string,
+  store: FamilyEndStore,
+  workspace: OwnedWorkerWorkspace,
+  cleaned: boolean,
+  run: RunRecord | undefined,
+): Promise<boolean> {
+  if (store.isUnreadable?.(workspace.ownerRunId)) return false;
+  if (run) {
+    if (run.delegation?.role !== 'worker') return false;
+    return endedWorkerBranch(run, store) && JSON.stringify(run.delegation.workspace) === JSON.stringify(workspace);
+  }
+  return !cleaned && inProject(repoRoot, workspace) && await reclaimOrphanDirectory(repoRoot, store, workspace);
 }
 
 /** Release the branch of every ended worker family in `repoRoot`. `claim` holds the worker's run
@@ -49,9 +64,7 @@ export async function releaseEndedWorkerBranches(repoRoot: string, store: Family
     if (signal?.aborted) break;
     if (cleaned && verified?.skip(workspace.ownerRunId)) continue;
     const run = store.getRun(workspace.ownerRunId);
-    const due = run
-      ? endedWorkerBranch(run, store) && JSON.stringify(run.delegation?.role === 'worker' && run.delegation.workspace) === JSON.stringify(workspace)
-      : !cleaned && inProject(repoRoot, workspace) && await reclaimOrphanDirectory(repoRoot, store, workspace);
+    const due = await isDueForBranchRelease(repoRoot, store, workspace, cleaned, run);
     if (due && await releaseBranch(repoRoot, store, workspace, run, claim)) released.push(workspace.ownerRunId);
   }
   verified?.flush();
@@ -72,7 +85,7 @@ function inProject(repoRoot: string, workspace: OwnedWorkerWorkspace): boolean {
 async function reclaimOrphanDirectory(repoRoot: string, store: FamilyEndStore, workspace: OwnedWorkerWorkspace): Promise<boolean> {
   if (!existsSync(workspace.path)) return true;
   const assertOrphan = () => {
-    if (store.getRun(workspace.ownerRunId)) throw new Error('The receipt has a run');
+    if (store.getRun(workspace.ownerRunId) || store.isUnreadable?.(workspace.ownerRunId)) throw new Error('The receipt has a run');
   };
   try { assertOrphan(); } catch { return false; }
   await releaseThenRemoveWorktree({}, workspace.ownerRunId, repoRoot, workspace.path, undefined,
@@ -89,7 +102,7 @@ async function releaseBranch(repoRoot: string, store: FamilyEndStore, workspace:
     // Rechecked before every destructive step: the run is still an ended worker (or still absent).
     const assertCurrent = () => {
       const current = store.getRun(workspace.ownerRunId);
-      if (run ? !current || !endedWorkerBranch(current, store) : current) throw new Error('Worker changed');
+      if (run ? !current || !endedWorkerBranch(current, store) : (current || store.isUnreadable?.(workspace.ownerRunId))) throw new Error('Worker changed');
       safe();
     };
     const result = await workspaceKind(workspace).remove(repoRoot, workspace, { assertCurrent, assertUnheld: assertCurrent });

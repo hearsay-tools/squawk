@@ -81,7 +81,7 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
       const rec = store.createRun({ title: 'resumable', workflow: 'w', task: 't', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
       const wt = await createWorktree(repoRoot, rec.id, 'main');
       store.updateStep(rec.id, 'task', { status: STEP_STATUS.done, sessionId: 'sess-1', backend: 'claude' });
-      setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch });
+      setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, workspace: undefined });
       return rec.id;
     };
     const savedDryRun = process.env.CEZ_DRY_RUN;

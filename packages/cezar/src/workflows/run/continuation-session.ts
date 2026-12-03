@@ -46,6 +46,7 @@ import type { PendingContinuation, ContinuationOpening, OpeningAnswer, Continuat
 import { existsSync } from 'node:fs';
 import type { RunRecord, StepState } from '../../runs/store.ts';
 import { rematerializeReclaimedWorktree } from '../../runs/retention.ts';
+import { isOwnedWorkspaceRemoved, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { ownedContinuationWorkspace } from './run-workspace.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
@@ -102,22 +103,67 @@ export class ContinuationSession {
   /** Where a Continue runs: an owned worker's verified workspace, or the task's worktree, which
    *  retention may have reclaimed (#483), else the repository root. Returns undefined after an
    *  unavailable owned workspace failed the run. */
+  private fallbackPathOf(record: RunRecord | undefined): string | undefined {
+    if (!record) return undefined;
+    if (record.worktreePath) return record.worktreePath;
+    if (record.delegation?.role === 'worker') return record.delegation.workspace.path;
+    return record.workspace?.kind === 'owned' ? record.workspace.path : undefined;
+  }
+
   async continuationWorkspace(
     runId: string,
     stepId: string,
     record: RunRecord | undefined,
   ): Promise<{ cwd: string; rematerialized: boolean } | undefined> {
-    const path = record?.worktreePath ?? (record?.delegation?.role === 'worker' ? record.delegation.workspace.path : undefined);
+    const path = this.fallbackPathOf(record);
     const refusal = path && fallbackProjectWriteError(path);
     if (refusal) { this.failWorkspace(runId, stepId, refusal); return undefined; }
     if (record?.delegation?.role === 'worker') {
       const cwd = await this.ownedContinuationWorkspace(runId, stepId, record, record.delegation);
       return cwd === undefined ? undefined : { cwd, rematerialized: false };
     }
+    return this.plainContinuationWorkspace(runId, stepId, record);
+  }
+
+  private async plainContinuationWorkspace(
+    runId: string,
+    stepId: string,
+    record: RunRecord | undefined,
+  ): Promise<{ cwd: string; rematerialized: boolean } | undefined> {
     // Retention (#483) rebuilt a reclaimed directory: a bare checkout that needs setup again (#917).
     const rematerialized = await rematerializeReclaimedWorktree(this.context.repoRoot, this.context.store, runId);
-    const cwd = record?.worktreePath && existsSync(record.worktreePath) ? record.worktreePath : this.context.repoRoot;
+    const current = this.context.store.getRun(runId) ?? record;
+    if (current?.workspace?.kind === 'owned' && current.workspace.baselineSha !== undefined) {
+      const cwd = await this.verifiedPlainContinuationWorkspace(runId, stepId, current);
+      return cwd === undefined ? undefined : { cwd, rematerialized };
+    }
+    const cwd = current?.worktreePath && existsSync(current.worktreePath) ? current.worktreePath : this.context.repoRoot;
     return { cwd, rematerialized };
+  }
+
+  /** A receipted plain task's owned workspace for Continue, verified via `verifyOwnedWorkspace`.
+   *  Fails closed on a tampered, symlinked, missing, or removing workspace rather than falling back to `repoRoot`. */
+  private async verifiedPlainContinuationWorkspace(
+    runId: string,
+    stepId: string,
+    record: RunRecord,
+  ): Promise<string | undefined> {
+    try {
+      if (record.workspaceRemoval) throw new Error('Workspace removal has begun');
+      if (!record.worktreePath && !record.branch && await isOwnedWorkspaceRemoved(this.context.repoRoot, record)) {
+        this.failWorkspace(runId, stepId, "the task's worktree was removed; Continue is not possible");
+        return undefined;
+      }
+      const verified = await verifyOwnedWorkspace(this.context.repoRoot, record);
+      if (record.worktreeReclaimedAt) {
+        this.context.store.updateRun(runId, { worktreeReclaimedAt: undefined });
+      }
+      return verified.path;
+    } catch (error) {
+      const message = `owned workspace unavailable: ${error instanceof Error ? error.message : String(error)}`;
+      this.failWorkspace(runId, stepId, message);
+      return undefined;
+    }
   }
 
   /** An owned worker's workspace for a Continue, verified with its parent's context. Returns

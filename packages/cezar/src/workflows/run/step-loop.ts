@@ -14,7 +14,7 @@ import { seedAgentConfigLocalLayer } from '../../agent-config/seed.ts';
 import { AgentTempDirError, agentTmpEnv } from '../../runs/agent-tmpdir.ts';
 import { resolveWorktreeSetup, runWorktreeSetup, worktreeSetupAgentNote, worktreeSetupEndNote, worktreeSetupEnv, worktreeSetupRecordError, worktreeSetupStartNote, type WorktreeSetupOutcome } from '../../worktree-setup.ts';
 import { taskModelIdentity } from './launch-settings.ts';
-import { executionBaseRef, openExecutionWorktree, executionSeedFiles, runOwnsDirectory } from './run-workspace.ts';
+import { canonicalProjectRoot, executionBaseRef, openExecutionWorktree, executionSeedFiles, runOwnsDirectory } from './run-workspace.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import { clearAutosaveTimer } from './input-timers.ts';
 import type { RunLine } from './run-line.ts';
@@ -125,7 +125,13 @@ export class StepLoop {
       // Pin the starting commit: the session's Changes and Commits views use it
       // as their stable lower bound while reading the current working copy.
       const startingCommit = await getHeadCommit(repo.root);
-      if (startingCommit && !launch.ownedRun?.baseBranch) this.context.store.updateRun(runId, { baseBranch: startingCommit });
+      const canonicalRoot = await canonicalProjectRoot(repo.root);
+      const priorBaseline = launch.ownedRun?.workspace?.kind === 'project' ? launch.ownedRun.workspace.baselineSha : undefined;
+      const baselineSha = priorBaseline ?? startingCommit;
+      this.context.store.updateRun(runId, {
+        ...(startingCommit && !launch.ownedRun?.baseBranch ? { baseBranch: startingCommit } : {}),
+        workspace: { kind: 'project', path: canonicalRoot, ...(baselineSha ? { baselineSha } : {}) },
+      });
       emit({ type: 'note', message: 'worktree off — running in the repo working tree' });
     } else if (repo || launch.owned) {
       emit({
@@ -137,6 +143,8 @@ export class StepLoop {
       const base = await executionBaseRef(this.context.store, this.context.repoRoot, execution, repo, launch);
       return this.createExecutionWorktree(execution, launch, base);
     } else {
+      const canonicalRoot = await canonicalProjectRoot(this.context.repoRoot);
+      this.context.store.updateRun(runId, { workspace: { kind: 'project', path: canonicalRoot } });
       emit({ type: 'note', message: 'not a git repository — running in place, one task at a time' });
     }
     return true;
@@ -157,6 +165,7 @@ export class StepLoop {
         ...(ownsDirectory ? { worktreePath: wt.path } : {}),
         ...(wt.branch === undefined ? {} : { branch: wt.branch }),
         baseBranch: wt.baseBranch,
+        ...(wt.workspace ? { workspace: wt.workspace } : {}),
         ...(owned ? { worktree: undefined } : {}),
       });
       emit({ type: 'note', message: ownsDirectory

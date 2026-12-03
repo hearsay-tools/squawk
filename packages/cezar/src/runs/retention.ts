@@ -15,6 +15,7 @@ import { isEndedRoot, isLiveRecord } from './run-row.ts';
 import type { RunPins, RunAccess, RunFamilyReads, RunQueries, TaskExecutions, WorkerExecutions } from './ports.ts';
 import type { RunRecord, RunStatus } from './store.ts';
 import { isUuid, removeTaskWorkspace } from '../workspaces/task-removal.ts';
+import { rematerializeOwnedWorkspace } from '../workspaces/workspace.ts';
 
 /** The "finished" status set — mirrors the statuses `RunStore.archiveFinished` sweeps. A run at the
  *  `review` gate is deliberately excluded: it still needs its worktree to render
@@ -142,9 +143,23 @@ export async function rematerializeReclaimedWorktree(
   const run = store.getRun(runId);
   if (run?.delegation?.role === 'worker' || run?.delegation?.role === 'invalid') return false;
   if (run?.workspaceRemoval) return false;
-  if (!run?.worktreePath || !run.worktreeReclaimedAt || existsSync(run.worktreePath)) return false;
+  if (!run?.worktreePath || !run.worktreeReclaimedAt) return false;
+  if (!run.workspace && existsSync(run.worktreePath)) return false;
   try {
-    await createWorktree(repoRoot, runId, run.baseBranch ?? 'HEAD');
+    if (run.workspace) {
+      if (run.workspace.kind !== 'owned') return false;
+      const assertCurrent = () => {
+        const current = store.getRun(runId);
+        if (!current || current.delegation?.role === 'worker' || current.delegation?.role === 'invalid') {
+          throw new Error('Run no longer eligible for rematerialization');
+        }
+        if (current.workspaceRemoval) throw new Error('Workspace removal has begun');
+        if (!current.worktreeReclaimedAt) throw new Error('Worktree is no longer marked reclaimed');
+      };
+      await rematerializeOwnedWorkspace(repoRoot, run, assertCurrent);
+    } else {
+      await createWorktree(repoRoot, runId, run.baseBranch ?? 'HEAD');
+    }
     store.updateRun(runId, { worktreeReclaimedAt: undefined });
     return true;
   } catch {

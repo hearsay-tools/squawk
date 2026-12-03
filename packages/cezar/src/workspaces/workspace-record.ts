@@ -23,6 +23,7 @@ const receiptSchema = z.object({
   gitDir: z.string().min(1),
   branchIdentity: branchIdentitySchema.optional(),
   reclaimedAt: z.iso.datetime().optional(),
+  rematerializing: z.literal(true).optional(),
 }).strict();
 // `forced`: the branch goes at `sha` whatever it holds (hearsay-tools/squawk#911): the destroy that
 // wrote it was allowed to discard the work (hearsay-tools/squawk#3553). Without it, every attempt

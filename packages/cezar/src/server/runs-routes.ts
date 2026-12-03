@@ -60,6 +60,7 @@ import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { readPublicTaskResult } from '../runs/task-result-builder.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
+import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
@@ -958,6 +959,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         if (!project.store.retention.deleteRun(id)) {
           return c.json({ error: 'history cleanup incomplete — retry deletion' }, 409);
         }
+        await deletePlainWorkspaceReceipts(project.root, run);
         return c.json({ deleted: true as const, ...(teardownWarning ? { teardownWarning } : {}) });
       } finally { release(); }
     });

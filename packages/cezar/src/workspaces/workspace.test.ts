@@ -1,3 +1,4 @@
+// real-clock: tests drive real git worktrees and static fixture timestamps without wall-clock calendar math.
 import { projectPaths } from '../project-paths.ts';
 import { copyWorkspaceSeed, workspaceSeed } from './workspace-seed.testkit.ts';
 import { randomUUID } from 'node:crypto';
@@ -5,11 +6,16 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
-import { createWorktree } from '../git-worktree.ts';
+import { openExecutionWorktree } from '../workflows/run/run-workspace.ts';
+import { createWorktree, ownedCleanupProtection } from '../git-worktree.ts';
 import { autosaveCommit } from '../autosave-commit.ts';
-import { createOwnedWorkspace, ensureOwnedWorkspace, planOwnedWorkspace, readOwnedDiff, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
+import { createOwnedWorkspace, deletePlainWorkspaceReceipts, ensureOwnedWorkspace, plainReceiptReflogReadable, planOwnedWorkspace, readOwnedDiff, rematerializeOwnedWorkspace, resolveWorkerBaseline, verifyOwnedWorkspace } from './workspace.ts';
+import { liveGitDir } from './workspace-git.ts';
+import { identityFileStore } from './identity-file-store.ts';
+import { readIdentityFile, readReceipt } from './workspace-record.ts';
+import { removeOwnedWorkspace } from './workspace-removal.ts';
 import { roots, fixture, durableRun, git, receiptPath, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
 
 function repositoryState(root: string) {
@@ -20,6 +26,25 @@ function repositoryState(root: string) {
     index: git(root, 'ls-files', '--stage'),
     status: git(root, 'status', '--porcelain'),
   };
+}
+
+async function initReftableDegradeRepo(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'cez-reftable-'));
+  roots.push(dir);
+  let realReftable = true;
+  try {
+    git(dir, 'init', '-q', '--ref-format=reftable', '-b', 'main');
+  } catch {
+    realReftable = false;
+    git(dir, 'init', '-q', '-b', 'main');
+  }
+  git(dir, 'config', 'gc.auto', '0');
+  git(dir, 'config', 'maintenance.auto', 'false');
+  await writeFile(join(dir, 'base.txt'), 'base\n');
+  git(dir, 'add', '-A');
+  git(dir, '-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-q', '-m', 'base');
+  if (!realReftable) git(dir, 'config', 'extensions.refStorage', 'reftable');
+  return dir;
 }
 
 it('copies seed repositories without sharing Git files or working files', async () => {
@@ -196,5 +221,301 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
     expect(existsSync(workspace.path)).toBe(true);
     expect(git(root, 'branch', '--list', workspace.branch)).toContain(workspace.branch);
     await expect(ensureOwnedWorkspace(root, run)).rejects.toThrow();
+  });
+
+  it('verifies receipted plain owned tasks and rejects reclaimed, tampered, or symlinked receipts and markers (E4 S4)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const queued = store.createRun({ title: 'plain owned', workflow: 'quick-task', task: 'work', steps: [] });
+      expect(queued.workspace).toMatchObject({ kind: 'owned', branch: `cez/${queued.id.slice(0, 8)}` });
+      expect(queued.workspace?.kind === 'owned' ? queued.workspace.baselineSha : 'wrong').toBeUndefined();
+      const planned = queued.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+
+      const owned = await createOwnedWorkspace(root, queued.id, second, {
+        ownerRunId: queued.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(queued.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      expect(await verifyOwnedWorkspace(root, store.getRun(queued.id)!)).toEqual(owned);
+      // Root delegation keeps plain-task workspace verification working too.
+      store.updateRun(queued.id, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
+      expect(await verifyOwnedWorkspace(root, store.getRun(queued.id)!)).toEqual(owned);
+
+      // Generic guard keeps uncertain: false because plain receipts use kind: 'owned-isolated'.
+      const protection = await ownedCleanupProtection(root);
+      expect(protection.uncertain).toBe(false);
+      expect(protection.paths.has(owned.path)).toBe(true);
+      expect(protection.branches.has(owned.branch)).toBe(true);
+
+      // A receipt still stamped reclaimedAt fails verification.
+      const loc = receiptPath(root, owned);
+      const original = await readReceipt(loc);
+      await writeFile(loc, JSON.stringify({ ...original, reclaimedAt: '2026-12-03T12:00:00.000Z' }), { mode: 0o600 });
+      await expect(verifyOwnedWorkspace(root, store.getRun(queued.id)!)).rejects.toThrow(/marked reclaimed/);
+
+      // Restoring receipt passes again; symlinked marker fails closed.
+      await writeFile(loc, JSON.stringify(original), { mode: 0o600 });
+      expect(await verifyOwnedWorkspace(root, store.getRun(queued.id)!)).toEqual(owned);
+      const marker = join(await liveGitDir(root, owned), 'cezar-owned-resource');
+      const decoy = join(root, 'plain-marker-decoy');
+      await writeFile(decoy, owned.resourceId, { mode: 0o600 });
+      await rm(marker);
+      await symlink(decoy, marker);
+      await expect(verifyOwnedWorkspace(root, store.getRun(queued.id)!)).rejects.toThrow();
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rematerializes a reclaimed plain owned workspace atomically, writes the new marker, keeps branchIdentity, and resists refs/replace', async () => {
+    const { root, first, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const rec = store.createRun({ title: 'remat plain', workflow: 'quick-task', task: 'work', steps: [] });
+      const planned = rec.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const owned = await createOwnedWorkspace(root, rec.id, second, {
+        ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      await writeFile(join(owned.path, 'saved.txt'), 'kept across reclaim\n');
+      git(owned.path, 'add', 'saved.txt');
+      git(owned.path, 'commit', '-q', '-m', 'plain commit');
+      const tipSha = git(owned.path, 'rev-parse', 'HEAD');
+      store.updateRun(rec.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      const reclaimStamp = '2026-12-03T12:10:00.000Z';
+      const reclaimed = await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: reclaimStamp });
+      expect(reclaimed.state).toBe('complete');
+      store.updateRun(rec.id, { worktreeReclaimedAt: reclaimStamp });
+      const loc = receiptPath(root, owned);
+      const beforeReceipt = (await readReceipt(loc))!;
+      const beforeIno = (await lstat(loc)).ino;
+      expect(beforeReceipt.reclaimedAt).toBe(reclaimStamp);
+      expect(beforeReceipt.branchIdentity).toBeTruthy();
+
+      // Refuses while workspaceRemoval intent exists.
+      store.updateRun(rec.id, { workspaceRemoval: { mode: 'remove', requestedAt: '2026-12-03T12:11:00.000Z' } });
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/removal has begun/);
+      store.updateRun(rec.id, { workspaceRemoval: undefined });
+
+      // refs/replace substituting the branch tip with an earlier commit must not break --no-replace-objects proof.
+      git(root, 'replace', tipSha, first);
+      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      const newGitDir = await liveGitDir(root, owned);
+      expect(await readIdentityFile(join(newGitDir, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
+      const afterReceipt = (await readReceipt(loc))!;
+      expect(afterReceipt.gitDir).toBe(newGitDir);
+      expect(afterReceipt.reclaimedAt).toBeUndefined();
+      expect(afterReceipt.branchIdentity).toEqual(beforeReceipt.branchIdentity);
+      expect((await lstat(loc)).ino).not.toBe(beforeIno);
+      expect(await readFile(join(owned.path, 'saved.txt'), 'utf8')).toBe('kept across reclaim\n');
+      expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('detects unreadable plain reflogs (core.logAllRefUpdates=false and reftable) and rolls back on proof failure (A1)', async () => {
+    const { root, second } = await fixture();
+    expect(await plainReceiptReflogReadable(root)).toEqual({ ok: true });
+
+    git(root, 'config', 'core.logAllRefUpdates', 'false');
+    expect(await plainReceiptReflogReadable(root)).toEqual({ ok: false, reason: 'core.logAllRefUpdates is disabled' });
+
+    const runId = randomUUID();
+    const intent = await planOwnedWorkspace(root, runId, second);
+    // rollbackOnProofFailure removes both the newly created checkout and branch when branchLog fails.
+    await expect(createOwnedWorkspace(root, runId, second, intent, {
+      addTimeoutMs: null, retryFreshAdd: false, rollbackOnProofFailure: true,
+    })).rejects.toThrow();
+    expect(existsSync(intent.path)).toBe(false);
+    expect(git(root, 'branch', '--list', intent.branch)).toBe('');
+
+    git(root, 'config', '--unset', 'core.logAllRefUpdates');
+    // D1: when post-creation proof fails and worktree rollback is refused (e.g. locked worktree),
+    // the still-checked-out branch must be preserved rather than deleted by update-ref.
+    const lockedId = randomUUID();
+    const lockedIntent = await planOwnedWorkspace(root, lockedId, second);
+    const writeSpy = vi.spyOn(identityFileStore(), 'write').mockImplementationOnce(async () => {
+      git(root, 'worktree', 'lock', lockedIntent.path);
+      throw new Error('injected proof failure');
+    });
+    try {
+      await expect(createOwnedWorkspace(root, lockedId, second, lockedIntent, {
+        addTimeoutMs: null, retryFreshAdd: false, rollbackOnProofFailure: true,
+      })).rejects.toThrow('injected proof failure');
+      expect(existsSync(lockedIntent.path)).toBe(true);
+      expect(git(root, 'rev-parse', '--verify', `refs/heads/${lockedIntent.branch}`)).toBe(second);
+    } finally {
+      writeSpy.mockRestore();
+      git(root, 'worktree', 'unlock', lockedIntent.path);
+    }
+
+    const reftableRoot = await initReftableDegradeRepo();
+    expect(await plainReceiptReflogReadable(reftableRoot)).toEqual({ ok: false, reason: expect.any(String) });
+    const reftableStore = RunStore.open(projectPaths(reftableRoot).write);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const rec = reftableStore.createRun({ title: 'reftable plain', workflow: 'quick-task', task: 'work', steps: [] });
+      const opened = await openExecutionWorktree(
+        reftableStore, reftableRoot, projectPaths(reftableRoot).write,
+        { runId: rec.id, startAt: 0 } as never,
+        { ownedRun: rec } as never,
+        'main', undefined,
+      );
+      expect(opened.workspace).toBeUndefined();
+      expect(existsSync(opened.path)).toBe(true);
+      expect(reftableStore.getRun(rec.id)?.workspace).toBeUndefined();
+      expect(existsSync(join(reftableRoot, '.git', 'cezar-owned-workspaces'))).toBe(false);
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      reftableStore.close();
+    }
+  });
+
+  it('recovers crash-interrupted rematerialize only with rematerializing proof and refuses manually recreated checkouts (B3/C1)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const rec = store.createRun({ title: 'crash remat', workflow: 'quick-task', task: 'work', steps: [] });
+      const planned = rec.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const owned = await createOwnedWorkspace(root, rec.id, second, {
+        ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(rec.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      const stamp = '2026-12-03T12:20:00.000Z';
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      store.updateRun(rec.id, { worktreeReclaimedAt: stamp });
+      const loc = receiptPath(root, owned);
+
+      // C1 negative: a manually recreated registered checkout on the retained branch (no rematerializing proof)
+      // MUST NOT be adopted or given a marker; private edits stay untouched.
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      await writeFile(join(owned.path, 'private.txt'), 'operator private edit\n');
+      const manualGitDir = await liveGitDir(root, owned);
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/already exists/);
+      expect(existsSync(join(manualGitDir, 'cezar-owned-resource'))).toBe(false);
+      expect((await readReceipt(loc))?.reclaimedAt).toBe(stamp);
+      expect(await readFile(join(owned.path, 'private.txt'), 'utf8')).toBe('operator private edit\n');
+      git(root, 'worktree', 'remove', '--force', owned.path);
+
+      // C2 negative: a concurrent external git worktree add + private edit inserted between slot check
+      // and exclusive mkdir reservation fails with EEXIST without invoking forced rollback or keeping rematerializing.
+      const storeImpl = identityFileStore();
+      const realReplace = storeImpl.replace.bind(storeImpl);
+      const replaceSpy = vi.spyOn(storeImpl, 'replace').mockImplementationOnce(async (path, content, cap, assertCurrent) => {
+        await realReplace(path, content, cap, assertCurrent);
+        git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+        await writeFile(join(owned.path, 'private-race.txt'), 'do not delete\n');
+      });
+      try {
+        await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/EEXIST/);
+      } finally {
+        replaceSpy.mockRestore();
+      }
+      expect(await readFile(join(owned.path, 'private-race.txt'), 'utf8')).toBe('do not delete\n');
+      expect(existsSync(join(await liveGitDir(root, owned), 'cezar-owned-resource'))).toBe(false);
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
+      expect((await readReceipt(loc))?.reclaimedAt).toBe(stamp);
+      git(root, 'worktree', 'remove', '--force', owned.path);
+
+      // 1. Crash right after rematerializing intent + git worktree add (no marker yet, receipt has rematerializing: true).
+      const reclaimedReceipt = (await readReceipt(loc))!;
+      await writeFile(loc, JSON.stringify({ ...reclaimedReceipt, rematerializing: true }), { mode: 0o600 });
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      // Even with rematerializing: true, uncommitted edits block adoption.
+      await writeFile(join(owned.path, 'stray.txt'), 'dirty\n');
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/uncommitted changes/);
+      await rm(join(owned.path, 'stray.txt'));
+      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      const gitDir1 = await liveGitDir(root, owned);
+      expect(await readIdentityFile(join(gitDir1, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
+      expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
+      expect((await readReceipt(loc))?.gitDir).toBe(gitDir1);
+
+      // 2. Crash after marker write but before atomic receipt replace (marker exists, receipt still rematerializing + reclaimedAt).
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      const reclaimed2 = (await readReceipt(loc))!;
+      await writeFile(loc, JSON.stringify({ ...reclaimed2, rematerializing: true }), { mode: 0o600 });
+      git(root, 'worktree', 'add', '--quiet', owned.path, owned.branch);
+      const gitDir2 = await liveGitDir(root, owned);
+      await writeFile(join(gitDir2, 'cezar-owned-resource'), owned.resourceId, { mode: 0o600 });
+      expect(await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
+      expect((await readReceipt(loc))?.reclaimedAt).toBeUndefined();
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
+      expect((await readReceipt(loc))?.gitDir).toBe(gitDir2);
+
+      // 3. Negative: an unregistered foreign directory at workspace.path while receipt is reclaimed fails closed.
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      await mkdir(owned.path, { recursive: true });
+      await writeFile(join(owned.path, 'foreign.txt'), 'foreign\n');
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/already exists/);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('drops prune protection after verified cleanup and deletes plain receipts without touching worker receipts (B2)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const workerId = randomUUID();
+      const workerWs = await createOwnedWorkspace(root, workerId, second);
+      const workerRec = store.createRun({ title: 'worker', workflow: 'quick-task', task: 'w', steps: [] });
+      store.updateRun(workerRec.id, {
+        delegation: {
+          role: 'worker', parentRunId: randomUUID(), permissions: [],
+          workspace: { ...workerWs, ownerRunId: workerRec.id },
+        },
+        workspace: { kind: 'owned', resourceId: workerWs.resourceId, path: workerWs.path, branch: workerWs.branch, baselineSha: second },
+      });
+      // Active uncleaned checkout holds prune protection via live admin marker.
+      expect((await ownedCleanupProtection(root)).pruneProtected).toBe(true);
+      expect((await removeOwnedWorkspace(root, workerWs)).state).toBe('complete');
+      // After verified cleanup (phase: complete) and no live marker, pruneProtected clears so legacy prunes can run.
+      expect((await ownedCleanupProtection(root)).pruneProtected).toBe(false);
+      // Worker receipt is retained even if deletePlainWorkspaceReceipts is called.
+      await deletePlainWorkspaceReceipts(root, store.getRun(workerRec.id)!);
+      expect(existsSync(receiptPath(root, workerWs))).toBe(true);
+
+      // Plain task receipt + cleanup checkpoint are deleted by deletePlainWorkspaceReceipts only after phase === 'complete'.
+      const plain = store.createRun({ title: 'plain-del', workflow: 'quick-task', task: 'p', steps: [] });
+      const planned = plain.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const plainWs = await createOwnedWorkspace(root, plain.id, second, {
+        ownerRunId: plain.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(plain.id, {
+        worktreePath: plainWs.path, branch: plainWs.branch,
+        workspace: { kind: 'owned', resourceId: plainWs.resourceId, path: plainWs.path, branch: plainWs.branch, baselineSha: second },
+      });
+      await deletePlainWorkspaceReceipts(root, store.getRun(plain.id)!);
+      expect(existsSync(receiptPath(root, plainWs))).toBe(true);
+      expect((await removeOwnedWorkspace(root, plainWs)).state).toBe('complete');
+      await deletePlainWorkspaceReceipts(root, store.getRun(plain.id)!);
+      expect(existsSync(receiptPath(root, plainWs))).toBe(false);
+      expect(existsSync(receiptPath(root, plainWs).replace(/\.json$/, '.cleanup.json'))).toBe(false);
+    } finally {
+      store.close();
+    }
   });
 });

@@ -119,6 +119,6 @@ async function seedWithId(
 ): Promise<{ recId: string; path: string }> {
   const rec = store.createRun({ title: id, workflow: 'w', task: 't', steps: [] });
   const wt = await createWorktree(repoRoot, rec.id, 'main');
-  setRunStatus(store, rec.id, status, { finishedAt, worktreePath: wt.path, branch: wt.branch });
+  setRunStatus(store, rec.id, status, { finishedAt, worktreePath: wt.path, branch: wt.branch, workspace: undefined });
   return { recId: rec.id, path: wt.path };
 }

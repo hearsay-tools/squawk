@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { overwriteRunColumns, setRunStatus } from '../runs/run-store.testkit.ts';
 import { releaseEndedWorkerBranches } from './family-end.ts';
 import { RunStore } from '../runs/store.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -131,5 +131,68 @@ describe('releasing the branches of ended worker families', { timeout: WORKSPACE
     const { store } = durableRun(root, await createOwnedWorkspace(root, randomUUID(), first));
     expect(await releaseEndedWorkerBranches(root, store, claim)).toEqual([workspace.ownerRunId]);
     expect(git(root, 'branch', '--list', workspace.branch)).toBe('');
+  });
+
+  it('never reaps a plain-task receipt while its run row exists (live, settled, archived, or unreadable) (E4 S4)', async () => {
+    const { root, first } = await fixture();
+    const dataDir = projectPaths(root).write;
+    const store = RunStore.open(dataDir);
+    stores.push(store);
+
+    async function seedPlain(status: typeof RUN_STATUS[keyof typeof RUN_STATUS], archived = false, removeDir = false) {
+      const rec = store.createRun({ title: `plain-${status}`, workflow: 'quick-task', task: 'work', steps: [] });
+      const planned = rec.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const ws = await createOwnedWorkspace(root, rec.id, first, {
+        ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: first,
+      });
+      setRunStatus(store, rec.id, status, {
+        worktreePath: ws.path, branch: ws.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: ws.resourceId, path: ws.path, branch: ws.branch, baselineSha: ws.baselineSha },
+      });
+      if (archived) store.archive.setArchived(rec.id, true);
+      if (removeDir) git(root, 'worktree', 'remove', ws.path);
+      return { id: rec.id, ws };
+    }
+
+    const live = await seedPlain(RUN_STATUS.running);
+    const queued = await seedPlain(RUN_STATUS.queued);
+    const archivedReclaimed = await seedPlain(RUN_STATUS.done, true, true);
+    const unreadable = await seedPlain(RUN_STATUS.done, true, true);
+    store.persistence.flush();
+    store.close();
+    overwriteRunColumns(dataDir, unreadable.id, { data: '{corrupt-row' });
+    const reopened = RunStore.open(dataDir);
+    stores.push(reopened);
+
+    expect(await releaseEndedWorkerBranches(root, reopened, claim)).toEqual([]);
+    for (const item of [live, queued, archivedReclaimed, unreadable]) {
+      expect(git(root, 'branch', '--list', item.ws.branch)).not.toBe('');
+    }
+    expect(existsSync(live.ws.path)).toBe(true);
+    expect(existsSync(queued.ws.path)).toBe(true);
+  });
+
+  it('skips cleaned plain-task receipts and reclaims only orphaned plain-task receipts with no run row (E4 S4)', async () => {
+    const { root, first } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    stores.push(store);
+
+    // Cleaned receipt with no run row is skipped.
+    const cleaned = await createOwnedWorkspace(root, randomUUID(), first);
+    expect(await removeOwnedWorkspace(root, cleaned)).toMatchObject({ state: 'complete' });
+
+    // Orphaned clean receipt with no run row is reclaimed through verified kind removal.
+    const orphanClean = await createOwnedWorkspace(root, randomUUID(), first);
+    // Orphaned receipt with unlanded commit is kept (verified kind removal protects unlanded work).
+    const orphanUnlanded = await createOwnedWorkspace(root, randomUUID(), first);
+    await writeFile(join(orphanUnlanded.path, 'tracked.txt'), 'unlanded');
+    git(orphanUnlanded.path, 'commit', '-qam', 'unlanded orphan');
+
+    expect(await releaseEndedWorkerBranches(root, store, claim)).toEqual([orphanClean.ownerRunId]);
+    expect(existsSync(orphanClean.path)).toBe(false);
+    expect(git(root, 'branch', '--list', orphanClean.branch)).toBe('');
+    expect(git(root, 'branch', '--list', orphanUnlanded.branch)).not.toBe('');
   });
 });

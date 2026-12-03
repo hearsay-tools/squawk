@@ -985,8 +985,8 @@ describe('the branch classifier (issue 08 §A)', () => {
       const workerId = randomUUID();
       const workspace = await createOwnedWorkspace(root, workerId, base);
       await git(workspace.path, 'checkout', '-q', '--detach');
-      const runs = [runRecord(workerId, 'done', { branch: workspace.branch })];
-      const result = await deleteBranches(input({ runs }), [workspace.branch]);
+      const owner = { ...owners([runRecord(workerId, 'done', { branch: workspace.branch })])[0]!, parentRunId: 'parent-run' };
+      const result = await deleteBranches({ ...input(), runs: [owner] }, [workspace.branch]);
       expect(result.deleted).toEqual([]);
       expect(await git(root, 'rev-parse', '--verify', workspace.branch)).toBe(base);
     });
@@ -1000,8 +1000,9 @@ describe('the branch classifier (issue 08 §A)', () => {
       await commit(workspace.path, 'work.txt', 'unlanded');
       await git(workspace.path, 'checkout', '-q', '--detach');
       const owner = owners([runRecord(workerId, 'done', { branch: workspace.branch })])[0]!;
+      const liveFamily = { ...input(), runs: [{ ...owner, parentRunId: 'parent-run' }] };
       const ended = { ...input(), runs: [{ ...owner, endedWorker: true as const, parentRunId: 'parent-run' }] };
-      expect((await classesOf({ runs: [runRecord(workerId, 'done', { branch: workspace.branch })] })).cls[workspace.branch]).toBe('active');
+      expect((await classifyBranches(liveFamily)).payload.branches.find((row) => row.name === workspace.branch)?.class).toBe('active');
       const { payload } = await classifyBranches(ended);
       expect(payload.branches.find((row) => row.name === workspace.branch)).toMatchObject({ class: 'not-landed', ahead: 1, runId: workerId, parentRunId: 'parent-run' });
       expect((await deleteBranches(ended, [workspace.branch])).deleted).toEqual([]);
@@ -1059,6 +1060,40 @@ describe('the branch classifier (issue 08 §A)', () => {
       const { cls } = await classesOf();
       expect(cls).toMatchObject({ [unlanded.branch]: 'orphan', [landed.branch]: 'active' });
       expect(await deleteBranches(input(), [unlanded.branch], unlanded.branch)).toMatchObject({ deleted: [unlanded.branch] });
+    });
+
+    it('sweeps a finished receipted plain-task branch like pre-S4 while keeping live, reflog-unkept, and untrusted rows active (B1)', async () => {
+      const base = await git(root, 'rev-parse', 'HEAD');
+      // 1. Finished plain task whose worktree was reclaimed (empty/merged branch) -> swept without confirmation.
+      const finishedId = randomUUID();
+      const finishedWs = await createOwnedWorkspace(root, finishedId, base);
+      await git(root, 'worktree', 'remove', finishedWs.path);
+      const finishedOwner = owners([runRecord(finishedId, 'done', { branch: finishedWs.branch })])[0]!;
+      expect((await classifyBranches({ ...input(), runs: [finishedOwner] })).payload.branches.find((r) => r.name === finishedWs.branch)?.class).toBe('empty');
+      // Active run (isActive: true) stays active and refuses deletion even when status is done.
+      expect((await classifyBranches({ ...input(), runs: [finishedOwner], isActive: (id) => id === finishedId })).payload.branches.find((r) => r.name === finishedWs.branch)?.class).toBe('active');
+      // Untrusted delegation (corrupt summary / invalid role) stays active and refuses deletion.
+      expect((await classifyBranches({ ...input(), runs: [{ ...finishedOwner, untrustedDelegation: true as const }] })).payload.branches.find((r) => r.name === finishedWs.branch)?.class).toBe('active');
+      expect(await deleteBranches({ ...input(), runs: [finishedOwner] }, [finishedWs.branch])).toMatchObject({ deleted: [finishedWs.branch], refused: [] });
+      expect(await git(root, 'branch', '--list', finishedWs.branch)).toBe('');
+
+      // 2. Live/running plain task with detached checkout stays active and refuses deletion.
+      const liveId = randomUUID();
+      const liveWs = await createOwnedWorkspace(root, liveId, base);
+      await git(liveWs.path, 'checkout', '-q', '--detach');
+      const liveOwner = owners([runRecord(liveId, 'running', { branch: liveWs.branch })])[0]!;
+      expect((await classifyBranches({ ...input(), runs: [liveOwner] })).payload.branches.find((r) => r.name === liveWs.branch)?.class).toBe('active');
+      expect((await deleteBranches({ ...input(), runs: [liveOwner] }, [liveWs.branch], liveWs.branch)).deleted).toEqual([]);
+
+      // 3. Finished plain task whose reflog holds a reset-away commit no other ref keeps stays active.
+      const unkeptId = randomUUID();
+      const unkeptWs = await createOwnedWorkspace(root, unkeptId, base);
+      await commit(unkeptWs.path, 'lost.txt', 'reset away');
+      await git(unkeptWs.path, 'reset', '-q', '--hard', base);
+      await git(root, 'worktree', 'remove', unkeptWs.path);
+      const unkeptOwner = owners([runRecord(unkeptId, 'done', { branch: unkeptWs.branch })])[0]!;
+      expect((await classifyBranches({ ...input(), runs: [unkeptOwner] })).payload.branches.find((r) => r.name === unkeptWs.branch)?.class).toBe('active');
+      expect((await deleteBranches({ ...input(), runs: [unkeptOwner] }, [unkeptWs.branch], unkeptWs.branch)).deleted).toEqual([]);
     });
   });
 });

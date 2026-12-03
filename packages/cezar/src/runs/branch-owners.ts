@@ -20,6 +20,8 @@ export interface BranchOwner {
   endedWorker?: true;
   /** A worker's parent task. */
   parentRunId?: string;
+  /** True when the run's stored summary was unreadable or delegation role is `invalid` (fail closed). */
+  untrustedDelegation?: true;
 }
 
 const SETTLED_WORKER: ReadonlySet<RunStatus> = new Set<RunStatus>(['done', 'failed', 'cancelled', 'review']);
@@ -41,6 +43,7 @@ export function branchOwnerOf(run: RunRecord): BranchOwner | undefined {
     ...(run.baseBranch === undefined ? {} : { baseBranch: run.baseBranch }),
     ...(run.pullRequestUrl === undefined ? {} : { pullRequestUrl: run.pullRequestUrl }),
     ...(run.delegation?.role === 'worker' ? { parentRunId: run.delegation.parentRunId } : {}),
+    ...(run.delegation?.role === 'invalid' ? { untrustedDelegation: true as const } : {}),
   };
 }
 
@@ -53,6 +56,7 @@ function branchOwnerOfRow(row: BranchOwnerRow, summary: ReturnType<typeof parseS
     title: summary?.title ?? row.id,
     ...(summary?.pullRequestUrl === undefined ? {} : { pullRequestUrl: summary.pullRequestUrl }),
     ...(summary?.delegation?.role === 'worker' ? { parentRunId: summary.delegation.parentRunId } : {}),
+    ...(!summary || summary.delegation?.role === 'invalid' ? { untrustedDelegation: true as const } : {}),
   };
 }
 
