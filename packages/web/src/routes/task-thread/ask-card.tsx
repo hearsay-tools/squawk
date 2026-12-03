@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
 import { Button } from '@/components/ui/button'
@@ -170,7 +171,7 @@ export function AskCard({
     return (
       <div className="flex flex-col gap-3">
         {inlineContext}
-        <RoutedAsk ask={ask} runId={run.id} surface={surface} onShowOrigin={showOrigin} />
+        <RoutedAsk ask={ask} runId={run.id} surface={surface} tabShows={questionWaits(run)} onShowOrigin={showOrigin} />
       </div>
     )
   }
@@ -224,16 +225,19 @@ function RoutedAsk({
   ask,
   runId,
   surface,
+  tabShows,
   onShowOrigin,
 }: {
   ask: ThreadAsk
   runId: string
   surface: AskCardSurface
+  /** The Question tab shows (`questionWaits`), so `Show context` has a route to go to. */
+  tabShows: boolean
   onShowOrigin: (() => void) | undefined
 }) {
   // The read-only card of a question routed to the parent (hearsay-tools/squawk#4711): E5 of
   // hearsay-tools/squawk#4589 replaces it with the answer card; the Question tab and view stay.
-  const showContext = surface === 'decision-zone' && Boolean(ask.context)
+  const showContext = surface === 'decision-zone' && Boolean(ask.context) && tabShows
   return (
     <div
       data-slot="ask-card"
@@ -584,7 +588,9 @@ function PendingAskContent({
   useOnHostRecover(() => {
     setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
   })
-  const contextRunId = surface === 'decision-zone' && ask.context ? run.id : undefined
+  // `Show context` goes to the Question tab, so it shows only where that tab does: a recovered or
+  // legacy ask, whose wait has no card, would send it to a route that redirects back.
+  const contextRunId = surface === 'decision-zone' && ask.context && questionWaits(run) ? run.id : undefined
   const replyDockedOutside = state.mode === 'reply' && hideReplyBody
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
   const folded = fold?.folded === true

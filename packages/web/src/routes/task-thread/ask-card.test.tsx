@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
+import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard } from './ask-card'
 import type { ThreadAsk } from './thread-state'
@@ -51,6 +52,8 @@ const activeRun: ApiRun = {
   archived: false,
   runner: 'claude',
   steps: [],
+  // The question's card is shown, so the Question tab shows (`questionWaits`).
+  waits: [openQuestionWait()],
 }
 
 const step = (extra: Partial<StepState> = {}): StepState => ({
@@ -568,6 +571,21 @@ describe('AskCard for a worker question routed to its parent (#505)', () => {
     fireEvent.click(link)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
+  })
+
+  // A recovered or legacy ask has its card in the transcript but none on its wait: no Question tab,
+  // so `Show context` would go to a route that sends the user back.
+  it('offers no Show context while no question waits, and offers Show where it was asked instead (hearsay-tools/squawk#4711)', () => {
+    const onShowOrigin = vi.fn()
+    const recovered = { ...activeRun, waits: [openHumanWait(2)] }
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned' }} run={recovered} surface="decision-zone" onShowOrigin={onShowOrigin} />
+        <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned', routedToParent: true, parentRunId: parentId }} run={recovered} surface="decision-zone" onShowOrigin={onShowOrigin} />
+      </MemoryRouter>,
+    ))
+    expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Show where it was asked' })).toHaveLength(2)
   })
 
   it('shows the chips again once the question falls back to the human', () => {

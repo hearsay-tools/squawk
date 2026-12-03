@@ -740,9 +740,10 @@ describe('asksQuestion', () => {
 });
 
 // hearsay-tools/squawk#4711, planner decision 2026-12-03 on hearsay-tools/squawk#4759: only a wait
-// with a card is a question for the Question tab; asksQuestion keeps counting the card-less ones.
+// whose card the transcript shows is a question for the Question tab; asksQuestion keeps counting
+// the others. The shapes are the ones the server writes: a shown wait has its `askSeq`.
 describe('questionWaits', () => {
-  const human = (over: Partial<HumanWaitEntry>) => makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...over });
+  const human = (over: Partial<HumanWaitEntry>) => makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, askSeq: 4, ...over });
   const card = [{ header: 'Rows', question: 'Which rows?', options: [{ label: 'Newest' }, { label: 'First' }] }];
   it.each([
     { name: 'the agent\'s cezar_ask card', wait: human({ questions: card }), expected: true },
@@ -751,7 +752,7 @@ describe('questionWaits', () => {
     { name: 'a monitoring-line wait', wait: human({ via: WAIT_VIA['monitoring-line'] }), expected: false },
     { name: 'a schedule gate', wait: human({ via: WAIT_VIA['schedule-wakeup'] }), expected: false },
     { name: 'a native ask with no parsable questions', wait: human({ via: WAIT_VIA['native-ask'] }), expected: false },
-    { name: 'a cezar_ask wait before its card is attached', wait: human({ askSeq: 4 }), expected: false },
+    { name: 'a cezar_ask wait before its turn end shows the card', wait: makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card }), expected: false },
     { name: 'an answered card', wait: human({ questions: card, phase: WAIT_PHASE.delivered }), expected: false },
   ])('$name: $expected', ({ wait, expected }) => {
     expect(questionWaits({ waits: [wait] })).toBe(expected);

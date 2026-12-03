@@ -1001,7 +1001,7 @@ describe('the review strip (hearsay-tools/squawk#4375)', () => {
 describe('the Question tab (hearsay-tools/squawk#4711)', () => {
   const card = [{ header: 'Pick', question: 'Which way?' }]
   const waiting = (wait: ReturnType<typeof makeHumanWait>) => { state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], waits: [wait] } }
-  const asking = () => waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card }))
+  const asking = () => waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card, askSeq: 2 }))
 
   it('Open /tasks/:id/question, a question waits, side pane off: the Question view on the whole page, bounded like Session, under the Question tab', async () => {
     asking()
@@ -1027,9 +1027,9 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
   // no question. The task still needs the user, and Session's composer answers it.
   it.each([
     { name: 'no open wait', wait: null },
-    { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'] } },
-    { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'] } },
-    { name: 'a cezar_ask wait before its card arrives', wait: { askSeq: 2 } },
+    { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'], askSeq: 2 } },
+    { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'], askSeq: 2 } },
+    { name: 'a cezar_ask wait before its turn end shows the card', wait: { questions: card } },
   ])('Open /tasks/:id/question; no question waits ($name): no tab, and the page goes to /tasks/:id with a replaced entry', async ({ wait }) => {
     if (wait) waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
     renderAt('/tasks/r1/question')
