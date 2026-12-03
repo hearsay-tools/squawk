@@ -3,7 +3,7 @@ import { processGroupRunning } from '../core/session-process.ts';
 import { hasLinuxPython, singleThreadZombie, threadHoldingPort } from '../linux-zombie.testkit.ts';
 
 // After a kill, a stop waits while a group of the worker's still has a running member
-// (worker-scope/groups.ts `groupsStillStopping`).
+// (task-scope/groups.ts `groupsStillStopping`).
 describe('processGroupRunning', () => {
   it.runIf(hasLinuxPython)('counts a zombie whose other thread still holds a socket as running', async () => {
     const held = await threadHoldingPort();

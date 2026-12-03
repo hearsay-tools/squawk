@@ -28,7 +28,7 @@ import { signalSession, spawnSessionLeader } from '../core/session-process.ts';
 import { until, root, store, manager, releases, worker, workspace, useWorkerDestroyFixture } from './worker-destroy.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { workerCleanups } from '../delegation/worker-cleanup.ts';
-import { setHostScope } from '../worker-scope/worker-scopes.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';

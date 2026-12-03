@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GROUPS } from './worker-reboot-rows.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { groupHolder, nonDumpableHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
-import { setHostScope } from '../worker-scope/worker-scopes.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
 import { agentTmpDir } from '../runs/agent-tmpdir.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import { CredentialRegistry } from '../delegation/credentials.ts';

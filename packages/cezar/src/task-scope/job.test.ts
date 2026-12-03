@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { jobCommand, probeJobs, workerJobName, type JobHelper } from './job.ts';
 import type { ScopeRecord } from './scope.ts';
-import { WorkerScopes, type ScopeStore } from './worker-scopes.ts';
+import { TaskScopes, type ScopeStore } from './task-scopes.ts';
 
 /** A job helper that records calls; each job holds `active` processes until terminated. */
 function fakeJobs() {
@@ -48,7 +48,7 @@ function memoryStore() {
 describe('job backend', () => {
   it('records the worker job before starting its keeper once, and runs each command inside it', () => {
     const workerId = randomUUID(), jobs = fakeJobs(), memory = memoryStore();
-    const scopes = new WorkerScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
     const [file, args] = scopes.spawnScope(workerId).command('node.exe', ['agent.js', 'a b']);
     expect(file).toBe(POWERSHELL);
     expect(args.slice(-3, -1)).toEqual(['run', workerJobName(workerId)]);
@@ -63,7 +63,7 @@ describe('job backend', () => {
 
   it('stop terminates the job, closes its keeper and drops it from the record; empty asks the job', async () => {
     const workerId = randomUUID(), jobs = fakeJobs(), memory = memoryStore();
-    const scopes = new WorkerScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
     scopes.spawnScope(workerId).command('node.exe', []);
     jobs.active.set(workerJobName(workerId), 2);
     expect(scopes.empty(workerId)).toBe(false);
@@ -75,7 +75,7 @@ describe('job backend', () => {
 
   it('kill terminates without waiting, and a job that is gone is empty', () => {
     const workerId = randomUUID(), jobs = fakeJobs(), memory = memoryStore();
-    const scopes = new WorkerScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
     scopes.spawnScope(workerId).command('node.exe', []);
     scopes.kill(workerId);
     expect(jobs.calls).toContainEqual(['terminate', workerJobName(workerId), '0']);
@@ -123,7 +123,7 @@ describe.runIf(process.platform === 'win32')('job backend on Windows', { timeout
     const memory = memoryStore(), workerId = randomUUID();
     const dir = mkdtempSync(join(tmpdir(), 'cez-job-descendant-'));
     const pidFile = join(dir, 'descendant.pid');
-    const scopes = new WorkerScopes(memory.store, () => ({ backend: 'job' }));
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }));
     // The leader starts a detached descendant, records its pid and exits. Its stdio is ignored: a
     // descendant that inherits a pipe would hold it open for as long as it runs.
     const [file, args] = scopes.spawnScope(workerId).command(process.execPath, ['-e',
@@ -145,7 +145,7 @@ describe.runIf(process.platform === 'win32')('job backend on Windows', { timeout
 
   it('a cmd.exe /s /c command keeps its own quotes inside the job', async () => {
     const memory = memoryStore(), workerId = randomUUID();
-    const scopes = new WorkerScopes(memory.store, () => ({ backend: 'job' }));
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }));
     const [file, args] = scopes.spawnScope(workerId).command(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${process.execPath}" -e "console.log('quoted ok')"`]);
     const run = spawnSync(file, args, { encoding: 'utf8', timeout: 180_000 });
     expect(run.error).toBeUndefined();
@@ -157,7 +157,7 @@ describe.runIf(process.platform === 'win32')('job backend on Windows', { timeout
     const memory = memoryStore(), workerId = randomUUID();
     const dir = mkdtempSync(join(tmpdir(), 'cez-job-agent-env-'));
     const marker = join(dir, 'ran');
-    const scopes = new WorkerScopes(memory.store, () => ({ backend: 'job' }));
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }));
     const [file, args] = scopes.spawnScope(workerId).command(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ok')`]);
     // A worker's environment: scratch TEMP (no cached helper there) and PowerShell 7's modules first.
     const env = { ...process.env, TEMP: dir, TMP: dir, PSModulePath: `C:\\Program Files\\PowerShell\\7\\Modules;${process.env.PSModulePath ?? ''}` };

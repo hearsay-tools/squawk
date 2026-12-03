@@ -50,7 +50,7 @@
     "estimatedFiles": [
       "packages/cezar/src/workspaces/windows-workspace-identity.test.ts",
       "packages/cezar/src/workspaces/windows-workspace-security.test.ts",
-      "packages/cezar/src/worker-scope/groups-macos.test.ts"
+      "packages/cezar/src/task-scope/groups-macos.test.ts"
     ],
     "baselineCommit": "df12db8f81cf79bda4c71784ef96d95ccd0714bb",
     "updatedFiles": [
@@ -1335,12 +1335,12 @@
     "packages/cezar/src/test-outbound-guard.test.ts": 361,
     "packages/cezar/src/vitest-setup-closure.test.ts": 285,
     "packages/cezar/src/wait-kind-literal-rule.test.ts": 240,
-    "packages/cezar/src/worker-scope/cgroup.test.ts": 29,
-    "packages/cezar/src/worker-scope/group-running.test.ts": 56,
-    "packages/cezar/src/worker-scope/groups-macos.test.ts": 5340,
-    "packages/cezar/src/worker-scope/groups-zombie.test.ts": 35,
-    "packages/cezar/src/worker-scope/job.test.ts": 21,
-    "packages/cezar/src/worker-scope/worker-scopes.test.ts": 150,
+    "packages/cezar/src/task-scope/cgroup.test.ts": 29,
+    "packages/cezar/src/task-scope/group-running.test.ts": 56,
+    "packages/cezar/src/task-scope/groups-macos.test.ts": 5340,
+    "packages/cezar/src/task-scope/groups-zombie.test.ts": 35,
+    "packages/cezar/src/task-scope/job.test.ts": 21,
+    "packages/cezar/src/task-scope/task-scopes.test.ts": 150,
     "packages/cezar/src/runners/claude/automation-tools-claude-parity.test.ts": 17168,
     "packages/cezar/src/runners/codex/automation-tools-codex-parity.test.ts": 11208,
     "packages/cezar/src/workflows/automation-tools-files.test.ts": 27,

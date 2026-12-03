@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import type { ScopeRecord } from './scope.ts';
-import { WorkerScopes, type ScopeStore } from './worker-scopes.ts';
+import { TaskScopes, type ScopeStore } from './task-scopes.ts';
 
 // A group of zombies under an init that never reaps: `kill(-pgid, 0)` keeps succeeding, and no
 // member runs. Both answers are pinned, as such an init would leave them.
@@ -32,7 +32,7 @@ describe.runIf(process.platform === 'linux')('a zombie-only group (hearsay-tools
       getRun: id => ({ id, delegation: { role: 'worker' } }) as unknown as RunRecord,
       readWorkerExecution: () => undefined, readWorkerProcesses: () => 'absent',
     };
-    const scopes = new WorkerScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
     expect(scopes.empty(workerId)).toBe(false);
     expect(await scopes.stop(workerId, 5_000)).toEqual({ stopped: true });
     expect(vi.getTimerCount()).toBe(0);
@@ -52,7 +52,7 @@ describe.runIf(process.platform === 'linux')('a zombie-only group (hearsay-tools
       getRun: id => ({ id, delegation: { role: 'worker' } }) as unknown as RunRecord,
       readWorkerExecution: () => undefined, readWorkerProcesses: () => 'absent',
     };
-    const scopes = new WorkerScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
     members.running = true;
     try {
       scopes.kill(workerId);

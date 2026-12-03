@@ -29,7 +29,7 @@ import { until, root, store, manager, parent, releases, worker, workspace, useWo
 import { createRunner } from '../core/runner-registry.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 import { workerCleanups } from '../delegation/worker-cleanup.ts';
-import { setHostScope } from '../worker-scope/worker-scopes.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';

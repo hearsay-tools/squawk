@@ -200,25 +200,25 @@
       "count": 1
     },
     {
-      "file": "worker-scope/groups-macos.test.ts",
+      "file": "task-scope/groups-macos.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => { expect(pidExists(watched)).toBe(false); expect(pidExists(leader)).toBe(false); }, { timeout: HANG_GUARD_MS });",
       "count": 1
     },
     {
-      "file": "worker-scope/groups-macos.test.ts",
+      "file": "task-scope/groups-macos.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(pidExists(leader)).toBe(false), { timeout: HANG_GUARD_MS });",
       "count": 1
     },
     {
-      "file": "worker-scope/worker-scopes.test.ts",
+      "file": "task-scope/task-scopes.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(pidExists(first.printed)).toBe(false), { timeout: HANG_GUARD_MS });",
       "count": 1
     },
     {
-      "file": "worker-scope/worker-scopes.test.ts",
+      "file": "task-scope/task-scopes.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(pidExists(leader)).toBe(false), { timeout: HANG_GUARD_MS });",
       "count": 2

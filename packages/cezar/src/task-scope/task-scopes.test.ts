@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pidExists, processStartToken, type RecordedProcess } from '../core/process-stat.ts';
 import { probeCgroups } from './cgroup.ts';
-import { SCOPE_GROUP_CAP, type ScopeRecord } from './scope.ts';
+import { SCOPE_GROUP_CAP, scopeRecordSchema, type ScopeRecord } from './scope.ts';
 import * as groupsModule from './groups.ts';
 import type { RunRecord } from '@open-mercato/cezar-contract';
-import { WorkerScopes, type HostScope, type ScopeStore } from './worker-scopes.ts';
+import { TaskScopes, type HostScope, type ScopeStore } from './task-scopes.ts';
 
 /** bound: a SIGKILLed process is reaped by its parent within milliseconds; this only ends a hang. */
 const HANG_GUARD_MS = 10_000;
@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 /** Runs `script` through the scope as a detached group leader; returns the leader and the pid it printed. */
-async function launch(scopes: WorkerScopes, workerId: string, script: string): Promise<{ leader: number; printed: number }> {
+async function launch(scopes: TaskScopes, workerId: string, script: string): Promise<{ leader: number; printed: number }> {
   const scope = scopes.spawnScope(workerId);
   const [file, args] = scope.command('/bin/sh', ['-c', script]);
   const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -49,24 +49,33 @@ async function launch(scopes: WorkerScopes, workerId: string, script: string): P
   return { leader: child.pid!, printed };
 }
 
-describe('WorkerScopes', () => {
+describe('TaskScopes', () => {
+  it('accepts both Local\\squawk-worker-<uuid> and Local\\squawk-task-<uuid> job names on read', () => {
+    const id = randomUUID();
+    expect(scopeRecordSchema.parse({ workerId: id, cgroups: [], groups: [], jobs: [`Local\\squawk-worker-${id}`] }).jobs)
+      .toEqual([`Local\\squawk-worker-${id}`]);
+    expect(scopeRecordSchema.parse({ workerId: id, cgroups: [], groups: [], jobs: [`Local\\squawk-task-${id}`] }).jobs)
+      .toEqual([`Local\\squawk-task-${id}`]);
+    expect(() => scopeRecordSchema.parse({ workerId: id, cgroups: [], groups: [], jobs: [`Local\\squawk-other-${id}`] })).toThrow();
+  });
+
   it('starts nothing once destroy has begun, and fails closed on an unreadable record', async () => {
     const groups: HostScope = { backend: 'groups', reason: 'test' };
-    expect(() => new WorkerScopes(memoryStore({ destroying: true }).store, () => groups).spawnScope('w').command('a', [])).toThrow(/destruction has begun/);
-    const unreadable = new WorkerScopes(memoryStore({ record: 'unknown' }).store, () => groups);
+    expect(() => new TaskScopes(memoryStore({ destroying: true }).store, () => groups).spawnScope('w').command('a', [])).toThrow(/destruction has begun/);
+    const unreadable = new TaskScopes(memoryStore({ record: 'unknown' }).store, () => groups);
     expect(() => unreadable.spawnScope('w').started(123)).toThrow(/unreadable/);
     expect(await unreadable.stop('w', 100)).toEqual({ stopped: false, error: expect.stringMatching(/unreadable/) });
   });
 
   it('describes the host guarantee', () => {
-    expect(new WorkerScopes(memoryStore().store, () => ({ backend: 'groups', reason: 'x' })).describe()).toEqual({ backend: 'groups', guarantee: 'scoped' });
-    expect(new WorkerScopes(memoryStore().store, () => ({ backend: 'cgroup', base: '/sys/fs/cgroup/x' })).describe()).toEqual({ backend: 'cgroup', guarantee: 'contained' });
+    expect(new TaskScopes(memoryStore().store, () => ({ backend: 'groups', reason: 'x' })).describe()).toEqual({ backend: 'groups', guarantee: 'scoped' });
+    expect(new TaskScopes(memoryStore().store, () => ({ backend: 'cgroup', base: '/sys/fs/cgroup/x' })).describe()).toEqual({ backend: 'cgroup', guarantee: 'contained' });
   });
 
   it.runIf(posix)('groups: records each started group and stop ends its leader and members', async () => {
     const workerId = randomUUID();
     const { store, state } = memoryStore();
-    const scopes = new WorkerScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
     // The leader prints a background child's pid and stays; the child is in the leader's group.
     const { leader, printed } = await launch(scopes, workerId, 'sleep 30 & echo $!; wait');
     expect(state.record).toMatchObject({ workerId, cgroups: [], jobs: [], groups: [{ pid: leader, pgid: leader }] });
@@ -79,7 +88,7 @@ describe('WorkerScopes', () => {
   it.runIf(process.platform === 'linux')('groups: a leaderless group counts only with a token from this boot', async () => {
     const workerId = randomUUID();
     const { store, state } = memoryStore();
-    const scopes = new WorkerScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
     const { leader, printed } = await launch(scopes, workerId, 'sleep 30 & echo $!');
     await vi.waitFor(() => expect(pidExists(leader)).toBe(false), { timeout: HANG_GUARD_MS });
     const record = state.record as ScopeRecord;
@@ -110,7 +119,7 @@ describe('WorkerScopes', () => {
       getRun: id => ({ id, delegation: { role: 'worker' } }) as unknown as RunRecord,
       readWorkerExecution: () => undefined, readWorkerProcesses: () => 'absent',
     };
-    const scopes = new WorkerScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
     expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
     expect(pidExists(late.pid)).toBe(false);
     expect(record.groups).toEqual([]);
@@ -119,14 +128,14 @@ describe('WorkerScopes', () => {
   it.runIf(posix)('groups: refuses to record a process whose identity cannot be read', async () => {
     const child = spawn('true', [], { detached: true, stdio: 'ignore' });
     await new Promise(resolve => child.once('exit', resolve));
-    const scopes = new WorkerScopes(memoryStore().store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(memoryStore().store, () => ({ backend: 'groups', reason: 'test' }));
     expect(() => scopes.spawnScope(randomUUID()).started(child.pid!)).toThrow(/identity could be recorded/);
   });
 
   it.runIf(posix)('groups: refuses a start past the cap instead of forgetting a live group', async () => {
     const workerId = randomUUID();
     const { store, state } = memoryStore();
-    const scopes = new WorkerScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
     const live = { pid: process.pid, pgid: process.pid, startToken: 'live' };
     state.record = { workerId, cgroups: [], jobs: [], groups: Array.from({ length: SCOPE_GROUP_CAP }, () => live) };
     vi.spyOn(groupsModule, 'liveGroups').mockImplementation(entries => [...entries]);
@@ -138,7 +147,7 @@ describe('WorkerScopes', () => {
 
   it.runIf(posix)('groups: a descendant that left the group survives stop (the documented limit)', async () => {
     const workerId = randomUUID();
-    const scopes = new WorkerScopes(memoryStore().store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(memoryStore().store, () => ({ backend: 'groups', reason: 'test' }));
     const hasSetsid = spawnSync('sh', ['-c', 'command -v setsid']).status === 0;
     if (!hasSetsid) return;
     // The pid is printed from inside the new session, so stop cannot run before the escape.
@@ -153,7 +162,7 @@ describe('WorkerScopes', () => {
     started.push(child.pid!);
     const token = processStartToken(child.pid!);
     const legacy = [{ pid: child.pid!, pgid: child.pid!, ...(token ? { startToken: token } : {}) }];
-    const scopes = new WorkerScopes(memoryStore({ legacy }).store, () => ({ backend: 'groups', reason: 'test' }));
+    const scopes = new TaskScopes(memoryStore({ legacy }).store, () => ({ backend: 'groups', reason: 'test' }));
     const exited = new Promise(resolve => child.once('exit', resolve));
     expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
     await exited;
@@ -163,7 +172,7 @@ describe('WorkerScopes', () => {
     const base = (cgroupHost as { base: string }).base;
     const workerId = randomUUID();
     const { store, state } = memoryStore();
-    const scopes = new WorkerScopes(store, () => ({ backend: 'cgroup', base }));
+    const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }));
     const { leader, printed } = await launch(scopes, workerId, "setsid sh -c 'echo $$; exec sleep 30' &");
     const path = `${base}/squawk-worker-${workerId}`;
     expect(state.record).toEqual({ workerId, cgroups: [path], jobs: [], groups: [] });
@@ -179,7 +188,7 @@ describe('WorkerScopes', () => {
   it.runIf('base' in cgroupHost)('cgroup: a command whose move fails never runs', async () => {
     const base = (cgroupHost as { base: string }).base;
     const workerId = randomUUID();
-    const scopes = new WorkerScopes(memoryStore().store, () => ({ backend: 'cgroup', base }));
+    const scopes = new TaskScopes(memoryStore().store, () => ({ backend: 'cgroup', base }));
     const marker = join(mkdtempSync(join(tmpdir(), 'cez-scope-')), 'ran');
     const [file, args] = scopes.spawnScope(workerId).command('/bin/sh', ['-c', `touch ${marker}`]);
     // The cgroup vanished between the record and the start (a racing destroy removed it).
@@ -192,7 +201,7 @@ describe('WorkerScopes', () => {
   it.runIf('base' in cgroupHost)('cgroup: kill ends the scope now and leaves it usable for the next start', async () => {
     const base = (cgroupHost as { base: string }).base;
     const workerId = randomUUID();
-    const scopes = new WorkerScopes(memoryStore().store, () => ({ backend: 'cgroup', base }));
+    const scopes = new TaskScopes(memoryStore().store, () => ({ backend: 'cgroup', base }));
     const first = await launch(scopes, workerId, 'sleep 30 & echo $!');
     scopes.kill(workerId);
     await vi.waitFor(() => expect(pidExists(first.printed)).toBe(false), { timeout: HANG_GUARD_MS });

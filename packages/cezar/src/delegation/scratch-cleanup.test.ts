@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentTmpDir, agentTmpDirMayExist, agentTmpEnv, removeAgentTmpDir } from '../runs/agent-tmpdir.ts';
 import { store, root, worker, reopenStore, useScratchCleanupFixture } from './scratch-cleanup.testkit.ts';
 import { groupHolder, readableHolder } from './non-dumpable.testkit.ts';
-import { setHostScope } from '../worker-scope/worker-scopes.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
 import { WorkerScratchCleanup } from './scratch-cleanup.ts';
 import { claimJob, jobPaths } from '../features/jobs/job.ts';
 import { processStartToken } from '../detached-process.ts';

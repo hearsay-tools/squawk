@@ -106,8 +106,8 @@ try {
     fixture.cwdScanMedianMs = median(times); fixture.cwdScanP90Ms = p90(times);
     fixture.hostProcesses = execFileSync('sh', ['-c', 'ls /proc | grep -c "^[0-9]"'], { encoding: 'utf8' }).trim();
   }
-  const scopesPath = '../src/worker-scope/worker-scopes.ts';
-  const scopes = await import(scopesPath).catch(() => undefined) as typeof import('../src/worker-scope/worker-scopes.ts') | undefined;
+  const scopesPath = '../src/task-scope/task-scopes.ts';
+  const scopes = await import(scopesPath).catch(() => undefined) as typeof import('../src/task-scope/task-scopes.ts') | undefined;
   // A scope stop is measured only where the scope contains the setsid descendant; a `groups` host
   // does not (ADR 0032), and its stop would time a different, weaker thing.
   const host = scopes?.hostScope();

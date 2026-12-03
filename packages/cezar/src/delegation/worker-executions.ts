@@ -10,9 +10,9 @@ import { deletionRefusal } from '../runs/removal-slots.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { admissibleExecution, holderRefusal, SPAWN_NEXT, WorkerAdmissionRefusal, workerExecutionSchema, type WorkerExecution } from '../runs/worker-execution.ts';
 import type { WorkerExecutionsFactory, WorkerExecutionsState } from '../runs/worker-executions-registry.ts';
-import { scopeRecordSchema, type ScopeRecord } from '../worker-scope/scope.ts';
+import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { type SpawnScope } from '../core/spawn-scope.ts';
-import { WorkerScopes } from '../worker-scope/worker-scopes.ts';
+import { TaskScopes } from '../task-scope/task-scopes.ts';
 import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from './execution-identity.ts';
 import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts';
 import { workerDeletionProof } from './worker-deletion-proof.ts';
@@ -34,7 +34,7 @@ const workerProcessRecordSchema = z.object({ generation: z.string().uuid(), cont
  */
 export class WorkerExecutionsTopic implements WorkerExecutions, WorkerExecutionRecords {
   /** Every worker's process scope (ADR 0032): spawn sites, Continue and destroy reach it here. */
-  readonly scopes: WorkerScopes = new WorkerScopes({
+  readonly scopes: TaskScopes = new TaskScopes({
     readWorkerScope: (id) => this.readWorkerScope(id), writeWorkerScope: (id, record) => this.writeWorkerScope(id, record),
     getRun: (id) => this.state.getRun(id), readWorkerExecution: (id) => this.readWorkerExecution(id),
     readWorkerProcesses: (id, generation) => this.readWorkerProcesses(id, generation),
