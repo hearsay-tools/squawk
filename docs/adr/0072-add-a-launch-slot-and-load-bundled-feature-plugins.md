@@ -89,7 +89,7 @@ imports. Paths below are under `packages/cezar/` unless noted.
   (`{ finishedAt?, archived? }`) on `refuse(...)` and optional `refuseDirectory?(dir, 'scratch')`
   (queried via `directoryDeletionRefusal`). `jobsDeletionGate` owns `.hsq-job-kept` and orphan
   directory checks, removing all `jobs` imports from `workflows/run/run-settlement.ts`,
-  `delegation/scratch-cleanup.ts`, and `runs/agent-tmpdir.ts`.
+  `runs/scratch-cleanup.ts`, and `runs/agent-tmpdir.ts`.
 - `cezar_wait` tool metadata (`src/ci-wait/tool-catalog.ts`,
   `src/workflows/run/wait-input-descriptors.ts`) gates `hsq job` wording on
   `cliCommandAdvertised('job')` (`!cliCommandsSealed() || hasCliCommand('job')`): default boots

@@ -107,7 +107,7 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
       "packages/cezar/src/workflows/run/liveness-timers.ts", // The owner of every liveness bound.
       "packages/cezar/src/workflows/run/wait-engine.ts", // Wait deadlines and checkpoint retries stay in the wait engine (ADR 0061).
       "packages/cezar/src/workflows/run/wait-watches.ts", // The wait engine's deadline watch adapter (ADR 0061).
-      "packages/cezar/src/workflows/run/worker-orphans.ts", // The orphan reprobe and its awaited pauses belong to a worker generation's cleanup.
+      "packages/cezar/src/workflows/run/task-orphans.ts", // The orphan reprobe and its awaited pauses belong to a task generation's cleanup.
       "packages/cezar/src/workflows/run/worktree-autosave.ts" // The autosave interval saves worktree evidence; it bounds no liveness.
     ]
   },
@@ -184,8 +184,8 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
       "packages/cezar/src/workflows/run/usage-accounting.ts", // The turn ids of one runner invocation, held by its step.
       "packages/cezar/src/workflows/run/wait-engine.ts", // Keyed by wait id (ADR 0061).
       "packages/cezar/src/workflows/run/wait-registry.ts", // Keyed by wait id (ADR 0061).
-      "packages/cezar/src/workflows/run/worker-executions.ts", // One worker generation's execution, and proveRunTermination waiters.
-      "packages/cezar/src/workflows/run/worker-orphans.ts", // The orphan maps: each entry lives for one worker generation.
+      "packages/cezar/src/workflows/run/task-executions.ts", // One task generation's execution, and proveRunTermination waiters.
+      "packages/cezar/src/workflows/run/task-orphans.ts", // The orphan maps: each entry lives for one task generation.
       "packages/cezar/src/workflows/run/worktree-autosave.ts" // autosaveTasks: cleanup evidence that outlives an execution.
     ]
   },

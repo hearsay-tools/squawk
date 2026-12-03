@@ -5,7 +5,7 @@ import { removeAgentTmpDir } from '../../runs/agent-tmpdir.ts';
 import { resolveWorktreeRetention } from '../../config.ts';
 import { reclaimWorktrees } from '../../runs/retention.ts';
 import type { PreviewHostLike } from '../../preview/registration.ts';
-import type { WorkerScratchCleanup } from '../../delegation/scratch-cleanup.ts';
+import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
 import { existsSync } from 'node:fs';
 import type { RunRecord, StepState } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
@@ -30,7 +30,7 @@ import type { WorkerQuestions } from './worker-questions.ts';
 import type { WorktreeAutosave } from './worktree-autosave.ts';
 import type { RunLine } from './run-line.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
-import type { WorkerExecutions } from './worker-executions.ts';
+import type { TaskExecutions } from './task-executions.ts';
 
 interface RunSettlementHost {
   active: Map<string, ActiveRun>;
@@ -48,7 +48,7 @@ interface RunSettlementHost {
   isDisposedDelegatedRun(id: string): boolean;
   queueWaitWake(id: string): void;
   releaseSlot(): void;
-  workerScratchCleanup: WorkerScratchCleanup;
+  workerScratchCleanup: TaskScratchCleanup;
   hasClaim(id: string): boolean;
   autosaveCleanupBlocker(id: string): string | undefined;
   claimWorktreeReclaim(id: string): (() => void) | null;
@@ -62,7 +62,7 @@ export class RunSettlement {
   constructor(private readonly context: RunModuleContext, private readonly humanWaits: HumanWaits,
     private readonly workerQuestions: WorkerQuestions, private readonly worktreeAutosave: WorktreeAutosave,
     private readonly line: RunLine,
-    private readonly autoResumeScheduler: AutoResumeScheduler, private readonly workerExecutions: WorkerExecutions,
+    private readonly autoResumeScheduler: AutoResumeScheduler, private readonly workerExecutions: TaskExecutions,
     private readonly completionGateHost: completionGateReads.CompletionGateHost, private readonly host: RunSettlementHost,
     private readonly wakeSessionClosedError: string, private readonly wakeDeliveryCapNote: string) {}
   /** Scratch belongs to the task, not its current agent process (#515).

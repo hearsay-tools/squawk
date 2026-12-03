@@ -14,7 +14,7 @@ import type { RunLookup, WorkerExecutionRecords } from '../runs/ports.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
-import { writePrivateRecord } from './private-record-file.ts';
+import { writePrivateRecord } from '../runs/private-record-file.ts';
 
 const absolutePathSchema = z.string().min(1).max(4096).refine(isAbsolute).refine(path => !/[\u0000-\u001f\u007f]/.test(path));
 

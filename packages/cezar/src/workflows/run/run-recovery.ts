@@ -6,10 +6,10 @@ import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import type { RunExitId } from '../../runs/run-exits.ts';
 import { holdsOwedResults, isSquawkHumanWait, openWaits } from '../waits.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
-import type { WorkerScratchCleanup } from '../../delegation/scratch-cleanup.ts';
+import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { InboxClaims } from './inbox-claims.ts';
-import type { WorkerOrphans } from './worker-orphans.ts';
+import type { TaskOrphans } from './task-orphans.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -24,8 +24,8 @@ import { isTerminalStatus } from './task-execution-ended.ts';
 
 interface RunRecoveryHost {
   waitEngine: WaitEngine;
-  workerScratchCleanup: WorkerScratchCleanup; humanWaits: HumanWaits;
-  inboxClaims: InboxClaims; orphans: WorkerOrphans;
+  workerScratchCleanup: TaskScratchCleanup; humanWaits: HumanWaits;
+  inboxClaims: InboxClaims; orphans: TaskOrphans;
   isActive(id: string): boolean; workerExecutionStopped(id: string): boolean;
   move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>): unknown;
   cancel(id: string): unknown;

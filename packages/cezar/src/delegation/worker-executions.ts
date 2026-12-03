@@ -1,46 +1,29 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { z } from 'zod';
+import { existsSync } from 'node:fs';
 import type { DelegationState } from '@open-mercato/cezar-contract';
-import { startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
-import { agentTmpDirMayExist, agentTmpDirOwnershipProven } from '../runs/agent-tmpdir.ts';
-import type { WorkerExecutionRecords, WorkerExecutions } from '../runs/ports.ts';
-import { deletionRefusal } from '../runs/removal-slots.ts';
+import type { WorkerProcessRecord } from '../core/process-stat.ts';
+import type { SpawnScope } from '../core/spawn-scope.ts';
+import { agentTmpDirMayExist } from '../runs/agent-tmpdir.ts';
+import type { TaskScopeControl, WorkerExecutionRecords, WorkerExecutions } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { admissibleExecution, holderRefusal, SPAWN_NEXT, WorkerAdmissionRefusal, workerExecutionSchema, type WorkerExecution } from '../runs/worker-execution.ts';
+import type { WorkerExecution } from '../runs/worker-execution.ts';
 import type { WorkerExecutionsFactory, WorkerExecutionsState } from '../runs/worker-executions-registry.ts';
-import { scopeRecordSchema, type ScopeRecord } from '../worker-scope/scope.ts';
-import { type SpawnScope } from '../core/spawn-scope.ts';
-import { WorkerScopes } from '../worker-scope/worker-scopes.ts';
+import type { ScopeRecord } from '../task-scope/scope.ts';
 import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from './execution-identity.ts';
-import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts';
 import { workerDeletionProof } from './worker-deletion-proof.ts';
-import { recordedHolders, workerResourceAuthorized } from './worker-resource-holders.ts';
-
-const WORKER_PROCESS_CAP = 32;
-const recordedProcessSchema = z.object({ pid: z.number().int().positive(), startToken: z.string().min(1).max(128).optional(),
-  pgid: z.number().int().positive().optional() }).strict();
-const workerProcessRecordSchema = z.object({ generation: z.string().uuid(), controller: recordedProcessSchema,
-  processes: z.array(recordedProcessSchema).max(WORKER_PROCESS_CAP) }).strict();
 
 /**
- * A worker's private execution, process, identity and scope records beside its run
- * (`runs/<id>.execution.json`, `.processes.json`, `.identity.json`, `.scope.json`), and the checks
- * that read them before a worker's resources are reused, reclaimed or deleted
- * (hearsay-tools/squawk#4039). The store builds one per store through the factory that
- * `registerBuiltInRunSlots()` registers (`runs/worker-executions-registry.ts`) and exposes it as
- * `store.workerExecutions`.
+ * Worker-specific private execution identity (`.identity.json`) and deletion proof
+ * (`workerDeletionEvidence`), delegating `.execution.json`, `.processes.json`, `.scope.json`
+ * and `TaskScopes` storage to core `runs/task-executions.ts` (`store.taskExecutions`, E4 S2).
+ * Leaves `.identity.json` and `workerDeletionEvidence` in `delegation/` until E5.
  */
 export class WorkerExecutionsTopic implements WorkerExecutions, WorkerExecutionRecords {
-  /** Every worker's process scope (ADR 0032): spawn sites, Continue and destroy reach it here. */
-  readonly scopes: WorkerScopes = new WorkerScopes({
-    readWorkerScope: (id) => this.readWorkerScope(id), writeWorkerScope: (id, record) => this.writeWorkerScope(id, record),
-    getRun: (id) => this.state.getRun(id), readWorkerExecution: (id) => this.readWorkerExecution(id),
-    readWorkerProcesses: (id, generation) => this.readWorkerProcesses(id, generation),
-  });
+  /** Shared `TaskScopes` instance from `store.taskExecutions` (one keeper map per store). */
+  readonly scopes: TaskScopeControl;
 
-  constructor(private readonly dataDir: string, private readonly state: WorkerExecutionsState) {}
+  constructor(private readonly dataDir: string, private readonly state: WorkerExecutionsState) {
+    this.scopes = state.taskExecutions.scopes;
+  }
 
   /** Private process-generation evidence; never part of run JSON or SSE. */
   identityPath(id: string, write = false): string {
@@ -58,154 +41,68 @@ export class WorkerExecutionsTopic implements WorkerExecutions, WorkerExecutionR
   }
 
   executionPath(id: string, write = false): string {
-    z.string().uuid().parse(id);
-    const dir = join(write ? this.state.writeDir(id) : this.state.sourceDataDir(id), 'runs');
-    if (write) mkdirSync(dir, { recursive: true });
-    if (lstatSync(dir).isSymbolicLink() || realpathSync(dir) !== resolve(dir)) throw new Error('Unsafe execution directory');
-    return join(dir, `${id}.execution.json`);
+    return this.state.taskExecutions.executionPath(id, write);
   }
 
   readWorkerExecution(id: string): WorkerExecution | undefined {
-    try {
-      const proof = readPrivateRecord(this.executionPath(id), 16384, value => workerExecutionSchema.parse(value));
-      return typeof proof === 'string' ? undefined : proof;
-    } catch { return undefined; }
+    return this.state.taskExecutions.readTaskExecution(id);
   }
 
   writeWorkerExecution(id: string, proof: WorkerExecution, fresh = false): void {
-    writePrivateRecord(this.executionPath(id, true), proof, { fresh });
+    this.state.taskExecutions.writeTaskExecution(id, proof, fresh);
   }
 
-  /** Complete execution is not permission to reuse/delete persistent resources (#738).
-   * Synchronous, fresh and generation/resource fenced; callers hold admission off across awaits. */
   workerResourcesSafe(id: string, generation: string, resourceId: string): boolean {
-    // Reclaim and history deletion also need an empty scope; admission does not (ADR 0032).
-    return this.workerResourceHolders(id, generation, resourceId) === 'safe' && this.scopes.empty(id);
+    return this.state.taskExecutions.taskResourcesSafe(id, generation, resourceId);
   }
 
-  /** `workerResourcesSafe` with the refusal's live PIDs (empty when no PID explains it). */
   workerResourceHolders(id: string, generation: string, resourceId: string,
     opts: { admittingQueued?: boolean } = {}): 'safe' | number[] {
-    if (deletionRefusal(id, 'worktree', this.dataDir)) return [];
-    const run = this.state.peek(id);
-    const proof = this.readWorkerExecution(id);
-    if (!workerResourceAuthorized(run, proof, id, generation, resourceId, opts.admittingQueued)) return [];
-    const record = this.readWorkerProcesses(id, generation);
-    if (record === 'unknown' || !agentTmpDirOwnershipProven(this.dataDir, id)) return [];
-    // Only the generation's recorded processes count; an outside process blocks nothing (ADR 0032).
-    return recordedHolders(record);
+    return this.state.taskExecutions.taskResourceHolders(id, generation, resourceId, opts);
   }
 
-  /** Upgrade a legacy completed checkpoint while terminal task ownership is still known.
-   * No holder scan here: settlement and scheduling must never wait on cleanup proof. */
   retainWorkerScratchCleanup(id: string): void {
-    const run = this.state.peek(id), proof = this.readWorkerExecution(id);
-    if (run?.delegation?.role !== 'worker' || ['queued', 'running', 'waiting'].includes(run.status) || proof?.phase !== 'complete') return;
-    const { resourceId, path } = run.delegation.workspace;
-    if (proof.scratchCleanup?.resourceId === resourceId && proof.scratchCleanup.path === path) return;
-    this.writeWorkerExecution(id, { ...proof, scratchCleanup: { resourceId, path } });
+    this.state.taskExecutions.retainTaskScratchCleanup(id);
   }
 
-  /** Cleanup can outlive its index row, but never its generation or terminal task intent. */
   workerScratchResourcesSafe(id: string, generation: string, resourceId: string): boolean {
-    if (deletionRefusal(id, 'worktree', this.dataDir)) return false;
-    const run = this.state.peek(id), proof = this.readWorkerExecution(id);
-    if (proof?.phase !== 'complete' || proof.generation !== generation || proof.scratchCleanup?.resourceId !== resourceId ||
-      (run && ['queued', 'running', 'waiting'].includes(run.status))) return false;
-    // A process still in the worker's scope may use its scratch; one outside it is not the worker's.
-    if (run?.delegation?.role === 'worker') return run.delegation.workspace.path === proof.scratchCleanup.path &&
-      this.workerResourceHolders(id, generation, resourceId) === 'safe' && this.scopes.empty(id);
-    // A valid different role contradicts the retained intent. Quarantined/missing metadata
-    // supplies no new authority; only the private terminal checkpoint authorizes scratch.
-    if (run && run.delegation?.role !== 'invalid') return false;
-    const record = this.readWorkerProcesses(id, generation);
-    if (record === 'unknown' || !agentTmpDirOwnershipProven(this.dataDir, id)) return false;
-    return recordedHolders(record) === 'safe' && this.scopes.empty(id);
+    return this.state.taskExecutions.taskScratchResourcesSafe(id, generation, resourceId);
   }
 
   commitWorkerExecutionStart(id: string): string {
-    const run = this.state.peek(id);
-    if (run?.delegation?.role !== 'worker' || run.delegation.destroy) throw new WorkerAdmissionRefusal('the worker is being destroyed', SPAWN_NEXT);
-    const prior = admissibleExecution(this.readWorkerExecution(id));
-    const holders = this.workerResourceHolders(id, prior.generation, run.delegation.workspace.resourceId, { admittingQueued: true });
-    if (holders !== 'safe') throw holderRefusal(holders, this.readWorkerProcesses(id, prior.generation));
-    const generation = randomUUID();
-    // #469: the controller is durable before `starting`, so a crash leaves a provable generation.
-    this.writeWorkerProcesses(id, { generation, controller: { pid: process.pid, ...startToken(process.pid) }, processes: [] });
-    this.writeWorkerExecution(id, { generation, phase: 'starting' });
-    return generation;
+    return this.state.taskExecutions.commitTaskExecutionStart(id);
   }
 
-  /** Private process record (#469): which processes a generation spawned, never part of run JSON or SSE. */
   processesPath(id: string, write = false): string {
-    return this.executionPath(id, write).replace(/\.execution\.json$/, '.processes.json');
+    return this.state.taskExecutions.processesPath(id, write);
   }
 
-  /** Tri-state: only ENOENT is `absent` (legacy, scan-only). A present record that is unreadable,
-   * wrongly permissioned, malformed or of another generation is `unknown`: never finalized or reaped. */
   readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown' {
-    const record = readPrivateRecord(() => this.processesPath(id), 8192, value => workerProcessRecordSchema.parse(value));
-    return typeof record === 'string' || record.generation === generation ? record : 'unknown';
+    return this.state.taskExecutions.readTaskProcesses(id, generation);
   }
 
-  private writeWorkerProcesses(id: string, record: WorkerProcessRecord): void {
-    writePrivateRecord(this.processesPath(id, true), workerProcessRecordSchema.parse(record));
-  }
-
-  /** Private scope record: the cgroups and process groups the worker owns (ADR 0032). */
   scopePath(id: string, write = false): string {
-    return this.executionPath(id, write).replace(/\.execution\.json$/, '.scope.json');
+    return this.state.taskExecutions.scopePath(id, write);
   }
 
-  /** Tri-state like the process record: only ENOENT is `absent`. */
   readWorkerScope(id: string): ScopeRecord | 'absent' | 'unknown' {
-    const record = readPrivateRecord(() => this.scopePath(id), 65_536, value => scopeRecordSchema.parse(value));
-    return typeof record === 'string' || record.workerId === id ? record : 'unknown';
+    return this.state.taskExecutions.readTaskScope(id);
   }
 
-  /** Durable before the caller acts on it. */
   writeWorkerScope(id: string, record: ScopeRecord): void {
-    writePrivateRecord(this.scopePath(id, true), scopeRecordSchema.parse(record));
+    this.state.taskExecutions.writeTaskScope(id, record);
   }
 
-  /** The scope a run's processes start in: a worker's own, none for any other run (ADR 0032). */
   spawnScope(id: string): SpawnScope | undefined {
-    return this.state.peek(id)?.delegation?.role === 'worker' ? this.scopes.spawnScope(id) : undefined;
+    return this.state.taskExecutions.spawnScope(id);
   }
 
-  /** Bound to the current generation. Past the cap the record never drops an entry: the
-   * working-directory scan is the remaining evidence. */
   appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean {
-    const record = this.readWorkerProcesses(id, generation);
-    if (typeof record === 'string' || this.readWorkerExecution(id)?.generation !== generation) return false;
-    const entry: RecordedProcess = { pid, ...startToken(pid), ...(pgid === undefined ? {} : { pgid }) };
-    if (record.processes.some(known => known.pid === entry.pid && known.startToken === entry.startToken)) return true;
-    if (record.processes.length >= WORKER_PROCESS_CAP) return false;
-    this.writeWorkerProcesses(id, { ...record, processes: [...record.processes, entry] });
-    return true;
+    return this.state.taskExecutions.appendTaskProcess(id, generation, pid, pgid);
   }
 
   commitWorkerExecutionComplete(id: string, generation: string, opts: { interrupted?: boolean } = {}): boolean {
-    const proof = this.readWorkerExecution(id);
-    if (!proof || proof.generation !== generation) return false;
-    if (proof.phase === 'queued' && this.state.peek(id)?.status !== 'cancelled') return false;
-    try {
-      const run = this.state.peek(id);
-      if (run?.delegation?.role !== 'worker') return false;
-      this.state.commitIndex(new Map([[id, run]]));
-      if (this.readWorkerExecution(id)?.generation !== generation) return false;
-      this.writeWorkerExecution(id, { generation, phase: 'complete',
-        // Nothing abandons an execution any more (hearsay-tools/cezarion#889); keep a checkpoint that already was.
-        ...(proof.abandoned ? { abandoned: true as const } : {}),
-        ...(proof.interrupted || (opts.interrupted && proof.phase === 'starting') ? { interrupted: true as const } : {}),
-        ...(proof.phase === 'queued' || proof.neverMaterialized ? { neverMaterialized: true as const } : {}),
-        ...(!['queued', 'running', 'waiting'].includes(run.status) ? { scratchCleanup: {
-          resourceId: run.delegation.workspace.resourceId, path: run.delegation.workspace.path } } : {}) });
-      // The earlier index event cannot attest exit: subscribers must observe the
-      // durable private proof before a terminal worker can satisfy a lifecycle wait.
-      this.state.publishExecutionEnded(id, { generation });
-      return true;
-    } catch { return false; }
+    return this.state.taskExecutions.commitTaskExecutionComplete(id, generation, opts);
   }
 
   /** A deleted child's receipt replaces the private proof only after the deletion checkpoint. */

@@ -25,7 +25,8 @@ export const scopeRecordSchema = z.object({
   workerId: z.string().uuid(),
   cgroups: z.array(z.string().startsWith('/sys/fs/cgroup/').max(4096)).max(SCOPE_CGROUP_CAP),
   groups: z.array(recordedGroupSchema).max(SCOPE_GROUP_CAP),
-  /** Windows Job Object names; a record written before the `job` backend has none. */
-  jobs: z.array(z.string().regex(/^Local\\squawk-worker-[0-9a-f-]{36}$/)).max(1).default([]),
+  /** Windows Job Object names; a record written before the `job` backend has none.
+   *  Writes keep `Local\squawk-worker-<uuid>`; reads also accept `Local\squawk-task-<uuid>`. */
+  jobs: z.array(z.string().regex(/^Local\\squawk-(?:worker|task)-[0-9a-f-]{36}$/)).max(1).default([]),
 }).strict();
 export type ScopeRecord = z.infer<typeof scopeRecordSchema>;

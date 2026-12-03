@@ -58,6 +58,8 @@ describe('saved worker sidecar files', () => {
     expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toEqual({ generation: GENERATION, controller: { pid: 4242, startToken: 'linux:123456' },
       processes: [{ pid: 4243, startToken: 'linux:123460', pgid: 4243 }, { pid: 4250, startToken: 'linux:123470' }] });
     expect(workerExecutionsOf(store).readWorkerScope(ID)).toEqual(scope);
+    expect(store.taskExecutions.readTaskScope(ID)).toEqual(scope);
+    expect(workerExecutionsOf(store).scopes).toBe(store.taskExecutions.scopes);
   });
 
   it('reads a process record of another generation as unknown, and a missing one as absent', () => {

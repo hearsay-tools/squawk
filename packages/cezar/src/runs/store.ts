@@ -47,6 +47,7 @@ import { importLegacyIndex, OPEN_RETRY_DELAYS_MS, sleepSync } from './store-open
 import { RunClaimsTopic, RunWriteRefusedError } from './run-claims-topic.ts';
 import { RunPinsTopic, type RunPinHolder } from './run-pins.ts';
 import { createStoreOwnedRun, type SpawnCapacityRefusal } from './owned-run-create.ts';
+import { TaskExecutionsTopic } from './task-executions.ts';
 import { TaskResultsTopic } from './task-results.ts';
 import { WorkerResultsTopic } from './worker-results.ts';
 import { RunEventLogTopic } from './event-log.ts';
@@ -152,6 +153,8 @@ export class RunStore {
   readonly retention: RunRetentionTopic;
   /** The saved snapshot of a task's own result (E2, hearsay-tools/squawk#4628). */
   readonly taskResults: TaskResultsTopic;
+  /** Core task execution, process and scope records (E4 S2, hearsay-tools/squawk#4762). */
+  readonly taskExecutions: TaskExecutionsTopic;
   /** The saved snapshot of a worker's collected result (hearsay-tools/squawk#4038). */
   readonly workerResults: WorkerResultsTopic;
   /** The event log and reference markers (hearsay-tools/squawk#4040). */
@@ -177,10 +180,9 @@ export class RunStore {
    *  first use by the factory this process registered; throws when none is registered. */
   get workerExecutions(): WorkerExecutions & WorkerExecutionRecords {
     return this.executions ??= workerExecutionsFactory()(this.dataDir, {
-      peek: (id) => this.rows.peek(id), getRun: (id) => this.getRun(id), writeDir: (id) => this.claims.writeDir(id),
-      sourceDataDir: (id) => this.claims.sourceDataDir(id), commitIndex: (input) => this.persistence.commitIndex(input),
-      publishExecutionEnded: (id, opts) => this.publishExecutionEnded(id, opts),
-      published: this.published, workerResults: this.workerResults,
+      peek: (id) => this.rows.peek(id),
+      workerResults: this.workerResults,
+      taskExecutions: this.taskExecutions,
     });
   }
   private readonly liveItems = new LiveItemSnapshots();
@@ -222,6 +224,11 @@ export class RunStore {
       commitIndex: (input, source) => this.persistence.commitIndex(input, source),
     });
     this.workerResults = new WorkerResultsTopic(this.taskResults);
+    this.taskExecutions = new TaskExecutionsTopic(dataDir, {
+      peek: (id) => this.rows.peek(id), getRun: (id) => this.getRun(id), writeDir: (id) => this.claims.writeDir(id),
+      sourceDataDir: (id) => this.claims.sourceDataDir(id), commitIndex: (input) => this.persistence.commitIndex(input),
+      publishExecutionEnded: (id, opts) => this.publishExecutionEnded(id, opts),
+    });
     this.eventLog = new RunEventLogTopic(dataDir, {
       seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction,
       record: (id) => this.rows.record(id), missingRunError: (runId) => this.claims.missingRunError(runId), sourceDataDir: (id) => this.claims.sourceDataDir(id),
@@ -239,9 +246,13 @@ export class RunStore {
       commitDelegation: (patches) => this.commitDelegation(patches), applyArchived: (run, archived) => this.archive.applyArchived(run, archived),
       workerDeletionEvidence: (id) => this.workerExecutions.workerDeletionEvidence(id),
       workerResults: this.workerResults,
-      readWorkerExecution: (id) => this.workerExecutions.readWorkerExecution(id), identityPath: (id) => this.workerExecutions.identityPath(id),
-      processesPath: (id) => this.workerExecutions.processesPath(id), scopePath: (id) => this.workerExecutions.scopePath(id),
-      executionPath: (id) => this.workerExecutions.executionPath(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
+      readTaskExecution: (id) => this.taskExecutions.readTaskExecution(id),
+      readTaskExecutionState: (id) => this.taskExecutions.readTaskExecutionState(id),
+      readTaskProcesses: (id, generation) => this.taskExecutions.readTaskProcesses(id, generation),
+      taskScopeEmpty: (id) => this.taskExecutions.scopes.empty(id),
+      identityPath: (id) => this.workerExecutions.identityPath(id),
+      processesPath: (id) => this.taskExecutions.processesPath(id), scopePath: (id) => this.taskExecutions.scopePath(id),
+      executionPath: (id) => this.taskExecutions.executionPath(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
     });
     this.archive = new RunArchiveTopic(dataDir, {
       db: () => this.db, held: this.held, deleted: this.deleted, quarantined: this.quarantined, pins: this.pins,

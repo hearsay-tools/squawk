@@ -13,7 +13,7 @@ import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { CredentialRegistry } from '../delegation/credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { groupHolder, orphanedGroupHolder, nonDumpableHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
-import { setHostScope } from '../worker-scope/worker-scopes.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import * as worktreeLock from '../git-worktree-lock.ts';
 import { withWorktreeMutation } from '../git-worktree-lock.ts';

@@ -1,5 +1,5 @@
 import { productEnv } from '../../core/product-env.ts';
-import { autosaveCleanupBlocker, retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
+import { autosaveCleanupBlocker, autosaveCleanupIds, retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
 import { autosaveCommit, type AutosaveOutcome, type AutosaveReason } from '../../autosave-commit.ts';
 import { recordHandoffAutosave, recordHandoffPeriodicAutosave } from '../../handoff.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -68,6 +68,11 @@ export class WorktreeAutosave {
   /** Cleanup evidence survives manager disposal and store close/reopen. */
   autosaveCleanupBlocker(runId: string): string | undefined {
     return this.autosaveTasks.get(runId)?.blocker ?? autosaveCleanupBlocker(this.context.dataDir, runId);
+  }
+
+  /** Run IDs whose retained autosave cleanup evidence reserves scratch during orphan sweeps. */
+  autosaveCleanupIds(dataDir: string = this.context.dataDir): string[] | undefined {
+    return autosaveCleanupIds(dataDir);
   }
 
   /** Keep a separate maintenance hold until autosave proves all its processes exited.

@@ -12,7 +12,7 @@ import { clearIdleTimer } from './input-timers.ts';
 import { WAITS_DISCARDED_NOTE, REFUSAL_DISCARDED_NOTE } from './constants.ts';
 import type { RunModuleContext } from './types.ts';
 import type { RunLine } from './run-line.ts';
-import type { WorkerExecutions } from './worker-executions.ts';
+import type { TaskExecutions } from './task-executions.ts';
 import type { TurnNudges } from './turn-nudges.ts';
 import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/supervised.ts';
 import { isFamilyRecord } from '../../runs/task-rights.ts';
@@ -33,7 +33,7 @@ const CANCELLED_WHILE_QUEUED = 'cancelled while queued';
 
 export class RunCancel {
   constructor(private readonly context: RunModuleContext, private readonly line: RunLine,
-    private readonly workerExecutions: WorkerExecutions, private readonly waitEngine: WaitEngine,
+    private readonly workerExecutions: TaskExecutions, private readonly waitEngine: WaitEngine,
     private readonly turnNudges: TurnNudges, private readonly host: RunCancelHost) {}
 
   cancel(runId: string): boolean {

@@ -8,6 +8,7 @@
       "home/",
       "workspace/",
       "workspaces/",
+      "task-scope/",
       "process-wait/",
       "ci-wait/",
       "plugin/",
@@ -103,6 +104,6 @@
     "feature:task-cli": ["task-cli/"],
     "feature:update-check": ["update-check.ts"],
     "feature:webhooks": ["features/webhooks/"],
-    "feature:workers": ["delegation/", "worker-scope/"]
+    "feature:workers": ["delegation/"]
   }
 }

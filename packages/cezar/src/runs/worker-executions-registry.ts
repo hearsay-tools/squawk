@@ -1,6 +1,5 @@
 import { createSingleRegistry } from '../core/registry.ts';
-import type { RunLifecycle } from './lifecycle.ts';
-import type { WorkerExecutionRecords, WorkerExecutions, WorkerResults } from './ports.ts';
+import type { TaskExecutions, WorkerExecutionRecords, WorkerExecutions, WorkerResults } from './ports.ts';
 import type { RunRecord } from './store.ts';
 
 /**
@@ -18,13 +17,8 @@ import type { RunRecord } from './store.ts';
 /** What the worker executions get from the store they belong to. */
 export interface WorkerExecutionsState {
   peek(id: string): RunRecord | undefined;
-  getRun(id: string): RunRecord | undefined;
-  writeDir(id: string): string;
-  sourceDataDir(id: string): string;
-  commitIndex(input: ReadonlyMap<string, RunRecord | null>): void;
-  publishExecutionEnded(id: string, opts?: { generation?: string | undefined }): void;
-  readonly published: RunLifecycle;
   readonly workerResults: WorkerResults;
+  readonly taskExecutions: TaskExecutions;
 }
 
 export type WorkerExecutionsFactory = (dataDir: string, state: WorkerExecutionsState) => WorkerExecutions & WorkerExecutionRecords;

@@ -105,12 +105,6 @@
     },
     {
       "file": "packages/cezar/src/workflows/run/compose.ts",
-      "target": "packages/cezar/src/delegation/scratch-cleanup.ts",
-      "count": 1,
-      "reason": "feature:workers: wiring; becomes registration when features register through the plugin API"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/compose.ts",
       "target": "packages/cezar/src/preview/registration.ts",
       "count": 1,
       "reason": "feature:preview: wiring; becomes registration when features register through the plugin API"
@@ -182,22 +176,10 @@
       "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
     },
     {
-      "file": "packages/cezar/src/workflows/run/run-recovery.ts",
-      "target": "packages/cezar/src/delegation/scratch-cleanup.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
       "file": "packages/cezar/src/workflows/run/run-settlement.ts",
       "target": "packages/cezar/src/autosave-commit.ts",
       "count": 1,
       "reason": "feature:autosave: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/run-settlement.ts",
-      "target": "packages/cezar/src/delegation/scratch-cleanup.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
     },
     {
       "file": "packages/cezar/src/workflows/run/run-settlement.ts",

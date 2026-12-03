@@ -1,7 +1,7 @@
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { sessionGroupOf } from '../../core/session-process.ts';
 import type { RunModuleContext } from './types.ts';
-import type { WorkerOrphans } from './worker-orphans.ts';
+import type { TaskOrphans } from './task-orphans.ts';
 import type { RunMemory } from './run-memory.ts';
 import { WorkerAdmissionRefusal } from '../../runs/worker-execution.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
@@ -18,8 +18,8 @@ interface WorkerExecutionsHost {
   workerWorkspaces(): WorkerWorkspacePort | undefined;
 }
 
-export class WorkerExecutions {
-  constructor(private readonly context: RunModuleContext, private readonly orphans: WorkerOrphans, private readonly host: WorkerExecutionsHost,
+export class TaskExecutions {
+  constructor(private readonly context: RunModuleContext, private readonly orphans: TaskOrphans, private readonly host: WorkerExecutionsHost,
     private readonly memory: RunMemory) {}
   /** Kept here: an entry lives for one worker generation, from `beginWorkerExecution` to
    *  `finishWorkerExecution`. `dispose` keeps it: a disposed manager's execution still settles its

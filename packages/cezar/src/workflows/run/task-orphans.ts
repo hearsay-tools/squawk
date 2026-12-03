@@ -21,7 +21,7 @@ function probeOrphan(record: WorkerProcessRecord | undefined): OrphanProbe {
   return pids.length ? { liveness: 'alive', pids } : { liveness: 'gone' };
 }
 
-export class WorkerOrphans {
+export class TaskOrphans {
   orphanBackoff: Backoff = ORPHAN_BACKOFF;
   constructor(private readonly context: RunModuleContext, private readonly host: WorkerOrphansHost) {}
 

@@ -10,7 +10,7 @@ import { QUEUE_WATCHDOG_MS } from './run.ts';
 import { RunLine } from './run/run-line.ts';
 import { RunSettlement } from './run/run-settlement.ts';
 import { RunFinish } from './run/run-finish.ts';
-import { WorkerExecutions } from './run/worker-executions.ts';
+import { TaskExecutions } from './run/task-executions.ts';
 import { TurnBookkeeper } from './run/turn-bookkeeping.ts';
 import { WorktreeAutosave } from './run/worktree-autosave.ts';
 import type { RunModuleContext } from './run/types.ts';
@@ -253,7 +253,7 @@ function settlementModule(context: RunModuleContext): RunSettlement {
 const ownedOperations: Array<{ label: string; invoke(context: RunModuleContext, id: string): Promise<void> }> = [
   { label: 'pump', invoke: context => new RunLine(new RunMemory(), { ...context, disposed: () => true }).pump() },
   { label: 'rescueStalledQueue', invoke: context => new RunLine(new RunMemory(), { ...context, disposed: () => true }).rescueStalledQueue() },
-  { label: 'finishWorkerExecution', invoke: (context, id) => new WorkerExecutions(context, unused('WorkerCleanup'), unused('WorkerExecutions.host'), new RunMemory()).finishWorkerExecution(id) },
+  { label: 'finishWorkerExecution', invoke: (context, id) => new TaskExecutions(context, unused('WorkerCleanup'), unused('WorkerExecutions.host'), new RunMemory()).finishWorkerExecution(id) },
   { label: 'recordTurnEnd', invoke: (context, id) => new TurnBookkeeper(context, unused('TurnBookkeeper.host', {
     isDisposedDelegatedRun: () => true, sessionSkills: () => [], reviveWorkflow: async () => null, trackTurn() {},
   }), new RunMemory()).recordTurnEnd(id, 'hello') },
@@ -327,7 +327,7 @@ it('keeps a session until close, interrupts it after dispose, and shares ownersh
     interrupt: vi.fn(closed.release), end: closed.release, open: true,
     sendMessage: () => false, sendAgentMessage: () => false, discardQueuedMessages() {}, holdsHumanInput: () => false,
   };
-  const promise = new WorkerExecutions(moduleContext(root, store, manager, work), unused('WorkerCleanup'), unused('WorkerExecutions.host'), new RunMemory()).trackWorkerSessionResult('sessionless', session);
+  const promise = new TaskExecutions(moduleContext(root, store, manager, work), unused('WorkerCleanup'), unused('WorkerExecutions.host'), new RunMemory()).trackWorkerSessionResult('sessionless', session);
   expect(work.pending.get(promise)).toBe('session');
   expect(work.liveSessions.has(session)).toBe(true);
   manager.dispose();

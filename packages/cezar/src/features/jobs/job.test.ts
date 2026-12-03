@@ -15,8 +15,8 @@ import { randomUUID } from 'node:crypto';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { isSessionContained } from '../../core/session-containment.ts';
 import { spawnSessionLeader } from '../../core/session-process.ts';
-import { WorkerScopes, type ScopeStore } from '../../worker-scope/worker-scopes.ts';
-import type { ScopeRecord } from '../../worker-scope/scope.ts';
+import { TaskScopes, type ScopeStore } from '../../task-scope/task-scopes.ts';
+import type { ScopeRecord } from '../../task-scope/scope.ts';
 import { claimJob, escapeSessionCgroup, jobPaths, jobRunsIn, jobStatus, startJob, stopJob, superviseJob } from './job.ts';
 
 const run = promisify(execFile);
@@ -347,7 +347,7 @@ it.runIf(process.platform === 'linux' && isSessionContained())('a job started in
     readWorkerExecution: () => undefined,
     readWorkerProcesses: () => 'absent',
   };
-  const scopes = new WorkerScopes(store);
+  const scopes = new TaskScopes(store);
   const scope = scopes.spawnScope(workerId);
 
   const [jobBin, ...jobPrefix] = ownCommand();

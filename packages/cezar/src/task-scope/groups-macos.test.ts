@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { pidExists } from '../core/process-stat.ts';
 import type { ScopeRecord } from './scope.ts';
-import { WorkerScopes, type ScopeStore } from './worker-scopes.ts';
+import { TaskScopes, type ScopeStore } from './task-scopes.ts';
 
 // macOS has no cgroups and no boot id in a start token, so it always runs the `groups` backend with
 // its accepted limit (ADR 0032, owner decision 2026-10-29): registered services and the worker's own
@@ -27,11 +27,11 @@ function scopes() {
     getRun: id => ({ id, delegation: { role: 'worker' } }) as unknown as RunRecord,
     readWorkerExecution: () => undefined, readWorkerProcesses: () => 'absent',
   };
-  return new WorkerScopes(store, () => ({ backend: 'groups', reason: 'darwin has no cgroups' }));
+  return new TaskScopes(store, () => ({ backend: 'groups', reason: 'darwin has no cgroups' }));
 }
 
 /** A group leader started through the scope; `script` prints the pid of the process to watch. */
-async function launch(scope: WorkerScopes, workerId: string, script: string): Promise<{ leader: number; watched: number }> {
+async function launch(scope: TaskScopes, workerId: string, script: string): Promise<{ leader: number; watched: number }> {
   const spawnScope = scope.spawnScope(workerId);
   const [file, args] = spawnScope.command(process.execPath, ['-e', script]);
   const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });

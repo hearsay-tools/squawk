@@ -47,7 +47,7 @@ export interface ScopeStore {
   readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
 }
 
-export class WorkerScopeUnreadable extends Error {
+export class TaskScopeUnreadable extends Error {
   constructor() { super("the worker's scope record is unreadable; its processes cannot be found"); }
 }
 
@@ -57,7 +57,7 @@ const capacityError = (workerId: string) => new Error(`worker ${workerId} alread
 export type ScopeStop = { stopped: true } | { stopped: false; error: string };
 const STOP_POLL_MS = 10;
 
-export class WorkerScopes {
+export class TaskScopes {
   /** This controller's job keepers, by worker: each holds its worker's job open while it runs. */
   private readonly keepers = new Map<string, ChildProcess>();
   constructor(private readonly store: ScopeStore, private readonly hostOf: () => HostScope = hostScope,
@@ -224,7 +224,7 @@ export class WorkerScopes {
 
   private read(workerId: string): ScopeRecord {
     const record = this.store.readWorkerScope(workerId);
-    if (record === 'unknown') throw new WorkerScopeUnreadable();
+    if (record === 'unknown') throw new TaskScopeUnreadable();
     return record === 'absent' ? { workerId, cgroups: [], groups: [], jobs: [] } : record;
   }
 

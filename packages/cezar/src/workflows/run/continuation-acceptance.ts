@@ -15,7 +15,7 @@ import type { WorkflowDef } from '../types.ts';
 import type { RunModuleContext, StartRunInput } from './types.ts';
 import type { MaintenanceClaims } from './maintenance-claims.ts';
 import type { RunLine } from './run-line.ts';
-import type { WorkerExecutions } from './worker-executions.ts';
+import type { TaskExecutions } from './task-executions.ts';
 import type { QueuedInput } from './queued-input.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import type { WorktreeAutosave } from './worktree-autosave.ts';
@@ -49,7 +49,7 @@ interface ContinuationAcceptanceHost {
 
 export class ContinuationAcceptance {
   constructor(private readonly context: RunModuleContext, private readonly host: ContinuationAcceptanceHost,
-    private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: WorkerExecutions,
+    private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: TaskExecutions,
     private readonly queuedInput: QueuedInput, private readonly autoResumeScheduler: AutoResumeScheduler,
     private readonly worktreeAutosave: WorktreeAutosave, private readonly workerQuestions: WorkerQuestions,
     private readonly routedQuestionRefusal: string, private readonly restartContinuationPrompt: string) {}

@@ -12,6 +12,7 @@ import { realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { dataReadDirs, runDataDir } from '../project-paths.ts';
+import type { WorkerProcessRecord } from '../core/process-stat.ts';
 import { agentTmpDirMayExist, removeAgentTmpDir } from './agent-tmpdir.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { removeHistory } from './history-file.ts';
@@ -23,8 +24,9 @@ import { familyKey, rowFamily } from './run-claims.ts';
 import type { RunDatabase } from './run-database.ts';
 import { isLiveRecord, newestFirst, type ListOrder } from './run-row.ts';
 import { supervisedWorkers } from './supervised.ts';
+import { recordedHolders } from './task-resource-holders.ts';
 import type { RunTranscriptFacts } from './transcript-facts-topic.ts';
-import { workerEvidenceRunIds, type WorkerExecution } from './worker-execution.ts';
+import { workerIdentityRunIds, type WorkerExecution } from './worker-execution.ts';
 
 const MAX_RUNS_KEPT = 300;
 
@@ -55,7 +57,10 @@ export interface RetentionState {
   /** The worker deletion checks, in today's order (`store.workerExecutions`, hearsay-tools/squawk#4039). */
   workerDeletionEvidence(id: string): boolean;
   readonly workerResults: WorkerResults;
-  readWorkerExecution(id: string): WorkerExecution | undefined;
+  readTaskExecution(id: string): WorkerExecution | undefined;
+  readTaskExecutionState(id: string): WorkerExecution | 'absent' | 'unknown';
+  readTaskProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
+  taskScopeEmpty(id: string): boolean;
   identityPath(id: string): string;
   processesPath(id: string): string;
   scopePath(id: string): string;
@@ -74,20 +79,23 @@ export class RunRetentionTopic implements RunRetention {
     const run = this.state.peek(id);
     if (run?.delegation?.role === 'invalid') return false;
     if (run?.delegation?.role === 'worker') return supervisedWorkers(this.state, run).length === 0 && this.state.workerDeletionEvidence(id);
-    const privateWorkers = workerEvidenceRunIds(this.dataDir);
-    if (!privateWorkers || privateWorkers.includes(id)) return false;
-    if (run?.delegation?.role === 'root') {
-      if (run.delegation.finishRequestedAt && ['queued', 'running', 'waiting'].includes(run.status)) return false;
-      // Keep the parent's receipt and result ownership until each child history is explicitly removed.
-      if (this.state.listWorkersOf(id).length > 0) return false;
-      return run.delegation.receipts.every(receipt => {
-        if (this.state.hasRun(receipt.workerId) || receipt.deletion?.phase !== 'complete') return false;
-        // A pending parent deletion already validated the results before removing their bytes.
-        if (run.delegation?.role === 'root' && run.delegation.historyDeletion === 'pending') return true;
-        return this.state.workerResults.readDeletedWorkerResult(id, receipt.workerId) !== undefined;
-      });
-    }
+    const identityWorkers = workerIdentityRunIds(this.dataDir);
+    if (!identityWorkers || identityWorkers.includes(id)) return false;
+    if (!this.plainTaskSidecarsSafe(id)) return false;
+    if (run?.delegation?.role === 'root') return this.canDeleteRootRun(id, run.status, run.delegation);
     return this.state.listWorkersOf(id).length === 0;
+  }
+
+  private canDeleteRootRun(id: string, status: RunRecord['status'], delegation: Extract<DelegationState, { role: 'root' }>): boolean {
+    if (delegation.finishRequestedAt && ['queued', 'running', 'waiting'].includes(status)) return false;
+    // Keep the parent's receipt and result ownership until each child history is explicitly removed.
+    if (this.state.listWorkersOf(id).length > 0) return false;
+    return delegation.receipts.every(receipt => {
+      if (this.state.hasRun(receipt.workerId) || receipt.deletion?.phase !== 'complete') return false;
+      // A pending parent deletion already validated the results before removing their bytes.
+      if (delegation.historyDeletion === 'pending') return true;
+      return this.state.workerResults.readDeletedWorkerResult(id, receipt.workerId) !== undefined;
+    });
   }
 
   /** Delegated history deletion is synchronous and checkpointed; any failed byte/index removal remains retryable. */
@@ -100,7 +108,7 @@ export class RunRetentionTopic implements RunRetention {
         const receipt = parent.delegation.receipts.find(entry => entry.workerId === id)!;
         const result = this.state.workerResults.readWorkerResult(parent.id, id)!;
         const deletion = receipt.deletion ?? { phase: 'pending' as const, revision: result.revision,
-          resourceId: run.delegation.workspace.resourceId, generation: this.state.readWorkerExecution(id)!.generation };
+          resourceId: run.delegation.workspace.resourceId, generation: this.state.readTaskExecution(id)!.generation };
         this.state.commitDelegation([{ id: parent.id, delegation: { ...parent.delegation,
           receipts: parent.delegation.receipts.map(entry => entry.workerId === id ? { ...entry, deletion } : entry),
         } }]);
@@ -142,6 +150,7 @@ export class RunRetentionTopic implements RunRetention {
         for (const receipt of run.delegation.receipts) {
           rmSync(join(runDataDir(this.dataDir, receipt.workerId), 'runs', `${receipt.workerId}-results`), { recursive: true, force: true });
         }
+        this.removeTaskExecutionSidecars(id);
         this.state.commitIndex(new Map([[id, null]]));
       } else return false;
       removeAgentTmpDir(this.dataDir, id);
@@ -193,6 +202,7 @@ export class RunRetentionTopic implements RunRetention {
     try {
       this.removeHistoryFiles(id);
       rmSync(this.resultsDir(id), { recursive: true, force: true });
+      this.removeTaskExecutionSidecars(id);
     } catch (error) {
       console.warn(`[hsq] History cleanup of run ${id} is incomplete: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -248,6 +258,31 @@ export class RunRetentionTopic implements RunRetention {
       this.state.applyArchived(member, true);
       if (!deletionRefusal(member.id, 'archive-tmp', this.dataDir)) removeAgentTmpDir(this.dataDir, member.id);
     }
+  }
+
+  /** Non-worker sidecar gate (E4 Decision 4): absent or complete `.execution.json`, safe recorded
+   *  processes (absent when `.execution.json` is absent), and an empty scope. Legacy non-UUID IDs
+   *  cannot own sidecars. */
+  private plainTaskSidecarsSafe(id: string): boolean {
+    if (!z.uuid().safeParse(id).success) return true;
+    const execution = this.state.readTaskExecutionState(id);
+    if (execution === 'unknown') return false;
+    if (execution === 'absent') {
+      if (this.state.readTaskProcesses(id, '') !== 'absent') return false;
+    } else {
+      if (execution.phase !== 'complete') return false;
+      const processes = this.state.readTaskProcesses(id, execution.generation);
+      if (processes === 'unknown' || recordedHolders(processes) !== 'safe') return false;
+    }
+    return this.state.taskScopeEmpty(id);
+  }
+
+  /** Remove core task execution sidecars (`.processes.json`, `.scope.json`, `.execution.json`). */
+  private removeTaskExecutionSidecars(id: string): void {
+    if (!z.uuid().safeParse(id).success) return;
+    rmSync(this.state.processesPath(id), { force: true });
+    rmSync(this.state.scopePath(id), { force: true });
+    rmSync(this.state.executionPath(id), { force: true });
   }
 
   /** Same location `handoffPath()` in handoff.ts produces — inlined to keep

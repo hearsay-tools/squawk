@@ -15,7 +15,7 @@ export type RecoveryHost = ConstructorParameters<typeof RunRecovery>[4];
 export function recoveryOver(store: RunStore, overrides: Partial<RecoveryHost> = {}): { recovery: RunRecovery; host: RecoveryHost } {
   const host = unused<RecoveryHost>('RunRecovery.host', {
     waitEngine: unused<RecoveryHost['waitEngine']>('WaitEngine', { rearm: vi.fn(), cancelAll: vi.fn() }),
-    workerScratchCleanup: unused<RecoveryHost['workerScratchCleanup']>('WorkerScratchCleanup', { recover: vi.fn(), schedule: vi.fn() }),
+    workerScratchCleanup: unused<RecoveryHost['workerScratchCleanup']>('TaskScratchCleanup', { recover: vi.fn(), schedule: vi.fn() }),
     humanWaits: unused<RecoveryHost['humanWaits']>('HumanWaits', { unsurfacedHumanWait: () => undefined }),
     inboxClaims: unused<RecoveryHost['inboxClaims']>('InboxClaims', { armInboxClaimExpiry: vi.fn() }),
     isActive: () => false,
