@@ -85,7 +85,7 @@ import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegatio
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
  *  is one of the task's linked issue/PR tabs (#692). */
-export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | TaskItemTab
+export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab
 
 /** How many item tabs fit inline before the rest go into the "+N" menu (spec #692). */
 const MAX_INLINE_ITEM_TABS = 3
@@ -212,8 +212,8 @@ function DesktopHeaderStatus({
 }) {
   if (isDesktop && activitySlot) return <span ref={activitySlot} data-slot="run-status-slot" className="hidden" />
   // The same chip box as the Activity trigger (hearsay-tools/squawk#4665), so the status keeps its
-  // height and place on every tab. Session is not mounted here (another tab with the side pane
-  // off), so it opens nothing and has no chevron.
+  // height and place on every tab. It opens nothing and has no chevron: Session is not mounted
+  // (another tab with the side pane off), or the side pane already shows Activity beside it.
   return (
     <span data-slot="run-status-slot" className="hidden">
       <Pill
@@ -290,7 +290,7 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
  *  (hearsay-tools/cezarion#692): the inline
  *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
  *  which can sit past the right edge of the sideways-scrolling row. */
-function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
+function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, inlineItemTabs, overflowItemTabs, phoneBar, isDesktop, actions }: {
   run: ApiRun
   /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
   actions?: ReactNode
@@ -299,6 +299,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTa
   sessionBeside: boolean
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab: boolean
+  /** The Question tab shows: a question waits (`taskWaitsOnQuestion`). */
+  questionTab: boolean
   activeItem: TaskItemTab | null
   inlineItemTabs: TaskItemTab[]
   overflowItemTabs: TaskItemTab[]
@@ -319,14 +321,14 @@ function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTa
     row.addEventListener('scroll', update, { passive: true })
     update()
     return () => { observer.disconnect(); row.removeEventListener('scroll', update) }
-  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab])
+  }, [isDesktop, inlineItemTabs, overflowItemTabs, run.diffStat?.files, previewTab, questionTab])
   // The header stays mounted across a task's tabs, so the row keeps its scroll: whichever tab is
   // active comes into view, at either end (a linked item or Preview past the edge, Session back
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
   // becomes a tab only once `repoBase` resolves, and Preview only once health loads, so the active
   // link can appear after mount (review g3 #2).
   const activeKey = activeItem ? `${activeItem.kind}#${activeItem.number}` : String(tab)
-  const tabSignature = `${inlineItemTabs.map((item) => `${item.kind}#${item.number}`).join(',')}|${String(previewTab)}`
+  const tabSignature = `${inlineItemTabs.map((item) => `${item.kind}#${item.number}`).join(',')}|${String(previewTab)}|${String(questionTab)}`
   useEffect(() => {
     if (isDesktop) return
     tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -367,6 +369,14 @@ function RunTabs({ run, tab, sessionBeside, previewTab, activeItem, inlineItemTa
         Files
       </TabLink>
       {previewTab ? <PreviewTab run={run} active={tab === 'preview'} replace={phoneBar} /> : null}
+      {/* The open tab (hearsay-tools/squawk#4711): after the fixed tabs, before the linked items,
+          while a question waits. Its dot shows the question from every tab of the task. */}
+      {questionTab ? (
+        <TabLink to={`/tasks/${run.id}/question`} active={tab === 'question'} replace={phoneBar} label="Question, waiting for an answer">
+          Question
+          <StatusDot tone="pending" aria-hidden="true" data-slot="question-tab-dot" className="ml-1.5" />
+        </TabLink>
+      ) : null}
       {inlineItemTabs.map((item) => (
         <TabLink
           key={`${item.kind}-${item.number}`}
@@ -415,6 +425,7 @@ export function RunHeader({
   activity,
   sidePane,
   previewTab,
+  questionTab,
 }: {
   run: ApiRun
   tab?: RunTab
@@ -433,6 +444,8 @@ export function RunHeader({
   sidePane?: { on: boolean; onChange: (on: boolean) => void } | undefined
   /** The Preview tab shows: the run has a worktree and the host can preview. */
   previewTab?: boolean
+  /** The Question tab shows: a question waits, whoever answers it. */
+  questionTab?: boolean
 }) {
   const attention = deriveAttention(run)
   const flags = runActionFlags(run)
@@ -544,6 +557,7 @@ export function RunHeader({
           tab={tab}
           sessionBeside={sessionBeside === true}
           previewTab={previewTab === true}
+          questionTab={questionTab === true}
           activeItem={activeItem}
           inlineItemTabs={inlineItemTabs}
           overflowItemTabs={overflowItemTabs}

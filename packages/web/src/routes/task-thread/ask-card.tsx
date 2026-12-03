@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
@@ -13,12 +13,12 @@ import { AskAnswers } from './ask-answers'
 import { useAnswerDraft, useDropAnswerDraft, type AnswerDraft, type AskMode } from './answer-draft'
 import {
   AskCommentStep,
-  AskContextSheet,
   AskDeliveryNotices,
   AskFreeTextBody,
   DesktopStepPills,
   FoldedAskRow,
   PendingAskHeader,
+  ShowContextLink,
   ShowOriginLink,
   SingleAskFooterControls,
   SteppedFooterControls,
@@ -31,8 +31,8 @@ import type { AskClosedReason, ThreadAsk } from './thread-state'
 
 export type { FreeTextReplyRenderProps }
 
-/** Where a card shows: the transcript (context inline), Session's pinned card (context in a sheet),
- *  or the Question view (the view shows the context above the card). */
+/** Where a card shows: the transcript (context inline), Session's pinned card (`Show context` goes
+ *  to the Question tab), or the Question view (the view shows the context above the card). */
 export type AskCardSurface = 'transcript' | 'decision-zone' | 'question'
 
 /** The reply text a host keeps for the task (its composer draft), bound into `Write a reply`. */
@@ -44,7 +44,8 @@ export interface AskReplyDraft {
   clearSent: (sent: string) => void
 }
 
-/** The phone fold of the pinned card (hearsay-tools/squawk#4584); the host owns the state. */
+/** The fold of the pinned card: on a phone (hearsay-tools/squawk#4584), and on desktop beside the
+ *  side pane's Question view (hearsay-tools/squawk#4711). The host owns the state. */
 export interface AskCardFold {
   folded: boolean
   onFoldChange: (folded: boolean) => void
@@ -82,7 +83,7 @@ export function formatAskPayload(
  * The AskUser card (#473, unified decision surface in hearsay-tools/squawk#4374):
  * renders structured options (stepped `1 of N` for multi-question asks with an optional
  * trailing comment step), embeds free-text reply as a mode inside the same surface with one
- * send path, and opens long context in a non-destructive sheet without losing drafts. The
+ * send path, and sends long context to the Question tab, where the draft follows. The
  * answer draft belongs to the question id (`useAnswerDraft`), so every card of one question
  * shows the same draft (hearsay-tools/squawk#4730).
  */
@@ -128,10 +129,12 @@ export function AskCard({
   hideReplyBody?: boolean | undefined
   /** Optional shared delivery hook so option clicks and the reply composer share one in-flight guard. */
   delivery?: AskAnswerDelivery | undefined
-  /** `decision-zone` pins the card at the viewport bottom and opens context in a sheet; `question`
-   *  leaves the context to the Question view and always offers `Show where it was asked`. */
+  /** `decision-zone` pins the card at the viewport bottom and links its context to the Question
+   *  tab; `question` leaves the context to the Question view and always offers `Show where it was
+   *  asked`. */
   surface?: AskCardSurface | undefined
-  /** Given only for the pinned card on a phone: a one-row header with a fold control. */
+  /** Given only for the pinned card: on a phone a one-row header with a fold control; beside the
+   *  side pane's Question view, folded. */
   fold?: AskCardFold | undefined
 }) {
   useDropAnswerDraft(run.id, ask.id, ask.resolved)
@@ -214,9 +217,9 @@ function RoutedAsk({
   surface: AskCardSurface
   onShowOrigin: (() => void) | undefined
 }) {
-  const [contextOpen, setContextOpen] = useState(false)
-  const contextButtonRef = useRef<HTMLButtonElement>(null)
-  const hasSheetContext = surface === 'decision-zone' && Boolean(ask.context)
+  // The read-only card of a question routed to the parent (hearsay-tools/squawk#4711): E5 of
+  // hearsay-tools/squawk#4589 replaces it with the answer card; the Question tab and view stay.
+  const showContext = surface === 'decision-zone' && Boolean(ask.context)
   return (
     <div
       data-slot="ask-card"
@@ -228,19 +231,7 @@ function RoutedAsk({
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-link-foreground">The agent is asking its parent</span>
-        {hasSheetContext ? (
-          <Button
-            ref={contextButtonRef}
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-slot="ask-show-context"
-            className="ms-auto px-2 text-xs font-medium text-link-foreground underline underline-offset-4"
-            onClick={() => setContextOpen(true)}
-          >
-            Show context
-          </Button>
-        ) : null}
+        {showContext ? <ShowContextLink runId={runId} className="ms-auto" /> : null}
       </div>
       <div data-slot="ask-body" className="flex flex-col gap-3">
         {ask.questions.map((question, index) => (
@@ -280,18 +271,8 @@ function RoutedAsk({
           )}
           .
         </p>
-        {!hasSheetContext && onShowOrigin ? <ShowOriginLink onShowOrigin={onShowOrigin} className="ms-auto" /> : null}
+        {!showContext && onShowOrigin ? <ShowOriginLink onShowOrigin={onShowOrigin} className="ms-auto" /> : null}
       </div>
-      {hasSheetContext && ask.context ? (
-        <AskContextSheet
-          open={contextOpen}
-          onOpenChange={setContextOpen}
-          runId={runId}
-          context={ask.context}
-          onShowOrigin={onShowOrigin}
-          returnFocusRef={contextButtonRef}
-        />
-      ) : null}
     </div>
   )
 }
@@ -332,7 +313,6 @@ function usePendingAskState(
   const setFreeTextDraft = replyDraft?.onValueChange ?? setOwnFreeText
   const clearSentFreeText = replyDraft?.clearSent ?? (() => setOwnFreeText(''))
   useUnsentDraft(replyDraft === undefined && ownFreeText.trim() !== '')
-  const [contextOpen, setContextOpen] = useState(false)
 
   const onCommentStep = stepped && stepIndex === commentStepIndex
   const oneTap =
@@ -383,7 +363,7 @@ function usePendingAskState(
     delivery, blocked, questions, stepped, commentStepIndex,
     mode, setMode, stepIndex, setStepIndex, selections, otherAnswers, setOtherAnswers,
     additionalComment, setAdditionalComment, singleCommentOpen, setSingleCommentOpen,
-    freeTextDraft, setFreeTextDraft, contextOpen, setContextOpen,
+    freeTextDraft, setFreeTextDraft,
     onCommentStep, oneTap, setQuestion, clearOtherAnswer, selectOther,
     hasOtherAnswer, answeredCount, allAnswered, deliver, sendAll, sendFreeText,
   }
@@ -580,8 +560,7 @@ function PendingAskContent({
   useOnHostRecover(() => {
     setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
   })
-  const contextButtonRef = useRef<HTMLButtonElement>(null)
-  const hasSheetContext = surface === 'decision-zone' && Boolean(ask.context)
+  const contextRunId = surface === 'decision-zone' && ask.context ? run.id : undefined
   const replyDockedOutside = state.mode === 'reply' && hideReplyBody
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
   const folded = fold?.folded === true
@@ -618,8 +597,7 @@ function PendingAskContent({
           state={state}
           stepLabel={stepLabel}
           showModeSwitch={showModeSwitch}
-          hasSheetContext={hasSheetContext}
-          contextButtonRef={contextButtonRef}
+          contextRunId={contextRunId}
           onShowOrigin={onShowOrigin}
           onFold={fold ? () => fold.onFoldChange(true) : undefined}
           replyDockedOutside={replyDockedOutside}
@@ -628,17 +606,6 @@ function PendingAskContent({
           actionError={actionError}
         />
       )}
-
-      {hasSheetContext && ask.context ? (
-        <AskContextSheet
-          open={state.contextOpen}
-          onOpenChange={state.setContextOpen}
-          runId={run.id}
-          context={ask.context}
-          onShowOrigin={onShowOrigin}
-          returnFocusRef={contextButtonRef}
-        />
-      ) : null}
     </div>
   )
 }
@@ -648,8 +615,7 @@ function OpenPendingAsk({
   state,
   stepLabel,
   showModeSwitch,
-  hasSheetContext,
-  contextButtonRef,
+  contextRunId,
   onShowOrigin,
   onFold,
   replyDockedOutside,
@@ -660,8 +626,7 @@ function OpenPendingAsk({
   state: ReturnType<typeof usePendingAskState>
   stepLabel: string
   showModeSwitch: boolean
-  hasSheetContext: boolean
-  contextButtonRef: RefObject<HTMLButtonElement | null>
+  contextRunId: string | undefined
   onShowOrigin: (() => void) | undefined
   onFold: (() => void) | undefined
   replyDockedOutside: boolean
@@ -678,10 +643,8 @@ function OpenPendingAsk({
         onModeChange={state.setMode}
         showModeSwitch={showModeSwitch}
         stepLabel={stepLabel}
-        hasSheetContext={hasSheetContext}
-        showContextButtonRef={contextButtonRef}
-        onOpenContext={() => state.setContextOpen(true)}
-        onShowOrigin={!hasSheetContext ? onShowOrigin : undefined}
+        contextRunId={contextRunId}
+        onShowOrigin={contextRunId === undefined ? onShowOrigin : undefined}
         onFold={onFold}
       />
 

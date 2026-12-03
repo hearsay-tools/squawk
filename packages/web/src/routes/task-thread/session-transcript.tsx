@@ -38,6 +38,8 @@ import type { ThreadAsk, ThreadPermission, ThreadEntry, ThreadPreviewServer, Thr
 import { usePreviewPane } from './preview/preview-state'
 import { PreviewServerCard } from './preview/server-card'
 import { useHealth } from '@/api/queries'
+import type { RunHistoryState } from '@/api/run-history'
+import { pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { conversationDeliveryLabel, type RecipientBackendMap, type TaskTitleMap } from './conversation-presentation'
 import { ConversationNavigation, type ConversationTarget } from './conversation-navigation'
 
@@ -146,6 +148,27 @@ function stablePresentedEntries(source: readonly ThreadEntry[], next: readonly T
   })) return previous
   presentedEntries.set(source, next)
   return next
+}
+
+/** The pending question as the history says it: its `ask.requested` (progressive history) or the
+ *  open card of the thread, and whether the current context still loads. */
+export function pendingThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState) {
+  const pendingAsk = history ? pendingAskOf(history.currentEvents) : undefined
+  const transcriptAsk = history
+    ? pendingAsk !== undefined
+    : currentThread.turns.some(turn => turn.items.some(item => item.kind === 'ask' && !item.resolved))
+  const pendingAskId = history
+    ? pendingAsk?.requestId
+    : currentThread.turns.flatMap(turn => turn.items).reverse().find(item => item.kind === 'ask' && !item.resolved)?.id
+  const historyLoading = history !== undefined && (history.isPending || history.contextPending)
+  return { pendingAsk, transcriptAsk, pendingAskId, historyLoading }
+}
+
+/** The question pinned under the transcript: the open card the current context names. None while
+ *  the context loads. Session's pinned card and the Question view read it. */
+export function pinnedThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState): ThreadAsk | undefined {
+  const { pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread)
+  return findPendingThreadAsk(currentThread, historyLoading ? undefined : (pendingAskId ?? null))
 }
 
 /** Look up the active unresolved ask from compact current state without rendering it as a transcript row. */

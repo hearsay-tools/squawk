@@ -27,6 +27,7 @@ const input = (change: Partial<TaskPageInput> = {}): TaskPageInput => ({
   wide: true,
   preview: true,
   report: false,
+  question: false,
   ...change,
 })
 
@@ -184,6 +185,89 @@ describe('task page state restore (hearsay-tools/squawk#4695)', () => {
     localStorage.setItem(OLD_SPLIT_KEY, 'on')
     expect(readSidePane()).toBe(false)
     expect(deriveTaskPage(input({ sidePane: readSidePane() }))).toMatchObject({ side: null, switch: 'off' })
+  })
+})
+
+/** The Question rows of the State restore table (hearsay-tools/squawk#4711). The folded row, the
+ *  drafts and the routed card are pinned in `question-tab.test.tsx`. */
+describe('task page state restore: the Question tab (hearsay-tools/squawk#4711)', () => {
+  it('Open /tasks/:id/question, a question waits, side pane off: the Question view, whole page', () => {
+    expect(deriveTaskPage(input({ route: 'question', question: true }))).toEqual({
+      route: 'question',
+      redirect: false,
+      main: 'route',
+      side: null,
+      pane: null,
+      switch: 'off',
+      remember: null,
+      preview: null,
+    })
+  })
+
+  it('Open /tasks/:id/question, a question waits, side pane on, saved tab Changes: Session and the Question view; the saved tab stays Changes', () => {
+    expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true, savedSideTab: 'changes' }))).toMatchObject({
+      route: 'question',
+      main: 'session',
+      side: 'question',
+      pane: 'question',
+      switch: 'on',
+      remember: null,
+    })
+  })
+
+  it('Open /tasks/:id/question; no question waits: /tasks/:id with a replaced entry, after the run loads; with the side pane on, Session and the saved side tab', () => {
+    expect(deriveTaskPage(input({ route: 'question', question: undefined }))).toMatchObject({ route: 'question', redirect: false, main: 'route' })
+    expect(deriveTaskPage(input({ route: 'question', question: false }))).toMatchObject({ route: 'session', redirect: true, main: 'session', side: null })
+    expect(deriveTaskPage(input({ route: 'question', question: false, sidePane: true, savedSideTab: 'activity' }))).toMatchObject({
+      route: 'session',
+      redirect: true,
+      main: 'session',
+      side: 'activity',
+      remember: null,
+    })
+  })
+
+  it('The question is answered while /tasks/:id/question shows: the same, /tasks/:id', () => {
+    const before = deriveTaskPage(input({ route: 'question', question: true, sidePane: true, savedSideTab: 'preview' }))
+    const after = deriveTaskPage(input({ route: 'question', question: false, sidePane: true, savedSideTab: 'preview' }))
+    expect(before).toMatchObject({ redirect: false, side: 'question' })
+    expect(after).toMatchObject({ redirect: true, route: 'session', side: 'preview' })
+  })
+
+  it('A second question arrives while /tasks/:id/question shows the first, now answered: no navigation', () => {
+    // The record still asks, for the new question: the route stays and the view shows it.
+    expect(deriveTaskPage(input({ route: 'question', question: true }))).toMatchObject({ route: 'question', redirect: false })
+  })
+
+  it('Open /tasks/:id/question below 1280 px, side pane on: the Question view, whole page; Session is not mounted', () => {
+    expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true, wide: false }))).toMatchObject({
+      main: 'route',
+      side: null,
+      pane: null,
+      switch: 'hidden',
+      remember: null,
+    })
+  })
+
+  it('A routed question waits: the Question tab reads the same record, so the route shows', () => {
+    // A worker's routed question keeps its open human wait (`taskWaitsOnQuestion`).
+    expect(deriveTaskPage(input({ route: 'question', question: true, sidePane: true }))).toMatchObject({ side: 'question', redirect: false })
+  })
+
+  it('the switch on the Question tab turns the side pane on with the Question view; the saved side tab does not change', () => {
+    rememberSideTab('changes')
+    const page = deriveTaskPage(input({ route: 'question', question: true, sidePane: true, savedSideTab: readSideTab() }))
+    expect(page).toMatchObject({ side: 'question', switch: 'on', remember: null })
+    expect(readSideTab()).toBe('changes')
+  })
+
+  it('a saved side tab that reads question is not a fixed tab: Session and Changes', () => {
+    expect(deriveTaskPage(input({ sidePane: true, savedSideTab: 'question', question: true }))).toMatchObject({ side: 'changes' })
+  })
+
+  it('reads /tasks/:id/question as the Question tab', () => {
+    expect(taskRouteTab('/tasks/t1/question')).toBe('question')
+    expect(taskRouteTab('/p/cezar/tasks/t1/question')).toBe('question')
   })
 })
 

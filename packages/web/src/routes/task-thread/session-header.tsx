@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 /**
@@ -14,10 +14,19 @@ export interface SessionHeaderSlots {
   mobile: HTMLElement | null
   /** Session's handler for "Mark unread", set while Session is mounted. */
   markedUnread: { current: (() => void) | null }
-  /** A subagent row outside Session asked for that agent's sheet (hearsay-tools/squawk#4726):
-   *  Session's opener while it is mounted, else the task and agent it opens when it mounts. The
-   *  layout outlives a task switch, so the request names its task. */
-  openAgent: { current: ((agentId: string) => void) | null; pending: { runId: string; agentId: string } | undefined }
+  /** A subagent row outside Session asked for that agent's sheet (hearsay-tools/squawk#4726). */
+  openAgent: SessionRequest<string>
+  /** The Question view's `Show where it was asked` (hearsay-tools/squawk#4711): Session reveals
+   *  the pending question's place in its transcript. */
+  revealAsk: SessionRequest<true>
+}
+
+/** A request to Session from outside it: Session's handler while it is mounted, else the task
+ *  and value it takes when it mounts. The layout outlives a task switch, so the request names its
+ *  task. */
+export interface SessionRequest<T> {
+  current: ((value: T) => void) | null
+  pending: { runId: string; value: T } | undefined
 }
 
 /** The callback refs the header puts on its two status slots. */
@@ -26,7 +35,10 @@ export interface SessionHeaderRegister {
   mobile: (element: HTMLElement | null) => void
 }
 
-const NO_SLOTS: SessionHeaderSlots = { desktop: null, mobile: null, markedUnread: { current: null }, openAgent: { current: null, pending: undefined } }
+const NO_SLOTS: SessionHeaderSlots = {
+  desktop: null, mobile: null, markedUnread: { current: null },
+  openAgent: { current: null, pending: undefined }, revealAsk: { current: null, pending: undefined },
+}
 
 export const SessionHeaderContext = createContext<SessionHeaderSlots>(NO_SLOTS)
 
@@ -36,8 +48,9 @@ export function useSessionHeaderSlots(): { register: SessionHeaderRegister; valu
   const [mobile, setMobile] = useState<HTMLElement | null>(null)
   const markedUnread = useRef<(() => void) | null>(null)
   const openAgent = useRef<SessionHeaderSlots['openAgent']>({ current: null, pending: undefined }).current
+  const revealAsk = useRef<SessionHeaderSlots['revealAsk']>({ current: null, pending: undefined }).current
   const register = useMemo(() => ({ desktop: setDesktop, mobile: setMobile }), [])
-  const value = useMemo(() => ({ desktop, mobile, markedUnread, openAgent }), [desktop, mobile, openAgent])
+  const value = useMemo(() => ({ desktop, mobile, markedUnread, openAgent, revealAsk }), [desktop, mobile, openAgent, revealAsk])
   return { register, value }
 }
 
@@ -56,34 +69,54 @@ export function useSessionMarkedUnread(onMarkedUnread: () => void): void {
   }, [markedUnread])
 }
 
-/** Ask Session for a subagent's sheet: now while Session is mounted, else when it mounts. Until
- *  slice 8 (hearsay-tools/squawk#4712) Session owns the sheet, so the Activity tab's rows go
- *  to `/tasks/:id` and open it there, as a row in the Activity popover does. */
-export function useRequestSessionAgent(runId: string | undefined): (agentId: string) => void {
-  const { openAgent } = useContext(SessionHeaderContext)
-  return useMemo(() => (agentId: string) => {
-    if (openAgent.current) openAgent.current(agentId)
-    else if (runId !== undefined) openAgent.pending = { runId, agentId }
-  }, [openAgent, runId])
+/** Send a request to Session: now while Session is mounted, else when it mounts. */
+function useRequestSession<T>(request: SessionRequest<T>, runId: string | undefined): (value: T) => void {
+  return useMemo(() => (value: T) => {
+    if (request.current) request.current(value)
+    else if (runId !== undefined) request.pending = { runId, value }
+  }, [request, runId])
 }
 
-/** Session's opener for an agent sheet that a row outside Session asks for, from its mount: it
- *  takes the agent asked for before it mounted, when the request names this task. Session's
- *  mount ends any request, so another task's request never opens a sheet later. */
-export function useSessionAgentRequests(runId: string, open: (agentId: string) => void): void {
-  const { openAgent } = useContext(SessionHeaderContext)
-  const handler = useRef(open)
-  handler.current = open
+/** Session's handler for a request from outside it, from its mount: it takes the request sent
+ *  before it mounted, when the request names this task. Session's mount ends any request, so
+ *  another task's request never acts later. */
+function useSessionRequests<T>(request: SessionRequest<T>, runId: string, handle: (value: T) => void): void {
+  const handler = useRef(handle)
+  handler.current = handle
   useEffect(() => {
-    const call = (agentId: string) => handler.current(agentId)
-    openAgent.current = call
-    const pending = openAgent.pending
-    openAgent.pending = undefined
-    if (pending?.runId === runId) call(pending.agentId)
+    const call = (value: T) => handler.current(value)
+    request.current = call
+    const pending = request.pending
+    request.pending = undefined
+    if (pending?.runId === runId) call(pending.value)
     return () => {
-      if (openAgent.current === call) openAgent.current = null
+      if (request.current === call) request.current = null
     }
-  }, [openAgent, runId])
+  }, [request, runId])
+}
+
+/** Ask Session for a subagent's sheet. Until slice 8 (hearsay-tools/squawk#4712) Session owns
+ *  the sheet, so the Activity tab's rows go to `/tasks/:id` and open it there, as a row in the
+ *  Activity popover does. */
+export function useRequestSessionAgent(runId: string | undefined): (agentId: string) => void {
+  return useRequestSession(useContext(SessionHeaderContext).openAgent, runId)
+}
+
+/** Session's opener for an agent sheet that a row outside Session asks for. */
+export function useSessionAgentRequests(runId: string, open: (agentId: string) => void): void {
+  useSessionRequests(useContext(SessionHeaderContext).openAgent, runId, open)
+}
+
+/** Ask Session to reveal the pending question's place in its transcript: the Question view on
+ *  the whole page goes to `/tasks/:id` and Session reveals it once it mounts. */
+export function useRequestSessionReveal(runId: string | undefined): () => void {
+  const request = useRequestSession(useContext(SessionHeaderContext).revealAsk, runId)
+  return useCallback(() => request(true), [request])
+}
+
+/** Session's reveal of the pending question's place, for a request from outside it. */
+export function useSessionRevealRequests(runId: string, reveal: () => void): void {
+  useSessionRequests(useContext(SessionHeaderContext).revealAsk, runId, reveal)
 }
 
 /** Session's half: its triggers, rendered into whichever header slot exists. */

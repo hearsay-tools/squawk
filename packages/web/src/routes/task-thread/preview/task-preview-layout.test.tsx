@@ -97,7 +97,7 @@ vi.mock('../task-thread', () => ({ TaskThreadRoute: () => <SessionTab /> }))
 
 /** The header's props, as data the tests read. The real header has its own tests. */
 vi.mock('../run-header', () => ({
-  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab }: {
+  RunHeader: ({ run, tab, sessionBeside, pinned, activity, onMarkedUnread, sidePane, previewTab, questionTab }: {
     run: { id: string }
     tab: string | { kind: string; number: number }
     sessionBeside?: boolean
@@ -106,6 +106,7 @@ vi.mock('../run-header', () => ({
     onMarkedUnread?: () => void
     sidePane?: { on: boolean; onChange: (on: boolean) => void }
     previewTab?: boolean
+    questionTab?: boolean
   }) => {
     useEffect(() => void state.headerMounts.push(run.id), [])
     return <header
@@ -115,6 +116,7 @@ vi.mock('../run-header', () => ({
       data-beside={String(Boolean(sessionBeside))}
       data-pinned={String(Boolean(pinned))}
       data-preview-tab={String(Boolean(previewTab))}
+      data-question-tab={String(Boolean(questionTab))}
     >
       {activity ? <span data-testid="status-slot" ref={activity.desktop} /> : <span data-testid="static-chip" />}
       <button type="button" onClick={onMarkedUnread}>Mark unread</button>
@@ -207,7 +209,7 @@ function Probe() {
   return <nav>
     <span data-testid="path">{location.pathname}</span>
     <span data-testid="nav">{type}</span>
-    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r2')}
+    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/question')}{go('/tasks/r1/report?artifact=a1')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -218,6 +220,7 @@ function taskRoutes(path: string) {
     <Route path="activity/*" element={<TaskActivityView placement="page" />} />
     <Route path="changes" element={<Tab name="changes" />} />
     <Route path="files" element={<Tab name="files" />} />
+    <Route path="question" element={<Tab name="question" />} />
     <Route path="commits" element={<Tab name="commits" />} />
     <Route path="report" element={<Tab name="report" />} />
     <Route path="pr/:number" element={<Tab name="pr" />} />
@@ -994,3 +997,83 @@ describe('the review strip (hearsay-tools/squawk#4375)', () => {
     expect(document.querySelector('[data-slot="review-strip"]')).toBeNull()
   })
 })
+
+describe('the Question tab (hearsay-tools/squawk#4711)', () => {
+  const asking = () => { state.runs.r1 = { id: 'r1', worktreePath: '/w', previewServers: [], waits: [makeHumanWait()] } }
+
+  it('switch off: /tasks/:id/question shows the Question view on the whole page, bounded like Session, under the Question tab', async () => {
+    asking()
+    const setOwner = vi.fn()
+    renderAt('/tasks/r1/question', setOwner)
+    expect((await screen.findByTestId('tab')).textContent).toBe('question')
+    expect(header().dataset.tab).toBe('question')
+    expect(header().dataset.questionTab).toBe('true')
+    expect(header().dataset.pinned).toBe('true')
+    expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
+    expect(setOwner).toHaveBeenLastCalledWith(true)
+    expect(sessionMounts()).toBe(0)
+  })
+
+  it('shows the tab on every task tab while a question waits, and none without one', async () => {
+    asking()
+    renderAt('/tasks/r1/changes')
+    await screen.findByTestId('tab')
+    expect(header().dataset.questionTab).toBe('true')
+    cleanup()
+    state.runs = {}
+    renderAt('/tasks/r1/changes')
+    await screen.findByTestId('tab')
+    expect(header().dataset.questionTab).toBe('false')
+  })
+
+  it('/tasks/:id/question with no pending question goes to /tasks/:id and replaces the entry', async () => {
+    renderAt('/tasks/r1/question')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+  })
+
+  it('waits for the run before it decides, so a loading run does not leave /tasks/:id/question', async () => {
+    state.runLoading = true
+    renderAt('/tasks/r1/question')
+    expect((await screen.findByTestId('tab')).textContent).toBe('question')
+    expect(path()).toBe('/tasks/r1/question')
+  })
+
+  it('switch on: the Question view beside Session, with the saved side tab unchanged; answered, the side pane shows the saved side tab at /tasks/:id', async () => {
+    asking()
+    rememberSidePane(true)
+    rememberSideTab('activity')
+    const view = renderAt('/tasks/r1/question')
+    expect((await screen.findByTestId('tab')).textContent).toBe('session')
+    expect(sidePane()?.dataset.tab).toBe('question')
+    expect(header().dataset.tab).toBe('question')
+    expect(header().dataset.beside).toBe('true')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    state.runs = {}
+    view.rerenderAt()
+    expect(await screen.findByText('activity for r1')).toBeTruthy()
+    expect(path()).toBe('/tasks/r1')
+    expect(screen.getByTestId('nav').textContent).toBe('REPLACE')
+    expect(sessionMounts()).toBe(1)
+  })
+
+  it('a click on the Question tab beside Session keeps Session mounted, and the switch turns it off to /tasks/:id', async () => {
+    asking()
+    rememberSidePane(true)
+    renderAt('/tasks/r1')
+    expect(await screen.findByText('changes pane for r1')).toBeTruthy()
+    go('/tasks/r1/question')
+    await waitForQuestionSlot()
+    fireEvent.click(switchButton()!)
+    expect(path()).toBe('/tasks/r1')
+    expect(sidePane()).toBeNull()
+    expect(sessionMounts()).toBe(1)
+  })
+})
+
+async function waitForQuestionSlot() {
+  await screen.findByText('Loading the question…')
+  expect(sidePane()?.dataset.tab).toBe('question')
+}
+

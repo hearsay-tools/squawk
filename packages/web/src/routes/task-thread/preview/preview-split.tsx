@@ -2,7 +2,7 @@ import './preview.css'
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
 import { clampPanePercent as clamp, MAX_PANE_PERCENT as MAX_PERCENT, MIN_PANE_PERCENT as MIN_PERCENT } from './preview-memory'
-import type { SideTab } from './task-page'
+import type { PaneTab } from './task-page'
 import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from './use-media-query'
 
 /**
@@ -15,8 +15,8 @@ import { PREVIEW_DOCK_QUERY, PREVIEW_PHONE_QUERY, useMediaQuery } from './use-me
  * live stream survive a report and every change of the side tab.
  */
 
-/** What the right-hand pane shows: a side tab, or the report over it. */
-export type SplitPaneKind = 'report' | SideTab
+/** What the right-hand pane shows: a side tab, the Question view, or the report over it. */
+export type SplitPaneKind = 'report' | PaneTab
 
 const KEY_STEP = 2
 

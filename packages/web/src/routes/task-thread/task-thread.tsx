@@ -22,7 +22,6 @@ import {
   useSendMessage,
 } from '@/api/queries'
 import type { RunHistoryState } from '@/api/run-history'
-import { pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { removedRunnerMessage } from '@open-mercato/cezar-api-client/contract/runner'
 import { asksQuestion } from '@open-mercato/cezar-api-client/contract/waits'
 import { runTitle } from '@/lib/task-groups'
@@ -45,7 +44,7 @@ import { SubagentSheet } from './subagent-sheet'
 import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
-import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread } from './session-header'
+import { SessionHeaderPortal, useSessionAgentRequests, useSessionMarkedUnread, useSessionRevealRequests } from './session-header'
 import { DesktopActivityHeaderControl, MobileActivityHeaderControl } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
@@ -66,6 +65,7 @@ import {
   buildTranscriptRows,
   findPendingThreadAsk,
   mainTranscriptSections,
+  pendingThreadAsk,
   type TranscriptMessageActions,
 } from './session-transcript'
 import { recipientBackendsFromRuns, titlesFromRuns } from './conversation-presentation'
@@ -221,6 +221,8 @@ export function ThreadView({
     [currentThread, sectionsAskId],
   )
   const pendingQuestions = pinnedAsk?.questions.length ?? 0
+  // While the side pane shows the Question view, Session's card is its folded row (hearsay-tools/squawk#4711).
+  const paneKind = useSplitPaneKind()
   const askFold = usePendingAskFold(pinnedAsk)
   const openAsk = askFold.open
   const sections = useMemo(
@@ -253,6 +255,8 @@ export function ThreadView({
   const viewportRef = useSessionViewport()
   const navigationRef = useRef({ reveal: revealOrigin.reveal })
   navigationRef.current = { reveal: revealOrigin.reveal }
+  // The Question view on the whole page asked for the question's place before Session mounted.
+  useSessionRevealRequests(run.id, () => navigationRef.current.reveal())
 
   const focusPinnedQuestion = useCallback(() => {
     openAsk()
@@ -331,6 +335,8 @@ export function ThreadView({
             run={run}
             thread={thread}
             pinnedAsk={pinnedAsk}
+            pinnedLoading={historyLoading}
+            besideQuestion={paneKind === 'question'}
             pendingQuestions={pendingQuestions}
             scroll={scroll}
             onJump={() => {
@@ -448,18 +454,6 @@ function useQueuedMessageActions(
 }
 
 /** Compact current-state context is authoritative while history pages may contain old asks. */
-function pendingThreadAsk(history: RunHistoryState | undefined, currentThread: ThreadState) {
-  const pendingAsk = history ? pendingAskOf(history.currentEvents) : undefined
-  const transcriptAsk = history
-    ? pendingAsk !== undefined
-    : currentThread.turns.some(turn => turn.items.some(item => item.kind === 'ask' && !item.resolved))
-  const pendingAskId = history
-    ? pendingAsk?.requestId
-    : currentThread.turns.flatMap(turn => turn.items).reverse().find(item => item.kind === 'ask' && !item.resolved)?.id
-  const historyLoading = history !== undefined && (history.isPending || history.contextPending)
-  return { pendingAsk, transcriptAsk, pendingAskId, historyLoading }
-}
-
 function threadContinuation(
   sessionOpen: boolean,
   queued: boolean,
