@@ -106,9 +106,23 @@ export class TranscriptFactsIndex {
     this.dirty.set(runId, entry);
     this.dirtyWrite ??= setImmediate(() => {
       this.dirtyWrite = undefined;
-      for (const [id, dirty] of this.dirty) if (this.entries.get(id) === dirty) this.persist(id, dirty);
-      this.dirty.clear();
+      this.writeDirty();
     });
+  }
+
+  /** No caller waits on this turn's writes, so no error may escape them. A write that failed and
+   *  left its temp file drops the entry, as `recordWrite` does: the next read rebuilds it. */
+  private writeDirty(): void {
+    for (const [runId, entry] of this.dirty) {
+      if (this.entries.get(runId) !== entry) continue;
+      try {
+        this.persist(runId, entry);
+      } catch (error) {
+        this.entries.delete(runId);
+        this.warnWrite(runId, (error as Error).message);
+      }
+    }
+    this.dirty.clear();
   }
 
   /** The compressor archived `plain` as a `.br` with `stamp`. */

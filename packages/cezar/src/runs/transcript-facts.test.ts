@@ -317,6 +317,29 @@ describe('transcript facts sidecar', () => {
     expect(writes.count).toBe(2);
   });
 
+  it('contains a deferred write whose temp file can be neither written nor removed', async () => {
+    const index = new TranscriptFactsIndex(dataDir);
+    append(index, ev('text', { text: 'hi' }));
+    const denied = Object.assign(new Error('read-only facts directory'), { code: 'EACCES' });
+    const { writeFileSync: write, rmSync: remove } = fs;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((path, ...args) => {
+      if (String(path).endsWith('.tmp')) throw denied;
+      return write(path, ...args);
+    });
+    vi.spyOn(fs, 'rmSync').mockImplementation((path, ...args) => {
+      if (String(path).endsWith('.tmp')) throw denied;
+      return remove(path, ...args);
+    });
+    syncBuiltinESMExports();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    append(index, ev('conversation-message', { projectionId: 'p:1' }));
+    await nextTurn();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('read-only facts directory'));
+    restoreTranscriptReads();
+    // The dropped entry is rebuilt from the transcript.
+    expect(index.get(id)?.projectionIds).toEqual(['p:1']);
+  });
+
   it('writes no changed facts of a forgotten run', async () => {
     const index = new TranscriptFactsIndex(dataDir);
     append(index, ev('text', { text: 'hi' }));
