@@ -5,11 +5,13 @@ import {
   STEP_STATUS,
 } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
 import {
+  makeHumanWait,
   WAIT_KIND,
   WAIT_PHASE,
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
+import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits';
 import { QueryClientProvider } from '@tanstack/react-query'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -1174,23 +1176,24 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     expect(previewLink()?.querySelector('[data-slot="preview-live-dot"]')?.getAttribute('data-tone')).toBe('success')
   })
 
+  const renderQuestionTab = (tab: RunTab, subject: ApiRun = withWorktree([5173]), questionTab = true) => {
+    stubFetch()
+    const value: PreviewPane = { open: false, live: false, openPane: vi.fn() }
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <PreviewPaneContext.Provider value={value}>
+          <MemoryRouter initialEntries={['/tasks/r1']}>
+            <Routes>
+              <Route path="/tasks/:id" element={<RunHeader run={subject} tab={tab} previewTab questionTab={questionTab} />} />
+            </Routes>
+          </MemoryRouter>
+        </PreviewPaneContext.Provider>
+      </QueryClientProvider>,
+    )
+  }
+
   // hearsay-tools/squawk#4711: the open tab sits after the fixed tabs and before the linked items.
   it('shows the Question tab with its pending dot after Preview while a question waits, current only on the Question tab', () => {
-    const renderQuestionTab = (tab: RunTab) => {
-      stubFetch()
-      const value: PreviewPane = { open: false, live: false, openPane: vi.fn() }
-      render(
-        <QueryClientProvider client={createQueryClient()}>
-          <PreviewPaneContext.Provider value={value}>
-            <MemoryRouter initialEntries={['/tasks/r1']}>
-              <Routes>
-                <Route path="/tasks/:id" element={<RunHeader run={withWorktree([5173])} tab={tab} previewTab questionTab />} />
-              </Routes>
-            </MemoryRouter>
-          </PreviewPaneContext.Provider>
-        </QueryClientProvider>,
-      )
-    }
     renderQuestionTab('changes')
     expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
       'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173', 'Question, waiting for an answer',
@@ -1202,6 +1205,18 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     cleanup()
     renderQuestionTab('question')
     expect(tabRow().getByRole('link', { name: /^Question/ }).getAttribute('aria-current')).toBe('page')
+  })
+
+  // A routed question keeps its open wait with its card; only the transcript says where it went
+  // (`worker-question-routed`). The task layout reads `questionWaits(run)` for the tab.
+  it.each([
+    { name: "the agent's question, routed to its parent", source: WAIT_SOURCE.agent },
+    { name: "Squawk's fallback question a worker routes to its parent", source: WAIT_SOURCE.cezar },
+  ])("State restore row 'A routed question waits': the Question tab shows with its pending dot ($name)", ({ source }) => {
+    const routed = { ...withWorktree([5173]), waits: [makeHumanWait({ source, phase: WAIT_PHASE.open, questions: [{ header: 'Pick', question: 'Which way?' }], askSeq: 2 })] }
+    renderQuestionTab('session', routed, questionWaits(routed))
+    const question = tabRow().getByRole('link', { name: 'Question, waiting for an answer' })
+    expect(question.querySelector('[data-slot="question-tab-dot"]')?.getAttribute('data-tone')).toBe('pending')
   })
 
   it('has no Question tab while no question waits', async () => {

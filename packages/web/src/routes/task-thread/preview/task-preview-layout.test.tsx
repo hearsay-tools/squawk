@@ -1262,6 +1262,34 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     expect(header().dataset.questionTab).toBe('false')
   })
 
+  // Planner decision 7: the old endless loading line. A wait with no card asks no question, so once
+  // the run has loaded, the Question view and its loading line never show, whole page or beside Session.
+  it.each([
+    { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'], askSeq: 2 } },
+    { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'], askSeq: 2 } },
+    { name: 'a cezar_ask wait before its turn end shows the card', wait: { questions: card } },
+  ].flatMap(row => [{ ...row, sidePane: false }, { ...row, sidePane: true }]))("State restore row 'Open /tasks/:id/question; no question waits' ($name, side pane on: $sidePane): 'Loading the question…' never shows once the run has loaded", async ({ wait, sidePane: on }) => {
+    rememberSidePane(on)
+    waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
+    state.runLoading = true
+    const view = renderAt('/tasks/r1/question')
+    expect((await screen.findAllByTestId('tab')).length).toBeGreaterThan(0)
+    const seen: string[] = []
+    const observer = new MutationObserver(() => { if (document.body.textContent?.includes('Loading the question…')) seen.push(path() ?? '') })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    mounts.mockClear()
+    state.runLoading = false
+    view.rerenderAt()
+    expect(screen.queryByText('Loading the question…')).toBeNull()
+    await waitFor(() => expect(path()).toBe('/tasks/r1'))
+    await act(async () => {})
+    observer.disconnect()
+    expect(seen).toEqual([])
+    expect(screen.queryByText('Loading the question…')).toBeNull()
+    // The Question route never mounts after the run has loaded, so its own loading line cannot show.
+    expect(mounts.mock.calls.filter(([name]) => name === 'question')).toEqual([])
+  })
+
   it('waits for the run before it decides, so a loading run does not leave /tasks/:id/question', async () => {
     state.runLoading = true
     renderAt('/tasks/r1/question')
