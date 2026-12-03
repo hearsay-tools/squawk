@@ -1,0 +1,111 @@
+// real-clock: the report timestamps are fixed row data; no code compares them with the current day.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { FeatureAvailability } from '@/lib/capabilities'
+import { useTaskReports } from './reports'
+const live = vi.hoisted(() => ({ topics: new Map<string, (value: unknown) => void>(), availability: 'available' as FeatureAvailability }))
+vi.mock('./ws', () => ({ subscribeTopic: (topic: string, listener: (value: unknown) => void) => { live.topics.set(topic, listener); return () => live.topics.delete(topic) } }))
+vi.mock('./live-coordinator', () => ({ liveTransport: () => 'topics', onLiveTransport: () => { return () => {} } }))
+vi.mock('./live-reads', () => ({ subscribeLiveRead: () => { throw new Error('topics transport only') } }))
+vi.mock('@/lib/capabilities', () => ({ useReportsAvailability: () => live.availability }))
+
+const runId = '93d9b907-7b9c-4cdb-bac4-414f40ab64eb'
+const state = { epoch: 'a38758b1-daa2-48e0-a9ac-021da66a264e', generation: 0, metadataGeneration: 0 }
+const report = (id: string, createdAt: string): Report => ({ id, runId, name: `${id}.html`, title: id, createdAt, size: 1, taskTitle: 'Task', taskStatus: RUN_STATUS.running })
+const A = report('a38758b1-daa2-48e0-a9ac-021da66a2601', '2026-12-03T10:00:03.000Z')
+const B = report('a38758b1-daa2-48e0-a9ac-021da66a2602', '2026-12-03T10:00:02.000Z')
+const C = report('a38758b1-daa2-48e0-a9ac-021da66a2603', '2026-12-03T10:00:01.000Z')
+const body = (reports: Report[], nextCursor: string | null = null) => new Response(JSON.stringify({ reports, total: reports.length, nextCursor }))
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); live.topics.clear(); live.availability = 'available'; setApiScope(null) })
+
+function mount() {
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  return { client, ...renderHook(() => useTaskReports(runId), { wrapper }) }
+}
+const query = (call: unknown[]) => new URL(String(call[0]), 'http://localhost').searchParams
+
+it('reads every page of one task\'s reports under the task-scoped shelf key', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(body([A, B], 'next')).mockResolvedValueOnce(body([C]))
+  vi.stubGlobal('fetch', fetch)
+  const { client, result } = mount()
+  // bound: React must deliver both pages to the hook.
+  await waitFor(() => expect(result.current.status).toBe('success'))
+  expect(result.current.reports).toEqual([A, B, C])
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(query(fetch.mock.calls[0]!).get('runId')).toBe(runId)
+  expect(query(fetch.mock.calls[0]!).get('q')).toBe('')
+  expect(query(fetch.mock.calls[1]!).get('before')).toBe('next')
+  expect(client.getQueryData(['P', 'reports', '', { runId }])).toBeTruthy()
+  expect(client.getQueryData(['P', 'reports', ''])).toBeUndefined()
+  client.clear()
+})
+
+it('adds a published report and drops a deleted one when the report topic says the content changed', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(body([B])).mockResolvedValueOnce(body([A, B])).mockResolvedValueOnce(body([A]))
+  vi.stubGlobal('fetch', fetch)
+  const { client, result } = mount()
+  // bound: React must deliver the first page to the hook.
+  await waitFor(() => expect(result.current.reports).toEqual([B]))
+  const topic = live.topics.get('reports:project:P')!
+  act(() => topic({ ...state, type: 'snapshot' }))
+  // bound: React must deliver the snapshot reconciliation to the hook.
+  await waitFor(() => expect(result.current.reports).toEqual([A, B]))
+  act(() => topic({ ...state, type: 'content', generation: 1 }))
+  // bound: React must deliver the content reconciliation to the hook.
+  await waitFor(() => expect(result.current.reports).toEqual([A]))
+  expect(result.current.status).toBe('success')
+  client.clear()
+})
+
+it('reports a failed read as an error, not as a loaded empty list', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: 'store unavailable' }), { status: 409 })))
+  const { client, result } = mount()
+  // bound: React must deliver the failed read to the hook.
+  await waitFor(() => expect(result.current.status).toBe('error'))
+  expect(result.current.reports).toEqual([])
+  client.clear()
+})
+
+it('sends nothing when Reports is absent, and waits while availability is unknown', async () => {
+  const fetch = vi.fn().mockResolvedValue(body([A]))
+  vi.stubGlobal('fetch', fetch)
+  live.availability = 'absent'
+  const { client, result, rerender } = mount()
+  expect(result.current).toEqual({ reports: [], status: 'success' })
+  live.availability = 'unknown'
+  rerender()
+  // oxlint-disable-next-line cez/test-enum-literal -- the hook's own read status, not a run or step status
+  expect(result.current).toEqual({ reports: [], status: 'pending' })
+  expect(fetch).not.toHaveBeenCalled()
+  expect(live.topics.size).toBe(0)
+  live.availability = 'available'
+  rerender()
+  // bound: React must deliver the first read once availability is known.
+  await waitFor(() => expect(result.current).toEqual({ reports: [A], status: 'success' }))
+  expect([...live.topics.keys()]).toEqual(['reports:project:P'])
+  client.clear()
+})
+
+it('stops paging when Reports turns absent while the first page is in flight', async () => {
+  let resolve!: (response: Response) => void
+  const fetch = vi.fn().mockReturnValueOnce(new Promise<Response>(yes => { resolve = yes })).mockResolvedValue(body([C]))
+  vi.stubGlobal('fetch', fetch)
+  const { client, result, rerender } = mount()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  live.availability = 'absent'
+  rerender()
+  await act(async () => { resolve(body([A, B], 'next')) })
+  // bound: React must deliver the settled first page to the hook's effects.
+  await waitFor(() => expect(client.getQueryState(['P', 'reports', '', { runId }])?.fetchStatus).toBe('idle'))
+  rerender()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(result.current).toEqual({ reports: [], status: 'success' })
+  client.clear()
+})

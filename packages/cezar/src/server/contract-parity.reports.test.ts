@@ -73,6 +73,12 @@ describe('src/contract report schemas match ReportsAppType and the real handlers
     Assert<Exact<string, InferRequestType<(typeof client.api.v1.p)[':projectId']['reports']['state']['$get']>['param']['projectId']>>,
   ];
 
+  // ---- 4. The list takes the optional task filter on both sides -----------------------------
+  type _TaskFilterChecks = [
+    Assert<Exact<string | undefined, InferRequestType<(typeof client.api.v1.p)[':projectId']['reports']['$get']>['query']['runId']>>,
+    Assert<Exact<string | undefined, InferRequestType<typeof handler.reports.$get>['query']['runId']>>,
+  ];
+
   it('is enforced by tsc, not at runtime', () => {
     const wider: Mutual<{ a: string }, { a: string; b: number }> = 'schema-is-wider';
     const narrower: Mutual<{ a: string; b: number }, { a: string }> = 'route-is-wider';

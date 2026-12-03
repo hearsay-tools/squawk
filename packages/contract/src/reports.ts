@@ -8,6 +8,8 @@ export const reportsQuerySchema = z.object({
   q: z.string().max(REPORTS_QUERY_MAX).optional(),
   before: cursorSchema.optional(),
   limit: z.string().regex(/^(?:[1-9]|[1-9][0-9]|100)$/).transform(Number).optional(),
+  /** Only the reports this task published. */
+  runId: z.uuid().optional(),
 }).strict();
 export const reportSchema = z.object({
   id: z.uuid(), runId: z.uuid(), name: z.string(), title: z.string(),

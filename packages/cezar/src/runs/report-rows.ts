@@ -44,6 +44,7 @@ export class ReportRows {
       insert: db.prepare('INSERT INTO artifacts (id, run_id, name, title, created_at, size) VALUES (?, ?, ?, ?, ?, ?)'),
       count: db.prepare('SELECT COUNT(*) AS total FROM artifacts a JOIN runs r ON r.id = a.run_id'),
       all: db.prepare('SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id'),
+      allForRun: db.prepare('SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id WHERE a.run_id = ? ORDER BY a.created_at DESC, a.id'),
       first: db.prepare('SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id LIMIT ?'),
       page: db.prepare(`SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id
         WHERE a.created_at < ? OR (a.created_at = ? AND a.id > ?) ORDER BY a.created_at DESC, a.id LIMIT ?`),
@@ -64,8 +65,9 @@ export class ReportRows {
     return rows.map(row => ({ ...artifact(row), summary: row.summary as string }));
     });
   }
-  *summaries(): Generator<ReportRow> {
-    const iterator = this.execute(() => this.statements.all.iterate());
+  /** Every cached row with its task summary, newest first; only one task's rows when `runId` is given. */
+  *summaries(runId?: string): Generator<ReportRow> {
+    const iterator = this.execute(() => runId === undefined ? this.statements.all.iterate() : this.statements.allForRun.iterate(runId));
     for (let next = this.execute(() => iterator.next()); !next.done; next = this.execute(() => iterator.next())) {
       const row = next.value; yield { ...artifact(row), summary: row.summary as string };
     }
