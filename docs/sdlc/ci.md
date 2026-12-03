@@ -110,13 +110,29 @@ thread is unresolved, then one line for each app.
 - On `PENDING`, register a 5-minute timer wait, then run it again.
 - On `THREADS`, answer every thread you have not answered. A thread that repeats a
   finding of the local review, which the same fix closed, still needs its own reply. The
-  reviewer or the owner resolves a thread, so `THREADS` with every thread answered does
-  not stop a hand-off.
+  owner resolves a thread, so `THREADS` with every thread answered does not stop a
+  hand-off. A Codex thread is the one exception, below.
 - After you push the fix for a Codex thread and reply, post `@codex, is this addressed?`
-  as a second reply in the same thread. Codex reacts 👀 on that comment and answers in
-  about a minute, with links to the lines. Ask once for each fix. Codex cannot resolve the
-  thread, even when you ask it to, so the owner still resolves it. Its answer is the
-  evidence for the hand-off.
+  (exactly this text) as a second reply in the same thread. Codex reacts 👀 on that
+  comment and answers in about a minute. Ask once for each fix. A bare `👍` confirms the
+  fix. Codex sometimes re-reviews the PR instead, and posts a receipt that says
+  "Didn't find any major issues". A receipt is not a confirmation: in a live probe it said
+  so on heads where the finding was not fixed. Do not add an answer format to the
+  question: Codex then re-reviews instead of answering. Codex cannot resolve the thread,
+  even when you ask it to.
+- A task with merge authority resolves a Codex thread that Codex answered `👍`:
+  an explicit owner merge grant ([land-pr](../../.ai/skills/land-pr/SKILL.md)), or a PR
+  that the task opened and follows with the
+  [auto-merge](../../.ai/skills/auto-merge/SKILL.md) skill. Run
+  `node .github/scripts/resolve-codex-thread.cjs --pr <n> --thread <id>`. It resolves the
+  thread only when Codex opened it, the question was asked after the current head was
+  pushed (or force-pushed), and Codex's first answer after it is a bare `👍`. Otherwise
+  it prints `REFUSED` and the reason: check the original finding against your fix, and
+  leave the thread for the owner. Every thread that another author
+  opened, a human included, stays for the owner. Record the link of Codex's answer that
+  the script prints in the PR body or campaign state, then dispatch **PR Readiness** as
+  it says. The owner can unresolve the thread on GitHub to undo it. Without merge
+  authority, leave the answered thread for the owner.
 - Arm auto-merge only when `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints
   `ARM <sha>`. It reads the same app signals and threads, and prints `WAIT` while an app
   can still post ([auto-merge](../../.ai/skills/auto-merge/SKILL.md#arm-it-only-after-the-review)).
@@ -1297,7 +1313,9 @@ A selected PR run never serves as full-suite proof for the queue.
 Queue runs have no model keys, npm credentials, publishing jobs or OIDC permission.
 
 Queue admission reads the PR's review threads and refuses an entry while any
-thread is unresolved. `land-pr` reads the same threads before it enqueues.
+thread is unresolved. `land-pr` reads the same threads before it enqueues. A
+Codex-confirmed thread counts only after it is resolved on GitHub
+([Review apps](#review-apps)), because the ruleset reads GitHub's resolution state.
 
 ### Rerun of a failed queue shard
 

@@ -93,6 +93,10 @@ that has not been requested.
 - Leave every review thread for the reviewer to resolve. Fix the code and push:
   the reviewer resolves a thread it judges Addressed. When you disagree with a
   finding, reply with your reason and continue the discussion with the reviewer.
+  Codex cannot resolve its own thread: ask `@codex, is this addressed?` and, after
+  its bare `👍`, resolve the thread with `node .github/scripts/resolve-codex-thread.cjs`
+  ([Review apps](../../../../docs/sdlc/ci.md#review-apps)). Record the answer's link
+  in the PR body.
   After a thread is reopened or resolved by hand, see AGENTS.md § Dev flow bindings, Board.
 - Fix a CI failure at its cause. When a wait or a timeout must change, give the
   reason at the site (`// bound: <reason>`) and list the change under Disclosed.
