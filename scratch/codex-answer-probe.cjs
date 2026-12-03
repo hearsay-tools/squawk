@@ -3,7 +3,7 @@
 
 /** Returns true when `n` is an even integer. */
 function isEven(n) {
-  return n % 2 !== 1;
+  return Number.isInteger(n) && n % 2 === 0;
 }
 
 module.exports = { isEven };
