@@ -109,3 +109,22 @@ it('stops paging when Reports turns absent while the first page is in flight', a
   expect(result.current).toEqual({ reports: [], status: 'success' })
   client.clear()
 })
+
+it('State restore row "a cached list refreshes": a cached list that lacks a new report stays pending until the fresh read answers', async () => {
+  let resolve!: (response: Response) => void
+  const fetch = vi.fn().mockReturnValueOnce(new Promise<Response>(yes => { resolve = yes }))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // The list as a visit before the publication cached it.
+  client.setQueryData(['P', 'reports', '', { runId }], { pages: [{ reports: [B], total: 1, nextCursor: null }], pageParams: [undefined] })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTaskReports(runId), { wrapper })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  // oxlint-disable-next-line cez/test-enum-literal -- the hook's own read status, not a run or step status
+  expect(result.current).toEqual({ reports: [B], status: 'pending' })
+  await act(async () => { resolve(body([A, B])) })
+  // bound: React must deliver the fresh read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [A, B], status: 'success' }))
+  client.clear()
+})

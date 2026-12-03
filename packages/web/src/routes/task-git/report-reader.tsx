@@ -122,7 +122,7 @@ export function ReportReader({ runId, selection, fragment, onBack, variant }: {
     <div data-route="task-report" data-variant={variant} className={tab
       ? 'flex h-full min-h-0 flex-col bg-background'
       : 'fixed inset-0 z-50 flex flex-col bg-background [padding-block-start:env(safe-area-inset-top)] [padding-inline-end:env(safe-area-inset-right)] [padding-block-end:env(safe-area-inset-bottom)] [padding-inline-start:env(safe-area-inset-left)] md:static md:z-auto md:h-full md:p-0'}>
-      <ReportBar runId={runId} file={file} name={name} source={source} onSource={() => setSource(value => !value)} onBack={onBack} hideDownload={tab && phone} />
+      <ReportBar runId={runId} file={file} name={name} source={source} onSource={() => setSource(value => !value)} onBack={onBack} hideDownload={tab && phone && readableFile(file)} />
       <div data-slot="report-body" className={frameOnly ? 'flex min-h-0 flex-1 flex-col overflow-clip' : 'flex min-h-0 flex-1 flex-col overflow-auto'}>
         <ReportBody conflict={conflict} selected={selected} result={result} source={source} name={name} fragment={fragment} pane={tab} filesHref={filesHref} />
       </div>

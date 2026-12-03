@@ -101,6 +101,16 @@ describe('the report reader and the report tab (hearsay-tools/squawk#4744)', () 
     expect(Boolean(screen.queryByRole('link', { name: 'Download' }))).toBe(download)
     expect(screen.queryByRole('button', { name: /Back|Conversation/ })).toBeNull()
   })
+
+  it('keeps Download on a phone for a report too large to preview: Download is the only way to read it', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('max-width'),
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })))
+    mount(`/p/a/tasks/r1/report/${ID}`, { ...result, content: undefined, size: 600_000, tooLarge: true, artifact: { ...artifact, size: 600_000 } })
+    expect(await screen.findByRole('heading', { name: 'Too large to preview' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe(`/api/v1/runs/r1/artifacts/${ID}/download`)
+  })
 })
 
 describe('an old publication link, /tasks/:id/report?artifact= (hearsay-tools/squawk#4744)', () => {
