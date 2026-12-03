@@ -76,6 +76,9 @@ let project: string
 /** Two dry-run tasks, each waiting on a live question: one is answered on the whole page, one beside Session. */
 let livePage: string
 let liveSide: string
+/** Two more live questions: Session chooses an option first, then the view answers on the whole page or beside Session. */
+let chosenPage: string
+let chosenSide: string
 
 async function startLiveTask(): Promise<string> {
   const response = await fetch(`${baseUrl}/api/v1/runs`, {
@@ -138,8 +141,8 @@ beforeAll(async () => {
     throw new Error(`${String(error)}\nFixture startup: ${JSON.stringify(diagnostics())}`, { cause: error })
   }
   project = await bootProjectId(baseUrl)
-  livePage = await startLiveTask()
-  liveSide = await startLiveTask()
+  // A waiting run holds no slot, so the four start together and each parks at its question.
+  ;[livePage, liveSide, chosenPage, chosenSide] = await Promise.all([startLiveTask(), startLiveTask(), startLiveTask(), startLiveTask()])
   browser = AgentBrowser.open(`e2e-question-tab-${process.pid}`)
   mkdirSync(artifacts, { recursive: true })
 }, 180_000)
@@ -227,6 +230,42 @@ function answerFromView(scope: string) {
   return label
 }
 
+const COMMENT = 'A comment typed in Session'
+
+/**
+ * Choose the second option in Session's pinned card and keep it unsent. The live question has one
+ * question, so an option sends on one tap; an open comment turns that off, and the draft carries
+ * the comment too.
+ */
+function chooseInSession() {
+  browser.click(`${PINNED} [data-slot="ask-add-comment"]`)
+  browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]') !== null`)
+  browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, COMMENT)
+  const option = `${PINNED} [data-slot="ask-options"] > button:nth-of-type(2)`
+  const label = browser.evaluate(`document.querySelector('${option}').firstElementChild.textContent.trim()`) as string
+  browser.click(option)
+  expect(pressedOptions(PINNED)).toEqual([label])
+  return label
+}
+
+/** The labels of the pressed options in `scope`'s question, once one is pressed. */
+function pressedOptions(scope: string) {
+  return browser.waitForValue(`(() => {
+    const pressed = [...document.querySelectorAll('${scope} [data-slot="ask-options"] > button[aria-pressed="true"]')];
+    return pressed.length > 0 ? pressed.map(el => el.firstElementChild.textContent.trim()) : null;
+  })()`, (value): value is string[] => Array.isArray(value), { failure: `no option is chosen in ${scope}` })
+}
+
+/** The view shows Session's choice and comment; its Send answer sends them, and Session shows the answer. */
+function answerChoiceFromView(id: string, scope: string, label: string) {
+  expect(pressedOptions(scope)).toEqual([label])
+  expect(browser.waitForValue(`document.querySelector('${scope} [data-slot="ask-additional-comment"]')?.value ?? null`, (value): value is string => value === COMMENT))
+    .toBe(COMMENT)
+  browser.evaluate(`[...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim() === 'Send answer').click()`)
+  pathname(path(id))
+  browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}) && el.textContent.includes(${JSON.stringify(COMMENT)}))`)
+}
+
 describe('the Question tab', () => {
   it('answers a live question from the whole-page view at 1440 px with the side pane off', () => {
     open(livePage, 1440, 900, 'off')
@@ -270,6 +309,31 @@ describe('the Question tab', () => {
     expect(browser.evaluate(`document.querySelector('${SESSION}') === window.__sessionMount && window.__sessionMount.isConnected`)).toBe(true)
     expect(browser.count(SIDE_QUESTION)).toBe(0)
     expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).not.toBe('question')
+  })
+
+  it('answers from the whole-page view at 1440 px with the side pane off, after it chose an option in Session', () => {
+    open(chosenPage, 1440, 900, 'off')
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    const label = chooseInSession()
+    browser.click(questionTab(chosenPage))
+    pathname(path(chosenPage, 'question'))
+    browser.waitForFunction(`document.querySelector('${VIEW_CARD}') !== null`)
+    expect(browser.count(SESSION)).toBe(0)
+    answerChoiceFromView(chosenPage, VIEW, label)
+  })
+
+  it('answers from the side pane at 1440 px, after it chose an option in Session: the view shows the choice', () => {
+    open(chosenSide, 1440, 900, 'on')
+    browser.waitForFunction(`document.querySelector('${SESSION}') !== null && document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    const label = chooseInSession()
+    browser.click(questionTab(chosenSide))
+    pathname(path(chosenSide, 'question'))
+    browser.waitForFunction(`document.querySelector('${SIDE_QUESTION} ${VIEW_CARD}') !== null`)
+    // One answer form: Session's card is the folded row, the view beside it holds the choice.
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
+    expect(browser.count('[data-slot="ask-question"]')).toBe(1)
+    answerChoiceFromView(chosenSide, SIDE_QUESTION, label)
+    expect(browser.count(SIDE_QUESTION)).toBe(0)
   })
 
   it('keeps the text typed in Session\'s composer as the view\'s reply', () => {

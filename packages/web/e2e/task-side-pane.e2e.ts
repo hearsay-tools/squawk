@@ -770,6 +770,12 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
       shoot('pr-page-1024')
     }
   })
+
+  it.each([1024, 390] as const)('takes the whole page for the issue at %ipx with no switch, and the saved values stay', width => {
+    open(ITEMS, width, { pane: 'on', tab: 'activity' }, `issue/${ISSUE}`)
+    expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'item', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
+    expect(waitItem(ISSUE_BODY, 'main')).toMatchObject({ place: 'main', text: true })
+  })
 })
 
 /** The side pane's view and its scroll owner: the pane scrolls on its own, the shell's main does not. */
