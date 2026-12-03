@@ -646,10 +646,12 @@ function targetResources(target: RemovalTarget, removeBranch: boolean): Array<'w
 
 /** Unified pre-destructive admission gate (Class A): runs after phase 3 and before phase-4
  *  teardown and any Git call across all target kinds. */
-async function proveRemovalGate(ctx: PhaseContext): Promise<TaskRemovalResult | undefined> {
+async function proveRemovalGate(ctx: PhaseContext, skipForeignScope = false): Promise<TaskRemovalResult | undefined> {
   const { repoRoot, runId, target, resources, removeBranch, options } = ctx;
-  const foreignBlocked = checkForeignScope(ctx);
-  if (foreignBlocked) return foreignBlocked;
+  if (!skipForeignScope) {
+    const foreignBlocked = checkForeignScope(ctx);
+    if (foreignBlocked) return foreignBlocked;
+  }
   if (target.kind === 'queued-owned') {
     const unexpected = await verifyQueuedOwnedAbsent(repoRoot, target);
     if (unexpected) return { runId, state: 'incomplete', remaining: ['worktree'], error: unexpected };
@@ -690,7 +692,7 @@ async function runRemovalPhases(
   if (options.stopActive) {
     ctx.persist('terminating', ['process', ...resources]);
     options.stopExecution?.(runId);
-    const gateBlocked = await proveRemovalGate(ctx);
+    const gateBlocked = await proveRemovalGate(ctx, true);
     if (gateBlocked) return gateBlocked;
     teardownWarning = await runPhase4AndRecord(ctx);
     const termBlocked = await runPhase3Termination(ctx);
