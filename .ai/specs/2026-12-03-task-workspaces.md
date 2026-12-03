@@ -319,7 +319,8 @@ Move 15 workspace modules from `delegation/` to core `workspaces/` (`lint/layers
 3. Live `owned` tasks with a receipt check `verifyOwnedWorkspace` on Continue (S4). For reclaimed
    plain `owned` tasks, `rematerializeReclaimedWorktree` (`runs/retention.ts:129-144`) reattaches
    the branch, writes `<gitDir>/cezar-owned-resource`, and atomically replaces `receipt.gitDir`
-   while keeping `branchIdentity`. Workers never rematerialize on Continue.
+   and clears `reclaimedAt` while keeping `branchIdentity` (see
+   [Reclaim is reversible](#reclaim-is-reversible)). Workers never rematerialize on Continue.
 4. `runs/task-result-builder.ts` reads `workspaces/` directly; S1 retires
    `runs/worker-workspace-evidence-registry.ts` and `delegation/removal-slot.ts`.
 
@@ -336,7 +337,11 @@ Add core `workspaces/task-removal.ts` (S3) with seven phases:
 
 1. **Serialize & pre-check:** Serialize on `task-remove:<projectId>:<runId>`. Refuse fallback runs
    (`fallbackDeleteError`) and live `shared` hosts (`SHARED_HOST_REFUSAL`). When `!discardWork`,
-   check `workspaceWork` before mutating state.
+   check work before mutating state. What counts as work follows `removeBranch`: with
+   `removeBranch: true`, `workspaceWork` refuses uncommitted files and unlanded commits; with
+   `removeBranch: false` (directory-only reclaim), it refuses uncommitted files only, because the
+   kept branch still holds the commits. This keeps today's reclaim of clean checkouts
+   (`runs/retention.ts`), which keeps their branches and does not require landed commits.
    - **Pre-removal vs final history check:** `removalRefusal` (`server/run-checkout.ts:170-180`) runs
      before `workspaces/task-removal.ts`. Non-worker pre-removal admission refuses structural
      blockers (fallback, `deletionRefusal`, worker requiring prior destroy, invalid delegation,
@@ -344,7 +349,9 @@ Add core `workspaces/task-removal.ts` (S3) with seven phases:
      step 5 can call `scopes.stop`. Final `deleteRun(id)` (`canDeleteRun`) still requires readable
      `.execution.json` (`phase === 'complete'`, or absent) and `scopes.empty(id)`.
 2. **Persist intent (`requested`):** Workers write `delegation.destroy`; plain tasks write
-   top-level `workspaceRemoval` (blocking new spawns in `TaskScopes.spawnScope`).
+   top-level `workspaceRemoval` (blocking new spawns in `TaskScopes.spawnScope`) with a `mode`:
+   `remove` (delete, remove worktree, destroy) or `reclaim` (directory-only reclaim). Only
+   `remove` is terminal. See [Reclaim is reversible](#reclaim-is-reversible).
 3. **Stop live execution (`terminating`):** When `stopActive: true`, request stop and wait up to
    30 s for `proveRunTermination`. When `stopActive: false`, `runCheckout` already refused active
    runs (`409`); `proveRunTermination` confirms no dead controller left a `starting` generation.
@@ -369,6 +376,30 @@ Add core `workspaces/task-removal.ts` (S3) with seven phases:
      never delete another branch, and CAS-delete `cez/<id8>` only when not checked out elsewhere.
 7. **Post-removal state update:** Call `markTaskResultWorktreeDeleted` when the record survives. On
    `DELETE /runs/:id`, call `store.retention.deleteRun(id)` only after `state: 'complete'`.
+
+#### Reclaim is reversible
+
+A reclaim removes the directory and keeps the branch, and Continue may recreate the checkout. So a
+reclaim never writes terminal removal state:
+
+- Phase 2 writes `workspaceRemoval: { mode: 'reclaim', ... }`. Phase 7 clears `workspaceRemoval`
+  in the same record write that sets `worktreeReclaimedAt`. `TaskScopes.spawnScope` is blocked
+  only while the field exists.
+- A reclaim writes no destroy checkpoint into the receipt (no `complete` or `worktree-removed`
+  state, no tip or reflog snapshot). The receipt keeps `branchIdentity` and gains `reclaimedAt`.
+- Crash recovery at startup: a leftover `mode: 'reclaim'` intent whose worktree is still
+  registered is cleared, and the next retention pass retries; one whose worktree is gone finishes
+  phase 7.
+- Rematerialization (S4) refuses while any `workspaceRemoval` exists. In one atomic receipt write
+  it replaces `receipt.gitDir`, writes the new marker and clears `reclaimedAt`.
+- A later `remove` captures its own checkpoint (tip, reflog, `gitDir`) at its own phase 2 and
+  validates the current receipt. The terminal checks of `delegation/workspace-removal.ts:125-130,
+  174-183, 202-204` (receipt `gitDir` mismatch, recreated checkout after `complete`, advanced tip
+  against an old checkpoint) apply only to a `remove` checkpoint, never to a reclaim.
+
+Tests (S3 and S4): reclaim, then Continue rematerializes, then delete succeeds; a crash between
+reclaim phases 2 and 7 recovers in both directions; a reclaim with unlanded commits on a clean
+checkout succeeds and keeps the branch.
 
 **Callers and options (all moved in S3):**
 
@@ -617,11 +648,11 @@ Recorded on 2026-12-03:
 | Path | Locks or claims taken, in order | Owner check and missing/unreadable record handling |
 | --- | --- | --- |
 | `createOwnedWorkspace` (`workspaces/workspace.ts`) | 1. `runPins.pin(runId, 'active')`. 2. `withWorktreeMutation` (ADR 0076) in `createWorktree(..., { freshOnly: true })`. 3. Exclusive `writeIdentityFile` for `<gitDir>/cezar-owned-resource`, then `cezar-owned-workspaces/<resourceId>.json`. | `familyKey(run)` keys `run_claims`; `runId` keys `runPins`. Validates canonical path, `cez/<id8>`, pinned `baselineSha`. Missing/unreadable row fails before mutation; existing receipt/path/branch fails closed. |
-| `rematerializeReclaimedWorktree` (`runs/retention.ts`) | 1. `claimForPublish(runId)` or `runPins.pin(runId, 'continue')`. 2. `withWorktreeMutation` in `createWorktree`. 3. Write marker + atomic `replaceIdentityFile` for `receipt.gitDir`. 4. Fenced `updateRun(worktreeReclaimedAt: undefined)`. | Missing/unreadable run or worker/invalid role → `false`. Missing receipt with `workspace.resourceId` → fails closed. Pre-E4 task without `resourceId` → reattaches without receipt. |
+| `rematerializeReclaimedWorktree` (`runs/retention.ts`) | 1. `claimForPublish(runId)` or `runPins.pin(runId, 'continue')`. 2. `withWorktreeMutation` in `createWorktree`. 3. Refuse while `workspaceRemoval` exists; write marker + atomic `replaceIdentityFile` for `receipt.gitDir` that also clears `reclaimedAt`. 4. Fenced `updateRun(worktreeReclaimedAt: undefined)`. | Missing/unreadable run or worker/invalid role → `false`. Missing receipt with `workspace.resourceId` → fails closed. Pre-E4 task without `resourceId` → reattaches without receipt. |
 | `worker destroy` (`delegation/worker-cleanup.ts` → `workspaces/task-removal.ts`) | 1. `task-remove:<projectId>:<workerId>` (retry: `destroy-retries:<projectId>`). 2. `destroySupervised`. 3. Fenced `commitDelegation` (`requested` → `terminating`). 4. `runWorktreeTeardown`. 5. `proveRunTermination` + `foreignControl` + `scopes.stop`. 6. E2 pre-removal commit. 7. `claimWorkerCleanup`. 8. `withWorktreeMutation` → `assertCurrent`/`assertUnheld` → preview release → remove + CAS branch delete. 9. Fenced `complete`/`incomplete` + post-removal result + `workerAcknowledgements`. | Unauthorized/missing → `403 denied_scope`. Unreadable sidecar, receipt, or `.cleanup.json` → `incomplete`, retries later. Live foreign controller → refuses without signalling. Mid-cleanup change → `changedDuringCleanup`. |
 | `POST /runs/:id/remove-worktree` (`server/runs-routes.ts` → `workspaces/task-removal.ts`) | 1. `adoptFallbackControl` → `requireRunControl` → `protectFallbackRun('worktree')`. 2. `runCheckout('remove', { claim: 'publish', checksActive: true, deletion: 'worktree' })` (allows populated plain-task scope). 3. `task-remove:<projectId>:<id>`. 4. `runWorktreeTeardown` (`owned`). 5. `proveRunTermination` + `foreignControl` + `scopes.stop`. 6. E2 `captureTaskResultBeforeRemoval`. 7. `withWorktreeMutation` → checked or legacy removal. 8. Fenced `updateRun` + `markTaskResultWorktreeDeleted`. | Missing → `404`. Unreadable row → `409 UNREADABLE_RUN_ERROR`. Active, held, worker, `shared`, live-shared-host, fallback, foreign, orphan `.identity.json`, or quarantined → `409`. Unreadable sidecar/receipt or stuck scope → `409`, retains worktree and record. |
 | `DELETE /runs/:id` (`server/runs-routes.ts` → `workspaces/task-removal.ts` → `deleteRun`) | 1. `requireRunControl` → `protectFallbackRun('record')`. 2. `runCheckout('remove', { claim: 'publish', checksActive: true, deletion: 'record' })` (allows populated plain-task scope). 3. `task-remove:<projectId>:<id>`. 4. Non-workers: `runWorktreeTeardown` (`owned`) → `proveRunTermination` + `foreignControl` + `scopes.stop` → checked/legacy removal (`owned`). 5. `deleteRun(id)`: `canDeleteRun` (`complete` + `scopes.empty`) → `claimFamilies([familyKey(run)])` → delete row, sidecars, scratch, history. | Missing → `404`. Unreadable row → `409 UNREADABLE_RUN_ERROR`. Active, held, live-shared-host, fallback, foreign, orphan `.identity.json`, quarantined, or root with children → `409`. Workers require prior `destroy.phase === 'complete'` + `workerDeletionEvidence`. Unreadable sidecar/receipt or stuck scope → `409`, nothing deleted. |
-| `reclaimWorktree` (`runs/retention.ts`) | 1. `claimWorktreeReclaim(runId)`. 2. `runPins.pin(runId, 'cleanup')`. 3. `cleanupSafety` (`deletionRefusal('worktree')` + `taskResourcesSafe` + `scopes.empty`). 4. `runWorktreeTeardown` (D5). 5. E2 `prepareReclaim`. 6. `withWorktreeMutation` → directory-only removal. 7. Fenced `updateRun({ worktreeReclaimedAt })` + `markTaskResultWorktreeDeleted`. | Missing/unreadable → skipped (`null`). Fallback, foreign, orphaned, quarantined, or live-shared-host → skipped / `409`. Non-empty scope or unreadable sidecar → fails closed (`reclaimCheckoutError` names non-empty scope). |
+| `reclaimWorktree` (`runs/retention.ts`) | 1. `claimWorktreeReclaim(runId)`. 2. `runPins.pin(runId, 'cleanup')`. 3. `cleanupSafety` (`deletionRefusal('worktree')` + `taskResourcesSafe` + `scopes.empty`); refuse uncommitted files only (the branch is kept). 3b. Write `workspaceRemoval: { mode: 'reclaim' }`. 4. `runWorktreeTeardown` (D5). 5. E2 `prepareReclaim`. 6. `withWorktreeMutation` → directory-only removal. 7. Fenced `updateRun({ worktreeReclaimedAt, workspaceRemoval: undefined })` + `markTaskResultWorktreeDeleted`. | Missing/unreadable → skipped (`null`). Fallback, foreign, orphaned, quarantined, or live-shared-host → skipped / `409`. Non-empty scope or unreadable sidecar → fails closed (`reclaimCheckoutError` names non-empty scope). |
 | `TaskScratchCleanup` (`runs/scratch-cleanup.ts`) | 1. Sync admission (`assertRunSlotsSealed`, `!busy(id)`, no `writeRefusal(id)`). 2. Sync read of `.execution.json`, `.processes.json`, `.scope.json`, scratch marker, and `deletionRefusal(id, 'scratch')` with no `await` before `removeAgentTmpDir`. | Missing/unreadable sidecar or marker → keeps scratch, backs off (`SCRATCH_BACKOFF`). Foreign claim or running `hsq job` (`jobsDeletionGate`) → keeps scratch. |
 | `releaseEndedWorkerBranches` (`delegation/family-end.ts`) | 1. `assertRunSlotsSealed()`. 2. `claimWorktreeReclaim(runId)`. 3. `cleanupSafety` + `scopes.empty`. 4. `withWorktreeMutation` → CAS branch delete. | Unavailable store → `[]`. Unreadable receipt → skipped. Plain task receipt with live/existing row or `cleaned === true` → skipped. |
 
@@ -818,7 +849,7 @@ npm run lint
   `workflows/run/launch-read-resolver.ts`. Materialize new plain `owned` worktrees via
   `createOwnedWorkspace` (`step-loop.ts`, `run-workspace.ts`). Check `verifyOwnedWorkspace` on
   Continue (`continuation-session.ts`). Update `rematerializeReclaimedWorktree` (`runs/retention.ts`)
-  to write the marker and atomically replace `receipt.gitDir`. Guard `delegation/family-end.ts` so
+  to refuse while `workspaceRemoval` exists, write the marker, and atomically replace `receipt.gitDir` and clear `reclaimedAt` ([Reclaim is reversible](#reclaim-is-reversible)). Guard `delegation/family-end.ts` so
   orphan cleanup skips plain-task receipts with a live/existing row or `cleaned === true`.
 - **Files and regions:**
   - `runs/{store.ts,retention.ts}`.
