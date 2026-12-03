@@ -87,8 +87,9 @@ The order has three groups: Session and the fixed tabs (Activity, Changes, Commi
 Preview); the open tab (Question); the linked items and the `+N` menu. The linked items are
 the linked PRs and issues in today's order, then the report tabs, newest first. A fixed tab
 never moves when the open tab or a report tab appears. When the row runs out of room, the
-linked items, report tabs included, fold into `+N` first, as today. A tab is a link to its
-route, as today.
+linked items, report tabs included, fold into `+N` first, as today. If the row still does
+not fit, it scrolls sideways on one line, as on a phone, and the open tab scrolls into view.
+A tab is a link to its route, as today.
 
 | View | Route | State |
 | --- | --- | --- |
@@ -438,6 +439,12 @@ preview loses 100 px of height to the two header rows.
   with the read-only `RoutedAsk` card. `AskContextSheet` goes away for it too.
 - Planner decision 2026-12-03 on PR hearsay-tools/squawk#4759: a monitoring-line wait has no
   card; the tab shows while its content exists, as a report tab does.
+- Planner decision 2026-12-03 on hearsay-tools/squawk#4799: when the desktop tab row does not
+  fit after the fold, it scrolls sideways as the phone row does. Measured with the sidebar open
+  and a task with Preview, the Question tab and three linked items: Session through Question
+  take about 500 px, and the row is 404 px wide at an 800 px window, 504 px at 900 px and
+  628 px at 1024 px. So from 768 px to about 900 px the row does not fit even with every linked
+  item folded, and at 1024 px the fixed tabs, the active linked item and `+N` do not fit.
 - The sheets and the question, read on `main` at `c5e8f785e`:
   - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
     `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
