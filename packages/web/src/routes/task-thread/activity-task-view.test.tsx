@@ -24,6 +24,8 @@ const fixture = vi.hoisted(() => ({
 }))
 vi.mock('@/api/queries', async (original) => ({
   ...(await original<typeof import('@/api/queries')>()),
+  // The host can preview, so only the view decides whether a preview card offers an action.
+  useHealth: () => ({ data: { capabilities: { preview: true } }, isError: false }),
   useRun: (id: string) => {
     const gone = fixture.missing.has(id)
     return { data: gone ? undefined : fixture.runs[id], isError: gone, isPending: false, error: gone ? new ApiError(404, 'not found') : null }
@@ -42,6 +44,7 @@ vi.mock('@/api/run-history', async (original) => ({
 vi.mock('./thread-task-metadata', () => ({ useThreadTaskMetadata: () => ({ taskTitles: {}, recipientBackends: {} }) }))
 
 import { ActivityTaskView, useActivityTask } from './activity-task-view'
+import { PreviewPaneContext } from './preview/preview-state'
 
 function history(events: RunEvent[]): RunHistoryState {
   return {
@@ -185,6 +188,19 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(screen.getByRole('heading', { name: 'Run this command?' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull()
     expect(screen.getByText('Decided on the task\'s own page.')).toBeTruthy()
+  })
+
+  // The supervisor's page hosts the supervisor's preview pane: the task's card must not drive it.
+  it('a preview server the task registered shows with no action, though the supervisor hosts a pane', async () => {
+    fixture.events = [...started, event(2, 'preview.server-registered', {
+      server: { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-12-03T12:00:00.000Z', answeredAtRegistration: false },
+    })]
+    const openPane = vi.fn()
+    render(<PreviewPaneContext.Provider value={{ open: false, live: false, openPane }}>{view()}</PreviewPaneContext.Provider>)
+    expect(await screen.findByText('registered · not started')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Run and open' })).toBeNull()
+    expect(document.querySelectorAll('[data-slot="preview-server-card"] button')).toHaveLength(0)
+    expect(openPane).not.toHaveBeenCalled()
   })
 
   it('Open /tasks/:id/activity/task/:taskId; the supervised task\'s history was deleted: the back row hides Open task, and a line says the history is gone', () => {

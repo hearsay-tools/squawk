@@ -13,6 +13,7 @@ import { useTaskThreads } from './activity-tab'
 import { ActivityBackRow } from './activity-back-row'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
+import { PreviewPaneContext } from './preview/preview-state'
 import { findSupervisedTask, listsWorkers, useRelatedRunTitle, WorkerGlyph, workerStatusLabel } from './run-relationships'
 import { SessionTranscript, mainTranscriptSections, pendingThreadAsk } from './session-transcript'
 import type { ThreadAsk, ThreadPermission, ThreadState } from './thread-state'
@@ -87,7 +88,9 @@ export function ActivityTaskView({ supervisorId, task, relationships }: {
 }
 
 /** The task's transcript as Session reduces it, with each card read only. The pending question
- *  pins at the live edge, as on the task's own page; its place in the transcript keeps the context. */
+ *  pins at the live edge, as on the task's own page; its place in the transcript keeps the context.
+ *  The supervisor's page hosts the supervisor's preview pane, never this task's: the transcript
+ *  sees no pane, so a preview card offers no action here. */
 function TaskTranscript({ run, history, thread, currentThread }: {
   run: ApiRun
   history: RunHistoryState
@@ -112,6 +115,7 @@ function TaskTranscript({ run, history, thread, currentThread }: {
     [run.id],
   )
   return (
+    <PreviewPaneContext.Provider value={null}>
     <SessionTranscript
       runId={run.id}
       viewId="supervised"
@@ -124,5 +128,6 @@ function TaskTranscript({ run, history, thread, currentThread }: {
       recipientBackends={recipientBackends}
       empty={<p data-slot="activity-task-empty" className="py-2 text-[13px] text-muted-foreground">No output yet.</p>}
     />
+    </PreviewPaneContext.Provider>
   )
 }
