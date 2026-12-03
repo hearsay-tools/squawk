@@ -1,5 +1,5 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import type { ApiRun, RunEvent } from '@open-mercato/cezar-api-client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -343,5 +343,34 @@ describe('a worker question that closed unanswered (hearsay-tools/squawk#4797)',
     render(page(<WholePage run={run} events={closedRouted} />, '/tasks/r1'))
     await waitFor(() => expect(dock()).not.toBeNull())
     expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
+  })
+})
+
+/** The human wait restart recovery opens for an ask an older record had no wait for (`recovered`),
+ *  or surfaces from a stored pending-question flag (`legacy`) (hearsay-tools/squawk#4798). */
+const adoptedWait = (turnId: 'recovered' | 'legacy', card = true) => ({
+  id: '00000000-0000-4000-8000-0000000000ad', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'],
+  registeredAt: '2026-12-03T12:00:00.000Z', phase: WAIT_PHASE.open, turnId, askSeq: 2,
+  ...(card ? { questions: [rows], context: CONTEXT } : {}),
+})
+
+describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
+  it.each(['recovered', 'legacy'] as const)('a %s ask\'s wait with its card shows the Question tab and Show context, as a live ask does', async (turnId) => {
+    const run = taskRun({ waits: [adoptedWait(turnId)] })
+    expect(questionRoute(run)).toMatchObject({ question: true, layout: { route: 'question', redirect: false, main: 'route' } })
+    serve(run, oneQuestion)
+    render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
+    fireEvent.click(await screen.findByRole('link', { name: /Show context/ }))
+    expect(where()).toBe('/tasks/r1/question')
+    await waitFor(() => expect(view()).not.toBeNull())
+    expect(within(view()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
+  })
+
+  it('a wait without a card shows no Question tab and no Show context', async () => {
+    const run = taskRun({ waits: [adoptedWait('recovered', false)] })
+    expect(questionRoute(run).question).toBe(false)
+    render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
+    await screen.findByRole('button', { name: /Keep the newest/ })
+    expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
   })
 })

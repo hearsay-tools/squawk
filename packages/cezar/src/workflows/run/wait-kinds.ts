@@ -377,8 +377,8 @@ function humanAliasEntry(source: 'agent' | 'cezar', via: WaitVia, turnId: string
   return wait;
 }
 
-function recoveredAskEntry(askSeq: number): HumanWaitEntry {
-  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'ask-line', registeredAt: new Date().toISOString(), phase: 'open', turnId: 'recovered', askSeq };
+function recoveredAskEntry(askSeq: number, card: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined): HumanWaitEntry {
+  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'ask-line', registeredAt: new Date().toISOString(), phase: 'open', turnId: 'recovered', ...card, askSeq };
 }
 
 function subagentWaitEntry(turnId: string, deadline: string, children: SubagentChild[]): SubagentWaitEntry {
