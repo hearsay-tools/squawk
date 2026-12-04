@@ -757,8 +757,11 @@ async function scan(input: ClassifyInput, full: boolean): Promise<RepoBranchesRe
     const ready = cachedScan(root, key, full);
     if (ready) return ready;
     const { payload } = await classifyBranches(input, { diffStats: full });
+    // Incomplete history must be retried on the next read, including the cockpit's Retry.
+    // Equal requests still share the scan in flight; only completed answers enter the cache.
+    if (payload.branches.some((entry) => entry.keptReason === INCOMPLETE_PR_LOOKUP)) branchesCache.delete(root);
     // A counts scan never replaces a full answer for the same state.
-    if (full || !cachedScan(root, key, true)) branchesCache.set(root, { key, at: Date.now(), full, value: payload });
+    else if (full || !cachedScan(root, key, true)) branchesCache.set(root, { key, at: Date.now(), full, value: payload });
     return payload;
   });
   const tail = run.catch(() => undefined);
