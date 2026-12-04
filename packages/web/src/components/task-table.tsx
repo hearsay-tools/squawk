@@ -347,7 +347,9 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
     'aria-label': `Metadata for ${model.title}`,
     tabIndex: 0,
     onFocusCapture: (event: React.FocusEvent<HTMLDivElement>) => {
-      event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
     },
   } : undefined
   return (
