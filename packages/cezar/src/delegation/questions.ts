@@ -1,6 +1,7 @@
 import { commandText } from '../home/command.ts';
 import { createHash } from 'node:crypto';
 import type { AgentInput, AskRequest, ConversationCapacity, ConversationMessage, ConversationState } from '@open-mercato/cezar-contract';
+import { INBOX_LIMIT, uuidFrom } from '../core/uuid-from.ts';
 
 /** A worker's question travels to its owning parent as a conversation request (#505). Its ID
  * derives from the worker and the ask's event seq, so routing it again after a restart finds
@@ -73,9 +74,6 @@ export function openRequestsFull(state: ConversationState): boolean {
   return reservedReplies(state) >= OPEN_REQUEST_LIMIT;
 }
 
-/** Inbox slots per run: its undelivered inputs and its open peer requests (`inboxSlotsUsed`). */
-export const INBOX_LIMIT = 32;
-
 /** The ledger's load against each bound, as the cap rule above counts it, and a warning naming every
  *  bound at 75 % or more (hearsay-tools/squawk#4192). `recipientInbox` comes with a send only. */
 export function conversationCapacity(state: ConversationState, recipientInbox?: number): ConversationCapacity {
@@ -90,11 +88,4 @@ export function conversationCapacity(state: ConversationState, recipientInbox?: 
   return { activeMessages, activeMessageLimit: ACTIVE_MESSAGE_LIMIT, openRequests, openRequestLimit: OPEN_REQUEST_LIMIT,
     ...(recipientInbox === undefined ? {} : { recipientInbox }), inboxLimit: INBOX_LIMIT,
     ...(near.length ? { warning: `Conversation capacity at 75 % or more: ${near.join(', ')}. At a limit, new messages are refused with capacity_limit.` } : {}) };
-}
-
-/** A UUID-shaped (version 4 layout) identifier derived from a stable key. */
-export function uuidFrom(key: string): string {
-  const hex = createHash('sha256').update(key).digest('hex');
-  const variant = ((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }

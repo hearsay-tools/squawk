@@ -1,6 +1,7 @@
 import { agentInputSchema, type AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { RunRecord } from '../runs/store.ts';
 import { DelegationPolicyError } from './delegation-error.ts';
+import { INBOX_LIMIT } from './uuid-from.ts';
 
 /** Pure admission: callers persist the returned queue before attempting delivery. */
 export function enqueueAgentInput(run: RunRecord, input: AgentInput): AgentInput[] {
@@ -12,7 +13,7 @@ export function enqueueAgentInput(run: RunRecord, input: AgentInput): AgentInput
   if (parsed.deliveredAt) throw new DelegationPolicyError('invalid_input', 'new input cannot already be delivered');
   const queue = run.agentInputs ?? [];
   if (queue.some(entry => entry.id === parsed.id)) throw new DelegationPolicyError('invalid_input', 'duplicate input ID');
-  if (queue.filter(entry => !entry.deliveredAt).length >= 32) {
+  if (queue.filter(entry => !entry.deliveredAt).length >= INBOX_LIMIT) {
     throw new DelegationPolicyError('capacity_limit', 'agent input capacity reached');
   }
   return [...queue, parsed];
@@ -37,7 +38,7 @@ export function agentInputBatch(queue: readonly AgentInput[], format: (input: Ag
     const text = format(input);
     if (inputs.length && length + 2 + text.length > 100_000) break;
     inputs.push(input); parts.push(text); length += text.length + (parts.length > 1 ? 2 : 0);
-    if (inputs.length === 32) break;
+    if (inputs.length === INBOX_LIMIT) break;
   }
   return inputs.length ? { inputs, text: parts.join('\n\n') } : undefined;
 }

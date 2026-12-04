@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { uuidFrom } from '../delegation/questions.ts';
+import { uuidFrom } from '../core/uuid-from.ts';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { eventCheckpoint, manager, restart, root, store, until } from './worker-wait-claude.testkit.ts';

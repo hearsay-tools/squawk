@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { uuidFrom } from '../delegation/questions.ts';
+import { uuidFrom } from '../core/uuid-from.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { WORKER_FALLBACK_HEADER, WORKER_FALLBACK_QUESTION } from './run.ts';
 import { manager, spendWorkerBudget, store, until, worker } from './worker-wait-claude.testkit.ts';

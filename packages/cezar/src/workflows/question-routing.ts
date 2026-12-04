@@ -1,6 +1,7 @@
 import type { ConversationState } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../runs/store.ts';
-import { activeLedgerHasRoom, INBOX_LIMIT, openRequestsFull } from '../delegation/questions.ts';
+import { INBOX_LIMIT } from '../core/uuid-from.ts';
+import { activeLedgerHasRoom, openRequestsFull } from '../delegation/questions.ts';
 import { inboxSlotsUsed } from '../delegation/conversations.ts';
 import { supervisedByFamilyRecord } from '../runs/task-rights.ts';
 

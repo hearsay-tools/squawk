@@ -6,7 +6,7 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import type { ConversationLedger, RunEventLog } from '../runs/ports.ts';
 import { describeWait, isSquawkHumanWait } from '../workflows/waits.ts';
-import { uuidFrom } from './questions.ts';
+import { uuidFrom } from '../core/uuid-from.ts';
 import { topLevelAssistantText } from './results.ts';
 
 /** How much of the worker's last message a park notice quotes. */
