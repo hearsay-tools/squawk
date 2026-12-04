@@ -304,17 +304,14 @@ function EditableTaskTitle({ model, scoped, onTogglePin, compact }: {
   )
 }
 
-function StaticTaskTitle({ model, scoped, showProject, onTogglePin, clamp }: {
+function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   model: TaskRowModel
   scoped: boolean
-  showProject: boolean
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   clamp: boolean
 }) {
   return (
-    <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'min-h-[18px]')}>
-      {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
-      {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} fullPage={model.fullPageNav} /> : null}
+    <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'h-[18px]')}>
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
       <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.unread, model.readDone, clamp), clamp && 'flex-1')}>
         {model.title}
@@ -337,15 +334,26 @@ function StaticTaskTitle({ model, scoped, showProject, onTogglePin, clamp }: {
   )
 }
 
-function RowMetaLine({ model, showProject, showAutomationOnMeta, trailing }: {
+function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = false, trailing }: {
   model: TaskRowModel
   showProject: boolean
   showAutomationOnMeta: boolean
+  singleLine?: boolean
   trailing?: React.ReactNode
 }) {
   const { status, scheduled, queuePosition, runnerModel, tags } = model
+  const scrollAccess = singleLine ? {
+    role: 'group',
+    'aria-label': `Metadata for ${model.title}`,
+    tabIndex: 0,
+    onFocusCapture: (event: React.FocusEvent<HTMLDivElement>) => {
+      if (event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
+        event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+    },
+  } : undefined
   return (
-    <div data-slot="task-meta-line" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+    <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap')}>
       <Pill
         dot={status.tone}
         shape={status.shape}
@@ -373,7 +381,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, trailing }: {
         </>
       ) : null}
       {tags.map((tag) => (
-        <span key={tag} data-slot="task-tag" className="rounded bg-muted px-1.5 py-px text-xs text-soft-foreground">
+        <span key={tag} data-slot="task-tag" className={cn('rounded bg-muted px-1.5 py-px text-xs text-soft-foreground', singleLine && 'min-w-0 truncate')}>
           {tag}
         </span>
       ))}
@@ -507,12 +515,13 @@ function TableCell({
           {allowRename ? (
             <EditableTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} compact={compact} />
           ) : (
-            <StaticTaskTitle model={model} scoped={scoped} showProject={showProject} onTogglePin={onTogglePin} clamp={false} />
+            <StaticTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} clamp={false} />
           )}
           <RowMetaLine
             model={model}
-            showProject={false}
+            showProject={showProject}
             showAutomationOnMeta={false}
+            singleLine
             trailing={
               !hasUsageColumn ? (
                 <RowTelemetryControl {...ctx} className="ml-auto h-6 px-1.5 text-xs" />
@@ -710,7 +719,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       )}
     >
       <div data-slot="mobile-task-title-row">
-        <StaticTaskTitle model={model} scoped={scoped} showProject={false} onTogglePin={onTogglePin} clamp />
+        <StaticTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} clamp />
       </div>
       <RowMetaLine
         model={model}

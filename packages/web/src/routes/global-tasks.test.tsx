@@ -1376,6 +1376,10 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     stubFetch({ runs: [...RUNS, automated], automations: {} })
     renderPage()
     await screen.findByText('Nightly health')
+    const row = document.querySelector('[data-slot="global-task-row"][data-run-id="nightly-run"]')!
+    const project = row.querySelector('[data-slot="task-project"]')!
+    expect(row.querySelector('[data-slot="task-meta-line"]')!.contains(project)).toBe(true)
+    expect(row.querySelector('[data-task-control="title"]')!.parentElement!.contains(project)).toBe(false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
       .toEqual(['Needs you', 'Finished', 'Working'])
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
