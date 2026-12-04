@@ -36,6 +36,7 @@ import { pendingHumanAskSeq, hasPendingHumanAsk } from './pending-ask-facts.ts';
 import {
   boundAskSeqOfInput,
   closeAsk,
+  isAskClosed,
   questionAnswerInputId,
   recordQuestionAnswerBinding,
   undeliveredQuestionAnswerId,
@@ -93,9 +94,11 @@ export function questionNoticeId(taskId: string, askSeq: number): string {
   return uuidFrom(`supervisor-question:${taskId}:${askSeq}`);
 }
 
+const QUESTION_NOTICE_PROJECTION_PREFIX = 'supervisor-question-notified:';
+
 /** Indexed projection ID on the asking task once its supervisor notice is recorded. */
 export function questionNoticeProjectionId(askSeq: number): string {
-  return `supervisor-question-notified:${askSeq}`;
+  return `${QUESTION_NOTICE_PROJECTION_PREFIX}${askSeq}`;
 }
 
 /** Format the supervisor notice carried in an existing `source: 'lifecycle'` AgentInput. */
@@ -428,7 +431,11 @@ export class WorkerQuestions {
   /** Recovery's pass over family members: a question or park notice that a crash caught before or
    *  after its commit still reaches the supervisor. */
   recoverWorkerMessages(families: readonly RunRecord[], familyRootId: string | undefined): void {
-    for (const run of families) if (supervisorIdOf(run) !== undefined) this.host.routeWorkerQuestion(run.id);
+    for (const run of families) {
+      if (supervisorIdOf(run) === undefined) continue;
+      this.retireClosedAskNotices(run.id);
+      this.host.routeWorkerQuestion(run.id);
+    }
     this.host.reconcileWorkerWaits(familyRootId);
     for (const run of families) this.host.noticeParkedWorker(run.id);
   }
@@ -594,6 +601,23 @@ export class WorkerQuestions {
    *  to it (`closeAsk`, hearsay-tools/squawk#4779). */
   closeAsk(taskId: string, close: AskCloseEvent): void {
     closeAsk(this.context.store, (id, input) => this.retireUnreadParentQuestion(id, input), taskId, close);
+    this.retireClosedAskNotices(taskId, close.askSeq);
+  }
+
+  /** Retire the supervisor's unread notice of each ask the transcript records as closed, or of
+   *  `askSeq` only. Keyed on the durable close record, so recovery retires a notice that a crash
+   *  left after the close (hearsay-tools/squawk#4779). */
+  retireClosedAskNotices(taskId: string, askSeq?: number): void {
+    const supervisorId = supervisorIdOf(this.context.store.getRun(taskId));
+    if (supervisorId === undefined) return;
+    const { projectionIds } = this.context.store.transcriptFacts.transcriptFacts(taskId);
+    for (const id of projectionIds) {
+      if (!id.startsWith(QUESTION_NOTICE_PROJECTION_PREFIX)) continue;
+      const seq = Number(id.slice(QUESTION_NOTICE_PROJECTION_PREFIX.length));
+      if ((askSeq !== undefined && seq !== askSeq) || !isAskClosed(projectionIds, seq)) continue;
+      try { this.retireUnreadParentQuestion(supervisorId, questionNoticeId(taskId, seq)); }
+      catch (error) { console.warn(`[hsq] closed question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
+    }
   }
 
   /** An input its run no longer owes: the supervisor's unread copy of a question notice, or a
