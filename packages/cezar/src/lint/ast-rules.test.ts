@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ruleCases } from './ast-rule.testkit.ts';
 import { capabilityReadOutsideOwner } from './capability-read-outside-owner.ts';
 import { childKilledRead } from './child-killed-read.ts';
+import { checkContractShims } from './contract-shims.ts';
 import { invalidKebabPaths } from './kebab-filenames.ts';
 import { liveTransportOutsideOwner } from './live-transport-outside-owner.ts';
 import { noJsonStringifyShell } from './no-json-stringify-shell.ts';
@@ -193,6 +194,19 @@ describe('kebab-filenames', () => {
     ])).toEqual([
       'packages/cezar/src/BadFile.ts:1 kebab-filenames: "BadFile.ts" must use kebab-case (lowercase letters, digits, hyphens and dots) (AGENTS.md)',
       'packages/web/src/bad_dir/ok.ts:1 kebab-filenames: "bad_dir" must use kebab-case (lowercase letters, digits, hyphens and dots) (AGENTS.md)',
+    ]);
+  });
+});
+
+describe('contract-shims', () => {
+  it('detects missing, misformatted (semicolon), and orphan api-client shims', () => {
+    expect(checkContractShims(['alpha', 'beta'], {
+      alpha: "export * from '@open-mercato/cezar-contract/alpha';\n",
+      orphan: "export * from '@open-mercato/cezar-contract/orphan'\n",
+    })).toEqual([
+      "packages/api-client/src/contract/alpha.ts:1 contract-shims: shim must contain exactly: export * from '@open-mercato/cezar-contract/alpha' (no semicolon, trailing newline) (AGENTS.md)",
+      "packages/api-client/src/contract/beta.ts:1 contract-shims: missing api-client shim for packages/contract/src/beta.ts; create it containing exactly: export * from '@open-mercato/cezar-contract/beta' (no semicolon) (AGENTS.md)",
+      'packages/api-client/src/contract/orphan.ts:1 contract-shims: orphan shim has no matching packages/contract/src/orphan.ts; delete it (AGENTS.md)',
     ]);
   });
 });
