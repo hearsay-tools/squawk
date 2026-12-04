@@ -132,10 +132,10 @@ describe('ProjectRail with saved hosts', () => {
       </MemoryRouter></ThemeProvider></QueryClientProvider>,
     )
     const railRemote = document.querySelector('[data-slot="rail-project"][data-host-id="alpha"][data-project-id="remote-api"]') as HTMLElement
-    expect(railRemote.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(railRemote.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
     expect(railRemote.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('2 needs you')
     const drawerRemote = document.querySelector('[data-slot="drawer-project"][data-host-id="alpha"][data-project-id="remote-api"]') as HTMLElement
-    expect(drawerRemote.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(drawerRemote.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
     expect(drawerRemote.querySelector('[data-slot="drawer-project-state"]')?.textContent).toContain('2 needs you')
     expect(elsewhereSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData }, 'local-app')).toEqual({
       needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0,
@@ -195,21 +195,21 @@ describe('ProjectRail with saved hosts', () => {
 
     // "This server" rows render both counts and idle in desktop rail and mobile drawer.
     const railCezar = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="cezar"]') as HTMLElement
-    expect(railCezar.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(railCezar.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
     expect(railCezar.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('2 needs you')
     const railSqueal = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="squeal"]') as HTMLElement
-    expect(railSqueal.querySelector('[data-slot="rail-pill-bottom"] [data-segment="violet"]')?.textContent).toBe('3')
-    expect(railSqueal.querySelector('[data-slot="rail-pill-bottom"] [data-segment="green"]')?.textContent).toBe('1')
+    expect(railSqueal.querySelector('[data-slot="attention-count"][data-signal-tone="violet"]')?.textContent).toBe('3')
+    expect(railSqueal.querySelector('[data-slot="attention-dot"]')?.getAttribute('data-signal-tone')).toBe('green')
     const railNotes = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="notes"]') as HTMLElement
     expect(railNotes.querySelector('[data-slot="rail-project-state"]')?.textContent).toBe('idle')
 
     const drawerCezar = document.querySelector('[data-slot="drawer-project"][data-host-id="local"][data-project-id="cezar"]') as HTMLElement
-    expect(drawerCezar.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('2')
+    expect(drawerCezar.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
     expect(drawerCezar.querySelector('[data-slot="drawer-project-state"]')?.textContent).toContain('2 needs you')
 
     // Other remote host (beta) also renders counts.
     const railBeta = document.querySelector('[data-slot="rail-project"][data-host-id="beta"][data-project-id="beta-app"]') as HTMLElement
-    expect(railBeta.querySelector('[data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent).toBe('1')
+    expect(railBeta.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('1')
     expect(railBeta.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('1 needs you')
 
     // elsewhereSignal = alpha-other (1 failed) + This server (2 needsYou, 3 inMotion, 1 finished) + beta (1 needsYou); remote-api (5) excluded.

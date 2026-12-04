@@ -5,7 +5,7 @@ import { Link as RouterLink } from 'react-router'
 import type { HostProjectsEntry, ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { HostStatePill } from '@/components/host-state-pill'
 import { ProjectStateWords } from '@/components/project-state-words'
-import { SignalPill, signalPillSegments } from '@/components/signal-pill'
+import { AttentionBadge } from '@/components/signal-pill'
 import { StatusDot } from '@/components/status-dot'
 import { getActiveHostId, hostHomeHref, hostProjectHref } from '@/lib/host-context'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
@@ -65,7 +65,6 @@ function buildRemoteProjectDisplay(
     label: showSignal ? projectSignalLabel(baseLabel, signal, { unknown: !known }) : baseLabel,
     href: hostProjectHref(hostId, project.id),
     initials: projectInitials(project.name),
-    ...signalPillSegments(signal),
   }
 }
 
@@ -82,7 +81,7 @@ function RemoteRailProjectItem({
   expanded: boolean
   hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
-  const { showSignal, signal, known, label, href, initials, top, bottom } = buildRemoteProjectDisplay(
+  const { showSignal, signal, known, label, href, initials } = buildRemoteProjectDisplay(
     hostId,
     hostLabel,
     project,
@@ -106,10 +105,7 @@ function RemoteRailProjectItem({
           <span aria-hidden="true" data-slot="rail-mark" className={cn('relative', markClass)}>
             {initials}
             {showSignal ? (
-              <>
-                <SignalPill position="top" segments={top} className="border-background group-hover:border-sidebar-row-hover" />
-                <SignalPill position="bottom" segments={bottom} className="border-background group-hover:border-sidebar-row-hover" />
-              </>
+              <AttentionBadge signal={signal} ring="border-background group-hover:border-sidebar-row-hover" />
             ) : null}
           </span>
           <span className={cn('flex min-w-0 flex-1 flex-col gap-px', TEXT_IN)}>
@@ -134,10 +130,7 @@ function RemoteRailProjectItem({
             {initials}
           </a>
           {showSignal ? (
-            <>
-              <SignalPill position="top" segments={top} />
-              <SignalPill position="bottom" segments={bottom} />
-            </>
+            <AttentionBadge signal={signal} />
           ) : null}
         </div>
       )}
@@ -435,7 +428,7 @@ function DrawerRemoteProjectRow({
   project: ProjectListEntry
   hostSignals?: HostSignalsSnapshot | null | undefined
 }) {
-  const { showSignal, signal, known, label, href, initials, top, bottom } = buildRemoteProjectDisplay(
+  const { showSignal, signal, known, label, href, initials } = buildRemoteProjectDisplay(
     hostId,
     hostLabel,
     project,
@@ -459,10 +452,7 @@ function DrawerRemoteProjectRow({
       >
         {initials}
         {showSignal ? (
-          <>
-            <SignalPill position="top" segments={top} className="right-[-4px] border-sidebar" />
-            <SignalPill position="bottom" segments={bottom} className="right-[-4px] border-sidebar top-[29px]" />
-          </>
+          <AttentionBadge signal={signal} ring="border-sidebar" />
         ) : null}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">

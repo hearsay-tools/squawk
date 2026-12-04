@@ -66,12 +66,13 @@ function renderRail(props: Partial<ProjectRailProps> = {}, entry = '/p/toolkit-d
 }
 
 const mark = (id: string) => document.querySelector(`[data-slot="rail-project"][data-project-id="${id}"]`) as HTMLElement
-const pill = (id: string, position: 'top' | 'bottom') => mark(id).querySelector(`[data-slot="rail-pill-${position}"]`)
-const segments = (id: string, position: 'top' | 'bottom') =>
-  [...(pill(id, position)?.querySelectorAll('[data-segment]') ?? [])].map((el) => ({
-    tone: el.getAttribute('data-segment'),
-    text: el.textContent,
-  }))
+const counter = (id: string) => mark(id).querySelector<HTMLElement>('[data-slot="attention-count"]')
+const dot = (id: string) => mark(id).querySelector<HTMLElement>('[data-slot="attention-dot"]')
+/** The badge as `tone:count` plus the dot's tone, or null where it draws nothing. */
+const badge = (id: string) => {
+  const count = counter(id)
+  return count ? { count: `${count.getAttribute('data-signal-tone')}:${count.textContent}`, dot: dot(id)?.getAttribute('data-signal-tone') ?? null } : null
+}
 
 describe('ProjectRail layout', () => {
   it('is a labelled nav with the app mark, a mark per project in registry order, and the bottom group', () => {
@@ -120,6 +121,35 @@ describe('ProjectRail layout', () => {
     expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBe('page')
     expect(document.querySelector('[data-slot="rail-current-bar"]')).toBeNull()
   })
+
+  // hearsay-tools/squawk#4881: each global route lights its own bottom-group link and no project.
+  it.each([
+    ['/tasks', 'All projects'],
+    ['/activity', 'All activity'],
+    ['/settings/global/appearance', 'Global settings'],
+    ['/settings/global/agents', 'Global settings'],
+    ['/tools', null],
+  ])('on %s lights %s and no project mark', (entry, lit) => {
+    renderRail({}, entry)
+    expect(document.querySelector('[data-slot="rail-current-bar"]')).toBeNull()
+    expect(document.querySelectorAll('[data-slot="rail-project"] a[aria-current]')).toHaveLength(0)
+    const current = [...document.querySelectorAll('[data-slot="rail-bottom"] a[aria-current="page"]')].map((link) => link.getAttribute('aria-label'))
+    expect(current).toEqual(lit ? [lit] : [])
+  })
+
+  it('links All activity to the global Activity page, between All projects and Global settings', () => {
+    renderRail()
+    const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])
+    expect(links).toEqual([['All projects', '/tasks'], ['All activity', '/activity'], ['Global settings', '/settings/global/appearance']])
+    expect(screen.getByRole('link', { name: 'All activity' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('keeps the current project and lights no bottom link on a project route', () => {
+    renderRail({}, '/p/toolkit-dev/activity')
+    expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-current')).toBe('page')
+    expect(document.querySelector('[data-slot="rail-current-bar"]')).not.toBeNull()
+    expect(document.querySelectorAll('[data-slot="rail-bottom"] a[aria-current]')).toHaveLength(0)
+  })
 })
 
 describe('ProjectRail with one registered project', () => {
@@ -131,49 +161,40 @@ describe('ProjectRail with one registered project', () => {
   })
 })
 
-describe('ProjectRail pills', () => {
-  it('draws no pill and no dot for an idle project', () => {
+describe('ProjectRail attention badge (#4882)', () => {
+  it('draws nothing for an idle project', () => {
     renderRail({ signals: new Map([['toolkit-dev', signal()]]) })
-    expect(pill('toolkit-dev', 'top')).toBeNull()
-    expect(pill('toolkit-dev', 'bottom')).toBeNull()
-    expect(pill('open_mercato', 'top')).toBeNull()
+    expect(badge('toolkit-dev')).toBeNull()
+    expect(dot('toolkit-dev')).toBeNull()
+    expect(badge('open_mercato')).toBeNull()
   })
 
-  it('splits the top pill amber then red', () => {
-    renderRail({ signals: new Map([['toolkit-dev', signal({ needsYou: 1, failedUnread: 3 })]]) })
-    expect(segments('toolkit-dev', 'top')).toEqual([
-      { tone: 'amber', text: '1' },
-      { tone: 'red', text: '3' },
-    ])
-    expect(pill('toolkit-dev', 'bottom')).toBeNull()
+  it.each([
+    [{ needsYou: 1, failedUnread: 3, inMotion: 2, finishedUnread: 1 }, { count: 'amber:1', dot: 'red' }],
+    [{ failedUnread: 3, inMotion: 2 }, { count: 'red:3', dot: 'violet' }],
+    [{ inMotion: 2, finishedUnread: 1 }, { count: 'violet:2', dot: 'green' }],
+    [{ finishedUnread: 4 }, { count: 'green:4', dot: null }],
+    [{ needsYou: 2, finishedUnread: 1 }, { count: 'amber:2', dot: 'green' }],
+  ])('shows one counter for the most urgent state and one dot for the next: %o', (counts, expected) => {
+    renderRail({ signals: new Map([['toolkit-dev', signal(counts)]]) })
+    expect(badge('toolkit-dev')).toEqual(expected)
+    // One counter and at most one dot: never a second pill that could touch the first.
+    expect(mark('toolkit-dev').querySelectorAll('[data-slot="attention-count"]')).toHaveLength(1)
+    expect(mark('toolkit-dev').querySelectorAll('[data-slot="attention-dot"]').length).toBeLessThanOrEqual(1)
   })
 
-  it('splits the bottom pill violet then green, and keeps a lone segment', () => {
-    renderRail({
-      signals: new Map([
-        ['toolkit-dev', signal({ inMotion: 2, finishedUnread: 1 })],
-        ['open_mercato', signal({ finishedUnread: 4 })],
-      ]),
-    })
-    expect(segments('toolkit-dev', 'bottom')).toEqual([
-      { tone: 'violet', text: '2' },
-      { tone: 'green', text: '1' },
-    ])
-    expect(segments('open_mercato', 'bottom')).toEqual([{ tone: 'green', text: '4' }])
-    expect(pill('open_mercato', 'top')).toBeNull()
-  })
-
-  it('caps a segment at 9+', () => {
+  it('caps the counter at 9+', () => {
     renderRail({ signals: new Map([['toolkit-dev', signal({ needsYou: 12, inMotion: 9 })]]) })
-    expect(segments('toolkit-dev', 'top')).toEqual([{ tone: 'amber', text: '9+' }])
-    expect(segments('toolkit-dev', 'bottom')).toEqual([{ tone: 'violet', text: '9' }])
+    expect(badge('toolkit-dev')).toEqual({ count: 'amber:9+', dot: 'violet' })
   })
 
-  it('keeps the corner pills out of the accessibility tree', () => {
-    // Their corner geometry and per-theme inks resolve in project-rail.e2e.ts.
+  it('pins the counter to the top corner and the dot to the bottom corner, out of the accessibility tree', () => {
+    // Their geometry and per-theme inks resolve in project-rail.e2e.ts.
     renderRail({ signals: new Map([['toolkit-dev', signal({ needsYou: 1, inMotion: 1 })]]) })
-    const pills = [pill('toolkit-dev', 'top'), pill('toolkit-dev', 'bottom')] as HTMLElement[]
-    expect(pills.map((el) => [el.className.includes('pointer-events-none'), el.getAttribute('aria-hidden')])).toEqual([[true, 'true'], [true, 'true']])
+    const parts = [counter('toolkit-dev'), dot('toolkit-dev')] as HTMLElement[]
+    expect(parts.map((el) => [el.className.includes('pointer-events-none'), el.getAttribute('aria-hidden')])).toEqual([[true, 'true'], [true, 'true']])
+    expect(parts[0]!.className).toContain('-top-[6px]')
+    expect(parts[1]!.className).toContain('-bottom-[3px]')
   })
 })
 
@@ -189,7 +210,7 @@ describe('ProjectRail accessible name', () => {
     renderRail({ signals: null })
     expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-label')).toBe('toolkit-dev · activity unknown')
     expect(within(mark('open_mercato')).getByRole('link').getAttribute('title')).toBe('open_mercato · activity unknown')
-    expect(document.querySelector('[data-slot="rail-pill-top"], [data-slot="rail-pill-bottom"]')).toBeNull()
+    expect(document.querySelector('[data-slot^="attention-"]')).toBeNull()
   })
 
   it('says idle for a quiet project', () => {
@@ -297,12 +318,12 @@ describe('ProjectRail expanded rows (#711)', () => {
   }
   const row = (id: string) => within(mark(id)).getByRole('link')
 
-  it('shows the mark with both pills, the full name, and at most two state words in priority order', () => {
+  it('shows the mark with its badge, the full name, and at most two state words in priority order', () => {
     renderExpanded({ signals: new Map([['toolkit-dev', signal({ needsYou: 1, failedUnread: 1, inMotion: 2, finishedUnread: 1 })]]) })
     const link = row('toolkit-dev')
     expect(link.querySelector('[data-slot="rail-project-name"]')?.textContent).toBe('toolkit-dev')
-    expect(link.querySelector('[data-slot="rail-pill-top"]')).not.toBeNull()
-    expect(link.querySelector('[data-slot="rail-pill-bottom"]')).not.toBeNull()
+    expect(link.querySelector('[data-slot="attention-count"]')?.getAttribute('data-signal-tone')).toBe('amber')
+    expect(link.querySelector('[data-slot="attention-dot"]')?.getAttribute('data-signal-tone')).toBe('red')
     const words = [...link.querySelectorAll('[data-tone]')].map((el) => `${el.getAttribute('data-tone')}:${el.textContent}`)
     expect(words).toEqual(['amber:1 needs you', 'red:1 failed'])
     // The accessible name keeps all four; no tooltip, since the words are on screen.

@@ -83,8 +83,15 @@ function renderShell(entry: string, mobileProjects: MobileProjectNav | null, pro
 const menuButton = () => screen.getByRole('button', { name: /^Open projects/ })
 const drawer = () => document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
 const rows = () => [...drawer().querySelectorAll<HTMLElement>('[data-slot="drawer-project"]')]
-const segs = (root: Element, position: 'top' | 'bottom') =>
-  [...(root.querySelector(`[data-slot="rail-pill-${position}"]`)?.querySelectorAll('[data-segment]') ?? [])].map((el) => `${el.getAttribute('data-segment')}:${el.textContent}`)
+/** The attention badge as `[tone:count, dot tone]`; empty where it draws nothing. */
+const badge = (root: Element) => {
+  const count = root.querySelector('[data-slot="attention-count"]')
+  const dot = root.querySelector('[data-slot="attention-dot"]')
+  return [
+    ...(count ? [`${count.getAttribute('data-signal-tone')}:${count.textContent}`] : []),
+    ...(dot ? [`dot:${dot.getAttribute('data-signal-tone')}`] : []),
+  ]
+}
 
 describe('elsewhereSignal / menuButtonLabel', () => {
   it('sums every project but the current one, all four counts', () => {
@@ -117,26 +124,27 @@ describe('mobile top bar', () => {
     expect(picker.textContent).toContain('main')
   })
 
-  it('stacks the OTHER projects’ two pills on the menu button and spells them out', () => {
+  it('puts the OTHER projects’ most urgent count and the next state’s dot on the menu button, and spells all four out (#4882)', () => {
     renderShell('/p/cezarion/', nav())
     const button = menuButton()
     expect(button.getAttribute('aria-label')).toBe('Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished')
-    expect(segs(button, 'top')).toEqual(['amber:1', 'red:1'])
-    expect(segs(button, 'bottom')).toEqual(['violet:2', 'green:1'])
-    // The pill offsets and the 64x44 button, under every density, resolve in mobile-projects.e2e.ts.
+    expect(badge(button)).toEqual(['amber:1', 'dot:red'])
+    // Counter at the top-right and dot below it: both on the right, clear of the menu icon at
+    // the left. The offsets and the 64x44 button, under every density, resolve in mobile-projects.e2e.ts.
+    expect(button.querySelector('[data-slot="attention-count"]')?.className).toContain('right-[4px]')
+    expect(button.querySelector('[data-slot="attention-dot"]')?.className).toContain('right-[8px]')
   })
 
-  it('caps each split segment on the menu button at 9+', () => {
+  it('caps the menu button counter at 9+', () => {
     const big = new Map<string, ProjectSignal>([['toolkit-dev', signal({ needsYou: 12, failedUnread: 30, inMotion: 99, finishedUnread: 10 })]])
     renderShell('/p/cezarion/', nav({ signals: big }))
-    expect(segs(menuButton(), 'top')).toEqual(['amber:9+', 'red:9+'])
-    expect(segs(menuButton(), 'bottom')).toEqual(['violet:9+', 'green:9+'])
+    expect(badge(menuButton())).toEqual(['amber:9+', 'dot:red'])
   })
 
-  it('carries no pills and a plain label while activity is unknown or nothing is elsewhere', () => {
+  it('carries no badge and a plain label while activity is unknown or nothing is elsewhere', () => {
     renderShell('/p/cezarion/', nav({ signals: null }))
     expect(menuButton().getAttribute('aria-label')).toBe('Open projects')
-    expect(menuButton().querySelector('[data-segment]')).toBeNull()
+    expect(badge(menuButton())).toEqual([])
     cleanup()
     renderShell('/p/cezarion/', nav({ projects: [PROJECTS[0]!] }))
     expect(menuButton().getAttribute('aria-label')).toBe('Open projects')
@@ -145,7 +153,7 @@ describe('mobile top bar', () => {
   it('never puts a count on the project button', () => {
     renderShell('/p/cezarion/', nav())
     const picker = document.querySelector('[data-slot="mobile-project-picker"]') as HTMLElement
-    expect(picker.querySelector('[data-segment]')).toBeNull()
+    expect(badge(picker)).toEqual([])
     expect(picker.textContent).not.toMatch(/\d/)
   })
 })
@@ -165,17 +173,16 @@ describe('mobile drawer', () => {
     expect(version.getAttribute('title')).toBe('v0.14.9')
   })
 
-  it('marks the current project, and shows each row’s pills and state words', () => {
+  it('marks the current project, and shows each row’s badge and full state words', () => {
     renderShell('/p/cezarion/', nav())
     fireEvent.click(menuButton())
     const [current, toolkit, failed, finished, idle] = rows() as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement]
     expect(current.getAttribute('aria-current')).toBe('page')
     expect(toolkit.getAttribute('aria-current')).toBeNull()
 
-    expect(segs(current, 'top')).toEqual(['amber:1'])
-    expect(segs(current, 'bottom')).toEqual(['violet:3', 'green:1'])
-    expect(segs(failed, 'top')).toEqual(['red:1'])
-    expect(segs(idle, 'top')).toEqual([])
+    expect(badge(current)).toEqual(['amber:1', 'dot:violet'])
+    expect(badge(failed)).toEqual(['red:1'])
+    expect(badge(idle)).toEqual([])
 
     const words = (row: HTMLElement) => [...row.querySelectorAll('[data-tone]')].map((el) => `${el.getAttribute('data-tone')}:${el.textContent}`)
     expect(words(current)).toEqual(['amber:1 needs you', 'violet:3 working', 'green:1 finished'])

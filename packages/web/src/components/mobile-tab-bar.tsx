@@ -3,7 +3,7 @@ import * as React from 'react'
 import { EllipsisIcon } from '@/components/design-icons'
 import { MoreSheet } from '@/components/more-sheet'
 import { MORE_SHEET_PATHS, TAB_BAR_PATHS, type NavItem } from '@/components/nav-items'
-import { SignalPill, signalPillSegments } from '@/components/signal-pill'
+import { AttentionBadge, FOR_YOU_CATEGORIES, attentionBadgeParts } from '@/components/signal-pill'
 import type { ProjectSignal } from '@/lib/project-signal'
 import { Link } from '@/lib/project-router'
 import { useLocation } from 'react-router'
@@ -21,8 +21,9 @@ const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
  * `items` is `visibleNavItems(...)`, so the forge gate is decided once, for every surface. The
  * bar restricts it to `TAB_BAR_PATHS`; the rest are the More sheet's.
  *
- * The Tasks badge is the current project's TOP pill only (amber needs you, red unread failure).
- * The bottom "in motion" pill stays off the bar: it is status, not a reason to tap.
+ * The Tasks badge shows only the states that are a reason to tap (amber needs you, red unread
+ * failure): the current project's on a project route, the whole workspace's on a global route
+ * (hearsay-tools/squawk#4882). Working and finished are status and stay off the bar.
  */
 export function MobileTabBar({
   items,
@@ -32,7 +33,8 @@ export function MobileTabBar({
 }: {
   items: readonly NavItem[]
   activeTo: string | null
-  /** The current project's signal; undefined while unknown or outside a project. */
+  /** The current project's signal, or the workspace total on a global route; undefined while
+   *  unknown. */
   signal?: ProjectSignal | undefined
   projectName?: string | null | undefined
 }) {
@@ -57,8 +59,7 @@ export function MobileTabBar({
   }, [])
   const tabs = items.filter((item) => TAB_BAR_PATHS.includes(item.to))
   const moreActive = activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo)
-  const { top } = signalPillSegments(signal)
-  const tasksBadge = top.some((segment) => segment.count > 0)
+  const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
   const tabClass = (active: boolean) =>
     cn(
@@ -83,7 +84,8 @@ export function MobileTabBar({
             >
               <span className="relative">
                 <Icon aria-hidden="true" className="size-[21px]" />
-                {badge ? <SignalPill position="top" segments={top} className="-top-[6px] -right-[10px] border-sidebar" /> : null}
+                {/* 6px below the bar's top border, so the counter does not touch it. */}
+                {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring="border-sidebar" countClassName="-top-[3px] -right-[12px]" dotClassName="-right-[5px] -bottom-[2px]" /> : null}
               </span>
               {item.label}
             </Link>

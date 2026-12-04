@@ -57,7 +57,7 @@ const allNavLinks = (root = sidebar()) => Array.from(root.querySelectorAll<HTMLA
 describe('AppShell', () => {
   it('keeps optional views in an overflow menu and marks the current overflow view', async () => {
     renderShell('/automations', { })
-    const more = within(nav()).getByRole('button', { name: 'More views' })
+    const more = within(nav()).getByRole('button', { name: 'More views: Automations' })
     expect(more.getAttribute('data-active')).toBe('true')
     fireEvent.keyDown(more, { key: 'Enter' })
     expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('aria-current')).toBe('page')
@@ -68,7 +68,7 @@ describe('AppShell', () => {
   it('keeps Git in More and lights the More button on a Git route', async () => {
     renderShell('/git/commits', { })
     expect(within(nav()).queryByRole('link', { name: 'Git' })).toBeNull()
-    const more = within(nav()).getByRole('button', { name: 'More views' })
+    const more = within(nav()).getByRole('button', { name: 'More views: Git' })
     expect(more.getAttribute('data-active')).toBe('true')
     fireEvent.keyDown(more, { key: 'Enter' })
     const git = await screen.findByRole('menuitem', { name: 'Git' })
@@ -79,7 +79,7 @@ describe('AppShell', () => {
   it('moves Workflows into More when six views would crowd the overflow button', async () => {
     renderShell('/workflows', { })
     expect(allNavLinks().map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'GitHub', 'Skills', 'Settings'])
-    const more = within(nav()).getByRole('button', { name: 'More views' })
+    const more = within(nav()).getByRole('button', { name: 'More views: Workflows' })
     expect(more.getAttribute('data-active')).toBe('true')
     fireEvent.keyDown(more, { key: 'Enter' })
     expect((await screen.findByRole('menuitem', { name: 'Workflows' })).getAttribute('aria-current')).toBe('page')
@@ -87,7 +87,7 @@ describe('AppShell', () => {
 
   it.each([false, true])('keeps Reports beside Workflows in More with automations=%s', async automationsAvailable => {
     renderShell('/reports', { automationsAvailable })
-    const more = within(nav()).getByRole('button', { name: 'More views' })
+    const more = within(nav()).getByRole('button', { name: 'More views: Reports' })
     expect(more.getAttribute('data-active')).toBe('true')
     expect(allNavLinks().map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'GitHub', 'Skills', 'Settings'])
     fireEvent.keyDown(more, { key: 'Enter' })
@@ -307,7 +307,7 @@ describe('AppShell', () => {
   describe('active nav state follows the current route', () => {
     const cases: Array<[entry: string, active: string]> = [
       ['/', 'Tasks'],
-      ['/activity', 'Activity'],
+      ['/p/acme/activity', 'Activity'],
       ['/skills', 'Skills'],
       // Tasks stays lit while a task thread is open (spec's "Task list & table").
       ['/tasks/abc123', 'Tasks'],
@@ -319,7 +319,8 @@ describe('AppShell', () => {
         const current = within(nav()).getAllByRole('link', { current: 'page' })
         // Exactly one — two lit rows is as wrong as none.
         expect(current).toHaveLength(1)
-        expect(current[0]?.textContent).toBe(active)
+        // The active tab keeps its icon-only slot; its name is the accessible name.
+        expect(current[0]?.getAttribute('aria-label')).toBe(active)
       })
     }
 
