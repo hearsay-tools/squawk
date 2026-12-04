@@ -404,10 +404,12 @@ where a row has room, its state words list every count. Every count reads one
 selector, `scopedSignal` (`packages/web/src/lib/signal-scope.ts`), so a badge counts
 exactly what its destination lists. A mark or drawer row counts its project. The
 phone's Tasks tab counts needs you and failed only: the current project's on a project
-route; on a global route, where it opens All tasks, the open server's projects, the set
-`/tasks` (or `/h/<hostId>/tasks`) lists, never another host's. The menu button opens the
-drawer, so it counts every project the drawer lists, other hosts included, except the
-current project.
+route; on a global route, where it opens All tasks, what that page lists: at the root
+the open server and every connected host whose activity is known, under `/h/<hostId>/`
+that host alone. The menu button opens the drawer, so it counts every project the drawer
+lists, other hosts included, except the current project. Like every attention count, both
+skip a stale host: All tasks still lists its last rows with a stale marker, but the host
+cannot confirm them.
 Pins stay first within their status section and do not spend the default ten-row
 budget; Finished takes priority over Working when that budget fills up. Each
 section starts expanded and folds independently using its heading (click, Enter

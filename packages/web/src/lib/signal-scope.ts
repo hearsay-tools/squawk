@@ -8,14 +8,18 @@ import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
  * badge never counts tasks its destination does not list:
  * - `project`: one project of the open server: a rail mark, a drawer row, the phone Tasks tab on
  *   a project route (it opens that project's list).
- * - `server`: the open server's projects, the set `/tasks` (or `/h/<hostId>/tasks`) lists. It
- *   loads one server's runs, so other hosts never count. The phone Tasks tab on a global route.
+ * - `allTasks`: the projects All tasks lists whose activity is known. At the root `/tasks`
+ *   merges the open server with every saved host, so it counts the open server and each
+ *   connected host whose activity is known; under `/h/<hostId>/` it lists that host alone. A
+ *   stale host's rows stay in the list with a stale marker but never count: like every
+ *   attention count, it skips hosts that cannot confirm their state. The phone Tasks tab on a
+ *   global route.
  * - `drawer`: every project the drawer lists (the open server's, This server's and each
  *   connected host's) except `except`. The menu button: it opens the drawer, not a task list.
  */
 export type SignalScope =
   | { kind: 'project'; projectId: string }
-  | { kind: 'server' }
+  | { kind: 'allTasks' }
   | { kind: 'drawer'; except: string | null }
 
 /** The summed signal of the projects `scope` covers. Null while activity is unknown. */
@@ -24,14 +28,15 @@ export function scopedSignal(nav: MobileProjectNav | null | undefined, scope: Si
   const signals = nav.signals
   if (scope.kind === 'project') return signals.get(scope.projectId) ?? null
   const parts: (ProjectSignal | undefined)[] = nav.projects
-    .filter((project) => scope.kind === 'server' || project.id !== scope.except)
+    .filter((project) => scope.kind === 'allTasks' || project.id !== scope.except)
     .map((project) => signals.get(project.id))
-  if (scope.kind === 'drawer') parts.push(...otherHostSignals(nav.hostsData))
+  if (scope.kind === 'drawer' || getActiveHostId() === null) parts.push(...otherHostSignals(nav.hostsData))
   return sumSignals(parts)
 }
 
-/** The signals the drawer lists beyond the open server: This server's projects under
- *  `/h/<hostId>/`, and every other connected host whose activity is known. */
+/** The known signals beyond the open server: This server's projects under `/h/<hostId>/`, and
+ *  every other connected host whose activity is known (`knownHosts`: connected, loaded, not
+ *  stale). */
 function otherHostSignals(hostsData: RailHostsData | undefined): ProjectSignal[] {
   const hostSignals = hostsData?.hostSignals
   if (!hostSignals) return []
@@ -46,9 +51,9 @@ function otherHostSignals(hostsData: RailHostsData | undefined): ProjectSignal[]
   return parts
 }
 
-/** The phone Tasks tab's scope: its project on a project route, the open server on a global
- *  route (the tab opens All tasks there), none elsewhere. */
+/** The phone Tasks tab's scope: its project on a project route, All tasks on a global route
+ *  (the tab opens it there), none elsewhere. */
 export function tasksTabScope(currentProjectId: string | null, globalRoute: boolean): SignalScope | null {
-  if (globalRoute) return { kind: 'server' }
+  if (globalRoute) return { kind: 'allTasks' }
   return currentProjectId === null ? null : { kind: 'project', projectId: currentProjectId }
 }
