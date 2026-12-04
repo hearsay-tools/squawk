@@ -17,6 +17,7 @@ interface WorkerExecutionsHost {
   /** The execution left: the run's memory goes if the run has ended (`runMemoryReleases`). */
   releaseRunMemory(id: string): void;
   workerWorkspaces(): WorkerWorkspacePort | undefined;
+  retryExecutionCompletion?(id: string): void;
 }
 
 const uuidSchema = z.uuid();
@@ -124,15 +125,18 @@ export class TaskExecutions {
     if (execution.sessions.size) await Promise.allSettled([...execution.sessions]);
     if (execution.turns.size) await Promise.allSettled([...execution.turns]);
     if (execution.deliveries.size) await Promise.allSettled([...execution.deliveries]);
-    if (this.isWorkerRun(runId)) await this.settleWorkspace(runId, execution.generation);
+    const isWorker = this.isWorkerRun(runId);
+    if (isWorker) await this.settleWorkspace(runId, execution.generation);
+    const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
+    if (scopes.hasKeeper(runId)) await scopes.releaseKeeperIfIdle(runId);
     // Every wrapper settles after runner result, workflow and final filesystem work.
-    // A disposed manager cannot attest to the recovered generation's state; mark the generation
-    // disposed so a replacement manager in this process can settle it once its work has ended.
+    // A disposed manager cannot attest to the recovered generation's state; for plain tasks, mark
+    // the generation disposed so a replacement manager in this process can settle it cleanly (E4 D1).
     if (this.executions.get(runId) === execution) this.executions.delete(runId);
     if (!this.context.disposed()) {
       this.finalizedWorkers.set(runId, execution.generation);
       this.persistWorkerCompletion(runId, execution.generation);
-    } else {
+    } else if (!isWorker) {
       markDisposedGeneration(execution.generation);
     }
     execution.resolve();
@@ -164,9 +168,10 @@ export class TaskExecutions {
 
   private persistWorkerCompletion(runId: string, generation: string): void {
     let committed = false;
+    let isWorker = false;
     try {
       const run = this.context.store.getRun(runId);
-      const isWorker = run?.delegation?.role === 'worker';
+      isWorker = run?.delegation?.role === 'worker';
       if (isWorker && this.isStopped(runId)) this.context.store.move(runId, 'stop-worker');
       if (!isWorker && run?.stopping) this.context.store.updateRun(runId, { stopping: undefined });
       committed = isWorker
@@ -178,7 +183,21 @@ export class TaskExecutions {
       try { this.host.reapTerminalScratch(runId); } catch (err) {
         console.warn(`[hsq] terminal scratch reap failed for ${runId}: ${err instanceof Error ? err.message : String(err)}`);
       }
+      return;
     }
+    // Transient identity/storage check error on a plain task: retry rather than leaving `.execution.json` stuck (E4 B2).
+    if (!isWorker && !this.context.disposed() && this.finalizedWorkers.get(runId) === generation &&
+      this.context.store.taskExecutions.workerIdentityState(runId) !== 'present') {
+      this.host.retryExecutionCompletion?.(runId);
+    }
+  }
+
+  /** Retries a finalized plain-task completion whose earlier checkpoint hit a transient error (E4 B2). */
+  retryFinalizedCompletion(runId: string): void {
+    if (this.context.disposed() || this.executions.has(runId)) return;
+    const generation = this.finalizedWorkers.get(runId);
+    if (!generation) return;
+    this.persistWorkerCompletion(runId, generation);
   }
 
   /** Best effort: the session's scope holds it either way (ADR 0032); the record lets a restarted
@@ -235,7 +254,7 @@ export class TaskExecutions {
   dispose() {
     this.finalizedWorkers.clear();
     for (const [runId, execution] of [...this.executions]) {
-      if (!execution.admitted) {
+      if (!execution.admitted && !this.isWorkerRun(runId)) {
         this.executions.delete(runId);
         markDisposedGeneration(execution.generation);
         execution.resolve();

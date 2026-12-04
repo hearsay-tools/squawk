@@ -5,7 +5,7 @@
 import type { RecordedProcess } from '../core/process-stat.ts';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import type { WorkerProcessRecord } from '../core/process-stat.ts';
-import { cgroupCommand, cgroupPopulated, ensureCgroup, killCgroup, probeCgroups, removeCgroup, workerCgroupPath } from './cgroup.ts';
+import { cgroupCommand, cgroupPopulated, ensureCgroup, killCgroup, probeCgroups, realCgroupFs, removeCgroup, removeEmptyCgroup, workerCgroupPath, type CgroupFs } from './cgroup.ts';
 import { groupEntry, groupsStillStopping, killGroups, liveGroups } from './groups.ts';
 import { jobCommand, jobEmpty, probeJobs, realJobHelper, terminateJob, workerJobName, type JobHelper } from './job.ts';
 import type { ChildProcess } from 'node:child_process';
@@ -61,7 +61,7 @@ export class TaskScopes {
   /** This controller's job keepers, by worker: each holds its worker's job open while it runs. */
   private readonly keepers = new Map<string, ChildProcess>();
   constructor(private readonly store: ScopeStore, private readonly hostOf: () => HostScope = hostScope,
-    private readonly jobs: JobHelper = realJobHelper) {}
+    private readonly jobs: JobHelper = realJobHelper, private readonly cgroupFs: CgroupFs = realCgroupFs) {}
 
   describe(): { backend: ScopeBackend; guarantee: ScopeGuarantee } {
     const { backend } = this.hostOf();
@@ -79,11 +79,21 @@ export class TaskScopes {
     const prepareCgroup = (base: string): string => {
       const path = workerCgroupPath(base, workerId);
       this.update(workerId, record => {
-        if (record.cgroups.includes(path)) return record;
-        if (record.cgroups.length >= SCOPE_CGROUP_CAP) throw new Error(`worker ${workerId} already spans ${SCOPE_CGROUP_CAP} cgroups`);
-        return { ...record, cgroups: [...record.cgroups, path] };
+        const kept = record.cgroups.filter(existing => {
+          if (existing === path) return true;
+          try {
+            if (cgroupPopulated(existing, this.cgroupFs)) return true;
+            removeEmptyCgroup(existing, this.cgroupFs);
+            return false;
+          } catch {
+            return true;
+          }
+        });
+        if (kept.includes(path)) return kept.length === record.cgroups.length ? record : { ...record, cgroups: kept };
+        if (kept.length >= SCOPE_CGROUP_CAP) throw new Error(`worker ${workerId} already spans ${SCOPE_CGROUP_CAP} cgroups`);
+        return { ...record, cgroups: [...kept, path] };
       });
-      return ensureCgroup(base, workerId);
+      return ensureCgroup(base, workerId, this.cgroupFs);
     };
     const prepareJob = (): string => {
       const job = workerJobName(workerId);
@@ -132,7 +142,7 @@ export class TaskScopes {
   empty(workerId: string): boolean {
     let record: ScopeRecord;
     try { record = this.read(workerId); } catch { return false; }
-    return record.jobs.every(job => jobEmpty(job, this.jobs)) && !record.cgroups.some(path => cgroupPopulated(path)) &&
+    return record.jobs.every(job => jobEmpty(job, this.jobs)) && !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) &&
       !liveGroups(this.groups(workerId, record)).length;
   }
 
@@ -141,8 +151,24 @@ export class TaskScopes {
   stopped(workerId: string): boolean {
     let record: ScopeRecord;
     try { record = this.read(workerId); } catch { return false; }
-    return record.jobs.every(job => jobEmpty(job, this.jobs)) && !record.cgroups.some(path => cgroupPopulated(path)) &&
+    return record.jobs.every(job => jobEmpty(job, this.jobs)) && !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) &&
       !groupsStillStopping(this.groups(workerId, record)).length;
+  }
+
+  /** Whether this controller currently holds a Windows Job Object keeper for `workerId`. */
+  hasKeeper(workerId: string): boolean {
+    return this.keepers.has(workerId);
+  }
+
+  /** Release this controller's Windows Job Object keeper once the task's job holds no process, so
+   *  idle finished tasks do not hold a PowerShell process until DELETE or cockpit exit. The next
+   *  spawn recreates the keeper and keeps KILL_ON_JOB_CLOSE (E4 C1, D4). */
+  async releaseKeeperIfIdle(workerId: string, timeoutMs = 5_000): Promise<void> {
+    if (!this.keepers.has(workerId)) return;
+    let record: ScopeRecord;
+    try { record = this.read(workerId); } catch { return; }
+    if (!record.jobs.every(job => jobEmpty(job, this.jobs))) return;
+    await this.release(workerId, Date.now() + timeoutMs);
   }
 
   /** SIGKILL everything the worker owns, now, without waiting. */

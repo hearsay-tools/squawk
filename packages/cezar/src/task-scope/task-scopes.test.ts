@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pidExists, processStartToken, type RecordedProcess } from '../core/process-stat.ts';
 import { spawnSessionLeader } from '../core/session-process.ts';
 import { ignoreTermSource } from '../stubborn-child.testkit.ts';
-import { probeCgroups } from './cgroup.ts';
-import { SCOPE_GROUP_CAP, scopeRecordSchema, type ScopeRecord } from './scope.ts';
+import { probeCgroups, type CgroupFs } from './cgroup.ts';
+import { SCOPE_CGROUP_CAP, SCOPE_GROUP_CAP, scopeRecordSchema, type ScopeRecord } from './scope.ts';
 import * as groupsModule from './groups.ts';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { TaskScopes, type HostScope, type ScopeStore } from './task-scopes.ts';
@@ -302,5 +302,46 @@ describe('TaskScopes', () => {
     } finally {
       await scopes.stop(taskId, HANG_GUARD_MS);
     }
+  });
+
+  it('cgroup: prunes absent and unpopulated cgroups across >8 restarts while still enforcing the cap on live cgroups (E4 C2)', () => {
+    const taskId = randomUUID();
+    const { store, state } = memoryStore();
+    const dirs = new Set<string>();
+    const populated = new Set<string>();
+    const fakeFs: CgroupFs = {
+      readFile: path => {
+        const dir = path.slice(0, -'/cgroup.events'.length);
+        if (!dirs.has(dir)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        return populated.has(dir) ? 'populated 1\n' : 'populated 0\n';
+      },
+      writeFile: () => undefined,
+      mkdir: path => { dirs.add(path); },
+      rmdir: path => { dirs.delete(path); },
+      isDir: path => dirs.has(path),
+      children: () => [],
+    };
+    let base = '/sys/fs/cgroup/restart-0';
+    const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }), undefined, fakeFs);
+
+    // 10 distinct controller bases where previous cgroups are absent or unpopulated: prunes cleanly without hitting the cap.
+    for (let i = 0; i < SCOPE_CGROUP_CAP + 2; i++) {
+      base = `/sys/fs/cgroup/restart-${i}`;
+      expect(scopes.spawnScope(taskId).cgroupDir?.()).toBe(`${base}/squawk-worker-${taskId}`);
+    }
+    expect((state.record as ScopeRecord).cgroups).toEqual([`/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 1}/squawk-worker-${taskId}`]);
+
+    // When SCOPE_CGROUP_CAP distinct cgroups are all genuinely populated, the next distinct base still throws the cap error.
+    state.record = undefined;
+    dirs.clear();
+    populated.clear();
+    for (let i = 0; i < SCOPE_CGROUP_CAP; i++) {
+      base = `/sys/fs/cgroup/live-${i}`;
+      const dir = scopes.spawnScope(taskId).cgroupDir?.();
+      expect(dir).toBeDefined();
+      populated.add(dir!);
+    }
+    base = `/sys/fs/cgroup/live-${SCOPE_CGROUP_CAP}`;
+    expect(() => scopes.spawnScope(taskId).cgroupDir?.()).toThrow(`already spans ${SCOPE_CGROUP_CAP} cgroups`);
   });
 });

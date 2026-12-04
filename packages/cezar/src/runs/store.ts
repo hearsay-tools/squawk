@@ -249,6 +249,7 @@ export class RunStore {
       readTaskExecution: (id) => this.taskExecutions.readTaskExecution(id),
       readTaskExecutionState: (id) => this.taskExecutions.readTaskExecutionState(id),
       readTaskProcesses: (id, generation) => this.taskExecutions.readTaskProcesses(id, generation),
+      isTornStartProcesses: (id, executionGeneration) => this.taskExecutions.isTornStartProcesses(id, executionGeneration),
       taskScopeEmpty: (id) => this.taskExecutions.scopes.empty(id),
       identityPath: (id) => this.workerExecutions.identityPath(id),
       processesPath: (id) => this.taskExecutions.processesPath(id), scopePath: (id) => this.taskExecutions.scopePath(id),

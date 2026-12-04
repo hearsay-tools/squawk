@@ -1,13 +1,17 @@
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { processStartToken } from '../core/process-stat.ts';
+import { setHostScope } from '../task-scope/task-scopes.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
+import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
-import { taskResourceAuthorized } from './task-resource-holders.ts';
-import { workerExecutionSchema, type WorkerExecution } from './worker-execution.ts';
+import { recordedHolders, taskResourceAuthorized } from './task-resource-holders.ts';
+import { admissibleExecution, controllerRefusal, holderRefusal, workerExecutionSchema, workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
 
 // Core taskExecutions needs no worker-executions factory registered.
 sealTestRunSlots();
@@ -131,6 +135,7 @@ describe('RunStore.taskExecutions core topic', () => {
   });
 
   afterEach(() => {
+    setHostScope(undefined);
     store.close();
     rmSync(dataDir, { recursive: true, force: true });
   });
@@ -166,5 +171,129 @@ describe('RunStore.taskExecutions core topic', () => {
     const workerRecord = { workerId: id, cgroups: [], groups: [], jobs: [`Local\\squawk-worker-${id}`] };
     store.taskExecutions.writeTaskScope(id, workerRecord);
     expect(store.taskExecutions.readTaskScope(id)).toEqual(workerRecord);
+  });
+
+  it.runIf(process.platform !== 'win32')('recovers first-start and later-start torn .processes.json on admission and DELETE, while refusing live holders (E4 B1)', async () => {
+    const dead = async () => {
+      const proc = spawn(process.execPath, ['-e', '']);
+      await new Promise<void>(resolve => proc.once('exit', () => resolve()));
+      return proc.pid!;
+    };
+    const runsDir = join(dataDir, 'runs');
+    mkdirSync(runsDir, { recursive: true });
+
+    // 1. First-start tear: .processes.json written with dead controller + dead child, no .execution.json.
+    const firstTear = store.createRun({ title: 'first tear', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const tornGen1 = randomUUID();
+    writeFileSync(join(runsDir, `${firstTear.id}.processes.json`), JSON.stringify({
+      generation: tornGen1,
+      controller: { pid: await dead(), startToken: 'dead:1' },
+      processes: [{ pid: await dead(), startToken: 'dead:2' }],
+    }), { mode: 0o600 });
+    expect(store.retention.canDeleteRun(firstTear.id)).toBe(true);
+    const admitted1 = store.taskExecutions.commitTaskExecutionStart(firstTear.id);
+    expect(admitted1).not.toBe(tornGen1);
+    setRunStatus(store, firstTear.id, RUN_STATUS.done);
+    expect(store.taskExecutions.commitTaskExecutionComplete(firstTear.id, admitted1)).toBe(true);
+    expect(store.retention.deleteRun(firstTear.id)).toBe(true);
+
+    // 2. Later-start tear: .execution.json is complete at g0, .processes.json was overwritten by crashed g1.
+    const laterTear = store.createRun({ title: 'later tear', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const g0 = store.taskExecutions.commitTaskExecutionStart(laterTear.id);
+    setRunStatus(store, laterTear.id, RUN_STATUS.done);
+    expect(store.taskExecutions.commitTaskExecutionComplete(laterTear.id, g0)).toBe(true);
+    const tornGen2 = randomUUID();
+    writeFileSync(join(runsDir, `${laterTear.id}.processes.json`), JSON.stringify({
+      generation: tornGen2,
+      controller: { pid: await dead(), startToken: 'dead:3' },
+      processes: [],
+    }), { mode: 0o600 });
+    expect(store.retention.canDeleteRun(laterTear.id)).toBe(true);
+    const admitted2 = store.taskExecutions.commitTaskExecutionStart(laterTear.id);
+    expect(admitted2).not.toBe(tornGen2);
+    expect(store.taskExecutions.commitTaskExecutionComplete(laterTear.id, admitted2)).toBe(true);
+    expect(store.retention.deleteRun(laterTear.id)).toBe(true);
+
+    // 3. Torn record with a live process (or missing startToken) still fails closed.
+    const liveTear = store.createRun({ title: 'live tear', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const liveToken = processStartToken(process.pid);
+    writeFileSync(join(runsDir, `${liveTear.id}.processes.json`), JSON.stringify({
+      generation: randomUUID(),
+      controller: { pid: await dead(), startToken: 'dead:4' },
+      processes: [{ pid: process.pid, ...(liveToken ? { startToken: liveToken } : {}) }],
+    }), { mode: 0o600 });
+    expect(store.retention.canDeleteRun(liveTear.id)).toBe(false);
+    expect(() => store.taskExecutions.commitTaskExecutionStart(liveTear.id)).toThrow(/task's previous session/);
+    rmSync(join(runsDir, `${liveTear.id}.processes.json`), { force: true });
+    expect(existsSync(join(runsDir, `${liveTear.id}.processes.json`))).toBe(false);
+  });
+
+  it.runIf(process.platform === 'linux' && process.getuid?.() !== 0)('checks per-run identity file directly and distinguishes absent, present, and transient error (E4 B2)', () => {
+    const run = store.createRun({ title: 'id check', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const runsDir = join(dataDir, 'runs');
+    mkdirSync(runsDir, { recursive: true });
+    expect(workerIdentityFileState(dataDir, run.id)).toBe('absent');
+
+    const identityFile = join(runsDir, `${run.id}.identity.json`);
+    writeFileSync(identityFile, '{}', { mode: 0o600 });
+    expect(workerIdentityFileState(dataDir, run.id)).toBe('present');
+    expect(() => store.taskExecutions.commitTaskExecutionStart(run.id)).toThrow(/orphaned worker identity/);
+    rmSync(identityFile);
+
+    chmodSync(runsDir, 0);
+    try {
+      expect(workerIdentityFileState(dataDir, run.id)).toBe('unknown');
+      expect(() => store.taskExecutions.commitTaskExecutionStart(run.id)).toThrow(/cannot verify task identity/);
+    } finally {
+      chmodSync(runsDir, 0o700);
+    }
+    expect(workerIdentityFileState(dataDir, run.id)).toBe('absent');
+  });
+
+  it.runIf(process.platform !== 'win32')('records spawnScope.started PIDs into .processes.json and marks cap overflow as unsafe (E4 B4)', () => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    const run = store.createRun({ title: 'cap overflow', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id);
+
+    // spawnScope.started records check/worktreeSetup/preview PIDs into .processes.json while starting.
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    try {
+      store.taskExecutions.spawnScope(run.id)!.started(child.pid!);
+      const afterSpawn = store.taskExecutions.readTaskProcesses(run.id, generation);
+      expect(typeof afterSpawn === 'object' && afterSpawn.processes.some(p => p.pid === child.pid)).toBe(true);
+    } finally {
+      try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
+    }
+
+    // Hitting WORKER_PROCESS_CAP sets overflow: true without dropping entries, and recordedHolders fails closed.
+    for (let pid = 1000; pid < 1031; pid++) expect(store.taskExecutions.appendTaskProcess(run.id, generation, pid)).toBe(true);
+    expect(store.taskExecutions.appendTaskProcess(run.id, generation, 1032)).toBe(false);
+    const overflowed = store.taskExecutions.readTaskProcesses(run.id, generation);
+    expect(typeof overflowed).toBe('object');
+    if (typeof overflowed === 'object') {
+      expect(overflowed.processes).toHaveLength(32);
+      expect(overflowed.overflow).toBe(true);
+      expect(recordedHolders(overflowed)).toEqual([]);
+    }
+  });
+
+  it('uses task wording for plain-task admission refusals while keeping worker wording exact (E4 E1)', () => {
+    expect(() => admissibleExecution({ generation: randomUUID(), phase: 'complete', abandoned: true }, 'task'))
+      .toThrow('the task execution was abandoned');
+    expect(() => admissibleExecution({ generation: randomUUID(), phase: 'complete', abandoned: true }, 'worker'))
+      .toThrow('the worker execution was abandoned');
+    try {
+      admissibleExecution({ generation: randomUUID(), phase: 'starting' }, 'task');
+      expect.unreachable();
+    } catch (err) {
+      expect((err as { next?: string }).next).toContain('Continue after it settles');
+      expect((err as { next?: string }).next).toContain('start a new task');
+    }
+    expect(holderRefusal([], 'unknown', 'task').message).toContain("task's previous session");
+    expect(holderRefusal([], 'unknown', 'worker').message).toContain("worker's previous session");
+    expect(controllerRefusal(42, 'task').message).toContain("task's execution");
+    expect(controllerRefusal(42, 'worker').message).toContain("worker's execution");
+    expect(() => store.taskExecutions.commitTaskExecutionStart(randomUUID())).toThrow('the task is unavailable');
+    expect(() => store.taskExecutions.commitTaskExecutionStart(randomUUID(), { subject: 'worker' })).toThrow('the worker is being destroyed');
   });
 });

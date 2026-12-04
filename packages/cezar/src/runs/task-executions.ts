@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
+import { isCurrentProcess, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
+import { sessionGroupOf } from '../core/session-process.ts';
 import { type SpawnScope } from '../core/spawn-scope.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
@@ -12,13 +13,13 @@ import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts'
 import { deletionRefusal } from './removal-slots.ts';
 import type { RunRecord } from './store.ts';
 import { recordedHolders, taskResourceAuthorized } from './task-resource-holders.ts';
-import { admissibleExecution, holderRefusal, SPAWN_NEXT, taskExecutionRunIds, WorkerAdmissionRefusal, workerExecutionSchema, workerIdentityRunIds, type WorkerExecution } from './worker-execution.ts';
+import { admissibleExecution, holderRefusal, SPAWN_NEXT, TASK_NEXT, taskExecutionRunIds, WorkerAdmissionRefusal, workerExecutionSchema, workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
 
 const WORKER_PROCESS_CAP = 32;
 const recordedProcessSchema = z.object({ pid: z.number().int().positive(), startToken: z.string().min(1).max(128).optional(),
   pgid: z.number().int().positive().optional() }).strict();
 const workerProcessRecordSchema = z.object({ generation: z.string().uuid(), controller: recordedProcessSchema,
-  processes: z.array(recordedProcessSchema).max(WORKER_PROCESS_CAP) }).strict();
+  processes: z.array(recordedProcessSchema).max(WORKER_PROCESS_CAP), overflow: z.literal(true).optional() }).strict();
 
 const LIVE_STATUSES = new Set(['queued', 'running', 'waiting']);
 const uuidSchema = z.uuid();
@@ -96,9 +97,28 @@ export class TaskExecutionsTopic implements TaskExecutions {
     return taskExecutionRunIds(this.dataDir);
   }
 
-  private hasOrphanWorkerIdentity(id: string): boolean {
-    const identityWorkers = workerIdentityRunIds(this.dataDir);
-    return !identityWorkers || identityWorkers.includes(id);
+  workerIdentityState(id: string): 'present' | 'absent' | 'unknown' {
+    if (!isUuid(id)) return 'absent';
+    return workerIdentityFileState(this.state.sourceDataDir(id), id);
+  }
+
+  private readRawTaskProcesses(id: string): WorkerProcessRecord | 'absent' | 'unknown' {
+    return readPrivateRecord(() => this.processesPath(id), 8192, value => workerProcessRecordSchema.parse(value));
+  }
+
+  /** Whether `.processes.json` is a torn start (generation differs from `.execution.json`, dead
+   *  controller with startToken on POSIX, and all recorded processes provably dead, E4 B1). */
+  isTornStartProcesses(id: string, executionGeneration?: string): boolean {
+    const record = this.readRawTaskProcesses(id);
+    if (typeof record === 'string' || record.generation === executionGeneration || record.overflow) return false;
+    const needsToken = process.platform !== 'win32';
+    if (isCurrentProcess(record.controller) || (needsToken && !record.controller.startToken) || recordedProcessLive(record.controller)) return false;
+    return record.processes.every(entry => (!needsToken || Boolean(entry.startToken)) && !recordedProcessLive(entry));
+  }
+
+  private cleanTornStartProcesses(id: string, executionGeneration?: string): void {
+    if (!this.isTornStartProcesses(id, executionGeneration)) return;
+    rmSync(this.processesPath(id, true), { force: true });
   }
 
   private scratchCleanupTarget(run: RunRecord): { resourceId?: string; path: string } {
@@ -143,7 +163,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
     if (!isUuid(id)) return;
     const run = this.state.peek(id), proof = this.readTaskExecution(id);
     if (!run || run.delegation?.role === 'invalid' || LIVE_STATUSES.has(run.status) || proof?.phase !== 'complete') return;
-    if (run.delegation?.role !== 'worker' && this.hasOrphanWorkerIdentity(id)) return;
+    if (run.delegation?.role !== 'worker' && this.workerIdentityState(id) !== 'absent') return;
     const target = this.scratchCleanupTarget(run);
     if (proof.scratchCleanup?.resourceId === target.resourceId && proof.scratchCleanup?.path === target.path) return;
     this.writeTaskExecution(id, { ...proof, scratchCleanup: target });
@@ -160,7 +180,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
         this.taskResourceHolders(id, generation, resourceId) === 'safe' && this.scopes.empty(id);
     }
     if (run && run.delegation?.role !== 'invalid') {
-      if (this.hasOrphanWorkerIdentity(id) || !plainScratchPathMatches(run, proof.scratchCleanup.path)) return false;
+      if (this.workerIdentityState(id) !== 'absent' || !plainScratchPathMatches(run, proof.scratchCleanup.path)) return false;
       return this.taskResourceHolders(id, generation, resourceId) === 'safe' && this.scopes.empty(id);
     }
     // Quarantined/missing metadata supplies no new authority; only the private terminal checkpoint authorizes scratch.
@@ -174,7 +194,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
     if (!isUuid(id) || deletionRefusal(id, 'worktree', this.dataDir)) return false;
     const run = this.state.peek(id);
     if (!run || LIVE_STATUSES.has(run.status) || run.delegation?.role === 'worker' || run.delegation?.role === 'invalid') return false;
-    if (this.hasOrphanWorkerIdentity(id)) return false;
+    if (this.workerIdentityState(id) !== 'absent') return false;
     if (this.readTaskExecutionState(id) !== 'absent' || this.readTaskProcesses(id, '') !== 'absent') return false;
     if (!agentTmpDirOwnershipProven(this.dataDir, id)) return false;
     return this.scopes.empty(id);
@@ -184,30 +204,41 @@ export class TaskExecutionsTopic implements TaskExecutions {
     if (run.workspaceRemoval) {
       throw new WorkerAdmissionRefusal(`task workspace ${run.workspaceRemoval.mode} has begun`, 'retry after removal finishes');
     }
-    if (this.hasOrphanWorkerIdentity(id)) {
-      throw new WorkerAdmissionRefusal('task has unreadable or orphaned worker identity evidence', 'retry after resolving worker identity evidence');
+    const identityState = this.workerIdentityState(id);
+    if (identityState === 'present') {
+      throw new WorkerAdmissionRefusal('task has orphaned worker identity evidence', 'retry after resolving worker identity evidence');
+    }
+    if (identityState === 'unknown') {
+      throw new WorkerAdmissionRefusal('cannot verify task identity evidence', 'retry the same command');
     }
     const priorState = this.readTaskExecutionState(id);
     if (priorState === 'unknown') {
       throw new WorkerAdmissionRefusal('the previous execution record is unreadable', 'retry the same command');
     }
     if (priorState === 'absent') {
-      if (this.readTaskProcesses(id, '') !== 'absent') throw holderRefusal([], 'unknown');
+      this.cleanTornStartProcesses(id, undefined);
+      if (this.readTaskProcesses(id, '') !== 'absent') throw holderRefusal([], 'unknown', 'task');
       return;
     }
-    const prior = admissibleExecution(priorState);
+    const prior = admissibleExecution(priorState, 'task');
+    this.cleanTornStartProcesses(id, prior.generation);
     const holders = this.taskResourceHolders(id, prior.generation, resourceIdOf(run), { admittingQueued: true });
-    if (holders !== 'safe') throw holderRefusal(holders, this.readTaskProcesses(id, prior.generation));
+    if (holders !== 'safe') throw holderRefusal(holders, this.readTaskProcesses(id, prior.generation), 'task');
   }
 
-  commitTaskExecutionStart(id: string): string {
+  commitTaskExecutionStart(id: string, opts: { subject?: 'worker' | 'task' } = {}): string {
     const run = this.state.peek(id);
-    if (!run || run.delegation?.role === 'invalid') throw new WorkerAdmissionRefusal('the worker is being destroyed', SPAWN_NEXT);
+    const workerCaller = opts.subject === 'worker' || run?.delegation?.role === 'worker';
+    if (!run || run.delegation?.role === 'invalid') {
+      throw workerCaller
+        ? new WorkerAdmissionRefusal('the worker is being destroyed', SPAWN_NEXT)
+        : new WorkerAdmissionRefusal('the task is unavailable', TASK_NEXT);
+    }
     if (run.delegation?.role === 'worker') {
       if (run.delegation.destroy) throw new WorkerAdmissionRefusal('the worker is being destroyed', SPAWN_NEXT);
-      const prior = admissibleExecution(this.readTaskExecution(id));
+      const prior = admissibleExecution(this.readTaskExecution(id), 'worker');
       const holders = this.taskResourceHolders(id, prior.generation, run.delegation.workspace.resourceId, { admittingQueued: true });
-      if (holders !== 'safe') throw holderRefusal(holders, this.readTaskProcesses(id, prior.generation));
+      if (holders !== 'safe') throw holderRefusal(holders, this.readTaskProcesses(id, prior.generation), 'worker');
     } else {
       this.assertNonWorkerStartAdmissible(id, run);
     }
@@ -250,22 +281,37 @@ export class TaskExecutionsTopic implements TaskExecutions {
     writePrivateRecord(this.scopePath(id, true), scopeRecordSchema.parse(record));
   }
 
-  /** The scope every task's processes start in (E4 S5, ADR 0032). Legacy non-UUID IDs cannot own `.scope.json`. */
+  /** The scope every task's processes start in (E4 S5, ADR 0032). Legacy non-UUID IDs cannot own
+   *  `.scope.json`. Records started PIDs into `.processes.json` while a generation is `starting` so
+   *  `worktreeSetup`, `check`, and preview processes block premature crash recovery (E4 B4). */
   spawnScope(id: string): SpawnScope | undefined {
     if (!isUuid(id)) return undefined;
     const run = this.state.peek(id);
     if (!run || run.delegation?.role === 'invalid') return undefined;
-    return this.scopes.spawnScope(id);
+    const inner = this.scopes.spawnScope(id);
+    return {
+      ...inner,
+      started: (pid: number) => {
+        inner.started(pid);
+        const proof = this.readTaskExecution(id);
+        if (proof?.phase === 'starting') {
+          try { this.appendTaskProcess(id, proof.generation, pid, sessionGroupOf(pid)); } catch { /* scope still holds it */ }
+        }
+      },
+    };
   }
 
-  /** Bound to the current generation. Past the cap the record never drops an entry: the
-   * working-directory scan is the remaining evidence. */
+  /** Bound to the current generation. Past the cap the record never drops an entry and marks
+   *  `overflow: true` so orphan/holder checks fail closed instead of going false-green (E4 B4). */
   appendTaskProcess(id: string, generation: string, pid: number, pgid?: number): boolean {
     const record = this.readTaskProcesses(id, generation);
     if (typeof record === 'string' || this.readTaskExecution(id)?.generation !== generation) return false;
     const entry: RecordedProcess = { pid, ...startToken(pid), ...(pgid === undefined ? {} : { pgid }) };
     if (record.processes.some(known => known.pid === entry.pid && known.startToken === entry.startToken)) return true;
-    if (record.processes.length >= WORKER_PROCESS_CAP) return false;
+    if (record.processes.length >= WORKER_PROCESS_CAP) {
+      if (!record.overflow) this.writeTaskProcesses(id, { ...record, overflow: true });
+      return false;
+    }
     this.writeTaskProcesses(id, { ...record, processes: [...record.processes, entry] });
     return true;
   }
@@ -277,6 +323,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
     opts: { interrupted?: boolean },
   ): WorkerExecution {
     const scratchCleanup = !LIVE_STATUSES.has(committedRun.status) ? this.scratchCleanupTarget(committedRun) : undefined;
+    const executionRevision = committedRun.delegation?.role === 'worker' ? undefined : (committedRun.executionRevision ?? 0);
     return {
       generation,
       phase: 'complete',
@@ -284,6 +331,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
       ...(proof.abandoned ? { abandoned: true as const } : {}),
       ...(proof.interrupted || (opts.interrupted && proof.phase === 'starting') ? { interrupted: true as const } : {}),
       ...(proof.phase === 'queued' || proof.neverMaterialized ? { neverMaterialized: true as const } : {}),
+      ...(executionRevision !== undefined ? { executionRevision } : {}),
       ...(scratchCleanup ? { scratchCleanup } : {}),
     };
   }
@@ -300,7 +348,11 @@ export class TaskExecutionsTopic implements TaskExecutions {
     const run = this.state.peek(id);
     if (!run || run.delegation?.role === 'invalid') return undefined;
     const isWorker = run.delegation?.role === 'worker';
-    if (!isWorker && this.hasOrphanWorkerIdentity(id)) return undefined;
+    if (!isWorker) {
+      const identityState = this.workerIdentityState(id);
+      if (identityState === 'present') return undefined;
+      if (identityState === 'unknown') throw new Error('worker identity check unavailable');
+    }
     const nonWorkerCanEnd = !isWorker && publish && run.status !== 'queued' && run.status !== 'running' && !run.stopping;
     return { run, isWorker, nonWorkerCanEnd };
   }

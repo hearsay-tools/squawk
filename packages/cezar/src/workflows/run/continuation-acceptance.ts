@@ -47,6 +47,10 @@ interface ContinuationAcceptanceHost {
   isSyntheticContinuation(run: RunRecord, step: StepState): boolean;
 }
 
+function checkpointUnavailable(run: RunRecord): string {
+  return run.delegation?.role === 'worker' ? 'worker execution checkpoint unavailable' : 'task execution checkpoint unavailable';
+}
+
 export class ContinuationAcceptance {
   constructor(private readonly context: RunModuleContext, private readonly host: ContinuationAcceptanceHost,
     private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: TaskExecutions,
@@ -246,7 +250,7 @@ export class ContinuationAcceptance {
     // Usage-limit holds join the line even for a human Continue, behind known account deadlines.
     const toLine = deferForCapacity || isUsageLimitHold(run);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
-    catch (error) { return admissionRefusal(error, 'worker execution checkpoint unavailable'); }
+    catch (error) { return admissionRefusal(error, checkpointUnavailable(run)); }
     this.autoResumeScheduler.clearAutoResume(runId);
     if (!deferForCapacity) this.host.clearWakeBackoff(runId);
     const failure = continuation.previousFailure(run);

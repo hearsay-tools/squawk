@@ -374,7 +374,9 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       settleOrphanedWorkerExecution: (id, opts) => host.settleOrphanedWorkerExecution(id, opts),
       reapTerminalScratch: id => modules.runSettlement.reapTerminalScratch(id), queueWaitWake: id => modules.wakeAdmission.queueWaitWake(id),
       retryWaitAdmission: id => modules.retries.retryWaitAdmission(id), releaseSlot: () => modules.line.releaseSlot(),
-      releaseRunMemory, workerWorkspaces: () => host.workerWorkspaces() },
+      releaseRunMemory, workerWorkspaces: () => host.workerWorkspaces(),
+      retryExecutionCompletion: id => modules.liveness.arm({ kind: 'execution-ended-retry', runId: id, delayMs: 1_000 },
+        () => modules.workerExecutions.retryFinalizedCompletion(id)) },
     modules.memory,
   );
   modules.toolServicesSlot = new PluginToolServicesSlot(context,

@@ -314,7 +314,10 @@ export class RunLine {
       try { this.host.beginWorkerExecution(candidate); }
       catch (error) {
         this.takeAt(next); this.takePending(candidate);
-        this.host.move(candidate, { error: admissionRefusal(error, 'worker execution checkpoint unavailable').error });
+        const fallback = this.context.store.getRun(candidate)?.delegation?.role === 'worker'
+          ? 'worker execution checkpoint unavailable'
+          : 'task execution checkpoint unavailable';
+        this.host.move(candidate, { error: admissionRefusal(error, fallback).error });
         return false;
       }
     }

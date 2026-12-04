@@ -63,7 +63,7 @@ export const startToken = (pid: number) => { const token = processStartToken(pid
 
 /** `pgid`: the session leader leads its own process group (hearsay-tools/cezarion#890). */
 export type RecordedProcess = { pid: number; startToken?: string | undefined; pgid?: number | undefined };
-export type WorkerProcessRecord = { generation: string; controller: RecordedProcess; processes: RecordedProcess[] };
+export type WorkerProcessRecord = { generation: string; controller: RecordedProcess; processes: RecordedProcess[]; overflow?: true | undefined };
 
 export function pidExists(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;

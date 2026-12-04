@@ -350,4 +350,170 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     chmodSync(procFile, 0o600);
     expect(JSON.parse(readFileSync(procFile, 'utf8')).generation).toBe(gen);
   });
+
+  it.runIf(process.platform !== 'win32')('retries transient identity-check error during completion instead of leaving .execution.json stuck (E4 B2)', async () => {
+    const { root, store } = makeRepo();
+    const run = store.createRun({
+      title: 'transient id err',
+      workflow: WORKFLOW.name,
+      task: 'transient id err',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: 'prior-sess', backend: 'claude' });
+    setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+
+    vi.spyOn(runners, 'createRunner').mockResolvedValue({
+      backend: 'claude',
+      specSupport: CLAUDE_SPEC_SUPPORT,
+      systemPromptOnResume: 'resent',
+      interrupt: async () => undefined,
+      run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
+      startSession: () => ({
+        open: false,
+        result: Promise.resolve({ text: 'done', toolCalls: [], tokensUsed: 0 }),
+        sendMessage: () => false,
+        sendAgentMessage: () => false,
+        discardQueuedMessages: () => undefined,
+        holdsHumanInput: () => false,
+        interrupt: () => undefined,
+        end: () => undefined,
+      }),
+    });
+
+    const realIdState = store.taskExecutions.workerIdentityState.bind(store.taskExecutions);
+    let failOnce = true;
+    vi.spyOn(store.taskExecutions, 'workerIdentityState').mockImplementation(id => {
+      // Allow admission start to succeed, then inject transient 'unknown' once during completion.
+      if (id === run.id && failOnce && store.taskExecutions.readTaskExecution(id)?.phase === 'starting') {
+        failOnce = false;
+        return 'unknown';
+      }
+      return realIdState(id);
+    });
+
+    const ended: RunLifecycleEvents['run.execution-ended'][] = [];
+    store.lifecycle.subscribe({ 'run.execution-ended': event => { if (event.runId === run.id) ended.push(event); } });
+
+    const manager = makeManager(store, root);
+    expect(manager.continueRun(run.id, { text: 'run transient' })).toMatchObject({ ok: true });
+    // bound: 1 s execution-ended-retry timer fires after transient identity lookup error clears.
+    await vi.waitFor(() => {
+      expect(store.taskExecutions.readTaskExecution(run.id)?.phase).toBe('complete');
+      expect(ended).toHaveLength(1);
+    }, { timeout: 10_000, interval: 25 });
+    expect(failOnce).toBe(false);
+    expect(store.getRun(run.id)?.executionEnded?.revision).toBe(1);
+  });
+
+  it.runIf(process.platform !== 'win32')('treats non-empty contained scope as live on crash recovery and fails closed on overflowed .processes.json (E4 B4)', async () => {
+    const { root, dataDir, store } = makeRepo();
+
+    // 1. Contained scope (cgroup/job) non-empty blocks premature orphan settlement even when .processes.json has no live PID.
+    const containedRun = store.createRun({
+      title: 'contained live check',
+      workflow: WORKFLOW.name,
+      task: 'contained live check',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const containedGen = writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      containedRun.id,
+      { pid: await deadPid(), startToken: 'dead:1' },
+      [],
+    );
+    setRunStatus(store, containedRun.id, RUN_STATUS.failed);
+    vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'cgroup', guarantee: 'contained' });
+    let scopeEmpty = false;
+    vi.spyOn(store.taskExecutions.scopes, 'empty').mockImplementation(() => scopeEmpty);
+
+    const manager = makeManager(store, root);
+    expect(manager.settleOrphanedWorkerExecution(containedRun.id, { fresh: true })).toBe(false);
+    expect(store.taskExecutions.readTaskExecution(containedRun.id)).toMatchObject({ generation: containedGen, phase: 'starting' });
+
+    scopeEmpty = true;
+    expect(manager.settleOrphanedWorkerExecution(containedRun.id, { fresh: true })).toBe(true);
+    expect(store.taskExecutions.readTaskExecution(containedRun.id)).toMatchObject({ generation: containedGen, phase: 'complete', interrupted: true });
+
+    // 2. Overflowed .processes.json never goes false-green during orphan settlement.
+    const overflowRun = store.createRun({
+      title: 'overflowed',
+      workflow: WORKFLOW.name,
+      task: 'overflowed',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const overflowGen = writeCrashedPlainSidecars(
+      store,
+      dataDir,
+      overflowRun.id,
+      { pid: await deadPid(), startToken: 'dead:2' },
+      [],
+    );
+    const procPath = join(dataDir, 'runs', `${overflowRun.id}.processes.json`);
+    const parsed = JSON.parse(readFileSync(procPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(procPath, JSON.stringify({ ...parsed, overflow: true }), { mode: 0o600 });
+    setRunStatus(store, overflowRun.id, RUN_STATUS.failed);
+    expect(manager.settleOrphanedWorkerExecution(overflowRun.id, { fresh: true })).toBe(false);
+    expect(store.taskExecutions.readTaskExecution(overflowRun.id)).toMatchObject({ generation: overflowGen, phase: 'starting' });
+  });
+
+  it.runIf(process.platform !== 'win32')('disposed same-process plain generation without processes settles non-interrupted so next Continue preserves scope daemons (E4 D1)', async () => {
+    const { root, store } = makeRepo();
+    const run = store.createRun({
+      title: 'disposed plain',
+      workflow: WORKFLOW.name,
+      task: 'disposed plain',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: 'sess-d1', backend: 'claude' });
+    setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+
+    // A background service / hsq job lives in the task's scope across Continues.
+    const daemon = await spawnLiveCli(root);
+    store.taskExecutions.spawnScope(run.id)!.started(daemon.pid);
+
+    // Queue a deferred Continue on manager1, then dispose manager1 before it runs a turn.
+    const manager1 = makeManager(store, root);
+    expect(manager1.continueRun(run.id, { text: 'deferred' }, true)).toMatchObject({ ok: true });
+    manager1.dispose();
+
+    // Replacement manager in the same process settles the unadmitted generation WITHOUT interrupted: true,
+    // so Continue never calls stopCrashedGeneration and the task scope's daemon survives.
+    vi.spyOn(runners, 'createRunner').mockResolvedValue({
+      backend: 'claude',
+      specSupport: CLAUDE_SPEC_SUPPORT,
+      systemPromptOnResume: 'resent',
+      interrupt: async () => undefined,
+      run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
+      startSession: () => ({
+        open: false,
+        result: Promise.resolve({ text: 'ok', toolCalls: [], tokensUsed: 0 }),
+        sendMessage: () => false,
+        sendAgentMessage: () => false,
+        discardQueuedMessages: () => undefined,
+        holdsHumanInput: () => false,
+        interrupt: () => undefined,
+        end: () => undefined,
+      }),
+    });
+    const manager2 = makeManager(store, root);
+    await manager2.recover();
+    let settledProof: ReturnType<typeof store.taskExecutions.readTaskExecution>;
+    // bound: hang guard while replacement manager runs the recovered deferred Continue.
+    await vi.waitFor(() => {
+      settledProof = store.taskExecutions.readTaskExecution(run.id);
+      expect(settledProof?.phase).toBe('complete');
+      expect(manager2.isActive(run.id)).toBe(false);
+    }, { timeout: 10_000, interval: 25 });
+    expect(settledProof?.interrupted).toBeUndefined();
+    expect(isPidAlive(daemon.pid)).toBe(true);
+  });
 });

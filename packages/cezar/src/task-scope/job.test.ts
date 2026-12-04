@@ -87,6 +87,31 @@ describe('job backend', () => {
     const failing: JobHelper = { keep: vi.fn(), call: () => { throw new Error('Access is denied.\nmore'); } };
     expect(probeJobs(failing)).toEqual({ reason: 'cannot run a process inside a job (Access is denied.)' });
   });
+
+  it('releaseKeeperIfIdle keeps the keeper while processes run, releases it when empty, and next spawn recreates it (E4 C1)', async () => {
+    const taskId = randomUUID(), jobs = fakeJobs(), memory = memoryStore();
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
+    scopes.spawnScope(taskId).command('node.exe', []);
+    expect(jobs.keepers).toHaveLength(1);
+    expect(scopes.hasKeeper(taskId)).toBe(true);
+
+    // While a process/hsq job runs inside the job, releaseKeeperIfIdle keeps the keeper alive (D4 KILL_ON_JOB_CLOSE).
+    jobs.active.set(workerJobName(taskId), 1);
+    await scopes.releaseKeeperIfIdle(taskId);
+    expect(jobs.keepers[0]!.stdin.ended).toBe(false);
+    expect(scopes.hasKeeper(taskId)).toBe(true);
+
+    // Once the job is empty, releaseKeeperIfIdle closes the keeper.
+    jobs.active.set(workerJobName(taskId), 0);
+    await scopes.releaseKeeperIfIdle(taskId);
+    expect(jobs.keepers[0]!.stdin.ended).toBe(true);
+    expect(scopes.hasKeeper(taskId)).toBe(false);
+
+    // Next spawn (Continue) recreates a fresh keeper.
+    scopes.spawnScope(taskId).command('node.exe', []);
+    expect(jobs.keepers).toHaveLength(2);
+    expect(scopes.hasKeeper(taskId)).toBe(true);
+  });
 });
 
 // Native Windows: the job ends a descendant that outlived its leader, and a command whose job never

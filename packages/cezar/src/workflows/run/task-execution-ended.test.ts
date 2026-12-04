@@ -30,6 +30,7 @@ vi.mock('../../autosave-commit.ts', async importOriginal => ({
 function fakeStore(opts: {
   workerPhase?: 'queued' | 'starting' | 'complete' | undefined;
   taskExecution?: 'absent' | 'unknown' | 'queued' | 'starting' | 'complete' | undefined;
+  taskExecutionRevision?: number | undefined;
   ownership?: RunOwnership | undefined;
   db?: RunDatabase | null;
 } = {}): TaskExecutionEndedStore {
@@ -38,7 +39,11 @@ function fakeStore(opts: {
       taskExecutions: {
         readTaskExecutionState: () => {
           if (opts.taskExecution === 'absent' || opts.taskExecution === 'unknown') return opts.taskExecution;
-          return { generation: '00000000-0000-4000-8000-000000000099', phase: opts.taskExecution! };
+          return {
+            generation: '00000000-0000-4000-8000-000000000099',
+            phase: opts.taskExecution!,
+            ...(opts.taskExecutionRevision === undefined ? {} : { executionRevision: opts.taskExecutionRevision }),
+          };
         },
       },
     }),
@@ -185,28 +190,31 @@ describe('isTaskExecutionEnded', () => {
       expect(isTaskExecutionEnded(run, fakeStore({ taskExecution: phase, ownership: 'held' }), () => false)).toBe(false);
     });
 
-    it('requires revision agreement and safe ownership even when .execution.json is complete (stale proof after pre-E4 Continue)', () => {
+    it('requires revision agreement when .execution.json is present without falling through to E3 ownership (E4 B3)', () => {
       const stale = makeRunRecord({
         id: uuid,
         status: RUN_STATUS.done,
         executionRevision: 3,
         executionEnded: { revision: 2, at: NOW },
       });
-      for (const ownership of ['foreign', 'fallback', 'quarantined', 'future-owner-state' as unknown as RunOwnership] as const) {
+      // Proof complete at N=2, run at N+1=3 terminal: must return false for EVERY ownership state, including orphaned/held/free.
+      for (const ownership of ['held', 'free', 'orphaned', 'foreign', 'fallback', 'quarantined', 'future-owner-state' as unknown as RunOwnership] as const) {
+        expect(isTaskExecutionEnded(stale, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 2, ownership }), () => false)).toBe(false);
         expect(isTaskExecutionEnded(stale, fakeStore({ taskExecution: 'complete', ownership }), () => false)).toBe(false);
       }
-      for (const ownership of ['held', 'free', 'orphaned'] as const) {
-        expect(isTaskExecutionEnded(stale, fakeStore({ taskExecution: 'complete', ownership }), () => false)).toBe(true);
-      }
-      const waitingStale = { ...stale, status: RUN_STATUS.waiting };
-      expect(isTaskExecutionEnded(waitingStale, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
+      // Proof disagrees with run revision even if executionEnded matched run.executionRevision.
+      const matchedRun = { ...stale, executionEnded: { revision: 3, at: NOW } };
+      expect(isTaskExecutionEnded(matchedRun, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 2, ownership: 'held' }), () => false)).toBe(false);
+      expect(isTaskExecutionEnded(matchedRun, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 3, ownership: 'foreign' }), () => false)).toBe(true);
+      expect(isTaskExecutionEnded(matchedRun, fakeStore({ taskExecution: 'complete', ownership: 'foreign' }), () => false)).toBe(true);
 
-      const matched = { ...stale, executionEnded: { revision: 3, at: NOW } };
-      expect(isTaskExecutionEnded(matched, fakeStore({ taskExecution: 'complete', ownership: 'foreign' }), () => false)).toBe(true);
-      expect(isTaskExecutionEnded(matched, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => true)).toBe(false);
-      expect(isTaskExecutionEnded({ ...matched, stopping: true }, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
-      expect(isTaskExecutionEnded({ ...matched, status: RUN_STATUS.running }, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
-      expect(isTaskExecutionEnded({ ...matched, status: RUN_STATUS.queued }, fakeStore({ taskExecution: 'complete', ownership: 'held' }), () => false)).toBe(false);
+      const waitingStale = { ...stale, status: RUN_STATUS.waiting };
+      expect(isTaskExecutionEnded(waitingStale, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 2, ownership: 'held' }), () => false)).toBe(false);
+
+      expect(isTaskExecutionEnded(matchedRun, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 3, ownership: 'held' }), () => true)).toBe(false);
+      expect(isTaskExecutionEnded({ ...matchedRun, stopping: true }, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 3, ownership: 'held' }), () => false)).toBe(false);
+      expect(isTaskExecutionEnded({ ...matchedRun, status: RUN_STATUS.running }, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 3, ownership: 'held' }), () => false)).toBe(false);
+      expect(isTaskExecutionEnded({ ...matchedRun, status: RUN_STATUS.queued }, fakeStore({ taskExecution: 'complete', taskExecutionRevision: 3, ownership: 'held' }), () => false)).toBe(false);
     });
 
     it('falls back to E3 executionEnded + runOwnership when .execution.json is absent', () => {

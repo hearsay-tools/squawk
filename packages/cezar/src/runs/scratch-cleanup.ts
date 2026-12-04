@@ -5,7 +5,15 @@ import { deletionRefusal } from './removal-slots.ts';
 import { workerEvidenceRunIds } from './worker-execution.ts';
 import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from '../core/retry-backoff.ts';
 
-type Pending = { at: number; attempts: number; generation?: string | undefined; resourceId?: string | undefined };
+type Pending = {
+  at: number;
+  attempts: number;
+  generation?: string | undefined;
+  resourceId?: string | undefined;
+  sweep?: boolean | undefined;
+  finishedAt?: string | undefined;
+  archived?: boolean | undefined;
+};
 
 /** The store slice `TaskScratchCleanup` reads; avoids importing `store.ts` or any feature. */
 export interface ScratchCleanupStore extends RunLookup, Pick<StoreHandle, 'unavailable'> {
@@ -54,7 +62,7 @@ export class TaskScratchCleanup {
     // by id (indexed, nothing decoded, #779). Other finished runs were reaped when they ended.
     const live = this.store.queries.listRuns();
     const owners = [...this.store.queries.listWorkerIds(), ...this.store.queries.listQuarantinedRunIds()];
-    for (const id of new Set([...live.map(run => run.id), ...owners, ...(retained ?? [])])) this.schedule(id);
+    for (const id of new Set([...live.map(run => run.id), ...owners, ...(retained ?? [])])) this.schedule(id, { sweep: true });
     // The sweep independently reserves every private-evidence id, even if the index lost it, and
     // every run another process claims (#779): its live runs are not in this store's live set, and
     // their scratch is theirs.
@@ -66,18 +74,22 @@ export class TaskScratchCleanup {
     }
   }
   /** A cleanup intent: probe now. An id already pending for the same generation keeps its place
-   * in the backoff, so a repeated terminal `run` event cannot reset it; a new generation starts over. */
-  schedule(id: string): void {
+   * in the backoff, so a repeated terminal `run` event cannot reset it; a new generation, archive,
+   * or new finish starts over. */
+  schedule(id: string, opts: { sweep?: boolean } = {}): void {
     const pending = this.due.get(id);
-    if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation) return;
-    this.arm(id, 0, 0);
+    const run = this.store.getRun(id);
+    if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation &&
+      pending.archived === Boolean(run?.archived) && pending.finishedAt === run?.finishedAt &&
+      (!opts.sweep || pending.sweep)) return;
+    this.arm(id, 0, 0, Date.now(), opts.sweep);
   }
 
   /**
    * Admission for one arm: no due entry when scratch is absent, foreign, live, or still running.
    * Retain still runs before that last gate so older complete checkpoints stay reconstructed.
    */
-  private scratchCleanupDue(id: string): false | Pick<Pending, 'generation' | 'resourceId'> {
+  private scratchCleanupDue(id: string): false | Pick<Pending, 'generation' | 'resourceId' | 'finishedAt' | 'archived'> {
     if (!this.enabled || this.store.unavailable || !uuidSchema.safeParse(id).success) return false;
     // The scratch check first: most ids have none, and a finished record is decoded to ask (#779).
     if (!agentTmpDirMayExist(this.dataDir, id)) return false;
@@ -90,14 +102,14 @@ export class TaskScratchCleanup {
     try { this.store.taskExecutions.retainTaskScratchCleanup(id); } catch { /* retry unreadable evidence */ }
     const proof = this.store.taskExecutions.readTaskExecution(id);
     if (run && run.delegation?.role !== 'invalid' && proof && proof.phase !== 'complete') return false;
-    return { generation: proof?.generation, resourceId: proof?.scratchCleanup?.resourceId };
+    return { generation: proof?.generation, resourceId: proof?.scratchCleanup?.resourceId, finishedAt: run?.finishedAt, archived: Boolean(run?.archived) };
   }
 
-  private arm(id: string, attempts: number, delay: number, from = Date.now()): void {
+  private arm(id: string, attempts: number, delay: number, from = Date.now(), sweep?: boolean): void {
     this.due.delete(id);
     const proof = this.scratchCleanupDue(id);
     if (!proof) return;
-    this.due.set(id, { at: from + delay, attempts, generation: proof.generation, resourceId: proof.resourceId });
+    this.due.set(id, { at: from + delay, attempts, ...proof, ...(sweep ? { sweep: true } : {}) });
     if (!this.ticking) this.wake();
   }
 
@@ -125,7 +137,7 @@ export class TaskScratchCleanup {
     this.wake();
   }
 
-  private probe(id: string, { attempts, generation, resourceId }: Pending, now: number): void {
+  private probe(id: string, { attempts, generation, resourceId, sweep }: Pending, now: number): void {
     this.due.delete(id);
     const executionState = this.store.taskExecutions.readTaskExecutionState(id);
     const execution = typeof executionState === 'object' ? executionState : undefined;
@@ -138,10 +150,15 @@ export class TaskScratchCleanup {
             this.store.taskExecutions.taskScratchResourcesSafe(id, generation, resourceId))
         : Boolean(executionState === 'absent' && !this.busy(id) &&
             this.store.taskExecutions.plainScopeOnlyScratchSafe(id));
-      // A deletion gate keeps the scratch, as a running job does (hearsay-tools/squawk#3138).
-      if (safe && deletionRefusal(id, 'scratch', this.dataDir) === undefined) removeAgentTmpDir(this.dataDir, id);
+      const run = this.store.getRun(id);
+      // Plain-task end reaps pass `{ finishedAt, archived }` so `jobsDeletionGate` honors `.hsq-job-kept`
+      // after a job exits (hearsay-tools/squawk#3138); startup sweep (`sweep`) and workers keep prior semantics.
+      const context = !sweep && run && run.delegation?.role !== 'worker'
+        ? { finishedAt: run.finishedAt, archived: run.archived }
+        : undefined;
+      if (safe && deletionRefusal(id, 'scratch', this.dataDir, context) === undefined) removeAgentTmpDir(this.dataDir, id);
     } catch { /* Transient evidence/read failures retain the durable intent for another wake. */ }
     // Uncertainty has no age limit or force-delete exit; it backs off instead.
-    this.arm(id, attempts + 1, retryDelayMs(attempts, this.backoff, noJitter), now);
+    this.arm(id, attempts + 1, retryDelayMs(attempts, this.backoff, noJitter), now, sweep);
   }
 }

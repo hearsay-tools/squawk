@@ -18,6 +18,7 @@ export {
   probeCgroups,
   realCgroupFs,
   removeCgroup,
+  removeEmptyCgroup,
   type CgroupFs,
 } from '../core/os-cgroup.ts';
 

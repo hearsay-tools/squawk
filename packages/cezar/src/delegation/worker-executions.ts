@@ -70,7 +70,7 @@ export class WorkerExecutionsTopic implements WorkerExecutions, WorkerExecutionR
   }
 
   commitWorkerExecutionStart(id: string): string {
-    return this.state.taskExecutions.commitTaskExecutionStart(id);
+    return this.state.taskExecutions.commitTaskExecutionStart(id, { subject: 'worker' });
   }
 
   processesPath(id: string, write = false): string {

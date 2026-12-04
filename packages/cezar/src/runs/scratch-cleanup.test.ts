@@ -1,5 +1,5 @@
 import '../features/jobs/jobs.testkit.ts';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { NOW, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -500,6 +500,40 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
     } finally {
       cleanup.pause();
       await holder.close();
+      removeAgentTmpDir(dataDir, run.id);
+    }
+  });
+
+  it('keeps finished plain-task scratch across end probes after an hsq job exits via .hsq-job-kept, then clears on archive (E4 A1)', async () => {
+    const { run, dataDir, scratch } = completedPlain('owned');
+    store.updateRun(run.id, { finishedAt: NOW });
+    const exitFile = join(scratch, 'build.1.exit');
+    const start = processStartToken(process.pid);
+    claimJob(jobPaths(scratch, 'build'), {
+      name: 'build', pid: process.pid, ...(start === undefined ? {} : { start }),
+      command: ['x'], startedAt: new Date().toISOString(), log: join(scratch, 'build.1.log'), exitFile,
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+    try {
+      // End reap schedules with task context so jobsDeletionGate writes .hsq-job-kept.
+      cleanup.schedule(run.id);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(existsSync(join(scratch, '.hsq-job-kept'))).toBe(true);
+      expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('plain-durable');
+
+      // Job exits: subsequent end-reap probes keep $TMPDIR so its log/exit file stay readable (hearsay-tools/squawk#3138).
+      writeFileSync(exitFile, '0\n');
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('plain-durable');
+
+      // Archiving the run clears the hold and the re-armed probe removes $TMPDIR.
+      store.archive.setArchived(run.id, true);
+      cleanup.schedule(run.id);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(existsSync(scratch)).toBe(false);
+    } finally {
+      cleanup.pause();
       removeAgentTmpDir(dataDir, run.id);
     }
   });
