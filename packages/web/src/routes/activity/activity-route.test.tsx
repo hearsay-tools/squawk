@@ -70,6 +70,7 @@ describe('ProjectActivityRoute', () => {
     expect(document.querySelector('[data-slot="activity-summary"]')?.getAttribute('aria-live')).toBe('polite')
     expect(document.querySelectorAll('[data-activity-card]')).toHaveLength(4)
     expect(document.querySelectorAll('[data-slot="activity-decision"]')).toHaveLength(1)
+    expect(document.querySelector('[data-slot="activity-attention"]')?.textContent).toContain('Replies, reviews and failures')
     expect(document.querySelectorAll('[data-slot="activity-working-row"]')).toHaveLength(3)
     const scope = screen.getByRole('navigation', { name: 'Activity scope' })
     expect(within(scope).getByRole('link', { name: 'cezarion' }).getAttribute('aria-current')).toBe('page')

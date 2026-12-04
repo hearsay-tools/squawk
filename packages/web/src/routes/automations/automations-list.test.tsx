@@ -225,3 +225,10 @@ it('names the empty archived view', () => {
   mount(response([]), '', vi.fn(async () => undefined), { value: true, onChange: vi.fn() })
   expect(screen.getByText('No archived automations.')).not.toBeNull()
 })
+
+it('counts configured and enabled automations without calling paused ones active', () => {
+  routed(() => undefined)
+  mount(response([schedule, { ...github, enabled: false }]))
+  expect(screen.getByText(/2 automations configured \(1 enabled\)\./)).not.toBeNull()
+  expect(screen.queryByText(/active automations/)).toBeNull()
+})

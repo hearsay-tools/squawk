@@ -212,8 +212,8 @@ export function SummaryChips({ summary, tasksTo, bumps = {} }: { summary: Activi
       <Chip icon={<BotIcon aria-hidden="true" className="size-3.5" />} count={summary.activeWorkers} label="Active workers" bump={bump('activeWorkers')} />
       <Chip icon={<MessageSquareIcon aria-hidden="true" className="size-3.5 text-message-peer-accent" />} count={summary.openRequests} label="Open requests" bump={bump('openRequests')} />
       <li data-slot="activity-chip" data-chip="Needs review">
-        {/* The one chip that leads somewhere: review work has no card here, so it opens the task
-            list. The arrow and the hover border say it is a link, not a count. */}
+        {/* The one chip that leads somewhere: it opens the task list. The queue below also lists
+            review and failed work, so its count can exceed "Needs you". The arrow and the hover border say it is a link, not a count. */}
         <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card transition-colors hover:border-accent-text/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
           <StatusDot tone="info" aria-hidden="true" />
           <Count value={summary.inReview} bump={bump('inReview')} /> Needs review

@@ -315,8 +315,8 @@ export function ActivityQueue({
         >
           {items.length}
         </span>
-        <span className="ml-auto hidden text-[12px] text-muted-foreground sm:inline">
-          Resolve inline without leaving the queue
+        <span className="text-[12px] text-muted-foreground sm:ml-auto">
+          Replies, reviews and failures · resolve inline
         </span>
       </div>
       <ActivityProjectGroups
