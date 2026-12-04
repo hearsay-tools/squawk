@@ -33,7 +33,7 @@
 /* Confirmed 193-frame source, GitHub list and handoff: retain extra live metadata and
    utility actions while matching the document hierarchy and control geometry. */
 [data-slot='gh-header'] > div:first-child { row-gap: 8px; }
-[data-slot='gh-search'] { border-radius: 8px; padding-inline-start: 34px; font-size: 13px; }
+[data-slot='gh-search'] { border-radius: var(--radius-md); padding-inline-start: 34px; font-size: 13px; }
 [data-slot='gh-rows'] { gap: 0; }
 [data-slot='gh-row-item'][data-divided] { border-block-start: 1px solid var(--border); }
 [data-slot='gh-detail-inner'] { padding: 24px; }
@@ -60,8 +60,7 @@
   [data-route='github'] [data-slot='gh-tabs'] { gap: 24px; min-height: 0; }
   [data-route='github'] [data-slot='gh-tabs'] > a { min-height: 44px; padding-block: 0; padding-inline: 0; }
   [data-route='github'] [data-slot='gh-filter-toolbar'] { gap: 10px; }
-  [data-route='github'] [data-slot='gh-filter-toolbar'] :is(input, button) { padding-block: 0; border-radius: 7px; font-size: 12.5px; }
+  [data-route='github'] [data-slot='gh-filter-toolbar'] :is(input, button) { padding-block: 0; font-size: 12.5px; }
   [data-route='github'] [data-slot='gh-filter-toolbar'] :is(input, button:not([data-button-size])) { min-height: 36px; height: 36px; }
   [data-route='github'] [data-slot='gh-filter-toolbar'] [data-slot='gh-search'] { padding-inline-start: 32px; color: var(--foreground); }
-  [data-route='github'] [data-slot='gh-filter-toolbar'] [data-slot='gh-assigned-me'] { border-radius: 999px; }
 }

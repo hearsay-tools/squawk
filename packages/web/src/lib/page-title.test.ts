@@ -35,3 +35,15 @@ describe('pageTitleContext for Reports', () => {
     expect(pageTitleContext('/p/acme-api/reports', { reports: false })).toEqual({ pageLabel: null, taskId: null })
   })
 })
+
+describe('pageTitleContext for GitHub detail', () => {
+  it.each([
+    ['/p/acme-api/github/issues/42', 'GitHub / #42'],
+    ['/p/acme-api/github/prs/17', 'GitHub / #17'],
+    ['/p/acme-api/github/prs/17/changes', 'GitHub / #17'],
+    ['/p/acme-api/github', 'GitHub'],
+    ['/p/acme-api/github/prs', 'GitHub'],
+  ])('labels %s as %s', (pathname, pageLabel) => {
+    expect(pageTitleContext(pathname)).toEqual({ pageLabel, taskId: null })
+  })
+})

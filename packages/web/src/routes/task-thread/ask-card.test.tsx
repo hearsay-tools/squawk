@@ -831,8 +831,9 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     renderFoldable({ ...singleAsk, context: 'Why it matters.' })
     // The compact header: the context link reads "Context" and keeps its spoken name.
     expect(screen.getByRole('link', { name: 'Show context' }).textContent).toBe('Context')
-    expect(document.querySelector('[data-slot="ask-hint"]')).toBeNull()
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
     const fold = screen.getByRole('button', { name: 'Fold the question' })
     expect(fold.getAttribute('aria-expanded')).toBe('true')
@@ -878,7 +879,24 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Show where it was asked' }).textContent).toBe('')
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
+  })
+
+  it('shows the matching send hint for multi-select, multi-question, and closed asks in compact mobile mode (hearsay-tools/squawk#4855)', () => {
+    const { unmount } = renderFoldable(multiAsk)
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
+    unmount()
+
+    const stepped = renderFoldable(twoQuestionAsk)
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
+    expect(document.querySelector('[data-slot="ask-resume-hint"]')).toBeNull()
+    stepped.unmount()
+
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...twoQuestionAsk, placement: 'pinned' }} run={closedRun} surface="decision-zone" compact />
+    </MemoryRouter>))
     expect(document.querySelector('[data-slot="ask-hint"]')).toBeNull()
+    expect(document.querySelector('[data-slot="ask-resume-hint"]')?.textContent).toBe('Reopens the closed session.')
   })
 
   it('has no fold control without the fold prop', () => {

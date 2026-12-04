@@ -218,7 +218,7 @@ export function IssueFilters({ data, assignees, projectId, onAssigneesChange, on
       {/* A boolean filter chip, not a picker: a pill with a person glyph and no chevron, so it
           never reads as one more dropdown beside Labels, Assignee and the board picker. Pressed, it
           wears the selected filter-pill tokens (`FacetPill`), in both themes. */}
-      <button ref={meRef} type="button" data-slot="gh-assigned-me" className={`${control} inline-flex items-center gap-1.5 rounded-full aria-pressed:border-accent-strong aria-pressed:bg-accent-strong aria-pressed:text-accent-strong-foreground aria-pressed:hover:bg-accent-strong`} disabled={!data.viewerLogin} aria-pressed={isMe}
+      <button ref={meRef} type="button" data-slot="gh-assigned-me" className={`${control} inline-flex items-center gap-1.5 aria-pressed:border-accent-strong aria-pressed:bg-accent-strong aria-pressed:text-accent-strong-foreground aria-pressed:hover:bg-accent-strong`} disabled={!data.viewerLogin} aria-pressed={isMe}
         onClick={() => onAssigneesChange(isMe ? [] : [data.viewerLogin!])}>
         <UserRoundIcon size={14} aria-hidden="true" className="size-3.5 shrink-0" />
         Assigned to me

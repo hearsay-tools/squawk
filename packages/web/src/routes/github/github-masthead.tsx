@@ -53,7 +53,7 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
 }
 
 /** Set up automations and Refresh: page-level actions on the shared header row. */
-function GithubPageActions({ automationsAvailable, refreshing, onRefresh }: GithubPageActionsProps) {
+export function GithubPageActions({ automationsAvailable, refreshing, onRefresh }: GithubPageActionsProps) {
   return (
     <div data-slot="gh-page-actions" className="flex shrink-0 flex-wrap items-center gap-2">
       {automationsAvailable ? (

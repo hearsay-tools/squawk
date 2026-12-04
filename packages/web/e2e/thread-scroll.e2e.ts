@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { LIVE_PROTOCOL } from '@open-mercato/cezar-api-client/contract/live-coordination'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns, recordedRun } from './seed-runs'
@@ -42,6 +43,7 @@ const TURNS = 250
 const ROWS = expectedRowCount(TURNS) // 1253 — comfortably past the ~300 threshold
 
 const RUN_ID = 'aaaaaaaa-1111-4222-8333-bbbbbbbbcccc'
+const REVIEW_ID = 'aaaaaaaa-1111-4222-8333-bbbbbbbbeeee'
 const REPLAY_ID = 'aaaaaaaa-1111-4222-8333-bbbbbbbbdddd'
 // #795: genuine wire data, short prefix / longer tail makes lost size estimates observable.
 const replayEvents = largeThreadEvents(TURNS).map(line => {
@@ -185,13 +187,15 @@ function captureScrollState(name: string) {
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-thread-scroll-'))
   mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
-  seedRuns(dataRoot, [RUN, ({ ...RUN, id: REPLAY_ID, title: 'Held progressive cache replay' } satisfies Partial<RunRecord>)])
+  seedRuns(dataRoot, [RUN, { ...RUN, id: REVIEW_ID, status: RUN_STATUS.review }, ({ ...RUN, id: REPLAY_ID, title: 'Held progressive cache replay' } satisfies Partial<RunRecord>)])
   seedTranscript(
     join(dataRoot, '.ai/cezar/runs', `${RUN_ID}.ndjson`),
     largeThreadEvents(TURNS)
       .map((line) => JSON.stringify(line))
       .join('\n') + '\n',
   )
+
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${REVIEW_ID}.ndjson`), largeThreadEvents(TURNS).map(line => JSON.stringify(line)).join('\n') + '\n')
 
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${REPLAY_ID}.ndjson`), replayEvents.map(line => JSON.stringify(line)).join('\n') + '\n')
 
@@ -249,6 +253,31 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     expect(browser.evaluate(nearBottom)).toBe(true)
     expect(browser.count('[data-slot="jump-to-latest"]')).toBe(0)
     browser.screenshot(`${artifactsDir}/thread-long-desktop.png`)
+  })
+
+  it.each([[1440, 900], [390, 844]])('keeps the review jump button clear of transcript and strip at %s×%s', (width, height) => {
+    browser.setViewport(width!, height!)
+    openThread('', REVIEW_ID)
+    browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null`)
+    expect(waitForSettledSample(browser, `document.querySelector('[data-slot="jump-to-latest"]') === null`)).toBe(true)
+    parkAt('0')
+    browser.waitForFunction(`document.querySelector('[data-slot="jump-to-latest"]') !== null`)
+    const geometry = waitForSettledSample<{ clearTranscript: boolean; clearStrip: boolean; width: number; height: number }>(browser, `(() => {
+      const jump = document.querySelector('[data-slot="jump-to-latest"]').getBoundingClientRect()
+      const transcript = ${MAIN}.getBoundingClientRect()
+      const strip = document.querySelector('[data-slot="review-strip"]').getBoundingClientRect()
+      return { clearTranscript: jump.top >= transcript.bottom, clearStrip: jump.bottom <= strip.top, width: jump.width, height: jump.height }
+    })()`)
+    expect(geometry.clearTranscript).toBe(true)
+    expect(geometry.clearStrip).toBe(true)
+    if (width! < 768) {
+      expect(geometry.width).toBeGreaterThanOrEqual(44)
+      expect(geometry.height).toBeGreaterThanOrEqual(44)
+      expect(Math.abs(geometry.width - geometry.height)).toBeLessThan(1)
+    }
+    browser.click('[data-slot="jump-to-latest"]')
+    browser.waitForFunction(`${nearBottom} && document.querySelector('[data-slot="jump-to-latest"]') === null`)
+    browser.setViewport(1440, 900)
   })
 
   it('scrolling up shows the jump pill; clicking it returns to the tail', () => {

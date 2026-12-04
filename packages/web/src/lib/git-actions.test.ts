@@ -56,6 +56,14 @@ describe('gitActionPolicy — slots', () => {
     expect(bar.secondary.every((a) => a.id !== 'create-pr')).toBe(true)
   })
 
+  it.each([false, true])('shows View PR only without the review strip (reviewStrip: %s)', (reviewStrip) => {
+    const bar = gitActionPolicy(withState({ prUrl: 'https://github.com/acme/demo/pull/7', reviewStrip }))
+    const actions = [bar.primary, ...bar.secondary]
+    expect(actions.some(action => action.id === 'view-pr')).toBe(!reviewStrip)
+    expect(actions.filter(action => action.id === 'commit')).toHaveLength(1)
+    expect(actions.filter(action => action.id === 'push')).toHaveLength(1)
+  })
+
   it('leaves Draft PR to the review strip while the strip is on the page (hearsay-tools/squawk#4665)', () => {
     const bar = gitActionPolicy(withState({ run: { status: RUN_STATUS.review }, reviewStrip: true }))
     expect(bar.primary.id).toBe('commit')

@@ -75,7 +75,7 @@ export function GithubItemBackLink({ backLink }: { backLink: { to: string } | nu
  *  removes the nested double border, collapses empty language headers, and floats the copy
  *  action in the top-right corner so single-line fences have no blank vertical band above them. */
 const GH_MARKDOWN_CLASS = cn(
-  'text-sm',
+  'max-w-[var(--measure)] text-sm',
   '[&_[data-streamdown="code-block"]]:relative [&_[data-streamdown="code-block"]]:my-2.5 [&_[data-streamdown="code-block"]]:gap-0 [&_[data-streamdown="code-block"]]:overflow-hidden [&_[data-streamdown="code-block"]]:rounded-lg [&_[data-streamdown="code-block"]]:border [&_[data-streamdown="code-block"]]:border-border [&_[data-streamdown="code-block"]]:bg-background [&_[data-streamdown="code-block"]]:p-0 [&_[data-streamdown="code-block"]]:![content-visibility:visible] [&_[data-streamdown="code-block"]]:![contain-intrinsic-size:auto]',
   '[&_[data-streamdown="code-block-header"]]:h-7 [&_[data-streamdown="code-block-header"]]:border-b [&_[data-streamdown="code-block-header"]]:border-border [&_[data-streamdown="code-block-header"]]:bg-muted/40 [&_[data-streamdown="code-block-header"]]:px-3 [&_[data-streamdown="code-block-header"]]:text-xs',
   '[&_[data-streamdown="code-block-header"][data-language=""]]:hidden [&_[data-streamdown="code-block-header"]:not([data-language])]:hidden [&_[data-streamdown="code-block-header"]:has(>span:empty)]:hidden',
@@ -226,6 +226,7 @@ function GithubItemConversation({
  */
 export function GithubItemDetail({
   item,
+  heading: Heading = 'h2',
   colors,
   checks,
   comments,
@@ -238,6 +239,8 @@ export function GithubItemDetail({
 }: {
   item: GithubItem
   colors: Record<string, string>
+  /** Standalone pages own H1; task tabs use H2 beneath the task title. */
+  heading?: 'h1' | 'h2'
   /** Resolved checks glyph — the lazily-hydrated value overrides the list's `null` (#664). */
   checks?: GithubItem['checks']
   /** Resolved comment count — the hydrated value overrides a deferred list row's placeholder
@@ -276,7 +279,7 @@ export function GithubItemDetail({
       <div data-slot="gh-description-card" className={item.kind === 'pr' ? 'rounded-xl border border-border bg-card p-6' : undefined}>
       {item.kind === 'pr' ? (
         <GithubItemHeaderRow action={headerAction} className="mb-4">
-          <h2 className="min-w-0 text-[22px] leading-snug font-semibold tracking-tight">#{item.number} {item.title}</h2>
+          <Heading className="min-w-0 text-[22px] leading-snug font-semibold tracking-tight">#{item.number} {item.title}</Heading>
         </GithubItemHeaderRow>
       ) : null}
       <GithubItemHeaderRow action={item.kind === 'pr' ? undefined : headerAction}>
@@ -290,7 +293,7 @@ export function GithubItemDetail({
         />
       </GithubItemHeaderRow>
 
-      {item.kind !== 'pr' ? <h2 className="mt-2 text-[22px] leading-snug font-semibold tracking-tight">{item.title}</h2> : null}
+      {item.kind !== 'pr' ? <Heading className="mt-2 text-[22px] leading-snug font-semibold tracking-tight">{item.title}</Heading> : null}
 
       {afterHeading}
 

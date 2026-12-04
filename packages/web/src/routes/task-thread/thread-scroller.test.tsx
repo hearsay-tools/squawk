@@ -100,6 +100,94 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     ])
   })
 
+  it('observes footer content instead of the jump row when the review dock grows', () => {
+    const observed: Element[] = []
+    let resize!: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe(element: Element) { observed.push(element) }
+      disconnect() {}
+    })
+    const Harness = () => {
+      const controls = useThreadScroll('review-layout')
+      return (
+        <main data-slot="main">
+          <section data-route="task-thread">
+            <div data-slot="thread-rows" ref={controls.attachContent} />
+            <footer data-slot="thread-dock">
+              {controls.pillVisible && <div data-slot="thread-jump">Jump to latest</div>}
+              <div data-slot="thread-footer-content" />
+            </footer>
+          </section>
+        </main>
+      )
+    }
+    render(<Harness />)
+    const main = document.querySelector<HTMLElement>('[data-slot="main"]')!
+    Object.defineProperties(main, { clientHeight: { value: 500 }, scrollHeight: { value: 2000 } })
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1500)
+
+    // Browser find/focus scrolls without wheel intent. Mounting the jump row must
+    // not feed back into the pin; the footer's composer/question still can resize.
+    main.scrollTop = 500
+    fireEvent.scroll(main)
+    expect(document.querySelector('[data-slot="thread-jump"]')).not.toBeNull()
+    const dock = document.querySelector('[data-slot="thread-dock"]')!
+    const footer = document.querySelector('[data-slot="thread-footer-content"]')!
+    if (observed.includes(dock)) act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(500)
+    expect(observed).toContain(footer)
+    expect(observed).not.toContain(dock)
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1500)
+  })
+
+  it('updates the jump button on layout changes without a scroll event', () => {
+    let resize!: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const main = document.createElement('main')
+    main.dataset.slot = 'main'
+    let height = 2000
+    Object.defineProperties(main, {
+      clientHeight: { value: 500 },
+      scrollHeight: { get: () => height },
+    })
+    const content = document.createElement('div')
+    main.append(content)
+    document.body.append(main)
+    const { result } = renderHook(() => useThreadScroll('layout-tail'))
+    act(() => result.current.attachContent(content))
+    expect(main.scrollTop).toBe(1500)
+    expect(result.current.pillVisible).toBe(false)
+
+    // Late tail content pins without relying on the browser to emit scroll.
+    height = 2400
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1900)
+    expect(result.current.pillVisible).toBe(false)
+
+    fireEvent.wheel(main, { deltaY: -500 })
+    main.scrollTop = 1000
+    fireEvent.scroll(main)
+    expect(result.current.pillVisible).toBe(true)
+    // A folded diff puts the tail back in view without scrolling.
+    height = 1550
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1000)
+    expect(result.current.pillVisible).toBe(false)
+
+    height = 2400
+    act(() => resize([], {} as ResizeObserver))
+    expect(result.current.pillVisible).toBe(true)
+    act(() => result.current.restickIfStuck())
+    expect(main.scrollTop).toBe(1000)
+  })
+
   it('opens a pending ask at its heading below the sticky tabs and keeps it there on growth', () => {
     let grow!: ResizeObserverCallback
     vi.stubGlobal('ResizeObserver', class {
@@ -498,7 +586,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       return (
         <main
           ref={(element) => {
-            if (element) {
+            if (element && !Object.hasOwn(element, 'scrollTop')) {
               Object.defineProperties(element, {
                 scrollTop: { value: 600, writable: true, configurable: true },
                 clientHeight: { value: 400, configurable: true },

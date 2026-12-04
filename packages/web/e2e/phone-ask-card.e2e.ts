@@ -240,9 +240,11 @@ describe('the phone pending question', () => {
       expectTouchSized(open.controls)
       expect(browser.evaluate(`document.querySelector('[data-slot="ask-show-context"]').getAttribute('aria-label')`)).toBe('Show context')
       expect(browser.text('[data-slot="ask-show-context"]')).toBe('Context')
-      // The label, the one-tap hint and the paused line do not show.
+      // The one-tap hint shows without wrapping buttons; the label and the paused line stay hidden.
       expect(open.rowsFit).toBe(true)
-      expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="ask-hint"], [data-slot="paused-hint"]')].some(el => el.checkVisibility())`)).toBe(false)
+      expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-hint"]')?.checkVisibility() ?? false`)).toBe(true)
+      expect(browser.text(`${PINNED} [data-slot="ask-hint"]`)).toBe('Tap an option to send.')
+      expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="paused-hint"]')].some(el => el.checkVisibility())`)).toBe(false)
       expect(browser.evaluate(`[...document.querySelectorAll('${PINNED} [data-slot="ask-header"] span')].some(el => el.textContent === 'Needs your answer' && el.getBoundingClientRect().width > 1)`)).toBe(false)
       browser.screenshot(join(artifacts, `open-390-${theme}.png`), { viewport: true })
     }
@@ -359,6 +361,8 @@ describe('the phone pending question', () => {
     for (const width of [390, 320]) {
       openTask(STEPS_ID, width, 844)
       expectRoomForTranscript(sample((value) => value.folded === 'false'))
+      expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-hint"]')?.checkVisibility() ?? false`), `stepped hint at ${width}px`).toBe(true)
+      expect(browser.text(`${PINNED} [data-slot="ask-hint"]`)).toBe('Choose an answer, then send.')
       const first = footerSample('Next')
       expect(first.primaryOnFirstRow, `Next at ${width}px`).toBe(true)
       clickFooter('Next')
