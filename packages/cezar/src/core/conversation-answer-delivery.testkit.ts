@@ -10,6 +10,7 @@ import { afterEach, expect, describe, vi } from 'vitest';
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
 import { CredentialRegistry } from './session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
+import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { inputDeliveryOf } from './agent-runner-values.ts';
@@ -51,6 +52,7 @@ async function withAnsweredWorker(backend: string, env: Record<string, string>, 
     const credentials = new CredentialRegistry();
     const caller = credentials.authenticate(credentials.issue('project', parentRunId, randomUUID()))!;
     const service = new DelegationService();
+    let detachReconciler = attachConversationReconciler({ store, manager });
     service.registerProject({ home: testHome(), id: 'project', root: repoRoot, store, manager });
     const send = async (text: string, requestId?: string) => {
       const id = randomUUID();
@@ -63,11 +65,13 @@ async function withAnsweredWorker(backend: string, env: Record<string, string>, 
       return questionAnswerInputId(runId, targetAskSeq);
     };
     const answerFixture: AnswerFixture = { store, manager, runId, askSeq, send, answer, restart: async () => {
+      detachReconciler();
       ({ store, manager } = await fixture.restart());
       Object.assign(answerFixture, { store, manager });
+      detachReconciler = attachConversationReconciler({ store, manager });
       service.registerProject({ home: testHome(), id: 'project', root: repoRoot, store, manager });
     } };
-    try { await body(answerFixture); } finally { credentials.close(); }
+    try { await body(answerFixture); } finally { detachReconciler(); credentials.close(); }
   }, { env });
 }
 
