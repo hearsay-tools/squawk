@@ -224,7 +224,7 @@ export function ExecutionSettings({
       <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs text-muted-foreground pointer-hover:bg-muted/50 active:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground [&::-webkit-details-marker]:hidden">
         <SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />
         <span className="font-medium text-foreground">Execution settings</span>
-        <span data-slot="execution-summary" className="min-w-0 basis-full truncate pl-5 xl:ml-auto xl:basis-auto xl:pl-0">
+        <span data-slot="execution-summary" className="order-last min-w-0 basis-full truncate pl-[26px]">
           {runnerDisplayName(registered, displayRunner)}
           {' · '}{engine.models.find((item) => item.id === engine.model)?.label ?? RUNNER_DEFAULT_LABEL}
           {hasGit && !runMode.worktree ? ' · no worktree' : ''}

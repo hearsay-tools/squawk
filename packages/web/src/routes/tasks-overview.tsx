@@ -53,6 +53,8 @@ import {
   tasksOverviewHeader,
   tasksOverviewRootProps,
   tasksOverviewSparseFooter,
+  tasksSearchPlaceholder,
+  useOriginOrOwn,
   useArchivedPages,
 } from './task-list-parts'
 import { TablePage } from '@/components/page-shell'
@@ -82,7 +84,6 @@ import { ARCHIVED_WINDOW, BUCKET_ORDER, listCounts, runTitle, withArchivedPages,
 import { projectRunToTaskModel } from '@/lib/task-model'
 import {
   archivedTabCount,
-  availableOrigin,
   groupMembers,
   groupProjectRuns,
   matchesOrigin,
@@ -268,7 +269,7 @@ export function TasksOverview({
           <TaskControlStrip
             query={query}
             onQueryChange={setQuery}
-            searchPlaceholder="Search tasks or automations…"
+            searchPlaceholder={tasksSearchPlaceholder(desktop)}
             searchLabel="Search tasks"
             origin={origin}
             originCounts={derived.originTotals}
@@ -346,15 +347,6 @@ function useUrlQuery(urlQuery: string, onQueryChange: TasksQueryWriter | undefin
     })
   }, [onQueryChange, query])
   return [query, setQuery] as const
-}
-
-function useOriginOrOwn(
-  origin: TaskOrigin | undefined,
-  onChange: ((origin: TaskOrigin) => void) | undefined,
-  automations: boolean,
-) {
-  const [own, setOwn] = React.useState<TaskOrigin>('all')
-  return [availableOrigin(origin ?? own, automations), onChange ?? setOwn] as const
 }
 
 function deriveProjectTaskGroups({

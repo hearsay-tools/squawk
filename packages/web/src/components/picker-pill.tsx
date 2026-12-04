@@ -71,13 +71,24 @@ function rowContainer(pill: HTMLElement): HTMLElement {
   return pill.parentElement!
 }
 
+/** A one-track grid gives every pill a line of its own at the track's full width, whatever its
+ * label. No sibling competes for that width, so the field name stays and only the value truncates
+ * (hearsay-tools/squawk#4839): two `Runner default` values stay told apart. */
+function stacksPills(container: HTMLElement): boolean {
+  const style = getComputedStyle(container)
+  const tracks = style.gridTemplateColumns.trim()
+  return style.display === 'grid' && tracks !== '' && tracks !== 'none' && !/\s/.test(tracks)
+}
+
 /** Pills sharing a visual line must fit it together; separate lines fit independently. A line
  * that holds the `fill` pill (the row's flexible track) beside siblings must fit every prefixed
- * pill in an equal share of it, so the flexible pill stays at least as wide as its widest sibling. */
+ * pill in an equal share of it, so the flexible pill stays at least as wide as its widest sibling.
+ * Pills in a stacked grid always keep their prefix. */
 function allRowsFit(members: GroupMember[], fill: string | undefined): boolean {
   const lines = new Map<HTMLElement, Map<number, GroupMember[]>>()
   for (const member of members) {
     const container = rowContainer(member.pill)
+    if (stacksPills(container)) continue
     const byTop = lines.get(container) ?? new Map<number, GroupMember[]>()
     const top = Math.round(member.pill.getBoundingClientRect().top)
     byTop.set(top, [...(byTop.get(top) ?? []), member])

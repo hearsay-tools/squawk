@@ -246,6 +246,33 @@ describe('PickerPillGroup (#541)', () => {
     expect(labels()).toEqual(['Claude Code', 'Default', 'auto'])
   })
 
+  it('keeps every prefix in a one-track grid, where each pill owns its line (hearsay-tools/squawk#4839)', () => {
+    full['model-pill'] = 350
+    available = 300
+    const computedStyle = window.getComputedStyle.bind(window)
+    let tracks = '300px'
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      const style = computedStyle(element)
+      if (element.matches('[data-testid="stack"]')) Object.defineProperty(style, 'gridTemplateColumns', { get: () => tracks })
+      return style
+    })
+    const stacked = (
+      <PickerPillGroup>
+        <div data-testid="stack" style={{ display: 'grid' }}>
+          {pillFor('runner-pill', 'Runner', 'opencode')}
+          {pillFor('effort-pill', 'Effort', 'medium')}
+          {pillFor('model-pill', 'Model', LONG)}
+        </div>
+      </PickerPillGroup>
+    )
+    render(stacked)
+    expect(labels()).toEqual(['Runner · opencode', 'Effort · medium', `Model · ${LONG}`])
+    // Two tracks put pills side by side again: the shared-row rule drops the prefixes.
+    tracks = '150px 150px'
+    resize()
+    expect(labels()).toEqual(['opencode', 'medium', LONG])
+  })
+
   it('stops counting a pill once it unmounts', () => {
     full['model-pill'] = 350
     const view = render(row(LONG))

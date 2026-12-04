@@ -59,7 +59,7 @@ const viewportWidth = (width: number): number => (width >= 768 ? width + RAIL_WI
 const RUNNER_NAME = 'OpenCode'
 
 type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number }
-type Layout = { runner: Box; model: Box; effort: Box; group: Box; editorWidth: number; editorBottom: number; executionTop: number; sidebarWidth: number; viewportOverflow: boolean; clipped: string[]; truncated: string[]; incorrectPrefixes: string[] }
+type Layout = { runner: Box; model: Box; effort: Box; group: Box; editorWidth: number; editorBottom: number; executionTop: number; sidebarWidth: number; viewportOverflow: boolean; clipped: string[]; truncated: string[]; incorrectPrefixes: string[]; stacked: boolean }
 
 function layout(): Layout {
   return waitForSettledSample(browser, `(() => {
@@ -74,6 +74,7 @@ function layout(): Layout {
       editorWidth: editor.width, editorBottom: editor.bottom, executionTop: execution.top,
       sidebarWidth: document.querySelector('[data-slot="sidebar"]')?.getBoundingClientRect().width ?? 0,
       viewportOverflow: document.documentElement.scrollWidth > innerWidth,
+      stacked: getComputedStyle(group).display === 'grid' && !/\\s/.test(getComputedStyle(group).gridTemplateColumns.trim()),
       clipped: [...group.querySelectorAll('[data-slot$="pill"]')].filter(el => {
         const box = el.getBoundingClientRect();
         return box.left < r.left - 1 || box.right > r.right + 1;
@@ -84,12 +85,14 @@ function layout(): Layout {
       }).map(el => el.getAttribute('data-slot')),
       incorrectPrefixes: (() => {
         // Row-level rule (#541): a prefix shows only when EVERY pill in the row fits with its own.
+        // One pill per line keeps every prefix (hearsay-tools/squawk#4839).
         const pills = [...group.querySelectorAll('[data-slot$="pill"]')];
+        const stacked = getComputedStyle(group).display === 'grid' && !/\\s/.test(getComputedStyle(group).gridTemplateColumns.trim());
         const fitsWithPrefix = (pill) => {
           const label = pill.querySelector('[data-slot="picker-label"]');
           return label.previousElementSibling.getBoundingClientRect().width <= label.getBoundingClientRect().width + 0.5;
         };
-        const allFit = pills.every(fitsWithPrefix);
+        const allFit = stacked || pills.every(fitsWithPrefix);
         return pills.filter(pill => {
           const label = pill.querySelector('[data-slot="picker-label"]');
           const full = pill.getAttribute('aria-label');
@@ -117,6 +120,8 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       expect(runnerIndex).toBeGreaterThan(0)
       browser.click(`[data-testid="runner-pill-menu"] [role="menuitemradio"]:nth-child(${runnerIndex})`)
       browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.textContent?.includes('${RUNNER_NAME}') === true`)
+      // Stacked pickers put Effort under the closing runner menu: click it once the menu is gone.
+      browser.waitForFunction(`document.querySelector('[data-testid="runner-pill-menu"]') === null`)
       browser.click('[data-slot="effort-pill"]')
       browser.waitForFunction(`document.querySelector('[data-testid="effort-pill-menu"] [role="menuitemradio"]') !== null`)
       const effortIndex = browser.evaluate(`[...document.querySelectorAll('[data-testid="effort-pill-menu"] [role="menuitemradio"]')].findIndex(el => el.textContent.includes('medium')) + 1`) as number
@@ -160,11 +165,17 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
           expect(boxes.model.width).toBeGreaterThan(boxes.effort.width)
         }
       } else {
-        expect(boxes.runner.top).toBe(boxes.effort.top)
-        expect(boxes.runner.right).toBeLessThan(boxes.effort.left)
-        expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
-        expect(boxes.model.left).toBeCloseTo(boxes.group.left, 0)
-        expect(boxes.model.right).toBeCloseTo(boxes.group.right, 0)
+        // Narrow: one full-width pill per line, each keeping its field name, so two
+        // `Runner default` values stay told apart (hearsay-tools/squawk#4839).
+        expect(boxes.stacked, `${width}px ${theme}: one picker per line`).toBe(true)
+        expect(boxes.effort.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
+        expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.effort.bottom)
+        for (const pill of [boxes.runner, boxes.model, boxes.effort]) {
+          expect(pill.left).toBeCloseTo(boxes.group.left, 0)
+          expect(pill.right).toBeCloseTo(boxes.group.right, 0)
+        }
+        expect(browser.text('[data-slot="model-pill"] [data-slot="picker-label"]')).toMatch(/^Model · /)
+        expect(browser.text('[data-slot="effort-pill"] [data-slot="picker-label"]')).toBe('Effort · medium')
       }
     }
   }
@@ -214,7 +225,7 @@ it('Tabs through picker controls in their visual reading order across compact an
     browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.checkVisibility() === true`)
     const boxes = layout()
     if (order[1] === 'model-pill') expect(boxes.runner.top, `${width}px/${sidebar}px sidebar`).toBe(boxes.model.top)
-    else expect(boxes.runner.top, `${width}px/${sidebar}px sidebar`).toBe(boxes.effort.top)
+    else expect(boxes.effort.top, `${width}px/${sidebar}px sidebar`).toBeGreaterThanOrEqual(boxes.runner.bottom)
     browser.evaluate(`document.querySelector('[data-slot="runner-pill"]').focus()`)
     for (const slot of order) {
       expect(browser.evaluate(`document.activeElement?.getAttribute('data-slot')`), `${width}px/${sidebar}px sidebar: Tab focus`).toBe(slot)

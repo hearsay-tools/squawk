@@ -29,7 +29,7 @@ import {
   type TaskColumnId,
 } from '@/lib/task-columns'
 import { ARCHIVED_WINDOW, listCounts, type BucketLabel, type ListView } from '@/lib/task-groups'
-import { groupTone, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, groupTone, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
@@ -346,6 +346,21 @@ export function TaskColumnsPopover({
       </PopoverContent>
     </Popover>
   )
+}
+
+export function useOriginOrOwn(
+  origin: TaskOrigin | undefined,
+  onChange: ((origin: TaskOrigin) => void) | undefined,
+  automations: boolean,
+) {
+  const [own, setOwn] = React.useState<TaskOrigin>('all')
+  return [availableOrigin(origin ?? own, automations), onChange ?? setOwn] as const
+}
+
+/** A phone's search box holds about 20 characters at the 16px no-zoom floor
+ *  (hearsay-tools/squawk#4839). */
+export function tasksSearchPlaceholder(desktop: boolean): string {
+  return desktop ? 'Search tasks or automations…' : 'Search tasks…'
 }
 
 /**
