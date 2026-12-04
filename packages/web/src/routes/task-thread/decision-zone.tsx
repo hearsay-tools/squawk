@@ -193,6 +193,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
       data-slot="thread-dock"
       data-pending-ask={needsAnswer || undefined}
       data-decision-mode={decisionMode}
+      data-review-gate={isReviewGate || undefined}
       className={cn(
         'relative z-10 shrink-0 bg-background py-1.5 md:pt-2.5 md:pb-4',
         // The review strip below the tab holds the gate: the empty zone takes no room.

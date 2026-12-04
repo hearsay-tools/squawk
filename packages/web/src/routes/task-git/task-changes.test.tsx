@@ -233,6 +233,27 @@ describe('the Changes tab route', () => {
     expect(document.querySelectorAll('[data-slot="git-toolbar"] [data-action="create-pr"]')).toHaveLength(toolbar)
   })
 
+  it('leaves the existing PR link to the review strip', async () => {
+    const pullRequestUrl = 'https://github.com/acme/demo/pull/9'
+    stubFetch({ 'GET /api/v1/runs/r1': () => jsonResponse({ ...RUN, pullRequestUrl }) })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/tasks/r1/changes']}>
+          <Routes>
+            <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+              <Route path="changes" element={<TaskChangesRoute />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(toolbarAction('push')?.disabled).toBe(false))
+    const strip = document.querySelector('[data-slot="review-strip"]')!
+    expect(strip.querySelector(`a[href="${pullRequestUrl}"]`)).not.toBeNull()
+    expect(document.querySelector('[data-slot="git-toolbar"] [data-action="view-pr"]')).toBeNull()
+    expect(toolbarAction('commit')).not.toBeNull()
+  })
+
   // hearsay-tools/squawk#4684: Draft PR reads the task's own project forge, not health's boot
   // one. The boot project has no forge remote; the second project (`web`) is on GitHub.
   describe('Draft PR follows the task project forge', () => {

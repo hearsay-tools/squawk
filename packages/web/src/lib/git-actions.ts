@@ -143,7 +143,7 @@ function createPrAction(state: GitActionState): GitAction {
 
 /**
  * The policy. Slots:
- *  - primary: **View PR** once a PR URL is known, otherwise **Commit** (the workhorse). It is
+ *  - primary: **View PR** once a PR URL is known and no review strip holds it, otherwise **Commit** (the workhorse). It is
  *    drawn as an outline button while the run is at `review`, where Accept is the page's CTA.
  *  - secondary: **Push**, then **Draft PR** while there is no PR yet and the review strip,
  *    which then holds Draft PR, is not on the page.
@@ -152,11 +152,12 @@ function createPrAction(state: GitActionState): GitAction {
  *    doctrine (hidden, not disabled — there is no "my machine" to explain a disable with).
  */
 export function gitActionPolicy(state: GitActionState): GitActionBar {
-  const primary: GitAction = state.prUrl
-    ? { id: 'view-pr', label: 'View PR', enabled: true, href: state.prUrl }
+  const toolbarPr = state.reviewStrip ? undefined : state.prUrl
+  const primary: GitAction = toolbarPr
+    ? { id: 'view-pr', label: 'View PR', enabled: true, href: toolbarPr }
     : commitAction(state)
 
-  const secondary: GitAction[] = state.prUrl
+  const secondary: GitAction[] = toolbarPr
     ? [commitAction(state), pushAction(state)]
     : state.reviewStrip
       ? [pushAction(state)]

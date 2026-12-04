@@ -100,6 +100,51 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     ])
   })
 
+  it('updates the jump button on layout changes without a scroll event', () => {
+    let resize!: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const main = document.createElement('main')
+    main.dataset.slot = 'main'
+    let height = 2000
+    Object.defineProperties(main, {
+      clientHeight: { value: 500 },
+      scrollHeight: { get: () => height },
+    })
+    const content = document.createElement('div')
+    main.append(content)
+    document.body.append(main)
+    const { result } = renderHook(() => useThreadScroll('layout-tail'))
+    act(() => result.current.attachContent(content))
+    expect(main.scrollTop).toBe(1500)
+    expect(result.current.pillVisible).toBe(false)
+
+    // Late tail content pins without relying on the browser to emit scroll.
+    height = 2400
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1900)
+    expect(result.current.pillVisible).toBe(false)
+
+    fireEvent.wheel(main, { deltaY: -500 })
+    main.scrollTop = 1000
+    fireEvent.scroll(main)
+    expect(result.current.pillVisible).toBe(true)
+    // A folded diff puts the tail back in view without scrolling.
+    height = 1550
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1000)
+    expect(result.current.pillVisible).toBe(false)
+
+    height = 2400
+    act(() => resize([], {} as ResizeObserver))
+    expect(result.current.pillVisible).toBe(true)
+    act(() => result.current.restickIfStuck())
+    expect(main.scrollTop).toBe(1000)
+  })
+
   it('opens a pending ask at its heading below the sticky tabs and keeps it there on growth', () => {
     let grow!: ResizeObserverCallback
     vi.stubGlobal('ResizeObserver', class {
@@ -498,7 +543,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
       return (
         <main
           ref={(element) => {
-            if (element) {
+            if (element && !Object.hasOwn(element, 'scrollTop')) {
               Object.defineProperties(element, {
                 scrollTop: { value: 600, writable: true, configurable: true },
                 clientHeight: { value: 400, configurable: true },

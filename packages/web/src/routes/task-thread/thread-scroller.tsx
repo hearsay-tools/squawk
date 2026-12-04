@@ -185,6 +185,7 @@ export function useThreadScroll(
     } else {
       setOffset(scroller.scrollHeight - scroller.clientHeight)
     }
+    setPillVisible(!isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX))
   }, [setOffset])
 
   const applyArrival = useCallback(() => {
@@ -707,6 +708,7 @@ export function useThreadScroll(
         } else if (stuckRef.current) {
           toBottom()
         }
+        setPillVisible(!isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX))
       })
       observer.observe(content)
       const route = content.closest<HTMLElement>('[data-route="task-thread"]')
