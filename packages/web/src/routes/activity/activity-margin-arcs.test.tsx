@@ -41,10 +41,10 @@ describe('activity-margin-arcs', () => {
     ])
     const laidOut = layoutMarginArcs(edges, anchors)
     expect(laidOut).toHaveLength(2)
-    // Shorter span (b -> a) takes the inner lane (larger laneX, closer to cards).
+    // Shorter span (b -> a) takes the inner lane (smaller laneX, closer to cards on the right).
     expect(laidOut[0]!.edge.kind).toBe('request')
     expect(laidOut[1]!.edge.kind).toBe('wait')
-    expect(laidOut[0]!.laneX).toBeGreaterThan(laidOut[1]!.laneX)
+    expect(laidOut[0]!.laneX).toBeLessThan(laidOut[1]!.laneX)
   })
 
   it('collects connected ids across both peer requests and peer waits for hover highlighting', () => {
