@@ -15,6 +15,9 @@ export const reportSchema = z.object({
   id: z.uuid(), runId: z.uuid(), name: z.string(), title: z.string(),
   createdAt: z.iso.datetime(), size: z.number().int().nonnegative(),
   taskTitle: z.string(), taskStatus: runStatusSchema,
+  groupKey: z.string().min(1),
+  versionCount: z.number().int().min(1),
+  versionIds: z.array(z.uuid()).min(1),
 }).strict();
 export const reportsResponseSchema = z.object({
   reports: z.array(reportSchema), nextCursor: cursorSchema.nullable(),
@@ -23,6 +26,14 @@ export const reportsResponseSchema = z.object({
   total: z.number().int().nonnegative(),
 }).strict();
 export type Report = z.infer<typeof reportSchema>;
+
+/** Find the grouped report whose latest snapshot or version history contains `reportId`. */
+export function findReportById<T extends Pick<Report, 'id' | 'versionIds'>>(
+  reports: readonly T[],
+  reportId: string,
+): T | undefined {
+  return reports.find(report => report.id === reportId || (Array.isArray(report.versionIds) && report.versionIds.includes(reportId)));
+}
 export type ReportsResponse = z.infer<typeof reportsResponseSchema>;
 export type ReportsQuery = z.infer<typeof reportsQuerySchema>;
 
