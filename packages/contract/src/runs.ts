@@ -227,6 +227,8 @@ export const runRecordSchema = z.object({
   invalidAsk: z.boolean().optional(),
   /** Owned-run authority; absence is legacy, invalid is explicitly quarantined. */
   delegation: delegationStateSchema.optional(),
+  /** The task that supervises this one; absent means the human operator supervises it (E5). */
+  supervisorRunId: z.uuid().optional(),
   /** Durable non-human input, kept separate from human prompt/answer queues. */
   agentInputs: z.array(agentInputSchema).optional(),
   /** Open and recently resolved waits (spec 2026-10-17-unified-waits): CI, timers and the user. */
@@ -501,6 +503,8 @@ export const runSummarySchema = z.object({
   waitWakePending: z.literal(true).optional(),
   /** Only the relationship role and wait phase used by list attention. */
   delegation: runDelegationSummarySchema.optional(),
+  /** The task that supervises this one; absent means the human operator supervises it (E5). */
+  supervisorRunId: z.uuid().optional(),
   createdAt: z.string(),
   finishedAt: z.string().optional(),
   /** With `status`/`finishedAt`/`archived`, the four inputs `isUnread` reads — what lets the
@@ -608,7 +612,7 @@ export type RunIndexEntry = z.infer<typeof runIndexEntrySchema>;
 
 /** Keys a summary copies verbatim from the record when the record has them. */
 const SUMMARY_OPTIONAL_KEYS = [
-  'titleSummary', 'titleOrigin', 'hasPendingPermission', 'finishedAt', 'seenAt',
+  'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'finishedAt', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
   'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'notify', 'diffStat', 'inputTokens',

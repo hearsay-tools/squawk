@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
+import { supervisorIdOf } from '../runs/task-rights.ts';
 import type { ProjectContext } from './project-context.ts';
 
 /**
@@ -77,15 +78,16 @@ export interface WorkspaceRunFeed {
 
 /**
  * The fields the relationships route renders for a run and for its parent: status, current step,
- * delegation role, parent, worker workspace, destroy state and its retries, execution revision,
- * the root's receipt count (its capacity) and the run's wait phases. Equal digests mean that a
- * refetch of `/runs/:id/relationships` would answer the same.
+ * supervisor, delegation role, parent, worker workspace, destroy state and its retries, execution
+ * revision, the root's receipt count (its capacity) and the run's wait phases. Equal digests mean
+ * that a refetch of `/runs/:id/relationships` would answer the same.
  */
 export function relationshipsDigest(run: RunRecord): string {
   const delegation = run.delegation;
   const shape = [
     run.status,
     run.currentStepId ?? null,
+    supervisorIdOf(run) ?? null,
     delegation?.role ?? null,
     delegation?.role === 'worker' ? [
       delegation.parentRunId, delegation.workspace, delegation.destroy ?? null,

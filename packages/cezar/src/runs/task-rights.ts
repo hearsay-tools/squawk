@@ -65,7 +65,9 @@ export function isRootTask(run: RunRecord | undefined): run is RunRecord {
 
 /** The run that supervises this one: the task that started it. Undefined for a task nobody supervises. */
 export function supervisorIdOf(run: RunRecord | undefined): string | undefined {
-  return run?.delegation?.role === 'worker' ? run.delegation.supervisorRunId ?? run.delegation.parentRunId : undefined;
+  if (!run || run.delegation?.role === 'invalid') return undefined;
+  if (run.supervisorRunId !== undefined) return run.supervisorRunId;
+  return run.delegation?.role === 'worker' ? run.delegation.supervisorRunId ?? run.delegation.parentRunId : undefined;
 }
 
 /** The task that holds the family record supervises this worker itself. A worker another worker

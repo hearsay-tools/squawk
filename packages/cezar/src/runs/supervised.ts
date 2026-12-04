@@ -1,5 +1,5 @@
 import type { RunRecord } from './store.ts';
-import type { RunFamilyReads } from './ports.ts';
+import type { RunFamilyReads, RunLookup } from './ports.ts';
 import { familyRecordIdOf, inspectableReceipts, supervisedReceipts, supervisorIdOf } from './task-rights.ts';
 
 /**
@@ -8,6 +8,9 @@ import { familyRecordIdOf, inspectableReceipts, supervisedReceipts, supervisorId
  * workers one task started. For the task that holds the record the family is the larger set.
  */
 type Reads = Pick<RunFamilyReads, 'listWorkersOf'>;
+export type SupervisedRunsStore = RunLookup & {
+  readonly queries: Pick<RunFamilyReads, 'listWorkersOf' | 'listRunsByParent'>;
+};
 const LIVE = ['queued', 'running', 'waiting'];
 
 /** Every worker record of the family `run` belongs to. */
@@ -19,6 +22,25 @@ export function familyWorkers(store: Reads, run: RunRecord | undefined): RunReco
 /** The worker records `run` supervises: the ones it started. */
 export function supervisedWorkers(store: Reads, run: RunRecord | undefined): RunRecord[] {
   return run ? familyWorkers(store, run).filter(worker => supervisorIdOf(worker) === run.id) : [];
+}
+
+/**
+ * Every run `supervisorId` supervises: flat-family workers of its family root (for sub-workers
+ * filed under the family root) plus every row filed under `supervisorId` (including non-`delegation`
+ * supervised rows), filtered by `supervisorIdOf(candidate) === supervisorId`.
+ */
+export function supervisedRunsOf(store: SupervisedRunsStore, supervisorId: string): RunRecord[] {
+  const family = familyRecordIdOf(store.getRun(supervisorId));
+  const candidates = new Map<string, RunRecord>();
+  for (const run of store.queries.listRunsByParent(supervisorId)) candidates.set(run.id, run);
+  if (family !== undefined) {
+    for (const worker of store.queries.listWorkersOf(family)) {
+      if (!candidates.has(worker.id)) candidates.set(worker.id, worker);
+    }
+  }
+  return [...candidates.values()]
+    .filter((candidate) => candidate.id !== supervisorId && supervisorIdOf(candidate) === supervisorId)
+    .sort((a, b) => (a.createdAt !== b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : 0));
 }
 
 /**

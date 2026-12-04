@@ -17,7 +17,7 @@ import type { RunColdReadsTopic } from './run-cold-reads.ts';
 import { ARCHIVED_ROOT, type RunDatabase, type RunRow } from './run-database.ts';
 import type { RunPinHolder } from './run-pins.ts';
 import { ISSUE_URL_RE } from './run-references.ts';
-import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, type ListOrder } from './run-row.ts';
+import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, rowParentRunId, type ListOrder } from './run-row.ts';
 import { listPeerTaskSummaries, parseStoredSummary, type PeerTaskPageOptions } from './run-summary-page.ts';
 import type { RunRecord } from './store.ts';
 
@@ -343,6 +343,21 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (run?.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(row.id, [run, row]);
     }
     return sortNewestFirst(workers.values());
+  }
+
+  /** Every run filed under `parentId` (`parent_run_id` index plus memory), including non-`delegation`
+   *  supervised rows, newest first. */
+  listRunsByParent(parentId: string): RunRecord[] {
+    const runs = new Map<string, readonly [RunRecord, ListOrder]>();
+    for (const run of this.held.values()) {
+      if (rowParentRunId(run) === parentId) runs.set(run.id, [run, this.listOrder(run)]);
+    }
+    const cold = (this.db?.listIdsByParent(parentId) ?? []).filter((id) => !this.held.has(id) && !this.deleted.has(id));
+    for (const row of cold.length > 0 ? this.db!.getMany(cold) : []) {
+      const run = this.fromRow(row);
+      if (run && rowParentRunId(run) === parentId) runs.set(row.id, [run, row]);
+    }
+    return sortNewestFirst(runs.values());
   }
 
   /** The id of every worker, held or stored, without decoding any (recovery's worker passes). */

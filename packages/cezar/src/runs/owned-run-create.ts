@@ -183,6 +183,7 @@ function publishOwnedRun<TInput extends { worktree?: false | undefined }>(
   const run = {
     ...state.buildRun(input, workspace.ownerRunId),
     delegation: metadata,
+    supervisorRunId: metadata.supervisorRunId ?? parentId,
     workspace: taskWorkspaceFromWorker(workspace),
   };
   // This transaction precedes materialization. Every launch must rotate this

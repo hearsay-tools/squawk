@@ -68,6 +68,7 @@ export interface RunQueries {
 export interface RunFamilyReads {
   listWorkersOf(parentId: string): RunRecord[];
   listOwnedWorkers(parentId: string): RunRecord[];
+  listRunsByParent(parentId: string): RunRecord[];
 }
 
 /** Every write that creates a run or changes its record, step or outcome. */

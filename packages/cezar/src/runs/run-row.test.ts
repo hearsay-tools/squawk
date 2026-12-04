@@ -154,8 +154,11 @@ describe('encodeRunRow', () => {
     }
   });
 
-  it("files a worker under its parent", () => {
+  it("files a worker under its parent and a non-delegation supervised run under its supervisor", () => {
+    const supervisorId = '99999999-9999-4999-8999-999999999999';
     expect(encodeRunRow(record({ delegation: worker() })).parentRunId).toBe('parent-1');
+    expect(encodeRunRow(record({ delegation: worker({ supervisorRunId: supervisorId }), supervisorRunId: supervisorId })).parentRunId).toBe('parent-1');
+    expect(encodeRunRow(record({ supervisorRunId: supervisorId })).parentRunId).toBe(supervisorId);
     expect(encodeRunRow(record({ delegation: { role: 'root' } as unknown as RunRecord['delegation'] })).parentRunId).toBeNull();
   });
 });

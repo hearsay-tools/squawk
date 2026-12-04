@@ -78,6 +78,11 @@ export function automationRunsOf(run: RunRecord): Array<[string, string | null]>
   return rows.length > 0 ? rows : null;
 }
 
+/** The `parent_run_id` column value for a run: a worker's family root, else its top-level supervisor. */
+export function rowParentRunId(run: Pick<RunRecord, 'delegation' | 'supervisorRunId'>): string | null {
+  return run.delegation?.role === 'worker' ? run.delegation.parentRunId : (run.supervisorRunId ?? null);
+}
+
 /**
  * Encode a record, its summary and all query columns for one upsert. data may include preserved
  * raw fields. Live process usage is attached by readers and is never persisted here.
@@ -91,7 +96,7 @@ export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(encod
     status: run.status,
     archived: run.archived,
     live: isLiveRecord(run),
-    parentRunId: worker ? worker.parentRunId : null,
+    parentRunId: rowParentRunId(run),
     clientRequestId: run.clientRequestId ?? null,
     groupId: run.groupId ?? null,
     worktreePath: materializedWorktreePath(run) ?? null,

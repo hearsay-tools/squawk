@@ -231,6 +231,11 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
     expect(relationshipsDigest({ ...worker, status: RUN_STATUS.done })).not.toBe(digest);
     expect(relationshipsDigest({ ...worker, currentStepId: 'review' })).not.toBe(digest);
     expect(relationshipsDigest({ ...worker, destroyRetry: { attempts: 1, nextAt: '2026-11-06T10:00:00.000Z' } })).not.toBe(digest);
+    // Top-level supervisorRunId matching parentRunId yields the same effective supervisor digest; changing it moves the digest.
+    expect(relationshipsDigest({ ...worker, supervisorRunId: '0f1cbcbf-84b2-4978-8381-c9dfbe9339b5' })).toBe(digest);
+    expect(relationshipsDigest({ ...worker, supervisorRunId: '11111111-1111-4111-8111-111111111111' })).not.toBe(digest);
+    const plain = record('p');
+    expect(relationshipsDigest({ ...plain, supervisorRunId: '0f1cbcbf-84b2-4978-8381-c9dfbe9339b5' })).not.toBe(relationshipsDigest(plain));
     expect(workspaceReadyEventSchema.safeParse({ generation: 'g', seq: 0 }).success).toBe(true);
   });
 
