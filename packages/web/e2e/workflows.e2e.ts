@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { clickInView, waitForSettledSample } from './visual-ready'
 import { parse } from 'yaml'
 
-import { AgentBrowser, readTestEnv, servedDataDir, servedRoot } from './agent-browser'
+import { AgentBrowser, readTestEnv } from './agent-browser'
+import { servedDataDir, servedRoot } from './served-project'
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
 
 /**

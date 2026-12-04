@@ -438,7 +438,7 @@ syncs the clone to the checkout's current edits (`--sync`), and a moved `HEAD` c
 with a fresh clone.
 
 A spec that seeds state for the server to read — skills, workflows, `.ai/cezar/config.json`,
-a registry root for the boot project — writes it under `servedRoot()` from `agent-browser.ts`,
+a registry root for the boot project — writes it under `servedRoot()` from `served-project.ts`,
 never under a path derived from `import.meta.dirname`. The server never reads those paths.
 State in the served project's data folder (`config.json`, saved workflows) goes under
 `servedDataDir()`, which the descriptor names. Never derive that folder from `servedRoot()`

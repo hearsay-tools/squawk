@@ -2,7 +2,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { AgentBrowser, readTestEnv, servedDataDir } from './agent-browser'
+import { AgentBrowser, readTestEnv } from './agent-browser'
+import { servedDataDir } from './served-project'
 import { waitForConfig } from './poll'
 
 /**

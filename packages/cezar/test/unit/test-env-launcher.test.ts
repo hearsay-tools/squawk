@@ -485,7 +485,7 @@ test('a cold boot serves an isolated clone of the checkout, never the checkout i
   launchedPids.add(first.app.pid);
   const served = join(fixture.root, '.ai/qa/served', basename(fixture.root));
   assert.equal(first.servedRoot, served);
-  // The served project's write root, so specs never derive it from the clone's .git (#4768).
+  // The served project's write root, so specs never derive it from the clone's .git (hearsay-tools/squawk#4768).
   assert.equal(first.servedDataDir, projectPaths(served).write);
   // What the app was really started with, not what the descriptor says it was.
   const argv = readFileSync(join(fixture.root, '.ai/app-argv'), 'utf8').split('\n');

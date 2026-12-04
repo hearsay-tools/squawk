@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, readTestEnv, servedRoot } from './agent-browser'
+import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { servedRoot } from './served-project'
 import { waitForStatus } from './poll'
 
 /**
