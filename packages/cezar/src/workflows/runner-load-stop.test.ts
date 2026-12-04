@@ -38,8 +38,16 @@ it.each(['fresh', 'Continue'] as const)('%s: a Stop during the runner load launc
   const createRunner = vi.fn(async () => { enterLoad(); await loaded; return new ClaudeCliRunner(); });
   const manager = createFixtureManager(store, root, { home: testHome(), createRunner,
     semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
-  const provision = vi.fn(() => ({ env: {}, instructions: '', restrictCrossSessionMessaging: true as const, revoke: () => {} }));
-  manager.setDelegationProvisioner(provision);
+  const provision = vi.fn(() => 'tok');
+  manager.setLaunchSession({
+    projectId: 'project',
+    session: {
+      url: 'http://127.0.0.1:12345/api/v1/delegation',
+      issueCredential: provision,
+      revokeCredential: () => {},
+      registerSessionSecret: () => {},
+    },
+  });
   const launches = vi.spyOn(ClaudeCliRunner.prototype, 'startSession');
   let id: string;
   if (mode === 'fresh') id = manager.startRun(workflow, { task: 'stop during load', runner: 'claude', worktree: false }).id;

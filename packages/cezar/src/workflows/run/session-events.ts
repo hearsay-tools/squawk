@@ -6,7 +6,7 @@ import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
-import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
+import { createLaunchCleanup, type LaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { handoffInstructions } from '../../handoff.ts';
 import type { SessionContext } from '../../session-context.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
@@ -27,7 +27,7 @@ import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
 import { topLevelModelWork } from '../../core/managed-session.ts';
 import { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { ExecutionEmit, LaunchCiTools, LaunchDelegation, RunModuleContext, SessionTurn } from './types.ts';
+import type { ExecutionEmit, LaunchCiTools, RunModuleContext, SessionTurn } from './types.ts';
 import { nativeTimerDelay } from './turn-markers.ts';
 import { recordReportedCost } from './usage-accounting.ts';
 import { reportsNativeSubagents } from './subagent-waits.ts';
@@ -80,33 +80,51 @@ export function createSessionEventHandler(context: RunModuleContext, host: Sessi
 }
 
 export interface LaunchPreambleHost {
-  provisionSession(runId: string, state: ActiveRun, runner?: string): LaunchDelegation;
-  launchParts(runId: string, env: Readonly<Record<string, string>>): Promise<ResolvedLaunchParts>;
+  launchParts(runId: string, env: Readonly<Record<string, string>>, runner: string | undefined, cleanup: LaunchCleanup): Promise<ResolvedLaunchParts>;
   provisionCiSession(runId: string, state: ActiveRun): Promise<LaunchCiTools>;
-  launchStale(runId: string, state: ActiveRun, delegation: LaunchDelegation, ciTools: LaunchCiTools): boolean;
+  launchStale(runId: string, state: ActiveRun, launchParts: ResolvedLaunchParts, ciTools: LaunchCiTools): boolean;
 }
 
-/** A launch's provisioning. `toolsError` (hearsay-tools/cezarion#2397): the lifecycle tools could
- *  not start, so this launch spawns nothing; its delegation is already revoked and the caller
+/** A launch's provisioning. Installs the mutable launch cleanup owner on `state.liveSession`
+ *  synchronously before awaiting any launch part so mid-launch Stop revokes every token issued so
+ *  far (spec 2026-12-03 P5). `toolsError` (hearsay-tools/cezarion#2397): the lifecycle tools could
+ *  not start, so this launch spawns nothing; its launch parts are already revoked and the caller
  *  settles the run with the message. */
 export async function launchPreamble(host: LaunchPreambleHost, runId: string, state: ActiveRun, profileEnv: Readonly<Record<string, string>>, runner?: string):
-  Promise<{ delegation: LaunchDelegation; launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string }> {
-  const delegation = host.provisionSession(runId, state, runner);
-  // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
-  const launchParts = await host.launchParts(runId, profileEnv);
+  Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string }> {
+  state.liveSession.revokeLaunch?.();
+  state.liveSession.clearLaunchRevoker();
+  const cleanup = createLaunchCleanup();
+  state.liveSession.installLaunchRevoker(cleanup.revokeAll);
+  let launchParts: ResolvedLaunchParts;
+  try {
+    // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
+    launchParts = await host.launchParts(runId, profileEnv, runner, cleanup);
+  } catch (error) {
+    cleanup.revokeAll();
+    if (state.liveSession.revokeLaunch === cleanup.revokeAll) state.liveSession.clearLaunchRevoker();
+    throw error;
+  }
+  if (host.launchStale(runId, state, launchParts, undefined)) {
+    return { launchParts, ciTools: undefined, stale: true };
+  }
   let ciTools: LaunchCiTools;
   let toolsError: string | undefined;
   try {
     ciTools = await host.provisionCiSession(runId, state);
   } catch (error) {
-    if (!(error instanceof ToolsUnavailableError)) throw error;
+    if (!(error instanceof ToolsUnavailableError)) {
+      launchParts.revokeAll();
+      if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
+      throw error;
+    }
     toolsError = error.message;
   }
-  const stale = host.launchStale(runId, state, delegation, ciTools);
-  if (stale || toolsError === undefined) return { delegation, launchParts, ciTools, stale };
-  delegation?.revoke();
-  if (state.liveSession.revokeDelegation === delegation?.revoke) state.liveSession.clearDelegationRevoker();
-  return { delegation: undefined, launchParts, ciTools: undefined, stale: false, toolsError };
+  const stale = host.launchStale(runId, state, launchParts, ciTools);
+  if (stale || toolsError === undefined) return { launchParts, ciTools, stale };
+  launchParts.revokeAll();
+  if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
+  return { launchParts, ciTools: undefined, stale: false, toolsError };
 }
 
 
@@ -191,14 +209,14 @@ export async function stepProfileFor(context: RunModuleContext, host: SessionHel
  * and delegation are revoked, and the run state forgets each one only while it is still this
  * launch's. The caller settles the run.
  */
-export function launchStale(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, delegation: LaunchDelegation, ciTools: LaunchCiTools): boolean {
+export function launchStale(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, launchParts: ResolvedLaunchParts, ciTools: LaunchCiTools): boolean {
   const launchRun = context.store.getRun(runId);
   if (!(state.liveSession.cancelled || host.workerExecutionStopped(runId) || host.active.get(runId) !== state ||
     (launchRun && host.executionBlockedByRootFinish(launchRun)))) return false;
   ciTools?.revoke();
   if (state.liveSession.revokeCiTools === ciTools?.revoke) state.liveSession.clearCiRevoker();
-  delegation?.revoke();
-  if (state.liveSession.revokeDelegation === delegation?.revoke) state.liveSession.clearDelegationRevoker();
+  launchParts.revokeAll();
+  if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
   return true;
 }
 
@@ -229,11 +247,10 @@ export function launchOpening(context: RunModuleContext, host: SessionHelperHost
 
 /**
  * The system prompt after the skill playbook (hearsay-tools/cezarion#1632): the run's extra
- * prompt, the delegation instructions, the launch parts in their order, then the handoff contract.
+ * prompt, the launch parts in their order, then the handoff contract.
  */
 export function launchSystemTail(context: RunModuleContext, host: SessionHelperHost, launch: {
   extraSystemPrompt: string | undefined;
-  delegation: LaunchDelegation;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
   handoffInjected: boolean;
@@ -242,7 +259,6 @@ export function launchSystemTail(context: RunModuleContext, host: SessionHelperH
 }): string {
   return composeSystemPrompt(
     launch.extraSystemPrompt,
-    launch.delegation?.instructions,
     ...launch.launchParts.prompts,
     handoffInstructions({ handoffInjected: launch.handoffInjected, nativeSubagents: reportsNativeSubagents(launch.runner) }),
   );
@@ -254,11 +270,10 @@ export function launchSessionEnvironment(
   launch: {
     profileEnv: StepProfile['env'];
     launchParts: ResolvedLaunchParts;
-    delegation: LaunchDelegation;
     ciTools: LaunchCiTools;
   },
 ): { env: Record<string, string>; additionalDirectories: string[] } {
-  const env = { ...launch.profileEnv, ...launch.launchParts.env, ...launch.delegation?.env, ...launch.ciTools?.env };
+  const env = { ...launch.profileEnv, ...launch.launchParts.env, ...launch.ciTools?.env };
   return { env, additionalDirectories: agentDirectories(runsDir, env) };
 }
 

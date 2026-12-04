@@ -49,7 +49,7 @@ it('warns once per failing part, names it and launches with the others without l
   registry.registerLaunchPart(part('works', 'works', 4));
   registry.sealLaunchParts();
   const warn = vi.fn();
-  const resolved = await registry.resolveLaunchParts(context, warn);
+  const resolved = await registry.resolveLaunchParts(context, { warn });
   expect(resolved).toMatchObject({ env: { TOKEN: 't' }, prompts: ['works'], restrictCrossSessionMessaging: false });
   expect(warn.mock.calls).toEqual([
     [expect.stringMatching(/'throws'.*boom/)],
@@ -70,9 +70,10 @@ it('folds restrictCrossSessionMessaging from any contributing part', async () =>
   expect(resolved.restrictCrossSessionMessaging).toBe(true);
 });
 
-it('registers revokers immediately as each part resolves and invokes late revokers at once after cleanup ran', async () => {
+it('registers revokers immediately as each part resolves, invokes an in-flight late revoker at once, and skips unstarted parts after cleanup ran', async () => {
   const firstRevoke = vi.fn();
   const secondRevoke = vi.fn();
+  const thirdContribute = vi.fn();
   let releaseSecond!: () => void;
   let enteredSecond!: () => void;
   const secondEntered = new Promise<void>(resolve => { enteredSecond = resolve; });
@@ -88,6 +89,7 @@ it('registers revokers immediately as each part resolves and invokes late revoke
       return { env: { B: '2' }, revoke: secondRevoke };
     },
   });
+  registry.registerLaunchPart({ id: 'third', order: 3, contribute: thirdContribute });
   registry.sealLaunchParts();
 
   const cleanup = registry.createLaunchCleanup();
@@ -100,10 +102,12 @@ it('registers revokers immediately as each part resolves and invokes late revoke
   expect(firstRevoke).toHaveBeenCalledTimes(1);
   expect(secondRevoke).not.toHaveBeenCalled();
 
-  // When the second part resolves later, its late revoker is invoked at once.
+  // When the in-flight second part resolves later, its late revoker is invoked at once,
+  // and the unstarted third part is never invoked.
   releaseSecond();
   const resolved = await pending;
   expect(secondRevoke).toHaveBeenCalledTimes(1);
+  expect(thirdContribute).not.toHaveBeenCalled();
   expect(resolved.revokeAll).toBe(cleanup.revokeAll);
   resolved.revokeAll();
   expect(firstRevoke).toHaveBeenCalledTimes(1);

@@ -153,20 +153,21 @@ const defaultWarn = (message: string): void => { console.warn(message); };
 /**
  * Run every launch part in order. Each part sees the env of the parts before it. A part's
  * `revoke` callback registers with `cleanup` as soon as that part returns so mid-launch
- * cancellation revokes tokens issued so far. A part that throws or rejects is skipped with one
- * warning; the launch goes on without it.
+ * cancellation revokes tokens issued so far and skips remaining unstarted parts. A part that
+ * throws or rejects is skipped with one warning; the launch goes on without it.
  */
 export async function resolveLaunchParts(
   context: LaunchPartContext,
-  warnOrOptions: ((message: string) => void) | ResolveLaunchPartsOptions = defaultWarn,
+  options: ResolveLaunchPartsOptions = {},
 ): Promise<ResolvedLaunchParts> {
-  const warn = typeof warnOrOptions === 'function' ? warnOrOptions : (warnOrOptions.warn ?? defaultWarn);
-  const cleanup = typeof warnOrOptions === 'function' ? createLaunchCleanup() : (warnOrOptions.cleanup ?? createLaunchCleanup());
+  const warn = options.warn ?? defaultWarn;
+  const cleanup = options.cleanup ?? createLaunchCleanup();
   const ordered = registeredLaunchParts();
   const env: Record<string, string> = {};
   const prompts: string[] = [];
   let restrictCrossSessionMessaging = false;
   for (const part of ordered) {
+    if (cleanup.revoked) break;
     let contribution: LaunchPartContribution | undefined;
     try {
       contribution = await part.contribute({ ...context, env: Object.freeze({ ...context.env, ...env }) });

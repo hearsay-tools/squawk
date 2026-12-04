@@ -14,7 +14,8 @@ import { BACKUP_COMMANDS } from './home/backup-args.ts';
 import { PROJECTS_SUBCOMMANDS } from './workspace/projects-cli.ts';
 import { DISCOVER_KINDS } from './discovery/cli.ts';
 import { REMOTE_SETTINGS_COMMANDS } from './remote-settings-cli.ts';
-import { provisionDelegationSession } from './delegation/provision.ts';
+import { delegationInstructions } from './delegation/provision.ts';
+import { launchRunSnapshot } from './workflows/run/launch-context.ts';
 import { fixture } from './delegation/service.testkit.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -72,9 +73,9 @@ describe('CLI references in skills, docs and shipped text', () => {
     afterEach(async () => { await f?.close(); f = undefined; });
     it('names only verbs the CLI accepts', () => {
       f = fixture();
-      const session = provisionDelegationSession({ projectId: 'project', runId: f.parent.id, store: f.store, credentials: f.credentials, url: 'http://127.0.0.1:12345/api/v1/delegation' })!;
-      expect(session.instructions.match(BUNDLED)?.length).toBeGreaterThan(10);
-      expect(unknownVerbs('delegation prompt', session.instructions, BUNDLED)).toEqual([]);
+      const instructions = delegationInstructions(launchRunSnapshot(f.store, f.parent.id)!, undefined, true);
+      expect(instructions.match(BUNDLED)?.length).toBeGreaterThan(10);
+      expect(unknownVerbs('delegation prompt', instructions, BUNDLED)).toEqual([]);
     });
   });
 });

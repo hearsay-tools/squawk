@@ -4,7 +4,8 @@ import { sealRunSlots } from './runs/removal-slots.ts';
 import { sealCapabilities } from './core/capability-registry.ts';
 import { forgesSealed, sealForges } from './core/forge-registry.ts';
 import { sealTaskFileKinds, taskFileKindsSealed } from './task-files/kind.ts';
-import { sealLaunchParts } from './core/launch-registry.ts';
+import { launchPartsSealed, registerLaunchPart, sealLaunchParts } from './core/launch-registry.ts';
+import { coreSessionCredentialLaunchPart } from './core/session-credential-launch-part.ts';
 import { liveTopicsSealed, sealLiveTopics } from './core/live-topic-registry.ts';
 import { sealServerHooks } from './core/server-hook-registry.ts';
 import { sealWaitKinds } from './workflows/run/wait-kind-registry.ts';
@@ -25,7 +26,10 @@ sealBuiltInStepKinds();
 
 sealRunSlots();
 
-sealLaunchParts();
+if (!launchPartsSealed()) {
+  registerLaunchPart(coreSessionCredentialLaunchPart);
+  sealLaunchParts();
+}
 
 sealServerHooks();
 

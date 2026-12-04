@@ -69,7 +69,7 @@ export class FakeRunManager implements ProjectRunManager {
     this.#skillCatalog ??= new RunnerSkillCatalog({ adapters: {} });
     return this.#skillCatalog.get(query);
   }
-  setDelegationProvisioner(): () => void { return () => {}; }
+  setLaunchSession(): () => void { return () => {}; }
   setWorkerWorkspaces(): void {}
   pauseWorkerCleanup(): void {}
   recoverWorkerCleanup(): void {}

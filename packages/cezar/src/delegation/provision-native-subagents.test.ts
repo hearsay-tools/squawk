@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { fixtureRunner } from '../runners/fixture/definition.testkit.ts';
+import type { LaunchPartContext } from '../core/launch-registry.ts';
+import { coreSessionCredentialLaunchPart } from '../core/session-credential-launch-part.ts';
+import { testHome } from '../home/test-home.testkit.ts';
+import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
 import { fixture } from './service.testkit.ts';
-import { provisionDelegationSession } from './provision.ts';
+import { delegationInstructionsLaunchPart } from './provision.ts';
+import { rootDelegation } from './service.ts';
 
 const noSubagentsRunner = {
   ...fixtureRunner,
@@ -14,20 +19,44 @@ const noSubagentsRunner = {
 
 sealTestRunners(fixtureRunner, noSubagentsRunner);
 
-describe('provisionDelegationSession nativeSubagents guidance', () => {
+describe('delegation:instructions nativeSubagents guidance', () => {
   let f: ReturnType<typeof fixture>;
   beforeEach(() => { f = fixture(); });
   afterEach(async () => { await f?.close(); });
 
-  const provision = (runId: string, runner: string) => provisionDelegationSession({
-    projectId: 'project', runId, store: f.store, credentials: f.credentials,
-    url: 'http://127.0.0.1:12345/api/v1/delegation', runner,
-  })!;
+  const provision = async (runId: string, runner: string) => {
+    const context: LaunchPartContext = {
+      runId,
+      dataDir: f.root,
+      repoRoot: f.root,
+      home: testHome(),
+      cockpit: undefined,
+      env: Object.freeze({}),
+      runner,
+      projectId: 'project',
+      session: {
+        url: 'http://127.0.0.1:12345/api/v1/delegation',
+        issueCredential: (projectId, id, generation) => f.credentials.issue(projectId, id, generation),
+        revokeCredential: (id, generation) => f.credentials.revoke(id, generation),
+        registerSessionSecret: token => f.store.redaction.registerSessionSecret(token),
+      },
+      run: launchRunSnapshot(f.store, runId),
+      ensureRootDelegation: () => {
+        if (!f.store.getRun(runId)?.delegation) f.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
+      },
+    };
+    const credential = await coreSessionCredentialLaunchPart.contribute(context);
+    const instructions = await delegationInstructionsLaunchPart.contribute({
+      ...context,
+      env: Object.freeze({ ...context.env, ...credential?.env }),
+    });
+    return { instructions: instructions?.prompt ?? '' };
+  };
 
   it('omits native subagent recommendations when the active runner declares nativeSubagents: none', async () => {
     const { workerId } = await f.service.spawn(f.caller, { task: 'worker', baseline: 'HEAD', requestId: randomUUID() });
 
-    const rootWorkersOn = provision(f.parent.id, noSubagentsRunner.id).instructions;
+    const rootWorkersOn = (await provision(f.parent.id, noSubagentsRunner.id)).instructions;
     expect(rootWorkersOn).not.toContain('Use native subagents');
     expect(rootWorkersOn).not.toContain('Native subagents need no');
     expect(rootWorkersOn).not.toContain('You may message your own native subagents');
@@ -35,24 +64,24 @@ describe('provisionDelegationSession nativeSubagents guidance', () => {
     expect(rootWorkersOn).toContain('Reach another Squawk task only through');
 
     const offRun = f.store.createRun({ title: 'off', task: 'off', workflow: 'quick-task', steps: [], allowWorkers: false, allowMessaging: true });
-    const rootWorkersOff = provision(offRun.id, noSubagentsRunner.id).instructions;
+    const rootWorkersOff = (await provision(offRun.id, noSubagentsRunner.id)).instructions;
     expect(rootWorkersOff).not.toContain('Use native subagents');
     expect(rootWorkersOff).not.toContain('You may message your own native subagents');
     expect(rootWorkersOff).toContain('Reach another Squawk task only through');
 
     const bothOffRun = f.store.createRun({ title: 'both-off', task: 'both-off', workflow: 'quick-task', steps: [], allowWorkers: false, allowMessaging: false });
-    const bothOff = provision(bothOffRun.id, noSubagentsRunner.id).instructions;
+    const bothOff = (await provision(bothOffRun.id, noSubagentsRunner.id)).instructions;
     expect(bothOff).not.toContain('You may use native subagents');
     expect(bothOff).toContain('No agent channel to another task exists: tell the user instead.');
 
-    const worker = provision(workerId, noSubagentsRunner.id).instructions;
+    const worker = (await provision(workerId, noSubagentsRunner.id)).instructions;
     expect(worker).not.toContain('You may use native subagents');
     expect(worker).not.toContain('You may message your own native subagents');
     expect(worker).toContain('Reach another Squawk task only through');
   });
 
-  it('keeps native subagent recommendations when the active runner enables them', () => {
-    const enabled = provision(f.parent.id, fixtureRunner.id).instructions;
+  it('keeps native subagent recommendations when the active runner enables them', async () => {
+    const enabled = (await provision(f.parent.id, fixtureRunner.id)).instructions;
     expect(enabled).toContain('Use native subagents for work that needs no separate worktree');
     expect(enabled).toContain("You may message your own native subagents with your runner's tools.");
   });

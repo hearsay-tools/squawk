@@ -1,3 +1,4 @@
+import '../built-in-launch-parts.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 /**
  * Worker and delegation fixtures for the harness parity matrix: owned workers, parent replies,

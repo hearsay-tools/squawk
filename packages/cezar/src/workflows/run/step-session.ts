@@ -26,7 +26,8 @@ import * as inputReceipts from './input-receipts.ts';
 import type { RunLine } from './run-line.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { HumanWaits } from './human-waits.ts';
-import type { ExecutionEmit, RunModuleContext, SessionTurn, StepSessionLaunch, LaunchDelegation, LaunchCiTools } from './types.ts';
+import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
+import type { ExecutionEmit, RunModuleContext, SessionTurn, StepSessionLaunch, LaunchCiTools } from './types.ts';
 
 export interface StepSessionHost {
   workerExecutionStopped(runId: string): boolean;
@@ -129,7 +130,7 @@ export class StepSession {
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'reset-step', session: state.liveSession.session });
     this.host.beginUsageInvocation(runId, state, step.id);
     const launch = await sessionEvents.launchPreamble(this.launchPreambleHost, runId, state, stepProfile.env, stepBackend);
-    const { delegation, launchParts, ciTools } = launch;
+    const { launchParts, ciTools } = launch;
     // Revalidate after provisioning, then let execute settle cancellation or
     // requeue a Finish-held step through its existing no-session paths.
     if (launch.stale) {
@@ -143,10 +144,10 @@ export class StepSession {
     const launchOpening = sessionEvents.launchOpening(this.context, this.sharedHost, runId, state, step.id, { body: opening.userPrompt, ciTools });
     const session = this.startStepSession(runId, state, runner, atStepOpen.sessionPayload(step, {
       sessionId, images, opening: launchOpening, skill, extraSystemPrompt,
-      toolGrant, profile: stepProfile, model, delegation, launchParts, ciTools,
+      toolGrant, profile: stepProfile, model, launchParts, ciTools,
     }), onEvent, turn, sink);
     if (typeof session === 'string') return session;
-    return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, delegation, ciTools }));
+    return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, launchParts, ciTools }));
   }
 
   /** Whether a Stop or a root Finish ended the step before its session spawns. */
@@ -215,7 +216,7 @@ export class StepSession {
     turn: SessionTurn,
     sink: UiEventSink,
   ): AgentSession | string {
-    const { delegation, ciTools, profile, launchParts } = launch;
+    const { ciTools, profile, launchParts } = launch;
     let session: AgentSession | undefined;
     try {
       session = startManagedSession(runner,
@@ -224,7 +225,7 @@ export class StepSession {
           scope: this.context.store.taskExecutions.spawnScope(runId),
           // Each step receives the extra prompt and handoff contract.
           systemPrompt: composeSystemPrompt(undefined, sessionEvents.launchSystemTail(this.context, this.sharedHost, {
-            extraSystemPrompt: launch.extraSystemPrompt, delegation, launchParts,
+            extraSystemPrompt: launch.extraSystemPrompt, launchParts,
             ciTools, handoffInjected: launch.opening.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
           })),
           userPrompt: launch.opening.userPrompt,
@@ -234,10 +235,10 @@ export class StepSession {
           toolGrant: launch.toolGrant,
           // The handoff file lives outside the worktree — grant access.
           ...sessionEvents.launchSessionEnvironment(join(runDataDir(this.context.dataDir, runId), 'runs'), {
-            profileEnv: profile.env, launchParts, delegation, ciTools,
+            profileEnv: profile.env, launchParts, ciTools,
           }),
           ...(ciTools ? { squawkTools: ciTools.descriptor } : {}),
-          ...(delegation ? { restrictCrossSessionMessaging: delegation.restrictCrossSessionMessaging } : {}),
+          ...(launchParts.restrictCrossSessionMessaging ? { restrictCrossSessionMessaging: true } : {}),
           model: launch.model.backendModel,
           effort: launch.model.effectiveEffort,
           sessionId: launch.sessionId,
@@ -251,7 +252,7 @@ export class StepSession {
       );
     } catch (err) {
       ciTools?.revoke(); state.liveSession.clearCiRevoker();
-      delegation?.revoke(); state.liveSession.clearDelegationRevoker();
+      launchParts.revokeAll(); state.liveSession.clearLaunchRevoker();
       state.liveSession.clearStep();
       return err instanceof Error ? err.message : String(err);
     }
@@ -266,7 +267,7 @@ export class StepSession {
     sink: UiEventSink;
     turn: SessionTurn;
     startTokens: number;
-    delegation: LaunchDelegation;
+    launchParts: ResolvedLaunchParts;
     ciTools: LaunchCiTools;
   }): Promise<string | null> {
     const { stepId, sink, turn } = launch;
@@ -302,16 +303,16 @@ export class StepSession {
       sink.sessionEnded('error', message); // alongside v1's fatal `error`
       return message;
     } finally {
-      this.releaseStepSession(runId, state, launch.delegation, launch.ciTools);
+      this.releaseStepSession(runId, state, launch.launchParts, launch.ciTools);
     }
   }
 
   /** A fresh step's session teardown: revoke the launch's tools, record the usage peaks, and clear
    *  what its turns left on the run state: the idle timer, the monitoring and waiting marks, the
    *  turn boundary, the park intents and the session itself. */
-  private releaseStepSession(runId: string, state: ActiveRun, delegation: LaunchDelegation, ciTools: LaunchCiTools): void {
+  private releaseStepSession(runId: string, state: ActiveRun, launchParts: ResolvedLaunchParts, ciTools: LaunchCiTools): void {
     ciTools?.revoke(); state.liveSession.clearCiRevoker();
-    delegation?.revoke(); state.liveSession.clearDelegationRevoker();
+    launchParts.revokeAll(); state.liveSession.clearLaunchRevoker();
     this.host.recordUsagePeaks(runId);
     clearIdleTimer(state);
     this.line.leavePool(runId);

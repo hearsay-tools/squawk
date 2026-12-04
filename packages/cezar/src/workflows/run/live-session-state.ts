@@ -5,7 +5,7 @@ import { ReadonlySetView } from './readonly-collections.ts';
 /** The live session handles have one owner. The runner session remains the same capability. */
 export class SessionGroup {
   #delegationSettings: DelegationExecutionSettings | undefined;
-  #revokeDelegation: (() => void) | undefined;
+  #revokeLaunch: (() => void) | undefined;
   #revokeCiTools: (() => void) | undefined;
   #ciGeneration: string | undefined;
   #cancelled = false;
@@ -23,7 +23,7 @@ export class SessionGroup {
 
   constructor(cwd: string) { this.#cwd = cwd; Object.freeze(this); }
   get delegationSettings(): DelegationExecutionSettings | undefined { return this.#delegationSettings; }
-  get revokeDelegation(): (() => void) | undefined { return this.#revokeDelegation; }
+  get revokeLaunch(): (() => void) | undefined { return this.#revokeLaunch; }
   get revokeCiTools(): (() => void) | undefined { return this.#revokeCiTools; }
   get ciGeneration(): string | undefined { return this.#ciGeneration; }
   get cancelled(): boolean { return this.#cancelled; }
@@ -48,8 +48,8 @@ export class SessionGroup {
   captureDelegationSettings(settings: DelegationExecutionSettings): void {
     this.#delegationSettings = immutableSettings(settings);
   }
-  installDelegationRevoker(revoke: (() => void) | undefined): void { this.#revokeDelegation = revoke; }
-  clearDelegationRevoker(): void { this.#revokeDelegation = undefined; }
+  installLaunchRevoker(revoke: (() => void) | undefined): void { this.#revokeLaunch = revoke; }
+  clearLaunchRevoker(): void { this.#revokeLaunch = undefined; }
   installCiRevoker(revoke: () => void): void { this.#revokeCiTools = revoke; }
   clearCiRevoker(): void { this.#revokeCiTools = undefined; }
   beginCiGeneration(generation: string): void { this.#ciGeneration = generation; }

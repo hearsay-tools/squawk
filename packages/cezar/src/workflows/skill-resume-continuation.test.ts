@@ -193,8 +193,16 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
     if (rejected.path) store.updateStep(id, 'task', { skillPath: rejected.path });
     manager.setSkillCatalog(rejected.catalog);
     const revoke = vi.fn();
-    const provision = vi.fn(() => ({ env: {}, instructions: '', restrictCrossSessionMessaging: true as const, revoke }));
-    manager.setDelegationProvisioner(provision);
+    const provision = vi.fn(() => 'tok');
+    manager.setLaunchSession({
+      projectId: 'project',
+      session: {
+        url: 'http://127.0.0.1:12345/api/v1/delegation',
+        issueCredential: provision,
+        revokeCredential: revoke,
+        registerSessionSecret: () => {},
+      },
+    });
 
     expect(manager.continueRun(id, { text: 'keep going' }, queued)).toEqual({ ok: true });
     // bound: failure settlement and active-slot release are the resolver's completion signal.

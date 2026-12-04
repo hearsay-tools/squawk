@@ -60,7 +60,6 @@ import type { CiResources } from '../../ci-wait/resource-pool.ts';
 import type { CiWatcherSupervisor } from '../../ci-wait/supervisor.ts';
 import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import { type WorkerAccountBinding } from '../../core/execution-identity.ts';
-import type { DelegationProvisioner } from '../../delegation/provision.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import { replaceRunProcess } from '../../core/process-usage.ts';
 import { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
@@ -136,7 +135,7 @@ export interface FacadeHost {
   parentCompletionBlockers(runId: string): ReturnType<typeof completionGateReads.parentCompletionBlockers>;
   ciResources: CiResources;
   squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers;
-  delegationProvisioner?: DelegationProvisioner | undefined;
+  launchSession?: launchContext.LaunchSessionAttachment | undefined;
   workerWorkspaces(): WorkerWorkspacePort | undefined;
   move(runId: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
   isActive(runId: string): boolean;
@@ -217,7 +216,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   };
   modules.launchSettingsHost = {
     active: host.active, setCockpit: address => { host.cockpit = address; },
-    delegationProvisioner: () => host.delegationProvisioner, setProvisioner: provisioner => { host.delegationProvisioner = provisioner; },
+    launchSession: () => host.launchSession, setLaunchSession: attachment => { host.launchSession = attachment; },
     historyDeletionPending: id => host.historyDeletionPending(id),
   };
 
@@ -234,8 +233,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
 
   function launchPreambleHost(): import('./session-events.ts').LaunchPreambleHost {
     return {
-      provisionSession: (...args) => launchContext.provisionSession(modules.launchSettingsHost, ...args),
-      launchParts: (runId, env) => launchContext.launchParts(context, host.cockpit, runId, env),
+      launchParts: (runId, env, runner, cleanup) => launchContext.launchParts(context, modules.launchSettingsHost, host.cockpit, runId, env, runner, cleanup),
       provisionCiSession: (...args) => provisionCiSession(context, modules.ciSessionHost, ...args),
       launchStale: (...args) => sessionEvents.launchStale(context, modules.sessionHelperHost, ...args),
     };

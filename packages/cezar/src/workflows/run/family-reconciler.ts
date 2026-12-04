@@ -58,7 +58,7 @@ export class FamilyReconciler {
       else this.host.reapTerminalScratch(run.id);
     }
     if (!this.context.disposed() && !['queued', 'running', 'waiting'].includes(run.status) && !holdsOwedResults(run)) this.host.waitEngine.cancelAll(run.id);
-    if (run.delegation && !['queued', 'running', 'waiting'].includes(run.status)) this.host.active(run.id)?.liveSession.revokeDelegation?.();
+    if (!['queued', 'running', 'waiting'].includes(run.status)) this.host.active(run.id)?.liveSession.revokeLaunch?.();
     if (this.context.disposed() || this.host.recoveringRun(run)) return;
     // A destroy retry changes nothing the family reconcile reads (#880).
     if (source === 'delegation-destroy-progress') return;

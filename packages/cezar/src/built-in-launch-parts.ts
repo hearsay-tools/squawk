@@ -1,11 +1,17 @@
 /**
- * The launch parts that ship with Squawk (spec 2026-11-26-launch-slot-and-bundled-jobs § 2).
- * Each feature adds its system-prompt part, and artifacts its env, through the public launch
- * slot. Their orders keep the default system prompt byte for byte.
+ * The launch parts that ship with Squawk (spec 2026-11-26-launch-slot-and-bundled-jobs § 2,
+ * spec 2026-12-03-task-supervisor § 2.3).
+ * Core session credentials (`order: 1`), delegation instructions (`order: 5`), bundled features
+ * (`automations` `10`, `webhooks` `20`, `jobs` `40`), and artifacts (`order: 30`) keep the default
+ * system prompt byte for byte.
  */
+import { coreSessionCredentialLaunchPart } from './core/session-credential-launch-part.ts';
+import { delegationInstructionsLaunchPart } from './delegation/provision.ts';
 import { artifactInstructions, provisionArtifactDirectory } from './task-files/lifecycle.ts';
 import { productEnvEntries } from './core/product-env.ts';
 import { registerLaunchPart, sealLaunchParts, type LaunchPartDefinition } from './core/launch-registry.ts';
+
+export { coreSessionCredentialLaunchPart };
 
 /** The run's artifact directory as env, and the artifact contract. */
 export const artifactsLaunchPart: LaunchPartDefinition = {
@@ -18,6 +24,8 @@ export const artifactsLaunchPart: LaunchPartDefinition = {
 };
 
 export const BUILT_IN_LAUNCH_PARTS: readonly LaunchPartDefinition[] = [
+  coreSessionCredentialLaunchPart,
+  delegationInstructionsLaunchPart,
   artifactsLaunchPart,
 ];
 

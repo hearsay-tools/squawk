@@ -9,7 +9,6 @@ import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import type { CiToolSession } from '../../ci-wait/controller.ts';
 import type { LaunchConfig, LaunchSource } from './launch-read-resolver.ts';
 import type { WorkerAccountBinding } from '../../core/execution-identity.ts';
-import type { DelegationSession } from '../../delegation/provision.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
@@ -122,9 +121,7 @@ export type SessionTurn = {
   sessionError: string | undefined;
 };
 
-/** The delegation capability and the CI tools one launch provisioned. */
-export type LaunchDelegation = DelegationSession | undefined;
-
+/** The CI tools one launch provisioned. */
 export type LaunchCiTools = CiToolSession | undefined;
 
 /** A launch's opening message, whether its session-start context carries the handoff, and any
@@ -152,7 +149,6 @@ export type StepSessionLaunch = {
   toolGrant: ToolGrant;
   profile: StepProfile;
   model: StepModel;
-  delegation: LaunchDelegation;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
 };
@@ -201,7 +197,6 @@ export type ContinuationSessionLaunch = {
   opening: ContinuationOpening;
   skills: ContinuationSkills;
   settings: ContinuationSettings;
-  delegation: LaunchDelegation;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
 };

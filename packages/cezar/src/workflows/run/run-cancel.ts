@@ -61,7 +61,7 @@ export class RunCancel {
     this.context.store.updateRun(runId, { stopping: true });
     this.context.store.persistence.flush();
     state.liveSession.revokeCiTools?.(); state.liveSession.clearCiRevoker();
-    state.liveSession.revokeDelegation?.(); state.liveSession.clearDelegationRevoker();
+    state.liveSession.revokeLaunch?.(); state.liveSession.clearLaunchRevoker();
     clearIdleTimer(state);
     state.liveSession.interrupt();
   }

@@ -15,7 +15,8 @@ import { fixture } from './service.testkit.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
 import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 import { encodeConversationCursor } from '@open-mercato/cezar-contract/conversations';
-import { provisionDelegationSession } from './provision.ts';
+import { delegationInstructions } from './provision.ts';
+import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 
@@ -114,11 +115,11 @@ describe('task message command family', () => {
     expect(json().code).toBe('denied_scope');
   });
   it('teaches messages only through the message family and worker resume separately', () => {
-    const session = provisionDelegationSession({ projectId: 'project', runId: f.parent.id, store: f.store, credentials: f.credentials, url })!;
-    expect(session.instructions).toContain('message request');
-    expect(session.instructions).toContain('message tasks');
-    expect(session.instructions).toContain('worker resume');
-    expect(session.instructions).toContain('--model');
+    const instructions = delegationInstructions(launchRunSnapshot(f.store, f.parent.id)!, undefined, true);
+    expect(instructions).toContain('message request');
+    expect(instructions).toContain('message tasks');
+    expect(instructions).toContain('worker resume');
+    expect(instructions).toContain('--model');
   });
   it('forwards --model and --effort on worker resume and refuses them on message commands', async () => {
     expect(await runWorkerCommand(['resume', '--help'], {})).toBe(0);

@@ -1,3 +1,4 @@
+import '../built-in-launch-parts.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
@@ -15,6 +16,7 @@ import { buildDelegationCli } from './delegation-cli-build.testkit.ts';
 import { promisify } from 'node:util';
 import { onTestFinished, afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerCollectedResult, WorkerDestroyResult, WorkerInspection, WorkerSpawnResult, WorkerWaitResult } from '@open-mercato/cezar-contract';
+import { productEnvEntries } from '../core/product-env.ts';
 import { DelegationController } from '../delegation/provision.ts';
 import { RunStore } from '../runs/store.ts';
 import { createApp } from '../server/server.ts';
@@ -49,13 +51,21 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
   function track() {
     // Observe actual session provisioning and await existing asynchronous lifecycle
     // tasks at teardown; no scheduling, result, or runner method is replaced.
-    const provision = manager.setDelegationProvisioner.bind(manager);
-    manager.setDelegationProvisioner = factory => provision((id, runner) => {
-      const session = factory(id, runner);
-      if (session) environments.set(id, session.env);
-      return session;
+    const setSession = manager.setLaunchSession.bind(manager);
+    manager.setLaunchSession = attachment => setSession({
+      ...attachment,
+      session: {
+        ...attachment.session,
+        issueCredential: (projectId, runId, generation) => {
+          const token = attachment.session.issueCredential(projectId, runId, generation);
+          environments.set(runId, {
+            ...productEnvEntries('DELEGATION_URL', attachment.session.url),
+            ...productEnvEntries('DELEGATION_TOKEN', token),
+          });
+          return token;
+        },
+      },
     });
-
   }
 
   beforeEach(async () => {
