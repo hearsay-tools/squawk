@@ -130,6 +130,12 @@ export type ArchivedPages = {
 
 const noAutomationName = () => undefined
 
+/** A phone's search box holds about 20 characters at the 16px no-zoom floor
+ *  (hearsay-tools/squawk#4839). */
+function tasksSearchPlaceholder(desktop: boolean): string {
+  return desktop ? 'Search tasks or automations…' : 'Search tasks…'
+}
+
 /**
  * The Project Tasks overview at `/p/:projectId/` (hearsay-tools/squawk#4377).
  *
@@ -268,7 +274,7 @@ export function TasksOverview({
           <TaskControlStrip
             query={query}
             onQueryChange={setQuery}
-            searchPlaceholder="Search tasks or automations…"
+            searchPlaceholder={tasksSearchPlaceholder(desktop)}
             searchLabel="Search tasks"
             origin={origin}
             originCounts={derived.originTotals}

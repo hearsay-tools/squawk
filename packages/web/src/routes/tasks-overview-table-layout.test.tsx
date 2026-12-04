@@ -39,6 +39,15 @@ describe('TasksOverview — mobile actions', () => {
     expect(onArchiveFinished).not.toHaveBeenCalled()
   })
 
+  it('shortens the search placeholder on phones so it never clips (hearsay-tools/squawk#4839)', () => {
+    setOverviewDesktop(false)
+    renderOverview({ runs: [run()] })
+    const search = screen.getByRole('textbox', { name: 'Search tasks' })
+    expect(search.getAttribute('placeholder')).toBe('Search tasks…')
+    setOverviewDesktop(true)
+    expect(search.getAttribute('placeholder')).toBe('Search tasks or automations…')
+  })
+
   it.each([
     { runs: undefined, view: 'active' as const },
     { runs: [], view: 'active' as const },
