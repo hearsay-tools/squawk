@@ -37,6 +37,10 @@ function ownedHere(record: WorkerProcessRecord | 'absent', generation: string, i
   return isGenerationRunning(generation) ? 'busy' : 'ended';
 }
 
+type OrphanState =
+  | { state: 'none' | 'busy' | 'unknown' }
+  | { state: 'orphan'; generation: string; record?: WorkerProcessRecord; isWorker: boolean; ended: boolean };
+
 export class TaskOrphans {
   orphanBackoff: Backoff = ORPHAN_BACKOFF;
   constructor(private readonly context: RunModuleContext, private readonly host: WorkerOrphansHost) {}
@@ -50,25 +54,11 @@ export class TaskOrphans {
     this.orphanBlockers.clear(); this.reportedOrphanBlockers.clear();
   }
 
-  private readProcessEvidence(runId: string, generation: string, isWorker: boolean): WorkerProcessRecord | 'absent' | 'unknown' {
-    const record = isWorker
-      ? this.context.store.workerExecutions.readWorkerProcesses(runId, generation)
-      : this.context.store.taskExecutions.readTaskProcesses(runId, generation);
-    if (record === 'unknown') return 'unknown';
-    if (record !== 'absent' && record.overflow) {
-      const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-      return scopes.describe().guarantee === 'contained' && scopes.empty(runId) ? record : 'unknown';
-    }
-    return record;
-  }
-
   /** #469: the generation a dead controller left `starting`, if this manager may judge it. A
    * generation an execution in this process still runs is never judged here: its sessions would look
    * like orphans. `busy` is transient (this process runs it); `unknown` is a present record that
    * proves nothing. `ended`: this process ran it to its end and nobody recorded that (E4 D1). */
-  private orphanState(runId: string, admitting = false):
-    | { state: 'none' | 'busy' | 'unknown' }
-    | { state: 'orphan'; generation: string; record?: WorkerProcessRecord; isWorker: boolean; ended: boolean } {
+  private orphanState(runId: string, admitting = false): OrphanState {
     if (this.context.disposed() || !isUuid(runId)) return { state: 'none' };
     const run = this.context.store.getRun(runId);
     if (!run || run.delegation?.role === 'invalid') return { state: 'none' };
@@ -79,16 +69,27 @@ export class TaskOrphans {
       : this.context.store.taskExecutions.readTaskExecutionState(runId);
     if (proofState === 'unknown') return { state: 'unknown' };
     if (!proofState || proofState === 'absent' || proofState.phase !== 'starting') return { state: 'none' };
-    const record = this.readProcessEvidence(runId, proofState.generation, isWorker);
-    if (record === 'unknown') return { state: 'unknown' };
-    const owned = ownedHere(record, proofState.generation, isWorker);
-    if (owned === 'none' || owned === 'busy') return { state: owned };
-    return { state: 'orphan', generation: proofState.generation, isWorker, ended: owned === 'ended', ...(record === 'absent' ? {} : { record }) };
+    return this.startingGenerationState(runId, proofState.generation, isWorker);
   }
 
-  private containedScopeLive(runId: string, isWorker: boolean): boolean {
+  /** Who may judge a `starting` generation, by its process record. */
+  private startingGenerationState(runId: string, generation: string, isWorker: boolean): OrphanState {
+    const record = isWorker
+      ? this.context.store.workerExecutions.readWorkerProcesses(runId, generation)
+      : this.context.store.taskExecutions.readTaskProcesses(runId, generation);
+    if (record === 'unknown') return { state: 'unknown' };
+    const owned = ownedHere(record, generation, isWorker);
+    if (owned === 'none' || owned === 'busy') return { state: owned };
+    // A crashed generation's overflowed record omits children only an empty container rules out;
+    // an execution that ended here needs no such proof, like its own completion (E4 B4).
+    if (!owned && record !== 'absent' && record.overflow && !this.containedScope(runId, isWorker, 'empty')) return { state: 'unknown' };
+    return { state: 'orphan', generation, isWorker, ended: owned === 'ended', ...(record === 'absent' ? {} : { record }) };
+  }
+
+  /** Whether a contained host's task container is `empty` or `live`; a scoped host proves neither. */
+  private containedScope(runId: string, isWorker: boolean, state: 'empty' | 'live'): boolean {
     const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-    return scopes.describe().guarantee === 'contained' && !scopes.empty(runId);
+    return scopes.describe().guarantee === 'contained' && scopes.empty(runId) === (state === 'empty');
   }
 
   orphanedWorkerGeneration(runId: string, admitting = false) {
@@ -105,7 +106,7 @@ export class TaskOrphans {
     if (probe.liveness !== 'gone') { this.orphanProbes.set(runId, { generation: orphan.generation, probe }); return false; }
     // On contained hosts (cgroup/job), a non-empty task container proves a crashed generation's work
     // still runs (E4 B4); after an execution that ended, it holds only the task's services.
-    if (!orphan.ended && this.containedScopeLive(runId, orphan.isWorker)) return false;
+    if (!orphan.ended && this.containedScope(runId, orphan.isWorker, 'live')) return false;
     this.orphanProbes.delete(runId);
     const interrupted = !orphan.ended;
     try {
@@ -142,7 +143,7 @@ export class TaskOrphans {
    * off to hourly (hearsay-tools/cezarion#879). It never gives up: only a decided proof, a missing
    * run or dispose stops it. */
   armOrphanReprobe(runId: string): void {
-    if (this.context.disposed() || this.orphanDue.has(runId) || this.orphanState(runId).state === 'none') return;
+    if (this.context.disposed() || this.orphanDue.has(runId)) return;
     this.orphanDue.set(runId, { at: Date.now() + retryDelayMs(0, this.orphanBackoff, noJitter), attempts: 0 });
     this.wakeOrphanReprobes();
   }
@@ -265,7 +266,7 @@ export class TaskOrphans {
       return;
     }
     const scopes = orphan.isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-    if (probe.liveness === 'alive' || this.containedScopeLive(runId, orphan.isWorker)) scopes.kill(runId);
+    if (probe.liveness === 'alive' || this.containedScope(runId, orphan.isWorker, 'live')) scopes.kill(runId);
     while (!this.host.settleOrphanedWorkerExecution(runId, { fresh: true }) && Date.now() < deadline && same()) {
       await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(50, deadline - Date.now()))));
     }

@@ -353,7 +353,7 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(JSON.parse(readFileSync(procFile, 'utf8')).generation).toBe(gen);
   });
 
-  it.runIf(process.platform !== 'win32')('retries transient identity-check error during completion instead of leaving .execution.json stuck (E4 B2)', async () => {
+  it.runIf(process.platform !== 'win32')('retries transient identity-check error during completion instead of leaving .execution.json stuck, even with an overflowed record and a live task service (E4 B2)', async () => {
     const { root, store } = makeRepo();
     const run = store.createRun({
       title: 'transient id err',
@@ -390,6 +390,9 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
       // Allow admission start to succeed, then inject transient 'unknown' once during completion.
       if (id === run.id && failOnce && store.taskExecutions.readTaskExecution(id)?.phase === 'starting') {
         failOnce = false;
+        // The record overflowed on a contained host whose task container still runs a service.
+        const procPath = store.taskExecutions.processesPath(id);
+        writeFileSync(procPath, JSON.stringify({ ...JSON.parse(readFileSync(procPath, 'utf8')), overflow: true }), { mode: 0o600 });
         return 'unknown';
       }
       return realIdState(id);
@@ -398,6 +401,8 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     const ended: RunLifecycleEvents['run.execution-ended'][] = [];
     store.lifecycle.subscribe({ 'run.execution-ended': event => { if (event.runId === run.id) ended.push(event); } });
 
+    vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'cgroup', guarantee: 'contained' });
+    vi.spyOn(store.taskExecutions.scopes, 'empty').mockReturnValue(false);
     const manager = makeManager(store, root);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
@@ -671,30 +676,33 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(manager2.continueRun(run.id, { text: 'after restart' }, true)).toMatchObject({ ok: true });
   });
 
-  it('keeps a sessionless Finish publication pending while .execution.json stays unreadable, then publishes (CodeRabbit 4793717984, 4794215011)', async () => {
+  it('keeps a sessionless Finish publication pending while .execution.json is unreadable, then publishes (CodeRabbit 4793717984, 4794215011)', async () => {
     const { root, store } = makeRepo();
-    const run = store.createRun({
-      title: 'unknown proof retry',
-      workflow: WORKFLOW.name,
-      task: 'unknown proof retry',
-      runner: 'claude',
-      worktree: false,
+    const [once, stuck] = ['unknown once', 'unknown for long'].map(title => store.createRun({
+      title, workflow: WORKFLOW.name, task: title, runner: 'claude', worktree: false,
       steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
-    });
+    }));
     const manager = makeManager(store, root);
     const events: string[] = [];
     store.lifecycle.subscribe({ 'run.execution-ended': ({ runId }) => { events.push(runId); } });
 
-    const readSpy = vi.spyOn(store.taskExecutions, 'readTaskExecutionState').mockReturnValue('unknown');
+    const real = store.taskExecutions.readTaskExecutionState.bind(store.taskExecutions);
+    let onceLeft = 1, unreadable = true;
+    vi.spyOn(store.taskExecutions, 'readTaskExecutionState').mockImplementation(id => {
+      if (id === once!.id && onceLeft > 0) { onceLeft--; return 'unknown'; }
+      return id === stuck!.id && unreadable ? 'unknown' : real(id);
+    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
-      setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+      setRunStatus(store, once!.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+      setRunStatus(store, stuck!.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+      expect(events).toEqual([]);
       // Unreadable for longer than any short retry budget: nothing publishes and nothing gives up.
       await vi.advanceTimersByTimeAsync(5 * ORPHAN_BACKOFF.fastMs);
-      expect(events).toEqual([]);
-      readSpy.mockRestore();
+      expect(events).toEqual([once!.id]);
+      unreadable = false;
       await vi.advanceTimersByTimeAsync(ORPHAN_BACKOFF.fastMs);
-      expect(events).toEqual([run.id]);
+      expect(events).toEqual([once!.id, stuck!.id]);
     } finally {
       vi.useRealTimers();
       manager.dispose();
