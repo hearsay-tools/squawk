@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { RunEvent } from '../runs/store.ts';
-import { formatTimeline, until } from './worker-wait-timeline.testkit.ts';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import type { RunEvent, RunRecord } from '../runs/store.ts';
+import { holdNoticeId, parkNoticeId } from './run/supervisor-notices.ts';
+import { deliveredBesideWorkerMessages, formatTimeline, until } from './worker-wait-timeline.testkit.ts';
 
 const ts = '2026-10-20T10:00:00.000Z';
 const late = '2026-10-20T10:00:13.640Z';
@@ -72,5 +75,32 @@ describe('the event timeline in assertion messages (hearsay-tools/cezarion#1292)
     expect(original.message).toContain(`Waiting for ${sessionStarted.toString()}`);
     expect(original.message).toContain('expected false to be true');
     expect(original.message).toContain('diagnostics unavailable: TypeError: snapshot read failed');
+  });
+
+  it('ignores deterministic worker park/hold notices in deliveredBesideWorkerMessages while still catching wakes and unrelated deliveries', () => {
+    const parentId = randomUUID();
+    const workerId = randomUUID();
+    const otherWorkerId = randomUUID();
+    const waitId = randomUUID();
+    const wakeId = randomUUID();
+    const wait = {
+      id: waitId, kind: WAIT_KIND.task, relation: 'supervised', ids: [workerId], for: ['settled'], mode: 'any',
+      source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: ts, deadline: late, phase: WAIT_PHASE.open,
+      revisions: [], outcomes: [], wakeId,
+    };
+    const makeRun = (agentInputs: RunRecord['agentInputs'], settled = false): RunRecord => ({
+      id: parentId,
+      ...(settled ? { lastWaits: [wait] } : { waits: [wait] }),
+      agentInputs,
+    } as unknown as RunRecord);
+    const delivered = (id: string, extra: Record<string, unknown> = {}) => ({
+      id, source: 'lifecycle', parentRunId: parentId, text: 'notice', createdAt: ts, deliveredAt: late, ...extra,
+    });
+
+    expect(deliveredBesideWorkerMessages(makeRun([delivered(parkNoticeId(workerId, waitId)) as never]))).toBe(false);
+    expect(deliveredBesideWorkerMessages(makeRun([delivered(holdNoticeId(workerId, waitId)) as never], true))).toBe(false);
+    expect(deliveredBesideWorkerMessages(makeRun([delivered(wakeId) as never]))).toBe(true);
+    expect(deliveredBesideWorkerMessages(makeRun([delivered(parkNoticeId(otherWorkerId, waitId)) as never]))).toBe(true);
+    expect(deliveredBesideWorkerMessages(makeRun([delivered(parkNoticeId(workerId, waitId), { purpose: 'reconcile' }) as never]))).toBe(true);
   });
 });

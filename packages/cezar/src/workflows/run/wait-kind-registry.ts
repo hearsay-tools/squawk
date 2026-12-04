@@ -5,6 +5,7 @@ import type { BuiltInWaitKindRow } from './wait-kinds.ts';
 import type { AskErrorCode, BuiltInSquawkWaitRequest, WaitErrorCode, WaitVia } from '@open-mercato/cezar-contract';
 import type { CiPrIdentity, CiWait, CiWaitResult, PrWaitUntil } from '@open-mercato/cezar-contract/ci-wait';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { RunLookup } from '../../runs/ports.ts';
 import type { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
 import type { ExitFileRoots } from '../../process-wait/exit-file.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -132,6 +133,8 @@ export type WaitKindRegistration = Policy & {
   register?: (request: Record<string, unknown> & { kind: string }, context: WaitRegistrationContext) => PluginWaitEntry | Promise<PluginWaitEntry>;
   /** A built-in row's `cezar_wait` handler, after the shared gate. */
   registerRequest?: (request: BuiltInSquawkWaitRequest, context: WaitRequestContext) => Wait | Promise<Wait>;
+  /** Whether an open wait of this kind is waiting on `taskId`, for supervisor park/hold notices. */
+  awaitsTask?: (wait: Wait, taskId: string, store: RunLookup) => boolean;
 };
 export type WaitKindRow = WaitKindRegistration;
 const registry = createKeyedRegistry<string, WaitKindRow>({

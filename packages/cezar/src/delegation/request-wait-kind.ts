@@ -7,6 +7,7 @@ import type {
 } from '@open-mercato/cezar-contract';
 import { hasRequestDeadline } from '@open-mercato/cezar-contract/waits';
 import { isUserAnsweredKind, waitInputId } from '../runs/wait-helpers.ts';
+import { conversationOf, familyRecordOf } from '../runs/task-rights.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
 import { armFamilyWaitDeadline, assertCanRegisterTaskWait } from '../workflows/run/task-wait-kind.ts';
 import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
@@ -238,6 +239,14 @@ export function registerRequestWaitKind(): void {
     inputs: builtInWaitInputs('request'),
     lifecycle: requestWatch,
     registerRequest: (request, context) => registerRequest(request as RequestWaitRequest, context),
+    awaitsTask: (wait, taskId, store) => {
+      if (wait.kind !== 'request') return false;
+      const task = store.getRun(taskId);
+      const root = familyRecordOf(task, id => store.getRun(id));
+      const messages = conversationOf(root)?.messages;
+      if (!messages?.length) return false;
+      return wait.requestIds.some(id => messages.find(message => message.id === id)?.recipientRunId === taskId);
+    },
   };
   registerWaitKind(requestRegistration);
 }

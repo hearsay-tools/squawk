@@ -91,3 +91,19 @@ export function sendInput(pair: ConversationPair, root: RunRecord, message: Conv
     ...(peer ? { requestHash, ...(message.deadline ? { deadline: message.deadline } : {}) } : {}) };
   return input;
 }
+
+/** Emit a lightweight `supervisor-contact` event on a supervised task when it messages its
+ *  supervisor so core suppresses duplicate park notices without reading the conversation ledger
+ *  (hearsay-tools/squawk#4780). */
+export function recordSupervisorContact(pair: ConversationPair, messageId: string, sentAt: string): void {
+  if (pair.relationship !== 'family' || pair.relation !== 'supervisor') return;
+  const projectionId = `supervisor-contact:${messageId}`;
+  if (pair.project.store.eventLog.hasProjection(pair.sender.id, projectionId)) return;
+  pair.project.store.eventLog.appendEvent(pair.sender.id, {
+    type: 'supervisor-contact',
+    projectionId,
+    supervisorRunId: pair.recipient.id,
+    messageId,
+    sentAt,
+  });
+}

@@ -97,6 +97,17 @@ export const workerQuestionUndeliveredEventSchema = runEventSchema.extend({
 });
 export type WorkerQuestionUndeliveredEvent = z.infer<typeof workerQuestionUndeliveredEventSchema>;
 
+/** A supervised task sent a message to its supervisor (hearsay-tools/squawk#4780). Core reads
+ *  this event to suppress a duplicate park notice for the same turn without reading the
+ *  conversation ledger, including after ledger compaction. */
+export const supervisorContactEventSchema = runEventSchema.extend({
+  type: z.literal('supervisor-contact'),
+  supervisorRunId: z.uuid(),
+  messageId: z.uuid().optional(),
+  sentAt: z.string().optional(),
+});
+export type SupervisorContactEvent = z.infer<typeof supervisorContactEventSchema>;
+
 /** Linked terminal outcomes, rather than completion inferred from assistant prose. */
 export const workerOutcomeEventSchema = runEventSchema.extend({
   type: z.literal('worker-outcome'),
