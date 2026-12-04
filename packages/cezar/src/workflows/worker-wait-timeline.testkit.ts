@@ -4,10 +4,12 @@
  * imports this module, so it loads no `RunManager` (hearsay-tools/cezarion#3242).
  */
 import { expect, vi } from 'vitest';
+import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { hasRequestDeadline, hasTaskDeadline, workerWaitEntryToLegacy, workerWaitView, type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import { decodeTaskWaitRow } from '../runs/task-wait-codec.ts';
+import { holdNoticeId, parkNoticeId } from './run/supervisor-notices.ts';
 
 export const terminal = ['review', 'done', 'failed', 'cancelled'];
 /** Every failure names its predicate; `explain` adds state, such as `() => timeline(id)`, lazily. */
@@ -72,9 +74,25 @@ export const lastWaitOf = (run: RunRecord | undefined): WorkerWait | undefined =
 export const workerEntryOf = (run: RunRecord | undefined): TaskWaitEntry | RequestWaitEntry | undefined =>
   (decodedRun(run)?.waits ?? []).filter((wait): wait is TaskWaitEntry | RequestWaitEntry =>
     ((wait.kind === 'task' && wait.relation === 'supervised') || wait.kind === 'request') && wait.phase === 'open').at(-1);
-/** The root took input that is not its workers' own messages. An idle worker tells its parent why it
- *  parked (hearsay-tools/cezarion#1327, hearsay-tools/cezarion#2410); a wake's own input is what a
+/** Whether `input` is a supervised worker's deterministic park or hold notice for one of `run`'s
+ *  supervised task waits (hearsay-tools/squawk#4780). */
+export function isWorkerParkNotice(run: RunRecord | undefined, input: AgentInput): boolean {
+  if (!run || input.source !== 'lifecycle' || input.purpose !== undefined || input.conversation) return false;
+  const decoded = decodedRun(run);
+  for (const wait of [...decoded?.waits ?? [], ...decoded?.lastWaits ?? []]) {
+    if (wait.kind !== 'task' || wait.relation !== 'supervised') continue;
+    for (const workerId of wait.ids) {
+      if (input.id === parkNoticeId(workerId, wait.id) || input.id === holdNoticeId(workerId, wait.id)) return true;
+    }
+  }
+  return false;
+}
+/** The root took input that is not its workers' own messages or deterministic park/hold notices.
+ *  An idle worker tells its parent why it parked (hearsay-tools/cezarion#1327,
+ *  hearsay-tools/cezarion#2410, hearsay-tools/squawk#4780); a wake's own input is what a
  *  capacity check reads. */
 export function deliveredBesideWorkerMessages(run: RunRecord | undefined): boolean {
-  return !!run?.agentInputs?.some(input => input.deliveredAt && !(input.conversation && input.conversation.senderRunId !== run.id && input.conversation.recipientRunId === run.id));
+  return !!run?.agentInputs?.some(input => input.deliveredAt &&
+    !(input.conversation && input.conversation.senderRunId !== run.id && input.conversation.recipientRunId === run.id) &&
+    !isWorkerParkNotice(run, input));
 }
