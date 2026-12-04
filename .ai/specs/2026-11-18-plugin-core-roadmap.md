@@ -538,7 +538,7 @@ to **41** entries (**24** in `delegation/`, `worker-scope/` removed from `featur
 [spec](2026-12-03-task-supervisor.md)) is done on 2026-12-04 across S1–S7 (issues
 hearsay-tools/squawk#4775 to hearsay-tools/squawk#4781; PRs hearsay-tools/squawk#4845,
 hearsay-tools/squawk#4849, hearsay-tools/squawk#4850, hearsay-tools/squawk#4864,
-hearsay-tools/squawk#4880, hearsay-tools/squawk#4901, and S7): `RunRecord` and `RunSummary` carry
+hearsay-tools/squawk#4880, hearsay-tools/squawk#4901 and hearsay-tools/squawk#4903): `RunRecord` and `RunSummary` carry
 top-level `supervisorRunId`, pinned launch settings (`effort`, `execution-identity`,
 `execution-settings`), session credentials (`core/session-credentials.ts`), and the private
 loopback listener (`core/session-transport.ts`) live in core with `core:session-credential` and
@@ -549,8 +549,8 @@ post directly as schema-16 `source: 'lifecycle'` inbox entries (`hsq worker answ
 interactive cockpit `AskCard` with `"Supervisor notified"` badge and `readOnly` mode), and
 conversation reconciliation moves to `delegation/conversation-reconciler.ts` behind a per-project
 core `FamilyReconcileParticipant` (E6 S5 moves its registration onto `SquawkPluginApi`).
-`layer-import.baseline.json` drops to **17** entries (**0** in `delegation/`), and
-`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
+`layer-import.baseline.json` drops to **17** entries (**0** in `delegation/`). E5 adds no
+`RUN_DATABASE_SCHEMA_VERSION` bump; main is at **17** because of hearsay-tools/squawk#4879, not E5. Each later part gets its issue when it can start.
 The spec of each later part confirms its part of the design, and the task supervision spec says
 which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
 
