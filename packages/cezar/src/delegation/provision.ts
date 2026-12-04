@@ -220,30 +220,32 @@ export class DelegationController {
     if (this.closed) return () => {};
     this.projects.get(project.id)?.detach();
     const detachConversationReconciler = attachConversationReconciler(project);
-    let unregister: () => void;
+    let unregister: (() => void) | undefined;
+    let clear: () => void;
     try {
       unregister = this.service.registerProject(project);
+      const url = this.ensureMounted();
+      clear = url
+        ? project.manager.setLaunchSession({
+          projectId: project.id,
+          session: {
+            url,
+            issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
+            revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
+            registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
+          },
+          ensureRootDelegation: runId => {
+            if (!project.store.getRun(runId)?.delegation) {
+              project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
+            }
+          },
+        })
+        : () => {};
     } catch (error) {
+      unregister?.();
       detachConversationReconciler();
       throw error;
     }
-    const url = this.ensureMounted();
-    const clear = url
-      ? project.manager.setLaunchSession({
-        projectId: project.id,
-        session: {
-          url,
-          issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
-          revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
-          registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
-        },
-        ensureRootDelegation: runId => {
-          if (!project.store.getRun(runId)?.delegation) {
-            project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
-          }
-        },
-      })
-      : () => {};
     const detach = () => {
       detachConversationReconciler();
       clear(); unregister();

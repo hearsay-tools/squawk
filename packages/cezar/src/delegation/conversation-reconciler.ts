@@ -104,6 +104,9 @@ export function attachConversationReconciler(project: ConversationReconcilerProj
 
   const unregisterParticipant = project.manager.setFamilyReconcileParticipant(participant);
   const unsubscribeLifecycle = project.store.lifecycle.subscribe({
+    'run.deleted': ({ runId }) => {
+      clearTimer(runId);
+    },
     'store.closed': () => {
       disposed = true;
       clearAllTimers();
