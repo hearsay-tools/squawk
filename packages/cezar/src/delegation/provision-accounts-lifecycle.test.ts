@@ -27,7 +27,7 @@ import { createRunManager } from '../server/engine-run-manager.testkit.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
-import { readWorkerIdentity } from './execution-identity.ts';
+import { readWorkerIdentity } from '../core/execution-identity.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 

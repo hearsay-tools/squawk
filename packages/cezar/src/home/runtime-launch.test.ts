@@ -12,11 +12,11 @@ import { RunManager } from '../workflows/run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
 import { createActiveRun } from '../workflows/active-run.ts';
-import { atTaskHead, atStepOpen, atContinue, narrowReviewConfig, narrowTitleConfig } from '../workflows/run/launch-read-resolver.ts';
-import { selectDelegationExecutionSettings } from '../delegation/execution-settings.ts';
+import { atTaskHead, atStepOpen, atContinue, atDelegation, narrowReviewConfig, narrowTitleConfig } from '../workflows/run/launch-read-resolver.ts';
+import { selectDelegationExecutionSettings } from '../workflows/run/execution-settings.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { AGENT_MODELS_LOCKED_ERROR } from '../core/agent-model-policy.ts';
-import { workerIdentity } from '../delegation/execution-identity.ts';
+import { workerIdentity } from '../core/execution-identity.ts';
 import { createRunner } from '../core/runner-registry.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
@@ -65,13 +65,13 @@ it('uses selected model policy when accepting delegation execution settings', as
   const { root, selected } = runtimeHomes();
   const parent = { cwd: root, runner: 'claude' as const, agentProfile: 'default', model: 'sonnet',
     accountBinding: { provider: 'claude' as const, profileId: 'default' } };
-  await expect(selectDelegationExecutionSettings(root, parent, {}, undefined, selected)).rejects.toThrow(AGENT_MODELS_LOCKED_ERROR);
+  await expect(selectDelegationExecutionSettings(root, parent, {}, undefined, selected, atDelegation.readModelSettings)).rejects.toThrow(AGENT_MODELS_LOCKED_ERROR);
 });
 
 it('uses selected accounts when delegation selects a new account', async () => {
   const { root, selected } = runtimeHomes();
   const parent = { cwd: root, runner: 'claude' as const, agentProfile: 'default', accountBinding: { provider: 'claude' as const, profileId: 'default' } };
-  const result = await selectDelegationExecutionSettings(root, parent, { agentProfile: 'work' }, undefined, selected);
+  const result = await selectDelegationExecutionSettings(root, parent, { agentProfile: 'work' }, undefined, selected, atDelegation.readModelSettings);
   expect(result.accountBinding).toMatchObject({ profileId: 'work', homePath: join(root, 'selected-account') });
 });
 

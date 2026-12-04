@@ -263,7 +263,7 @@ release points. The Antigravity runner tests cover the steer and rejection, clos
 `continuedSessionId` and `resumableSessionId` in `workflows/run/launch-read-resolver.ts` own
 which step a Continue continues and which session it resumes.
 `workflows/native-session-continue.test.ts` drives every runner through them.
-`continuationDefStep` in `delegation/execution-identity.ts` names the workflow step that the
+`continuationDefStep` in `core/execution-identity.ts` names the workflow step that the
 continued session's owner runs as: its skill, grants, model, effort and worker identity.
 `latestSessionStep` in the contract's `run-predicates.ts` names the latest session: the step with
 a session that started last. A Continue appends its step, so the array order is not time order.
@@ -553,7 +553,7 @@ holds its anchor, and adds every quoted use of the id.
    runner alone.
 6. **Continue** — admission in `packages/cezar/src/workflows/continuation-admission.ts`,
    provenance by start time in `packages/cezar/src/workflows/run/launch-read-resolver.ts`,
-   worker identity in `packages/cezar/src/delegation/execution-identity.ts`, and the HTTP
+   worker identity in `packages/cezar/src/core/execution-identity.ts`, and the HTTP
    Continue and checkout routes in `packages/cezar/src/server/runs-routes.ts`.
 7. **Cockpit** — `packages/web/src/routes/task-thread/run-actions.ts`,
    `packages/web/src/routes/task-thread/run-agent-identity.ts`,

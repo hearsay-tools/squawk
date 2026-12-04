@@ -4,7 +4,7 @@ import { atStepOpen, atContinue } from './launch-read-resolver.ts';
 import type { DelegationProvisioner } from '../../delegation/provision.ts';
 import { handoffPath, refreshHandoffRecords } from '../../handoff.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
-import type { WorkerStepIdentity } from '../../delegation/execution-identity.ts';
+import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import { resolveLaunchParts, type LaunchCockpitAddress, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { buildSessionContext, formatSessionContextReport, type SessionContext } from '../../session-context.ts';
 import type { ActiveRun } from '../active-run.ts';

@@ -3,7 +3,7 @@ import { upgradeRemovedRunnerResult } from './legacy-run-rows.ts';
 import { parseStoredSummary } from './run-summary-page.ts';
 import { runSummarySchema } from '@open-mercato/cezar-contract/runs';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS, makeStepState } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { removedRunnerStepAfter } from '../delegation/execution-identity.ts';
+import { removedRunnerStepAfter } from '../core/execution-identity.ts';
 
 // hearsay-tools/squawk#3715: a collected result of a worker that ran on a removed runner stays readable.
 describe('upgradeRemovedRunnerResult', () => {

@@ -18,7 +18,7 @@ import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factori
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
 import { DelegationController } from '../delegation/provision.ts';
-import { workerWorkflowHash, type WorkerExecutionIdentity } from '../delegation/execution-identity.ts';
+import { workerWorkflowHash, type WorkerExecutionIdentity } from './execution-identity.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { historyPaths } from '../runs/history-file.ts';

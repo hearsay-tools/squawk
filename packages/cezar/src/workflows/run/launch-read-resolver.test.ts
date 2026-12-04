@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AGENT_MODELS_LOCKED_ERROR } from '../../core/agent-model-policy.ts';
-import type { WorkerStepIdentity } from '../../delegation/execution-identity.ts';
+import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import { createActiveRun } from '../active-run.ts';
 import { RunStore } from '../../runs/store.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';

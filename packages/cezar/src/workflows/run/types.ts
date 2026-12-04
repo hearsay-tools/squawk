@@ -8,7 +8,7 @@ import type { ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import type { CiToolSession } from '../../ci-wait/controller.ts';
 import type { LaunchConfig, LaunchSource } from './launch-read-resolver.ts';
-import type { WorkerAccountBinding } from '../../delegation/execution-identity.ts';
+import type { WorkerAccountBinding } from '../../core/execution-identity.ts';
 import type { DelegationSession } from '../../delegation/provision.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';

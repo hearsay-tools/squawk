@@ -15,7 +15,7 @@ import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResu
 import { summaryPage } from './worker-summary.ts';
 import { workerContextTask } from './context.ts';
 import { workerExecutionsOf } from './worker-executions.ts';
-import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from './execution-identity.ts';
+import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from '../core/execution-identity.ts';
 import { latestSessionStep, workerContinuationStep } from '@open-mercato/cezar-contract/run-predicates';
 import { isUsageLimitHold, usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
@@ -97,7 +97,7 @@ import { findWorkflow } from '../workflows/load.ts';
 
 import type { Caller } from './credentials.ts';
 import { isAuthenticatedCaller } from './credentials.ts';
-import { parseDelegationEffort } from './effort.ts';
+import { parseDelegationEffort } from '../core/effort.ts';
 import { authorizeWorkerList, authorizeSpawn, authorizeSpawnReplay, authorizeWorker, authorizeCancelWait, authorizeRetainedResult, requireWorkersAllowed, workspaceChoiceOf } from './policy.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
 import { resolveWorkerBaseline } from '../workspaces/workspace.ts';
@@ -180,7 +180,7 @@ async function resolveSpawnSteps(manager: DelegationManager, parentId: string, r
     };
     const key = JSON.stringify(selection);
     let pending = cache.get(key);
-    if (!pending) { pending = manager.selectDelegationExecutionSettings(parentId, selection, settings => validateModel(step, settings)); cache.set(key, pending); }
+    if (!pending) { pending = manager.selectDelegationExecutionSettings(parentId, selection, settings => validateModel(step, settings), readAgentModelSettings); cache.set(key, pending); }
     const settings = await pending;
     resolved.push({ step, settings, grants: narrowGrants({ ...(settings.allowedTools === undefined ? {} : { allowedTools: settings.allowedTools }),
       ...(settings.bashAllowlist === undefined ? {} : { bashAllowlist: settings.bashAllowlist }) }, step, settings.runner) });

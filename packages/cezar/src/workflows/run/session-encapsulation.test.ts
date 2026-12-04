@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { AgentSession } from '../../core/agent-runner.ts';
-import { delegationExecutionSettings } from '../../delegation/execution-settings.ts';
+import { delegationExecutionSettings } from './execution-settings.ts';
 import { createActiveRun } from '../active-run.ts';
 import { createSessionGroup } from './live-session-state.ts';
 

@@ -14,7 +14,7 @@ import type { CiWaitResult, Wait } from '@open-mercato/cezar-contract';
 import { CI_FAILURE_GROUPS, ciFailureRowId, type CiFailureGroup, type CiFailureRow } from './ci-wait-failure-rows.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { supportsProfiles } from '../core/agent-profiles.ts';
-import { acceptedWorkerIdentitySchema, workerWorkflowHash } from '../delegation/execution-identity.ts';
+import { acceptedWorkerIdentitySchema, workerWorkflowHash } from '../core/execution-identity.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, timeline, toolGenerationOf, until, useWorkerWaitFixture, work } from './worker-wait-core.testkit.ts';
 import { QUICK_TASK_WORKFLOW, stepKind, type WorkflowDef } from './types.ts';

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { workerWorkflowHash, type WorkerAccountBinding, type WorkerExecutionIdentity } from '../delegation/execution-identity.ts';
+import { workerWorkflowHash, type WorkerAccountBinding, type WorkerExecutionIdentity } from './execution-identity.ts';
 import { plannedWorkflow, skillTaskSteps, type WorkflowDef } from '../workflows/types.ts';
 import { supportsProfiles } from './agent-profiles.ts';
 import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
