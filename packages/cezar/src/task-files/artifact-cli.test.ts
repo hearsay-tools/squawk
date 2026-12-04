@@ -98,6 +98,12 @@ it('supports explicit --key flags (before/after path, = form, and --) and reject
     expect(r3).toMatchObject({ groupKey: `path:${dashed}`, sourcePath: dashed });
     expect(Object.keys(r3)).not.toContain('key');
 
+    expect(await runArtifactCommand(['publish', '--key', '--help', first], env)).toBe(0);
+    expect(JSON.parse(String(output.mock.calls[3]?.[0]))).toMatchObject({ key: '--help', groupKey: 'key:--help' });
+    expect(await runArtifactCommand(['publish', '--key', '-h', first], env)).toBe(0);
+    expect(JSON.parse(String(output.mock.calls[4]?.[0]))).toMatchObject({ key: '-h', groupKey: 'key:-h' });
+    expect(await runArtifactCommand(['publish', '--help'], {})).toBe(0);
+
     for (const bad of [
       ['publish', '--key'],
       ['publish', '--key', '', first],

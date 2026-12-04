@@ -50,8 +50,18 @@ function parsePublishArgs(argv: readonly string[]): { source: string; key?: stri
   return key !== undefined ? { source: positionals[0]!, key } : { source: positionals[0]! };
 }
 
+function isHelpRequest(argv: readonly string[]): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--') return false;
+    if (i > 0 && argv[0] === 'publish' && arg === '--key') { i++; continue; }
+    if (arg === '--help' || arg === '-h') return true;
+  }
+  return false;
+}
+
 export async function runArtifactCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
-  if (argv.includes('--help') || argv.includes('-h')) { console.log(HELP); return 0; }
+  if (isHelpRequest(argv)) { console.log(HELP); return 0; }
   try {
     const artifactsDir = productEnv('ARTIFACTS_DIR', env), taskId = productEnv('TASK_ID', env);
     if (!artifactsDir || !taskId) throw new Error(`Artifact task context is missing. Run this command inside an active Squawk task with CEZ_ARTIFACTS_DIR and CEZ_TASK_ID.`);
