@@ -353,8 +353,8 @@ describe('the Question tab', () => {
   it('walks the tab at 1024 px with no side pane: the context scrolls and the card stays in view', () => {
     open(WAITING, 1024, 768, 'on')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
-    // Below 1280 px Session's card never folds: the side pane cannot show.
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBeNull()
+    // Below 1280 px the side pane cannot show, so Session's card starts open rather than auto-folded.
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBe('false')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
     pathname(path(WAITING, 'question'))
     const before = sampleView((value) => value.context !== null)
