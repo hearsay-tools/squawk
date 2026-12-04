@@ -529,15 +529,22 @@ function openAskFor(fold: FoldState, event: RunEvent): ThreadAsk | undefined {
   return ask && !ask.resolved && ask.askSeq === event.askSeq ? ask : undefined
 }
 
-// A worker's question travels to its parent; the parent's reply answers it. It never moves to the
-// human (hearsay-tools/cezarion#2410): it closes when either end stops, or when a live parent cannot
-// take it. A legacy fallback event still hands an old question back (the card's chips return).
+// A supervised task's question notifies its supervisor while staying answerable by the operator
+// (hearsay-tools/squawk#4779). Legacy `worker-question-routed` events set the same flag.
 function reduceWorkerQuestionRouted(fold: FoldState, event: RunEvent): void {
   const ask = openAskFor(fold, event)
   if (!ask) return
   ask.routedToParent = true
   const parentRunId = str(event.parentRunId)
   if (parentRunId !== undefined) ask.parentRunId = parentRunId
+}
+
+function reduceSupervisorQuestionNotified(fold: FoldState, event: RunEvent): void {
+  const ask = openAskFor(fold, event)
+  if (!ask) return
+  ask.routedToParent = true
+  const supervisorRunId = str(event.supervisorRunId)
+  if (supervisorRunId !== undefined) ask.parentRunId = supervisorRunId
 }
 
 function reduceWorkerQuestionFallback(fold: FoldState, event: RunEvent): void {
@@ -572,6 +579,8 @@ function reduceHumanInputDelivered(fold: FoldState, event: RunEvent): void {
   if (event.source !== 'parent') return
   ask.resolved = true
   ask.answeredBy = 'parent'
+  const answer = str(event.answer)
+  if (answer !== undefined && answer !== '') ask.answer = answer
   fold.pendingAsk = undefined
 }
 
@@ -616,6 +625,7 @@ const THREAD_EVENT_REDUCERS: ReadonlyMap<string, EventReducer> = new Map<string,
   ['permission.resolved', reducePermissionResolved],
   ['ask.requested', reduceAskRequested],
   ['worker-question-routed', reduceWorkerQuestionRouted],
+  ['supervisor-question-notified', reduceSupervisorQuestionNotified],
   ['worker-question-fallback', reduceWorkerQuestionFallback],
   ['worker-question-undelivered', reduceWorkerQuestionUndelivered],
   ['human-ask-closed', reduceHumanAskClosed],

@@ -26,6 +26,7 @@ import type { TurnNudges } from './turn-nudges.ts';
 import type { RunLine } from './run-line.ts';
 import { isFamilyRecord, receiptsOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
+import type { AskCloseEvent } from './pending-question-answer.ts';
 
 interface RunFinishHost {
   move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
@@ -37,6 +38,8 @@ interface RunFinishHost {
   countAutomaticWakes(id: string): number;
   cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;
   retireEmptyWake(id: string): void;
+  retireQuestionNotice?(id: string, askSeq?: number): void;
+  closeAsk(id: string, close: AskCloseEvent): void;
 }
 
 export class RunFinish {
@@ -327,7 +330,10 @@ export class RunFinish {
    * answer to reopen the run (open-mercato/cezar#505). */
   private closeQuestionOnFinish(runId: string): void {
     const askSeq = this.completionGateHost.pendingHumanAskSeq(runId);
-    if (askSeq !== undefined) this.context.store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'finish' });
+    if (askSeq !== undefined) {
+      this.host.retireQuestionNotice?.(runId, askSeq);
+      this.host.closeAsk(runId, { type: 'human-ask-closed', askSeq, reason: 'finish' });
+    }
   }
 }
 

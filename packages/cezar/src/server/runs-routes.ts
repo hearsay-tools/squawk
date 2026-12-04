@@ -64,6 +64,8 @@ import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
+import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
+import { supervisorIdOf } from '../runs/task-rights.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { createDraftPr } from './draft-pr.ts';
@@ -463,15 +465,24 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
       const parsed = { data: c.req.valid('json') };
+      if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
+        return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
+      }
       if (run.status !== 'queued') {
         const blocked = await providerActionError([resolveRunnerId(providerForActiveRun(run))], { repoRoot: c.get('project').root, run, live: true });
         if (blocked) return c.json({ error: blocked }, 409);
+      }
+      if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
+        return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
       }
       const content: PastedContent[] = [
         ...parsed.data.images.map(toPastedContent),
         ...(parsed.data.text.trim() ? [{ type: 'text', text: parsed.data.text } satisfies ContentBlock] : []),
       ];
       if (manager.sendMessage(id, content)) return c.json({ delivered: true });
+      // An answer bound to an ask is never stacked or deferred behind other input: the client
+      // answers through Continue with the same askSeq (hearsay-tools/squawk#4779).
+      if (parsed.data.askSeq !== undefined) return c.json({ error: 'session closed' }, 409);
 
       const currentRun = store.getRun(id);
       const stack = currentRun?.queuedMessages ?? [];
@@ -569,6 +580,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
       const body = c.req.valid('json');
+      if (body.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== body.askSeq) {
+        return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
+      }
       if (
         agentModelsLocked(repoRoot, process.env, home) &&
         (body.model?.trim() || body.effort?.trim())
@@ -584,6 +598,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       );
       const blocked = await providerActionError(required, { repoRoot, run, untouched, runners: { original: originalProvider, target: provider } });
       if (blocked) return c.json({ error: blocked }, 409);
+      if (body.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== body.askSeq) {
+        return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
+      }
       const result = manager.continueRun(id, {
         text: body.text,
         images: body.images?.map(toPastedContent),
@@ -956,6 +973,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           }
           teardownWarning = outcome.teardownWarning;
         }
+        if (supervisorIdOf(run) !== undefined) project.manager.retirePendingQuestionNotice?.(id);
         if (!project.store.retention.deleteRun(id)) {
           return c.json({ error: 'history cleanup incomplete — retry deletion' }, 409);
         }

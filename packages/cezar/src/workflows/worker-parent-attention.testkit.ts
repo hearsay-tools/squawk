@@ -11,7 +11,7 @@ import { attentionFields } from '../task-cli/projections.ts';
 import { toolCall } from './waits-parity.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
-import { delegatingParent, deliveredBesideWorkerMessages, fixtureUpdateRun, manager, parent, queuedWake, register, store, terminal, worker, until, semaphore, useWorkerWaitFixture, waitOf, workerEntryOf } from './worker-wait-core.testkit.ts';
+import { delegatingParent, deliveredBesideWorkerMessages, fixtureUpdateRun, manager, parent, queuedWake, register, spendWorkerBudget, store, terminal, worker, until, semaphore, useWorkerWaitFixture, waitOf, workerEntryOf } from './worker-wait-core.testkit.ts';
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { ATTENTION_GROUPS, type AttentionGroup, type AttentionRow } from './worker-parent-attention-rows.testkit.ts';
 
@@ -55,6 +55,7 @@ it(`${mode} ${mode === 'fresh' ? 'M26' : 'M27'} worker progress through an input
           expect(store.getRun(p.id)).toMatchObject({ status: RUN_STATUS.waiting });
           expect(monitoringWakeOf(store.getRun(p.id))).toBeUndefined();
           const w = await worker(p.id, undefined, backend);
+          spendWorkerBudget(w.id);
           manager.enqueueOwnedRun(w.id);
           await until(() => store.getRun(w.id)?.status === 'waiting');
           try {
@@ -135,6 +136,7 @@ it('queued wake after worker completion waits for capacity, not Needs you (#971)
     native();
     const p = await parent('mock:hold', backend);
     const w = await worker(p.id, undefined, backend);
+    spendWorkerBudget(w.id);
     register(p.id, [w.id]);
     manager.enqueueOwnedRun(w.id);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');

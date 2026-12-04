@@ -55,7 +55,7 @@ export interface ProjectContext {
 export type ProjectRunManager = DelegationManager & Pick<RunManager,
   | 'adoptOrphanedRun' | 'cancel' | 'cancelAutoResume' | 'ciProgress' | 'claimForBranchCleanup' | 'claimForPublish' | 'claimWorktreeReclaim'
   | 'cockpitAddress' | 'continueRun' | 'createRunner' | 'deferMessage' | 'dispose' | 'editQueuedMessage' | 'editTask' | 'enqueueMessage'
-  | 'finish' | 'finishBlockedReason' | 'isActive' | 'recover' | 'removeQueuedMessage' | 'respondPermission' | 'sendMessage'
+  | 'finish' | 'finishBlockedReason' | 'isActive' | 'recover' | 'removeQueuedMessage' | 'respondPermission' | 'retirePendingQuestionNotice' | 'sendMessage'
   | 'setToolService' | 'setCockpitAddress' | 'setLaunchSession' | 'setSkillCatalog' | 'startRun' | 'startRunIdempotent'>;
 
 /** Minimal registry shape the context map needs — matches

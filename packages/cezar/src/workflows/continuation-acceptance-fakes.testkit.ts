@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import { testHome } from '../home/test-home.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
-import { RESTART_CONTINUATION_PROMPT, ROUTED_QUESTION_REFUSAL } from './run/constants.ts';
+import { RESTART_CONTINUATION_PROMPT } from './run/constants.ts';
 import { ContinuationAcceptance } from './run/continuation-acceptance.ts';
 import * as launchContext from './run/launch-context.ts';
 import { QueuedInput } from './run/queued-input.ts';
@@ -44,10 +44,10 @@ export function acceptanceOver(store: RunStore, repoRoot: string): {
   const queuedInput = new QueuedInput(context, unused<ConstructorParameters<typeof QueuedInput>[1]>('QueuedInput.host', { persistPastedAttachments: () => [] }), unused('RunMemory'));
   const autoResume = unused<Args[6]>('AutoResumeScheduler', { clearAutoResume: vi.fn() });
   const workerQuestions = unused<Args[8]>('WorkerQuestions', {
-    pendingWorkerFallback: () => false, answeredElsewhere: () => false, supersedeWorkerFallback: () => false,
+    pendingWorkerFallback: () => false, supersedeWorkerFallback: () => false, retireQuestionNotice: () => {},
   });
   const acceptance = new ContinuationAcceptance(context, host, claims, line, workerExecutions, queuedInput, autoResume,
-    unused('WorktreeAutosave'), workerQuestions, ROUTED_QUESTION_REFUSAL, RESTART_CONTINUATION_PROMPT);
+    unused('WorktreeAutosave'), workerQuestions, RESTART_CONTINUATION_PROMPT);
   /** `RunManager.continueRun` past its ownership hold, which these tests never contend. */
   const continueRun = (runId: string, opts: ContinueRunOptions = {}, defer = false) =>
     acceptance.admitContinuation(runId, opts, defer, undefined);

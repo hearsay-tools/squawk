@@ -5,6 +5,7 @@ import { ChevronDownIcon, ChevronUpIcon } from '@/components/design-icons'
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { ComposerThumbs } from '@/components/composer/composer-parts'
+import { Pill } from '@/components/pill'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
@@ -38,6 +39,16 @@ function questionSummaryText(
   return labels.length > 0 ? labels.join(', ') : 'Not answered yet'
 }
 
+/** Neutral shared Pill marking a supervised task's pending ask whose supervisor was notified
+ *  (hearsay-tools/squawk#4779). One treatment across desktop, phone and read-only Activity cards. */
+export function SupervisorNotifiedPill({ className }: { className?: string | undefined }) {
+  return (
+    <Pill data-slot="ask-supervisor-notified" className={cn('border border-border/70 px-2 py-0.5', className)}>
+      Supervisor notified
+    </Pill>
+  )
+}
+
 export function PendingAskHeader({
   stepped,
   mode,
@@ -48,6 +59,7 @@ export function PendingAskHeader({
   onShowOrigin,
   compact,
   onFold,
+  supervisorNotified = false,
 }: {
   stepped: boolean
   mode: 'options' | 'reply'
@@ -62,6 +74,8 @@ export function PendingAskHeader({
   compact: boolean
   /** Fold the card to one row so the transcript or context above it gets the room. */
   onFold?: (() => void) | undefined
+  /** Show the neutral "Supervisor notified" badge when this task's supervisor received a notice. */
+  supervisorNotified?: boolean | undefined
 }) {
   const contextControl = contextRunId !== undefined ? (
     <ShowContextLink runId={contextRunId} compact={compact} className={compact ? 'ms-auto' : undefined} />
@@ -135,6 +149,7 @@ export function PendingAskHeader({
       className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/70 px-2.5 py-1.5 md:px-3 md:py-2"
     >
       <span className="text-xs font-semibold text-link-foreground">Needs your answer</span>
+      {supervisorNotified ? <SupervisorNotifiedPill /> : null}
       {stepped && mode === 'options' ? (
         <span
           data-slot="ask-step-indicator"

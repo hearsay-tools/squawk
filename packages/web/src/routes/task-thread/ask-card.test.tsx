@@ -533,34 +533,39 @@ describe('AskCard — open questions', () => {
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns\nName: cez ask' })
   })
 
-  it('routed to the parent, it says the parent answers in words', () => {
+  it('notified to the supervisor, an open question stays interactive with the Supervisor notified badge', () => {
     renderAsk({ ...openAsk, routedToParent: true, parentRunId: '11111111-2222-4333-8444-555555555555' })
     expect(screen.getByText('What should the command be called?')).toBeTruthy()
-    expect(screen.queryByRole('textbox')).toBeNull()
-    expect(document.querySelector('[data-slot="ask-open-routed"]')).not.toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toBeTruthy()
+    expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
   })
 })
 
-describe('AskCard for a worker question routed to its parent (#505)', () => {
+describe('AskCard for a supervised task question (hearsay-tools/squawk#4779)', () => {
   const parentId = '11111111-2222-4333-8444-555555555555'
-  it('renders the question read-only with a link to the parent task', () => {
-    renderAsk({ ...singleAsk, routedToParent: true, parentRunId: parentId })
+  it('renders interactive controls with a Supervisor notified badge and sends askSeq', async () => {
+    renderAsk({ ...singleAsk, askSeq: 7, routedToParent: true, parentRunId: parentId })
     expect(screen.getByText('Which date library should I standardize on?')).toBeTruthy()
-    expect(screen.getByText('date-fns')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /date-fns/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Send/ })).toBeNull()
-    expect(screen.getByRole('link', { name: 'parent task' }).getAttribute('href')).toContain(`/tasks/${parentId}`)
-    cleanup()
-    render(withRunners(
-      <MemoryRouter initialEntries={['/p/acme/tasks/worker']}>
-        <AskCard ask={{ ...singleAsk, routedToParent: true, parentRunId: parentId }} run={activeRun} />
-      </MemoryRouter>,
-    ))
-    expect(screen.getByRole('link', { name: 'parent task' }).getAttribute('href')).toBe(`/p/acme/tasks/${parentId}`)
-    expect(document.querySelector('[data-slot="ask-routed-hint"]')?.textContent).toContain('Routed to parent')
+    expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns', askSeq: 7 }))
   })
 
-  it('Show context on a routed question\'s pinned card in Session: a link to /tasks/:id/question, no sheet (hearsay-tools/squawk#4711)', () => {
+  it('shows the Supervisor notified badge for a task with top-level supervisorRunId', () => {
+    renderAsk(singleAsk, { ...activeRun, supervisorRunId: parentId })
+    expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
+    expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
+  })
+
+  it('does not fall back to continue when POST /messages returns stale_question', async () => {
+    mutateAsync.mockRejectedValueOnce(new ApiError(409, 'Question is no longer pending', { code: 'stale_question' }))
+    renderAsk({ ...singleAsk, askSeq: 7, routedToParent: true, parentRunId: parentId }, { ...activeRun, steps: [step({ sessionId: 'sess-1' })] })
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(continueAsync).not.toHaveBeenCalled()
+  })
+
+  it('Show context on a supervised question\'s pinned card in Session: a link to /tasks/:id/question, no sheet (hearsay-tools/squawk#4711)', () => {
     render(withRunners(
       <MemoryRouter>
         <AskCard ask={{ ...singleAsk, context: 'The parser plan.', placement: 'pinned', routedToParent: true, parentRunId: parentId }} run={activeRun} surface="decision-zone" />
@@ -568,6 +573,7 @@ describe('AskCard for a worker question routed to its parent (#505)', () => {
     ))
     const link = screen.getByRole('link', { name: 'Show context' })
     expect(link.getAttribute('href')).toBe(`/tasks/${activeRun.id}/question`)
+    expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
     fireEvent.click(link)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
@@ -588,10 +594,10 @@ describe('AskCard for a worker question routed to its parent (#505)', () => {
     expect(screen.getAllByRole('button', { name: 'Show where it was asked' })).toHaveLength(2)
   })
 
-  it('shows the chips again once the question falls back to the human', () => {
-    renderAsk({ ...singleAsk, routedToParent: false, parentRunId: parentId })
+  it('omits the Supervisor notified badge once a legacy fallback hands the question back', () => {
+    renderAsk({ ...singleAsk, routedToParent: false, parentRunId: parentId }, { ...activeRun, supervisorRunId: parentId })
     expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
-    expect(document.querySelector('[data-slot="ask-routed-hint"]')).toBeNull()
+    expect(document.querySelector('[data-slot="ask-supervisor-notified"]')).toBeNull()
   })
 
   it('says the parent answered it', () => {
@@ -957,11 +963,12 @@ describe('AskCard — read only', () => {
     </MemoryRouter>,
   ))
 
-  it('a routed ask keeps the routed body: its questions and the link to the parent, with no answer controls', () => {
+  it('a supervised ask with readOnly stays read-only with Supervisor notified and a link to the task page', () => {
     readOnly({ ...singleAsk, routedToParent: true, parentRunId: parentId })
-    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-routed')).toBe('parent')
+    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-read-only')).toBe('true')
+    expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
     expect(screen.getByText('Which date library should I standardize on?')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'parent task' }).getAttribute('href')).toBe(`/p/acme/tasks/${parentId}`)
+    expect(screen.getByRole('link', { name: 'task\'s own page' }).getAttribute('href')).toBe('/p/acme/tasks/r1')
     expect(screen.queryAllByRole('button')).toHaveLength(0)
     expect(screen.queryByRole('textbox')).toBeNull()
   })

@@ -19,20 +19,23 @@ export type CompletionRefusal = {
 
 /** Read-only core completion policy for supervised tasks. Feature obligations evaluate via `CompletionObligationRegistry`. */
 export function rootCompletionRefusal({ questions, blockers }: {
-  questions: { workerId: string; messageId?: string | undefined }[];
+  questions: { workerId: string; askSeq?: number | undefined; messageId?: string | undefined }[];
   blockers: { workerId: string; reason: string }[];
 }): CompletionRefusal | undefined {
   // Every command spelled out while it fits the contract's bound, else the general form:
   // `workers` still lists each worker.
   const fit = (full: string, general: string) => full.length <= WAIT_MESSAGE_MAX ? full : general;
   if (questions.length) {
-    const allRouted = questions.every((q): q is { workerId: string; messageId: string } => q.messageId !== undefined);
-    const full = allRouted
+    const allLegacy = questions.every((q): q is { workerId: string; messageId: string } => q.messageId !== undefined);
+    const allHaveAskSeq = questions.every((q): q is { workerId: string; askSeq: number } => q.askSeq !== undefined);
+    const full = allLegacy
       ? commandText(`Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`cez message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call cezar_done again.`)
-      : `Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each, then call cezar_done again.`;
-    const general = allRouted
+      : allHaveAskSeq
+        ? commandText(`Your supervised tasks asked questions you have not answered. Answer each (${questions.map(q => `\`cez worker answer ${q.workerId} --ask ${q.askSeq} '<answer>'\``).join(', ')}), then call cezar_done again.`)
+        : commandText(`Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call cezar_done again.`);
+    const general = allLegacy
       ? commandText(`Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`cez message inbox\` shows each question. Answer each (\`cez message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call cezar_done again.`)
-      : `Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each, then call cezar_done again.`;
+      : commandText(`Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call cezar_done again.`);
     return {
       code: 'worker_questions',
       message: fit(full, general),

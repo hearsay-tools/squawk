@@ -1,4 +1,3 @@
-import { commandText } from '../home/command.ts';
 import type { AskErrorCode, DoneDeliveredInput, DoneErrorCode, DoneOwedInput, WaitErrorCode, Wait } from '@open-mercato/cezar-contract/waits';
 import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
@@ -103,7 +102,6 @@ const askMessages: Record<AskErrorCode, string> = {
   worker_wait_pending: 'A worker wait is still pending, including any result awaiting delivery. End your turn to receive its result, then ask again if you still need the user.',
   worker_execution_stopped: 'Worker execution has stopped. Ask the parent to resume the worker before asking.',
   root_finish_pending: 'The parent is finishing. End your turn; the parent completes that transition.',
-  supervisor_is_worker: commandText('A worker started this task, so no question card reaches it. Send your question to that worker with cez message request, then wait for its reply with cez message wait --request.'),
 };
 
 export function askErrorMessage(code: AskErrorCode): string {

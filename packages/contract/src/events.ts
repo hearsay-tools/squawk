@@ -51,6 +51,9 @@ export const humanInputDeliveredEventSchema = runEventSchema.extend({
    * owning parent's reply to a routed worker question; `cezar` is Squawk's notice that the question
    * could not reach a live parent (hearsay-tools/cezarion#2410). */
   source: z.enum(['human', 'parent', 'cezar']).optional(),
+  /** A supervisor's answer text (`source: 'parent'`), which no `user-message` records
+   * (hearsay-tools/squawk#4779). */
+  answer: z.string().optional(),
 });
 export type HumanInputDeliveredEvent = z.infer<typeof humanInputDeliveredEventSchema>;
 

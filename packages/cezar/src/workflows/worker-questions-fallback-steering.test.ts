@@ -1,17 +1,17 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { captureSessions } from './runner-session-capture.testkit.ts';
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_AUTO_CONTINUES, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_REPLY_NOTE } from './run.ts';
+import { questionAnswerInputId } from './run/worker-questions.ts';
 import '../core/created-runners.testkit.ts';
 import { delegatingParent, manager, parent, root, store, until, worker } from './worker-wait-core.testkit.ts';
 import { readPersistedRuns, hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import type { RunOutcome } from '../runs/outcome-commit.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { conversationOf, eventsOf, squawkAnswered, noHumanCard, idleWorker, steer, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, idleWorker, steer, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -20,27 +20,23 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
 
 // hearsay-tools/cezarion#1301: Squawk's fallback question does not hold what the plain park let
   // through. A parent's steer supersedes it and is charged as its reply would be.
-  it("a parent's steer supersedes the worker's fallback question and resolves its routed request", async () => {
+  it("a parent's steer supersedes the worker's fallback question and retires its unread notice", async () => {
     const f = await idleWorker();
     const wakes = store.getRun(f.w.id)?.automaticWakes ?? 0;
     const sent = steer(f.w.id, f.p.id, 'mock:agent-echo Also lint');
     await until(() => !!store.getRun(f.w.id)?.agentInputs?.find(input => input.id === sent.id)?.deliveredAt);
     expect(eventsOf(f.w.id, 'human-ask-closed')[0]).toMatchObject({ askSeq: f.askSeq, reason: 'superseded' });
-    expect(conversationOf(f.p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: f.requestId, status: 'completed-without-reply' }));
     expect(store.eventLog.readEvents(f.w.id).filter(event => event.type === 'note' && String(event.message).startsWith(WORKER_FALLBACK_REPLY_NOTE))[0])
       .toMatchObject({ message: `${WORKER_FALLBACK_REPLY_NOTE} (${wakes + 1}/${MAX_AUTO_CONTINUES})` });
     expect(answered(f.w.id)).toEqual([]);
     await until(() => said(f.w.id, 'Also lint'));
   });
 
-// hearsay-tools/cezarion#1805: the fallback reply's charge never commits apart from the delivery
-  // it pays for. A refused commit retries the whole batch, so no committed row reads the wake spent
-  // with the reply undelivered.
-  it("a refused fallback reply commit keeps the reply's charge with its delivery", async () => {
+  it("a refused fallback answer commit keeps the answer's charge with its delivery", async () => {
     const { p, service, callerFor } = await delegatingParent({ permissions: ['spawn', 'wait', 'steer'] });
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id); manager.enqueueOwnedRun(w.id);
-    await until(() => eventsOf(w.id, 'worker-question-routed').length === 1 && store.getRun(w.id)?.status === 'waiting');
+    await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1 && store.getRun(w.id)?.status === 'waiting');
     const wakes = store.getRun(w.id)?.automaticWakes ?? 0;
     const commit = store.commitOutcome.bind(store);
     let refusals = 0;
@@ -51,13 +47,13 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const commits = recordCommits(join(root, '.ai/cezar'));
-    const replyId = randomUUID();
-    const requestId = String(eventsOf(w.id, 'worker-question-routed')[0]!.messageId);
-    await service.send(callerFor(p.id), { id: replyId, recipientRunId: w.id, kind: 'reply', requestId, text: `${WORKER_FALLBACK_HEADER}: cez-dev`, timeoutSeconds: 600 });
+    const askSeq = Number(eventsOf(w.id, 'supervisor-question-notified')[0]!.askSeq);
+    const answerId = questionAnswerInputId(w.id, askSeq);
+    await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: `${WORKER_FALLBACK_HEADER}: cez-dev` });
     await until(() => answered(w.id).length === 1);
     expect(refusals).toBeGreaterThan(0);
     store.persistence.flush();
-    const delivered = (row: RunRecord) => !!row.agentInputs?.find(input => input.id === replyId)?.deliveredAt;
+    const delivered = (row: RunRecord) => !!row.agentInputs?.find(input => input.id === answerId)?.deliveredAt;
     commits.expectEveryCommit(w.id, row => { return (row.automaticWakes ?? 0) === wakes || delivered(row); }, 'the reply\'s charge and its delivery');
     const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === w.id)!;
     expect({ wakes: disk.automaticWakes, delivered: delivered(disk) }).toEqual({ wakes: wakes + 1, delivered: true });
@@ -90,14 +86,12 @@ it("a worker's own question still holds a parent's steer", async () => {
     } finally { f.close(); }
   });
 
-// A root without the steer grant cannot reply (service.send refuses it), so it cannot take the
-  // question; provisioned roots hold every grant, so only an older or narrowed record reaches this.
-  it('answers the worker for the parent when the parent may not message its workers', async () => {
+  // E5 S5: a root without the steer grant still receives supervisor question notices because
+  // `POST /:workerId/answer` authorizes on the supervisor relation without requiring `steer`.
+  it('notifies a supervisor even when it does not hold the steer grant', async () => {
     const p = await parent(); await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id, 'mock:cezar-ask'); manager.enqueueOwnedRun(w.id);
-    await until(() => squawkAnswered(w.id).length === 1);
-    expect(eventsOf(w.id, 'worker-question-undelivered')).toEqual([expect.objectContaining({ reason: 'the parent may not message its workers' })]);
-    expect(eventsOf(w.id, 'worker-question-routed')).toEqual([]);
-    noHumanCard(w.id);
+    await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1);
+    expect(eventsOf(w.id, 'worker-question-undelivered')).toEqual([]);
   });
 });

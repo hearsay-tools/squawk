@@ -169,7 +169,7 @@ export type ContinuationOpening = {
 
 /** The human ask a Continue's opening message answers, and the human waits that answer settles
  *  when the opening turn ends. The turn end clears `askSeq`. */
-export type OpeningAnswer = { askSeq: number | undefined; waits: string[]; answerSource?: QuestionAnswerSource };
+export type OpeningAnswer = { askSeq: number | undefined; waits: string[]; answerSource?: QuestionAnswerSource; inputId?: string };
 
 /** What a Continue resolved before its pre-spawn checks: the step that owns its session, the
  *  workflow step it extends, and its tool grant, model, effort and account. */

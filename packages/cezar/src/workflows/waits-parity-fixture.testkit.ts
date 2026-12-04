@@ -199,7 +199,9 @@ export function fixtureWorkerWire(): void {
  *  starts the worker, so a cell that restarts gives it a `task` that settles on its own. */
 export async function parentWithWorker(runner: string, step?: string, task?: string) {
   const p = await workerParent(runner, step);
-  return { p, w: await worker(p.id, task, SCENARIO_RUNNER) };
+  const w = await worker(p.id, task, SCENARIO_RUNNER);
+  spendWorkerBudget(w.id);
+  return { p, w };
 }
 /** `parentWithWorker`'s parent, with no worker yet: a done the tool accepts (`blockedDone`). */
 export async function workerParent(runner: string, step?: string) {

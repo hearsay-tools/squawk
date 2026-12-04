@@ -22,9 +22,9 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     await until(() => !waitOf(store.getRun(p.id)));
     expect(store.getRun(w.id)?.status).toBe('waiting');
     expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
-    expect(store.transcriptFacts.transcriptFacts(w.id).pendingAsk?.routedMessageId).toBeDefined();
-    // The worker's question is a conversation message; the wait's timeout notice is the parent's own.
-    expect(store.getRun(p.id)?.agentInputs?.find(input => !input.conversation)?.text).toContain('waiting');
+    expect(store.eventLog.readEvents(w.id).some(event => event.type === 'supervisor-question-notified')).toBe(true);
+    // Both the question notice and the wait timeout notice are lifecycle inputs on the supervisor.
+    expect(store.getRun(p.id)?.agentInputs?.some(input => !input.conversation && input.text.includes('waiting'))).toBe(true);
   });
 
   // hearsay-tools/cezarion#1235: an identical registration returns the open wait, and a question

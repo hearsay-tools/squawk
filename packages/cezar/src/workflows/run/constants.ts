@@ -1,9 +1,6 @@
 /** An interactive session that hears nothing from the user closes itself. */
 export const IDLE_TIMEOUT_MS = 15 * 60_000;
 
-/** #505: a worker question routed to its parent is answered there until it falls back. */
-export const ROUTED_QUESTION_REFUSAL = 'This question was sent to the parent task; answer it there.';
-
 /** #505: a real steer is read at the harness's next model step; a quiet boundary this long
  * with input still unread means the harness will not read it without help. */
 export const UNREAD_INPUT_GRACE_MS = 30_000;

@@ -5,7 +5,7 @@ import { ZodError } from 'zod';
 import { z } from 'zod';
 import { discoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
 import { conversationSendRequestSchema, conversationInspectRequestSchema, conversationCancelRequestSchema, inboxReceiptRequestSchema, requestWaitRequestSchema } from '@open-mercato/cezar-contract/conversations';
-import { workerListQuerySchema, workerCancelWaitRequestSchema, workerSpawnRequestSchema, workerSteerRequestSchema, workerWaitRequestSchema, workerParamsSchema, workerSummaryRequestSchema, workerEmptyRequestSchema, workerDestroyRequestSchema, peerWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
+import { workerListQuerySchema, workerCancelWaitRequestSchema, workerSpawnRequestSchema, workerSteerRequestSchema, workerAnswerRequestSchema, workerWaitRequestSchema, workerParamsSchema, workerSummaryRequestSchema, workerEmptyRequestSchema, workerDestroyRequestSchema, peerWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../server/validators.ts';
 import { isLoopbackHostHeader } from '../server/capabilities.ts';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
@@ -74,6 +74,7 @@ export function createDelegationRoutes(service: DelegationService, credentials: 
     .get('/:workerId', paramZodValidator(workerParamsSchema, invalid), async c => c.json(await service.inspect(c.get('caller'), c.req.valid('param')), 200))
     .post('/:workerId/collect', paramZodValidator(workerParamsSchema, invalid), jsonZodValidator(workerEmptyRequestSchema, { ...invalid, absent: {}, malformed: null }), async c => c.json(await service.collect(c.get('caller'), c.req.valid('param')), 200))
     .post('/:workerId/steer', paramZodValidator(workerParamsSchema, invalid), jsonZodValidator(workerSteerRequestSchema, invalid), async c => c.json(await service.steer(c.get('caller'), c.req.valid('param'), c.req.valid('json')), 200))
+    .post('/:workerId/answer', paramZodValidator(workerParamsSchema, invalid), jsonZodValidator(workerAnswerRequestSchema, invalid), async c => c.json(await service.answer(c.get('caller'), c.req.valid('param'), c.req.valid('json')), 200))
     .post('/:workerId/stop', paramZodValidator(workerParamsSchema, invalid), jsonZodValidator(workerEmptyRequestSchema, { ...invalid, absent: {}, malformed: null }), async c => c.json(await service.stop(c.get('caller'), c.req.valid('param')), 200))
     .post('/:workerId/destroy', paramZodValidator(workerParamsSchema, invalid), jsonZodValidator(workerDestroyRequestSchema, { ...invalid, absent: {}, malformed: null }), async c => {
       const result = await service.destroy(c.get('caller'), c.req.valid('param'), c.req.valid('json'));

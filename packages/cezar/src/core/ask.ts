@@ -35,3 +35,18 @@ export function uiAskQuestions(questions: AskRequest['questions']): UiAskQuestio
     options: question.options?.map(option => defined(option)),
   }));
 }
+
+/** Shared body lines for supervisor/parent question prompts: optional context, numbered questions
+ *  with options, and the expected one-line-per-question answer format. */
+export function formatAskRequestLines(request: AskRequest, recipientLabel: string): string[] {
+  const lines: string[] = [];
+  if (request.context !== undefined) lines.push('Context:', request.context, '');
+  request.questions.forEach((question, index) => {
+    const hint = !question.options ? ' (open question: answer in your own words)' : question.multiSelect ? ' (choose one or more)' : '';
+    lines.push(`${index + 1}. [${question.header}] ${question.question}${hint}`);
+    for (const option of question.options ?? []) lines.push(`   - ${option.label}${option.description ? `: ${option.description}` : ''}`);
+  });
+  const format = request.questions.map(question => `${question.header}: ${question.options ? '<option>' : '<your answer>'}`).join('\n');
+  lines.push(`Answer with one line per question, exactly as ${recipientLabel} reads a human answer:\n${format}`);
+  return lines;
+}

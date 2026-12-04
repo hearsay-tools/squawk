@@ -73,6 +73,10 @@ export class FakeRunManager implements ProjectRunManager {
   setWorkerWorkspaces(): void {}
   pauseWorkerCleanup(): void {}
   recoverWorkerCleanup(): void {}
+  retirePendingQuestionNotice(): void {}
+  answerPendingQuestion(): ReturnType<RunManager['answerPendingQuestion']> {
+    return { ok: false, code: 'incompatible_state', error: 'fake run manager' };
+  }
 
   // --- Accepting runs -----------------------------------------------------------------------------
 

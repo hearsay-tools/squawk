@@ -86,11 +86,11 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
 
   it("the parent's answer to a worker question leaves the worker's earlier wait open", async () => {
     const f = await conversing('mock:hold', 'mock:cezar-ask');
-    await until(() => eventsOf(f.w.id, 'worker-question-routed').length === 1 && store.getRun(f.w.id)?.status === 'waiting');
-    const question = String(eventsOf(f.w.id, 'worker-question-routed')[0]!.messageId);
+    await until(() => eventsOf(f.w.id, 'supervisor-question-notified').length === 1 && store.getRun(f.w.id)?.status === 'waiting');
+    const askSeq = Number(eventsOf(f.w.id, 'supervisor-question-notified')[0]!.askSeq);
     const own = await say(f, 'worker', f.p.id, 'request', 'Which module? mock:hold');
     const entry = manager.registerWorkerListWait(f.w.id, { requestIds: [own], timeoutSeconds: 600 }, 'cezar_wait');
-    await f.service.send(f.parentCaller, { id: randomUUID(), recipientRunId: f.w.id, kind: 'reply', requestId: question, text: 'mock:agent-echo Use the parser', timeoutSeconds: 600 });
+    await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq, text: 'mock:agent-echo Use the parser' });
     await until(() => answered(f.w.id).length === 1);
     await until(() => store.eventLog.readEvents(f.w.id).some(event => event.type === 'text' && String(event.text).includes('Use the parser')));
     expect(entryOf(f.w.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, requestIds: [own] });
@@ -120,18 +120,18 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     await until(() => eventsOf(f.p.id, 'human-input-delivered').some(event => event.askSeq === askSeq));
   });
 
-  it('a worker with a routed question receives an unrelated parent message beside it', async () => {
+  it('a worker with a pending question receives an unrelated parent message beside it', async () => {
     const f = await conversing('mock:hold', 'mock:cezar-ask');
-    await until(() => eventsOf(f.w.id, 'worker-question-routed').length === 1 && store.getRun(f.w.id)?.status === 'waiting');
-    const question = String(eventsOf(f.w.id, 'worker-question-routed')[0]!.messageId);
+    await until(() => eventsOf(f.w.id, 'supervisor-question-notified').length === 1 && store.getRun(f.w.id)?.status === 'waiting');
+    const askSeq = Number(eventsOf(f.w.id, 'supervisor-question-notified')[0]!.askSeq);
     const send = vi.spyOn(sessionOf(f.w.id), 'sendAgentMessage');
     const id = await say(f, 'parent', f.w.id, 'progress', 'Also lint');
     await until(() => delivered(f.w.id, id));
     expect(send.mock.calls.some(call => call[1]?.includes(id))).toBe(true);
-    // A message is not the answer: the question is still the parent's to answer.
+    // A message is not the answer: the question stays open until answered.
     expect(answered(f.w.id)).toEqual([]);
     await until(() => store.getRun(f.w.id)?.status === 'waiting');
-    await f.service.send(f.parentCaller, { id: randomUUID(), recipientRunId: f.w.id, kind: 'reply', requestId: question, text: 'mock:agent-echo Use the parser', timeoutSeconds: 600 });
+    await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq, text: 'mock:agent-echo Use the parser' });
     await until(() => answered(f.w.id).length === 1);
   });
 

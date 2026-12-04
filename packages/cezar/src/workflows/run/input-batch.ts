@@ -8,12 +8,12 @@ import { chargesBudget, chargesBudgetMessage, resolvedWaits } from '../waits.ts'
 
 /** The conversation messages the next submission would carry, if nothing but
  * conversation input leads the queue (lifecycle input stays a barrier). */
-export function pendingConversationBatch(run: RunRecord | undefined, state: ActiveRun, formatAgentInput: (input: AgentInput) => string, answerId?: string): { inputs: AgentInput[]; text: string } | undefined {
+export function pendingConversationBatch(run: RunRecord | undefined, state: ActiveRun, formatAgentInput: (input: AgentInput) => string, answerId?: string, exclude?: (input: AgentInput) => boolean): { inputs: AgentInput[]; text: string } | undefined {
   // The answer this batch rides on settles every human wait, so only a CI or timer wait holds it
   // (hearsay-tools/cezarion#1234).
   if (!run || run.waits?.some(wait => !waitPolicyForWait(wait).userAnswers) || state.inputState.agentInputFlight) return undefined;
   const openingWakeIds = new Set(state.inputState.openingWake?.inputIds ?? []);
-  const batch = agentInputBatch((run.agentInputs ?? []).filter(input => input.id !== state.inputState.openingAgentInputId && !openingWakeIds.has(input.id) && input.id !== answerId),
+  const batch = agentInputBatch((run.agentInputs ?? []).filter(input => input.id !== state.inputState.openingAgentInputId && !openingWakeIds.has(input.id) && input.id !== answerId && !exclude?.(input)),
     input => formatAgentInput(input));
   return batch?.inputs.every(input => input.conversation) ? batch : undefined;
 }

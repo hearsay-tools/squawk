@@ -178,16 +178,15 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(sentMessages()).toHaveLength(1)
   })
 
-  it('A routed question waits, side pane on: Session keeps its read-only card; the view shows the context above the read-only card', async () => {
+  it('A supervised question waits, side pane on: Session folds its pinned card; the view shows the interactive card with Supervisor notified', async () => {
     render(page(<SidePane run={taskRun()} events={routed} />, '/tasks/r1/question'))
     await waitFor(() => expect(view()).not.toBeNull())
-    expect(dock().querySelector('[data-slot="ask-card"]')?.getAttribute('data-routed')).toBe('parent')
-    expect(dock().querySelector('[data-slot="ask-folded-row"]')).toBeNull()
+    expect(dock().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
+    expect(dock().querySelector('[data-slot="ask-folded-row"]')).not.toBeNull()
     const card = sidePane().querySelector<HTMLElement>('[data-slot="ask-card"]')!
-    expect(card.dataset.routed).toBe('parent')
-    expect(within(card).getByRole('link', { name: 'parent task' })).toBeTruthy()
-    expect(within(card).queryAllByRole('button', { name: /Keep the newest/ })).toHaveLength(0)
-    expect(within(sidePane()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    expect(card.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
+    expect(within(card).getByRole('button', { name: /Keep the newest/ })).toBeTruthy()
+    expect(within(sidePane()).getByRole('button', { name: 'Write a reply' })).toBeTruthy()
     const context = within(sidePane()).getByRole('region', { name: 'Context' })
     expect(context.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })

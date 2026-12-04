@@ -10,6 +10,7 @@ import { delegatingParent, checkpoint, until, store, timeline, spendWorkerBudget
 import { workerOperationSchema } from '@open-mercato/cezar-contract/delegation';
 import { timed } from './waits.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
+import { isSupervisorQuestionNotice } from './run/worker-questions.ts';
 import { toolCall } from './waits-parity.testkit.ts';
 
 // The completion part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
@@ -79,14 +80,15 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
       expect(store.getRun(w.id)?.waits).toEqual([entry]);
       expect(entry).toMatchObject({ kind: WAIT_KIND.task, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all', ids: [c.id], phase: WAIT_PHASE.open });
       await expectPoolCapacity(runner, w.id, false);
-      const rootInputs = store.getRun(r.id)?.agentInputs?.length ?? 0;
+      const rootInputs = new Set((store.getRun(r.id)?.agentInputs ?? []).map(input => input.id));
       fixtureUpdateRun(c.id, { status: RUN_STATUS.done });
       await until(() => settled(w.id, entry.id)?.phase === 'delivered' && prompted(runner, workerWake(entry)).length > 0);
       expect(settled(w.id, entry.id)).toMatchObject({ result: { reason: 'outcome' } });
       expect(inputsFor(w.id, entry.id)).toHaveLength(1);
       expect(workerWaits(r.id)).toEqual([]);
-      expect(store.getRun(r.id)?.agentInputs?.length ?? 0).toBe(rootInputs);
-      expect(store.getRun(r.id)?.status).toBe('waiting');
+      // C's settlement reaches the root by no input. W may idle after its wake and ask its
+      // supervisor, the root: that question's notice is the only input the root may get.
+      expect((store.getRun(r.id)?.agentInputs ?? []).filter(input => !rootInputs.has(input.id) && !isSupervisorQuestionNotice(input))).toEqual([]);
     });
 
     it(`${runner} U21g a root's ignored refusal parks off the pool on a worker that an ended worker started and that has not terminated, and its termination wakes the root once`, async () => {

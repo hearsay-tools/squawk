@@ -989,6 +989,15 @@ describe('reduceThread — AskUser cards (#473)', () => {
     expect(ask).toMatchObject({ resolved: true, answer: 'Library: date-fns' })
   })
 
+  it('a supervisor-question-notified event marks the ask with supervisorRunId', () => {
+    const supervisorRunId = '11111111-2222-4333-8444-555555555555'
+    const notified = allItems([
+      line(2, 'ask.requested', ASK),
+      line(3, 'supervisor-question-notified', { askSeq: 2, supervisorRunId, noticeId: '31111111-2222-4333-8444-555555555555' }),
+    ]).find((i) => i.kind === 'ask')
+    expect(notified).toMatchObject({ resolved: false, routedToParent: true, parentRunId: supervisorRunId })
+  })
+
   // #505: a worker's question travels to its parent, and the parent's reply answers it.
   it('a routed worker question is read-only until the parent answers it', () => {
     const parentRunId = '11111111-2222-4333-8444-555555555555'
@@ -1003,6 +1012,16 @@ describe('reduceThread — AskUser cards (#473)', () => {
       line(4, 'human-input-delivered', { askSeq: 2, source: 'parent' }),
     ]).find((i) => i.kind === 'ask')
     expect(answered).toMatchObject({ resolved: true, answeredBy: 'parent' })
+  })
+
+  // hearsay-tools/squawk#4779: a supervisor's answer has no user-message; its close event carries the text.
+  it("shows the supervisor's answer text that its close event carries", () => {
+    const answered = allItems([
+      line(2, 'ask.requested', ASK),
+      line(3, 'supervisor-question-notified', { askSeq: 2, supervisorRunId: '11111111-2222-4333-8444-555555555555' }),
+      line(4, 'human-input-delivered', { askSeq: 2, source: 'parent', answer: 'Library: Luxon' }),
+    ]).find((i) => i.kind === 'ask')
+    expect(answered).toMatchObject({ resolved: true, answeredBy: 'parent', answer: 'Library: Luxon' })
   })
 
   it('a fallback hands the routed question back to the human', () => {
