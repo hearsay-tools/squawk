@@ -5,7 +5,7 @@ import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import type { DiffStat } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { highlight, highlightSync, langForPath, type SynToken } from '@/lib/highlighter'
-import { scrollRootOf } from '@/lib/scroll-root'
+import { observeLayoutShift, scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
 
 import {
@@ -262,7 +262,8 @@ function VirtualFiles({
   // virtua needs the distance between the scroller's content start and the virtualizer (the
   // run header, toolbar and totals line above it). Measured, not assumed — header height
   // varies by breakpoint and content. A stale value only shifts the overscan window
-  // (buffered), so re-measuring on viewport resize is enough.
+  // (buffered), so it re-measures on a viewport resize and when its own box or one above it
+  // resizes.
   //
   // The scroller is resolved from THIS component's own element, not handed down from the
   // parent's ref callback: React attaches refs child-first, so a parent element's callback
@@ -285,7 +286,12 @@ function VirtualFiles({
     }
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    // Content above can grow without a window resize: a folded phone file tree that opens.
+    const stopObserving = observeLayoutShift(containerRef.current, scrollElRef.current, measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      stopObserving()
+    }
   }, [scrollElRef])
 
   return (

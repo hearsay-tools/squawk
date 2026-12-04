@@ -6,7 +6,7 @@ import type { DiffStat } from '@open-mercato/cezar-api-client'
 import { DiffStat as DiffStatPrimitive, SHA_DISPLAY_LENGTH, Sha } from '@/components/data-primitives'
 import { Input } from '@/components/ui/input'
 import { Link } from '@/lib/project-router'
-import { scrollRootOf } from '@/lib/scroll-root'
+import { observeLayoutShift, scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
 
 import { gitAge, gitAgeTitle } from '../repo-git/git-sections'
@@ -93,13 +93,11 @@ export function CommitList({
     }
     measure()
     window.addEventListener('resize', measure)
-    // A list that mounts hidden (the phone's folded commit bar) has no offset until it shows: its
-    // rows' box changing size from zero measures it again.
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
-    if (rowsRef.current) observer?.observe(rowsRef.current)
+    // A list that mounts hidden (the phone's folded commit bar) has no offset until it shows.
+    const stopObserving = observeLayoutShift(rowsRef.current, scrollElRef.current, measure)
     return () => {
       window.removeEventListener('resize', measure)
-      observer?.disconnect()
+      stopObserving()
     }
   }, [virtual])
 
