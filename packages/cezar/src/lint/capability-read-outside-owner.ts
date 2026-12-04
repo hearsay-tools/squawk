@@ -1,19 +1,6 @@
 import { child, type AstRule, type AstContext, type EsNode } from './ast-rule.ts';
 import { namedMember, sameBoundary } from './twin-syntax.ts';
 
-/**
- * Companion to `automations-capability-read-outside-owner`: `capabilities.reports` and
- * `capabilities.webhooks` must be read only through `packages/web/src/lib/capabilities.ts`
- * (hearsay-tools/squawk#4570).
- */
-const MESSAGE =
-  'Ask the capability availability owner, packages/web/src/lib/capabilities.ts, instead of reading ' +
-  '`capabilities.reports` or `capabilities.webhooks` directly (`useReportsAvailable()`, ' +
-  '`reportsAvailable(health)`, `useWebhooksAvailable()`, `webhooksAvailable(health)`) ' +
-  '(hearsay-tools/squawk#4570).';
-
-const OWNED_CAPABILITIES = ['reports', 'webhooks'] as const;
-
 function namedAccess(node: EsNode, name: string, context: AstContext): boolean {
   if (node.type === 'MemberExpression') return namedMember(node, name, context);
   const field = node.type === 'TSQualifiedName' ? 'right' : 'property';
@@ -21,8 +8,8 @@ function namedAccess(node: EsNode, name: string, context: AstContext): boolean {
   return (property?.type === 'Identifier' || property?.type === 'JSXIdentifier') && context.sourceCode.getText(property) === name;
 }
 
-function ownedCapabilityAccess(node: EsNode, context: AstContext): boolean {
-  if (!OWNED_CAPABILITIES.some((cap) => namedAccess(node, cap, context))) return false;
+function ownedCapabilityAccess(node: EsNode, capabilities: readonly string[], context: AstContext): boolean {
+  if (!capabilities.some((cap) => namedAccess(node, cap, context))) return false;
   const object = child(node, node.type === 'TSQualifiedName' ? 'left' : 'object');
   if (!object || !sameBoundary(node, object, 0, context)) return false;
   return ((object.type === 'Identifier' || object.type === 'JSXIdentifier') && context.sourceCode.getText(object) === 'capabilities')
@@ -35,21 +22,47 @@ function inTypeQuery(node: EsNode): boolean {
   return parent?.type === 'TSTypeQuery';
 }
 
-export const capabilityReadOutsideOwner: AstRule = {
+/** Shared AST rule builder for `capabilities.<flag>` reads owned by `packages/web/src/lib/capabilities.ts`. */
+export function createCapabilityReadRule(options: {
+  name: string;
+  description: string;
+  capabilities: readonly string[];
+  message: string;
+}): AstRule {
+  return {
+    name: options.name,
+    description: options.description,
+    applies: (file) =>
+      file.startsWith('packages/web/src/') && /\.tsx?$/.test(file)
+      && file !== 'packages/web/src/lib/capabilities.ts' && !/\.(?:test|testkit)\.tsx?$/.test(file),
+    create: (report, context) => ({
+      MemberExpression(node) {
+        if (ownedCapabilityAccess(node, options.capabilities, context)) report(node, options.message);
+      },
+      TSQualifiedName(node) {
+        if (inTypeQuery(node) && child(node, 'left')?.type === 'Identifier' && ownedCapabilityAccess(node, options.capabilities, context)) {
+          report(node, options.message);
+        }
+      },
+      JSXMemberExpression(node) {
+        if (ownedCapabilityAccess(node, options.capabilities, context)) report(node, options.message);
+      },
+    }),
+  };
+}
+
+/**
+ * Companion to `automations-capability-read-outside-owner`: `capabilities.reports` and
+ * `capabilities.webhooks` must be read only through `packages/web/src/lib/capabilities.ts`
+ * (hearsay-tools/squawk#4570).
+ */
+export const capabilityReadOutsideOwner: AstRule = createCapabilityReadRule({
   name: 'capability-read-outside-owner',
   description: 'Ask packages/web/src/lib/capabilities.ts for reports/webhooks availability (hearsay-tools/squawk#4570)',
-  applies: (file) =>
-    file.startsWith('packages/web/src/') && /\.tsx?$/.test(file)
-    && file !== 'packages/web/src/lib/capabilities.ts' && !/\.(?:test|testkit)\.tsx?$/.test(file),
-  create: (report, context) => ({
-    MemberExpression(node) {
-      if (ownedCapabilityAccess(node, context)) report(node, MESSAGE);
-    },
-    TSQualifiedName(node) {
-      if (inTypeQuery(node) && child(node, 'left')?.type === 'Identifier' && ownedCapabilityAccess(node, context)) report(node, MESSAGE);
-    },
-    JSXMemberExpression(node) {
-      if (ownedCapabilityAccess(node, context)) report(node, MESSAGE);
-    },
-  }),
-};
+  capabilities: ['reports', 'webhooks'],
+  message:
+    'Ask the capability availability owner, packages/web/src/lib/capabilities.ts, instead of reading ' +
+    '`capabilities.reports` or `capabilities.webhooks` directly (`useReportsAvailable()`, ' +
+    '`reportsAvailable(health)`, `useWebhooksAvailable()`, `webhooksAvailable(health)`) ' +
+    '(hearsay-tools/squawk#4570).',
+});
