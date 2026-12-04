@@ -54,7 +54,7 @@ it('reserves expanded header labels, chevrons and padding without exceeding the 
 
 
 it('keeps full Changes counts in summary tables while budgeting compact Resource counts', () => {
-  expect(unifiedTableColumns().find((column) => column.id === 'diff')?.width).toBe('80px')
+  expect(unifiedTableColumns().find((column) => column.id === 'diff')?.width).toBe('96px')
   const columns = taskColumnsForCapabilities({ tokens: true, cost: true })
   const tracks = taskResourceGrid(columns, {})['--task-columns'].replace(/minmax\(([^,]+), 1fr\)/, '$1').split(' ')
   expect(tracks[columns.findIndex((column) => column.id === 'diff')]).toBe('70px')

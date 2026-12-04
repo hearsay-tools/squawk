@@ -454,6 +454,9 @@ function PopoverRowActions({ model, onSetRead, onArchive, busy }: {
   )
 }
 
+/** Full counts up to 9,999 fit the summary Changes track (`+9,999 −9,999`); larger ones use the compact form. */
+const FULL_DIFF_COUNT_LIMIT = 10_000
+
 function ReferenceCellContent({ model, scoped }: { model: TaskRowModel; scoped: boolean }) {
   if (model.references.length === 0) return <span className="text-xs text-soft-foreground">—</span>
   if (scoped) {
@@ -575,7 +578,7 @@ function TableCell({
     case 'diff':
       return (
         <div role="cell" data-column-id="diff" className="text-xs">
-          {model.diffStat ? <DiffStat stat={model.diffStat} compact /> : <span className="text-soft-foreground">—</span>}
+          {model.diffStat ? <DiffStat stat={model.diffStat} compact={model.diffStat.adds >= FULL_DIFF_COUNT_LIMIT || model.diffStat.dels >= FULL_DIFF_COUNT_LIMIT} /> : <span className="text-soft-foreground">—</span>}
         </div>
       )
     case 'reference':
