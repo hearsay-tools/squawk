@@ -837,7 +837,7 @@ export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
 export const markAllReadResponseSchema = z.object({ read: z.number() });
 export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
 
-export * from './task-remove.ts';
+export { deleteRunQuerySchema, type DeleteRunQuery, taskRemoveResultSchema, type TaskRemoveResult, deleteRunResponseSchema, type DeleteRunResponse } from './run-requests.ts';
 
 /** `POST /runs/:id/finish` — "no open session" is a 409. */
 export const finishResponseSchema = z.object({ finished: z.literal(true) });

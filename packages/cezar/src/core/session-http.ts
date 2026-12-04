@@ -53,14 +53,14 @@ export function delegationEndpoint(value: string | undefined): URL {
   return url;
 }
 
-/** Read a bounded UTF-8 JSON body from a `fetch` `Response` without buffering past `maxBytes`. */
-export async function boundedJson(response: Response, maxBytes = SESSION_RESPONSE_BYTES): Promise<unknown> {
+/** Read a bounded UTF-8 text body from a `fetch` `Response` without buffering past `maxBytes`. */
+export async function boundedText(response: Response, maxBytes = SESSION_RESPONSE_BYTES): Promise<string> {
   if (Number(response.headers.get('content-length')) > maxBytes) {
     await response.body?.cancel();
     throw new Error('Response too large');
   }
   const reader = response.body?.getReader();
-  if (!reader) throw new Error('Empty response');
+  if (!reader) return '';
   let size = 0;
   const chunks: Uint8Array[] = [];
   try {
@@ -77,5 +77,11 @@ export async function boundedJson(response: Response, maxBytes = SESSION_RESPONS
   } finally {
     reader.releaseLock();
   }
-  return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+  return Buffer.concat(chunks, size).toString('utf8');
+}
+
+/** Read a bounded UTF-8 JSON body from a `fetch` `Response` without buffering past `maxBytes`. */
+export async function boundedJson(response: Response, maxBytes = SESSION_RESPONSE_BYTES): Promise<unknown> {
+  if (!response.body) throw new Error('Empty response');
+  return JSON.parse(await boundedText(response, maxBytes));
 }

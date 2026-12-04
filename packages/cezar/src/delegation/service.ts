@@ -21,6 +21,12 @@ import { isUsageLimitHold, usageLimitHoldOf } from '@open-mercato/cezar-contract
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
 import { readAgentModelSettings } from '../agent-config/models.ts';
+import {
+  boundSpawnWorkflow,
+  resolveSpawnSteps,
+  stepIdentityFields,
+  type ResolvedSpawnStep,
+} from '../workflows/task-spawn-helpers.ts';
 import { formatModelIdentity, normalizeModelForBackend } from '../core/model-identity.ts';
 import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -93,7 +99,7 @@ import { childSpawnGrant, conversationOf, DEFAULT_GRANTS, defaultSpawnKind, fami
 import { recordedDirectory } from '../runs/shared-hosts.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
-import { QUICK_TASK_WORKFLOW, skillTaskSteps, plannedWorkflow, allowedToolsForStep, stepKind, type WorkflowDef, type WorkflowStepDef } from '../workflows/types.ts';
+import { QUICK_TASK_WORKFLOW, skillTaskSteps, plannedWorkflow, stepKind, type WorkflowDef } from '../workflows/types.ts';
 import { resolveRunnerSkill } from '../core/runner-skill-reference.ts';
 import { findWorkflow } from '../workflows/load.ts';
 
@@ -137,52 +143,6 @@ async function resolveSpawnWorkflow(project: Pick<DelegationProject, 'root' | 'm
   return workflow;
 }
 
-type WorkerGrants = { allowedTools?: string[]; bashAllowlist?: string[] };
-/**
- * Intersect authored step grants with parent grants. Unset step grants inherit; unset parent
- * tools use the runner default and unset Bash rules mean unrestricted Bash. Native enforcement
- * remains runner-specific.
- */
-function narrowGrants(parent: { allowedTools?: readonly string[]; bashAllowlist?: readonly string[] }, step: WorkflowStepDef, runner: string): WorkerGrants {
-  const parentTools = step.allowedTools === undefined ? parent.allowedTools : parent.allowedTools ?? allowedToolsForStep(undefined, runner);
-  const allowedTools = step.allowedTools === undefined ? parent.allowedTools : step.allowedTools.filter(tool => parentTools!.includes(tool));
-  const bashAllowlist = step.bashAllowlist === undefined ? parent.bashAllowlist
-    : parent.bashAllowlist === undefined ? [...step.bashAllowlist] : step.bashAllowlist.filter(command => parent.bashAllowlist!.includes(command));
-  return { ...(allowedTools === undefined ? {} : { allowedTools: [...allowedTools] }), ...(bashAllowlist === undefined ? {} : { bashAllowlist: [...bashAllowlist] }) };
-}
-
-/** One resolved agent step: what the identity pins and what the public definition carries. */
-type ResolvedSpawnStep = { step: WorkflowStepDef; settings: DelegationExecutionSettings; grants: WorkerGrants };
-
-/**
- * Resolve each agent step before acceptance. Step choices override spawn defaults; equal
- * selections share resolution. Bind account, runner, model, effort and narrowed grants together.
- */
-async function resolveSpawnSteps(manager: DelegationManager, parentId: string, request: WorkerSpawnRequest, workflow: WorkflowDef, validateModel: (step: WorkflowStepDef, settings: DelegationExecutionSettings) => Promise<void>): Promise<ResolvedSpawnStep[]> {
-  const cache = new Map<string, Promise<DelegationExecutionSettings>>();
-  const resolved: ResolvedSpawnStep[] = [];
-  for (const step of workflow.steps) {
-    if (stepKind(step) !== 'agent') continue;
-    const selection = {
-      ...(step.runner ?? request.backend) === undefined ? {} : { backend: registeredRunnerId((step.runner ?? request.backend)!) },
-      ...(step.model ?? request.model) === undefined ? {} : { model: step.model ?? request.model },
-      ...(step.effort ?? request.effort) === undefined ? {} : { effort: step.effort ?? request.effort },
-      ...(step.agentProfile === undefined ? {} : { agentProfile: step.agentProfile }),
-    };
-    const key = JSON.stringify(selection);
-    let pending = cache.get(key);
-    if (!pending) { pending = manager.selectDelegationExecutionSettings(parentId, selection, settings => validateModel(step, settings), readAgentModelSettings); cache.set(key, pending); }
-    const settings = await pending;
-    resolved.push({ step, settings, grants: narrowGrants({ ...(settings.allowedTools === undefined ? {} : { allowedTools: settings.allowedTools }),
-      ...(settings.bashAllowlist === undefined ? {} : { bashAllowlist: settings.bashAllowlist }) }, step, settings.runner) });
-  }
-  return resolved;
-}
-
-function stepIdentityFields({ settings, grants }: ResolvedSpawnStep) {
-  return { account: settings.accountBinding, grants, ...(settings.model === undefined ? {} : { model: settings.model }), ...(settings.effort === undefined ? {} : { effort: settings.effort }) };
-}
-
 /** `choice` is the workspace the request resolved to: named, or the first kind of the caller's grant. */
 function spawnRequestHash(request: WorkerSpawnRequest, choice: keyof typeof WORKSPACE_CHOICES): string {
   const effortPin = parseDelegationEffort(request.effort);
@@ -206,22 +166,6 @@ function replayedSpawn(project: DelegationProject, family: RunRecord, parent: Ru
   const worker = project.store.getRun(receipt.workerId);
   if (worker?.delegation?.role !== 'worker' || supervisorIdOf(worker) !== parent.id || !mayOperate(parent, worker, 'spawn')) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
   return { workerId: worker.id, baselineSha: worker.delegation.workspace.baselineSha };
-}
-
-/** The public definition carries what each agent step RESOLVED to — runner, account,
- *  model, effort and the narrowed grants — so the bound `workflowDef` and the private
- *  per-step identity describe the same launch and the manager can hold them against each
- *  other. Check steps run as authored. */
-function boundSpawnWorkflow(catalog: WorkflowDef, resolvedSteps: ResolvedSpawnStep[]): WorkflowDef {
-  return { ...catalog, steps: catalog.steps.map(step => {
-    const entry = resolvedSteps.find(candidate => candidate.step === step);
-    if (!entry) return step;
-    const { model: _model, effort: _effort, allowedTools: _tools, bashAllowlist: _bash, ...authored } = step;
-    return { ...authored, runner: entry.settings.runner, agentProfile: entry.settings.accountBinding!.profileId,
-      ...(entry.settings.model === undefined ? {} : { model: entry.settings.model }),
-      ...(entry.settings.effort === undefined ? {} : { effort: entry.settings.effort }),
-      ...entry.grants };
-  }) };
 }
 
 type PreparedSpawnContext = Awaited<ReturnType<WorkspaceKind['prepareContext']>>;
@@ -749,7 +693,14 @@ export class DelegationService {
       const kindId = WORKSPACE_CHOICES[choice];
       authorizeSpawn(caller, parent, project.id, id => project.store.getRun(id), kindId);
       const catalog = await resolveSpawnWorkflow(project, request);
-      const resolvedSteps = await resolveSpawnSteps(project.manager, parent.id, request, catalog, (step, settings) => this.validateModels(request, [{ step, settings }]));
+      const resolvedSteps = await resolveSpawnSteps(
+        project.manager,
+        parent.id,
+        { runner: request.backend, model: request.model, effort: request.effort },
+        catalog,
+        (step, settings) => this.validateModels(request, [{ step, settings }]),
+        readAgentModelSettings,
+      );
       if (request.skill !== undefined) {
         const worker = resolvedSteps[0]!.settings;
         const list = await project.manager.runnerSkills({ runner: worker.runner, cwd: project.root, accountHome: worker.accountBinding?.homePath });

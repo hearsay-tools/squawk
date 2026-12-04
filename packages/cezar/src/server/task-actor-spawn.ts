@@ -10,7 +10,6 @@ import { readAgentModelSettings } from '../agent-config/models.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { parseDelegationEffort } from '../core/effort.ts';
 import { acceptedWorkerIdentitySchema, workerContextHash, workerWorkflowHash } from '../core/execution-identity.ts';
-import { registeredRunnerId } from '../core/runner-registry.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskSpawn,
@@ -36,27 +35,24 @@ import {
   supervisorIdOf,
 } from '../runs/task-rights.ts';
 import { findWorkflow } from '../workflows/load.ts';
-import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
 import {
-  allowedToolsForStep,
+  boundSpawnWorkflow,
+  resolveSpawnSteps,
+  stepIdentityFields,
+  type ResolvedSpawnStep,
+} from '../workflows/task-spawn-helpers.ts';
+import {
   plannedWorkflow,
   QUICK_TASK_WORKFLOW,
   stepKind,
   stepsIssue,
   workflowStepSchema,
   type WorkflowDef,
-  type WorkflowStepDef,
 } from '../workflows/types.ts';
 import { resolveWorkerBaseline } from '../workspaces/workspace.ts';
 import type { ProjectContext } from './project-context.ts';
 
 type ParsedCreateRunInput = z.output<typeof createRunInputSchema>;
-
-type ResolvedSpawnStep = {
-  step: WorkflowStepDef;
-  settings: DelegationExecutionSettings;
-  grants: { allowedTools?: string[]; bashAllowlist?: string[] };
-};
 
 const spawnQueues = new Map<string, Promise<unknown>>();
 
@@ -66,52 +62,6 @@ function serializedSpawn<T>(key: string, operation: () => Promise<T>): Promise<T
   const tracked = next.catch(() => undefined).finally(() => { if (spawnQueues.get(key) === tracked) spawnQueues.delete(key); });
   spawnQueues.set(key, tracked);
   return next;
-}
-
-function narrowGrants(
-  parent: { allowedTools?: readonly string[]; bashAllowlist?: readonly string[] },
-  step: WorkflowStepDef,
-  runner: string,
-): { allowedTools?: string[]; bashAllowlist?: string[] } {
-  const parentTools = step.allowedTools === undefined ? parent.allowedTools : parent.allowedTools ?? allowedToolsForStep(undefined, runner);
-  const allowedTools = step.allowedTools === undefined ? parent.allowedTools : step.allowedTools.filter(tool => parentTools!.includes(tool));
-  const bashAllowlist = step.bashAllowlist === undefined
-    ? parent.bashAllowlist
-    : parent.bashAllowlist === undefined
-      ? [...step.bashAllowlist]
-      : step.bashAllowlist.filter(command => parent.bashAllowlist!.includes(command));
-  return {
-    ...(allowedTools === undefined ? {} : { allowedTools: [...allowedTools] }),
-    ...(bashAllowlist === undefined ? {} : { bashAllowlist: [...bashAllowlist] }),
-  };
-}
-
-function stepIdentityFields({ settings, grants }: ResolvedSpawnStep) {
-  return {
-    account: settings.accountBinding,
-    grants,
-    ...(settings.model === undefined ? {} : { model: settings.model }),
-    ...(settings.effort === undefined ? {} : { effort: settings.effort }),
-  };
-}
-
-function boundSpawnWorkflow(catalog: WorkflowDef, resolvedSteps: ResolvedSpawnStep[]): WorkflowDef {
-  return {
-    ...catalog,
-    steps: catalog.steps.map(step => {
-      const entry = resolvedSteps.find(candidate => candidate.step === step);
-      if (!entry) return step;
-      const { model: _model, effort: _effort, allowedTools: _tools, bashAllowlist: _bash, ...authored } = step;
-      return {
-        ...authored,
-        runner: entry.settings.runner,
-        agentProfile: entry.settings.accountBinding!.profileId,
-        ...(entry.settings.model === undefined ? {} : { model: entry.settings.model }),
-        ...(entry.settings.effort === undefined ? {} : { effort: entry.settings.effort }),
-        ...entry.grants,
-      };
-    }),
-  };
 }
 
 function resolveWorkspaceChoice(body: ParsedCreateRunInput, actorRun: RunRecord): keyof typeof WORKSPACE_CHOICES {
@@ -190,49 +140,21 @@ async function validateDefaultCatalogModels(
   }
 }
 
-async function resolveSteps(
+function resolveSteps(
   project: ProjectContext,
   actorId: string,
   body: ParsedCreateRunInput,
   workflow: WorkflowDef,
   discovery: HostDiscovery | undefined,
 ): Promise<ResolvedSpawnStep[]> {
-  const cache = new Map<string, Promise<DelegationExecutionSettings>>();
-  const resolved: ResolvedSpawnStep[] = [];
-  for (const step of workflow.steps) {
-    if (stepKind(step) !== 'agent') continue;
-    const selection = {
-      ...((step.runner ?? body.runner) === undefined ? {} : { backend: registeredRunnerId((step.runner ?? body.runner)!) }),
-      ...((step.model ?? body.model) === undefined ? {} : { model: step.model ?? body.model }),
-      ...((step.effort ?? body.effort) === undefined ? {} : { effort: step.effort ?? body.effort }),
-      ...(step.agentProfile === undefined ? {} : { agentProfile: step.agentProfile }),
-    };
-    const key = JSON.stringify(selection);
-    let pending = cache.get(key);
-    if (!pending) {
-      pending = project.manager.selectDelegationExecutionSettings(
-        actorId,
-        selection,
-        settings => validateDefaultCatalogModels(discovery, body, [{ step, settings }]),
-        readAgentModelSettings,
-      );
-      cache.set(key, pending);
-    }
-    const settings = await pending;
-    resolved.push({
-      step,
-      settings,
-      grants: narrowGrants(
-        {
-          ...(settings.allowedTools === undefined ? {} : { allowedTools: settings.allowedTools }),
-          ...(settings.bashAllowlist === undefined ? {} : { bashAllowlist: settings.bashAllowlist }),
-        },
-        step,
-        settings.runner,
-      ),
-    });
-  }
-  return resolved;
+  return resolveSpawnSteps(
+    project.manager,
+    actorId,
+    { runner: body.runner, model: body.model, effort: body.effort },
+    workflow,
+    (step, settings) => validateDefaultCatalogModels(discovery, body, [{ step, settings }]),
+    readAgentModelSettings,
+  );
 }
 
 function replayExistingSpawn(

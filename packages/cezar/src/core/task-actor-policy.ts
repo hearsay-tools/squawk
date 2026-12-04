@@ -51,6 +51,16 @@ export function isTaskActor(actor: TaskActor | undefined): actor is TaskSessionA
 /** Task access (hearsay-tools/cezarion#2784): the human's per-task switch, read at every call. */
 export const WORKERS_OFF = 'Squawk workers are off for this task. A human can turn them on in the task menu.';
 
+/** `family` is the task that holds the family record: its human's switch gates every member. */
+export function requireWorkersAllowed(family: RunRecord): void {
+  if (!workersAllowed(family)) throw new DelegationPolicyError('incompatible_state', WORKERS_OFF);
+}
+
+/** Gate peer messaging on the task's per-task switch. */
+export function requireMessagingAllowed(run: RunRecord): void {
+  if (!messagingAllowed(run)) throw new MessagingOffError();
+}
+
 type WorkspaceChoice = keyof typeof WORKSPACE_CHOICES;
 
 /** The `--workspace` word of a stored kind. */
@@ -153,6 +163,7 @@ export function authorizeTaskOperation(
   target: RunRecord | undefined,
   projectId: string,
   operation: WorkerOperation,
+  options: { legacySteerHint?: boolean } = {},
 ): asserts actorRun is RunRecord {
   requireActorRecord(caller, actorRun, projectId, operation);
   const parsed = delegationStateSchema.safeParse(target?.delegation);
@@ -164,7 +175,9 @@ export function authorizeTaskOperation(
   const destroy = parsed.data.role === 'worker' ? parsed.data.destroy : undefined;
   if (operation === 'steer' && (destroy || !['queued', 'running', 'waiting'].includes(target.status))) {
     const instruction = !destroy && !target.stopping && ['review', 'done', 'failed'].includes(target.status)
-      ? ` To resume it with a new instruction, use continue on ${target.id}.`
+      ? (options.legacySteerHint
+          ? ` To resume it with a new instruction, run worker resume ${target.id} "<instruction>" --id <new-message-UUID>; use a new message ID.`
+          : ` To resume it with a new instruction, use continue on ${target.id}.`)
       : '';
     throw new DelegationPolicyError('incompatible_state', `Worker no longer accepts steering.${instruction}`);
   }
@@ -240,8 +253,9 @@ export function authorizeTaskSpawnReplay(
   caller: Caller,
   actorRun: RunRecord | undefined,
   projectId: string,
+  options: { skipSpawnGate?: boolean } = {},
 ): asserts actorRun is RunRecord {
-  if (!hasTaskSpawnGate()) denyTaskScope();
+  if (!options.skipSpawnGate && !hasTaskSpawnGate()) denyTaskScope();
   requireActorRecord(caller, actorRun, projectId, 'spawn');
   if (!maySpawn(actorRun)) throw new DelegationPolicyError('denied_scope', NO_SPAWN_GRANT);
   requireActiveActor(actorRun);
@@ -257,15 +271,32 @@ export function authorizeTaskSpawn(
   projectId: string,
   getRun: Lookup,
   kind: WorkerWorkspace['kind'],
+  options: { skipSpawnGate?: boolean } = {},
 ): asserts actorRun is RunRecord {
-  authorizeTaskSpawnReplay(caller, actorRun, projectId);
+  authorizeTaskSpawnReplay(caller, actorRun, projectId, options);
   const family = familyRecordOf(actorRun, getRun);
   if (!family) denyTaskScope();
   if (!maySpawn(actorRun, kind)) throw new DelegationPolicyError('denied_scope', kindRefusal(actorRun, kind));
-  const refusal = evaluateTaskSpawnGate({ projectId, actor: actorRun, family, kind });
-  if (refusal) throw new DelegationPolicyError(refusal.code, refusal.message);
+  if (options.skipSpawnGate) {
+    requireWorkersAllowed(family);
+  } else {
+    const refusal = evaluateTaskSpawnGate({ projectId, actor: actorRun, family, kind });
+    if (refusal) throw new DelegationPolicyError(refusal.code, refusal.message);
+  }
   const capacity = spawnCapacityRefusal(family, actorRun, getRun);
   if (capacity) throw new DelegationPolicyError('capacity_limit', capacity);
+}
+
+/** Cancellation and settled receipt reads share ownership and the wait grant, not registration's active-session requirement. */
+export function authorizeTaskCancelWait(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  projectId: string,
+): asserts actorRun is RunRecord {
+  requireActorRecord(caller, actorRun, projectId, 'wait');
+  if (historyDeleting(actorRun)) {
+    throw new DelegationPolicyError('incompatible_state', 'Parent history deletion is pending; retry deletion');
+  }
 }
 
 export interface TaskWaitAuthOptions {

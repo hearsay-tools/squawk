@@ -55,6 +55,28 @@ function defaultRootDelegation(): DelegationState {
   return { role: 'root', permissions: [...DEFAULT_GRANTS.root.operate], receipts: [] };
 }
 
+/** Bind one project's manager to a loopback session URL and credential registry. */
+export function attachLaunchSession(
+  project: Pick<SessionProject, 'id' | 'store' | 'manager'>,
+  url: string,
+  credentials: CredentialRegistry,
+): () => void {
+  return project.manager.setLaunchSession({
+    projectId: project.id,
+    session: {
+      url,
+      issueCredential: (projectId, runId, generation) => credentials.issue(projectId, runId, generation),
+      revokeCredential: (runId, generation) => credentials.revoke(runId, generation),
+      registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
+    },
+    ensureRootDelegation: runId => {
+      if (!project.store.getRun(runId)?.delegation) {
+        project.store.commitDelegation([{ id: runId, delegation: defaultRootDelegation() }]);
+      }
+    },
+  });
+}
+
 function hasLoopbackSessionHeaders(host: string | undefined, origin: string | undefined, reqUrl: string, secFetchSite: string | undefined): boolean {
   let originOk = origin === undefined;
   try {
@@ -272,22 +294,7 @@ export class CoreSessionController {
     let clearSession: () => void = () => {};
     try {
       const url = options.installLaunchSession === false ? undefined : this.sessionUrl;
-      if (url) {
-        clearSession = project.manager.setLaunchSession({
-          projectId: project.id,
-          session: {
-            url,
-            issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
-            revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
-            registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
-          },
-          ensureRootDelegation: runId => {
-            if (!project.store.getRun(runId)?.delegation) {
-              project.store.commitDelegation([{ id: runId, delegation: defaultRootDelegation() }]);
-            }
-          },
-        });
-      }
+      if (url) clearSession = attachLaunchSession(project, url, this.credentials);
     } catch (error) {
       cleanup?.detach();
       throw error;

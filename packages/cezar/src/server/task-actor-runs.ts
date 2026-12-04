@@ -160,6 +160,28 @@ export async function getTaskActorResult(
   return taskResultSchema.parse(result);
 }
 
+function commitRetainedAckResponse(
+  project: ProjectContext,
+  familyId: string,
+  id: string,
+  evidence: Awaited<ReturnType<typeof revalidateRetainedWorkerResult>>,
+  options?: { retainOnParent?: boolean },
+): TaskResultAcknowledgeResponse {
+  const diffSnapshot = project.store.workerResults.readWorkerResultDiff(familyId, id);
+  const committed = project.store.workerResults.commitWorkerResult(familyId, evidence, diffSnapshot, options);
+  const publicResult = toPublicTaskResult(
+    workerResultToStoredTaskResult(committed, diffSnapshot),
+    { source: 'stored', ...(diffSnapshot === undefined ? {} : { diffSnapshot }) },
+  );
+  return taskResultAcknowledgeResponseSchema.parse({
+    taskId: id,
+    revision: committed.revision,
+    acknowledged: committed.settled,
+    observedAt: committed.observedAt,
+    result: publicResult,
+  });
+}
+
 export async function acknowledgeTaskActorResult(
   project: ProjectContext,
   caller: Caller,
@@ -182,19 +204,7 @@ export async function acknowledgeTaskActorResult(
       currentFamily && project.store.workerResults.readDeletedWorkerResult(currentFamily.id, id),
       currentFamily,
     );
-    const diffSnapshot = project.store.workerResults.readWorkerResultDiff(currentFamily!.id, id);
-    const committed = project.store.workerResults.commitWorkerResult(currentFamily!.id, evidence, diffSnapshot);
-    const publicResult = toPublicTaskResult(
-      workerResultToStoredTaskResult(committed, diffSnapshot),
-      { source: 'stored', ...(diffSnapshot === undefined ? {} : { diffSnapshot }) },
-    );
-    return taskResultAcknowledgeResponseSchema.parse({
-      taskId: id,
-      revision: committed.revision,
-      acknowledged: committed.settled,
-      observedAt: committed.observedAt,
-      result: publicResult,
-    });
+    return commitRetainedAckResponse(project, currentFamily!.id, id, evidence);
   }
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
   assertTaskWriteAllowed(project, id);
@@ -210,19 +220,7 @@ export async function acknowledgeTaskActorResult(
     if (!project.store.retention.canDeleteRun(id)) {
       throw new DelegationPolicyError('incompatible_state', 'Worker history changed during collection');
     }
-    const diffSnapshot = project.store.workerResults.readWorkerResultDiff(family.id, id);
-    const committed = project.store.workerResults.commitWorkerResult(family.id, evidence, diffSnapshot, { retainOnParent: true });
-    const publicResult = toPublicTaskResult(
-      workerResultToStoredTaskResult(committed, diffSnapshot),
-      { source: 'stored', ...(diffSnapshot === undefined ? {} : { diffSnapshot }) },
-    );
-    return taskResultAcknowledgeResponseSchema.parse({
-      taskId: id,
-      revision: committed.revision,
-      acknowledged: committed.settled,
-      observedAt: committed.observedAt,
-      result: publicResult,
-    });
+    return commitRetainedAckResponse(project, family.id, id, evidence, { retainOnParent: true });
   }
   const snapshot = structuredClone(target);
   const built = await buildWorkerTaskResult(project.root, project.store, snapshot);

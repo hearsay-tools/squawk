@@ -8,8 +8,8 @@ import type { LaunchPartDefinition, LaunchRunSnapshot } from '../plugin/index.ts
 import type { RunManager } from '../workflows/run.ts';
 import { fileURLToPath } from 'node:url';
 import { CredentialRegistry } from '../core/session-credentials.ts';
-import type { CoreSessionController } from '../core/session-controller.ts';
-import { DelegationService, rootDelegation, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
+import { attachLaunchSession, type CoreSessionController } from '../core/session-controller.ts';
+import { DelegationService, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
 import { WORKERS_OFF } from './policy.ts';
 import { workspaceKind } from './workspace-kinds.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
@@ -275,20 +275,7 @@ export class DelegationController {
       const url = this.ensureMounted();
       // When sharing `CoreSessionController`, it owns `setLaunchSession` and project credential revocation.
       clear = url && !this.sessionController
-        ? project.manager.setLaunchSession({
-          projectId: project.id,
-          session: {
-            url,
-            issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
-            revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
-            registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
-          },
-          ensureRootDelegation: runId => {
-            if (!project.store.getRun(runId)?.delegation) {
-              project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
-            }
-          },
-        })
+        ? attachLaunchSession(project, url, this.credentials)
         : () => {};
     } catch (error) {
       unregister?.();
