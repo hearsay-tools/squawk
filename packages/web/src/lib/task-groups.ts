@@ -25,7 +25,7 @@ export type SidebarView = 'active' | 'automations'
 export type BucketLabel = 'Needs you' | 'Working' | 'Finished' | 'Archived'
 
 /** The section order every task list shares: the Tasks pages and the sidebar quick-list
- *  (hearsay-tools/squawk#4883, #4911). Active work sits above finished work. `capBuckets` spends
+ *  (hearsay-tools/squawk#4883, hearsay-tools/squawk#4911). Active work sits above finished work. `capBuckets` spends
  *  the row budget in this order. Also the exhaustive set — `groupRuns` emits a subset of these, in
  *  this order, unless the caller passes another order. */
 export const BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished', 'Archived']
