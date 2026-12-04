@@ -54,12 +54,19 @@ const key = (entry: RecordedProcess) => `${entry.pid}:${entry.startToken}`;
 const capacityError = (workerId: string) => new Error(`worker ${workerId} already owns ${SCOPE_GROUP_CAP} live process groups`);
 
 export type ScopeStop = { stopped: true } | { stopped: false; error: string };
+/** How long a spawn's wrapper may still be opening the job its command prepared: the wrapper waits
+ * 30 s for the job (`windows-worker-job.ps1 run`) after PowerShell starts. Until then an empty job
+ * may still gain that wrapper, so its keeper stays (CodeRabbit 4794215002). */
+export const JOB_JOIN_GRACE_MS = 60_000;
 const STOP_POLL_MS = 10;
 const KEEPER_EXIT_MS = 5_000;
 
 export class TaskScopes {
   /** This controller's job keepers, by worker: each holds its worker's job open while it runs. */
   private readonly keepers = new Map<string, ChildProcess>();
+  /** When each worker's last spawn prepared its job, and the one settlement recheck waiting for its join window. */
+  private readonly jobPrepared = new Map<string, number>();
+  private readonly releaseRechecks = new Map<string, NodeJS.Timeout>();
   /** Keepers whose stdin this controller closed but which have not exited: their job still exists. */
   private readonly releasing = new Map<string, ChildProcess>();
   constructor(private readonly store: ScopeStore, private readonly hostOf: () => HostScope = hostScope,
@@ -99,6 +106,9 @@ export class TaskScopes {
     const prepareJob = (): string => {
       const job = workerJobName(workerId);
       this.update(workerId, record => record.jobs.includes(job) ? record : { ...record, jobs: [job] });
+      this.jobPrepared.set(workerId, Date.now());
+      clearTimeout(this.releaseRechecks.get(workerId));
+      this.releaseRechecks.delete(workerId);
       this.keeper(workerId, job);
       return job;
     };
@@ -158,11 +168,20 @@ export class TaskScopes {
 
   /** Called once a task's execution settles: release this controller's Windows Job Object keeper
    *  when the job holds no process, so finished tasks do not each hold a PowerShell process until
-   *  DELETE or cockpit exit. A job that still holds a process keeps its keeper (D4 KILL_ON_JOB_CLOSE)
-   *  until the next settlement, DELETE or exit; the next spawn recreates a released keeper. Never
-   *  rejects: an unreadable record or job keeps the keeper (E4 C1). */
+   *  DELETE or cockpit exit. Inside a spawn's join window (a preview may still be starting) it checks
+   *  once more when the window ends; the next spawn cancels that check. A job that still holds a
+   *  process keeps its keeper (D4 KILL_ON_JOB_CLOSE) until the next settlement, DELETE or exit; the
+   *  next spawn recreates a released keeper. Never rejects: an unreadable job keeps the keeper (E4 C1). */
   async releaseKeeperIfIdle(workerId: string, timeoutMs = 5_000): Promise<void> {
     if (!this.keepers.has(workerId)) return;
+    const joining = (this.jobPrepared.get(workerId) ?? 0) + JOB_JOIN_GRACE_MS - Date.now();
+    if (joining > 0) {
+      clearTimeout(this.releaseRechecks.get(workerId));
+      const recheck = setTimeout(() => { this.releaseRechecks.delete(workerId); void this.releaseKeeperIfIdle(workerId, timeoutMs); }, joining);
+      recheck.unref?.();
+      this.releaseRechecks.set(workerId, recheck);
+      return;
+    }
     try {
       if (!this.read(workerId).jobs.every(job => jobEmpty(job, this.jobs))) return;
     } catch { return; }
