@@ -203,17 +203,38 @@ function ReportsShelf() {
                     >
                       <FileTextIcon aria-hidden="true" className="reports-icon mt-0.5 size-4 shrink-0 text-accent-text" />
                       <div className="reports-lines flex min-w-0 flex-1 flex-col gap-1">
-                        <h2 className="flex min-w-0 text-[14px] leading-5 font-semibold text-foreground" title={reportTitle(report)}>
-                          <Link
-                            data-report-id={report.id}
-                            className="reports-open text-foreground no-underline"
-                            to={reportTabPath(report)}
-                            state={reportLinkState(reportTitle(report))}
-                            onClick={() => rememberPosition(report.id)}
-                          >
-                            <span data-slot="report-title" className="min-w-0 truncate">{reportTitle(report)}</span>
-                          </Link>
-                        </h2>
+                        {/* The trailing control sits on the title line only, so the lines below use the row's whole width (hearsay-tools/squawk#4837). */}
+                        <div className="flex min-w-0 items-start gap-3">
+                          <h2 className="flex min-w-0 flex-1 text-[14px] leading-5 font-semibold text-foreground" title={reportTitle(report)}>
+                            <Link
+                              data-report-id={report.id}
+                              className="reports-open text-foreground no-underline"
+                              to={reportTabPath(report)}
+                              state={reportLinkState(reportTitle(report))}
+                              onClick={() => rememberPosition(report.id)}
+                            >
+                              <span data-slot="report-title" className="min-w-0 truncate">{reportTitle(report)}</span>
+                            </Link>
+                          </h2>
+                          {/* As tall as the title line, so the trailing control centres on it at any target size. */}
+                          <div className="flex h-5 shrink-0 items-center">
+                            {showPreview ? (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                data-slot="report-preview-select"
+                                aria-label={`Preview ${reportTitle(report)}`}
+                                aria-pressed={isPreviewed}
+                                onClick={() => setPreviewId(report.id)}
+                                className="reports-preview-btn"
+                              >
+                                <EyeIcon aria-hidden="true" />
+                              </Button>
+                            ) : (
+                              <ChevronRightIcon aria-hidden="true" data-slot="report-open-cue" className="reports-cue size-4 shrink-0 text-muted-foreground" />
+                            )}
+                          </div>
+                        </div>
                         <div className="flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground">
                           <Link
                             className="reports-task min-w-0 truncate text-xs text-muted-foreground no-underline hover:text-foreground hover:underline"
@@ -221,27 +242,9 @@ function ReportsShelf() {
                           >
                             <span className="min-w-0 truncate" title={report.taskTitle}>{report.taskTitle}</span>
                           </Link>
-                          <span aria-hidden="true" className="shrink-0">·</span>
-                          <RelativeTime className="shrink-0" iso={report.createdAt} prefix="Published · " />
                         </div>
-                      </div>
-                      {/* As tall as the title line, so the trailing control centres on it at any target size. */}
-                      <div className="flex h-5 shrink-0 items-center">
-                        {showPreview ? (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            data-slot="report-preview-select"
-                            aria-label={`Preview ${reportTitle(report)}`}
-                            aria-pressed={isPreviewed}
-                            onClick={() => setPreviewId(report.id)}
-                            className="reports-preview-btn"
-                          >
-                            <EyeIcon aria-hidden="true" />
-                          </Button>
-                        ) : (
-                          <ChevronRightIcon aria-hidden="true" data-slot="report-open-cue" className="reports-cue size-4 shrink-0 text-muted-foreground" />
-                        )}
+                        {/* The time has its own line, so the source task's title gets the row's width (hearsay-tools/squawk#4837). */}
+                        <RelativeTime className="reports-time block text-xs leading-4 text-muted-foreground" iso={report.createdAt} prefix="Published · " />
                       </div>
                     </li>
                   )

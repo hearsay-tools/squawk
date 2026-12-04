@@ -239,10 +239,13 @@
   --destructive: var(--danger);
   --destructive-foreground: var(--danger-foreground);
   /* The HTML report viewport: a well darker than the page, and a lighter edge and ring around the
-   * white report, so a report reads as a framed page and not as a bright block (hearsay-tools/squawk#4667). */
+   * report, so a report reads as a framed page and not as a bright block (hearsay-tools/squawk#4667).
+   * A light paper page is dimmed, so it never shows as a pure white slab in the dark cockpit
+   * (hearsay-tools/squawk#4837). */
   --report-well: oklch(0.175 0.004 260);
   --report-frame-edge: var(--control-border);
   --report-frame-ring: var(--surface-muted);
+  --report-paper-filter: brightness(0.86);
 }
 
 /* ---------- tokens: light ---------- */
@@ -253,6 +256,7 @@
   --report-well: color-mix(in oklch, var(--surface-muted) 40%, transparent);
   --report-frame-edge: var(--border-subtle);
   --report-frame-ring: transparent;
+  --report-paper-filter: none;
 
   /* Light-theme surface step and elevation: cool slate canvas (`--surface-base`) under crisp
    * white raised cards (`--surface-raised`) with explicit card border (`--border-card`) and
@@ -417,9 +421,11 @@
  */
 
 @theme inline {
-  /* An HTML report renders on a browser's default white page in both themes
-     (hearsay-tools/cezarion#2400); only the reader's chrome follows the theme. */
-  --color-report-canvas: #fff;
+  /* An HTML report renders on a white paper page, dimmed in the Dark theme by
+     `--report-paper-filter`, or on the browser's dark page (`Canvas` under the dark colour scheme)
+     that `DARK_FALLBACK` in `lib/html-report.ts` gives it (hearsay-tools/squawk#4837). */
+  --color-report-paper: #fff;
+  --color-report-canvas: Canvas;
   --color-report-well: var(--report-well);
   --color-report-frame-edge: var(--report-frame-edge);
   --color-report-frame-ring: var(--report-frame-ring);

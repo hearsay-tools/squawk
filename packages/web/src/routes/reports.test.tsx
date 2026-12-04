@@ -78,6 +78,11 @@ describe('Reports shelf', () => {
     expect(time?.getAttribute('data-slot')).toBe('relative-time')
     expect(time?.getAttribute('title')).toBeTruthy()
     expect(time?.getAttribute('title')).not.toBe(SAMPLE_CREATED_AT)
+    // The time has its own line, so the source task's line holds only its link (hearsay-tools/squawk#4837).
+    const task = screen.getByRole('link', { name: 'Prepare budget' })
+    expect(task.parentElement!.children).toHaveLength(1)
+    expect(task.parentElement!.contains(time)).toBe(false)
+    expect(time!.parentElement).toBe(task.parentElement!.parentElement)
     fireEvent.click(report)
     await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source/report/abc'))
     // State restore row 'the task has no report with that id': the notice names the report's title

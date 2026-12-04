@@ -69,3 +69,8 @@ export function useTheme(): ThemeContextValue {
   if (!context) throw new Error(`Squawk: useTheme() must be called inside <ThemeProvider>`)
   return context
 }
+
+/** The painting theme, or null outside a `ThemeProvider` (isolated component tests, embeds). */
+export function useOptionalResolvedTheme(): ResolvedTheme | null {
+  return React.useContext(ThemeContext)?.resolvedTheme ?? null
+}
