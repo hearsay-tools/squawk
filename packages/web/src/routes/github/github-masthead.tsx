@@ -8,7 +8,13 @@ import { cn } from '@/lib/utils'
 import type { GithubView } from './github'
 import { ACTIVE_FILTER_LABEL, ISSUE_ROWS, PR_ROWS, type GithubFilter } from './github-sidebar-model'
 
-type GithubPageActionsProps = { automationsAvailable: boolean; refreshing: boolean; onRefresh: () => void }
+type GithubPageActionsProps = {
+  automationsAvailable: boolean
+  refreshing: boolean
+  onRefresh: () => void
+  /** The phone header: Refresh alone, as an icon beside the title, like the filter screen. */
+  compact?: boolean
+}
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
@@ -35,7 +41,9 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
         </span>
       </span>
     ) : undefined,
-    secondaryActions: <GithubPageActions {...actions} />,
+    // On a phone the top bar already names the project, and the list starts sooner without the line.
+    hideSubtitleOnMobile: true,
+    secondaryActions: <GithubPageActions {...actions} compact={!isDesktop} />,
     headerExtra: listInUrl && n === undefined ? (
       <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center gap-3 md:hidden">
         <Link to="/github" data-slot="gh-back-filters" className="inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
@@ -53,7 +61,22 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
 }
 
 /** Set up automations and Refresh: page-level actions on the shared header row. */
-export function GithubPageActions({ automationsAvailable, refreshing, onRefresh }: GithubPageActionsProps) {
+export function GithubPageActions({ automationsAvailable, refreshing, onRefresh, compact = false }: GithubPageActionsProps) {
+  if (compact) {
+    return (
+      <PageShellActionButton
+        type="button"
+        variant="ghost"
+        data-slot="gh-refresh"
+        aria-label="Refresh from GitHub"
+        title="Refresh from GitHub"
+        disabled={refreshing}
+        onClick={onRefresh}
+      >
+        <RefreshCwIcon size={17} aria-hidden="true" className={cn('size-[17px]', refreshing && 'motion-safe:animate-spin')} />
+      </PageShellActionButton>
+    )
+  }
   return (
     <div data-slot="gh-page-actions" className="flex shrink-0 flex-wrap items-center gap-2">
       {automationsAvailable ? (

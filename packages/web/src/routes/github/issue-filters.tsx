@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 // The picker is sized by the control, never by its option text, so loading / unavailable / board names cannot move it.
 const picker = 'w-44 max-w-full'
-const control = 'min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-ring disabled:opacity-60'
+const control = 'min-h-tap min-w-tap shrink-0 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-ring disabled:opacity-60'
 const ALL_BOARDS_VALUE = '__all__'
 
 function issueAssigneeLogins(issues: GithubData['issues'], assignees: readonly string[]): string[] {
@@ -155,7 +155,7 @@ function IssueStatusPopover({
       <p role="status" className="sr-only">{message}</p>
       <Popover open={statusOpen} onOpenChange={setStatusOpen}>
         <PopoverTrigger asChild>
-          <button ref={triggerRef} type="button" className={`${control} inline-flex items-center justify-center ${message ? '' : 'invisible'}`} aria-label="Project board status" tabIndex={message ? undefined : -1}>
+          <button ref={triggerRef} type="button" className={`${control} inline-flex items-center justify-center ${message ? '' : 'invisible max-md:hidden'}`} aria-label="Project board status" tabIndex={message ? undefined : -1}>
             {data.projectsState === 'refreshing'
               ? <RefreshCwIcon size={14} aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
               : <TriangleAlertIcon size={14} aria-hidden="true" className="size-3.5" />}

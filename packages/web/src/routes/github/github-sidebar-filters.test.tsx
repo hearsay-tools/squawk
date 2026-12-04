@@ -357,6 +357,24 @@ describe('the phone filter screen and entry rules', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="github-filter-screen"]')).not.toBeNull())
   })
 
+  it('the phone list header holds the title and an icon Refresh; the narrows share one row', async () => {
+    setDesktop(false)
+    stub()
+    renderAt('/github?filter=all')
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
+    const refresh = screen.getByRole('button', { name: 'Refresh from GitHub' })
+    expect(refresh.getAttribute('data-slot')).toBe('gh-refresh')
+    expect(refresh.textContent).toBe('')
+    expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
+    // The repository line is hidden below md, and every narrow sits in the one scrolling row.
+    expect(document.querySelector('[data-slot="page-header-subtitle"]')?.className).toContain('max-md:hidden')
+    const narrows = document.querySelector('[data-slot="gh-filter-narrows"]')!
+    expect(narrows.className).toContain('max-md:overflow-x-auto')
+    for (const slot of ['gh-label-filter', 'gh-assigned-me', 'gh-clear-filters']) {
+      expect(narrows.querySelector(`[data-slot="${slot}"]`)).not.toBeNull()
+    }
+  })
+
   it('an explicit filter bypasses the remembered-tab redirect, bare desktop /github keeps it', async () => {
     setDesktop(true)
     stub({ uiState: { githubView: 'prs' } })

@@ -542,6 +542,19 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
       return el ? (el.getAttribute('aria-label') ?? '') + ' ' + el.textContent : null;
     })()`)
     expect(back).toMatch(/filters/i)
+    // The header stays short: the narrows are one row that scrolls sideways, never a wrapped block.
+    const header = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
+      const narrows = document.querySelector('[data-slot="gh-filter-narrows"]');
+      const list = document.querySelector('[data-slot="gh-list"]');
+      if (!narrows || !list) return null;
+      return {
+        oneRow: narrows.getBoundingClientRect().height <= 60,
+        scrolls: narrows.scrollWidth > narrows.clientWidth,
+        listInTopHalf: list.getBoundingClientRect().top < innerHeight * 0.6,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`)
+    expect(header).toEqual({ oneRow: true, scrolls: true, listInTopHalf: true, overflow: false })
 
     // A resize to desktop and back must not throw the phone back to the index (nor reset the filter).
     browser.setViewport(DESKTOP.width, DESKTOP.height)
