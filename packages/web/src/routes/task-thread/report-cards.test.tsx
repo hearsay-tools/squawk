@@ -65,6 +65,8 @@ describe('report cards', () => {
     </TaskFileContext.Provider></MemoryRouter>)
     fireEvent.click(screen.getByRole('link', { name: 'Read report' }))
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
+    // State restore row 'the task has no report with that id': the notice names the card's title.
+    expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'Findings' })
   })
 
   it('goes to the report tab from the fallback link too, when the metadata read failed', () => {
@@ -74,6 +76,8 @@ describe('report cards', () => {
     </TaskFileContext.Provider></MemoryRouter>)
     fireEvent.click(screen.getByRole('link', { name: 'findings.html' }))
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
+    // A deleted report's card is this fallback: its link carries the label it shows, for the notice.
+    expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'findings.html' })
   })
 
   it('copies the message as plain HTML links without card controls', async () => {
@@ -107,7 +111,9 @@ describe('report cards', () => {
     expect(read.getAttribute('href')).toBe(`/p/project-1/tasks/run-1/report/${artifactId}#totals`)
     fireEvent.click(read)
     expect(screen.getByRole('status').textContent).toBe(`/p/project-1/tasks/run-1/report/${artifactId}`)
-    expect(screen.getByRole('status').getAttribute('data-navigation-state')).toBe('null')
+    // The link carries only the title the card shows, for the notice on a deleted report
+    // (hearsay-tools/squawk#4800); no return entry or scroll position, which went with hearsay-tools/squawk#4793.
+    expect(JSON.parse(screen.getByRole('status').getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'findings.html' })
   })
   it('a worker’s report goes to the worker’s report tab, and says that it leaves this task', () => {
     metadata.mockReturnValue({ isPending: false, data: { artifact: { name: 'findings.html', title: 'Findings' } } })

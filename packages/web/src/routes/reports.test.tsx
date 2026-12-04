@@ -14,7 +14,7 @@ vi.mock('@/api/reports', () => ({ useReports: mocks.useReports }))
 const SAMPLE_CREATED_AT = '2026-11-01T12:00:00Z'
 const refetch = vi.fn()
 const result = (overrides = {}) => ({ isPending: false, isError: false, data: { pages: [{ reports: [], total: 0, nextCursor: null }] }, refetch, ...overrides })
-function Location() { const l = useLocation(); return <div data-testid="location">{l.pathname + l.search}</div> }
+function Location() { const l = useLocation(); return <div data-testid="location" data-navigation-state={JSON.stringify(l.state)}>{l.pathname + l.search}</div> }
 function mount(path = '/p/shop/reports', health: 'available' | 'absent' | 'unknown' = 'available') {
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
   const client = createQueryClient()
@@ -80,6 +80,9 @@ describe('Reports shelf', () => {
     expect(time?.getAttribute('title')).not.toBe(SAMPLE_CREATED_AT)
     fireEvent.click(report)
     await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source/report/abc'))
+    // State restore row 'the task has no report with that id': the notice names the report's title
+    // (hearsay-tools/squawk#4800).
+    expect(JSON.parse(screen.getAllByTestId('location')[0]!.getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'Income' })
   })
 
   it('declares SplitPage template and sparse/empty/full density on the reports route', () => {
@@ -123,6 +126,7 @@ describe('Reports shelf', () => {
     expect(openReader.getAttribute('href')).toBe('/p/shop/tasks/source-2/report/r2')
     fireEvent.click(openReader)
     await waitFor(() => expect(screen.getAllByTestId('location')[0]!.textContent).toContain('/tasks/source-2/report/r2'))
+    expect(JSON.parse(screen.getAllByTestId('location')[0]!.getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'Summary' })
   })
 
   it('omits the split preview pane when available content width cannot fit both panes', () => {

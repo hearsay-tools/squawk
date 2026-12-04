@@ -13,6 +13,7 @@ import { isHtmlPath } from '@/lib/html-report'
 import type { FileLinkResult, FilePreviewData } from '@open-mercato/cezar-api-client'
 
 import { CodeLines } from './file-preview'
+import { REPORT_MISSING } from '../task-thread/report-notice'
 import { reportTabPath, usePublicationKind } from './publication-link'
 import { formatFileSize } from './worktree-files'
 
@@ -200,7 +201,7 @@ function ReportBody({ conflict, selected, result, source, name, fragment, pane, 
 function ReportError({ result }: { result: ReportQueryState }) {
   const missing = result.error instanceof ApiError && result.error.status === 404
   return <State icon={missing ? <FileXIcon /> : <TriangleAlertIcon size={16} />} tone={missing ? 'neutral' : 'danger'}
-    title={missing ? 'Report missing or deleted' : 'Could not load this report'} subtitle={result.error?.message ?? 'Try again.'}
+    title={missing ? REPORT_MISSING : 'Could not load this report'} subtitle={result.error?.message ?? 'Try again.'}
     action={<Button variant="outline" onClick={() => void result.refetch()}>Retry</Button>} />
 }
 

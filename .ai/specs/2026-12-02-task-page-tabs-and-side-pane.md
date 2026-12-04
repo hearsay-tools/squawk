@@ -1,5 +1,5 @@
 # Task page: every view is a tab, one switch keeps Session beside it
-Status: active
+Status: done
 
 > Mockups, with a clickable prototype: [mockups.html](assets/2026-12-02-task-page-tabs-and-side-pane/mockups.html).
 > Open the file in a browser. Proposal A on that page is this spec. Where the two differ,
@@ -88,7 +88,7 @@ Preview); the open tab (Question); the linked items and the `+N` menu. The linke
 the linked PRs and issues in today's order, then the report tabs, newest first. A fixed tab
 never moves when the open tab or a report tab appears. When the row runs out of room, the
 linked items, report tabs included, fold into `+N` first, as today. If the row still does
-not fit, it scrolls sideways on one line, as on a phone, and the open tab scrolls into view.
+not fit, it scrolls sideways on one line, as on a phone, and the active tab scrolls into view.
 A tab is a link to its route, as today.
 
 | View | Route | State |
@@ -211,6 +211,12 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
 - A route that names a report the task does not have goes to `/tasks/:id` and replaces the
   history entry. It waits until the report list has loaded. A failed read of the list does
   not count as loaded, and the page does not move.
+- After that redirect, one notice (the cockpit's toast, default tone) says "Report missing or
+  deleted". It adds the report's title when the link knew it: `Read report` on a card and a
+  Reports page link carry the title; a typed, pasted or bookmarked URL does not. The notice
+  shows once for each history entry, and never without the redirect: not while the list
+  loads, not after a failed read and not with the Reports feature absent
+  (hearsay-tools/squawk#4800).
 - When the Reports feature is absent, the list never loads: no report tab shows, no reports
   request is sent, and the route does not move. The report's own read decides what shows
   (coordinator decision of 2026-12-03 on hearsay-tools/squawk#4744).
@@ -411,11 +417,13 @@ preview loses 100 px of height to the two header rows.
   page or beside Session. Each report of the task is a tab. A subagent row and a supervised
   task's row open inside Activity. No sheet opens on the task page, and the Activity pages'
   drawer is 576 px wide.
-- Proof: a browser spec walks every tab in both modes at 1440 px, and with no side pane at
-  1024 px and 390 px. It reads the panes, the pressed state and the URL. A second browser
-  spec answers a question from the Question view in both modes, after it chose an option in
-  Session, and opens a subagent and a supervised task from their rows. Unit tests pin the case tables
-  below.
+- Proof: `task-side-pane.e2e.ts` walks every fixed tab and the PR, issue and report tabs in
+  both modes at 1440 px, and with no side pane at 1024 px and 390 px. It reads the panes, the
+  pressed state and the URL. `question-tab.e2e.ts` walks the Question tab and answers a
+  question from the Question view in both modes, after it chose an option in Session.
+  `task-side-pane.e2e.ts` and `agents-dock.e2e.ts` open a subagent from its row, and
+  `supervised-task-activity.e2e.ts` opens a supervised task from its row. Unit tests pin the
+  case tables below.
 - Failure: at 1024 px with the saved choice on, the switch does not render and `/tasks/:id/changes`
   shows Changes on the whole page with no Session pane.
 
@@ -457,6 +465,12 @@ preview loses 100 px of height to the two header rows.
   history entry, from any source, so links that agents already pasted keep working; another
   artifact stays in Files. `artifact publish` keeps printing the Files link. A report is what
   the Reports index counts: a published artifact whose name ends in `.html` or `.htm`.
+- Planner decision 2026-12-04 on the phase exit of epic hearsay-tools/squawk#4693: the last
+  slice (hearsay-tools/squawk#4800) carries the phase-exit edits. The Proof names the browser
+  specs that exist, and no one spec walks every tab. Unit tests pin the rows "Open
+  `/tasks/:id/question`; no question waits" (no endless `Loading the question…`) and "A
+  routed question waits" (the Question tab's dot). The tab row scrolls the active tab, the
+  one with `aria-current`, into view. The spec's status is done.
 - The sheets and the question, read on `main` at `c5e8f785e`:
   - `AskCard` has two surfaces. `transcript` renders the context inline above the card.
     `decision-zone` leaves the context out and opens `AskContextSheet` (`ask-card.tsx`,
@@ -573,10 +587,10 @@ and the run; no component masks the result.
 | The worktree is removed while `/tasks/:id/preview` shows | any | The same: `/tasks/:id`. The saved target stays, for a Continue that restores the worktree. |
 | Open `/tasks/:id/report/:reportId`, side pane off | any | The report, whole page. |
 | Open `/tasks/:id/report/:reportId`, side pane on, saved tab Changes | on, Changes | Session and the report. The saved tab stays Changes. |
-| Open `/tasks/:id/report/:reportId`; the task has no report with that id | any | The page goes to `/tasks/:id` with a replaced history entry, once a read of the whole report list that started after the route named the report has answered without it. A list read earlier never answers; a miss asks the server once. |
+| Open `/tasks/:id/report/:reportId`; the task has no report with that id | any | The page goes to `/tasks/:id` with a replaced history entry, once a read of the whole report list that started after the route named the report has answered without it. A list read earlier never answers; a miss asks the server once. One notice says "Report missing or deleted", with the report's title when the link carried it. |
 | Open `/tasks/:id/report/:reportId` for a new report; a list loaded earlier (cached, or read before the route named it) lacks it | any | No move. The list is read once more; it has the report, so its tab shows. Offline, after a failed read or while the read runs, nothing moves. |
-| Open `/tasks/:id/report/:reportId`; the read of the report list fails | any | No move. The report's own read decides what shows. |
-| Open `/tasks/:id/report/:reportId`; the Reports feature is absent | any | No move, no report tab, no reports request. The report's own read decides what shows. |
+| Open `/tasks/:id/report/:reportId`; the read of the report list fails | any | No move and no notice. The report's own read decides what shows. |
+| Open `/tasks/:id/report/:reportId`; the Reports feature is absent | any | No move, no notice, no report tab, no reports request. The report's own read decides what shows. |
 | A saved preview target names a server that is no longer registered | the target | The Preview chooser. Nothing starts: a restored target never carries `run`. |
 | An old `cez-preview-tasks` entry has `open: true` | the entry | The field is not read. The route decides if Preview shows. |
 | `cez-split-workbench` is `on` from an older version | not read | Side pane off. |
