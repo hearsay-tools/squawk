@@ -1221,6 +1221,47 @@ describe('TaskThreadRoute', () => {
     expect(document.querySelector('[data-route="task-thread"]')).not.toBeNull()
   })
 
+  it('opens the Activity popover from a click while history is pending and keeps it open once history loads', async () => {
+    let resolveHistory!: (response: Response) => void
+    const pendingHistory = new Promise<Response>((resolve) => {
+      resolveHistory = resolve
+    })
+    const record = run(RUN_STATUS.done, {
+      id: 'r1',
+      costUsd: 5.03,
+      steps: [{ id: 'task', name: 'Done', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 }],
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const path = String(input).replace('?archived=recent', '')
+        if (path === '/api/v1/runs/r1/history') return pendingHistory
+        const history = historyBodyFor(path, 'r1')
+        const body =
+          history !== undefined ? history : path === '/api/v1/runs/r1' ? record : path === '/api/v1/health' ? {} : []
+        return Promise.resolve(
+          new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
+        )
+      }),
+    )
+    renderRoute('r1')
+    const trigger = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-slot="run-activity-trigger"]')
+      expect(button).not.toBeNull()
+      return button!
+    })
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]')).not.toBeNull()
+
+    resolveHistory(
+      new Response(JSON.stringify(EMPTY_HISTORY_PAGE), { status: 200, headers: { 'content-type': 'application/json' } }),
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="thread-transcript"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="run-activity-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[data-slot="run-activity-popover"] [data-slot="run-activity-dock"]')).not.toBeNull()
+  })
+
   it('renders the auto-resume hint from what GET /runs/:id actually answers', async () => {
     // The whole path, not just the component: the record shape is copied verbatim from a live
     // `GET /api/v1/runs/:id` after a `mock:limit` run, so a field that survives the server but

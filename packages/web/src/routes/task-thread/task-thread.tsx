@@ -80,6 +80,8 @@ export function TaskThreadRoute() {
   const { id } = useParams<{ id: string }>()
   const { run, history, thread, currentThread } = useTaskThreads(id)
   const paneKind = useSplitPaneKind()
+  const activityInteractive = paneKind !== 'activity'
+  const { open: activityOpen, setOpen: setActivityOpen } = useActivityPopoverState(run.data?.id ?? id ?? '', activityInteractive)
 
   const suppressAutoRead = useRef<string | undefined>(undefined)
   // Registered before the loading returns below: the header above the split offers Mark unread
@@ -127,46 +129,34 @@ export function TaskThreadRoute() {
     )
   }
 
-  if (history.isPending) {
-    const interactive = paneKind !== 'activity'
-    return (
-      <>
-        <SessionHeaderPortal
-          desktop={
-            <DesktopActivityHeaderControl
-              run={run.data}
-              thread={thread}
-              currentThread={currentThread}
-              currentComplete={false}
-              interactive={interactive}
-              open={false}
-              onOpenChange={() => {}}
-            />
-          }
-          mobile={
-            <MobileActivityHeaderControl
-              run={run.data}
-              thread={thread}
-              currentThread={currentThread}
-              currentComplete={false}
-              interactive={interactive}
-              open={false}
-              onOpenChange={() => {}}
-            />
-          }
-        />
-        <ThreadLoading />
-      </>
-    )
+  const activityProps = {
+    run: run.data,
+    thread,
+    currentThread,
+    currentComplete: !history.isPending && history.currentComplete,
+    interactive: activityInteractive,
+    open: activityOpen,
+    onOpenChange: setActivityOpen,
   }
 
   return (
-    <ThreadView
-      run={run.data}
-      thread={thread}
-      currentThread={currentThread}
-      history={history}
-    />
+    <>
+      <SessionHeaderPortal
+        desktop={<DesktopActivityHeaderControl {...activityProps} />}
+        mobile={<MobileActivityHeaderControl {...activityProps} />}
+      />
+      {history.isPending ? (
+        <ThreadLoading />
+      ) : (
+        <ThreadView
+          run={run.data}
+          thread={thread}
+          currentThread={currentThread}
+          history={history}
+          portalActivity={false}
+        />
+      )}
+    </>
   )
 }
 
@@ -177,11 +167,15 @@ export function ThreadView({
   thread,
   currentThread = thread,
   history,
+  portalActivity = true,
 }: {
   run: ApiRun
   thread: ThreadState
   currentThread?: ThreadState
   history?: RunHistoryState | undefined
+  /** False when `TaskThreadRoute` owns the single header portal across `history.isPending` and
+   *  loaded renders so clicks during loading open the popover and survive into the loaded thread. */
+  portalActivity?: boolean
 }) {
   const { pendingAsk, transcriptAsk, pendingAskId, historyLoading } = pendingThreadAsk(history, currentThread)
   const attention = deriveAttention(run)
@@ -287,10 +281,12 @@ export function ThreadView({
       rootProps={{ 'data-run-id': run.id }}
       className="overflow-clip"
     >
-      <SessionHeaderPortal
-        desktop={<DesktopActivityHeaderControl {...activityControlProps} />}
-        mobile={<MobileActivityHeaderControl {...activityControlProps} />}
-      />
+      {portalActivity ? (
+        <SessionHeaderPortal
+          desktop={<DesktopActivityHeaderControl {...activityControlProps} />}
+          mobile={<MobileActivityHeaderControl {...activityControlProps} />}
+        />
+      ) : null}
 
       <div data-slot="thread-workspace">
         <div data-slot="thread-main">
