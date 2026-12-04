@@ -905,6 +905,48 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(document.querySelector('[data-slot="ask-resume-hint"]')?.textContent).toBe('Reopens the closed session.')
   })
 
+  it('supports folding in the desktop header when compact is explicitly false', () => {
+    function DesktopFoldHost() {
+      const [folded, setFolded] = useState(false)
+      return (
+        <AskCard
+          ask={{ ...twoQuestionAsk, context: 'Why it matters.' }}
+          run={activeRun}
+          surface="question"
+          replyMode
+          compact={false}
+          fold={{ folded, onFoldChange: setFolded }}
+        />
+      )
+    }
+    render(withRunners(<MemoryRouter><DesktopFoldHost /></MemoryRouter>))
+    const header = document.querySelector('[data-slot="ask-header"]')
+    expect(header?.hasAttribute('data-compact')).toBe(false)
+    expect(screen.getByText('Needs your answer').className).not.toContain('sr-only')
+    expect(document.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('1 of 2')
+    fireEvent.click(screen.getByRole('button', { name: 'Fold the question' }))
+    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /Which library\?/ }))
+    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')
+  })
+
+  it('keeps the heading visible in compact mode when Write a reply is off (Activity triage drawer)', () => {
+    render(withRunners(<MemoryRouter>
+      <AskCard
+        ask={{ ...twoQuestionAsk, context: 'Why it matters.' }}
+        run={activeRun}
+        surface="question"
+        replyMode={false}
+        compact
+        fold={{ folded: false, onFoldChange: () => {} }}
+      />
+    </MemoryRouter>))
+    expect(document.querySelector('[data-slot="ask-header"]')?.getAttribute('data-compact')).toBe('true')
+    expect(screen.getByText('Needs your answer').className).not.toContain('sr-only')
+    expect(document.querySelector('[data-slot="ask-step-indicator"]')?.className).not.toContain('sr-only')
+    expect(screen.getByRole('button', { name: 'Fold the question' })).toBeTruthy()
+  })
+
   it('has no fold control without the fold prop', () => {
     renderAsk({ ...singleAsk, placement: 'pinned' })
     expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()

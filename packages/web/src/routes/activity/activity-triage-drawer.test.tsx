@@ -207,10 +207,14 @@ describe('ActivityTriageDrawer inline resolution', () => {
     // The drawer's own body never scrolls the Question view: no padded scroller holds it.
     expect(drawer.querySelector('[data-slot="activity-triage-scroll"]')).toBeNull()
     expect(drawer.querySelector('[data-slot="activity-triage-body"]')?.className).not.toMatch(/overflow-y-auto/)
-    // The card keeps today's controls: the options, and no `Write a reply` mode.
+    // The card keeps today's controls: the options, fold for reading context, and no `Write a reply` mode.
     expect(within(drawer).getByRole('button', { name: 'Minimal' })).toBeTruthy()
     expect(drawer.querySelector('[data-slot="ask-mode-reply"]')).toBeNull()
     expect(within(drawer).queryByRole('textbox', { name: /reply/i })).toBeNull()
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Fold the question' }))
+    expect(view?.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
+    fireEvent.click(within(drawer).getByRole('button', { name: /Which approach should I take\?/ }))
+    expect(view?.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')
 
     fireEvent.click(within(drawer).getByRole('button', { name: 'Minimal' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

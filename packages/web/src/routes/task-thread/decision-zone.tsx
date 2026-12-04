@@ -78,10 +78,14 @@ export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
   return { phone, folded, open, setFolded }
 }
 
-/** The side pane's Question view: its card's first answer control, in the mode it shows. */
+/** The side pane's Question view: its card's first answer control, in the mode it shows. If the
+ *  view's card is folded to read context, open it synchronously first so focus lands on the form. */
 function questionViewControl(): HTMLElement | null {
   const card = document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"] [data-slot="ask-card"]')
   if (!card) return null
+  if (card.dataset.folded === 'true') {
+    card.querySelector<HTMLElement>('[data-slot="ask-folded-row"]')?.click()
+  }
   const reply = card.dataset.askMode === 'reply' ? card.querySelector<HTMLElement>('textarea:not(:disabled)') : null
   return reply ?? firstAnswerControl(card)
 }
@@ -245,6 +249,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             onShowOrigin={onShowOrigin}
             {...cardActions}
             fold={cardFold}
+            compact={fold.phone}
           />
         ) : null}
         {besideQuestion && pinnedAsk !== undefined ? (

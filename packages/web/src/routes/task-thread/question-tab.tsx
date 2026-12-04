@@ -3,6 +3,7 @@ import { useParams } from 'react-router'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { ReadingPage } from '@/components/page-shell'
+import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
 import { useNavigate } from '@/lib/project-router'
 
 import { useTaskThreads } from './activity-tab'
@@ -25,6 +26,7 @@ import { useFinishRun } from './use-finish-run'
  * to `/tasks/:id`.
  */
 export function TaskQuestionRoute() {
+  useKeyboardInsetVar()
   const { id } = useParams<{ id: string }>()
   const { run, history, currentThread } = useTaskThreads(id)
   const ask = history.isPending ? undefined : pinnedThreadAsk(history, currentThread)
