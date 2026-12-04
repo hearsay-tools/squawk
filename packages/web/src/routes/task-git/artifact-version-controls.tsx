@@ -6,20 +6,29 @@ import { useArtifacts } from '@/api/queries'
 import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { isHtmlPath } from '@/lib/html-report'
 
 import { formatFileSize } from './worktree-files'
 
 /** All published versions in the same artifact group, ordered oldest (`v1`) to newest (`vN`).
- *  Returns an empty list while loading, on error, or when no published artifact is shown. */
-export function useArtifactVersions(runId: string, artifact: PublishedArtifact | undefined): readonly PublishedArtifact[] {
+ *  Returns an empty list while loading, on error, or when no published artifact is shown.
+ *  Pass `{ htmlOnly: true }` in the report reader so mixed-format `--key` groups match the
+ *  HTML-only Reports shelf and never offer non-HTML snapshots the report tab cannot render. */
+export function useArtifactVersions(
+  runId: string,
+  artifact: PublishedArtifact | undefined,
+  options?: { htmlOnly?: boolean },
+): readonly PublishedArtifact[] {
   const list = useArtifacts(runId, artifact !== undefined)
+  const htmlOnly = options?.htmlOnly ?? false
   return useMemo(() => {
     if (!artifact || !Array.isArray(list.data?.artifacts)) return []
-    const group = groupArtifacts(list.data.artifacts).find(item =>
+    const candidates = htmlOnly ? list.data.artifacts.filter(item => isHtmlPath(item.name)) : list.data.artifacts
+    const group = groupArtifacts(candidates).find(item =>
       item.versions.some(version => version.id === artifact.id),
     )
     return group?.versions ?? []
-  }, [artifact, list.data])
+  }, [artifact, htmlOnly, list.data])
 }
 
 /** Accessible version switcher and one-click Latest jump for a multi-version artifact.

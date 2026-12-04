@@ -160,7 +160,7 @@ function ReportBar({ runId, file, name, source, onSource, onBack }: { runId: str
   const artifact = file?.artifact
   const location = useLocation()
   const navigate = useNavigate()
-  const versions = useArtifactVersions(runId, artifact)
+  const versions = useArtifactVersions(runId, artifact, { htmlOnly: true })
   return (
     <header data-slot="report-bar" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1 md:px-4">
       {onBack ? <Button variant="ghost" className="gap-1.5 px-2" onClick={onBack} aria-label="Back">

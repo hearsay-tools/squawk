@@ -233,10 +233,11 @@ describe('Back from the reader', () => {
 
   it('shows a version switcher and Latest jump when viewing an older snapshot of a multi-version report', async () => {
     const base = artifact(OTHER, 'plan.html')
-    const v1 = { ...base, size: 12 }
-    const v2 = { ...artifact(ID, 'plan.html'), createdAt: new Date(Date.parse(base.createdAt) + 300_000).toISOString(), size: 24 }
+    const v1 = { ...base, key: 'plan', size: 12 }
+    const nonHtml = { ...artifact('44444444-4444-4444-8444-444444444444', 'notes.md'), key: 'plan', createdAt: new Date(Date.parse(base.createdAt) + 150_000).toISOString(), size: 18 }
+    const v2 = { ...artifact(ID, 'plan.html'), key: 'plan', createdAt: new Date(Date.parse(base.createdAt) + 300_000).toISOString(), size: 24 }
     stubFetch({
-      '/api/v1/runs/r1/artifacts': () => json({ artifacts: [v1, v2] }),
+      '/api/v1/runs/r1/artifacts': () => json({ artifacts: [v1, nonHtml, v2] }),
       [`/api/v1/runs/r1/artifacts/${OTHER}`]: () => json({ ...file('plan.html', '<h1>Plan v1</h1>', OTHER), artifact: v1 }),
       [`/api/v1/runs/r1/artifacts/${ID}`]: () => json({ ...file('plan.html', '<h1>Plan v2</h1>', ID), artifact: v2 }),
     })
