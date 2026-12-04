@@ -12,8 +12,31 @@ import { seedRunners } from '@/test/runners.testkit'
 import {
   DesktopActivityHeaderControl,
   MobileActivityHeaderControl,
+  TaskHeaderActivity,
 } from './run-activity-header'
+import { SessionHeaderContext, useSessionHeaderSlots } from './session-header'
 import { reduceThread } from './thread-state'
+
+const mockHistory = {
+  visibleEvents: [] as RunEvent[],
+  currentEvents: [] as RunEvent[],
+  currentComplete: true,
+}
+
+vi.mock('@/api/run-history', () => ({
+  useRunHistory: () => ({
+    ...mockHistory,
+    isPending: false,
+    contextPending: false,
+    fallback: false,
+    hasOlder: false,
+    isFetchingOlder: false,
+    olderError: undefined,
+    loadOlder: async () => {},
+    jumpToLatest: async () => {},
+    retainedPages: 1,
+  }),
+}))
 
 vi.mock('@/api/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/queries')>()
@@ -202,5 +225,115 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     expect(trigger.lastElementChild?.tagName.toLowerCase()).toBe('svg')
     fireEvent.click(trigger)
     expect(onOpenChange).toHaveBeenCalledWith(true)
+  })
+
+  it('renders desktop inert chip without button, chevron, or popover when Activity is already open', () => {
+    const onOpenChange = vi.fn()
+    const thread = reduceThread(subagentEvents)
+    const { container } = render(wrap(
+      <DesktopActivityHeaderControl
+        run={makeRun({ status: RUN_STATUS.done, steps: [{ id: 'task', name: 'Done', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 }] })}
+        thread={thread}
+        currentThread={thread}
+        currentComplete
+        interactive={false}
+        open={false}
+        onOpenChange={onOpenChange}
+      />,
+    ))
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(container.querySelector('[data-slot="run-activity-trigger"]')).toBeNull()
+    expect(container.querySelector('[data-slot="run-status-chevron-room"]')).toBeNull()
+    const chip = container.querySelector('[data-slot="run-activity-chip"]')!
+    expect(chip).not.toBeNull()
+    expect(chip.tagName).toBe('SPAN')
+    expect(chip.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('Incomplete')
+    expect(chip.querySelector('[data-slot="activity-subagents-badge"]')?.textContent).toBe('0/1 agents')
+    expect(chip.querySelector('[data-slot="run-activity-cost"]')?.textContent).toBe('$0.42')
+    // No trailing chevron icon on the inert chip.
+    expect(chip.lastElementChild?.tagName.toLowerCase()).not.toBe('svg')
+    expect(document.querySelector('[data-slot="run-activity-popover"]')).toBeNull()
+  })
+
+  it('renders mobile inert status line without button, chevron, or popover when Activity is already open', () => {
+    const thread = reduceThread(subagentEvents)
+    const { container } = render(wrap(
+      <MobileActivityHeaderControl
+        run={makeRun()}
+        thread={thread}
+        currentThread={thread}
+        currentComplete
+        interactive={false}
+        open={false}
+        onOpenChange={() => {}}
+      />,
+    ))
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(container.querySelector('[data-slot="run-activity-trigger-mobile"]')).toBeNull()
+    const chip = container.querySelector('[data-slot="run-activity-chip-mobile"]')!
+    expect(chip).not.toBeNull()
+    expect(chip.tagName).toBe('SPAN')
+    expect(chip.querySelector('[data-slot="mobile-run-status"]')?.textContent).toBe('Running')
+    expect(chip.querySelector('[data-slot="activity-subagents-badge"]')?.textContent).toBe('0/1')
+    expect(chip.querySelector('[data-slot="run-activity-cost"]')?.textContent).toBe('$0.42')
+    expect(chip.lastElementChild?.tagName.toLowerCase()).not.toBe('svg')
+  })
+
+  it('TaskHeaderActivity portals the control into desktop or mobile slots and closes the popover when Activity opens', () => {
+    mockHistory.visibleEvents = []
+    mockHistory.currentEvents = []
+    mockHistory.currentComplete = true
+
+    function Harness({ run, interactive, mobile = false }: { run: ApiRun; interactive: boolean; mobile?: boolean }) {
+      const slots = useSessionHeaderSlots()
+      return (
+        <SessionHeaderContext.Provider value={slots.value}>
+          {mobile ? (
+            <span data-slot="mobile-status-room">
+              <span ref={slots.register.mobile} />
+            </span>
+          ) : (
+            <span data-slot="run-status-slot" ref={slots.register.desktop} />
+          )}
+          <TaskHeaderActivity run={run} interactive={interactive} />
+        </SessionHeaderContext.Provider>
+      )
+    }
+
+    const doneRun = makeRun({
+      status: RUN_STATUS.done,
+      costUsd: 5.03,
+      steps: [{ id: 'task', name: 'Done', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0 }],
+    })
+    const { rerender } = render(wrap(<Harness run={doneRun} interactive />))
+    const trigger = document.querySelector<HTMLButtonElement>('[data-slot="run-status-slot"] [data-slot="run-activity-trigger"]')!
+    expect(trigger).not.toBeNull()
+    expect(trigger.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('All complete')
+    expect(trigger.querySelector('[data-slot="run-activity-cost"]')?.textContent).toBe('$5.03')
+
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[data-slot="run-activity-popover"]')).not.toBeNull()
+
+    // Switching to Activity makes the slot inert and closes the popover.
+    rerender(wrap(<Harness run={doneRun} interactive={false} />))
+    expect(document.querySelector('[data-slot="run-activity-popover"]')).toBeNull()
+    expect(document.querySelector('[data-slot="run-activity-trigger"]')).toBeNull()
+    const chip = document.querySelector('[data-slot="run-status-slot"] [data-slot="run-activity-chip"]')!
+    expect(chip.querySelector('[data-slot="run-activity-status"]')?.textContent).toBe('All complete')
+    expect(chip.querySelector('[data-slot="run-activity-cost"]')?.textContent).toBe('$5.03')
+
+    // Leaving Activity restores the trigger closed (does not reopen the stale popover).
+    rerender(wrap(<Harness run={doneRun} interactive />))
+    const restored = document.querySelector<HTMLButtonElement>('[data-slot="run-status-slot"] [data-slot="run-activity-trigger"]')!
+    expect(restored.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[data-slot="run-activity-popover"]')).toBeNull()
+
+    // Mobile slot switches cleanly between interactive trigger and inert chip too.
+    rerender(wrap(<Harness run={doneRun} interactive mobile />))
+    expect(document.querySelector('[data-slot="mobile-status-room"] [data-slot="run-activity-trigger-mobile"]')).not.toBeNull()
+    rerender(wrap(<Harness run={doneRun} interactive={false} mobile />))
+    expect(document.querySelector('[data-slot="mobile-status-room"] [data-slot="run-activity-trigger-mobile"]')).toBeNull()
+    expect(document.querySelector('[data-slot="mobile-status-room"] [data-slot="run-activity-chip-mobile"]')).not.toBeNull()
   })
 })

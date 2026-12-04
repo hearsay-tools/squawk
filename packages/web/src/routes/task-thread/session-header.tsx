@@ -2,12 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom'
 
 /**
- * Where Session meets the run header (hearsay-tools/squawk#4695). The task layout renders the
- * header above the split, but two of its parts belong to Session: the Activity trigger needs
- * Session's thread state, and "Mark unread" must stop Session's auto-mark-read. So the header
- * renders empty status slots and Session portals its triggers into them; React context and state
- * follow the portal's React parent. Where Session is not mounted, the header shows the static
- * status chip.
+ * Where task views meet the run header (hearsay-tools/squawk#4695). The task layout renders the
+ * header above the split, and two of its parts connect to thread state: the Activity status
+ * control reads the reduced thread (portaled from Session while mounted, or from
+ * `TaskHeaderActivity` on other tabs), and "Mark unread" stops Session's auto-mark-read. So the
+ * header renders status slots and the active Activity producer portals its desktop and mobile
+ * controls into them; React context and state follow the portal's React parent.
  */
 export interface SessionHeaderSlots {
   desktop: HTMLElement | null

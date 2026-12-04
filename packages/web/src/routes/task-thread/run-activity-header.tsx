@@ -1,9 +1,10 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDownIcon } from '@/components/design-icons'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useHostOffline } from '@/api/host-connection'
 import { useRunRelationships } from '@/api/queries'
+import { useRunHistory } from '@/api/run-history'
 import { Pill } from '@/components/pill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -11,8 +12,9 @@ import { cn } from '@/lib/utils'
 import { ActivitySummary, type SummaryItem } from './activity-summary'
 import { RunActivityDock, useActivityStatusFacts } from './run-activity-dock'
 import { listsWorkers } from './run-relationships'
+import { SessionHeaderPortal } from './session-header'
 import { activeStepIndex, railSteps, stepGlyph } from './step-rail'
-import type { ThreadState } from './thread-state'
+import { reduceThread, type ThreadState } from './thread-state'
 
 export interface ThreadActivityProps {
   run: ApiRun
@@ -21,6 +23,23 @@ export interface ThreadActivityProps {
   currentComplete: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** False while the Activity view is already open (whole page or side pane): shows the same
+   *  status, icon and facts as a non-interactive chip without the chevron or popover. */
+  interactive?: boolean
+}
+
+/** The Activity popover closes when the task changes or the Activity view opens on screen. */
+export function useActivityPopoverState(runId: string, interactive: boolean) {
+  const [open, setOpen] = useState(false)
+  const [selectionRunId, setSelectionRunId] = useState(runId)
+  if (selectionRunId !== runId) {
+    setSelectionRunId(runId)
+    setOpen(false)
+  }
+  if (!interactive && open) {
+    setOpen(false)
+  }
+  return { open: interactive && open, setOpen }
 }
 
 function useHeaderActivityFacts(run: ApiRun, thread: ThreadState, currentThread: ThreadState, currentComplete: boolean) {
@@ -118,19 +137,50 @@ function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, short = 
 }
 
 /**
- * Desktop header Activity trigger (hearsay-tools/squawk#4374): Session portals it into `RunHeader`'s
- * status slot, and it opens the Activity popover at every desktop width. While the side pane shows
- * the Activity tab, the header shows the static chip instead (hearsay-tools/squawk#4726).
+ * Desktop header Activity control (hearsay-tools/squawk#4374): portaled into `RunHeader`'s
+ * status slot on every task tab (from Session while mounted, or `TaskHeaderActivity` on other
+ * tabs). Opens the Activity popover at every desktop width; while Activity is already open on
+ * the whole page or in the side pane (`interactive={false}`), renders the same status, icon and
+ * facts as an inert chip without the chevron or hover chrome.
  *
- * The slot takes the width the title leaves (`run-header.css`), and the button takes the width of
- * what it shows. The status and the chevron always show; the summary shows the facts that fit in
- * the slot.
+ * The slot takes the width the title leaves (`run-header.css`), and the control takes the width
+ * of what it shows. The status (and chevron when interactive) always show; the summary shows the
+ * facts that fit in the slot.
  */
 export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
-  const { run, thread, currentThread, currentComplete, open } = props
+  const { run, thread, currentThread, currentComplete, open, interactive = true } = props
   const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
   const label = triggerAriaLabel(facts)
   const statusColor = facts.allComplete ? 'text-semantic-green' : facts.failed ? 'text-semantic-red' : 'text-foreground'
+
+  const content = (
+    <>
+      <span data-slot="pill" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+        {facts.glyph}
+        <span data-slot="run-activity-status" className={statusColor}>
+          <span data-slot="run-activity-status-label">{facts.statusText}</span>
+        </span>
+      </span>
+      {/* The one grid track has a zero minimum: the facts add nothing to the smallest width of
+          the control, so the slot can shrink until only the status (and chevron when interactive)
+          show. The negative margin returns the gap; the summary puts it back before its first
+          shown fact (`lead`). */}
+      <span className="-ms-2 grid min-w-0 grid-cols-[minmax(0,max-content)]">
+        <ActivitySummary items={triggerFacts(facts)} lead={8} room="[data-slot='run-status-slot']" />
+      </span>
+    </>
+  )
+
+  if (!interactive) {
+    return (
+      <span
+        data-slot="run-activity-chip"
+        className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-border/60 bg-card px-3 py-1 text-[12px] font-medium text-foreground"
+      >
+        {content}
+      </span>
+    )
+  }
 
   const button = (
     <button
@@ -144,19 +194,7 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
         open && 'border-accent-strong/60',
       )}
     >
-      <span data-slot="pill" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-        {facts.glyph}
-        <span data-slot="run-activity-status" className={statusColor}>
-          <span data-slot="run-activity-status-label">{facts.statusText}</span>
-        </span>
-      </span>
-      {/* The one grid track has a zero minimum: the facts add nothing to the smallest width of
-          the button, so the slot can shrink until only the status and the chevron show. The
-          negative margin returns the button's gap; the summary puts it back before its first
-          shown fact (`lead`). */}
-      <span className="-ms-2 grid min-w-0 grid-cols-[minmax(0,max-content)]">
-        <ActivitySummary items={triggerFacts(facts)} lead={8} room="[data-slot='run-status-slot']" />
-      </span>
+      {content}
       <ChevronDownIcon
         aria-hidden="true"
         className={cn(
@@ -185,19 +223,47 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
 export const MOBILE_STATUS_ROOM = "[data-slot='mobile-status-room']"
 
 /**
- * Phone Activity trigger (hearsay-tools/squawk#4581): the status line under the title in the
- * shell's top bar, on the Session tab. The status pill, then the facts, then a chevron; the facts
- * are the desktop trigger's `ActivitySummary`, so whole facts leave in the same order when the line
- * is full. The line keeps the 18px height of the static pill it replaces. The button's own box is
- * the 44px hit area: negative margins let it reach 18px up over the title (not a control) and 8px
- * down into the bar's padding, and its padding puts the line back where the pill was.
+ * Phone Activity control (hearsay-tools/squawk#4581): the status line under the title in the
+ * shell's top bar, on every task tab. The status pill, then the facts, then a chevron when
+ * interactive; the facts are the desktop trigger's `ActivitySummary`, so whole facts leave in
+ * the same order when the line is full. The line keeps the 18px height of the static pill it
+ * replaces. When interactive, the button's own box is the 44px hit area: negative margins let it
+ * reach 18px up over the title (not a control) and 8px down into the bar's padding, and its
+ * padding puts the line back where the pill was. On the Activity tab (`interactive={false}`), the
+ * same status pill and facts render inert without a button or chevron.
  */
 export function MobileActivityHeaderControl(props: ThreadActivityProps) {
-  const { run, thread, currentThread, currentComplete, open } = props
+  const { run, thread, currentThread, currentComplete, open, interactive = true } = props
   const facts = useHeaderActivityFacts(run, thread, currentThread, currentComplete)
   const hostOffline = useHostOffline()
   const label = triggerAriaLabel(facts)
   const { attention } = facts.line
+
+  const content = (
+    <>
+      {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
+          out of the column, but only once every fact has left: the facts' track shrinks first. */}
+      <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4">
+        <span data-slot="run-activity-status-label" className="truncate">{facts.line.label}</span>
+      </Pill>
+      {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
+          line; the summary puts the gap back before its first shown fact (`lead`). */}
+      <span className="-ms-1.5 grid min-w-0 shrink-[1000] grid-cols-[minmax(0,max-content)]">
+        <ActivitySummary items={triggerFacts(facts, true)} lead={6} room={MOBILE_STATUS_ROOM} className="h-[18px] gap-1.5 text-xs" />
+      </span>
+    </>
+  )
+
+  if (!interactive) {
+    return (
+      <span
+        data-slot="run-activity-chip-mobile"
+        className="inline-flex max-w-full min-w-0 items-center gap-1.5 md:hidden"
+      >
+        {content}
+      </span>
+    )
+  }
 
   return (
     <ActivityPopover
@@ -217,16 +283,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
           'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring',
         )}
       >
-        {/* A long status ("Waiting for worker replies") truncates rather than push the chevron
-            out of the column, but only once every fact has left: the facts' track shrinks first. */}
-        <Pill data-slot="mobile-run-status" dot={attention.tone} shape={attention.shape} pulse={attention.pulse && !hostOffline} className="min-w-0 px-2 py-px text-xs leading-4">
-          <span data-slot="run-activity-status-label" className="truncate">{facts.line.label}</span>
-        </Pill>
-        {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
-            line; the summary puts the gap back before its first shown fact (`lead`). */}
-        <span className="-ms-1.5 grid min-w-0 shrink-[1000] grid-cols-[minmax(0,max-content)]">
-          <ActivitySummary items={triggerFacts(facts, true)} lead={6} room={MOBILE_STATUS_ROOM} className="h-[18px] gap-1.5 text-xs" />
-        </span>
+        {content}
         <ChevronDownIcon
           aria-hidden="true"
           className={cn(
@@ -236,5 +293,30 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
         />
       </button>
     </ActivityPopover>
+  )
+}
+
+/** Portals the Activity header control into `RunHeader`'s status slots on tabs where Session is
+ *  not mounted, so every task tab shares one consistent status, facts and popover. */
+export function TaskHeaderActivity({ run, interactive }: { run: ApiRun; interactive: boolean }) {
+  const history = useRunHistory(run.id)
+  const activeTurn = run.status === 'running'
+  const thread = useMemo(() => reduceThread(history.visibleEvents, { activeTurn }), [history.visibleEvents, activeTurn])
+  const currentThread = useMemo(() => reduceThread(history.currentEvents, { activeTurn }), [history.currentEvents, activeTurn])
+  const { open, setOpen } = useActivityPopoverState(run.id, interactive)
+  const props: ThreadActivityProps = {
+    run,
+    thread,
+    currentThread,
+    currentComplete: history.currentComplete,
+    interactive,
+    open,
+    onOpenChange: setOpen,
+  }
+  return (
+    <SessionHeaderPortal
+      desktop={<DesktopActivityHeaderControl {...props} />}
+      mobile={<MobileActivityHeaderControl {...props} />}
+    />
   )
 }

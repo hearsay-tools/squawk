@@ -157,6 +157,7 @@ vi.mock('./preview-pane', () => ({
 
 import { SessionHeaderPortal, useSessionMarkedUnread, type SessionHeaderRegister } from '../session-header'
 import { TaskActivityView } from '../activity-tab'
+import { useSplitPaneKind } from './preview-split'
 
 vi.mock('../review-strip', () => ({
   ReviewStrip: ({ run }: { run: { id: string } }) => <section data-slot="review-strip">review strip for {run.id}</section>,
@@ -231,6 +232,14 @@ vi.mock('../run-header', () => ({
       {sidePane ? <button type="button" aria-pressed={sidePane.on} onClick={() => sidePane.onChange(!sidePane.on)}>Side pane</button> : null}
     </header>
   },
+  TaskHeaderActivity: ({ interactive }: { run: { id: string }; interactive: boolean }) => (
+    <SessionHeaderPortal
+      desktop={interactive
+        ? <button type="button">Task activity</button>
+        : <span data-testid="activity-chip">Task activity</span>}
+      mobile={null}
+    />
+  ),
 }))
 
 import { previewCapability, TaskPreviewLayout } from './task-preview-layout'
@@ -293,8 +302,14 @@ const SPAWN_AGENT_1 = {
 
 function SessionTab() {
   useSessionMarkedUnread(() => state.markedUnread.push('session'))
+  const paneKind = useSplitPaneKind()
   return <>
-    <SessionHeaderPortal desktop={<button type="button">Session activity</button>} mobile={null} />
+    <SessionHeaderPortal
+      desktop={paneKind === 'activity'
+        ? <span data-testid="activity-chip">Session activity</span>
+        : <button type="button">Session activity</button>}
+      mobile={null}
+    />
     <Tab name="session" />
   </>
 }
@@ -593,12 +608,13 @@ describe('the run header above the split (hearsay-tools/squawk#4695)', () => {
     expect((await screen.findByTestId('header')).dataset.tab).toBe(tab)
   })
 
-  it("puts Session's Activity trigger in the header's status slot; another tab shows the static chip", async () => {
+  it("puts the interactive Activity trigger in the header's status slot on Session and other non-Activity tabs", async () => {
     renderAt('/tasks/r1')
     const slot = await screen.findByTestId('status-slot')
     expect((await screen.findByRole('button', { name: 'Session activity' })).parentElement).toBe(slot)
     go('/tasks/r1/changes')
-    expect(screen.getByTestId('static-chip')).toBeTruthy()
+    expect((await screen.findByRole('button', { name: 'Task activity' })).parentElement).toBe(slot)
+    expect(screen.queryByTestId('static-chip')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Session activity' })).toBeNull()
   })
 
@@ -757,19 +773,20 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   const activityPage = () => document.querySelector('[data-slot="activity-page"]')
   const divider = () => document.querySelector('[data-slot="preview-divider"]')
 
-  it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the static chip', async () => {
+  it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the inert Activity chip', async () => {
     renderAt('/tasks/r1/activity')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(activityPage()?.querySelector('[data-presentation="panel"]')).not.toBeNull()
     expect(header().dataset.tab).toBe('activity')
     expect(header().dataset.beside).toBe('false')
-    expect(screen.getByTestId('static-chip')).toBeTruthy()
+    expect(screen.getByTestId('activity-chip').textContent).toBe('Task activity')
+    expect(screen.queryByRole('button', { name: /^(Session|Task) activity$/ })).toBeNull()
     expect(switchButton()?.getAttribute('aria-pressed')).toBe('false')
     expect(sidePane()).toBeNull()
     expect(sessionMounts()).toBe(0)
   })
 
-  it('switch on: Activity beside Session becomes the saved side tab; Session never remounts, and the pill is the static chip only while Activity shows', async () => {
+  it('switch on: Activity beside Session becomes the saved side tab; Session never remounts, and the pill is the inert Activity chip only while Activity shows', async () => {
     renderAt('/tasks/r1')
     fireEvent.click(await screen.findByRole('button', { name: 'Side pane' }))
     await screen.findByText('changes pane for r1')
@@ -783,7 +800,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expect(header().dataset.tab).toBe('activity')
     expect(header().dataset.beside).toBe('true')
     expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
-    expect(screen.getByTestId('static-chip')).toBeTruthy()
+    expect(screen.getByTestId('activity-chip').textContent).toBe('Session activity')
     expect(screen.queryByRole('button', { name: 'Session activity' })).toBeNull()
     expect(screen.getByTestId('tab').textContent).toBe('session')
 

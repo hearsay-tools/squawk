@@ -37,12 +37,19 @@ const TaskThreadRoute = lazy(() => import('../task-thread').then(module => ({ de
  *  variable read could leave the header empty for good: in a transition React can render the
  *  header, wait on the gate, and replay only the gate once the chunk loads
  *  (hearsay-tools/squawk#4755). */
-let loadedRunHeader: typeof import('../run-header').RunHeader | undefined
+type RunHeaderModule = {
+  RunHeader: typeof import('../run-header').RunHeader
+  TaskHeaderActivity: typeof import('../run-header').TaskHeaderActivity | undefined
+}
+let loadedRunHeader: RunHeaderModule | undefined
 let runHeaderChunk: Promise<void> | undefined
 const runHeaderListeners = new Set<() => void>()
 function loadRunHeader(): Promise<void> {
   runHeaderChunk ??= import('../run-header').then(module => {
-    loadedRunHeader = module.RunHeader
+    loadedRunHeader = {
+      RunHeader: module.RunHeader,
+      TaskHeaderActivity: Object.hasOwn(module, 'TaskHeaderActivity') ? module.TaskHeaderActivity : undefined,
+    }
     for (const listener of runHeaderListeners) listener()
   })
   return runHeaderChunk
@@ -350,24 +357,34 @@ function TaskHeader({ run, page, item, reportTabs, preview, question, onSwitch, 
   register: SessionHeaderRegister
   onMarkedUnread: () => void
 }) {
-  const RunHeader = useSyncExternalStore(subscribeRunHeader, readRunHeader)
-  if (!RunHeader) return null
+  const headerModule = useSyncExternalStore(subscribeRunHeader, readRunHeader)
+  if (!headerModule) return null
+  const { RunHeader, TaskHeaderActivity } = headerModule
+  const tab = headerTab(page, item)
+  const interactive = tab !== 'activity'
   // One header per task: its rename draft and menus belong to that run, never to the next.
-  return <RunHeader
-    key={run.id}
-    run={run}
-    tab={headerTab(page, item)}
-    sessionBeside={page.side !== null}
-    pinned={page.main === 'session' || page.preview === 'main' || page.route === 'question'}
-    // The pill opens the Activity popover where Session is mounted; while the side pane shows
-    // Activity it is the static chip (hearsay-tools/squawk#4726).
-    activity={page.main === 'session' && page.side !== 'activity' ? register : undefined}
-    onMarkedUnread={onMarkedUnread}
-    sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
-    previewTab={preview}
-    questionTab={question}
-    reportTabs={reportTabs}
-  />
+  // Every task tab fills the header's status slots with the unified Activity control: Session
+  // portals it while mounted, and `TaskHeaderActivity` portals it on every other tab. While
+  // Activity is already visible (whole page or side pane), it renders the same status and facts
+  // as an inert chip without the chevron or popover.
+  return <>
+    <RunHeader
+      key={run.id}
+      run={run}
+      tab={tab}
+      sessionBeside={page.side !== null}
+      pinned={page.main === 'session' || page.preview === 'main' || page.route === 'question'}
+      activity={register}
+      onMarkedUnread={onMarkedUnread}
+      sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
+      previewTab={preview}
+      questionTab={question}
+      reportTabs={reportTabs}
+    />
+    {page.main !== 'session' && TaskHeaderActivity ? (
+      <TaskHeaderActivity key={`activity:${run.id}`} run={run} interactive={interactive} />
+    ) : null}
+  </>
 }
 
 /** The live preview, one mount per task: a pane carried over from another task would reopen its target here. */

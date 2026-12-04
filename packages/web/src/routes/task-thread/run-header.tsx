@@ -27,6 +27,7 @@ import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@
 import { StatusDot } from '@/components/status-dot'
 import { usePreviewPane } from './preview/preview-state'
 import type { SessionHeaderRegister } from './session-header'
+export { TaskHeaderActivity } from './run-activity-header'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -186,10 +187,10 @@ function WorkerParentLink({ run, compact = false }: { run: ApiRun; compact?: boo
 /** #281: Archive out of the kebab row, into one fixed header slot on all four tabs, so switching
  *  between Session, Changes, Commits and Files never moves it. A blocker shows the same manual
  *  Archive control beside its reason instead. Phones keep it in the kebab. */
-/** Desktop header status slot: where Session is mounted, the slot Session portals its Activity
- *  trigger into (`session-header.tsx`); elsewhere the static status pill. Each is a
- *  `run-status-slot`, which takes the width the title leaves and puts its content beside the
- *  actions (`run-header.css`). */
+/** Desktop header status slot: holds the portaled Activity control (`session-header.tsx`) when
+ *  mounted inside `TaskPreviewLayout`, or a fallback static status pill for bare renders. Each
+ *  is a `run-status-slot`, which takes the width the title leaves and puts its content beside
+ *  the actions (`run-header.css`). */
 function DesktopHeaderStatus({
   isDesktop,
   activitySlot,
@@ -204,21 +205,15 @@ function DesktopHeaderStatus({
   hostOffline: boolean
 }) {
   if (isDesktop && activitySlot) return <span ref={activitySlot} data-slot="run-status-slot" className="hidden" />
-  // The same chip box as the Activity trigger (hearsay-tools/squawk#4665), so the status keeps its
-  // height and place on every tab. It opens nothing and has no chevron: Session is not mounted
-  // (another tab with the side pane off), or the side pane already shows Activity beside it.
   return (
     <span data-slot="run-status-slot" className="hidden">
       <Pill
         dot={attention.tone}
         shape={attention.shape}
         pulse={attention.pulse && !hostOffline}
-        className="min-h-9 gap-1.5 border border-border bg-card px-3 py-1 text-[12px] text-foreground shadow-xs"
+        className="min-h-9 gap-1.5 border border-border/60 bg-card px-3 py-1 text-[12px] text-foreground"
       >
         {statusLineText(statusLine)}
-        {/* The trigger's chevron room, so the chip is never narrower than the trigger and the
-            title wraps at the same width on every tab. */}
-        <span aria-hidden="true" data-slot="run-status-chevron-room" className="ms-0.5 size-3.5 shrink-0" />
       </Pill>
     </span>
   )
@@ -254,10 +249,10 @@ function AutoArchiveNote({ run }: { run: ApiRun }) {
     : null
 }
 
-/** The phone status line under the title (hearsay-tools/squawk#4581): on the Session tab the slot
- *  Session portals its Activity trigger into, elsewhere the static status pill; then the Archived
- *  pill and the notifying mark. One line that never wraps: the trigger's facts leave first. The
- *  room is the column's width, which the trigger's facts measure against (`MOBILE_STATUS_ROOM`). */
+/** The phone status line under the title (hearsay-tools/squawk#4581): holds the portaled
+ *  Activity control on every task tab (or the fallback static status pill on bare renders), then
+ *  the Archived pill and the notifying mark. One line that never wraps: the facts leave first.
+ *  The room is the column's width, which the facts measure against (`MOBILE_STATUS_ROOM`). */
 function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
   run: ApiRun
   statusLine: ReturnType<typeof runStatusLine>

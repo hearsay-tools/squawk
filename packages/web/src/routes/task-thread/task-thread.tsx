@@ -1,7 +1,7 @@
 import './session-layout.css'
 import { deriveAttention } from '@/lib/attention'
 import { MessageSquareTextIcon, SearchXIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 
 import { Link } from '@/lib/project-router'
@@ -37,7 +37,7 @@ import { hasLiveSession, queuePosition } from './run-actions'
 import { useFinishRun } from './use-finish-run'
 import { useStopAction } from './stop-action'
 import { SessionHeaderPortal, useSessionMarkedUnread, useSessionRevealRequests } from './session-header'
-import { DesktopActivityHeaderControl, MobileActivityHeaderControl } from './run-activity-header'
+import { DesktopActivityHeaderControl, MobileActivityHeaderControl, useActivityPopoverState } from './run-activity-header'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
 import { useAskAnswer } from './ask-answer'
@@ -79,6 +79,7 @@ import {
 export function TaskThreadRoute() {
   const { id } = useParams<{ id: string }>()
   const { run, history, thread, currentThread } = useTaskThreads(id)
+  const paneKind = useSplitPaneKind()
 
   const suppressAutoRead = useRef<string | undefined>(undefined)
   // Registered before the loading returns below: the header above the split offers Mark unread
@@ -126,7 +127,38 @@ export function TaskThreadRoute() {
     )
   }
 
-  if (history.isPending) return <ThreadLoading />
+  if (history.isPending) {
+    const interactive = paneKind !== 'activity'
+    return (
+      <>
+        <SessionHeaderPortal
+          desktop={
+            <DesktopActivityHeaderControl
+              run={run.data}
+              thread={thread}
+              currentThread={currentThread}
+              currentComplete={false}
+              interactive={interactive}
+              open={false}
+              onOpenChange={() => {}}
+            />
+          }
+          mobile={
+            <MobileActivityHeaderControl
+              run={run.data}
+              thread={thread}
+              currentThread={currentThread}
+              currentComplete={false}
+              interactive={interactive}
+              open={false}
+              onOpenChange={() => {}}
+            />
+          }
+        />
+        <ThreadLoading />
+      </>
+    )
+  }
 
   return (
     <ThreadView
@@ -162,7 +194,11 @@ export function ThreadView({
   const needsAnswer = transcriptAsk || asksQuestion(run)
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
 
-  const { activityOpen, setActivityOpen } = useThreadChromeState(run.id)
+  // While the side pane shows the Question view, Session's card is its folded row (hearsay-tools/squawk#4711).
+  // While the side pane shows Activity, the header status chip stays inert without opening a duplicate popover.
+  const paneKind = useSplitPaneKind()
+  const activityInteractive = paneKind !== 'activity'
+  const { open: activityOpen, setOpen: setActivityOpen } = useActivityPopoverState(run.id, activityInteractive)
   const sendMessage = useSendMessage(run.id)
   const reply = useAskAnswer(run)
   const activeProvider = useActiveProviderAvailability(run)
@@ -175,8 +211,6 @@ export function ThreadView({
     [currentThread, sectionsAskId],
   )
   const pendingQuestions = pinnedAsk?.questions.length ?? 0
-  // While the side pane shows the Question view, Session's card is its folded row (hearsay-tools/squawk#4711).
-  const paneKind = useSplitPaneKind()
   const askFold = usePendingAskFold(pinnedAsk)
   const openAsk = askFold.open
   const sections = useMemo(
@@ -238,6 +272,7 @@ export function ThreadView({
     thread,
     currentThread,
     currentComplete,
+    interactive: activityInteractive,
     open: activityOpen,
     onOpenChange: setActivityOpen,
   }
@@ -313,17 +348,6 @@ export function ThreadView({
       </div>
     </ReadingPage>
   )
-}
-
-/** The Activity popover closes when the task changes. */
-function useThreadChromeState(runId: string) {
-  const [activityOpen, setActivityOpen] = useState(false)
-  const [selectionRunId, setSelectionRunId] = useState(runId)
-  if (selectionRunId !== runId) {
-    setSelectionRunId(runId)
-    setActivityOpen(false)
-  }
-  return { activityOpen, setActivityOpen }
 }
 
 function useQueuedMessageActions(
