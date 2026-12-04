@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { uuidFrom } from '../core/uuid-from.ts';
-import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { questionAnswerInputId, questionNoticeId } from './run/worker-questions.ts';
 import { askClosedEvent, type AskCloseEvent } from './run/pending-question-answer.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, semaphore, store, until } from './worker-wait-claude.testkit.ts';
-import { askedPair, eventsOf, said } from './worker-questions.testkit.ts';
+import { askedPair, eventsOf, queueLegacyReply, said } from './worker-questions.testkit.ts';
 
 /** Every way a pending ask closes while an answer to it waits in a queue (hearsay-tools/squawk#4779). */
 export const STALE_ANSWER_CLOSE_PATHS = ['operator-answer', 'supervisor-answer', 'finish', 'supersession', 'stop', 'deletion', 'restart-recovery'] as const;
@@ -42,29 +40,12 @@ export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): voi
     const closeEventByPath = (path: Exclude<ClosePath, 'deletion'>, askSeq: number) => askClosedEvent(closeByPath[path](askSeq));
 
     const queueAnswerInput = async (f: Pair, answerKind: Exclude<AnswerKind, 'operator-queued'>): Promise<string> => {
-      const now = new Date().toISOString();
       if (answerKind === 'worker-answer') {
         const queued = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: STALE_TEXT });
         expect(queued).toMatchObject({ workerId: f.w.id, askSeq: f.askSeq, state: 'queued' });
         return questionAnswerInputId(f.w.id, f.askSeq);
       }
-      const legacyReqId = uuidFrom(`worker-question:${f.w.id}:${f.askSeq}`);
-      const queuedId = randomUUID();
-      if (!eventsOf(f.w.id, 'worker-question-routed').some(event => event.askSeq === f.askSeq)) {
-        store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: legacyReqId, parentRunId: f.p.id });
-      }
-      if (answerKind === 'legacy-native-ask') {
-        store.commitWait(f.w.id, {
-          kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA['native-ask'],
-          registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: f.askSeq,
-        });
-      }
-      store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
-        id: queuedId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id,
-        text: STALE_TEXT, createdAt: now,
-        conversation: { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply', requestId: legacyReqId },
-      }]);
-      return queuedId;
+      return queueLegacyReply(f.w.id, f.p.id, f.askSeq, STALE_TEXT, answerKind === 'legacy-native-ask');
     };
 
     const runOperatorQueuedCell = async (f: Pair, closePath: Exclude<ClosePath, 'deletion'>): Promise<void> => {
@@ -119,27 +100,14 @@ export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): voi
       store.updateRun(child.id, { supervisorRunId: supervisorId });
       await until(() => eventsOf(child.id, 'supervisor-question-notified').length === 1 && store.getRun(child.id)?.status === 'waiting');
       const askSeq = eventsOf(child.id, 'ask.requested')[0]!.seq;
-      const now = new Date().toISOString();
-      const agentSource = agentInputSchema.shape.source.enum.agent;
       manager.cancel(child.id);
       await until(() => !manager.isActive(child.id));
       if (answerKind === 'operator-queued') {
-        store.updateRun(child.id, { continuationMessage: { id: 'continue-1', text: STALE_TEXT, origin: 'human', createdAt: now } });
+        store.updateRun(child.id, { continuationMessage: { id: 'continue-1', text: STALE_TEXT, origin: 'human', createdAt: new Date().toISOString() } });
       } else if (answerKind === 'worker-answer') {
-        store.commitAgentInputs(child.id, [{ id: questionAnswerInputId(child.id, askSeq), source: agentSource, parentRunId: supervisorId, text: STALE_TEXT, createdAt: now }]);
+        store.commitAgentInputs(child.id, [{ id: questionAnswerInputId(child.id, askSeq), source: agentInputSchema.shape.source.enum.agent, parentRunId: supervisorId, text: STALE_TEXT, createdAt: new Date().toISOString() }]);
       } else {
-        const legacyReqId = uuidFrom(`worker-question:${child.id}:${askSeq}`);
-        store.eventLog.appendEvent(child.id, { type: 'worker-question-routed', askSeq, messageId: legacyReqId, parentRunId: supervisorId });
-        if (answerKind === 'legacy-native-ask') {
-          store.commitWait(child.id, {
-            kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA['native-ask'],
-            registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq,
-          });
-        }
-        store.commitAgentInputs(child.id, [{
-          id: randomUUID(), source: agentSource, parentRunId: supervisorId, text: STALE_TEXT, createdAt: now,
-          conversation: { senderRunId: supervisorId, recipientRunId: child.id, kind: 'reply', requestId: legacyReqId },
-        }]);
+        queueLegacyReply(child.id, supervisorId, askSeq, STALE_TEXT, answerKind === 'legacy-native-ask');
       }
       manager.retirePendingQuestionNotice(child.id);
       expect(store.retention.deleteRun(child.id)).toBe(true);

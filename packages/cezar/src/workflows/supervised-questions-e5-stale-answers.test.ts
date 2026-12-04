@@ -2,11 +2,10 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { uuidFrom } from '../core/uuid-from.ts';
 import { questionAnswerInputId } from './run/worker-questions.ts';
 import { askClosedEvent, recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
 import { eventCheckpoint, restart, store, until } from './worker-wait-claude.testkit.ts';
-import { askedPair, eventsOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { askedPair, eventsOf, queueLegacyReply, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 import { describeStaleAnswerMatrix, saidCount } from './supervised-questions-e5-stale-matrix.testkit.ts';
 
 sealTestRunners();
@@ -22,15 +21,6 @@ describe('E5 S5 stale queued question answers: answer and finish closes (hearsay
     const AGENT = agentInputSchema.shape.source.enum.agent;
     const retiredFor = (runId: string, inputId: string) => eventsOf(runId, 'question-answer-retired').filter(event => event.inputId === inputId);
 
-    const legacyReply = (f: Awaited<ReturnType<typeof askedPair>>, id: string, text: string) => {
-      const requestId = uuidFrom(`worker-question:${f.w.id}:${f.askSeq}`);
-      if (!eventsOf(f.w.id, 'worker-question-routed').length) {
-        store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: requestId, parentRunId: f.p.id });
-      }
-      return { id, source: AGENT, parentRunId: f.p.id, text, createdAt: new Date().toISOString(),
-        conversation: { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply' as const, requestId } };
-    };
-
     it('replays the winning answer exactly once and retires the losing reply', async () => {
       const f = await askedPair();
       f.close();
@@ -41,9 +31,8 @@ describe('E5 S5 stale queued question answers: answer and finish closes (hearsay
       const loserId = randomUUID();
       recordQuestionAnswerBinding(store, f.w.id, winnerId, f.askSeq);
       store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []),
-        { id: winnerId, source: AGENT, parentRunId: f.p.id, text: 'mock:agent-echo Winning Answer', createdAt: new Date().toISOString() },
-        legacyReply(f, loserId, 'mock:agent-echo Losing Reply'),
-      ]);
+        { id: winnerId, source: AGENT, parentRunId: f.p.id, text: 'mock:agent-echo Winning Answer', createdAt: new Date().toISOString() }]);
+      queueLegacyReply(f.w.id, f.p.id, f.askSeq, 'mock:agent-echo Losing Reply', false, loserId);
       store.commitOutcome(f.w.id, { kind: 'delivered', inputIds: [winnerId], at: new Date().toISOString(), awaitingRead: true });
       store.eventLog.appendEvent(f.w.id, askClosedEvent({ type: 'human-input-delivered', askSeq: f.askSeq, source: 'parent', closingInputId: winnerId }));
       await restart(false, undefined, eventCheckpoint());
@@ -59,7 +48,7 @@ describe('E5 S5 stale queued question answers: answer and finish closes (hearsay
       f.close();
       // A pre-E5 `message reply` delivered and unread, its ask closed by a receipt with no record.
       const winnerId = randomUUID();
-      store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), legacyReply(f, winnerId, 'mock:agent-echo Winning Answer')]);
+      queueLegacyReply(f.w.id, f.p.id, f.askSeq, 'mock:agent-echo Winning Answer', false, winnerId);
       store.commitOutcome(f.w.id, { kind: 'delivered', inputIds: [winnerId], at: new Date().toISOString(), awaitingRead: true });
       store.eventLog.appendEvent(f.w.id, { type: 'human-input-delivered', askSeq: f.askSeq, source: 'parent' });
       await restart(false, undefined, eventCheckpoint());

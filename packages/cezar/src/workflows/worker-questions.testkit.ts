@@ -13,6 +13,8 @@ import { setRunStatus, hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { uuidFrom } from '../core/uuid-from.ts';
 import { questionAnswerInputId, questionNoticeProjectionId } from './run/worker-questions.ts';
 import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
 
@@ -107,6 +109,24 @@ export function queueAcceptedAnswer(f: { w: { id: string }; p: { id: string }; a
   store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
     id: f.answerInputId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text, createdAt: new Date().toISOString(),
   }]);
+}
+
+/** A pre-E5 queued `message reply` to `askSeq`: its routing event once per ask, a `native-ask`
+ *  human wait when `nativeAsk`, and the reply input. Returns the reply's input ID. */
+export function queueLegacyReply(taskId: string, supervisorId: string, askSeq: number, text: string, nativeAsk = false, id: string = randomUUID()): string {
+  const requestId = uuidFrom(`worker-question:${taskId}:${askSeq}`);
+  const now = new Date().toISOString();
+  if (!eventsOf(taskId, 'worker-question-routed').some(event => event.askSeq === askSeq)) {
+    store.eventLog.appendEvent(taskId, { type: 'worker-question-routed', askSeq, messageId: requestId, parentRunId: supervisorId });
+  }
+  if (nativeAsk) {
+    store.commitWait(taskId, { kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA['native-ask'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq });
+  }
+  store.commitAgentInputs(taskId, [...(store.getRun(taskId)?.agentInputs ?? []), {
+    id, source: agentInputSchema.shape.source.enum.agent, parentRunId: supervisorId, text, createdAt: now,
+    conversation: { senderRunId: supervisorId, recipientRunId: taskId, kind: 'reply', requestId },
+  }]);
+  return id;
 }
 
 export const answered = (runId: string) => eventsOf(runId, 'human-input-delivered').filter(event => event.source === 'parent');

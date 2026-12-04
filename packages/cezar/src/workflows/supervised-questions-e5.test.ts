@@ -1,15 +1,13 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { workerOperationSchema } from '@open-mercato/cezar-contract/delegation';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { uuidFrom } from '../core/uuid-from.ts';
-import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { questionAnswerInputId, questionNoticeId } from './run/worker-questions.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { delegatingParent, eventCheckpoint, manager, restart, semaphore, store, toolGenerationOf, until, work, worker } from './worker-wait-claude.testkit.ts';
-import { answered, askedPair, conversationOf, eventsOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { answered, askedPair, conversationOf, eventsOf, queueLegacyReply, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -134,71 +132,48 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
       manager.enqueueOwnedRun(w.id);
       await until(() => store.getRun(w.id)?.status === 'waiting');
 
-      // Case A: Saved pre-E5 routed ask answered directly by operator -> closes RequestOutcome and unblocks cezar_done.
-      const askA = store.eventLog.appendEvent(w.id, {
-        type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Choice', question: 'Pick A or B?' }],
-      });
-      const legacyIdA = uuidFrom(`worker-question:${w.id}:${askA.seq}`);
-      store.eventLog.appendEvent(w.id, { type: 'worker-question-routed', askSeq: askA.seq, messageId: legacyIdA, parentRunId: p.id });
-      const now = new Date().toISOString();
-      store.commitConversation(p.id, {
-        messages: [{
-          id: legacyIdA, senderRunId: w.id, recipientRunId: p.id,
-          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-          kind: 'request', text: 'Legacy routed ask A', createdAt: now, requestHash: 'a'.repeat(64), state: 'accepted',
-          question: { questions: [{ header: 'Choice', question: 'Pick A or B?' }] },
-        }],
-        outcomes: [],
-      });
+      // A saved pre-E5 routed ask: its routing event and its accepted request in the parent's ledger.
+      const legacyAsk = (choice: string) => {
+        const question = { header: 'Choice', question: `Pick ${choice}?` };
+        const askSeq = store.eventLog.appendEvent(w.id, { type: 'ask.requested', requestId: randomUUID(), questions: [question] }).seq;
+        const legacyId = uuidFrom(`worker-question:${w.id}:${askSeq}`);
+        store.eventLog.appendEvent(w.id, { type: 'worker-question-routed', askSeq, messageId: legacyId, parentRunId: p.id });
+        const state = conversationOf(p.id);
+        store.commitConversation(p.id, {
+          messages: [...(state?.messages ?? []), {
+            id: legacyId, senderRunId: w.id, recipientRunId: p.id,
+            // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+            kind: 'request', text: `Legacy routed ask ${choice}`, createdAt: new Date().toISOString(), requestHash: choice[0]!.toLowerCase().repeat(64), state: 'accepted',
+            question: { questions: [question] },
+          }],
+          outcomes: state?.outcomes ?? [],
+        });
+        return { askSeq, legacyId };
+      };
+
+      // Case A: answered directly by the operator -> closes RequestOutcome and unblocks cezar_done.
+      const a = legacyAsk('A or B');
       expect(manager.sendMessage(w.id, [{ type: 'text', text: 'mock:agent-echo Operator chose A' }])).toBe(true);
-      await until(() => eventsOf(w.id, 'human-input-delivered').some(e => e.askSeq === askA.seq));
-      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: legacyIdA, status: 'completed-without-reply' }));
-      // cezar_done no longer refuses with worker_questions or requests_unanswered for legacyIdA.
+      await until(() => eventsOf(w.id, 'human-input-delivered').some(e => e.askSeq === a.askSeq));
+      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: a.legacyId, status: 'completed-without-reply' }));
+      // cezar_done no longer refuses with worker_questions or requests_unanswered for a.legacyId.
       const doneAnswer = await manager.squawkToolHandlers(p.id, toolGenerationOf(p.id)).finishTurn({}, new AbortController().signal);
       expect(doneAnswer.ok === false && doneAnswer.code).toBe('workers_outstanding');
 
-      // Case B: Saved pre-E5 routed ask answered by legacy `message reply`.
-      const askB = store.eventLog.appendEvent(w.id, {
-        type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Choice', question: 'Pick C or D?' }],
-      });
-      const legacyIdB = uuidFrom(`worker-question:${w.id}:${askB.seq}`);
-      store.eventLog.appendEvent(w.id, { type: 'worker-question-routed', askSeq: askB.seq, messageId: legacyIdB, parentRunId: p.id });
-      const stateAfterA = conversationOf(p.id)!;
-      store.commitConversation(p.id, {
-        messages: [...stateAfterA.messages, {
-          id: legacyIdB, senderRunId: w.id, recipientRunId: p.id,
-          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-          kind: 'request', text: 'Legacy routed ask B', createdAt: now, requestHash: 'b'.repeat(64), state: 'accepted',
-          question: { questions: [{ header: 'Choice', question: 'Pick C or D?' }] },
-        }],
-        outcomes: stateAfterA.outcomes,
-      });
-      await service.send(callerFor(p.id), { id: randomUUID(), recipientRunId: w.id, kind: 'reply', requestId: legacyIdB, text: 'mock:agent-echo Parent chose C', timeoutSeconds: 600 });
-      await until(() => answered(w.id).some(e => e.askSeq === askB.seq));
+      // Case B: answered by legacy `message reply`.
+      const b = legacyAsk('C or D');
+      await service.send(callerFor(p.id), { id: randomUUID(), recipientRunId: w.id, kind: 'reply', requestId: b.legacyId, text: 'mock:agent-echo Parent chose C', timeoutSeconds: 600 });
+      await until(() => answered(w.id).some(e => e.askSeq === b.askSeq));
       await until(() => said(w.id, 'Parent chose C'));
-      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: legacyIdB, status: 'replied' }));
-      expect(conversationOf(p.id)?.outcomes.filter(outcome => outcome.requestId === legacyIdB)).toHaveLength(1);
+      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: b.legacyId, status: 'replied' }));
+      expect(conversationOf(p.id)?.outcomes.filter(outcome => outcome.requestId === b.legacyId)).toHaveLength(1);
 
-      // Case C: Saved pre-E5 routed ask answered by `worker answer` -> closes RequestOutcome.
-      const askC = store.eventLog.appendEvent(w.id, {
-        type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Choice', question: 'Pick E or F?' }],
-      });
-      const legacyIdC = uuidFrom(`worker-question:${w.id}:${askC.seq}`);
-      store.eventLog.appendEvent(w.id, { type: 'worker-question-routed', askSeq: askC.seq, messageId: legacyIdC, parentRunId: p.id });
-      const stateAfterB = conversationOf(p.id)!;
-      store.commitConversation(p.id, {
-        messages: [...stateAfterB.messages, {
-          id: legacyIdC, senderRunId: w.id, recipientRunId: p.id,
-          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-          kind: 'request', text: 'Legacy routed ask C', createdAt: now, requestHash: 'c'.repeat(64), state: 'accepted',
-          question: { questions: [{ header: 'Choice', question: 'Pick E or F?' }] },
-        }],
-        outcomes: stateAfterB.outcomes,
-      });
-      await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq: askC.seq, text: 'mock:agent-echo Parent chose E' });
-      await until(() => answered(w.id).some(e => e.askSeq === askC.seq));
+      // Case C: answered by `worker answer` -> closes RequestOutcome.
+      const c = legacyAsk('E or F');
+      await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq: c.askSeq, text: 'mock:agent-echo Parent chose E' });
+      await until(() => answered(w.id).some(e => e.askSeq === c.askSeq));
       await until(() => said(w.id, 'Parent chose E'));
-      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: legacyIdC, status: 'completed-without-reply' }));
+      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: c.legacyId, status: 'completed-without-reply' }));
     } finally { close(); }
   });
 
@@ -206,21 +181,9 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     const f = await askedPair();
     f.close();
     const askSeq = f.askSeq;
-    const legacyId = uuidFrom(`worker-question:${f.w.id}:${askSeq}`);
-    const replyId = randomUUID();
-    const now = new Date().toISOString();
-    // Simulate a pre-E5 routed ask with a via: 'native-ask' open human wait and a queued `message reply`
+    // A pre-E5 routed ask with a `via: 'native-ask'` open human wait and a queued `message reply`
     // in worker.agentInputs (without touching the conversation ledger).
-    store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq, messageId: legacyId, parentRunId: f.p.id });
-    store.commitWait(f.w.id, {
-      kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA['native-ask'],
-      registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq,
-    });
-    store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
-      id: replyId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id,
-      text: 'mock:agent-echo Pre-upgrade queued reply', createdAt: now,
-      conversation: { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply', requestId: legacyId },
-    }]);
+    queueLegacyReply(f.w.id, f.p.id, askSeq, 'mock:agent-echo Pre-upgrade queued reply', true);
     await restart(false, undefined, eventCheckpoint());
     await until(() => answered(f.w.id).length === 1);
     await until(() => said(f.w.id, 'Pre-upgrade queued reply'));
