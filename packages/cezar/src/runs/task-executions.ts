@@ -73,6 +73,10 @@ export class TaskExecutionsTopic implements TaskExecutions {
     readWorkerProcesses: (id, generation) => this.readTaskProcesses(id, generation),
   });
 
+  /** Generations whose `.processes.json` was written by this process just before `.execution.json`
+   *  failed transiently and whose immediate rollback also failed; cleaned on next admission/delete. */
+  private readonly failedStartGenerations = new Set<string>();
+
   constructor(private readonly dataDir: string, private readonly state: TaskExecutionsState) {}
 
   executionPath(id: string, write = false): string {
@@ -107,18 +111,46 @@ export class TaskExecutionsTopic implements TaskExecutions {
   }
 
   /** Whether `.processes.json` is a torn start (generation differs from `.execution.json`, dead
-   *  controller with startToken on POSIX, and all recorded processes provably dead, E4 B1). */
+   *  controller with startToken on POSIX, and all recorded processes provably dead, E4 B1 — or a
+   *  locally failed start whose `.execution.json` write threw before any process spawned). */
   isTornStartProcesses(id: string, executionGeneration?: string): boolean {
     const record = this.readRawTaskProcesses(id);
     if (typeof record === 'string' || record.generation === executionGeneration || record.overflow) return false;
+    if (this.failedStartGenerations.has(record.generation) && isCurrentProcess(record.controller) && record.processes.length === 0) {
+      return true;
+    }
     const needsToken = process.platform !== 'win32';
     if (isCurrentProcess(record.controller) || (needsToken && !record.controller.startToken) || recordedProcessLive(record.controller)) return false;
     return record.processes.every(entry => (!needsToken || Boolean(entry.startToken)) && !recordedProcessLive(entry));
   }
 
   private cleanTornStartProcesses(id: string, executionGeneration?: string): void {
+    const record = this.readRawTaskProcesses(id);
     if (!this.isTornStartProcesses(id, executionGeneration)) return;
     rmSync(this.processesPath(id, true), { force: true });
+    if (typeof record === 'object') this.failedStartGenerations.delete(record.generation);
+  }
+
+  private rollbackFailedStartProcesses(
+    id: string,
+    generation: string,
+    priorProcesses: WorkerProcessRecord | 'absent' | 'unknown',
+  ): void {
+    this.failedStartGenerations.add(generation);
+    try {
+      // Only roll back after confirming the new execution checkpoint did not commit and the
+      // process record still belongs to this failed attempt with no launched children.
+      if (this.readTaskExecution(id)?.generation === generation) {
+        this.failedStartGenerations.delete(generation);
+        return;
+      }
+      const record = this.readRawTaskProcesses(id);
+      if (typeof record === 'object' && record.generation === generation && record.processes.length === 0) {
+        if (typeof priorProcesses === 'object') this.writeTaskProcesses(id, priorProcesses);
+        else rmSync(this.processesPath(id, true), { force: true });
+        this.failedStartGenerations.delete(generation);
+      }
+    } catch { /* Retain `failedStartGenerations` so the next admission/delete cleans it once storage recovers. */ }
   }
 
   private scratchCleanupTarget(run: RunRecord): { resourceId?: string; path: string } {
@@ -247,10 +279,16 @@ export class TaskExecutionsTopic implements TaskExecutions {
     } else {
       this.assertNonWorkerStartAdmissible(id, run);
     }
+    const priorProcesses = this.readRawTaskProcesses(id);
     const generation = randomUUID();
     // #469: the controller is durable before `starting`, so a crash leaves a provable generation.
     this.writeTaskProcesses(id, { generation, controller: { pid: process.pid, ...startToken(process.pid) }, processes: [] });
-    this.writeTaskExecution(id, { generation, phase: 'starting' });
+    try {
+      this.writeTaskExecution(id, { generation, phase: 'starting' });
+    } catch (err) {
+      this.rollbackFailedStartProcesses(id, generation, priorProcesses);
+      throw err;
+    }
     return generation;
   }
 
@@ -302,7 +340,13 @@ export class TaskExecutionsTopic implements TaskExecutions {
         inner.started(pid);
         const proof = this.readTaskExecution(id);
         if (proof?.phase === 'starting') {
-          try { this.appendTaskProcess(id, proof.generation, pid, sessionGroupOf(pid)); } catch { /* scope still holds it */ }
+          try {
+            if (!this.appendTaskProcess(id, proof.generation, pid, sessionGroupOf(pid))) {
+              console.warn(`[hsq] task ${id} process record unavailable; its scope still holds the process`);
+            }
+          } catch {
+            console.warn(`[hsq] task ${id} process record write failed; its scope still holds the process`);
+          }
         }
       },
     };
@@ -331,6 +375,8 @@ export class TaskExecutionsTopic implements TaskExecutions {
   private clearResolvedOverflow(id: string, generation: string): void {
     const record = this.readTaskProcesses(id, generation);
     if (typeof record !== 'object' || !record.overflow) return;
+    // Only clear overflow when the scope authoritatively proves omitted children also ended.
+    if (this.scopes.describe().guarantee !== 'contained' || !this.scopes.empty(id)) return;
     const kept = record.processes.filter(known => known.startToken === undefined || recordedProcessLive(known));
     if (kept.some(recordedProcessLive)) return;
     const { overflow: _overflow, ...rest } = record;

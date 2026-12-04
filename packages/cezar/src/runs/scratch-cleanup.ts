@@ -77,14 +77,26 @@ export class TaskScratchCleanup {
   }
   /** A cleanup intent: probe now. An id already pending for the same generation keeps its place
    * in the backoff, so a repeated terminal `run` event cannot reset it; a new generation, archive,
-   * or new finish starts over. */
-  schedule(id: string, opts: { sweep?: boolean } = {}): void {
+   * or new finish starts over. `immediate` runs attempt 0 synchronously when not already ticking
+   * (plain-task end reaps), still arming backoff retries when a live scope or job holds scratch. */
+  schedule(id: string, opts: { sweep?: boolean; immediate?: boolean } = {}): void {
     const pending = this.due.get(id);
     const run = this.store.getRun(id);
     if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation &&
       pending.archived === Boolean(run?.archived) && pending.finishedAt === run?.finishedAt &&
       (!opts.sweep || pending.sweep)) return;
-    this.arm(id, 0, 0, Date.now(), opts.sweep);
+    const now = Date.now();
+    if (opts.immediate && !this.ticking) {
+      this.ticking = true;
+      try {
+        this.arm(id, 0, 0, now, opts.sweep);
+        const entry = this.due.get(id);
+        if (entry) this.probe(id, entry, now);
+      } finally { this.ticking = false; }
+      this.wake();
+      return;
+    }
+    this.arm(id, 0, 0, now, opts.sweep);
   }
 
   /**

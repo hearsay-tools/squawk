@@ -545,19 +545,33 @@ export class RunManager {
     this.#finishNonWorkerExecution(run.id);
   }
 
-  #hasPendingExecutionProof(runId: string): boolean {
-    if (!uuidSchema.safeParse(runId).success) return false;
+  #executionProofPending(runId: string): 'none' | 'starting' | 'unknown' {
+    if (!uuidSchema.safeParse(runId).success) return 'none';
     const proof = this.#store.taskExecutions.readTaskExecutionState(runId);
-    return proof === 'unknown' || (proof !== 'absent' && proof.phase !== 'complete');
+    if (proof === 'unknown') return 'unknown';
+    return proof !== 'absent' && proof.phase !== 'complete' ? 'starting' : 'none';
+  }
+
+  #canPublishNonWorkerExecution(runId: string, unknownAttempts: number): RunRecord | undefined {
+    if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return undefined;
+    const run = this.#store.getRun(runId);
+    if (!run || run.delegation?.role === 'worker') return undefined;
+    if (run.status === 'queued' || run.status === 'running' || run.stopping || this.#store.claims.writeRefusal(runId)) return undefined;
+    const pendingProof = this.#executionProofPending(runId);
+    if (pendingProof === 'starting') return undefined;
+    if (pendingProof === 'unknown') {
+      if (unknownAttempts < 10) {
+        this.#modules.liveness.arm({ kind: 'execution-ended-retry', runId, delayMs: 1_000 }, () => this.#finishNonWorkerExecution(runId, unknownAttempts + 1));
+      }
+      return undefined;
+    }
+    return run;
   }
 
   /** Durably commit the non-worker `executionEnded` marker after final autosave and publish `run.execution-ended` once. */
-  #finishNonWorkerExecution(runId: string): void {
-    if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return;
-    const run = this.#store.getRun(runId);
-    if (!run || run.delegation?.role === 'worker') return;
-    if (run.status === 'queued' || run.status === 'running' || run.stopping) return;
-    if (this.#store.claims.writeRefusal(runId) || this.#hasPendingExecutionProof(runId)) return;
+  #finishNonWorkerExecution(runId: string, unknownAttempts = 0): void {
+    const run = this.#canPublishNonWorkerExecution(runId, unknownAttempts);
+    if (!run) return;
     const revision = run.executionRevision ?? 0;
     const settled = isTerminalStatus(run.status);
     const previous = this.#lastPublishedExecutionEnd.get(runId);

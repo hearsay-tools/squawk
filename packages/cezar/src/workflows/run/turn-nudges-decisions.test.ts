@@ -21,6 +21,7 @@ import type { RunManager } from '../run.ts';
 import { AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NO_REPLY_NOTE, AUTONOMOUS_NUDGE, COMPLETION_NUDGE_NOTE, NO_WAIT_NO_REPLY_NOTE, NO_WAIT_NUDGE_NOTE } from '../turn-end.ts';
 import { COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES } from './constants.ts';
 import { QUICK_TASK_WORKFLOW } from '../types.ts';
+import { SessionEndedBeforeAcknowledgement } from '../../core/agent-runner-values.ts';
 import { observationClock } from '../../core/observation-clock.testkit.ts';
 import { completionRefusalQueueDecision } from './turn-nudges.ts';
 import * as activeRuns from '../active-run.ts';
@@ -277,7 +278,7 @@ describe('the acknowledgement bound of a submitted autonomous nudge', () => {
         let rejectAck: ((err: Error) => void) | undefined;
         const close = () => {
           open = false;
-          rejectAck?.(new Error('session closed'));
+          rejectAck?.(new SessionEndedBeforeAcknowledgement());
           rejectAck = undefined;
           finish({ text: '', toolCalls: [], tokensUsed: 0 });
         };

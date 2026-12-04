@@ -77,7 +77,10 @@ export class RunSettlement {
       privateWorkers: () => workerEvidenceRunIds(this.context.dataDir),
     });
     if (disposition === 'keep') return;
-    if (disposition === 'schedule') { this.host.workerScratchCleanup.schedule(runId); return; }
+    if (disposition === 'schedule') {
+      this.host.workerScratchCleanup.schedule(runId, run?.delegation?.role !== 'worker' ? { immediate: true } : undefined);
+      return;
+    }
     // The removal slots get the last word (`runs/removal-slots.ts`): a refusal keeps the scratch.
     // The run's end lets a gate keep it past this end, as a job's does (hearsay-tools/squawk#3138).
     if (deletionRefusal(runId, 'scratch', this.context.dataDir, { finishedAt: run?.finishedAt, archived: run?.archived })) return;

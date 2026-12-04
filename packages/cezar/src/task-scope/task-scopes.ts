@@ -83,8 +83,7 @@ export class TaskScopes {
           if (existing === path) return true;
           try {
             if (cgroupPopulated(existing, this.cgroupFs)) return true;
-            removeEmptyCgroup(existing, this.cgroupFs);
-            return false;
+            return !removeEmptyCgroup(existing, this.cgroupFs);
           } catch {
             return true;
           }

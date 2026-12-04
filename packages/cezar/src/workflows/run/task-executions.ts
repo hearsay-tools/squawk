@@ -1,10 +1,12 @@
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { sessionGroupOf } from '../../core/session-process.ts';
 import type { RunModuleContext } from './types.ts';
 import type { TaskOrphans } from './task-orphans.ts';
 import type { RunMemory } from './run-memory.ts';
-import { WorkerAdmissionRefusal } from '../../runs/worker-execution.ts';
+import { readPrivateRecord } from '../../runs/private-record-file.ts';
+import { WorkerAdmissionRefusal, workerExecutionSchema } from '../../runs/worker-execution.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 
 interface WorkerExecutionsHost {
@@ -23,18 +25,24 @@ interface WorkerExecutionsHost {
 const uuidSchema = z.uuid();
 function isUuid(id: string): boolean { return uuidSchema.safeParse(id).success; }
 
-/** Bounded process-local record of generations left unfinalized when a manager disposed after all
- *  their sessions/turns/deliveries ended (or while still queued/unadmitted), so a replacement
- *  manager in the same process (project reattach or restart recovery) can settle them as orphans. */
-const MAX_DISPOSED_GENERATIONS = 256;
-const disposedGenerations = new Set<string>();
+/** Process-local record of non-worker generations left unfinalized when a manager disposed in
+ *  this process, so a replacement manager (project reattach or restart recovery) can settle them
+ *  as orphans. Entries are pruned only once their durable `.execution.json` is no longer `starting`
+ *  for that generation, so unsettled generations are never evicted regardless of count. */
+const DISPOSED_SWEEP_THRESHOLD = 256;
+const disposedGenerations = new Map<string, { dataDir: string; runId: string }>();
 
-export function markDisposedGeneration(generation: string): void {
-  disposedGenerations.delete(generation);
-  disposedGenerations.add(generation);
-  if (disposedGenerations.size > MAX_DISPOSED_GENERATIONS) {
-    const oldest = disposedGenerations.values().next().value;
-    if (oldest !== undefined) disposedGenerations.delete(oldest);
+function disposedGenerationStillStarting(entry: { dataDir: string; runId: string }, generation: string): boolean {
+  const proof = readPrivateRecord(() => join(entry.dataDir, 'runs', `${entry.runId}.execution.json`), 16384, value => workerExecutionSchema.parse(value));
+  return proof === 'unknown' || (typeof proof === 'object' && proof.generation === generation && proof.phase === 'starting');
+}
+
+export function markDisposedGeneration(generation: string, dataDir?: string, runId?: string): void {
+  disposedGenerations.set(generation, { dataDir: dataDir ?? '', runId: runId ?? '' });
+  if (disposedGenerations.size <= DISPOSED_SWEEP_THRESHOLD) return;
+  for (const [gen, entry] of disposedGenerations) {
+    if (gen === generation || !entry.dataDir || !entry.runId) continue;
+    if (!disposedGenerationStillStarting(entry, gen)) disposedGenerations.delete(gen);
   }
 }
 
@@ -52,15 +60,15 @@ export class TaskExecutions {
   /** Kept here: an entry lives for one worker generation, from `beginWorkerExecution` to
    *  `finishWorkerExecution`. `dispose` keeps it: a disposed manager's execution still settles its
    *  own sessions, turns and deliveries, and `proveRunTermination` waits on it. */
-  readonly executions = new Map<string, { generation: string; admitted: boolean; promise: Promise<void>; resolve: () => void; sessions: Set<Promise<void>>; turns: Set<Promise<void>>; deliveries: Set<Promise<void>> }>();
+  readonly executions = new Map<string, { generation: string; isWorker: boolean; admitted: boolean; promise: Promise<void>; resolve: () => void; sessions: Set<Promise<void>>; turns: Set<Promise<void>>; deliveries: Set<Promise<void>> }>();
   /** Kept here: a generation whose completion write failed, kept for one explicit retry
    *  (`proveRunTermination`); the next generation's start or a successful write clears it. */
-  private readonly finalizedWorkers = new Map<string, string>();
+  private readonly finalizedWorkers = new Map<string, { generation: string; isWorker: boolean }>();
   /** Kept here: the callbacks of `proveRunTermination` calls in flight, not per-run memory. */
   private readonly terminationWaiters = new Set<() => void>();
 
   private isWorkerRun(runId: string): boolean {
-    return this.context.store.getRun(runId)?.delegation?.role === 'worker';
+    try { return this.context.store.getRun(runId)?.delegation?.role === 'worker'; } catch { return false; }
   }
 
   private readExecution(runId: string) {
@@ -108,7 +116,7 @@ export class TaskExecutions {
       : this.context.store.taskExecutions.commitTaskExecutionStart(runId);
     let resolve!: () => void;
     const promise = new Promise<void>(done => { resolve = done; });
-    this.executions.set(runId, { generation, admitted, promise, resolve, sessions: new Set(), turns: new Set(), deliveries: new Set() });
+    this.executions.set(runId, { generation, isWorker, admitted, promise, resolve, sessions: new Set(), turns: new Set(), deliveries: new Set() });
     this.finalizedWorkers.delete(runId);
     // #469: an earlier generation's destroy blocker never describes this one.
     this.orphans.forgetBlockers(runId);
@@ -122,30 +130,33 @@ export class TaskExecutions {
   private async finishWorkerExecutionWork(runId: string): Promise<void> {
     const execution = this.executions.get(runId);
     if (!execution) return;
-    if (execution.sessions.size) await Promise.allSettled([...execution.sessions]);
-    if (execution.turns.size) await Promise.allSettled([...execution.turns]);
-    if (execution.deliveries.size) await Promise.allSettled([...execution.deliveries]);
-    const isWorker = this.isWorkerRun(runId);
-    if (isWorker) await this.settleWorkspace(runId, execution.generation);
-    const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-    if (scopes.hasKeeper(runId)) await scopes.releaseKeeperIfIdle(runId);
-    // Every wrapper settles after runner result, workflow and final filesystem work.
-    // A disposed manager cannot attest to the recovered generation's state; for plain tasks, mark
-    // the generation disposed so a replacement manager in this process can settle it cleanly (E4 D1).
-    if (this.executions.get(runId) === execution) this.executions.delete(runId);
-    if (!this.context.disposed()) {
-      this.finalizedWorkers.set(runId, execution.generation);
-      this.persistWorkerCompletion(runId, execution.generation);
-    } else if (!isWorker) {
-      markDisposedGeneration(execution.generation);
+    const { generation, isWorker } = execution;
+    try {
+      if (execution.sessions.size) await Promise.allSettled([...execution.sessions]);
+      if (execution.turns.size) await Promise.allSettled([...execution.turns]);
+      if (execution.deliveries.size) await Promise.allSettled([...execution.deliveries]);
+      if (isWorker) await this.settleWorkspace(runId, generation);
+      const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
+      try { if (scopes.hasKeeper(runId)) await scopes.releaseKeeperIfIdle(runId); } catch { /* best-effort keeper release */ }
+    } finally {
+      // Every wrapper settles after runner result, workflow and final filesystem work.
+      // A disposed manager cannot attest to the recovered generation's state; for plain tasks, mark
+      // the generation disposed so a replacement manager in this process can settle it cleanly (E4 D1).
+      if (this.executions.get(runId) === execution) this.executions.delete(runId);
+      if (!this.context.disposed()) {
+        this.finalizedWorkers.set(runId, { generation, isWorker });
+        this.persistWorkerCompletion(runId, generation, isWorker);
+      } else if (!isWorker) {
+        markDisposedGeneration(generation, this.context.dataDir, runId);
+      }
+      execution.resolve();
     }
-    execution.resolve();
     if (!this.context.disposed()) {
       try { this.host.queueWaitWake(runId); } catch { this.host.retryWaitAdmission(runId); }
+      try { if (this.context.store.getRun(runId)?.stopping) this.context.store.updateRun(runId, { stopping: undefined }); } catch { /* store may be closed */ }
+      this.host.releaseSlot();
+      this.host.releaseRunMemory(runId);
     }
-    if (!this.context.disposed() && this.context.store.getRun(runId)?.stopping) this.context.store.updateRun(runId, { stopping: undefined });
-    if (!this.context.disposed()) this.host.releaseSlot();
-    if (!this.context.disposed()) this.host.releaseRunMemory(runId);
   }
 
   /** Tell the worker's workspace that this execution ended, before it is recorded complete. */
@@ -166,12 +177,12 @@ export class TaskExecutions {
     return this.context.work.trackSession(session, closed);
   }
 
-  private persistWorkerCompletion(runId: string, generation: string): void {
+  private persistWorkerCompletion(runId: string, generation: string, isWorkerHint = false): void {
     let committed = false;
-    let isWorker = false;
+    let isWorker = isWorkerHint;
     try {
       const run = this.context.store.getRun(runId);
-      isWorker = run?.delegation?.role === 'worker';
+      if (run) isWorker = run.delegation?.role === 'worker';
       if (isWorker && this.isStopped(runId)) this.context.store.move(runId, 'stop-worker');
       if (!isWorker && run?.stopping) this.context.store.updateRun(runId, { stopping: undefined });
       committed = isWorker
@@ -185,27 +196,33 @@ export class TaskExecutions {
       }
       return;
     }
-    // Transient identity/storage check error on a plain task: retry rather than leaving `.execution.json` stuck (E4 B2).
-    if (!isWorker && !this.context.disposed() && this.finalizedWorkers.get(runId) === generation &&
-      this.context.store.taskExecutions.workerIdentityState(runId) !== 'present') {
-      this.host.retryExecutionCompletion?.(runId);
-    }
+    this.schedulePlainCompletionRetry(runId, generation, isWorker);
+  }
+
+  /** Transient identity/storage check error on a plain task: retry rather than leaving `.execution.json` stuck (E4 B2). */
+  private schedulePlainCompletionRetry(runId: string, generation: string, isWorker: boolean): void {
+    if (isWorker || this.context.disposed() || this.finalizedWorkers.get(runId)?.generation !== generation) return;
+    try {
+      if (this.context.store.taskExecutions.workerIdentityState(runId) !== 'present') {
+        this.host.retryExecutionCompletion?.(runId);
+      }
+    } catch { /* store may be closed */ }
   }
 
   /** Retries a finalized plain-task completion whose earlier checkpoint hit a transient error (E4 B2). */
   retryFinalizedCompletion(runId: string): void {
     if (this.context.disposed() || this.executions.has(runId)) return;
-    const generation = this.finalizedWorkers.get(runId);
-    if (!generation) return;
-    this.persistWorkerCompletion(runId, generation);
+    const finalized = this.finalizedWorkers.get(runId);
+    if (!finalized) return;
+    this.persistWorkerCompletion(runId, finalized.generation, finalized.isWorker);
   }
 
   /** Best effort: the session's scope holds it either way (ADR 0032); the record lets a restarted
    *  controller tell whether a crashed generation's session still runs. */
   recordWorkerProcess(runId: string, pid: number): void {
-    const generation = this.executions.get(runId)?.generation;
-    if (!generation) return;
-    const isWorker = this.isWorkerRun(runId);
+    const execution = this.executions.get(runId);
+    if (!execution) return;
+    const { generation, isWorker } = execution;
     const label = isWorker ? 'worker' : 'task';
     try {
       const appended = isWorker
@@ -218,10 +235,10 @@ export class TaskExecutions {
   async proveRunTermination(runId: string, timeoutMs: number, opts: { reapOrphans?: boolean }): Promise<boolean> {
     const execution = this.executions.get(runId);
     if (!execution) {
-      const generation = this.finalizedWorkers.get(runId);
-      if (!this.context.disposed() && generation) this.persistWorkerCompletion(runId, generation);
-      else if (!generation && opts.reapOrphans) await this.orphans.reapOrphanedWorker(runId, timeoutMs);
-      else if (!generation) this.host.settleOrphanedWorkerExecution(runId);
+      const finalized = this.finalizedWorkers.get(runId);
+      if (!this.context.disposed() && finalized) this.persistWorkerCompletion(runId, finalized.generation, finalized.isWorker);
+      else if (!finalized && opts.reapOrphans) await this.orphans.reapOrphanedWorker(runId, timeoutMs);
+      else if (!finalized) this.host.settleOrphanedWorkerExecution(runId);
       return this.readExecution(runId)?.phase === 'complete';
     }
     if (this.context.disposed()) return false;
@@ -252,11 +269,14 @@ export class TaskExecutions {
     void task.then(() => deliveries?.delete(task));
   }
   dispose() {
+    for (const [runId, finalized] of this.finalizedWorkers) {
+      if (!finalized.isWorker) markDisposedGeneration(finalized.generation, this.context.dataDir, runId);
+    }
     this.finalizedWorkers.clear();
     for (const [runId, execution] of [...this.executions]) {
-      if (!execution.admitted && !this.isWorkerRun(runId)) {
+      if (!execution.admitted && !execution.isWorker) {
         this.executions.delete(runId);
-        markDisposedGeneration(execution.generation);
+        markDisposedGeneration(execution.generation, this.context.dataDir, runId);
         execution.resolve();
       }
     }

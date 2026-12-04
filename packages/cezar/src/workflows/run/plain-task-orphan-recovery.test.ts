@@ -531,4 +531,140 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(settledProof?.interrupted).toBeUndefined();
     expect(isPidAlive(daemon.pid)).toBe(true);
   });
+
+  it('retains disposal evidence beyond 256 unsettled plain-task generations until each settles (Codex 4793666035)', async () => {
+    const { root, store } = makeRepo();
+    const manager1 = makeManager(store, root);
+    const ids: string[] = [];
+    for (let i = 0; i < 260; i++) {
+      const run = store.createRun({
+        title: `batch-${i}`,
+        workflow: WORKFLOW.name,
+        task: `batch-${i}`,
+        runner: 'claude',
+        worktree: false,
+        steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+      });
+      store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: `sess-${i}`, backend: 'claude' });
+      setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+      expect(manager1.continueRun(run.id, { text: 'deferred' }, true)).toMatchObject({ ok: true });
+      ids.push(run.id);
+    }
+    manager1.dispose();
+
+    // Even the very first disposed generation (index 0, past the 256 threshold) settles cleanly in a replacement manager.
+    const manager2 = makeManager(store, root);
+    expect(manager2.settleOrphanedWorkerExecution(ids[0]!, { fresh: true })).toBe(true);
+    expect(store.taskExecutions.readTaskExecution(ids[0]!)?.phase).toBe('complete');
+    expect(manager2.settleOrphanedWorkerExecution(ids[259]!, { fresh: true })).toBe(true);
+    expect(store.taskExecutions.readTaskExecution(ids[259]!)?.phase).toBe('complete');
+  });
+
+  it('recovers plain-task execution left in finalizedWorkers when store closes before manager dispose (R50 / CodeRabbit 4793717989)', async () => {
+    const { root, dataDir, store } = makeRepo();
+    const run = store.createRun({
+      title: 'closed store dispose',
+      workflow: WORKFLOW.name,
+      task: 'closed store dispose',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: 'sess-r50', backend: 'claude' });
+    setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+
+    let endSession: (() => void) | undefined;
+    vi.spyOn(runners, 'createRunner').mockResolvedValue({
+      backend: 'claude',
+      specSupport: CLAUDE_SPEC_SUPPORT,
+      systemPromptOnResume: 'resent',
+      interrupt: async () => undefined,
+      run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
+      startSession: () => {
+        const result = new Promise<import('../../core/agent-runner.ts').AgentRunResult>(resolve => {
+          endSession = () => resolve({ text: 'ok', toolCalls: [], tokensUsed: 0 });
+        });
+        return {
+          open: true,
+          result,
+          sendMessage: () => true,
+          sendAgentMessage: () => false,
+          discardQueuedMessages: () => undefined,
+          holdsHumanInput: () => false,
+          interrupt: () => endSession?.(),
+          end: () => endSession?.(),
+        };
+      },
+    });
+
+    const manager1 = makeManager(store, root);
+    expect(manager1.continueRun(run.id, { text: 'park' })).toEqual({ ok: true });
+    let firstGeneration = '';
+    // bound: hang guard until the session has started and written `.execution.json`.
+    await vi.waitFor(() => {
+      expect(endSession).toBeDefined();
+      const proof = store.taskExecutions.readTaskExecution(run.id);
+      expect(proof?.phase).toBe('starting');
+      firstGeneration = proof!.generation;
+    }, { timeout: 5_000, interval: 10 });
+
+    // Close store BEFORE disposing manager (the R50 restart teardown ordering): completion fails on
+    // the closed store, leaves finalizedWorkers populated, and dispose() must mark it disposed.
+    store.persistence.flush();
+    store.close();
+    const stopFirst = endSession!;
+    endSession = undefined;
+    stopFirst();
+    // bound: hang guard while finishWorkerExecution settles against the closed store.
+    await vi.waitFor(() => expect(manager1.isActive(run.id)).toBe(false), { timeout: 5_000, interval: 10 });
+    manager1.dispose();
+
+    const rebooted = RunStore.open(dataDir, { keepLive: true });
+    stores.push(rebooted);
+    const manager2 = makeManager(rebooted, root);
+    await manager2.recover();
+    // `recover()` settled the disposed first generation and auto-resumed the interrupted `running`
+    // task into a fresh generation without refusing on the old `starting` checkpoint.
+    // bound: hang guard while the recovered continuation starts its second generation.
+    await vi.waitFor(() => {
+      expect(endSession).toBeDefined();
+      expect(rebooted.taskExecutions.readTaskExecution(run.id)?.generation).not.toBe(firstGeneration);
+    }, { timeout: 5_000, interval: 10 });
+    endSession!();
+    // bound: hang guard while the recovered continuation finishes and commits completion.
+    await vi.waitFor(() => {
+      expect(manager2.isActive(run.id)).toBe(false);
+      expect(rebooted.taskExecutions.readTaskExecution(run.id)?.phase).toBe('complete');
+    }, { timeout: 5_000, interval: 10 });
+    expect(manager2.continueRun(run.id, { text: 'after restart' }, true)).toMatchObject({ ok: true });
+  });
+
+  it('retries run.execution-ended via execution-ended-retry when .execution.json is transiently unreadable (CodeRabbit 4793717984)', async () => {
+    const { root, store } = makeRepo();
+    const run = store.createRun({
+      title: 'unknown proof retry',
+      workflow: WORKFLOW.name,
+      task: 'unknown proof retry',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const manager = makeManager(store, root);
+    const events: string[] = [];
+    store.lifecycle.subscribe({ 'run.execution-ended': ({ runId }) => { events.push(runId); } });
+
+    const readSpy = vi.spyOn(store.taskExecutions, 'readTaskExecutionState');
+    readSpy.mockReturnValueOnce('unknown');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+      expect(events).toEqual([]);
+      // Once the transient read clears, the armed retry publishes run.execution-ended without restart.
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(events).toEqual([run.id]);
+    } finally {
+      vi.useRealTimers();
+      manager.dispose();
+    }
+  });
 });

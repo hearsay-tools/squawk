@@ -1,5 +1,6 @@
 import { productIdentity } from '../../home/identity.ts';
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
@@ -13,6 +14,7 @@ import { runJobCommand } from './cli.ts';
 import { jobInstructions, ownCommand } from './command.ts';
 import { randomUUID } from 'node:crypto';
 import type { RunRecord } from '@open-mercato/cezar-contract';
+import { pidExists } from '../../core/process-stat.ts';
 import { isSessionContained } from '../../core/session-containment.ts';
 import { spawnSessionLeader } from '../../core/session-process.ts';
 import { TaskScopes, type ScopeStore } from '../../task-scope/task-scopes.ts';
@@ -434,7 +436,7 @@ it.runIf(process.platform === 'linux' && isSessionContained())('plain task: an h
       cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
     });
     pids.push(s1.pid!);
-    await new Promise<void>(resolve => s1.once('exit', () => resolve()));
+    await once(s1, 'exit');
     const job = JSON.parse(readFileSync(jobJsonFile, 'utf8')) as { pid: number; exitFile: string };
     pids.push(job.pid);
     expect(jobStatus(dir, 'plain-survivor')).toMatchObject({ state: 'running', pid: job.pid });
@@ -448,17 +450,13 @@ it.runIf(process.platform === 'linux' && isSessionContained())('plain task: an h
     // bound: hang guard while session 2 writes its ready marker.
     await vi.waitFor(() => expect(existsSync(crashMarker)).toBe(true), { timeout: 10_000, interval: 25 });
     s2.kill('SIGKILL');
-    await new Promise<void>(resolve => s2.once('exit', () => resolve()));
+    await once(s2, 'exit');
     expect(jobStatus(dir, 'plain-survivor')).toMatchObject({ state: 'running', pid: job.pid });
 
     // Delete / remove-worktree calls scopes.stop, which ends the job in the outer task container.
     expect(await scopes.stop(taskId, 10_000)).toEqual({ stopped: true });
     // bound: hang guard; task cgroup.kill already completed.
-    await vi.waitFor(() => {
-      try { process.kill(job.pid, 0); throw new Error('still alive'); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
-    }, { timeout: 10_000, interval: 25 });
+    await vi.waitFor(() => expect(pidExists(job.pid)).toBe(false), { timeout: 10_000, interval: 25 });
   } finally {
     await scopes.stop(taskId, 5_000);
   }
@@ -489,7 +487,7 @@ it.runIf(posix)('plain task (groups backend): an hsq job survives normal session
     cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
   });
   pids.push(s1.pid!);
-  await new Promise<void>(resolve => s1.once('exit', () => resolve()));
+  await once(s1, 'exit');
   const job = JSON.parse(readFileSync(jobJsonFile, 'utf8')) as { pid: number };
   pids.push(job.pid);
   expect(jobStatus(dir, 'groups-survivor')).toMatchObject({ state: 'running', pid: job.pid });
@@ -503,7 +501,7 @@ it.runIf(posix)('plain task (groups backend): an hsq job survives normal session
   // bound: hang guard while session 2 writes its ready marker.
   await vi.waitFor(() => expect(existsSync(s2Marker)).toBe(true), { timeout: 10_000, interval: 25 });
   s2.kill('SIGKILL');
-  await new Promise<void>(resolve => s2.once('exit', () => resolve()));
+  await once(s2, 'exit');
   expect(jobStatus(dir, 'groups-survivor')).toMatchObject({ state: 'running', pid: job.pid });
 
   // On groups hosts, hsq job stop ends it cleanly.

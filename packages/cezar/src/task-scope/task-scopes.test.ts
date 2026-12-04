@@ -1,10 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pidExists, processStartToken, type RecordedProcess } from '../core/process-stat.ts';
+import { sessionContainment } from '../core/session-containment.ts';
 import { spawnSessionLeader } from '../core/session-process.ts';
 import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { probeCgroups, type CgroupFs } from './cgroup.ts';
@@ -239,7 +241,7 @@ describe('TaskScopes', () => {
     expect(scopes.empty(taskId)).toBe(true);
   });
 
-  it.runIf('base' in cgroupHost)('cgroup: plain task nested session evacuates daemon on normal exit and reaps only session on abnormal exit', async () => {
+  it.runIf('base' in cgroupHost && sessionContainment().backend === 'cgroup')('cgroup: plain task nested session evacuates daemon on normal exit and reaps only session on abnormal exit', async () => {
     const base = (cgroupHost as { base: string }).base;
     const taskId = randomUUID();
     let record: ScopeRecord | undefined;
@@ -261,14 +263,16 @@ describe('TaskScopes', () => {
         const fs = require('fs');
         const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${ignoreTermSource()} setInterval(() => {}, 20000);`)}], { detached: true, stdio: 'ignore' });
         child.unref();
-        fs.writeFileSync(${JSON.stringify(daemonPidFile)}, String(child.pid));
+        fs.writeFileSync(${JSON.stringify(`${daemonPidFile}.tmp`)}, String(child.pid));
+        fs.renameSync(${JSON.stringify(`${daemonPidFile}.tmp`)}, ${JSON.stringify(daemonPidFile)});
         process.exit(0);
       `;
       const s1 = spawnSessionLeader(process.execPath, ['-e', normalScript], {
         cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
       });
-      await new Promise<void>(resolve => s1.once('exit', () => resolve()));
+      await once(s1, 'exit');
       const daemonPid = Number(readFileSync(daemonPidFile, 'utf8'));
+      expect(Number.isInteger(daemonPid) && daemonPid > 0).toBe(true);
       started.push(daemonPid);
       expect(pidExists(daemonPid)).toBe(true);
       expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}`);
@@ -280,18 +284,20 @@ describe('TaskScopes', () => {
         const fs = require('fs');
         const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${ignoreTermSource()} setInterval(() => {}, 20000);`)}], { detached: true, stdio: 'ignore' });
         child.unref();
-        fs.writeFileSync(${JSON.stringify(badPidFile)}, String(child.pid));
+        fs.writeFileSync(${JSON.stringify(`${badPidFile}.tmp`)}, String(child.pid));
+        fs.renameSync(${JSON.stringify(`${badPidFile}.tmp`)}, ${JSON.stringify(badPidFile)});
         setInterval(() => {}, 20000);
       `;
       const s2 = spawnSessionLeader(process.execPath, ['-e', crashScript], {
         cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
       });
-      // bound: hang guard while session 2 writes its detached child's pid file.
+      // bound: hang guard while session 2 atomically renames its detached child's pid file into place.
       await vi.waitFor(() => expect(existsSync(badPidFile)).toBe(true), { timeout: HANG_GUARD_MS, interval: 25 });
       const badPid = Number(readFileSync(badPidFile, 'utf8'));
+      expect(Number.isInteger(badPid) && badPid > 0).toBe(true);
       started.push(badPid);
       s2.kill('SIGKILL');
-      await new Promise<void>(resolve => s2.once('exit', () => resolve()));
+      await once(s2, 'exit');
       // bound: hang guard for session container reap after SIGKILL.
       await vi.waitFor(() => expect(pidExists(badPid)).toBe(false), { timeout: HANG_GUARD_MS, interval: 25 });
       expect(pidExists(daemonPid)).toBe(true);
@@ -309,6 +315,7 @@ describe('TaskScopes', () => {
     const { store, state } = memoryStore();
     const dirs = new Set<string>();
     const populated = new Set<string>();
+    let failRmdir: string | undefined;
     const fakeFs: CgroupFs = {
       readFile: path => {
         const dir = path.slice(0, -'/cgroup.events'.length);
@@ -317,7 +324,10 @@ describe('TaskScopes', () => {
       },
       writeFile: () => undefined,
       mkdir: path => { dirs.add(path); },
-      rmdir: path => { dirs.delete(path); },
+      rmdir: path => {
+        if (path === failRmdir) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        dirs.delete(path);
+      },
       isDir: path => dirs.has(path),
       children: () => [],
     };
@@ -330,6 +340,14 @@ describe('TaskScopes', () => {
       expect(scopes.spawnScope(taskId).cgroupDir?.()).toBe(`${base}/squawk-worker-${taskId}`);
     }
     expect((state.record as ScopeRecord).cgroups).toEqual([`/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 1}/squawk-worker-${taskId}`]);
+
+    // When removing an unpopulated cgroup fails (EBUSY), keep its path recorded so later stop/prune retries it (CodeRabbit 4793717977).
+    const stuck = `/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 1}/squawk-worker-${taskId}`;
+    failRmdir = stuck;
+    base = `/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 2}`;
+    expect(scopes.spawnScope(taskId).cgroupDir?.()).toBe(`${base}/squawk-worker-${taskId}`);
+    expect((state.record as ScopeRecord).cgroups).toEqual([stuck, `${base}/squawk-worker-${taskId}`]);
+    failRmdir = undefined;
 
     // When SCOPE_CGROUP_CAP distinct cgroups are all genuinely populated, the next distinct base still throws the cap error.
     state.record = undefined;

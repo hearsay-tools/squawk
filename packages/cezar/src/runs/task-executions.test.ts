@@ -251,7 +251,7 @@ describe('RunStore.taskExecutions core topic', () => {
     expect(workerIdentityFileState(dataDir, run.id)).toBe('absent');
   });
 
-  it.runIf(process.platform !== 'win32')('records spawnScope.started PIDs into .processes.json and marks cap overflow as unsafe (E4 B4)', () => {
+  it.runIf(process.platform !== 'win32')('records spawnScope.started PIDs into .processes.json and marks cap overflow as unsafe (E4 B4)', async () => {
     setHostScope({ backend: 'groups', reason: 'test' });
     const run = store.createRun({ title: 'cap overflow', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
     const generation = store.taskExecutions.commitTaskExecutionStart(run.id);
@@ -262,20 +262,43 @@ describe('RunStore.taskExecutions core topic', () => {
       store.taskExecutions.spawnScope(run.id)!.started(child.pid!);
       const afterSpawn = store.taskExecutions.readTaskProcesses(run.id, generation);
       expect(typeof afterSpawn === 'object' && afterSpawn.processes.some(p => p.pid === child.pid)).toBe(true);
+
+      // Seed 32 non-prunable entries referencing the controlled live child (no dependence on host PIDs):
+      // hitting WORKER_PROCESS_CAP sets overflow: true without dropping entries.
+      const procPath = store.taskExecutions.processesPath(run.id);
+      const raw = JSON.parse(readFileSync(procPath, 'utf8')) as { generation: string; controller: { pid: number; startToken?: string }; processes: unknown[] };
+      writeFileSync(procPath, JSON.stringify({
+        ...raw,
+        processes: Array.from({ length: 32 }, () => ({ pid: child.pid! })),
+      }), { mode: 0o600 });
+
+      expect(store.taskExecutions.appendTaskProcess(run.id, generation, process.pid)).toBe(false);
+      const overflowedLive = store.taskExecutions.readTaskProcesses(run.id, generation);
+      expect(typeof overflowedLive).toBe('object');
+      if (typeof overflowedLive === 'object') {
+        expect(overflowedLive.processes).toHaveLength(32);
+        expect(overflowedLive.overflow).toBe(true);
+        expect(recordedHolders(overflowedLive)).toContain(child.pid!);
+      }
     } finally {
       try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
+      await new Promise<void>(resolve => child.once('exit', () => resolve()));
     }
 
-    // Hitting WORKER_PROCESS_CAP with non-prunable entries sets overflow: true without dropping entries, and recordedHolders fails closed.
-    for (let pid = 1000; pid < 1032; pid++) expect(store.taskExecutions.appendTaskProcess(run.id, generation, pid)).toBe(true);
-    expect(store.taskExecutions.appendTaskProcess(run.id, generation, 1032)).toBe(false);
-    const overflowed = store.taskExecutions.readTaskProcesses(run.id, generation);
-    expect(typeof overflowed).toBe('object');
-    if (typeof overflowed === 'object') {
-      expect(overflowed.processes).toHaveLength(32);
-      expect(overflowed.overflow).toBe(true);
-      expect(recordedHolders(overflowed)).toEqual([]);
+    // Even after every recorded entry exits, overflow still refuses with empty live holders until
+    // a contained scope proves omitted children exited too.
+    const overflowedDead = store.taskExecutions.readTaskProcesses(run.id, generation);
+    expect(typeof overflowedDead).toBe('object');
+    if (typeof overflowedDead === 'object') {
+      expect(overflowedDead.overflow).toBe(true);
+      expect(recordedHolders(overflowedDead)).toEqual([]);
     }
+    // On a non-contained (groups) host, normal completion retains overflow: true (CodeRabbit 4793717957).
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    expect(store.taskExecutions.commitTaskExecutionComplete(run.id, generation)).toBe(true);
+    const afterNonContained = store.taskExecutions.readTaskProcesses(run.id, generation);
+    expect(typeof afterNonContained === 'object' && afterNonContained.overflow).toBe(true);
+    expect(() => store.taskExecutions.commitTaskExecutionStart(run.id)).toThrow();
   });
 
   it('uses task wording for plain-task admission refusals while keeping worker wording exact (E4 E1)', () => {
@@ -360,5 +383,25 @@ describe('RunStore.taskExecutions core topic', () => {
     empty = true;
     expect(store.retention.canDeleteRun(run2.id)).toBe(true);
     expect(store.taskExecutions.commitTaskExecutionStart(run2.id)).not.toBe(g2);
+  });
+
+  it('rolls back empty .processes.json when writeTaskExecution throws so retry succeeds in the same process (Codex 4793666041)', () => {
+    const run = store.createRun({ title: 'failed start', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const writeSpy = vi.spyOn(store.taskExecutions, 'writeTaskExecution');
+
+    // First-start transient failure: .processes.json is rolled back cleanly and the next start succeeds.
+    writeSpy.mockImplementationOnce(() => { throw new Error('EIO writing .execution.json'); });
+    expect(() => store.taskExecutions.commitTaskExecutionStart(run.id)).toThrow('EIO writing .execution.json');
+    expect(existsSync(store.taskExecutions.processesPath(run.id))).toBe(false);
+    const g1 = store.taskExecutions.commitTaskExecutionStart(run.id);
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    expect(store.taskExecutions.commitTaskExecutionComplete(run.id, g1)).toBe(true);
+
+    // Later-start transient failure: restores prior completed generation's .processes.json so retry succeeds.
+    writeSpy.mockImplementationOnce(() => { throw new Error('EIO on second start'); });
+    expect(() => store.taskExecutions.commitTaskExecutionStart(run.id)).toThrow('EIO on second start');
+    expect(store.taskExecutions.readTaskProcesses(run.id, g1)).toMatchObject({ generation: g1 });
+    const g2 = store.taskExecutions.commitTaskExecutionStart(run.id);
+    expect(g2).not.toBe(g1);
   });
 });

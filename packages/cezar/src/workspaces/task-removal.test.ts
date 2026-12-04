@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { processStartToken } from '../core/process-stat.ts';
+import { pidExists, processStartToken } from '../core/process-stat.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
@@ -48,7 +48,7 @@ function branchExists(root: string, branch: string): boolean {
 }
 
 function isPidAlive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+  return pidExists(pid);
 }
 
 function spawnHoldProcess(): ChildProcess {
@@ -1088,55 +1088,65 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
 
     it.runIf(process.platform !== 'win32')('plain task with populated scope: retention skips reclaim while non-empty, and DELETE + remove-worktree stop live daemons first (E4 S5)', async () => {
       const manager = createFixtureManager(store, root);
+      const trackedRunIds: string[] = [];
+      try {
+        // 1. Live daemon in plain owned scope: reclaim skips while populated, then remove-worktree stops it.
+        const rmTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope remove' });
+        trackedRunIds.push(rmTarget.id);
+        const rmRun = await waitUntilSettled(manager, store, rmTarget.id);
+        const rmDaemon = spawnHoldProcess();
+        liveChildren.push(rmDaemon);
+        const rmScope = store.taskExecutions.spawnScope(rmRun.id);
+        expect(rmScope).toBeDefined();
+        rmScope!.started(rmDaemon.pid!);
+        expect(store.taskExecutions.scopes.empty(rmRun.id)).toBe(false);
 
-      // 1. Live daemon in plain owned scope: reclaim skips while populated, then remove-worktree stops it.
-      const rmTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope remove' });
-      const rmRun = await waitUntilSettled(manager, store, rmTarget.id);
-      const rmDaemon = spawnHoldProcess();
-      const rmScope = store.taskExecutions.spawnScope(rmRun.id);
-      expect(rmScope).toBeDefined();
-      rmScope!.started(rmDaemon.pid!);
-      expect(store.taskExecutions.scopes.empty(rmRun.id)).toBe(false);
+        // Criterion 6: retention skips reclaim when scopes.empty(id) is false.
+        expect(await reclaimWorktree(root, store, store.getRun(rmRun.id)!, { home })).toBeNull();
+        expect(existsSync(rmRun.worktreePath!)).toBe(true);
+        expect(isPidAlive(rmDaemon.pid!)).toBe(true);
 
-      // Criterion 6: retention skips reclaim when scopes.empty(id) is false.
-      expect(await reclaimWorktree(root, store, store.getRun(rmRun.id)!, { home })).toBeNull();
-      expect(existsSync(rmRun.worktreePath!)).toBe(true);
-      expect(isPidAlive(rmDaemon.pid!)).toBe(true);
+        // remove-worktree stops the live daemon via scopes.stop and removes worktree + branch.
+        const removed = await removeTaskWorkspace(root, store, rmRun.id, removeOpts({ captureResult: true, recordSurvives: true }));
+        expect(removed).toMatchObject({ state: 'complete', remaining: [] });
+        expect(isPidAlive(rmDaemon.pid!)).toBe(false);
+        expect(existsSync(rmRun.worktreePath!)).toBe(false);
+        expect(branchExists(root, rmRun.branch!)).toBe(false);
 
-      // remove-worktree stops the live daemon via scopes.stop and removes worktree + branch.
-      const removed = await removeTaskWorkspace(root, store, rmRun.id, removeOpts({ captureResult: true, recordSurvives: true }));
-      expect(removed).toMatchObject({ state: 'complete', remaining: [] });
-      expect(isPidAlive(rmDaemon.pid!)).toBe(false);
-      expect(existsSync(rmRun.worktreePath!)).toBe(false);
-      expect(branchExists(root, rmRun.branch!)).toBe(false);
+        // 2. Live daemon in plain owned scope on DELETE: stops daemon, deletes worktree, branch, run, and sidecars.
+        const delTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope delete' });
+        trackedRunIds.push(delTarget.id);
+        const delRun = await waitUntilSettled(manager, store, delTarget.id);
+        const delDaemon = spawnHoldProcess();
+        liveChildren.push(delDaemon);
+        store.taskExecutions.spawnScope(delRun.id)!.started(delDaemon.pid!);
+        expect(store.taskExecutions.scopes.empty(delRun.id)).toBe(false);
 
-      // 2. Live daemon in plain owned scope on DELETE: stops daemon, deletes worktree, branch, run, and sidecars.
-      const delTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope delete' });
-      const delRun = await waitUntilSettled(manager, store, delTarget.id);
-      const delDaemon = spawnHoldProcess();
-      store.taskExecutions.spawnScope(delRun.id)!.started(delDaemon.pid!);
-      expect(store.taskExecutions.scopes.empty(delRun.id)).toBe(false);
+        const deleted = await removeTaskWorkspace(root, store, delRun.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
+        expect(deleted).toMatchObject({ state: 'complete', remaining: [] });
+        expect(isPidAlive(delDaemon.pid!)).toBe(false);
+        expect(store.retention.deleteRun(delRun.id)).toBe(true);
+        store.persistence.flush();
+        expect(existsSync(delRun.worktreePath!)).toBe(false);
+        expect(branchExists(root, delRun.branch!)).toBe(false);
+        expect(sidecarsFor(projectPaths(root).write, delRun.id)).toEqual([]);
 
-      const deleted = await removeTaskWorkspace(root, store, delRun.id, removeOpts({ recordSurvives: false, skipRecordUpdate: true }));
-      expect(deleted).toMatchObject({ state: 'complete', remaining: [] });
-      expect(isPidAlive(delDaemon.pid!)).toBe(false);
-      expect(store.retention.deleteRun(delRun.id)).toBe(true);
-      store.persistence.flush();
-      expect(existsSync(delRun.worktreePath!)).toBe(false);
-      expect(branchExists(root, delRun.branch!)).toBe(false);
-      expect(sidecarsFor(projectPaths(root).write, delRun.id)).toEqual([]);
-
-      // 3. Reclaim succeeds once the plain task's populated scope clears.
-      const recTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope reclaim' });
-      const recRun = await waitUntilSettled(manager, store, recTarget.id);
-      const recDaemon = spawnHoldProcess();
-      store.taskExecutions.spawnScope(recRun.id)!.started(recDaemon.pid!);
-      expect(await reclaimWorktree(root, store, store.getRun(recRun.id)!, { home })).toBeNull();
-      expect(await store.taskExecutions.scopes.stop(recRun.id, 5_000)).toEqual({ stopped: true });
-      expect(isPidAlive(recDaemon.pid!)).toBe(false);
-      expect(await reclaimWorktree(root, store, store.getRun(recRun.id)!, { home })).toEqual(expect.any(String));
-      expect(existsSync(recRun.worktreePath!)).toBe(false);
-      expect(branchExists(root, recRun.branch!)).toBe(true);
+        // 3. Reclaim succeeds once the plain task's populated scope clears.
+        const recTarget = manager.startRun(workflow, { task: 'mock:cezar-done plain scope reclaim' });
+        trackedRunIds.push(recTarget.id);
+        const recRun = await waitUntilSettled(manager, store, recTarget.id);
+        const recDaemon = spawnHoldProcess();
+        liveChildren.push(recDaemon);
+        store.taskExecutions.spawnScope(recRun.id)!.started(recDaemon.pid!);
+        expect(await reclaimWorktree(root, store, store.getRun(recRun.id)!, { home })).toBeNull();
+        expect(await store.taskExecutions.scopes.stop(recRun.id, 5_000)).toEqual({ stopped: true });
+        expect(isPidAlive(recDaemon.pid!)).toBe(false);
+        expect(await reclaimWorktree(root, store, store.getRun(recRun.id)!, { home })).toEqual(expect.any(String));
+        expect(existsSync(recRun.worktreePath!)).toBe(false);
+        expect(branchExists(root, recRun.branch!)).toBe(true);
+      } finally {
+        for (const id of trackedRunIds) await store.taskExecutions.scopes.stop(id, 5_000).catch(() => undefined);
+      }
     });
   });
 });
