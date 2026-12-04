@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { provisionWorkflowFixture, delegationToken, until, PROVISION_ROWS } from './provision-workflows.testkit.ts';
-import { readWorkerIdentity } from './execution-identity.ts';
+import { readWorkerIdentity } from '../core/execution-identity.ts';
 
 // Git worktrees + a live RunManager contend under full-suite workers. until() is already 15s;
 // the default 5s testTimeout / 10s hookTimeout cannot finish those waits. Teardown still cancels

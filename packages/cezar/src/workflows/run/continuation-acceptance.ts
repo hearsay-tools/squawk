@@ -1,7 +1,7 @@
 import { withCutOff } from './cut-off-work.ts';
 import { atContinue, atLiveInput, atTaskHead } from './launch-read-resolver.ts';
 
-import { patchWorkerIdentity, readWorkerIdentity, resolveWorkerIdentity, type AcceptedWorkerIdentity, type WorkerPendingOverride, type WorkerStepIdentity } from '../../delegation/execution-identity.ts';
+import { patchWorkerIdentity, readWorkerIdentity, resolveWorkerIdentity, type AcceptedWorkerIdentity, type WorkerPendingOverride, type WorkerStepIdentity } from '../../core/execution-identity.ts';
 import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord, StepState } from '../../runs/store.ts';

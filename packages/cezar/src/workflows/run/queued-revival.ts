@@ -1,7 +1,7 @@
 import { latestSessionStep } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { atTaskHead, atContinue } from './launch-read-resolver.ts';
-import type { WorkerStepIdentity } from '../../delegation/execution-identity.ts';
+import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import type { RunRecord, QueuedMessage } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
 import { queuedStartAt } from '../run-scheduling.ts';

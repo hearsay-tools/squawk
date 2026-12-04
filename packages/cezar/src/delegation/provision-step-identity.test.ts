@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { provisionWorkflowFixture, until, PROVISION_ROWS } from './provision-workflows.testkit.ts';
-import { patchWorkerIdentity, readWorkerIdentity, type AcceptedWorkerIdentity } from './execution-identity.ts';
+import { patchWorkerIdentity, readWorkerIdentity, type AcceptedWorkerIdentity } from '../core/execution-identity.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 

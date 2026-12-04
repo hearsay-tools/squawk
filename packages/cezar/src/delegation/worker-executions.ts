@@ -8,7 +8,7 @@ import type { RunRecord } from '../runs/store.ts';
 import type { WorkerExecution } from '../runs/worker-execution.ts';
 import type { WorkerExecutionsFactory, WorkerExecutionsState } from '../runs/worker-executions-registry.ts';
 import type { ScopeRecord } from '../task-scope/scope.ts';
-import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from './execution-identity.ts';
+import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from '../core/execution-identity.ts';
 import { workerDeletionProof } from './worker-deletion-proof.ts';
 
 /**

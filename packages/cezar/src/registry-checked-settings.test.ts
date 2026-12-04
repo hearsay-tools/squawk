@@ -11,7 +11,7 @@ import { agentAccountsPath, workspaceConfigPath } from './paths.ts';
 import { loadConfig, updateConfigFile } from './config.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from './workspace/config.ts';
 import { loadAgentAccounts, mergeWriteAgentAccounts } from './workspace/agent-accounts.ts';
-import { workerAccountBindingSchema } from './delegation/execution-identity.ts';
+import { workerAccountBindingSchema } from './core/execution-identity.ts';
 
 // The registry-checked decoders of stored settings (planner decision 2026-11-20, option a): a
 // process that registered the built-in runners keeps every built-in id where the closed enum kept

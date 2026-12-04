@@ -12,7 +12,7 @@ import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import '../core/created-runners.testkit.ts';
 import { fixture } from './service.testkit.ts';
 import { createDelegationRoutes } from './routes.ts';
-import { readWorkerIdentity } from './execution-identity.ts';
+import { readWorkerIdentity } from '../core/execution-identity.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 

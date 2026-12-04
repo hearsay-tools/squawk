@@ -15,7 +15,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { workerSpawnRequestSchema } from "@open-mercato/cezar-contract/delegation";
 import { agentInputSchema } from "@open-mercato/cezar-contract/agent-input";
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { workerWorkflowHash, readWorkerIdentity } from './execution-identity.ts';
+import { workerWorkflowHash, readWorkerIdentity } from '../core/execution-identity.ts';
 import { QUICK_TASK_WORKFLOW, skillTaskSteps } from '../workflows/types.ts';
 import { join } from 'node:path';
 

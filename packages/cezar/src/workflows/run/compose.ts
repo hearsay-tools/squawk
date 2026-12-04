@@ -59,7 +59,7 @@ import { type PreviewHostLike } from '../../preview/registration.ts';
 import type { CiResources } from '../../ci-wait/resource-pool.ts';
 import type { CiWatcherSupervisor } from '../../ci-wait/supervisor.ts';
 import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
-import { type WorkerAccountBinding } from '../../delegation/execution-identity.ts';
+import { type WorkerAccountBinding } from '../../core/execution-identity.ts';
 import type { DelegationProvisioner } from '../../delegation/provision.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import { replaceRunProcess } from '../../core/process-usage.ts';

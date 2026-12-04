@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { RunStore } from '../runs/store.ts';
-import { readWorkerIdentity } from './execution-identity.ts';
+import { readWorkerIdentity } from '../core/execution-identity.ts';
 import { workerExecutionsOf } from './worker-executions.ts';
 import './worker-executions.testkit.ts';
 

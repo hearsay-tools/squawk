@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { hasRequestDeadline, hasTaskDeadline, workerWaitEntryToLegacy, type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { InboxClaim } from '@open-mercato/cezar-contract/agent-input';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
-import { delegationExecutionSettings, selectDelegationExecutionSettings } from '../delegation/execution-settings.ts';
+import { delegationExecutionSettings, selectDelegationExecutionSettings } from '../workflows/run/execution-settings.ts';
 import { enqueueAgentInput, hasLiveInboxClaim } from '../core/agent-input-queue.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { extractTaskRefs, refineTaskRefs } from '../runs/task-refs.ts';

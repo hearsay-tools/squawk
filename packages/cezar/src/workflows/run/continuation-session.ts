@@ -25,7 +25,7 @@ import type { HumanWaits } from './human-waits.ts';
 import type { RunSettlement } from './run-settlement.ts';
 import type { SessionTurn, ContinuationSessionLaunch, ContinuationClose, LaunchDelegation, LaunchCiTools } from './types.ts';
 import type { AgentRunner, AgentSession } from '../../core/agent-runner.ts';
-import type { WorkerStepIdentity } from '../../delegation/execution-identity.ts';
+import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import { seedHandoffFile } from '../../handoff.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import type { CezConfig } from '../../config.ts';

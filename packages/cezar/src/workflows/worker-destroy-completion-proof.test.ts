@@ -10,7 +10,7 @@ import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
-import { workerWorkflowHash } from '../delegation/execution-identity.ts';
+import { workerWorkflowHash } from '../core/execution-identity.ts';
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';

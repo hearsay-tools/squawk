@@ -10,7 +10,7 @@ import type { AgentRunner, AgentSession, ContentBlock } from '../../core/agent-r
 import type { SessionEventHandler } from './session-events.ts';
 import { inputDeliveryOf } from '../../core/agent-runner-values.ts';
 import { startManagedSession } from '../../core/managed-session.ts';
-import type { WorkerStepIdentity } from '../../delegation/execution-identity.ts';
+import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { ActiveRun } from '../active-run.ts';

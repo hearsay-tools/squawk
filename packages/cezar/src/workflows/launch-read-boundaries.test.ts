@@ -12,7 +12,7 @@ import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { request } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { acceptedWorkerIdentitySchema, workerWorkflowHash } from '../delegation/execution-identity.ts';
+import { acceptedWorkerIdentitySchema, workerWorkflowHash } from '../core/execution-identity.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';

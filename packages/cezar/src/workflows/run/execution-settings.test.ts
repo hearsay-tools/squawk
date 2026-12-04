@@ -1,9 +1,13 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { fixture } from './service.testkit.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
+import { fixture } from '../../delegation/service.testkit.ts';
+import { selectDelegationExecutionSettings } from './execution-settings.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { codexRunner } from '../../runners/codex/definition.ts';
 
-sealTestRunners();
+sealTestRunners(claudeRunner, codexRunner);
 
 describe('delegation execution settings boundary', () => {
   let f: ReturnType<typeof fixture>;
@@ -40,5 +44,23 @@ describe('delegation execution settings boundary', () => {
     await expect(f.manager.selectDelegationExecutionSettings(f.parent.id, {}, validate))
       .rejects.toMatchObject({ code: 'incompatible_state', message: 'Parent session settings unavailable' });
     expect(validate).not.toHaveBeenCalled();
+  });
+
+  it('uses an injected readModelSettings function when selecting cross-runner settings', async () => {
+    vi.stubEnv('CODEX_HOME', f.root);
+    const readModelSettings = vi.fn(async () => ({ model: 'gpt-5.1-codex', provider: 'openai' }));
+    const parent = f.manager.delegationExecutionSettings(f.parent.id);
+    const result = await selectDelegationExecutionSettings(
+      f.root,
+      parent,
+      { backend: 'codex' },
+      undefined,
+      testHome(),
+      readModelSettings,
+    );
+    expect(readModelSettings).toHaveBeenCalledWith('codex', f.root, expect.any(Object));
+    expect(result.runner).toBe('codex');
+    expect(result.model).toBe('gpt-5.1-codex');
+    expect(result.modelIdentity).toBe('openai/gpt-5.1-codex');
   });
 });

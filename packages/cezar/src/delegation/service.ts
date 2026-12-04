@@ -15,7 +15,7 @@ import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResu
 import { summaryPage } from './worker-summary.ts';
 import { workerContextTask } from './context.ts';
 import { workerExecutionsOf } from './worker-executions.ts';
-import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from './execution-identity.ts';
+import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from '../core/execution-identity.ts';
 import { latestSessionStep, workerContinuationStep } from '@open-mercato/cezar-contract/run-predicates';
 import { isUsageLimitHold, usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
@@ -97,7 +97,7 @@ import { findWorkflow } from '../workflows/load.ts';
 
 import type { Caller } from './credentials.ts';
 import { isAuthenticatedCaller } from './credentials.ts';
-import { parseDelegationEffort } from './effort.ts';
+import { parseDelegationEffort } from '../core/effort.ts';
 import { authorizeWorkerList, authorizeSpawn, authorizeSpawnReplay, authorizeWorker, authorizeCancelWait, authorizeRetainedResult, requireWorkersAllowed, workspaceChoiceOf } from './policy.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
 import { resolveWorkerBaseline } from '../workspaces/workspace.ts';

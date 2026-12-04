@@ -13,10 +13,10 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
 import { createActiveRun } from '../workflows/active-run.ts';
 import { atTaskHead, atStepOpen, atContinue, narrowReviewConfig, narrowTitleConfig } from '../workflows/run/launch-read-resolver.ts';
-import { selectDelegationExecutionSettings } from '../delegation/execution-settings.ts';
+import { selectDelegationExecutionSettings } from '../workflows/run/execution-settings.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { AGENT_MODELS_LOCKED_ERROR } from '../core/agent-model-policy.ts';
-import { workerIdentity } from '../delegation/execution-identity.ts';
+import { workerIdentity } from '../core/execution-identity.ts';
 import { createRunner } from '../core/runner-registry.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
