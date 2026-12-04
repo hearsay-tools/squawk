@@ -342,7 +342,7 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
   }
   /** One probe is one ownership check of one id. */
   const probes = () => vi.mocked(store.taskExecutions.taskScratchResourcesSafe).mock.calls.length;
-  type Due = Map<string, { at: number; attempts: number; generation?: string }>;
+  type Due = Map<string, { at: number; attempts: number; generation?: string; sweep?: true }>;
   const dueOf = (cleanup: TaskScratchCleanup) => (cleanup as unknown as { due: Due }).due;
 
   it.runIf(process.platform === 'linux')('a held dir backs off to hourly and is still removed once its holder exits', async () => {
@@ -395,6 +395,20 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(existsSync(scratch)).toBe(false);
     } finally { cleanup.pause(); vi.useRealTimers(); await holder.close(); }
+  });
+
+  it('a finish request replaces a pending sweep, and a sweep request keeps a pending finish request (CodeRabbit 4794685607)', async () => {
+    const { run, dataDir } = await completed();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+    try {
+      cleanup.schedule(run.id, { sweep: true });
+      expect(dueOf(cleanup).get(run.id)?.sweep).toBe(true);
+      cleanup.schedule(run.id);
+      expect(dueOf(cleanup).get(run.id)?.sweep).toBeUndefined();
+      cleanup.schedule(run.id, { sweep: true });
+      expect(dueOf(cleanup).get(run.id)?.sweep).toBeUndefined();
+    } finally { cleanup.pause(); vi.useRealTimers(); }
   });
 });
 
@@ -538,7 +552,7 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
     }
   });
 
-  it.runIf(process.platform === 'linux')('stamps .hsq-job-kept even while scopes.empty is false (contained job) and rechecks idle Windows keeper on probe (reviewer C1/E1)', async () => {
+  it.runIf(process.platform === 'linux')('stamps .hsq-job-kept even while scopes.empty is false (contained job) (reviewer C1/E1)', async () => {
     const { run, dataDir, scratch } = completedPlain('owned');
     store.updateRun(run.id, { finishedAt: NOW });
     const holder = await groupHolder(scratch);
@@ -549,7 +563,6 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
       name: 'contained', pid: process.pid, ...(start === undefined ? {} : { start }),
       command: ['x'], startedAt: new Date().toISOString(), log: join(scratch, 'contained.1.log'), exitFile,
     });
-    const releaseKeeper = vi.spyOn(store.taskExecutions.scopes, 'releaseKeeperIfIdle').mockResolvedValue();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
     try {
@@ -558,7 +571,6 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
       cleanup.schedule(run.id);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(existsSync(join(scratch, '.hsq-job-kept'))).toBe(true);
-      expect(releaseKeeper).toHaveBeenCalledWith(run.id);
 
       // Now both the scope process and the hsq job exit: .hsq-job-kept still keeps $TMPDIR!
       await holder.close();

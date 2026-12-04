@@ -115,7 +115,7 @@ export class TaskExecutions {
       if (execution.deliveries.size) await Promise.allSettled([...execution.deliveries]);
       if (isWorker) await this.settleWorkspace(runId, generation);
       const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-      await scopes.releaseKeeperIfIdle(runId).catch(() => undefined);
+      await scopes.releaseKeeperIfIdle(runId);
     } finally {
       // Every wrapper settles after runner result, workflow and final filesystem work.
       // A disposed manager cannot attest to the recovered generation's state: the live manager's

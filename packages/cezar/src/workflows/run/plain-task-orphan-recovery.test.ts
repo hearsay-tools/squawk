@@ -163,6 +163,34 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(ended[0]).toMatchObject({ runId: run.id, status: RUN_STATUS.failed, settled: true, generation });
   });
 
+  it('reprobes a terminal plain task whose crashed proof is unreadable during restart recovery (Codex 4794665353)', async () => {
+    const { root, dataDir, store } = makeRepo();
+    const run = store.createRun({
+      title: 'unreadable at restart', workflow: WORKFLOW.name, task: 'unreadable at restart', runner: 'claude', worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const generation = writeCrashedPlainSidecars(store, dataDir, run.id, { pid: await deadPid(), startToken: 'dead:1' }, []);
+    setRunStatus(store, run.id, RUN_STATUS.failed, { error: 'crashed mid-turn' });
+    store.persistence.flush();
+    store.close();
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    stores.push(reopened);
+    const ended: string[] = [];
+    reopened.lifecycle.subscribe({ 'run.execution-ended': event => { if (event.runId === run.id) ended.push(event.runId); } });
+    const real = reopened.taskExecutions.readTaskExecutionState.bind(reopened.taskExecutions);
+    let unreadable = true;
+    vi.spyOn(reopened.taskExecutions, 'readTaskExecutionState').mockImplementation(id => id === run.id && unreadable ? 'unknown' : real(id));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      await makeManager(reopened, root).recover();
+      unreadable = false;
+      expect(reopened.taskExecutions.readTaskExecution(run.id)).toMatchObject({ generation, phase: 'starting' });
+      await vi.advanceTimersByTimeAsync(ORPHAN_BACKOFF.fastMs);
+      expect(reopened.taskExecutions.readTaskExecution(run.id)).toMatchObject({ generation, phase: 'complete', interrupted: true });
+      expect(ended).toEqual([run.id]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it.runIf(process.platform !== 'win32')('keeps isTaskExecutionEnded false while crashed plain-task CLI lives, arms ORPHAN_BACKOFF, and settles once it exits', async () => {
     const { root, dataDir, store } = makeRepo();
     const run = store.createRun({

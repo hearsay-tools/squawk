@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentTmpDirMayExist, removeAgentTmpDir, sweepAgentTmpDirs } from './agent-tmpdir.ts';
-import type { RunAccess, RunClaims, RunLookup, RunQueries, StoreHandle, TaskExecutions, TaskScopeControl } from './ports.ts';
+import type { RunAccess, RunClaims, RunLookup, RunQueries, StoreHandle, TaskExecutions } from './ports.ts';
 import { deletionRefusal } from './removal-slots.ts';
 import { workerEvidenceRunIds } from './worker-execution.ts';
 import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from '../core/retry-backoff.ts';
@@ -19,9 +19,7 @@ type Pending = {
 export interface ScratchCleanupStore extends RunLookup, Pick<StoreHandle, 'unavailable'> {
   readonly queries: Pick<RunQueries, 'listRuns' | 'listWorkerIds' | 'listQuarantinedRunIds'>;
   readonly claims: Pick<RunAccess, 'writeRefusal'> & Pick<RunClaims, 'listForeignClaimedRunIds'>;
-  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'readTaskExecutionState' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe' | 'plainScopeOnlyScratchSafe'> & {
-    readonly scopes?: Pick<TaskScopeControl, 'releaseKeeperIfIdle'> | undefined;
-  };
+  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'readTaskExecutionState' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe' | 'plainScopeOnlyScratchSafe'>;
 }
 
 const uuidSchema = z.uuid();
@@ -84,7 +82,7 @@ export class TaskScratchCleanup {
     const run = this.store.getRun(id);
     if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation &&
       pending.archived === Boolean(run?.archived) && pending.finishedAt === run?.finishedAt &&
-      (!opts.sweep || pending.sweep)) return;
+      (opts.sweep || !pending.sweep)) return;
     const now = Date.now();
     if (opts.immediate && !this.ticking) {
       this.ticking = true;
@@ -158,7 +156,6 @@ export class TaskScratchCleanup {
     // No await between ownership/generation + holder proof and rm. Admission is synchronous
     // too, so a queued stale callback can never touch the next generation's scratch.
     try {
-      void this.store.taskExecutions.scopes?.releaseKeeperIfIdle(id);
       const run = this.store.getRun(id);
       // Plain-task end reaps pass `{ finishedAt, archived }` BEFORE checking `safe` so a contained
       // running `hsq job` (which makes `scopes.empty` false) still stamps `.hsq-job-kept` before exit (E4 C1).

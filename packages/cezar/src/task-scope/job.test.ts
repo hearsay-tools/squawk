@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { jobCommand, probeJobs, workerJobName, type JobHelper } from './job.ts';
 import type { ScopeRecord } from './scope.ts';
-import { JOB_JOIN_GRACE_MS, TaskScopes, type ScopeStore } from './task-scopes.ts';
+import { TaskScopes, type ScopeStore } from './task-scopes.ts';
 
 /** A job helper that records calls; each job holds `active` processes until terminated. */
 function fakeJobs() {
@@ -88,32 +88,49 @@ describe('job backend', () => {
     expect(probeJobs(failing)).toEqual({ reason: 'cannot run a process inside a job (Access is denied.)' });
   });
 
-  it('releaseKeeperIfIdle holds the keeper while a wrapper may still open the job or a process runs, then releases it (E4 C1, CodeRabbit 4794215002)', async () => {
-    const taskId = randomUUID(), jobs = fakeJobs(), memory = memoryStore();
+  it('releaseKeeperIfIdle keeps the keeper while a process runs or the job is unreadable, without rejecting, then releases it (E4 C1, Codex 4794665360)', async () => {
+    const taskId = randomUUID(), jobs = fakeJobs(), memory = memoryStore(), call = jobs.helper.call;
     const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
-    const job = workerJobName(taskId);
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    scopes.spawnScope(taskId).command('node.exe', []);
+    // A process in the job keeps the keeper (D4 KILL_ON_JOB_CLOSE).
+    jobs.active.set(workerJobName(taskId), 1);
+    await scopes.releaseKeeperIfIdle(taskId);
+    expect(jobs.keepers[0]!.stdin.ended).toBe(false);
+    jobs.active.set(workerJobName(taskId), 0);
+    jobs.helper.call = () => { throw new Error('Access is denied.'); };
+    try {
+      await expect(scopes.releaseKeeperIfIdle(taskId)).resolves.toBeUndefined();
+    } finally { jobs.helper.call = call; }
+    expect(jobs.keepers[0]!.stdin.ended).toBe(false);
+    await scopes.releaseKeeperIfIdle(taskId);
+    expect(jobs.keepers[0]!.stdin.ended).toBe(true);
+    // The next spawn recreates the keeper.
+    scopes.spawnScope(taskId).command('node.exe', []);
+    expect(jobs.keepers).toHaveLength(2);
+  });
+
+  it('a spawn waits for a released keeper to exit before it starts the next keeper (Codex 4794665364)', async () => {
+    const taskId = randomUUID(), jobs = fakeJobs(), memory = memoryStore(), pid = 2 ** 30;
+    const scopes = new TaskScopes(memory.store, () => ({ backend: 'job' }), jobs.helper);
+    let checks = 0;
+    vi.spyOn(process, 'kill').mockImplementation(((target: number, signal?: number | string) => {
+      if (target !== pid || signal !== 0) throw new Error(`unexpected kill ${target}`);
+      if (++checks < 3) return true;
+      throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+    }) as typeof process.kill);
     try {
       scopes.spawnScope(taskId).command('node.exe', []);
-      // The wrapper has not opened the job yet, so the job reads empty: closing the keeper now would destroy it.
-      await scopes.releaseKeeperIfIdle(taskId);
-      expect(jobs.keepers[0]!.stdin.ended).toBe(false);
-      // A process in the job keeps the keeper past the join window (D4 KILL_ON_JOB_CLOSE).
-      jobs.active.set(job, 1);
-      await vi.advanceTimersByTimeAsync(JOB_JOIN_GRACE_MS);
-      expect(jobs.keepers[0]!.stdin.ended).toBe(false);
-      jobs.active.set(job, 0);
-      await scopes.releaseKeeperIfIdle(taskId);
-      expect(jobs.keepers[0]!.stdin.ended).toBe(true);
-      expect(scopes.hasKeeper(taskId)).toBe(false);
-      // The next spawn recreates the keeper; an idle task releases it once the join window passes.
+      const closing = Object.assign(jobs.keepers[0]!, { pid });
+      closing.stdin.end = () => { closing.stdin.ended = true; };
+      const released = scopes.releaseKeeperIfIdle(taskId);
+      expect(closing.stdin.ended).toBe(true);
+      // The released keeper has not exited, so its job still exists: the spawn waits until it is gone.
       scopes.spawnScope(taskId).command('node.exe', []);
+      expect(checks).toBe(3);
       expect(jobs.keepers).toHaveLength(2);
-      await scopes.releaseKeeperIfIdle(taskId);
-      expect(jobs.keepers[1]!.stdin.ended).toBe(false);
-      await vi.advanceTimersByTimeAsync(JOB_JOIN_GRACE_MS);
-      expect(jobs.keepers[1]!.stdin.ended).toBe(true);
-    } finally { vi.useRealTimers(); }
+      closing.emit('exit', 0);
+      await released;
+    } finally { vi.restoreAllMocks(); }
   });
 });
 

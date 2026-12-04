@@ -192,7 +192,7 @@ export class RunRecovery {
     const orphanFactIds = new Set<string>();
     for (const id of candidateIds) {
       if (!isUuid(id)) continue;
-      if (this.context.store.taskExecutions.readTaskExecution(id)?.phase !== 'starting' || this.context.store.claims.writeRefusal(id)) continue;
+      if (!this.proofUndecided(id) || this.context.store.claims.writeRefusal(id)) continue;
       const run = this.context.store.getRun(id);
       if (!run || run.delegation?.role === 'invalid' || !inScope(run)) continue;
       orphanIds.push(id);
@@ -234,9 +234,15 @@ export class RunRecovery {
     for (const id of orphanIds) {
       const run = this.context.store.getRun(id);
       if (!run || !inScope(run)) continue;
-      if (this.context.store.taskExecutions.readTaskExecution(id)?.phase === 'starting' && !this.context.store.claims.writeRefusal(id) &&
+      if (this.proofUndecided(id) && !this.context.store.claims.writeRefusal(id) &&
         !this.host.settleOrphanedWorkerExecution(id)) this.host.orphans.armOrphanReprobe(id);
     }
+  }
+
+  /** A proof still `starting`, or one unreadable now, may hold a crashed generation: the reprobe owns it. */
+  private proofUndecided(id: string): boolean {
+    const proof = this.context.store.taskExecutions.readTaskExecutionState(id);
+    return proof === 'unknown' || (proof !== 'absent' && proof.phase === 'starting');
   }
 
   /** Restart sweeps every worker's scratch; an adopted family schedules only its own members. */

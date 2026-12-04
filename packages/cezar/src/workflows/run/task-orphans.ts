@@ -116,7 +116,6 @@ export class TaskOrphans {
       if (!committed) return false;
     } catch { return false; }
     this.orphanBlockers.delete(runId); this.reportedOrphanBlockers.delete(runId); this.orphanDue.delete(runId);
-    void (orphan.isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes).releaseKeeperIfIdle(runId);
     const label = orphan.isWorker ? 'worker' : 'task';
     if (interrupted) {
       this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `the interrupted ${label}'s processes are gone; its execution was finalized` });

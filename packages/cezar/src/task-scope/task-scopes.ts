@@ -2,9 +2,8 @@
  * `spawnScope`, Continue after a crash calls `kill`, destroy calls `stop`. The host's backend is
  * picked once per controller and never changes inside it; a backend error fails the operation
  * that met it, never falls back to another mechanism (ADR 0032). */
-import type { RecordedProcess } from '../core/process-stat.ts';
+import { pidExists, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import type { RunRecord } from '@open-mercato/cezar-contract';
-import type { WorkerProcessRecord } from '../core/process-stat.ts';
 import { cgroupCommand, cgroupPopulated, ensureCgroup, killCgroup, probeCgroups, realCgroupFs, removeCgroup, removeEmptyCgroup, workerCgroupPath, type CgroupFs } from './cgroup.ts';
 import { groupEntry, groupsStillStopping, killGroups, liveGroups } from './groups.ts';
 import { jobCommand, jobEmpty, probeJobs, realJobHelper, terminateJob, workerJobName, type JobHelper } from './job.ts';
@@ -55,18 +54,14 @@ const key = (entry: RecordedProcess) => `${entry.pid}:${entry.startToken}`;
 const capacityError = (workerId: string) => new Error(`worker ${workerId} already owns ${SCOPE_GROUP_CAP} live process groups`);
 
 export type ScopeStop = { stopped: true } | { stopped: false; error: string };
-/** How long a spawn's wrapper may still be opening the job its command prepared: the wrapper waits
- * 30 s for the job (`windows-worker-job.ps1 run`) after PowerShell starts. Until then an empty job
- * may still gain that wrapper, so its keeper stays (CodeRabbit 4794215002). */
-export const JOB_JOIN_GRACE_MS = 60_000;
 const STOP_POLL_MS = 10;
+const KEEPER_EXIT_MS = 5_000;
 
 export class TaskScopes {
   /** This controller's job keepers, by worker: each holds its worker's job open while it runs. */
   private readonly keepers = new Map<string, ChildProcess>();
-  /** When each worker's last spawn prepared its job, and the recheck that releases an idle keeper after it. */
-  private readonly jobPrepared = new Map<string, number>();
-  private readonly releaseRechecks = new Map<string, NodeJS.Timeout>();
+  /** Keepers whose stdin this controller closed but which have not exited: their job still exists. */
+  private readonly releasing = new Map<string, ChildProcess>();
   constructor(private readonly store: ScopeStore, private readonly hostOf: () => HostScope = hostScope,
     private readonly jobs: JobHelper = realJobHelper, private readonly cgroupFs: CgroupFs = realCgroupFs) {}
 
@@ -104,7 +99,6 @@ export class TaskScopes {
     const prepareJob = (): string => {
       const job = workerJobName(workerId);
       this.update(workerId, record => record.jobs.includes(job) ? record : { ...record, jobs: [job] });
-      this.jobPrepared.set(workerId, Date.now());
       this.keeper(workerId, job);
       return job;
     };
@@ -162,28 +156,16 @@ export class TaskScopes {
       !groupsStillStopping(this.groups(workerId, record)).length;
   }
 
-  /** Whether this controller currently holds a Windows Job Object keeper for `workerId`. */
-  hasKeeper(workerId: string): boolean {
-    return this.keepers.has(workerId);
-  }
-
-  /** Release this controller's Windows Job Object keeper once no spawn may still be opening the job
-   *  and the job holds no process, so idle finished tasks do not hold a PowerShell process until
-   *  DELETE or cockpit exit. Inside the join window it rechecks once the window ends. The next spawn
-   *  recreates the keeper and keeps KILL_ON_JOB_CLOSE (E4 C1, D4). */
+  /** Called once a task's execution settles: release this controller's Windows Job Object keeper
+   *  when the job holds no process, so finished tasks do not each hold a PowerShell process until
+   *  DELETE or cockpit exit. A job that still holds a process keeps its keeper (D4 KILL_ON_JOB_CLOSE)
+   *  until the next settlement, DELETE or exit; the next spawn recreates a released keeper. Never
+   *  rejects: an unreadable record or job keeps the keeper (E4 C1). */
   async releaseKeeperIfIdle(workerId: string, timeoutMs = 5_000): Promise<void> {
     if (!this.keepers.has(workerId)) return;
-    const joining = (this.jobPrepared.get(workerId) ?? 0) + JOB_JOIN_GRACE_MS - Date.now();
-    if (joining > 0) {
-      clearTimeout(this.releaseRechecks.get(workerId));
-      const recheck = setTimeout(() => { this.releaseRechecks.delete(workerId); void this.releaseKeeperIfIdle(workerId, timeoutMs); }, joining);
-      recheck.unref?.();
-      this.releaseRechecks.set(workerId, recheck);
-      return;
-    }
-    let record: ScopeRecord;
-    try { record = this.read(workerId); } catch { return; }
-    if (!record.jobs.every(job => jobEmpty(job, this.jobs))) return;
+    try {
+      if (!this.read(workerId).jobs.every(job => jobEmpty(job, this.jobs))) return;
+    } catch { return; }
     await this.release(workerId, Date.now() + timeoutMs);
   }
 
@@ -250,10 +232,17 @@ export class TaskScopes {
   }
 
   /** Starts the keeper that creates and holds the worker's job, unless one of this controller runs.
-   * A command's `run` helper waits for the job to appear, so this need not wait for the keeper. */
+   * A command's `run` helper waits for the job to appear, so this need not wait for the keeper. A
+   * released keeper's job must close first: a command would join it and die with it, and the new
+   * keeper cannot create a job that still exists. Spawns are synchronous, so this blocks. */
   private keeper(workerId: string, job: string): void {
     const running = this.keepers.get(workerId);
     if (running && running.exitCode === null && running.signalCode === null) return;
+    const closing = this.releasing.get(workerId);
+    for (const deadline = Date.now() + KEEPER_EXIT_MS; closing?.pid !== undefined && pidExists(closing.pid);) {
+      if (Date.now() >= deadline) throw new Error(`worker ${workerId} job keeper did not exit within ${KEEPER_EXIT_MS / 1000}s`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STOP_POLL_MS);
+    }
     const keeper = this.jobs.keep(job);
     this.keepers.set(workerId, keeper);
     keeper.once('exit', () => { if (this.keepers.get(workerId) === keeper) this.keepers.delete(workerId); });
@@ -266,7 +255,9 @@ export class TaskScopes {
     this.keepers.delete(workerId);
     if (!keeper) return;
     const exited = new Promise<void>(resolve => {
-      if (keeper.exitCode !== null || keeper.signalCode !== null) resolve(); else keeper.once('exit', () => resolve());
+      if (keeper.exitCode !== null || keeper.signalCode !== null) return resolve();
+      this.releasing.set(workerId, keeper);
+      keeper.once('exit', () => { if (this.releasing.get(workerId) === keeper) this.releasing.delete(workerId); resolve(); });
     });
     keeper.stdin?.end();
     await Promise.race([exited, new Promise(resolve => setTimeout(resolve, Math.max(0, deadline - Date.now())).unref?.())]);
