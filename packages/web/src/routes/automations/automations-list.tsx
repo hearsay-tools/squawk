@@ -121,7 +121,7 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
       sparseFooter={
         data && shown.length > 0 && !archived ? (
           <PageShellSparseFooter
-            summary={`${shown.length} active ${shown.length === 1 ? 'automation' : 'automations'} configured. New automations start paused so you can test filters before enabling them.`}
+            summary={`${shown.length} ${shown.length === 1 ? 'automation' : 'automations'} configured (${shown.filter((automation) => automation.enabled).length} enabled). New automations start paused so you can test filters before enabling them.`}
             actions={
               <Button variant="outline" size="sm" asChild>
                 <Link to="/automations/new">Add another</Link>
