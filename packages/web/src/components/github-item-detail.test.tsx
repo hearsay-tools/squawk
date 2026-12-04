@@ -832,3 +832,13 @@ describe('PR changed files', () => {
     }
   })
 })
+
+it.each(['issue', 'pr'] as const)('uses the owning surface heading level for %s', (kind) => {
+  const item = { ...PR_42, kind }
+  renderDetail(item, undefined, { heading: 'h1' })
+  expect(screen.getByRole('heading', { level: 1, name: new RegExp(item.title) })).toBeTruthy()
+  cleanup()
+  renderDetail(item)
+  expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+  expect(screen.getByRole('heading', { level: 2, name: new RegExp(item.title) })).toBeTruthy()
+})

@@ -149,7 +149,7 @@
 [data-slot="skill-body"] .thread-markdown p { line-height: 21px; }
 [data-slot="skill-body"] .thread-markdown :is(ul,ol) { line-height: 19px; }
 [data-slot="skill-body"] .thread-markdown ul { list-style: none; }
-[data-slot="skill-body"] .thread-markdown ul > li::before { content: '• '; white-space: pre; }
+[data-slot="skill-body"] .thread-markdown ul > li:not(.task-list-item)::before { content: '• '; white-space: pre; }
 @media (max-width: 639px) {
   [data-slot="wb-main"] footer { gap: 14px; }
 }

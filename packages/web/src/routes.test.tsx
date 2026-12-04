@@ -173,7 +173,7 @@ describe('pageTitleContext', () => {
     ['/activity', 'Activity'],
     ['/p/cezar/git', 'Git'],
     ['/p/cezar/git/commits/abc123', 'Git'],
-    ['/p/cezar/github/issues/543', 'GitHub'],
+    ['/p/cezar/github/issues/543', 'GitHub / #543'],
     ['/p/cezar/skills', 'Skills'],
     ['/p/cezar/workflows/quick-task', 'Workflows'],
     ['/p/cezar/settings', 'Settings / General'],

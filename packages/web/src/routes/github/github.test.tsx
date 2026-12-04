@@ -1572,3 +1572,12 @@ describe('issue linked tasks (#750)', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
   })
 })
+
+it('gives the standalone issue its H1 without the list masthead', async () => {
+  stubFetch({})
+  renderAt('/github/issues/142')
+  const title = await screen.findByRole('heading', { level: 1, name: ISSUE_142.title })
+  expect(title).toBeTruthy()
+  expect(document.querySelector('[data-slot="gh-masthead"]')).toBeNull()
+  expect(screen.getByRole('link', { name: 'Back to the list' })).toBeTruthy()
+})

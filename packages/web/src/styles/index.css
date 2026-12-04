@@ -645,6 +645,17 @@
 .thread-markdown ul {
   list-style: disc;
 }
+.thread-markdown ul.contains-task-list {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.thread-markdown li.task-list-item {
+  list-style: none;
+}
+.thread-markdown li.task-list-item > input[type='checkbox'] {
+  margin-inline-end: 0.5em;
+  vertical-align: baseline;
+}
 .thread-markdown ol {
   list-style: decimal;
 }

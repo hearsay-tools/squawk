@@ -17,9 +17,9 @@ export const MOCK_ISSUES = Object.freeze([
       'When two browser tabs refresh an expired access token within 500 ms, the second request invalidates the family and logs the user out.',
       '',
       '## Expected behavior',
-      '- Introduce a 5-second grace window on the previous refresh token hash.',
-      '- Reject reuse outside the grace window and revoke the token family.',
-      '- Emit structured audit logs with `session_id` and `rotation_generation`.',
+      '- [ ] Introduce a 5-second grace window on the previous refresh token hash.',
+      '- [ ] Reject reuse outside the grace window and revoke the token family.',
+      '- [x] Emit structured audit logs with `session_id` and `rotation_generation`.',
     ].join('\n'),
     labels: [
       { name: 'bug', color: 'd73a4a' },
