@@ -45,8 +45,10 @@ function Roster({ run }: { run: ApiRun }) {
   return <WorkerRoster run={run} open={open} onToggle={() => setOpen(value => !value)} />
 }
 
-function setup(workers: WorkerInspection[], destroyResponse: (workerId: string) => Response = workerId => json({ workerId, state: 'complete', remaining: [] })) {
+function setup(initial: WorkerInspection[], destroyResponse: (workerId: string) => Response | Promise<Response> = workerId => json({ workerId, state: 'complete', remaining: [] })) {
   const destroyed: string[] = []
+  // The family the next relationships answer lists; a test changes it to move a worker on.
+  let workers = initial
   vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
     const path = String(url).replace('?archived=recent', '')
     if (path.endsWith('/relationships')) return json({ workers, capacity: { outstanding: 3, limit: 32, created: 3, creationLimit: 1024 } })
@@ -63,12 +65,12 @@ function setup(workers: WorkerInspection[], destroyResponse: (workerId: string) 
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="sample">
         <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}/activity`]}>
-          <Roster run={rootOf(workers)} />
+          <Roster run={rootOf(initial)} />
         </MemoryRouter>
       </ProjectScopeProvider>
     </QueryClientProvider>,
   )
-  return { destroyed }
+  return { destroyed, client, relist: (next: WorkerInspection[]) => { workers = next } }
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -167,14 +169,14 @@ it('never discards work in bulk: a worker the server refuses stays, and the resu
   )
   fireEvent.click(await screen.findByRole('button', { name: 'Clean up 2 finished' }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirm clean up of 2 finished workers' }))
-  await waitFor(() => expect(document.querySelector('[data-slot="worker-bulk-result"]')?.textContent).toBe(bulkResultText({ cleaned: 1, held: 1, failed: 0 })))
+  await waitFor(() => expect(document.querySelector('[data-slot="worker-bulk-result"]')?.textContent).toBe(bulkResultText({ cleaned: 1, held: 1, failed: 0, changed: 0 })))
   expect(destroyed).toHaveLength(2)
 })
 
 it('words the bulk result for each outcome', () => {
-  expect(bulkResultText({ cleaned: 3, held: 0, failed: 0 })).toBe('Cleaned up 3 workers.')
-  expect(bulkResultText({ cleaned: 1, held: 2, failed: 1 })).toBe(
-    "Cleaned up 1 worker. 2 workers hold uncommitted files or unlanded commits and stay: land the work, or discard it from the worker's row. Cleanup did not finish for 1 worker: try again from the worker's row.",
+  expect(bulkResultText({ cleaned: 3, held: 0, failed: 0, changed: 0 })).toBe('Cleaned up 3 workers.')
+  expect(bulkResultText({ cleaned: 1, held: 2, failed: 1, changed: 1 })).toBe(
+    "Cleaned up 1 worker. 2 workers hold uncommitted files or unlanded commits and stay: land the work, or discard it from the worker's row. 1 worker changed state after the confirmation and stays. Cleanup did not finish for 1 worker: try again from the worker's row.",
   )
 })
 
@@ -187,4 +189,42 @@ it('offers the single clean up as an icon button at the row end, with its confir
   fireEvent.click(trigger)
   expect(box.dataset.state).toBe('open')
   expect(within(box).getByText(/Removes this worker's worktree and branch/)).toBeTruthy()
+})
+
+it('leaves a worker that was resumed while the batch ran', async () => {
+  // The destroy call stops a running worker, so the batch asks again before each worker's turn.
+  const first = idOf(1), second = idOf(0)
+  let release!: (response: Response) => void
+  const family = [worker(0, STATUS.done, { owesCleanUp: true }), worker(1, STATUS.done, { owesCleanUp: true })]
+  const { destroyed, client, relist } = setup(family, workerId => workerId === first
+    ? new Promise<Response>(resolve => { release = resolve })
+    : json({ workerId, state: 'complete', remaining: [] }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Clean up 2 finished' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clean up of 2 finished workers' }))
+  await waitFor(() => expect(destroyed).toEqual([first]))
+  // The parent resumes the second worker while the first cleanup is in flight.
+  relist([worker(0, STATUS.running), { ...family[1]!, destroy: cleaned }])
+  await client.refetchQueries()
+  await waitFor(() => expect(document.querySelector(`[data-slot="worker-item"][data-status="running"]`)).not.toBeNull())
+  release(json({ workerId: first, state: 'complete', remaining: [] }))
+  await waitFor(() => expect(document.querySelector('[data-slot="worker-bulk-result"]')?.textContent).toBe(bulkResultText({ cleaned: 1, held: 0, failed: 0, changed: 1 })))
+  expect(destroyed).toEqual([first])
+  expect(destroyed).not.toContain(second)
+})
+
+it('ends the batch when the roster leaves the page', async () => {
+  const first = idOf(1)
+  let release!: (response: Response) => void
+  const { destroyed } = setup(
+    [worker(0, STATUS.done, { owesCleanUp: true }), worker(1, STATUS.done, { owesCleanUp: true })],
+    workerId => workerId === first ? new Promise<Response>(resolve => { release = resolve }) : json({ workerId, state: 'complete', remaining: [] }),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Clean up 2 finished' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clean up of 2 finished workers' }))
+  await waitFor(() => expect(destroyed).toEqual([first]))
+  cleanup()
+  release(json({ workerId: first, state: 'complete', remaining: [] }))
+  // bound: the batch has no signal for "did not continue"; one macrotask lets its next turn run.
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(destroyed).toEqual([first])
 })

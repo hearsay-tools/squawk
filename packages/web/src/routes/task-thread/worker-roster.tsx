@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRightIcon, GitBranchIcon, Trash2Icon, TriangleAlertIcon } from '@/components/design-icons'
 import type { ApiRun, WorkerInspection } from '@open-mercato/cezar-api-client'
 import { completionWaitView, workerWaitView } from '@open-mercato/cezar-api-client/contract/waits'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
+import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { ApiError } from '@/api/client'
 import { useDestroyWorker, useRunRelationships } from '@/api/queries'
@@ -254,35 +255,55 @@ function workerAgentLine(worker: WorkerInspection): string | undefined {
   return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
-type BulkResult = { cleaned: number; held: number; failed: number }
+type BulkResult = { cleaned: number; held: number; failed: number; changed: number }
 
 /**
  * Clean up of every finished worker in one step: one confirmation, then the single-worker
  * destroy call for each, one at a time. A worker that holds uncommitted files or commits no other
  * branch reaches is refused by the server and stays; its own row still offers "Discard work and
  * clean up". Nothing here discards work.
+ *
+ * The batch runs for a while, so it checks before each worker: a worker that left the offer since
+ * the confirmation (its parent resumed it, or it reached its review gate) stays, because the
+ * destroy call would stop a running worker. A project switch or an unmount ends the batch: the
+ * destroy call reads the API scope at call time, and the next one would leave under the new project.
  */
 function BulkCleanUp({ parentRunId, workers }: { parentRunId: string; workers: WorkerInspection[] }) {
   const destroy = useDestroyWorker(parentRunId)
   const [confirming, setConfirming] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | undefined>(undefined)
   const [result, setResult] = useState<BulkResult | undefined>(undefined)
+  // The offer as the latest relationships answer has it, for the batch that is already running.
+  const offered = useRef(workers)
+  offered.current = workers
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   if (workers.length === 0 && !progress && !result) return null
   const run = async () => {
     setConfirming(false)
     setResult(undefined)
-    const outcome: BulkResult = { cleaned: 0, held: 0, failed: 0 }
-    const total = workers.length
-    for (const [index, worker] of workers.entries()) {
-      setProgress({ done: index, total })
+    const outcome: BulkResult = { cleaned: 0, held: 0, failed: 0, changed: 0 }
+    const batch = workers.map(worker => worker.workerId)
+    const scope = queryScope()
+    for (const [index, workerId] of batch.entries()) {
+      if (!mounted.current || queryScope() !== scope) return
+      if (!offered.current.some(worker => worker.workerId === workerId)) {
+        outcome.changed += 1
+        continue
+      }
+      setProgress({ done: index, total: batch.length })
       try {
-        await destroy.mutateAsync({ workerId: worker.workerId })
+        await destroy.mutateAsync({ workerId })
         outcome.cleaned += 1
       } catch (error) {
         if (error instanceof ApiError && error.work) outcome.held += 1
         else outcome.failed += 1
       }
     }
+    if (!mounted.current) return
     setProgress(undefined)
     setResult(outcome)
   }
@@ -310,10 +331,11 @@ function BulkCleanUp({ parentRunId, workers }: { parentRunId: string; workers: W
 
 const plural = (count: number) => `${count} ${count === 1 ? 'worker' : 'workers'}`
 
-export function bulkResultText({ cleaned, held, failed }: BulkResult): string {
+export function bulkResultText({ cleaned, held, failed, changed }: BulkResult): string {
   return [
     `Cleaned up ${plural(cleaned)}.`,
     ...(held ? [`${plural(held)} ${held === 1 ? 'holds' : 'hold'} uncommitted files or unlanded commits and ${held === 1 ? 'stays' : 'stay'}: land the work, or discard it from the worker's row.`] : []),
+    ...(changed ? [`${plural(changed)} changed state after the confirmation and ${changed === 1 ? 'stays' : 'stay'}.`] : []),
     ...(failed ? [`Cleanup did not finish for ${plural(failed)}: try again from the worker's row.`] : []),
   ].join(' ')
 }

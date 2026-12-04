@@ -176,6 +176,16 @@ describe('ActivityBoard — status card', () => {
     expect(slot('run-activity-step')!.textContent).toBe('Step 2 of 3 · Step task')
   })
 
+  it('shows the error of the step that failed now, not an older one', () => {
+    // Each Continue adds a step; the steps that failed before keep their errors.
+    renderBoard(run({
+      status: RUN_STATUS.failed,
+      currentStepId: 'continue-2',
+      steps: [step('task', STEP_STATUS.failed, { error: 'old failure' }), step('continue-2', STEP_STATUS.failed, { error: 'new failure' })],
+    }))
+    expect(slot('activity-step-error')!.textContent).toBe('Step continue-2: new failure')
+  })
+
   it('links the Changes tile to the Changes tab, and leaves it out when no file changed', () => {
     const first = renderBoard(run({ diffStat: { adds: 12, dels: 7, files: 3 } }))
     const tile = hero().getByRole('link', { name: /Changes/ })

@@ -42,7 +42,9 @@ export function ActivityHero({ run, activity, className }: { run: ApiRun; activi
   const now = useNow(30_000)
   const { line } = activity
   const active = activeWorkflowStep(run)
-  const failedStep = run.status === 'failed' ? active?.steps.find(step => step.error) : undefined
+  // The step that failed now. A Continue adds a step and the earlier failed steps keep their errors,
+  // so the first error in the list can be an old one.
+  const failedStep = run.status === 'failed' ? (active?.step.error ? active.step : [...(active?.steps ?? [])].reverse().find(step => step.error)) : undefined
   const workerWait = hasWorkerWaitDetails(run)
   // A finished run has no current step; the Workflow tile counts its steps.
   const step = run.status === 'done' ? undefined : active
