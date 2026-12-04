@@ -13,10 +13,10 @@ sealTestRunners();
 
 /** Stale queued answers end to end through `RunManager` (hearsay-tools/squawk#4779), part 1: the
  *  answer and finish closes, and the winning answer's replay after a restart before its read. */
-describe('E5 S5 stale queued question answers: answers and finish (hearsay-tools/squawk#4779)', { timeout: 45_000 }, () => {
+describe('E5 S5 stale queued question answers: answer and finish closes (hearsay-tools/squawk#4779)', { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
 
-  describeStaleAnswerMatrix(['operator-answer', 'supervisor-answer', 'finish', 'supersession']);
+  describeStaleAnswerMatrix(['operator-answer', 'supervisor-answer', 'finish']);
 
   describe('restart before the agent reads the answer that closed the ask (hearsay-tools/squawk#4779)', () => {
     const AGENT = agentInputSchema.shape.source.enum.agent;

@@ -19,9 +19,8 @@ export const saidCount = (runId: string, text: string) =>
   eventsOf(runId, 'text').filter(event => String(event.text).includes(text)).length;
 
 /** The stale queued-answer matrix end to end through `RunManager`: each of `closePaths` against
- *  every queued-answer kind. Each cell asserts the queued answer is retired with one
- *  `stale_question` outcome and never delivered. Two test files each run part of the close paths,
- *  so each stays under the Vitest file duration cap. Call inside a `useWorkerQuestionsFixture` suite. */
+ *  every queued-answer kind. Each queued answer must be retired with one `stale_question` outcome
+ *  and never delivered. Two test files each run part of the close paths. Call inside a `useWorkerQuestionsFixture` suite. */
 export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): void {
   describe(`stale queued question-answer delivery guard matrix (${closePaths.join(', ')} x every queued-answer kind)`, { timeout: 60_000 }, () => {
     const STALE_TEXT = 'mock:agent-echo Stale Conflicting Answer';
@@ -51,7 +50,9 @@ export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): voi
       }
       const legacyReqId = uuidFrom(`worker-question:${f.w.id}:${f.askSeq}`);
       const queuedId = randomUUID();
-      store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: legacyReqId, parentRunId: f.p.id });
+      if (!eventsOf(f.w.id, 'worker-question-routed').some(event => event.askSeq === f.askSeq)) {
+        store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: legacyReqId, parentRunId: f.p.id });
+      }
       if (answerKind === 'legacy-native-ask') {
         store.commitWait(f.w.id, {
           kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA['native-ask'],
@@ -147,25 +148,36 @@ export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): voi
       expect(said(child.id, 'Stale Conflicting Answer')).toBe(false);
     };
 
-    const matrix = closePaths.flatMap(closePath => answerKinds.map(answerKind => ({ closePath, answerKind })));
+    // One supervisor and asking task per cell: their sessions are most of a cell's cost. The three
+    // queued-input kinds wait on the same ask together and must all lose to its close; Continue
+    // needs a sessionless task, so it keeps a cell of its own; deletion deletes one child per kind.
+    const inputKinds = answerKinds.filter((kind): kind is Exclude<AnswerKind, 'operator-queued'> => kind !== 'operator-queued');
+    const cells = closePaths.flatMap(closePath => closePath === 'deletion'
+      ? [{ closePath, answerKinds: [...answerKinds] as AnswerKind[] }]
+      : [{ closePath, answerKinds: [...inputKinds] as AnswerKind[] }, { closePath, answerKinds: ['operator-queued'] as AnswerKind[] }]);
 
-    it.each(matrix)('retires $answerKind without delivering on $closePath', async ({ closePath, answerKind }: { closePath: ClosePath; answerKind: AnswerKind }) => {
+    it.each(cells)('retires $answerKinds without delivering on $closePath', async ({ closePath, answerKinds: kinds }: { closePath: ClosePath; answerKinds: AnswerKind[] }) => {
       const f = await askedPair();
       try {
         await until(() => store.getRun(f.p.id)?.status === 'waiting');
-        if (closePath === 'deletion') { await deleteSupervisedTaskWithQueuedAnswer(f.p.id, answerKind); return; }
-        if (answerKind === 'operator-queued') { await runOperatorQueuedCell(f, closePath); return; }
+        if (closePath === 'deletion') {
+          for (const answerKind of kinds) await deleteSupervisedTaskWithQueuedAnswer(f.p.id, answerKind);
+          return;
+        }
+        if (kinds[0] === 'operator-queued') { await runOperatorQueuedCell(f, closePath); return; }
         const cap = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
-        let queuedId: string;
+        const queuedIds: string[] = [];
         try {
-          queuedId = await queueAnswerInput(f, answerKind);
-          expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === queuedId && !input.deliveredAt)).toBe(true);
+          for (const answerKind of inputKinds) queuedIds.push(await queueAnswerInput(f, answerKind));
+          expect(queuedIds.every(id => store.getRun(f.w.id)?.agentInputs?.some(input => input.id === id && !input.deliveredAt))).toBe(true);
           await closeAndDeliverAgentInput(f, closePath, () => cap.mockRestore());
         } finally {
           cap.mockRestore();
         }
-        await until(() => !(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === queuedId) ?? false));
-        expect(retiredFor(f.w.id, queuedId)).toEqual([expect.objectContaining({ inputId: queuedId, askSeq: f.askSeq, reason: 'stale_question' })]);
+        await until(() => !(store.getRun(f.w.id)?.agentInputs?.some(input => queuedIds.includes(input.id)) ?? false));
+        for (const queuedId of queuedIds) {
+          expect(retiredFor(f.w.id, queuedId)).toEqual([expect.objectContaining({ inputId: queuedId, askSeq: f.askSeq, reason: 'stale_question' })]);
+        }
         expect(said(f.w.id, 'Stale Conflicting Answer')).toBe(false);
       } finally {
         f.close();
