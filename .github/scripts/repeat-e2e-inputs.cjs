@@ -39,10 +39,21 @@ function plan(env, e2eDir) {
   return {
     count,
     slots: Array.from({ length: slots }, (_, index) => index + 1),
-    // `e2e/<name>` matches exactly one spec: Vitest filters match a path that contains them.
-    files: order.map(name => `e2e/${name}`).join(' '),
+    files: vitestArgs(order, e2eDir).join(' '),
     order: order.join(','),
   };
+}
+
+/** The Vitest arguments that select exactly the named specs. Vitest's root is packages/web/e2e,
+ *  and a filter selects every spec whose path from that root contains it, so `activity.e2e.ts`
+ *  also selects `supervised-task-activity.e2e.ts`. Each other spec a filter selects is excluded. */
+function vitestArgs(order, e2eDir) {
+  const others = fs.readdirSync(e2eDir, { recursive: true })
+    .map(file => String(file).replaceAll('\\', '/'))
+    .filter(file => file.endsWith('.e2e.ts') && !file.split('/').includes('node_modules') && !order.includes(file))
+    .filter(file => order.some(name => file.includes(name)))
+    .sort();
+  return [...order, ...others.flatMap(file => ['--exclude', file])];
 }
 
 function main(env, out = process.stdout, err = process.stderr) {
