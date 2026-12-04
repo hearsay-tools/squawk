@@ -357,4 +357,4 @@ Read more: [Publishing and preview builds](docs/publishing.md)
 
 ## License
 
-**MIT** © Patryk Lewczuk (original Cezar) and Wiktor Jarka (Cezarion) — full text in [LICENSE](LICENSE).
+**MIT** © Patryk Lewczuk (original Cezar) and Wiktor Jarka (Squawk) — full text in [LICENSE](LICENSE).
