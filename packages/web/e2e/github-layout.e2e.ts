@@ -8,6 +8,23 @@ import type { GitHubFixture, GithubPayload } from './github-fixture'
 
 const sessionId = `e2e-ghl-${process.pid}`
 const REVIEW_PHONE = { width: 360, height: 640 }
+// Below md the narrows are one row that scrolls sideways (`gh-filter-narrows`). Focus or a click
+// may scroll that row, so the picker's place is measured in the row's content, not on the screen.
+const NARROWS_SCROLL = `(document.querySelector('[data-slot="gh-filter-narrows"]')?.scrollLeft ?? 0)`
+
+/** Click a narrow as a user does on a phone: swipe the row sideways until the control shows, then
+ *  tap. A click on a control outside the viewport would make the browser centre it and scroll the
+ *  page too, which the geometry samples would read as a layout move. */
+function clickInNarrows(selector: string): void {
+  waitForSettledSample<boolean>(browser, `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth;
+  })()`, inView => inView)
+  browser.click(selector)
+}
 
 let browser: GitHubFixture['browser']
 let baseUrl: GitHubFixture['baseUrl']
@@ -475,13 +492,13 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
     const seen = new Set();
     window.__geometry = seen;
     window.__geometrySamples = 0;
-    const box = el => { const r = el.getBoundingClientRect(); return [r.top, r.left, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
+    const box = (el, dx = 0) => { const r = el.getBoundingClientRect(); return [r.top, r.left + dx, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
     const tick = () => {
       const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
       const picker = document.querySelector('${BOARD_PICKER}');
       const list = document.querySelector('[data-slot="gh-list"]');
       const search = document.querySelector('[data-slot="gh-search"]');
-      if (toolbar && picker && list && search) seen.add(JSON.stringify({ toolbar: box(toolbar), picker: box(picker), list: box(list), search: box(search) }));
+      if (toolbar && picker && list && search) seen.add(JSON.stringify({ toolbar: box(toolbar), picker: box(picker, ${NARROWS_SCROLL}), list: box(list), search: box(search) }));
       window.__geometrySamples++;
       window.__geometryFrame = requestAnimationFrame(tick);
     };
@@ -491,7 +508,7 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
   browser.click('[data-slot="gh-refresh"]')
   browser.waitForFunction(`(${status}).includes('Refreshing project boards')`)
   // The full text is one tap away and wraps instead of truncating; opening it must not move anything either.
-  browser.click('[aria-label="Project board status"]')
+  clickInNarrows('[aria-label="Project board status"]')
   const readPopover = `(() => {
     const el = document.querySelector('[data-slot="gh-issue-status"]');
     if (!el) return null;
@@ -573,13 +590,13 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
     const seen = new Set();
     window.__geometry = seen;
     window.__geometrySamples = 0;
-    const box = el => { const r = el.getBoundingClientRect(); return [r.top, r.left, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
+    const box = (el, dx = 0) => { const r = el.getBoundingClientRect(); return [r.top, r.left + dx, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
     const tick = () => {
       const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
       const picker = document.querySelector('${BOARD_PICKER}');
       const list = document.querySelector('[data-slot="gh-list"]');
       const search = document.querySelector('[data-slot="gh-search"]');
-      if (toolbar && picker && list && search) seen.add(JSON.stringify({ toolbar: box(toolbar), picker: box(picker), list: box(list), search: box(search) }));
+      if (toolbar && picker && list && search) seen.add(JSON.stringify({ toolbar: box(toolbar), picker: box(picker, ${NARROWS_SCROLL}), list: box(list), search: box(search) }));
       window.__geometrySamples++;
       window.__geometryFrame = requestAnimationFrame(tick);
     };
@@ -610,11 +627,11 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
     // The boards list only while the picker is open: the long name is offered there, and opening
     // the list moves neither the picker nor the toolbar and search around it.
     const boxes = `(() => {
-      const box = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return [r.top, r.left, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
-      return { toolbar: box('[data-slot="gh-filter-toolbar"]'), picker: box('${BOARD_PICKER}'), search: box('[data-slot="gh-search"]') };
+      const box = (selector, dx = 0) => { const r = document.querySelector(selector).getBoundingClientRect(); return [r.top, r.left + dx, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
+      return { toolbar: box('[data-slot="gh-filter-toolbar"]'), picker: box('${BOARD_PICKER}', ${NARROWS_SCROLL}), search: box('[data-slot="gh-search"]') };
     })()`
     const before = browser.evaluate(boxes) as { toolbar: string; picker: string; search: string }
-    browser.click(BOARD_PICKER)
+    clickInNarrows(BOARD_PICKER)
     const open = browser.waitForStable<Record<string, unknown> | null>(`(() => {
       if (!document.querySelector('[data-slot="select-item"][data-board="P1"]')?.textContent.includes('Delivery roadmap')) return null;
       return { ...${boxes}, pageOverflow: document.documentElement.scrollWidth > innerWidth };
