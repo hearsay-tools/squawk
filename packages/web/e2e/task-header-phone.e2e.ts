@@ -415,12 +415,15 @@ describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
     browser.setViewport(1280, 900)
     browser.goto(`${baseUrl}/p/${project}/tasks/served`)
     // Preview is a tab in the tab row; the row's end holds the side-pane switch and nothing else
-    // (hearsay-tools/squawk#4695).
+    // (hearsay-tools/squawk#4695). The header renders before Session, and Session portals the
+    // Activity trigger into it only once the history has loaded: read the header after Session's
+    // transcript has mounted (hearsay-tools/squawk#4782).
     const desktop = waitForSettledSample<{ preview: string | null; port: string | null; actions: string[]; trigger: boolean; phoneTrigger: boolean } | null>(browser, `(() => {
       const row = document.querySelector('[data-slot="run-title-row"]');
       const actions = document.querySelector('[data-slot="run-tabs"] > [data-slot="run-tab-actions"]');
       const preview = document.querySelector('[data-slot="run-tabs"] > a[href$="/tasks/served/preview"]');
-      return row && actions && preview ? { preview: preview.getAttribute('aria-label'), port: preview.querySelector('[data-slot="tab-count"]')?.textContent ?? null,
+      const session = document.querySelector('[data-slot="thread-transcript"]');
+      return row && actions && preview && session ? { preview: preview.getAttribute('aria-label'), port: preview.querySelector('[data-slot="tab-count"]')?.textContent ?? null,
         actions: [...actions.children].map(el => el.dataset.slot ?? el.tagName), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
     expect(desktop).toEqual({ preview: 'Preview :5173', port: ':5173', actions: ['side-pane-switch'], trigger: true, phoneTrigger: false })
