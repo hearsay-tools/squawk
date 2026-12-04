@@ -11,7 +11,7 @@ sealTestRunners();
 describe('supervised task questions notify the supervisor (hearsay-tools/squawk#4779)', { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
 
-  it("sends a worker's cezar_ask question to its active supervisor as a schema-16 lifecycle inbox notice without writing to the conversation ledger", async () => {
+  it("sends a worker's cezar_ask question to its active supervisor as a lifecycle inbox notice without writing to the conversation ledger", async () => {
     const p = await steeringParent(); await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id, 'mock:cezar-ask'); manager.enqueueOwnedRun(w.id);
     await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1);

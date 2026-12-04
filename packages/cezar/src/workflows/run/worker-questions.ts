@@ -85,7 +85,7 @@ export interface UnansweredSupervisedQuestion {
 export const WORKER_FALLBACK_QUESTION = (workerId: string) => `Worker ${workerId} ended its turn without waiting on anything or finishing. Reply with what it should do next.`;
 export const WORKER_FALLBACK_HEADER = 'Worker idle';
 
-/** Prefix of a schema-16 `source: 'lifecycle'` supervisor question notice (hearsay-tools/squawk#4779). */
+/** Prefix of a `source: 'lifecycle'` supervisor question notice (hearsay-tools/squawk#4779). */
 export const SUPERVISOR_QUESTION_NOTICE_PREFIX = 'Your supervised task ';
 
 /** Deterministic ID of the supervisor's `source: 'lifecycle'` inbox notice for an ask. */
@@ -98,7 +98,7 @@ export function questionNoticeProjectionId(askSeq: number): string {
   return `supervisor-question-notified:${askSeq}`;
 }
 
-/** Format the supervisor notice carried in an existing schema-16 `source: 'lifecycle'` AgentInput. */
+/** Format the supervisor notice carried in an existing `source: 'lifecycle'` AgentInput. */
 export function formatSupervisorQuestionNotice(taskId: string, askSeq: number, request: AskRequest): string {
   const lines = [
     `${SUPERVISOR_QUESTION_NOTICE_PREFIX}${taskId} is waiting for your answer (ask ${askSeq}):`,
@@ -109,7 +109,7 @@ export function formatSupervisorQuestionNotice(taskId: string, askSeq: number, r
   return lines.join('\n');
 }
 
-/** True when `input` is a schema-16 lifecycle notice for a supervised task's pending ask. */
+/** True when `input` is a lifecycle notice for a supervised task's pending ask. */
 export function isSupervisorQuestionNotice(input: AgentInput): boolean {
   return input.source === 'lifecycle' && input.purpose === undefined && input.text.startsWith(SUPERVISOR_QUESTION_NOTICE_PREFIX);
 }
@@ -171,7 +171,7 @@ export class WorkerQuestions {
   }
 
   /** A supervised task's pending question notifies its direct supervisor (`supervisorIdOf`) through
-   *  an existing schema-16 `source: 'lifecycle'` inbox notice with deterministic `questionNoticeId`
+   *  an existing `source: 'lifecycle'` inbox notice with deterministic `questionNoticeId`
    *  (hearsay-tools/squawk#4779). No conversation ledger write occurs. Saved pre-E5 asks carrying
    *  `routedMessageId` keep their existing routing without re-notifying. */
   routeWorkerQuestion(taskId: string): void {
