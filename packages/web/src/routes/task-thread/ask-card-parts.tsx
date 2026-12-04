@@ -400,6 +400,31 @@ export function AskFreeTextBody({
   )
 }
 
+function AskFooterHint({
+  resuming,
+  oneTap,
+  compact,
+  className,
+}: {
+  resuming: boolean
+  oneTap: boolean
+  compact: boolean
+  className?: string | undefined
+}) {
+  return (
+    <span
+      data-slot={resuming ? 'ask-resume-hint' : 'ask-hint'}
+      className={cn('text-xs text-soft-foreground', compact && 'leading-4', className)}
+    >
+      {resuming
+        ? 'Reopens the closed session.'
+        : oneTap
+          ? 'Tap an option to send.'
+          : 'Choose an answer, then send.'}
+    </span>
+  )
+}
+
 export function SteppedFooterControls({
   stepIndex,
   questionCount,
@@ -433,17 +458,12 @@ export function SteppedFooterControls({
   selections: Readonly<Record<number, string[]>>
   otherAnswers: Readonly<Record<number, string>>
   stopControl?: ReactNode | undefined
-  /** Phone pinned card: the step controls keep the first row; Finish and Stop wrap first. */
+  /** Phone pinned card: the hint sits on its own caption line above the step controls; Finish and Stop wrap first. */
   compact?: boolean | undefined
 }) {
   const onLastQuestion = stepIndex === questionCount - 1
   const onCommentStep = stepIndex === questionCount
   const sendLabel = resuming ? 'Send answer & reopen' : 'Send answer'
-  const resumeHint = resuming ? (
-    <span data-slot="ask-resume-hint" className="text-xs text-soft-foreground">
-      Reopens the closed session.
-    </span>
-  ) : null
   const nextButton = !onLastQuestion && !onCommentStep ? (
     <Button type="button" variant="outline" size="sm" className="px-3" onClick={onNext}>
       Next
@@ -462,7 +482,10 @@ export function SteppedFooterControls({
   ) : null
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      {compact ? (
+        <AskFooterHint resuming={resuming} oneTap={false} compact className="basis-full" />
+      ) : null}
       {stepIndex > 0 ? (
         <Button
           type="button"
@@ -512,7 +535,7 @@ export function SteppedFooterControls({
       </span>
 
       {compact ? (
-        // A phone keeps the step controls on the first row; the comment, Finish and Stop wrap first.
+        // A phone keeps the step controls on the first button row; the comment, Finish and Stop wrap first.
         <>
           <div data-slot="ask-step-actions" className="ms-auto flex items-center gap-2">
             {nextButton}
@@ -524,11 +547,10 @@ export function SteppedFooterControls({
               {stopControl}
             </div>
           ) : null}
-          {resumeHint}
         </>
       ) : (
         <>
-          {resumeHint}
+          {resuming ? <AskFooterHint resuming oneTap={false} compact={false} /> : null}
           <div className="ms-auto flex flex-wrap items-center gap-2">
             {stopControl}
             {nextButton}
@@ -564,14 +586,18 @@ export function SingleAskFooterControls({
   onToggleComment: () => void
   onSend: () => void
   stopControl?: ReactNode | undefined
-  /** Phone pinned card (hearsay-tools/squawk#4584): one row without the "Tap an option" hint. */
+  /** Phone pinned card (hearsay-tools/squawk#4584, hearsay-tools/squawk#4855): full-width hint above one button row. */
   compact?: boolean | undefined
 }) {
   const sendLabel = resuming ? 'Send answer & reopen' : 'Send answer'
   const showSend = !oneTap || hasOtherAnswer || commentOpen || hasComment
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className={cn('flex flex-wrap items-center gap-x-2', compact ? 'gap-y-1' : 'gap-y-2')}>
+      {compact ? (
+        <AskFooterHint resuming={resuming} oneTap={oneTap} compact className="basis-full" />
+      ) : null}
+
       {allowComment ? (
         <Button
           type="button"
@@ -586,20 +612,11 @@ export function SingleAskFooterControls({
         </Button>
       ) : null}
 
-      {compact && !resuming ? null : (
-        <span
-          data-slot={resuming ? 'ask-resume-hint' : 'ask-hint'}
-          className="text-xs text-soft-foreground"
-        >
-          {resuming
-            ? 'Reopens the closed session.'
-            : oneTap
-              ? 'Tap an option to send.'
-              : 'Choose an answer, then send.'}
-        </span>
+      {compact ? null : (
+        <AskFooterHint resuming={resuming} oneTap={oneTap} compact={false} />
       )}
 
-      <div className="ms-auto flex items-center gap-2">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         {stopControl}
         {showSend ? (
           <Button
