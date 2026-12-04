@@ -25,6 +25,7 @@ const blocking = vi.hoisted(() => ({
   entered: () => {},
   gate: Promise.resolve(),
   lateRevoke: vi.fn(),
+  afterRevoke: vi.fn(),
   afterRan: vi.fn(),
   observedRunners: [] as Array<string | undefined>,
 }));
@@ -39,16 +40,16 @@ registerLaunchPart({
     if (!blocking.enabled) return undefined;
     blocking.entered();
     await blocking.gate;
-    return { revoke: blocking.lateRevoke };
+    return { env: { IN_FLIGHT_PART: 'ok' }, prompt: 'In-flight launch part.', revoke: blocking.lateRevoke };
   },
 });
 registerLaunchPart({
-  id: 'test:skipped-after-cancel',
+  id: 'test:after-blocking',
   order: 60,
   contribute() {
     if (!blocking.enabled) return undefined;
     blocking.afterRan();
-    return undefined;
+    return { env: { AFTER_DETACH_PART: 'ok' }, prompt: 'After-detach launch part.', revoke: blocking.afterRevoke };
   },
 });
 sealLaunchParts();
@@ -107,6 +108,7 @@ describe('core:session-credential launch part lifecycle', () => {
     blocking.gate = Promise.resolve();
     blocking.entered = () => {};
     blocking.lateRevoke = vi.fn();
+    blocking.afterRevoke = vi.fn();
     blocking.afterRan = vi.fn();
     blocking.observedRunners = [];
     vi.stubEnv('CEZ_AUTONAME', '0');
@@ -128,7 +130,7 @@ describe('core:session-credential launch part lifecycle', () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(['fresh', 'Continue'] as const)('%s: Stop while a later launch part is pending revokes the earlier credential immediately and skips later parts', async mode => {
+  it.each(['fresh', 'Continue'] as const)('%s: Stop while a later launch part is pending revokes every issued token and launches nothing', async mode => {
     const credentials = new CredentialRegistry();
     credentialsList.push(credentials);
     let issuedToken: string | undefined;
@@ -188,10 +190,70 @@ describe('core:session-credential launch part lifecycle', () => {
         expect(store.getRun(id)?.status).toBe(RUN_STATUS.cancelled);
       }, { timeout: 15_000 });
 
-      // Late revoker from the in-flight part ran immediately; order-60 part never started; no session launched.
+      // Every late revoker ran at once and launchStale prevented any session from starting.
       expect(blocking.lateRevoke).toHaveBeenCalledTimes(1);
-      expect(blocking.afterRan).not.toHaveBeenCalled();
+      expect(blocking.afterRevoke).toHaveBeenCalledTimes(1);
       expect(launched).toHaveLength(0);
+    } finally {
+      releaseBlocking?.();
+      manager.dispose();
+    }
+  });
+
+  it('project detach during a pending later part revokes credentials immediately while keeping later parts env and prompt', async () => {
+    const credentials = new CredentialRegistry();
+    credentialsList.push(credentials);
+    let issuedToken: string | undefined;
+    let releaseBlocking!: () => void;
+    let enterBlocking!: () => void;
+    const blockingEntered = new Promise<void>(resolve => { enterBlocking = resolve; });
+    blocking.enabled = true;
+    blocking.entered = enterBlocking;
+    blocking.gate = new Promise<void>(resolve => { releaseBlocking = resolve; });
+
+    const manager = createFixtureManager(store, repoRoot, {
+      home: testHome(),
+      semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }),
+    });
+    const detach = manager.setLaunchSession({
+      projectId: 'project',
+      session: {
+        url: 'http://127.0.0.1:43212/api/v1/delegation',
+        issueCredential: (projectId, runId, generation) => {
+          issuedToken = credentials.issue(projectId, runId, generation);
+          return issuedToken;
+        },
+        revokeCredential: (runId, generation) => credentials.revoke(runId, generation),
+        registerSessionSecret: token => store.redaction.registerSessionSecret(token),
+      },
+    });
+
+    try {
+      const run = manager.startRun(WORKFLOW, { task: 'detach mid-launch', runner: fixtureRunner.id, worktree: false });
+      await blockingEntered;
+      expect(issuedToken).toBeTypeOf('string');
+      expect(credentials.authenticate(issuedToken!)).toMatchObject({ projectId: 'project', runId: run.id });
+
+      // Project detach revokes active launch credentials without cancelling the run.
+      detach();
+      expect(credentials.authenticate(issuedToken!)).toBeUndefined();
+
+      releaseBlocking();
+      // bound: wait for the uncancelled run to launch and settle with later launch parts intact.
+      await vi.waitFor(() => {
+        expect(launched).toHaveLength(1);
+        expect(manager.isActive(run.id)).toBe(false);
+        expect(store.getRun(run.id)?.status).toBe(RUN_STATUS.done);
+      }, { timeout: 15_000 });
+
+      // Later parts still contributed their env and prompt; their revokers ran immediately on registration.
+      expect(launched[0]!.env?.IN_FLIGHT_PART).toBe('ok');
+      expect(launched[0]!.env?.AFTER_DETACH_PART).toBe('ok');
+      expect(launched[0]!.systemPrompt).toContain('In-flight launch part.');
+      expect(launched[0]!.systemPrompt).toContain('After-detach launch part.');
+      expect(blocking.lateRevoke).toHaveBeenCalledTimes(1);
+      expect(blocking.afterRevoke).toHaveBeenCalledTimes(1);
+      expect(blocking.afterRan).toHaveBeenCalledTimes(1);
     } finally {
       releaseBlocking?.();
       manager.dispose();

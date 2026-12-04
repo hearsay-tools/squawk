@@ -70,26 +70,30 @@ it('folds restrictCrossSessionMessaging from any contributing part', async () =>
   expect(resolved.restrictCrossSessionMessaging).toBe(true);
 });
 
-it('registers revokers immediately as each part resolves, invokes an in-flight late revoker at once, and skips unstarted parts after cleanup ran', async () => {
+it('registers revokers immediately, revokes late revokers at once, and still resolves later parts after cleanup ran', async () => {
   const firstRevoke = vi.fn();
   const secondRevoke = vi.fn();
-  const thirdContribute = vi.fn();
+  const thirdRevoke = vi.fn();
   let releaseSecond!: () => void;
   let enteredSecond!: () => void;
   const secondEntered = new Promise<void>(resolve => { enteredSecond = resolve; });
   const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
 
-  registry.registerLaunchPart({ id: 'first', order: 1, contribute: () => ({ env: { A: '1' }, revoke: firstRevoke }) });
+  registry.registerLaunchPart({ id: 'first', order: 1, contribute: () => ({ env: { A: '1' }, prompt: 'first', revoke: firstRevoke }) });
   registry.registerLaunchPart({
     id: 'second',
     order: 2,
     contribute: async () => {
       enteredSecond();
       await secondGate;
-      return { env: { B: '2' }, revoke: secondRevoke };
+      return { env: { B: '2' }, prompt: 'second', revoke: secondRevoke };
     },
   });
-  registry.registerLaunchPart({ id: 'third', order: 3, contribute: thirdContribute });
+  registry.registerLaunchPart({
+    id: 'third',
+    order: 3,
+    contribute: () => ({ env: { C: '3' }, prompt: 'third', revoke: thirdRevoke }),
+  });
   registry.sealLaunchParts();
 
   const cleanup = registry.createLaunchCleanup();
@@ -101,17 +105,22 @@ it('registers revokers immediately as each part resolves, invokes an in-flight l
   expect(cleanup.revoked).toBe(true);
   expect(firstRevoke).toHaveBeenCalledTimes(1);
   expect(secondRevoke).not.toHaveBeenCalled();
+  expect(thirdRevoke).not.toHaveBeenCalled();
 
-  // When the in-flight second part resolves later, its late revoker is invoked at once,
-  // and the unstarted third part is never invoked.
+  // When the in-flight second part resolves and the third part runs afterward, their env and
+  // prompt still contribute (e.g. project detach without cancelling the run), while every late
+  // revoker is invoked at once.
   releaseSecond();
   const resolved = await pending;
   expect(secondRevoke).toHaveBeenCalledTimes(1);
-  expect(thirdContribute).not.toHaveBeenCalled();
+  expect(thirdRevoke).toHaveBeenCalledTimes(1);
+  expect(resolved.env).toEqual({ A: '1', B: '2', C: '3' });
+  expect(resolved.prompts).toEqual(['first', 'second', 'third']);
   expect(resolved.revokeAll).toBe(cleanup.revokeAll);
   resolved.revokeAll();
   expect(firstRevoke).toHaveBeenCalledTimes(1);
   expect(secondRevoke).toHaveBeenCalledTimes(1);
+  expect(thirdRevoke).toHaveBeenCalledTimes(1);
 });
 
 it('continues revoking remaining callbacks when one revoker throws', () => {

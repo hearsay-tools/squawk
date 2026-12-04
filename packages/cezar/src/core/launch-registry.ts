@@ -181,8 +181,10 @@ function mergeLaunchPartEnv(
 /**
  * Run every launch part in order. Each part sees the env of the parts before it. A part's
  * `revoke` callback registers with `cleanup` as soon as that part returns so mid-launch
- * cancellation revokes tokens issued so far and skips remaining unstarted parts. A part that
- * throws or rejects is skipped with one warning; the launch goes on without it.
+ * revocation revokes tokens issued so far and immediately revokes any callback registered
+ * afterward, while remaining parts still contribute env and prompt (for example when a project
+ * detach revokes credentials without cancelling the run). A part that throws or rejects is
+ * skipped with one warning; the launch goes on without it.
  */
 export async function resolveLaunchParts(
   context: LaunchPartContext,
@@ -195,7 +197,6 @@ export async function resolveLaunchParts(
   const prompts: string[] = [];
   let restrictCrossSessionMessaging = false;
   for (const part of ordered) {
-    if (cleanup.revoked) break;
     let contribution: LaunchPartContribution | undefined;
     try {
       contribution = await part.contribute({ ...context, env: Object.freeze({ ...context.env, ...env }) });
