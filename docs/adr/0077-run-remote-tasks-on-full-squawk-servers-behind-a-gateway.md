@@ -180,5 +180,3 @@ Implementation: [src/features/hosts/](../../packages/cezar/src/features/hosts/),
 [packages/contract/src/hosts.ts](../../packages/contract/src/hosts.ts),
 [packages/api-client/src/hosts-routes.ts](../../packages/api-client/src/hosts-routes.ts),
 [packages/web/src/lib/host-context.ts](../../packages/web/src/lib/host-context.ts).
-
-Area documentation: [docs/areas/hosts.md](../areas/hosts.md).

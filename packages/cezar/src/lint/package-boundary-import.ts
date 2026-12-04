@@ -4,12 +4,12 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
 /**
  * Workspace packages import each other by workspace package name, never via relative paths across
  * `packages/<pkg>/` roots, and the service package (`packages/cezar/src/`) never imports
- * `@open-mercato/cezar-api-client` outside tests (`AGENTS.md`).
+ * `@open-mercato/cezar-api-client` outside tests.
  */
 const CROSS_PACKAGE_MESSAGE =
-  'Import workspace packages by package name, never a relative path across package boundaries (AGENTS.md).';
+  'Import workspace packages by package name, never a relative path across package boundaries (hearsay-tools/squawk#4917).';
 const API_CLIENT_MESSAGE =
-  'The service package must not import @open-mercato/cezar-api-client outside tests (AGENTS.md).';
+  'The service package must not import @open-mercato/cezar-api-client outside tests (hearsay-tools/squawk#4917).';
 
 const API_CLIENT_PKG = '@open-mercato/cezar-api-client';
 const PACKAGE_SRC = /^packages\/([^/]+)\/src\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -30,7 +30,7 @@ function isApiClientSpecifier(specifier: string): boolean {
 
 export const packageBoundaryImport: AstRule = {
   name: 'package-boundary-import',
-  description: 'Cross-package relative imports and non-test service imports of api-client (AGENTS.md)',
+  description: 'Cross-package relative imports and non-test service imports of api-client',
   applies: (file) => PACKAGE_SRC.test(file) && !TEST_FILE.test(file),
   create(report, context) {
     const isServiceProd = context.file.startsWith('packages/cezar/src/');

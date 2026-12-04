@@ -181,7 +181,7 @@ export function formatPins({ from, to }, hits) {
     ...hits.map(hit => hit.line === 0
       ? `  ${hit.file}: ${hit.text}; rename it to ${renamedRecord(hit.file, from, to)}`
       : `  ${hit.file}:${hit.line}: ${hit.text.length > MAX_TEXT ? `${hit.text.slice(0, MAX_TEXT)}…` : hit.text}`),
-    'The guards that key on a directory, not a file, are listed in docs/areas/packages.md § Moving a source file.'].join('\n');
+    'Check directory-keyed guards in packages/cezar/src/lint/layers.json and .github/scripts/baseline-growth.cjs when moving files across directories.'].join('\n');
 }
 
 export function parseArgs(argv) {

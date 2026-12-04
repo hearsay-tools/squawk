@@ -194,12 +194,9 @@ or a committed file diff over the per-file patch limit or with a NUL byte.
   is the complexity gate on the committed head, and the command runs it. It reads no
   coverage and takes seconds.
   CRAP is reported in CI (§ CRAP report for changed functions).
-- Regression proof ([regression-proof.md](regression-proof.md)) stays: it is part of
-  writing the test.
+- Regression proof stays: it is part of writing the test.
 
 ### Local iteration versus final verification
-
-Before adding a YAML, shell or Markdown reader, read [Script readers](script-readers.md).
 
 When Squeal is installed and validating the worktree, use its results during
 implementation. It covers unit Vitest and both fast node:test groups. Cockpit browser
@@ -309,7 +306,7 @@ persistent baseline file or migration.
 ### Runner regression coverage
 
 A runner lifecycle, input-delivery or attention fix adds shared regression
-coverage in the same PR, as [the runner rules](../areas/runners.md#runner-regressions-ship-with-shared-coverage) require.
+coverage in the same PR.
 `packages/cezar/src/core/harness-parity.test.ts` and
 `packages/cezar/src/workflows/worker-parent-attention.testkit.ts` run every
 bundled runner (`core/built-in-runner-ids.testkit.ts`) through its own offline wire. Their coverage guards reject
@@ -764,9 +761,9 @@ node packages/cezar/src/lint/file-length.ts headroom <path>...
 When a file gets smaller, a local `npm run lint` or `npm run prepr` lowers its pin and says so. A file at or
 under the limit loses its pin file. Commit the pin files the run changed.
 Commit the baseline with the change. CI writes nothing and fails a pin that was not lowered
-([lint.md § Shrink-only baselines](lint.md#shrink-only-baselines)). A run only lowers pins and drops entries. The `Reject baseline growth` step refuses a raised pin
+(`.github/scripts/baseline-growth.cjs`). A run only lowers pins and drops entries. The `Reject baseline growth` step refuses a raised pin
 or a new entry, and the same `baseline-growth` label approves one. A pin that only follows its
-file to a new path needs no label ([lint.md § Shrink-only baselines](lint.md#shrink-only-baselines)).
+file to a new path needs no label.
 
 A PR that edits `ci.yml` does not run its own definition (see § Proving a `ci.yml` change). A bare
 `workflow_dispatch` runs `complexity-gate` on the dispatched branch against `main`, so the
@@ -894,8 +891,8 @@ runs trusted `main` code and holds the issue write behind one concurrency group.
 `workflow_dispatch` with `pr_number` replays one merged pull request; `dry_run` (the default)
 prints the issue body without writing it.
 
-To reproduce a report locally from a downloaded coverage artifact, see the skill's
-[Bundled tool](../../.ai/skills/check-code-quality/references/tool.md#crap-scoring).
+To reproduce a report locally from a downloaded coverage artifact, run
+`node .ai/skills/check-code-quality/scripts/crap-report.mjs` (see `.ai/skills/check-code-quality/SKILL.md`).
 `.github/scripts/ci-coverage.workflow.test.cjs` pins the job, and
 `.github/scripts/crap-follow-up.test.cjs` pins the filing and the workflow's trust.
 
@@ -1116,7 +1113,7 @@ organization/repository PR permission settings and historical recovery steps.
 
 ### Release and Nightly failure reporting
 
-`report-workflow-failure.yml` listens for completed Release and Nightly failures, and for CI runs from pushes to `main` ([main CI repair](main-ci-repair.md)), and files `area-ci` issues with failed-job/step metadata and bounded sanitized diagnostics. It reads the exact failed attempt, so a later retry does not erase the original failure. A job stopped at its `timeout-minutes` is reported as a timeout: Actions records it as `cancelled`, so the listener reads cancelled runs and checks each cancelled job's check-run annotation. Success, cancellation by a person or a concurrency group, intentional skips, and unrelated workflows do not create reports. In a cancelled run, a failed job that starts after the cancellation, such as the `always()` verification gate, does not create a report either. A `Require every …` gate job reports only when no other job of the attempt failed, and a `Release refused:`, `Staging refused:` or `Promotion refused:` error in the dispatched Release workflow files nothing. Verification, publishing, finalization, and setup remain distinct in occurrence context. `main-ci-escalation.yml` closes a `main-ci-failure` summary once a later main CI push run passed, and mentions the repository's admins once on a summary still open after 60 minutes ([main CI repair](main-ci-repair.md#closing-and-escalation)).
+`report-workflow-failure.yml` listens for completed Release and Nightly failures, and for CI runs from pushes to `main`, and files `area-ci` issues with failed-job/step metadata and bounded sanitized diagnostics. It reads the exact failed attempt, so a later retry does not erase the original failure. A job stopped at its `timeout-minutes` is reported as a timeout: Actions records it as `cancelled`, so the listener reads cancelled runs and checks each cancelled job's check-run annotation. Success, cancellation by a person or a concurrency group, intentional skips, and unrelated workflows do not create reports. In a cancelled run, a failed job that starts after the cancellation, such as the `always()` verification gate, does not create a report either. A `Require every …` gate job reports only when no other job of the attempt failed, and a `Release refused:`, `Staging refused:` or `Promotion refused:` error in the dispatched Release workflow files nothing. Verification, publishing, finalization, and setup remain distinct in occurrence context. `main-ci-escalation.yml` closes a `main-ci-failure` summary once a later main CI push run passed, and mentions the repository's admins once on a summary still open after 60 minutes.
 
 A recognized test and its error diagnostic can match across both workflows. Existing open reports receive deduplicated occurrence comments; failures recurring after closure create linked issues. A shared queued concurrency group serializes all issue writes, and durable issue/comment markers support retry after partial API writes. Missing logs still produce metadata reports; reporter failures surface in its own Actions job and summary without changing or retrying the source workflow.
 
@@ -1434,8 +1431,7 @@ hearsay-tools/cezarion#3291).
   report and either label is missing, the job fails before any write and names the
   label.
 - **What a report starts.** Nothing. A maintainer who confirms the flake adds
-  `flaky-test`, and a Squawk automation starts a task to fix or quarantine the test
-  ([main CI repair](main-ci-repair.md#flake-reports-from-the-merge-queue)). A report never
+  `flaky-test`, and a Squawk automation starts a task to fix or quarantine the test. A report never
   gets `main-ci-failure`, so the main CI repair automation does not take it.
 - **Activation order.** Enable the flake automation before anyone adds `flaky-test`. A
   label added before it was enabled starts no task: remove the label and add it again, or
@@ -1451,8 +1447,7 @@ dropped names and malformed archives.
 Confirm the first real flake report after the merge; do not force a flake for this check.
 
 To reproduce a reported cockpit flake, dispatch `repeat-e2e.yml` on a branch: it repeats
-one spec in parallel jobs and uploads every failure bundle. The steps are in
-[the e2e guide](../../packages/web/e2e/README.md#diagnosing-flake-causes).
+one spec in parallel jobs and uploads every failure bundle.
 `.github/scripts/repeat-e2e.workflow.test.cjs` pins its inputs, bounds and loop.
 
 ### Docs-only queue entries

@@ -58,8 +58,7 @@ read site ignores its value.
   runner's adapter. A seam row or an adapter unit test must find it instead.
 
 Implementation: [parity-classes.testkit.ts](../../packages/cezar/src/core/parity-classes.testkit.ts),
-[waits-parity-catalog.testkit.ts](../../packages/cezar/src/workflows/waits-parity-catalog.testkit.ts),
-[docs/areas/runners.md](../areas/runners.md).
+[waits-parity-catalog.testkit.ts](../../packages/cezar/src/workflows/waits-parity-catalog.testkit.ts).
 
 Coverage: [parity-classes.test.ts](../../packages/cezar/src/core/parity-classes.test.ts),
 [turn-path-fact-values.test.ts](../../packages/cezar/src/workflows/turn-path-fact-values.test.ts),

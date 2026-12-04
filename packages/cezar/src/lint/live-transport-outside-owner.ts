@@ -3,12 +3,12 @@ import { child, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.t
 /**
  * Cockpit features share the managed topic WebSocket (`packages/web/src/api/topic-socket.ts`),
  * live preview socket (`packages/web/src/api/preview-socket.ts`), and single workspace SSE stream
- * (`packages/web/src/api/global-events.tsx`) instead of opening ad-hoc sockets (`AGENTS.md`).
+ * (`packages/web/src/api/global-events.tsx`) instead of opening ad-hoc sockets.
  */
 const WS_MESSAGE =
-  'Do not open an ad-hoc WebSocket in the cockpit: subscribe to a topic through packages/web/src/api/topic-socket.ts (only preview-socket.ts owns the binary preview stream) (AGENTS.md).';
+  'Do not open an ad-hoc WebSocket in the cockpit: subscribe to a topic through packages/web/src/api/topic-socket.ts (only preview-socket.ts owns the binary preview stream) (hearsay-tools/squawk#4917).';
 const SSE_MESSAGE =
-  'Do not open an ad-hoc EventSource in the cockpit: reuse the single workspace SSE connection in packages/web/src/api/global-events.tsx (AGENTS.md).';
+  'Do not open an ad-hoc EventSource in the cockpit: reuse the single workspace SSE connection in packages/web/src/api/global-events.tsx (hearsay-tools/squawk#4917).';
 
 const WS_OWNERS = new Set(['packages/web/src/api/topic-socket.ts', 'packages/web/src/api/preview-socket.ts']);
 const SSE_OWNERS = new Set(['packages/web/src/api/global-events.tsx']);
@@ -26,7 +26,7 @@ function transportName(node: EsNode | undefined): 'WebSocket' | 'EventSource' | 
 
 export const liveTransportOutsideOwner: AstRule = {
   name: 'live-transport-outside-owner',
-  description: 'Ad-hoc WebSocket or EventSource outside cockpit transport owners (AGENTS.md)',
+  description: 'Ad-hoc WebSocket or EventSource outside cockpit transport owners',
   applies: (file) =>
     file.startsWith('packages/web/src/') && /\.tsx?$/.test(file) && !/\.(?:test|testkit)\.tsx?$/.test(file),
   create(report, context) {

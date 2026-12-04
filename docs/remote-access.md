@@ -77,8 +77,7 @@ returns `404`.
 ## Remote execution hosts (`hsq host`)
 
 One Squawk cockpit can drive tasks on other machines over SSH without exposing their ports
-(epic hearsay-tools/squawk#4536, [ADR 0077](adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md),
-[Remote hosts](areas/hosts.md)). Each remote machine runs a full hosted Squawk server on
+(epic hearsay-tools/squawk#4536, [ADR 0077](adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md)). Each remote machine runs a full hosted Squawk server on
 loopback with its own run store, worktrees, agent CLI logins, Git credentials, and `gh` auth.
 The main server installs its own Squawk version over SSH, opens a loopback tunnel (`ssh -N -L`),
 and forwards API calls through its gateway; the browser stays on one origin and opens remote

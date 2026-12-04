@@ -98,8 +98,7 @@ npm run test:e2e:local # full browser suite in four isolated, concurrent lanes
 ```
 
 The four-lane local browser run needs roughly 8 GiB of RAM at peak. It keeps CI's
-serial-per-shard policy unchanged. See [cockpit E2E testing](../packages/web/e2e/README.md#full-local-suite-in-four-lanes)
-for lane isolation, logs, and cleanup.
+serial-per-shard policy unchanged.
 
 Measure function complexity and CRAP for one or more files or directories with Squeal:
 
@@ -108,9 +107,8 @@ squeal code packages/contract/src/attention.ts --json
 ```
 
 Drop `--json` for one line per function, or add `--base origin/main` for a one-shot
-measurement of the functions a branch changed with fresh coverage. See
-[Measure requested code](../.ai/skills/check-code-quality/references/measure.md)
-(part of the [check-code-quality skill](../.ai/skills/check-code-quality/SKILL.md))
+measurement of the functions a branch changed with fresh coverage. See the
+[check-code-quality skill](../.ai/skills/check-code-quality/SKILL.md)
 for the output fields, coverage limits and how to wait for pending CRAP scores.
 
 The local pre-PR check is complexity only. Commit, then run the same gate as CI's
@@ -121,8 +119,8 @@ node .ai/skills/check-code-quality/scripts/complexity-gate.mjs --base origin/mai
 ```
 
 It fails a changed function over complexity 20 that is new or more complex than at
-the merge base. Equality passes. It reads no coverage and takes seconds. See the
-[pre-PR procedure](../.ai/skills/check-code-quality/references/pre-pr.md).
+the merge base. Equality passes. It reads no coverage and takes seconds. See
+[check-code-quality](../.ai/skills/check-code-quality/SKILL.md).
 
 CRAP is reported in CI, never locally before a merge: the `Report CRAP for changed
 functions` job scores the changed functions from the pull request's Vitest coverage

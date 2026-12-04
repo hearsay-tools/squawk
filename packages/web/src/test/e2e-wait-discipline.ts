@@ -524,5 +524,5 @@ export const {
     'Wait-discipline sites the cockpit e2e suite carried when the ratchet landed (issue 409). ' +
     'Keyed by file, rule and the line text so a moved line does not churn it. ' +
     'This list only shrinks: fix a site, then run E2E_WAIT_DISCIPLINE_UPDATE=1 npm test -- e2e-wait-discipline. ' +
-    'Rules: packages/web/e2e/README.md.',
+    'Rules: packages/web/src/test/e2e-wait-discipline.ts.',
 })

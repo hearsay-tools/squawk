@@ -193,7 +193,7 @@ function issueText({ outcome, earlier, head, runUrl }, cap) {
     '### Timeout mutants', '', ...timeoutSection(result, cap), '',
     '### Equivalent list entries', '', ...equivalentSection(result, cap), '',
     '### Fixing it', '',
-    `Run \`node .github/scripts/mutants-file.cjs ${file}\` as \`docs/sdlc/regression-proof.md\` says, cite its PASS lines in the pull request and write \`Fixes #<this issue>\`. The weekly run closes this issue when every target passes.`,
+    `Run \`node .github/scripts/mutants-file.cjs ${file}\` to verify the fix, cite its PASS lines in the pull request and write \`Fixes #<this issue>\`. The weekly run closes this issue when every target passes.`,
     ''].join('\n');
 }
 

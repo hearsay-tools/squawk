@@ -6,8 +6,8 @@ import { repoRoot } from './source-rule.ts';
 /**
  * Every runtime module in `packages/contract/src/` must have a matching one-line re-export shim in
  * `packages/api-client/src/contract/<name>.ts` (without a trailing semicolon) so browser imports
- * never touch the contract root (`AGENTS.md`). Enforcing this in `npm run lint` catches missing or
- * misformatted shims immediately instead of waiting for `contract-import-boundaries.test.ts`.
+ * never touch the contract root. Enforcing this in `npm run lint` catches missing or misformatted
+ * shims immediately instead of waiting for `contract-import-boundaries.test.ts`.
  */
 export const expectedShimContent = (name: string): string =>
   `export * from '@open-mercato/cezar-contract/${name}'\n`;
@@ -20,14 +20,14 @@ export function checkContractShims(modules: readonly string[], shims: Readonly<R
     const actual = shims[name];
     const path = `packages/api-client/src/contract/${name}.ts`;
     if (actual === undefined) {
-      problems.push(`${path}:1 contract-shims: missing api-client shim for packages/contract/src/${name}.ts; create it containing exactly: ${expected.trim()} (no semicolon) (AGENTS.md)`);
+      problems.push(`${path}:1 contract-shims: missing api-client shim for packages/contract/src/${name}.ts; create it containing exactly: ${expected.trim()} (no semicolon)`);
     } else if (actual !== expected) {
-      problems.push(`${path}:1 contract-shims: shim must contain exactly: ${expected.trim()} (no semicolon, trailing newline) (AGENTS.md)`);
+      problems.push(`${path}:1 contract-shims: shim must contain exactly: ${expected.trim()} (no semicolon, trailing newline)`);
     }
   }
   for (const name of Object.keys(shims).sort()) {
     if (!expectedSet.has(name)) {
-      problems.push(`packages/api-client/src/contract/${name}.ts:1 contract-shims: orphan shim has no matching packages/contract/src/${name}.ts; delete it (AGENTS.md)`);
+      problems.push(`packages/api-client/src/contract/${name}.ts:1 contract-shims: orphan shim has no matching packages/contract/src/${name}.ts; delete it`);
     }
   }
   return problems.sort();

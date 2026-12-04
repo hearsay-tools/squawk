@@ -122,8 +122,7 @@ Rules:
   must not load runner code: `runners/built-in.ts` imports every definition, and a definition
   reaches its adapter through `import()`.
 
-Implementation and reader rules: [runners area](../areas/runners.md),
-[AGENT_PROTOCOL.md §10](../../AGENT_PROTOCOL.md#10-adding-a-new-runner-the-387-pi-checklist).
+Implementation and reader rules: [AGENT_PROTOCOL.md](../../AGENT_PROTOCOL.md).
 Coverage under `packages/cezar/src/`: `core/runner-registry.test.ts`,
 `core/runner-closure.test.ts`, `runners/fixture/fixture-runner.test.ts`,
 `server/runners-routes.test.ts`, `server/unknown-runner-refusals.test.ts`,

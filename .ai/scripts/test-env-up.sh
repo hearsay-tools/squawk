@@ -1,6 +1,12 @@
 #!/bin/sh
 # om-prepare-test-env: generated entrypoint (contract v2)
-# regenerate with: om-prepare-test-env --regenerate
+# regeneration invariants (keep when regenerating):
+#   - Launch app with nohup + stdin detached (and setsid when available) so bootstrap shells do not reap it.
+#   - Run compound `pnpm install --frozen-lockfile && sh .ai/scripts/build-e2e.sh` via `sh -c` into ignored
+#     `.ai/qa/build/cezar` (never `packages/cezar/dist`), include `packages/contract/src` in build fingerprint,
+#     require `node_modules/zod/package.json` as cache artifact, and do not require `packages/api-client/dist`.
+#   - For locked-model QA: `sh .ai/scripts/test-env-up.sh --force --server-env=CEZ_AGENT_MODELS_LOCKED=1`
+#     (clears ambient HSQ_*/CEZ_* vars and exports each --server-env under both prefixes).
 # history:
 #   2026-07-14 generated (cold ~40s, warm ~2s) — Squawk has no backing services, so
 #             the service-provisioning step of the contract is deliberately absent.

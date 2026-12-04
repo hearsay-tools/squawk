@@ -149,9 +149,7 @@ module.
   Outside wait kinds and workflow step kinds could not advertise tool fields or serialize through
   the contract and cockpit without editing core files.
 
-Implementation and reader rules: [CLI area](../areas/cli.md), [workflows area](../areas/workflows.md),
-[HTTP API area](../areas/http-api.md), [runs store area](../areas/runs-store.md),
-[runners area](../areas/runners.md), and the spec's
+Implementation and reader rules: the spec's
 [implementation record](../../.ai/specs/2026-11-23-open-registries-and-tables.md#implementation-record).
 
 Coverage under `packages/cezar/src/`: `core/registry.test.ts`, `core/runner-registry.test.ts`,

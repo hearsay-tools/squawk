@@ -85,7 +85,7 @@ P2a-2 (hearsay-tools/cezarion#2932) routes HomeStore through the shared
 `home/file-location.ts` map. The marker and cockpit leases stay in config.
 Per-file short locks and version logs use the file's config or state root.
 Recovery lists live files and deleted-file journals across both roots and keeps
-HomeFile keys unchanged. See the [registry rules](../areas/workspace-registry.md#split-home-roots-staged).
+HomeFile keys unchanged.
 
 With an injected Home, backups of both kinds use `Home.backups` in state.
 The legacy path-only backup helper still derives its write directory from the

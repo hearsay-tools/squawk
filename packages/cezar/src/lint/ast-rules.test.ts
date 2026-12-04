@@ -174,10 +174,13 @@ ruleCases(noJsonStringifyShell, {
     'execSync(`echo ${shellQuote(value)}`);',
     'const payload = JSON.stringify({ ok: true });',
     "execFileSync('git', ['commit', '-m', JSON.stringify(x)]);",
+    'const match = /foo/.exec(JSON.stringify(value));',
+    'db.exec(`INSERT INTO t VALUES (${JSON.stringify(value)})`);',
   ],
   invalid: [
     'execSync(`echo ${JSON.stringify(value)}`);',
     'exec("echo " + JSON.stringify(value));',
+    'childProcess.execSync(`echo ${JSON.stringify(value)}`);',
     "spawnSync('sh', ['-c', `echo ${JSON.stringify(value)}`]);",
   ],
 });
@@ -192,8 +195,8 @@ describe('kebab-filenames', () => {
       'packages/cezar/src/BadFile.ts',
       'packages/web/src/bad_dir/ok.ts',
     ])).toEqual([
-      'packages/cezar/src/BadFile.ts:1 kebab-filenames: "BadFile.ts" must use kebab-case (lowercase letters, digits, hyphens and dots) (AGENTS.md)',
-      'packages/web/src/bad_dir/ok.ts:1 kebab-filenames: "bad_dir" must use kebab-case (lowercase letters, digits, hyphens and dots) (AGENTS.md)',
+      'packages/cezar/src/BadFile.ts:1 kebab-filenames: "BadFile.ts" must use kebab-case (lowercase letters, digits, hyphens and dots)',
+      'packages/web/src/bad_dir/ok.ts:1 kebab-filenames: "bad_dir" must use kebab-case (lowercase letters, digits, hyphens and dots)',
     ]);
   });
 });
@@ -204,9 +207,9 @@ describe('contract-shims', () => {
       alpha: "export * from '@open-mercato/cezar-contract/alpha';\n",
       orphan: "export * from '@open-mercato/cezar-contract/orphan'\n",
     })).toEqual([
-      "packages/api-client/src/contract/alpha.ts:1 contract-shims: shim must contain exactly: export * from '@open-mercato/cezar-contract/alpha' (no semicolon, trailing newline) (AGENTS.md)",
-      "packages/api-client/src/contract/beta.ts:1 contract-shims: missing api-client shim for packages/contract/src/beta.ts; create it containing exactly: export * from '@open-mercato/cezar-contract/beta' (no semicolon) (AGENTS.md)",
-      'packages/api-client/src/contract/orphan.ts:1 contract-shims: orphan shim has no matching packages/contract/src/orphan.ts; delete it (AGENTS.md)',
+      "packages/api-client/src/contract/alpha.ts:1 contract-shims: shim must contain exactly: export * from '@open-mercato/cezar-contract/alpha' (no semicolon, trailing newline)",
+      "packages/api-client/src/contract/beta.ts:1 contract-shims: missing api-client shim for packages/contract/src/beta.ts; create it containing exactly: export * from '@open-mercato/cezar-contract/beta' (no semicolon)",
+      'packages/api-client/src/contract/orphan.ts:1 contract-shims: orphan shim has no matching packages/contract/src/orphan.ts; delete it',
     ]);
   });
 });

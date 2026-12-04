@@ -3,13 +3,13 @@ import { callee, member, walk } from './owner-rule.ts';
 
 /**
  * `JSON.stringify` is not POSIX shell quoting: `$()` and backticks still expand inside double
- * quotes. Build POSIX shell words with `shellQuote` from `packages/cezar/src/core/shell-env.ts`
- * (`AGENTS.md`).
+ * quotes. Build POSIX shell words with `shellQuote` from `packages/cezar/src/core/shell-env.ts`.
  */
 const MESSAGE =
-  'Build POSIX shell words with shellQuote from packages/cezar/src/core/shell-env.ts, never JSON.stringify: $() and backticks still expand inside double quotes (AGENTS.md).';
+  'Build POSIX shell words with shellQuote from packages/cezar/src/core/shell-env.ts, never JSON.stringify: $() and backticks still expand inside double quotes (hearsay-tools/squawk#4917).';
 
 const SHELL_EXEC = /^(?:exec|execSync)$/;
+const CHILD_PROCESS_OBJ = /^(?:child_process|childProcess|cp)$/;
 const ARG_EXEC = /^(?:execFile|execFileSync|spawn|spawnSync)$/;
 const POSIX_SHELL = /^(?:\/bin\/|\/usr\/bin\/)?(?:sh|bash|zsh|dash)$/;
 
@@ -28,10 +28,21 @@ function findJsonStringify(node: EsNode | undefined): EsNode | undefined {
   return found;
 }
 
+function isShellExecCall(node: EsNode): boolean {
+  const fnNode = child(node, 'callee');
+  if (!fnNode) return false;
+  if (fnNode.type === 'Identifier') return SHELL_EXEC.test(nameOf(fnNode) ?? '');
+  if (fnNode.type === 'MemberExpression') {
+    const obj = nameOf(child(fnNode, 'object')) ?? '';
+    return CHILD_PROCESS_OBJ.test(obj) && SHELL_EXEC.test(member(fnNode) ?? '');
+  }
+  return false;
+}
+
 function shellCommandArg(node: EsNode): EsNode | undefined {
-  const fn = callee(node) ?? '';
   const args = children(node, 'arguments');
-  if (SHELL_EXEC.test(fn)) return args[0];
+  if (isShellExecCall(node)) return args[0];
+  const fn = callee(node) ?? '';
   if (!ARG_EXEC.test(fn)) return undefined;
   const cmd = stringOf(args[0]);
   const argv = args[1];
@@ -43,7 +54,7 @@ function shellCommandArg(node: EsNode): EsNode | undefined {
 
 export const noJsonStringifyShell: AstRule = {
   name: 'no-json-stringify-shell',
-  description: 'Forbid JSON.stringify inside shell command expressions; use shellQuote (AGENTS.md)',
+  description: 'Forbid JSON.stringify inside shell command expressions; use shellQuote',
   applies: (file) =>
     file.startsWith('packages/') && /\.(?:ts|tsx|mjs|cjs)$/.test(file) && !/\.(?:test|testkit|e2e)\./.test(file),
   create: (report) => ({

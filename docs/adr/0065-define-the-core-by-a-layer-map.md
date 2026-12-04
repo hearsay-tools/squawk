@@ -16,7 +16,7 @@ core is. It puts every non-test source file under `packages/cezar/src` in one la
 | `shell` | The process and transport around the core: the HTTP server, CLI entry and dispatch, and `serve` |
 | `tooling` | The repository's own lint rules |
 
-The layers stay inside one package, as [packages.md](../areas/packages.md) says. The
+The layers stay inside one package (`packages/cezar/src/lint/layers.json`). The
 [spec](../../.ai/specs/2026-11-16-core-layer-map.md) lists each layer's paths and the owner's
 layer calls.
 

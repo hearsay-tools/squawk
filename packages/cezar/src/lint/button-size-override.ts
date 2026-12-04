@@ -125,7 +125,7 @@ export const buttonSizeOverride: AstRule = {
   create(report): Visitors {
     const scopes: Scope[] = [];
     const message = (tag: string, override: string) =>
-      `Do not set a button height ("${override}") on <${tag}>; pick a size (default, sm, icon, icon-sm, block) from docs/areas/web-ui.md § Button sizes → ${OWNER}`;
+      `Do not set a button height ("${override}") on <${tag}>; pick a size (default, sm, icon, icon-sm, block) in ${OWNER}`;
     // A parameter, or a binding whose value the rule cannot read, still shadows an outer constant:
     // it enters the scope with no class strings, so the lookup stops there.
     const enter = (node: EsNode) => {

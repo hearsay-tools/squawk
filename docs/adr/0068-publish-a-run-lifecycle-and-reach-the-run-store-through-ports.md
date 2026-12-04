@@ -121,8 +121,7 @@ row).
 at a time. Unlike `RunManager`, the store keeps no forwarding method: a forwarding facade over
 about 213 methods could not reach 1,000 lines (owner decision 3).
 
-Implementation and reader rules: [runs store area](../areas/runs-store.md),
-[real-time events](../areas/realtime-events.md), the spec's
+Implementation and reader rules: the spec's
 [implementation record](../../.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md#implementation-record).
 
 Coverage under `packages/cezar/src/`: `runs/lifecycle.test.ts`, `runs/removal-slots.test.ts`,
