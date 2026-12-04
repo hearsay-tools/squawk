@@ -17,9 +17,6 @@ import { resolveAttachmentPath } from '../workflows/attachment-path.ts';
 
 export { topLevelAssistantText };
 
-export const workerRevision = (run: RunRecord): number =>
-  run.delegation?.role === 'worker' ? run.delegation.executionRevision ?? 0 : 0;
-
 /** The store topics worker evidence collection reads. */
 export interface WorkerEvidenceStore {
   readonly workerResults: Pick<WorkerResults, 'readWorkerResult' | 'readWorkerResultDiff' | 'workerResultSnapshotPath'>;

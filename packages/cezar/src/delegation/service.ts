@@ -11,7 +11,8 @@ import { assertConversationCapacity, commitAccepted, inboxEntryIn, inboxSlotsUse
   orphanedPeerMessage, resolvePair, takesPart, projectConversationEvents, reconcileConversationState, withReplyOutcome, type InboxEntry } from './conversations.ts';
 export { rootDelegation } from './conversations.ts';
 import { conversationCapacity } from './questions.ts';
-import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResult, workerRevision } from './results.ts';
+import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResult } from './results.ts';
+import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import { summaryPage } from './worker-summary.ts';
 import { workerContextTask } from './context.ts';
 import { workerExecutionsOf } from './worker-executions.ts';

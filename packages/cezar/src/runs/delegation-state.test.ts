@@ -37,7 +37,7 @@ import type { DelegationState } from '@open-mercato/cezar-contract';
 import { RunStore, runRecordSchema } from './store.ts';
 import type { RunWrites } from './ports.ts';
 import { ConversationIdInUseError } from './conversation-identity.ts';
-import { parentReadiness } from '../delegation/readiness.ts';
+import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { blockRunWrites, readPersistedRuns, readPersistedText, runIds, seedRuns } from './run-store.testkit.ts';
 import { onRunWrite } from './lifecycle-listeners.testkit.ts';
 

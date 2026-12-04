@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { taskResultSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { describe, expect, it, vi } from 'vitest';
-import { parentReadiness } from '../delegation/readiness.ts';
+import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { captureTaskResultBeforeRemoval, markTaskResultWorktreeDeleted } from '../runs/task-result-preparation.ts';

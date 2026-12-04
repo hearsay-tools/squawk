@@ -3,7 +3,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunModuleContext } from './types.ts';
 import { hasRegisteredRunProcess } from '../../core/process-usage.ts';
-import { parentReadiness } from '../../delegation/readiness.ts';
+import { parentReadiness } from './supervisor-readiness.ts';
 import { familyRecordOf, finishing, isFamilyRecord, isRootTask, receiptsOf, supervisorIdOf } from '../../runs/task-rights.ts';
 import { completionWorkerIds, holdsCompletionGate } from '../../runs/supervised.ts';
 import { openWaits } from '../waits.ts';

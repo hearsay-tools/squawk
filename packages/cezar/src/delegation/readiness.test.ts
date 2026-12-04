@@ -8,7 +8,7 @@ import type { RunRecord } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { parentReadiness } from './readiness.ts';
+import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { collectWorkerEvidence } from './results.ts';
 import { fixture } from './service.testkit.ts';
 import { workerCleanups } from './worker-cleanup.ts';
