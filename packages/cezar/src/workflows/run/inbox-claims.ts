@@ -5,6 +5,7 @@ import type { InboxClaim } from '@open-mercato/cezar-contract/agent-input';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { historyDeletionPending } from './run-guards.ts';
+import { isBoundQuestionAnswer } from './pending-question-answer.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 import type { RunModuleContext } from './types.ts';
 
@@ -44,6 +45,7 @@ export class InboxClaims {
     return !this.context.disposed() && !!run && ['queued', 'running', 'waiting'].includes(run.status) &&
       !historyDeletionPending(this.context.store, runId) && !this.host.executionBlockedByRootFinish(run) && !this.host.workerExecutionStopped(runId) &&
       !!input && input.source === 'agent' && !!input.conversation && !input.deliveredAt &&
+      !isBoundQuestionAnswer(this.context.store, runId, input) &&
       !hasLiveInboxClaim(input) && !this.host.providerOwnsInboxInput(runId, id);
   }
 

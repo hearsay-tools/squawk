@@ -12,6 +12,7 @@ import type { HumanWaits } from './human-waits.ts';
 import type { InboxClaims } from './inbox-claims.ts';
 import type { TaskOrphans } from './task-orphans.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { askCardFields } from './turn-markers.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -361,7 +362,9 @@ export class RunRecovery {
     // A stored pending-question flag can be stale: the answer's receipt reached the transcript and
     // the row's save did not. The wait read from it is answered (review of #1437).
     if (this.settleAnsweredLegacyAsk(run.id)) run = this.context.store.getRun(run.id)!;
-    return run;
+    // Delivery-time guard on recovery: retire any queued question answer whose ask already closed
+    // before `parkRecoveredRun` decides whether to park (hearsay-tools/squawk#4779).
+    return retireStaleQueuedAnswers(this.context.store, (id, req) => this.workerQuestions.retireUnreadParentQuestion(id, req), run.id).run ?? run;
   }
 
   /** True when the recovered run stays parked: on a human wait, a pending question or its waits. */

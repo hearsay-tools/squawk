@@ -24,6 +24,7 @@ import { historyDeletionPending } from './run-guards.ts';
 import { admissionRefusal } from '../../runs/worker-execution.ts';
 import * as workflowPosition from './workflow-position.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { recordQuestionAnswerBinding } from './pending-question-answer.ts';
 
 interface WorkerIdentityOverride {
   previous: AcceptedWorkerIdentity;
@@ -275,7 +276,7 @@ export class ContinuationAcceptance {
     };
     const refusal = this.checkpointContinuation(runId, run, toLine ? 'continue-line' : 'continue-now', acceptedPatch, continuationStep, conversation, workerOverride);
     if (refusal) return refusal;
-    this.settlePendingQuestionOnContinue(runId, supersedes, deferForCapacity, !opts.answerInputId);
+    this.settlePendingQuestionOnContinue(runId, supersedes, deferForCapacity, toLine, stepId, opts, conversation);
     // Resolve waits/restart budgets only with or after the dependent answer (hearsay-tools/cezarion#1805).
     this.commitContinuation(runId, !deferForCapacity);
     this.continuationGenerations.set(runId, Symbol());
@@ -283,15 +284,25 @@ export class ContinuationAcceptance {
     return this.dispatchAcceptedContinuation(runId, toLine, stepId, admitted.resumeSessionId, admitted.targetRunner, prompt, images);
   }
 
-  private settlePendingQuestionOnContinue(runId: string, supersedes: boolean, deferForCapacity: boolean, operatorAnswer: boolean): void {
+  private settlePendingQuestionOnContinue(
+    runId: string,
+    supersedes: boolean,
+    deferForCapacity: boolean,
+    toLine: boolean,
+    stepId: string,
+    opts: ContinueRunOptions,
+    conversation: continuation.ContinuationConversation,
+  ): void {
     if (supersedes) {
       this.workerQuestions.supersedeWorkerFallback(runId);
       return;
     }
     const askSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
+    if (toLine && !opts.answerInputId && !conversation && askSeq !== undefined) {
+      recordQuestionAnswerBinding(this.context.store, runId, stepId, askSeq);
+    }
     if (!deferForCapacity && askSeq !== undefined) {
       this.workerQuestions.retireQuestionNotice(runId, askSeq);
-      if (operatorAnswer) this.workerQuestions.retireQueuedAnswers(runId, askSeq);
     }
   }
 

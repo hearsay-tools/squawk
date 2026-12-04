@@ -74,7 +74,7 @@ beforeEach(() => {
       unpark: () => { parked = false; } }),
     attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),
     workerQuestions: unused<Host['workerQuestions']>('worker questions', {
-      supersedeWorkerFallback: () => false, retireQuestionNotice: () => {}, retireQueuedAnswers: () => {} }),
+      supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
     runSkills: unused<Host['runSkills']>('skills', { nativeInput, enabledSkills: () => [] }),
     humanWaits: unused<Host['humanWaits']>('human waits', { holdsAgentWaits: () => false }),
   });

@@ -44,7 +44,7 @@ export function acceptanceOver(store: RunStore, repoRoot: string): {
   const queuedInput = new QueuedInput(context, unused<ConstructorParameters<typeof QueuedInput>[1]>('QueuedInput.host', { persistPastedAttachments: () => [] }), unused('RunMemory'));
   const autoResume = unused<Args[6]>('AutoResumeScheduler', { clearAutoResume: vi.fn() });
   const workerQuestions = unused<Args[8]>('WorkerQuestions', {
-    pendingWorkerFallback: () => false, supersedeWorkerFallback: () => false, retireQuestionNotice: () => {}, retireQueuedAnswers: () => {},
+    pendingWorkerFallback: () => false, supersedeWorkerFallback: () => false, retireQuestionNotice: () => {},
   });
   const acceptance = new ContinuationAcceptance(context, host, claims, line, workerExecutions, queuedInput, autoResume,
     unused('WorktreeAutosave'), workerQuestions, RESTART_CONTINUATION_PROMPT);

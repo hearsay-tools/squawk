@@ -483,7 +483,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
 
       const currentRun = store.getRun(id);
       const stack = currentRun?.queuedMessages ?? [];
-      if (currentRun?.status === 'queued') {
+      if (currentRun?.status === 'queued' && parsed.data.askSeq === undefined) {
         if (stack.length >= MAX_QUEUED_MESSAGES) {
           return c.json({ error: `too many queued messages — ${MAX_QUEUED_MESSAGES} message limit` }, 400);
         }

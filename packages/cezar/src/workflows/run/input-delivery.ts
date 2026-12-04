@@ -36,14 +36,7 @@ import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import {
-  executeAnswerPendingQuestion,
-  reopenRoutedAnswerSession,
-  resolvePendingRoutedAnswer,
-  type AnswerPendingQuestionOptions,
-  type AnswerPendingQuestionResult,
-  type RoutedAnswer,
-} from './pending-question-answer.ts';
+import { executeAnswerPendingQuestion, isBoundQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
@@ -392,6 +385,7 @@ export class InputDelivery {
     if (!run || run.delegation?.role === 'invalid' || historyDeletionPending(this.context.store, runId) ||
       this.host.executionBlockedByRootFinish(run) || !['queued', 'running', 'waiting'].includes(run.status) ||
       this.host.workerExecutionStopped(runId)) return;
+    this.retireStaleAnswers(runId);
     // Only the parent's reply to a routed question answers it (#505), through the answer seam.
     // An answer already executing keeps its checkpoint until turn-end but holds no input (#935).
     if (this.host.hasUnansweredHumanAsk(runId)) this.answerRoutedQuestion(runId);
@@ -439,7 +433,7 @@ export class InputDelivery {
       this.host.queueWaitWake(runId);
       return;
     }
-    const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id) : undefined;
+    const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id, input => isBoundQuestionAnswer(this.context.store, runId, input)) : undefined;
     const session = state.liveSession.session;
     const content = [{ type: 'text' as const, text }, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : [])];
     const delivered = [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])];
@@ -806,7 +800,9 @@ export class InputDelivery {
     if (!state?.liveSession.session?.open || state.liveSession.cancelled || state.inputState.agentInputError || state.inputState.agentInputFlight || !run ||
       !['queued', 'running', 'waiting'].includes(run.status) || this.host.executionBlockedByRootFinish(run) ||
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
+    run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
+    run = this.retireStaleAnswers(runId) ?? run;
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
     // and messages; one pending mid-turn (a native ask) takes nothing until its turn ends.
     const askPending = this.questionPending(runId, state, run);
@@ -954,9 +950,10 @@ export class InputDelivery {
       ? [...expanded, pastedAttachmentsNote(persisted)]
       : expanded.length ? expanded : [{ type: 'text', text: 'The user attached a document, but it could not be saved. Ask them to attach it again before discussing its contents.' }];
     const answeringAskSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
-    // An answer opening a turn carries held conversation messages after the answer.
+    const current = this.retireStaleAnswers(runId);
+    // An answer opening a turn carries held conversation messages after the answer (never queued question answers).
     const bundle = answeringAskSeq !== undefined && state.boundary.atTurnBoundary === state.liveSession.session
-      ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations)) : undefined;
+      ? pendingConversationBatch(current, state, input => formatAgentInput(input, this.context.store.conversations), undefined, input => isBoundQuestionAnswer(this.context.store, runId, input)) : undefined;
     // Human input answers all human waits. Agent input gets its footer in submitAgentInput.
     const footer = openWaitsFooter((this.context.store.getRun(runId)?.waits ?? []).filter(wait => !waitPolicyForWait(wait).userAnswers));
     const deliverable = [...attached, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : []),
@@ -983,7 +980,6 @@ export class InputDelivery {
     if (answeringAskSeq !== undefined) {
       this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq });
       this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
-      this.host.workerQuestions.retireQueuedAnswers(runId, answeringAskSeq);
     }
     inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
@@ -991,4 +987,6 @@ export class InputDelivery {
     if (answeringAskSeq !== undefined && !state.boundary.pendingHumanAsk) this.flushAgentInputs(runId, beforeHumanReset);
     this.resumeParkedRun(runId, state, beforeHumanReset);
   }
+
+  private retireStaleAnswers(runId: string): RunRecord | undefined { return retireStaleQueuedAnswers(this.context.store, (id, req) => this.host.workerQuestions.retireUnreadParentQuestion(id, req), runId).run; }
 }

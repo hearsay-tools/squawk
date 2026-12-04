@@ -33,6 +33,14 @@ import { WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts
 import { historyDeletionPending, rootFinishRequested } from './run-guards.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { pendingHumanAskSeq, hasPendingHumanAsk } from './pending-ask-facts.ts';
+import {
+  boundAskSeqOfInput,
+  questionAnswerInputId,
+  recordQuestionAnswerBinding,
+  retireQueuedAnswersForAsk,
+  undeliveredQuestionAnswerId,
+} from './pending-question-answer.ts';
+export { questionAnswerInputId };
 import type { RunMemory } from './run-memory.ts';
 
 interface WorkerQuestionsHost {
@@ -89,11 +97,6 @@ export function questionNoticeProjectionId(askSeq: number): string {
   return `supervisor-question-notified:${askSeq}`;
 }
 
-/** Deterministic ID of the supervisor's answer input queued on the asking task. */
-export function questionAnswerInputId(taskId: string, askSeq: number): string {
-  return uuidFrom(`supervisor-answer:${taskId}:${askSeq}`);
-}
-
 /** Format the supervisor notice carried in an existing schema-16 `source: 'lifecycle'` AgentInput. */
 export function formatSupervisorQuestionNotice(taskId: string, askSeq: number, request: AskRequest): string {
   const lines = [
@@ -142,21 +145,6 @@ export class WorkerQuestions {
       }
     }
     this.memory?.write(taskId, 'questionNotice', undefined);
-  }
-
-  /** Retire any unread queued answers for `taskId`'s pending ask (direct supervisor answer,
-   *  Squawk undelivered answer, or legacy `message reply`) so an operator answer or Finish never
-   *  flushes a conflicting supervisor answer behind it (hearsay-tools/squawk#4779). */
-  retireQueuedAnswers(taskId: string, askSeq?: number): void {
-    const ids = new Set(this.queuedAnswerIds(taskId));
-    if (askSeq !== undefined) {
-      ids.add(questionAnswerInputId(taskId, askSeq));
-      ids.add(this.undeliveredAnswerId(taskId, askSeq));
-    }
-    for (const id of ids) {
-      try { this.host.retireUnreadParentQuestion(taskId, id); }
-      catch (error) { console.warn(`[hsq] queued question answer not retired: ${error instanceof Error ? error.message : String(error)}`); }
-    }
   }
 
   /** Retire any unread supervisor notice left behind when an asking task row is deleted. */
@@ -276,7 +264,7 @@ export class WorkerQuestions {
   /** The ID of Squawk's answer to a question that could not reach its supervisor: one per ask, so
    *  a restart that routes again finds it instead of answering twice. */
   undeliveredAnswerId(workerId: string, askSeq: number): string {
-    return uuidFrom(`undelivered-question:${workerId}:${askSeq}`);
+    return undeliveredQuestionAnswerId(workerId, askSeq);
   }
 
   /** Squawk's answer to this ask, when one was queued (hearsay-tools/cezarion#2410). */
@@ -307,6 +295,7 @@ export class WorkerQuestions {
     try {
       enqueueAgentInput(run, input);
       this.context.store.commitOutcome(workerId, { kind: 'charged', automaticWakes: spent }, { enqueue: [input] });
+      recordQuestionAnswerBinding(this.context.store, workerId, input.id, askSeq);
     } catch (error) {
       console.warn(`[hsq] undelivered question answer not queued: ${error instanceof Error ? error.message : String(error)}`);
       this.closeQuestion(workerId, askSeq, 'undeliverable', reason);
@@ -320,13 +309,10 @@ export class WorkerQuestions {
    *  `worker answer` input, a legacy `message reply`, and Squawk's undelivered-question answer. */
   private queuedAnswerIds(workerId: string): string[] {
     const ask = this.context.store.transcriptFacts.transcriptFacts(workerId).pendingAsk;
-    const routedId = ask?.routedMessageId;
-    const directAnswerId = ask ? questionAnswerInputId(workerId, ask.seq) : undefined;
-    const cezar = ask ? this.undeliveredAnswerId(workerId, ask.seq) : undefined;
-    return (this.context.store.getRun(workerId)?.agentInputs ?? []).filter(input => !input.consumedAt &&
-      ((directAnswerId !== undefined && input.id === directAnswerId && input.source === 'agent' && !input.conversation) ||
-        (routedId !== undefined && input.conversation?.kind === 'reply' && input.conversation.requestId === routedId) ||
-        (input.id === cezar && input.purpose === 'undelivered-question'))).map(input => input.id);
+    if (!ask) return [];
+    return (this.context.store.getRun(workerId)?.agentInputs ?? [])
+      .filter(input => !input.consumedAt && boundAskSeqOfInput(this.context.store, workerId, input) === ask.seq)
+      .map(input => input.id);
   }
 
   /** The transcript shows the question as not delivered once, after the answer that settles it is queued. */
@@ -343,7 +329,7 @@ export class WorkerQuestions {
     // unrelated message, and the wait shown for it goes before the close (hearsay-tools/squawk#4797).
     // A failed write leaves the question pending for the next sweep.
     try {
-      for (const id of this.queuedAnswerIds(workerId)) this.host.retireUnreadParentQuestion(workerId, id);
+      retireQueuedAnswersForAsk(this.context.store, (id, req) => this.host.retireUnreadParentQuestion(id, req), workerId, askSeq);
       this.retireQuestionNotice(workerId, askSeq);
       this.host.withdrawQuestionWaits(workerId, askSeq);
     } catch (error) { console.warn(`[hsq] worker question not closed: ${error instanceof Error ? error.message : String(error)}`); return; }
