@@ -348,6 +348,12 @@ export function TaskColumnsPopover({
   )
 }
 
+/** A phone's search box holds about 20 characters at the 16px no-zoom floor
+ *  (hearsay-tools/squawk#4839). */
+export function tasksSearchPlaceholder(desktop: boolean): string {
+  return desktop ? 'Search tasks or automations…' : 'Search tasks…'
+}
+
 /**
  * Shared Tier 2 control strip for Project Tasks and Global Tasks: search input, compact origin
  * filter, optional route-specific controls (e.g. Global Tasks Filters button), Columns popover, and
