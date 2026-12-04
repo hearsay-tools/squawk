@@ -17,6 +17,7 @@ import { claudeRunner } from '../../runners/claude/definition.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
 import type { RunLifecycleEvents } from '../../runs/lifecycle.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { runGroupedCommand } from '../grouped-command.ts';
 import { RunStore } from '../../runs/store.ts';
 import { ignoreTermSource } from '../../stubborn-child.testkit.ts';
 import { setHostScope } from '../../task-scope/task-scopes.ts';
@@ -666,5 +667,66 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
       vi.useRealTimers();
       manager.dispose();
     }
+  });
+
+  it.runIf(process.platform !== 'win32')('groups restart recovery never publishes run.execution-ended with an unrecorded live child because failed append stops the spawn (CodeRabbit 4793717954)', async () => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    const { root, dataDir, store } = makeRepo();
+    const run = store.createRun({
+      title: 'groups append fail restart',
+      workflow: WORKFLOW.name,
+      task: 'groups append fail restart',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id);
+    const child = await spawnLiveCli(root);
+
+    // Force appendTaskProcess to fail on the groups backend: both direct spawnScope.started and
+    // runGroupedCommand stop the child and fail so no unrecorded child can survive into restart recovery.
+    const appendSpy = vi.spyOn(store.taskExecutions, 'appendTaskProcess').mockImplementationOnce(() => {
+      throw new Error('EIO appending .processes.json');
+    });
+    expect(() => store.taskExecutions.spawnScope(run.id)!.started(child.pid))
+      .toThrow(`task ${run.id} process record write failed; stopped spawned process ${child.pid}`);
+    // bound: hang guard while SIGKILL terminates the unrecorded child before restart.
+    await vi.waitFor(() => expect(isPidAlive(child.pid)).toBe(false), { timeout: 5_000, interval: 15 });
+
+    appendSpy.mockImplementationOnce(() => { throw new Error('EIO grouped step'); });
+    const stepResult = await runGroupedCommand({
+      command: 'sleep 30',
+      cwd: root,
+      env: process.env,
+      setInterrupt: () => undefined,
+      timeoutMs: 10_000,
+      keep: 'tail',
+      cap: 4096,
+      scope: store.taskExecutions.spawnScope(run.id),
+    });
+    expect(stepResult.exitCode).toBeNull();
+    expect(stepResult.spawnError).toContain(`task ${run.id} process record write failed`);
+
+    // Simulate controller crash on that starting generation and restart a new RunManager:
+    // because the unrecorded child was stopped at spawn, recovery settles accurately with no live child.
+    setRunStatus(store, run.id, RUN_STATUS.failed, { workflowDef: WORKFLOW, error: 'process record write failed' });
+    const procPath = store.taskExecutions.processesPath(run.id);
+    writeFileSync(procPath, JSON.stringify({
+      generation,
+      controller: { pid: 999_991, startToken: 'dead:999991' },
+      processes: [],
+    }), { mode: 0o600 });
+    store.persistence.flush();
+    store.close();
+
+    const rebooted = RunStore.open(dataDir, { keepLive: true });
+    stores.push(rebooted);
+    const endedEvents: string[] = [];
+    rebooted.lifecycle.subscribe({ 'run.execution-ended': ({ runId }) => { endedEvents.push(runId); } });
+    const recovered = makeManager(rebooted, root);
+    await recovered.recover();
+    expect(isPidAlive(child.pid)).toBe(false);
+    expect(rebooted.taskExecutions.readTaskExecution(run.id)).toMatchObject({ generation, phase: 'complete', interrupted: true });
+    expect(endedEvents).toEqual([run.id]);
   });
 });

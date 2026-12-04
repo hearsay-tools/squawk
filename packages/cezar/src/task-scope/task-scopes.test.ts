@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -255,9 +255,10 @@ describe('TaskScopes', () => {
     const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }));
     const dir = mkdtempSync(join(tmpdir(), 'cez-plain-scope-'));
     const daemonPidFile = join(dir, 'daemon.pid');
+    const s1GoFile = join(dir, 's1.go');
     const badPidFile = join(dir, 'bad.pid');
     try {
-      // Session 1 exits normally (0): its detached daemon evacuates up into the plain task container.
+      // Session 1 runs inside a nested session cgroup, then exits normally (0): its detached daemon evacuates up into the plain task container.
       const normalScript = `
         const { spawn } = require('child_process');
         const fs = require('fs');
@@ -265,15 +266,23 @@ describe('TaskScopes', () => {
         child.unref();
         fs.writeFileSync(${JSON.stringify(`${daemonPidFile}.tmp`)}, String(child.pid));
         fs.renameSync(${JSON.stringify(`${daemonPidFile}.tmp`)}, ${JSON.stringify(daemonPidFile)});
-        process.exit(0);
+        const timer = setInterval(() => {
+          if (fs.existsSync(${JSON.stringify(s1GoFile)})) { clearInterval(timer); process.exit(0); }
+        }, 15);
       `;
       const s1 = spawnSessionLeader(process.execPath, ['-e', normalScript], {
         cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
       });
-      await once(s1, 'exit');
+      // bound: hang guard while session 1 atomically writes its detached child's pid file.
+      await vi.waitFor(() => expect(existsSync(daemonPidFile)).toBe(true), { timeout: HANG_GUARD_MS, interval: 25 });
       const daemonPid = Number(readFileSync(daemonPidFile, 'utf8'));
       expect(Number.isInteger(daemonPid) && daemonPid > 0).toBe(true);
       started.push(daemonPid);
+      // Assert nested session cgroup is active while Session 1 is running (fails loudly if fallback occurred).
+      expect(readFileSync(`/proc/${s1.pid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      writeFileSync(s1GoFile, '1');
+      await once(s1, 'exit');
       expect(pidExists(daemonPid)).toBe(true);
       expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}`);
       expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).not.toContain('/squawk-session-');
@@ -296,6 +305,9 @@ describe('TaskScopes', () => {
       const badPid = Number(readFileSync(badPidFile, 'utf8'));
       expect(Number.isInteger(badPid) && badPid > 0).toBe(true);
       started.push(badPid);
+      // Assert nested session cgroup is active while Session 2 is running before SIGKILL.
+      expect(readFileSync(`/proc/${s2.pid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      expect(readFileSync(`/proc/${badPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
       s2.kill('SIGKILL');
       await once(s2, 'exit');
       // bound: hang guard for session container reap after SIGKILL.

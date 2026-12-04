@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { processStartToken } from '../core/process-stat.ts';
+import { pidExists, processStartToken } from '../core/process-stat.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
@@ -403,5 +403,62 @@ describe('RunStore.taskExecutions core topic', () => {
     expect(store.taskExecutions.readTaskProcesses(run.id, g1)).toMatchObject({ generation: g1 });
     const g2 = store.taskExecutions.commitTaskExecutionStart(run.id);
     expect(g2).not.toBe(g1);
+  });
+
+  it.runIf(process.platform !== 'win32')('fails closed at spawn on groups hosts when appendTaskProcess fails (tasks & workers) and keeps warning on contained hosts (CodeRabbit 4793717954)', async () => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    const run = store.createRun({ title: 'append fail task', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    store.taskExecutions.commitTaskExecutionStart(run.id);
+
+    // An unrelated preview in the task scope must survive when a new execution-bound spawn fails recording.
+    const preview = spawn(process.execPath, ['-e', 'setInterval(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    const workerChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    const containedChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    try {
+      store.taskExecutions.spawnScope(run.id, { recordExecutionProcess: false })!.started(preview.pid!);
+
+      // (a1) Plain task on groups backend: appendTaskProcess throws -> child is stopped, error thrown, preview survives.
+      const appendSpy = vi.spyOn(store.taskExecutions, 'appendTaskProcess').mockImplementationOnce(() => {
+        throw new Error('EIO');
+      });
+      expect(() => store.taskExecutions.spawnScope(run.id)!.started(child.pid!))
+        .toThrow(`task ${run.id} process record write failed; stopped spawned process ${child.pid}`);
+      // bound: hang guard while SIGKILL terminates the unrecorded child.
+      await vi.waitFor(() => expect(pidExists(child.pid!)).toBe(false), { timeout: 5_000, interval: 15 });
+      expect(pidExists(preview.pid!)).toBe(true);
+
+      // (a2) Worker on groups backend: appendTaskProcess returns false -> stops child and throws with worker wording.
+      const worker = store.createRun({ title: 'append fail worker', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+      store.updateRun(worker.id, {
+        delegation: {
+          role: 'worker',
+          parentRunId: run.id,
+          rootRunId: run.id,
+          requestId: randomUUID(),
+          baseline: 'parent-head',
+          workspace: { ownerRunId: worker.id, kind: 'shared', resourceId: randomUUID(), path: dataDir },
+        } as never,
+      });
+      store.taskExecutions.writeTaskExecution(worker.id, { generation: randomUUID(), phase: 'queued' });
+      store.taskExecutions.commitTaskExecutionStart(worker.id, { subject: 'worker' });
+      appendSpy.mockReturnValueOnce(false);
+      expect(() => store.workerExecutions.spawnScope(worker.id)!.started(workerChild.pid!))
+        .toThrow(`worker ${worker.id} process record unavailable; stopped spawned process ${workerChild.pid}`);
+      // bound: hang guard while SIGKILL terminates the unrecorded worker child.
+      await vi.waitFor(() => expect(pidExists(workerChild.pid!)).toBe(false), { timeout: 5_000, interval: 15 });
+
+      // (c) Contained host keeps warning path without killing the child or throwing.
+      vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'cgroup', guarantee: 'contained' });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      appendSpy.mockImplementationOnce(() => { throw new Error('EIO contained'); });
+      expect(() => store.taskExecutions.spawnScope(run.id)!.started(containedChild.pid!)).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledWith(`[hsq] task ${run.id} process record write failed; its scope still holds the process`);
+      expect(pidExists(containedChild.pid!)).toBe(true);
+    } finally {
+      for (const proc of [preview, child, workerChild, containedChild]) {
+        try { process.kill(-proc.pid!, 'SIGKILL'); } catch { /* already gone */ }
+      }
+    }
   });
 });

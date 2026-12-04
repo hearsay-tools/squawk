@@ -217,8 +217,9 @@ export class TaskExecutions {
     this.persistWorkerCompletion(runId, finalized.generation, finalized.isWorker);
   }
 
-  /** Best effort: the session's scope holds it either way (ADR 0032); the record lets a restarted
-   *  controller tell whether a crashed generation's session still runs. */
+  /** Secondary session-PID recording after `spawnScope.started` has already enforced spawn-time
+   *  recording (fail-closed on non-contained hosts, warning on contained hosts; ADR 0032).
+   *  Deduplicates against the spawn-time record and warns if a late write fails. */
   recordWorkerProcess(runId: string, pid: number): void {
     const execution = this.executions.get(runId);
     if (!execution) return;

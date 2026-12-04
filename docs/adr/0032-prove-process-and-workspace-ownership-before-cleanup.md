@@ -27,11 +27,18 @@ it never switches to another mechanism. `hsq worker inspect` reports `scope.back
 `scope.guarantee`.
 
 The scope record (`<run>.scope.json`, private, written with fsync and an atomic rename) names
-every cgroup and recorded group the worker owns. A cgroup is recorded before it is created and
+every cgroup and recorded group the task owns. A cgroup is recorded before it is created and
 before anything enters it, so a crash at any point leaves nothing unrecorded. A record holds both
-kinds, so a worker continued by a controller that runs elsewhere is stopped whole. A worker from
+kinds, so a task continued by a controller that runs elsewhere is stopped whole. A worker from
 before scopes has its session groups only in its execution record (`<run>.processes.json`); the
 scope reads them from there, so destroy has no separate path for it.
+
+Recording an execution-bound child into `<run>.processes.json` at spawn is required on
+non-contained (`scoped`) hosts for every task kind (workers and plain tasks): if recording throws
+or returns `false`, `spawnScope.started` stops that newly spawned child/group and fails the spawn
+so recovery cannot settle an interrupted generation while an unrecorded child still runs. On
+`contained` hosts (`cgroup`, `job`), a recording failure logs a warning because the task container
+itself proves whether any process remains alive.
 
 A recorded group is signalled while its leader is alive and is the recorded incarnation. A group
 whose leader is gone keeps its number while it has members, and the kernel does not reuse a pid

@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { isCurrentProcess, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
+import { isCurrentProcess, pidExists, processStartToken, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import { sessionGroupOf } from '../core/session-process.ts';
 import { type SpawnScope } from '../core/spawn-scope.ts';
+import { groupEntry, killGroups } from '../task-scope/groups.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
 import { agentTmpDirOwnershipProven } from './agent-tmpdir.ts';
@@ -26,6 +27,20 @@ const uuidSchema = z.uuid();
 
 function isUuid(id: string): boolean {
   return uuidSchema.safeParse(id).success;
+}
+
+/** Stop one newly spawned child/group that could not be durably recorded on a non-contained host. */
+function stopUnrecordedSpawn(pid: number): void {
+  if (pid <= 0 || pid === process.pid) return;
+  if (process.platform === 'win32') {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+    return;
+  }
+  const entry = groupEntry(pid);
+  killGroups([entry]);
+  if (entry.startToken !== undefined && pidExists(pid) && processStartToken(pid) === entry.startToken) {
+    try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
 }
 
 function resourceIdOf(run: RunRecord): string | undefined {
@@ -324,6 +339,34 @@ export class TaskExecutionsTopic implements TaskExecutions {
     writePrivateRecord(this.scopePath(id, true), scopeRecordSchema.parse(record));
   }
 
+  /** Record an execution-bound child into `.processes.json`. On non-contained hosts, failing to
+   *  record stops only that child and throws so recovery can never settle while it still runs
+   *  (ADR 0032); on contained hosts, warn because the task container itself proves liveness. */
+  private recordSpawnedExecutionProcess(id: string, isWorker: boolean, pid: number): void {
+    const label = isWorker ? 'worker' : 'task';
+    const proofState = this.readTaskExecutionState(id);
+    if (proofState === 'absent' || (typeof proofState === 'object' && proofState.phase !== 'starting')) return;
+    let reason: string | undefined;
+    if (proofState === 'unknown') {
+      reason = 'execution record unreadable';
+    } else {
+      try {
+        if (!this.appendTaskProcess(id, proofState.generation, pid, sessionGroupOf(pid))) {
+          reason = 'process record unavailable';
+        }
+      } catch {
+        reason = 'process record write failed';
+      }
+    }
+    if (!reason) return;
+    if (this.scopes.describe().guarantee === 'contained') {
+      console.warn(`[hsq] ${label} ${id} ${reason}; its scope still holds the process`);
+      return;
+    }
+    stopUnrecordedSpawn(pid);
+    throw new Error(`${label} ${id} ${reason}; stopped spawned process ${pid}`);
+  }
+
   /** The scope every task's processes start in (E4 S5, ADR 0032). Legacy non-UUID IDs cannot own
    *  `.scope.json`. Execution-bound spawns (`worktreeSetup`, `check`, sessions) record started PIDs
    *  into `.processes.json` while a generation is `starting`; long-lived services (previews) pass
@@ -332,22 +375,14 @@ export class TaskExecutionsTopic implements TaskExecutions {
     if (!isUuid(id)) return undefined;
     const run = this.state.peek(id);
     if (!run || run.delegation?.role === 'invalid') return undefined;
+    const isWorker = run.delegation?.role === 'worker';
     const inner = this.scopes.spawnScope(id);
     if (opts.recordExecutionProcess === false) return inner;
     return {
       ...inner,
       started: (pid: number) => {
         inner.started(pid);
-        const proof = this.readTaskExecution(id);
-        if (proof?.phase === 'starting') {
-          try {
-            if (!this.appendTaskProcess(id, proof.generation, pid, sessionGroupOf(pid))) {
-              console.warn(`[hsq] task ${id} process record unavailable; its scope still holds the process`);
-            }
-          } catch {
-            console.warn(`[hsq] task ${id} process record write failed; its scope still holds the process`);
-          }
-        }
+        this.recordSpawnedExecutionProcess(id, isWorker, pid);
       },
     };
   }
