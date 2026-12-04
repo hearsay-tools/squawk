@@ -553,6 +553,13 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
     expect(location()).toBe('/') // clicking into the input is editing, not navigating
   })
 
+  it('wraps the pending ask text on mobile cards', () => {
+    renderOverview({ runs: [run({ id: 'ask1', status: RUN_STATUS.waiting })] })
+    const slot = (el: Element | null) => el?.querySelector<HTMLElement>('[data-slot="task-state-preview"]')
+    setOverviewDesktop(false)
+    expect(slot(card('ask1'))?.className).toContain('line-clamp-3')
+  })
+
   it('offers no rename affordance on the mobile cards — hover pencils do not exist on touch', () => {
     renderOverview({ runs: [run({ id: 'e6' })] })
     setOverviewDesktop(false)
