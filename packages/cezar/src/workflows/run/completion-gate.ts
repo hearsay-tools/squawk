@@ -111,10 +111,15 @@ export function parentCompletionBlockers(context: RunModuleContext, host: Comple
   ])];
   return parentReadiness(parent, family, workerIds.map(workerId => {
     const run = context.store.getRun(workerId) ?? supervisedById.get(workerId);
+    const terminated = !run
+      ? false
+      : run.delegation?.role === 'worker'
+        ? context.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete'
+        : isTaskExecutionEnded(run, context.store, id => host.isActive(id));
     return {
       workerId,
       run,
-      terminated: run ? isTaskExecutionEnded(run, context.store, id => host.isActive(id)) : false,
+      terminated,
       result: !run && family ? context.store.workerResults.readDeletedWorkerResult(family.id, workerId) : undefined,
       legacyResult: run && family ? context.store.workerResults.readLegacyWorkerResult(family.id, workerId) : undefined,
     };
@@ -187,7 +192,9 @@ export function finishBlockedReason(context: RunModuleContext, host: CompletionG
 export function completionMayPass(context: RunModuleContext, host: CompletionGateHost, runId: string): boolean {
   const run = context.store.getRun(runId);
   const humanFinish = host.active.get(runId)?.liveSession.finishRequested || finishing(run);
-  return !completionRefusal(context, host, runId, { humanFinish: Boolean(humanFinish) });
+  if (!humanFinish) return !completionRefusal(context, host, runId);
+  if (host.parentCompletionBlockers(runId).length > 0) return false;
+  return !run || !evaluateObligationsForRun(context, host, runId, run, true);
 }
 
 /** A refusal `queueCompletionRefusal` queued and the run has not received yet. */
