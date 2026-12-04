@@ -63,7 +63,7 @@ const spawnQueues = new Map<string, Promise<unknown>>();
 function serializedSpawn<T>(key: string, operation: () => Promise<T>): Promise<T> {
   const prior = spawnQueues.get(key) ?? Promise.resolve();
   const next = prior.catch(() => undefined).then(operation);
-  const tracked = next.finally(() => { if (spawnQueues.get(key) === tracked) spawnQueues.delete(key); });
+  const tracked = next.catch(() => undefined).finally(() => { if (spawnQueues.get(key) === tracked) spawnQueues.delete(key); });
   spawnQueues.set(key, tracked);
   return next;
 }

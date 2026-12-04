@@ -147,7 +147,7 @@ export class CoreSessionController {
   serialized<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const prior = this.serialQueues.get(key) ?? Promise.resolve();
     const next = prior.catch(() => undefined).then(operation);
-    const tracked = next.finally(() => { if (this.serialQueues.get(key) === tracked) this.serialQueues.delete(key); });
+    const tracked = next.catch(() => undefined).finally(() => { if (this.serialQueues.get(key) === tracked) this.serialQueues.delete(key); });
     this.serialQueues.set(key, tracked);
     return next;
   }
