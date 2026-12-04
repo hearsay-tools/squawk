@@ -249,6 +249,14 @@ describe('not-landed branch decisions', () => {
     const unknown = screen.getByRole('region', { name: 'PR status unknown' })
     expect(unknown.textContent).toContain('GitHub could not confirm whether a pull request exists')
     expect(unknown.querySelector(`[data-branch="${BRANCH.name}"]`)).toBeTruthy()
+    // The note wraps under the title on a phone: its dot is MetaLine's clipped lead, never a text
+    // node that could end the first line (hearsay-tools/squawk#4915).
+    const heading = unknown.querySelector('h2')!
+    expect([...heading.querySelectorAll('[data-slot="meta-line-item"]')].map((item) => item.textContent)).toEqual([
+      'PR status unknown1',
+      'GitHub could not confirm whether a pull request exists',
+    ])
+    expect(heading.textContent).not.toContain('·')
   })
 
   it('keeps Retry and the row PR unknown label for incomplete PR history', () => {
@@ -353,22 +361,18 @@ describe('not-landed branch decisions', () => {
     showSection([{ ...BRANCH, title: null, pr: { number: 2, url: 'https://github.com/acme/repo/pull/2', state } }])
     expect(document.querySelector('[data-slot="not-landed-pr-state"]')?.textContent).toContain(state)
     expect(screen.getByRole('link', { name: BRANCH.name })).toBeTruthy()
-    await openMenu()
-    expect(screen.queryByRole('menuitem', { name: 'Draft PR' }) !== null).toBe(state === 'closed')
+    expect(screen.queryByRole('button', { name: 'Draft PR' }) !== null).toBe(state === 'closed')
   })
 })
 
 describe('not-landed asynchronous list actions', () => {
-  it('keeps both PR actions disabled while creating, then refreshes the branch and task lists', async () => {
+  it('keeps the PR action disabled while creating, then refreshes the branch and task lists', async () => {
     let finish!: (value: Response) => void
     const reply = new Promise<Response>((resolve) => { finish = resolve })
     showSection([BRANCH], () => reply)
     fireEvent.click(screen.getByRole('button', { name: 'Draft PR' }))
     const creating = await screen.findByRole('button', { name: 'Creating…' })
     expect((creating as HTMLButtonElement).disabled).toBe(true)
-    await openMenu()
-    expect(screen.getByRole('menuitem', { name: 'Draft PR' }).getAttribute('aria-disabled')).toBe('true')
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     await act(async () => finish(response({ url: 'https://github.com/acme/repo/pull/21' })))
     await screen.findByText('Draft PR created — https://github.com/acme/repo/pull/21', { exact: true })
     await waitFor(() => {
@@ -378,17 +382,24 @@ describe('not-landed asynchronous list actions', () => {
     })
   })
 
-  it('offers PR creation and copy through the row menu', async () => {
+  it('keeps Open task and Draft PR on the row, outside the menu, on every width (hearsay-tools/squawk#4915)', async () => {
     const copy = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } })
     showSection([BRANCH], () => response({ url: 'https://github.com/acme/repo/pull/22' }))
+    const actions = document.querySelector('[data-slot="not-landed-actions"]')!
+    const open = actions.querySelector('[data-action="not-landed-open"]')!
+    expect(open.getAttribute('href')).toBe('/tasks/r1')
+    // No `hidden` class: a phone shows the buttons on their own line instead of folding them away.
+    expect(open.className.split(/\s+/)).not.toContain('hidden')
+    expect(actions.querySelector('[data-action="not-landed-create-pr"]')!.className.split(/\s+/)).not.toContain('hidden')
+    expect(actions.className).toContain('max-md:basis-full')
     await openMenu()
-    expect(screen.getByRole('menuitem', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/r1')
+    expect(screen.queryByRole('menuitem', { name: 'Open task' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Draft PR' })).toBeNull()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy branch' }))
     await screen.findByText(`Copied ${BRANCH.name}`, { exact: true })
     expect(copy).toHaveBeenCalledExactlyOnceWith(BRANCH.name)
-    await openMenu()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Draft PR' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Draft PR' }))
     await screen.findByText('Draft PR created — https://github.com/acme/repo/pull/22', { exact: true })
   })
 })

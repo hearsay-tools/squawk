@@ -229,9 +229,6 @@ export function GithubRoute({
         headerSpacing="compact"
         className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
       >
-        <div className="flex justify-end [margin-block-end:theme(spacing.2)]">
-          <GithubPageActions automationsAvailable={automationsAvailable} refreshing={refresh.isPending} onRefresh={onRefresh} compact={!isDesktop} />
-        </div>
         <GithubDetailPane
           view={view}
           selected={selected}
@@ -242,6 +239,7 @@ export function GithubRoute({
           listPath={listPath}
           changes={changes}
           handToAgent={handToAgent}
+          pageActions={<GithubPageActions automationsAvailable={automationsAvailable} refreshing={refresh.isPending} onRefresh={onRefresh} compact={!isDesktop} />}
         />
       </TablePage>
     )
@@ -767,7 +765,7 @@ function GithubSearchHits({ hits, searchPayload, rows }: {
 }
 
 /** The detail page: the selected item, or what the tab knows about the item the URL names. */
-function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, listPath, changes, handToAgent }: {
+function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, listPath, changes, handToAgent, pageActions }: {
   view: GithubView
   selected: GithubItem | null
   selectedNumber: number | null
@@ -777,6 +775,8 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   listPath: string
   changes: boolean
   handToAgent: ReturnType<typeof useHandToAgentState>
+  /** Set up automations and Refresh, drawn on the Back to the list line. */
+  pageActions: ReactNode
 }) {
   const { exactWanted, exactItem } = exact
   return (
@@ -787,7 +787,7 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
       {/* Every state of the page keeps its way back; the item's own detail renders it itself. */}
       {selected ? null : (
         <div className="px-4 pt-4 md:px-7 md:pt-5">
-          <GithubItemBackLink backLink={{ to: listPath }} />
+          <GithubItemBackLink backLink={{ to: listPath }} actions={pageActions} />
         </div>
       )}
       {selected ? (
@@ -798,6 +798,7 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
           listPath={listPath}
           changes={changes}
           handToAgent={handToAgent}
+          pageActions={pageActions}
         />
       ) : exactWanted && exactItem.isPending ? (
         <div data-slot="gh-detail-loading" className="flex flex-1 flex-col">
@@ -820,13 +821,14 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
 
 /** The selected item's thread, with its linked tasks and the hand-to-agent box. A row's
  *  "Hand to agent" arrives with router state asking for the prompt, which takes focus once. */
-function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent }: {
+function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent, pageActions }: {
   item: GithubItem
   repo: string | undefined
   rows: GithubRowContext
   listPath: string
   changes: boolean
   handToAgent: ReturnType<typeof useHandToAgentState>
+  pageActions: ReactNode
 }) {
   const { workflows, skillList, workflow, setWorkflow, selectedSkills, setSelectedSkills,
     engine, setEngine, queued, onQueued } = handToAgent
@@ -843,6 +845,7 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
         <IssueLinkedTasks key={item.url} number={item.number} repo={repo} />
       ) : undefined}
       backLink={{ to: listPath }}
+      pageActions={pageActions}
       subNav={{ filter: rows.filter, narrows: rows.narrows, changes }}
       onRunAgent={focusHandToAgentPrompt}
       headerAction={<HandoffHeaderAction item={item} queuedRunId={queued.get(item.url) ?? null} />}

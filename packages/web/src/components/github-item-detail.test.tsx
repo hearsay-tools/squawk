@@ -101,6 +101,37 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(document.querySelector('[data-slot="gh-back"]')).toBeNull()
   })
 
+  it('puts the page actions on the Back to the list line, with no band above it (hearsay-tools/squawk#4915)', () => {
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, {
+      backLink: { to: '/github/issues' },
+      pageActions: <button type="button">Refresh</button>,
+    })
+    const row = document.querySelector('[data-slot="gh-back-row"]')!
+    const article = document.querySelector('[data-slot="gh-detail-inner"]')!
+    // The row is the pane's first line and holds both the back link and the actions.
+    expect(article.firstElementChild).toBe(row)
+    expect(row.querySelector('[data-slot="gh-back"]')?.textContent).toContain('Back to the list')
+    expect(within(row as HTMLElement).getByRole('button', { name: 'Refresh' })).toBeTruthy()
+  })
+
+  it('draws the back link alone when the page has no actions', () => {
+    renderDetail(PR_42, undefined, { backLink: { to: '/github/prs' } })
+    expect(document.querySelector('[data-slot="gh-back-row"]')).toBeNull()
+    expect(document.querySelector('[data-slot="gh-back"]')).toBeTruthy()
+  })
+
+  it('separates the metadata with MetaLine dots, never with text nodes that can end a wrapped line (hearsay-tools/squawk#4915)', () => {
+    renderDetail({ ...PR_42, kind: 'issue', comments: 3 })
+    const meta = document.querySelector('[data-slot="gh-meta"]')!
+    const items = [...meta.querySelectorAll('[data-slot="meta-line-item"]')].map((item) => item.textContent ?? '')
+    expect(items[0]).toBe('#42')
+    expect(items[1]).toBe('issue')
+    expect(items[2]).toBe('opened by grace')
+    expect(items.at(-1)).toContain('open on GitHub')
+    expect(items).toHaveLength(6)
+    expect(meta.textContent).not.toContain('·')
+  })
+
   it('replaces the PR sub-nav with a Files changed link when subNav is null', () => {
     renderDetail(PR_42)
     expect(document.querySelector('nav[aria-label="Pull request detail"]')).toBeNull()
