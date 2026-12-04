@@ -60,7 +60,7 @@ export function PendingAskHeader({
   /** A phone (hearsay-tools/squawk#4584): one row of mode switch, Context or the origin icon, and
    *  the fold control when the card folds. */
   compact: boolean
-  /** The pinned card's fold control. The Question view's card never folds. */
+  /** Fold the card to one row so the transcript or context above it gets the room. */
   onFold?: (() => void) | undefined
 }) {
   const contextControl = contextRunId !== undefined ? (
@@ -83,6 +83,21 @@ export function PendingAskHeader({
     <ShowOriginLink onShowOrigin={onShowOrigin} />
   ) : null
   const modeSwitch = showModeSwitch ? <AskModeSwitch mode={mode} onModeChange={onModeChange} /> : null
+  const foldButton = onFold ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      data-slot="ask-fold"
+      aria-label="Fold the question"
+      title="Fold the question"
+      aria-expanded="true"
+      className={cn('shrink-0 text-muted-foreground', compact && !contextControl && 'ms-auto')}
+      onClick={onFold}
+    >
+      <ChevronDownIcon aria-hidden="true" className="size-4" />
+    </Button>
+  ) : null
 
   if (compact) {
     return (
@@ -91,27 +106,25 @@ export function PendingAskHeader({
         data-compact="true"
         className="flex shrink-0 items-center gap-1.5 border-b border-border/70 py-1 ps-1.5 pe-1"
       >
-        {/* Visually hidden: the top bar says "Needs you"; the card keeps its spoken name. */}
-        <span className="sr-only">Needs your answer</span>
+        {/* Visually hidden when modeSwitch takes the left edge: the top bar says "Needs you", and
+            the card keeps its spoken name. Without modeSwitch (e.g. Activity triage drawer), keep
+            the heading visible so the header is never an empty bar. */}
+        <span className={showModeSwitch ? 'sr-only' : 'ps-1.5 text-xs font-semibold text-link-foreground'}>
+          Needs your answer
+        </span>
         {stepped && mode === 'options' ? (
-          <span data-slot="ask-step-indicator" className="sr-only">{stepLabel}</span>
+          <span
+            data-slot="ask-step-indicator"
+            className={showModeSwitch
+              ? 'sr-only'
+              : 'rounded-full bg-accent-strong/15 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums'}
+          >
+            {stepLabel}
+          </span>
         ) : null}
         {modeSwitch}
         {contextControl}
-        {onFold ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            data-slot="ask-fold"
-            aria-label="Fold the question"
-            aria-expanded="true"
-            className={cn('shrink-0 text-muted-foreground', !contextControl && 'ms-auto')}
-            onClick={onFold}
-          >
-            <ChevronDownIcon aria-hidden="true" className="size-4" />
-          </Button>
-        ) : null}
+        {foldButton}
       </div>
     )
   }
@@ -134,6 +147,7 @@ export function PendingAskHeader({
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
         {contextControl}
         {modeSwitch}
+        {foldButton}
       </div>
     </div>
   )

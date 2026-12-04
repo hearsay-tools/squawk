@@ -1,9 +1,11 @@
-import type { ComponentProps, ReactNode } from 'react'
+import './question-view.css'
+import { useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
-import { AskCard, AskContext } from './ask-card'
+import { AskCard, AskContext, type AskCardFold } from './ask-card'
 import { useComposerDraft } from './composer-draft'
 import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
@@ -25,10 +27,12 @@ export function QuestionViewLayout({
   runId,
   context,
   card,
+  cardRef,
 }: {
   runId: string
   context: string | undefined
   card: ReactNode
+  cardRef?: RefObject<HTMLDivElement | null> | undefined
 }) {
   return (
     <div data-slot="question-view" className="flex h-full min-h-0 flex-col">
@@ -44,11 +48,44 @@ export function QuestionViewLayout({
           </div>
         </div>
       ) : null}
-      <div data-slot="question-view-card" className="max-h-full shrink-0 overflow-y-auto py-2.5 md:pb-4">
+      <div
+        ref={cardRef}
+        data-slot="question-view-card"
+        data-has-context={context ? 'true' : undefined}
+        className={cn(
+          'max-h-full shrink-0 overflow-y-auto',
+          context ? 'border-t border-border bg-background py-1.5 md:pt-2.5 md:pb-4' : 'py-2.5 md:pb-4',
+        )}
+      >
         <div className={MEASURE}>{card}</div>
       </div>
     </div>
   )
+}
+
+/**
+ * Fold state for the Question view's card when context is shown above it: folds the card to one
+ * row so the reader gets the whole view for long context, on both phone and desktop. Keyed by
+ * question id so a new question always arrives open.
+ */
+function useQuestionFold(
+  askId: string,
+  canFold: boolean,
+  cardRef: RefObject<HTMLDivElement | null>,
+): AskCardFold | undefined {
+  const [foldedAskId, setFoldedAskId] = useState<string | undefined>(undefined)
+  const folded = canFold && foldedAskId === askId
+  return useMemo<AskCardFold | undefined>(() => {
+    if (!canFold) return undefined
+    return {
+      folded,
+      onFoldChange: (next) => {
+        flushSync(() => setFoldedAskId(next ? askId : undefined))
+        cardRef.current?.querySelector<HTMLElement>(next ? '[data-slot="ask-folded-row"]' : '[data-slot="ask-fold"]')
+          ?.focus({ preventScroll: true })
+      },
+    }
+  }, [askId, canFold, cardRef, folded])
 }
 
 type AskCardProps = ComponentProps<typeof AskCard>
@@ -74,11 +111,13 @@ export type QuestionViewProps = Pick<
  * so this card and Session's show one draft.
  */
 export function QuestionView({ run, ask, card, ...cardProps }: QuestionViewProps) {
+  const cardRef = useRef<HTMLDivElement>(null)
   return (
     <QuestionViewLayout
       runId={run.id}
       context={ask.context}
-      card={card ?? <QuestionViewCard run={run} ask={ask} {...cardProps} />}
+      cardRef={cardRef}
+      card={card ?? <QuestionViewCard run={run} ask={ask} cardRef={cardRef} {...cardProps} />}
     />
   )
 }
@@ -86,6 +125,7 @@ export function QuestionView({ run, ask, card, ...cardProps }: QuestionViewProps
 function QuestionViewCard({
   run,
   ask,
+  cardRef,
   projectId,
   onShowOrigin,
   allowReply = true,
@@ -96,10 +136,10 @@ function QuestionViewCard({
   finishing,
   delivery,
   onAnswered,
-}: Omit<QuestionViewProps, 'card'>) {
+}: Omit<QuestionViewProps, 'card'> & { cardRef: RefObject<HTMLDivElement | null> }) {
   const composerDraft = useComposerDraft(run.id)
-  // A phone gets the pinned card's one-row header and footer (spec frame P7); the view never folds.
   const phone = !useIsDesktop()
+  const fold = useQuestionFold(ask.id, Boolean(ask.context), cardRef)
   return (
     <AskCard
       ask={ask}
@@ -123,6 +163,7 @@ function QuestionViewCard({
       finishing={finishing}
       delivery={delivery}
       onAnswered={onAnswered}
+      fold={fold}
       compact={phone}
     />
   )

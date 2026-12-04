@@ -112,7 +112,7 @@ export function AskCard({
   delivery,
   surface = 'transcript',
   fold,
-  compact = false,
+  compact,
   readOnly = false,
 }: {
   ask: ThreadAsk
@@ -143,11 +143,11 @@ export function AskCard({
    *  tab; `question` leaves the context to the Question view and always offers `Show where it was
    *  asked`. */
   surface?: AskCardSurface | undefined
-  /** Given only for the pinned card: on a phone a one-row header with a fold control; beside the
-   *  side pane's Question view, folded. */
+  /** Given when the card folds to one row: on a phone in Session's dock, beside the side pane's
+   *  Question view, and in the Question view whenever context shows above it. */
   fold?: AskCardFold | undefined
-  /** The phone's one-row header and footer without a fold: the Question view on a phone. The
-   *  pinned card gets them with `fold`. */
+  /** The phone's one-row header and footer. Defaults to true when `fold` is given and `compact`
+   *  is omitted. */
   compact?: boolean | undefined
   /** No answer controls: a supervised task's transcript inside its supervisor's Activity tab
    *  (hearsay-tools/squawk#4713). A routed ask keeps its read-only `RoutedAsk` body; any other
@@ -206,7 +206,7 @@ export function AskCard({
         hideReplyBody={hideReplyBody}
         delivery={delivery}
         fold={fold}
-        compact={compact || fold !== undefined}
+        compact={compact ?? fold !== undefined}
       />
     </div>
   )
