@@ -9,7 +9,7 @@ import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factorie
 import { normalizeExpandedColumns } from '@/lib/task-columns'
 import { globalTaskToTaskModel, projectRunToTaskModel } from '@/lib/task-model'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
-import { TaskTable } from './task-table'
+import { TaskStatePreview, TaskTable } from './task-table'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -185,5 +185,24 @@ describe('TaskTable', () => {
     expect(screen.getByText('Use popover or inline Usage column?')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Pin task' }))
     expect(onTogglePin).toHaveBeenCalledWith(globalItem, true)
+  })
+})
+
+describe('TaskStatePreview', () => {
+  const preview = { kind: 'ask' as const, text: 'Should the migration run before or after the cache warm-up completes?' }
+
+  it('wraps the text across up to three lines on mobile cards', () => {
+    render(<TaskStatePreview preview={preview} multiline />)
+    const node = document.querySelector('[data-slot="task-state-preview"]') as HTMLElement
+    expect(node.className).toContain('line-clamp-3')
+    expect(node.className).not.toContain('truncate')
+    expect(node.textContent).toBe(`Ask${preview.text}`)
+  })
+
+  it('keeps a single truncated line for table rows', () => {
+    render(<TaskStatePreview preview={preview} />)
+    const node = document.querySelector('[data-slot="task-state-preview"]') as HTMLElement
+    expect(node.className).not.toContain('line-clamp')
+    expect(node.querySelector('.truncate')?.textContent).toBe(preview.text)
   })
 })

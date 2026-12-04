@@ -116,10 +116,33 @@ const PREVIEW_BADGE: Record<RunStatePreview['kind'], { label: string; tone: stri
   error: { label: 'Error', tone: 'text-semantic-red' },
 }
 
-/** Concise 1-line urgent or error preview rendered beneath the row metadata. */
-export function TaskStatePreview({ preview }: { preview: RunStatePreview | undefined }) {
+/**
+ * Concise urgent or error preview rendered beneath the row metadata. Table rows keep one
+ * truncated line; mobile cards (`multiline`) wrap the text across up to three lines.
+ */
+export function TaskStatePreview({
+  preview,
+  multiline = false,
+}: {
+  preview: RunStatePreview | undefined
+  multiline?: boolean
+}) {
   if (!preview) return null
   const badge = PREVIEW_BADGE[preview.kind]
+  if (multiline) {
+    return (
+      <p
+        data-slot="task-state-preview"
+        data-preview-kind={preview.kind}
+        data-preview-lines="3"
+        title={preview.text}
+        className="mt-1 line-clamp-3 min-w-0 break-words text-xs leading-[1.35] text-muted-foreground"
+      >
+        <span className={cn('mr-1.5 text-xs font-semibold', badge.tone)}>{badge.label}</span>
+        {preview.text}
+      </p>
+    )
+  }
   return (
     <p
       data-slot="task-state-preview"
@@ -731,7 +754,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
           ) : null
         }
       />
-      <TaskStatePreview preview={model.statePreview} />
+      <TaskStatePreview preview={model.statePreview} multiline />
       <div data-slot="mobile-task-meta" className="-my-1 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
           {model.references.length > 0 ? <ReferenceCellContent model={model} scoped={scoped} /> : null}
