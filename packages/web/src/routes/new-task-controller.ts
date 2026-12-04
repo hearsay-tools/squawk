@@ -453,7 +453,8 @@ export function useAccountSelection(displayRunner: Runner, draftAgentProfile: st
 /**
  * A cold /new load mounts the textarea disabled while provider status is checked. Restore
  * the route's autofocus contract once that check enables the form, but never steal focus if
- * the user already moved elsewhere while it was pending.
+ * the user already moved elsewhere while it was pending. The late focus keeps the scroll
+ * position: a phone user who scrolled to Execution settings while the check ran stays there.
  */
 export function useProviderReadyFocus(providersReady: boolean) {
   const providersWereReady = useRef(false)
@@ -465,7 +466,7 @@ export function useProviderReadyFocus(providersReady: boolean) {
     if (becameReady && (document.activeElement === document.body || document.activeElement === initialFocus.current)) {
       document
         .querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task for the agent"]')
-        ?.focus()
+        ?.focus({ preventScroll: true })
     }
   }, [providersReady])
 }

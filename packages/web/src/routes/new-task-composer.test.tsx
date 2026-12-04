@@ -186,6 +186,25 @@ describe('the hero surface', () => {
       anchor.remove()
     }
   })
+
+  it('keeps the scroll position when the late provider check focuses the textarea', async () => {
+    const providers = deferredJson<typeof PROVIDERS_CONNECTED>()
+    serve({ providerStatus: providers.fetch })
+    const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus')
+    const view = renderNewTask()
+    try {
+      expect(textarea().disabled).toBe(true)
+      await act(async () => { providers.release(PROVIDERS_CONNECTED) })
+      await waitFor(() => expect(document.activeElement).toBe(textarea()))
+      // A phone user who scrolled to Execution settings meanwhile must stay there
+      // (hearsay-tools/squawk#4790); jsdom has no layout, so the scroll option is the observable.
+      // The mount autofocus also calls focus(), but on the still-disabled textarea, where it is a no-op.
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    } finally {
+      view.unmount()
+      focus.mockRestore()
+    }
+  })
 })
 
 describe('the reload-on-upgrade guard on /new (hearsay-tools/squawk#4094)', () => {
