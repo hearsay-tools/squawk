@@ -59,5 +59,6 @@ it('degrades without following a redirected artifact store', () => {
 });
 it('teaches an explicit bundled publication command without requiring delegation', () => {
   expect(artifactInstructions('/owned/store')).toContain('artifact publish');
+  expect(artifactInstructions('/owned/store')).toContain('--key');
   expect(artifactInstructions('/owned/store')).toContain('never credentials');
 });

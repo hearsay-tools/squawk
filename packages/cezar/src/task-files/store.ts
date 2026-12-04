@@ -257,11 +257,12 @@ async function checkCapacity(kind: Pick<TaskFileKind, 'id' | 'limits'>, root: Di
   }
 }
 
-export async function publishTaskFile<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+export async function publishTaskFile<TRecord extends TaskFileRecord, TOptions = void>(
+  kind: TaskFileKind<TRecord, TOptions>,
   directory: string,
   runId: string,
   source: string,
+  options?: TOptions,
 ): Promise<TRecord> {
   validateContext(kind, directory, runId);
   const root = await storageDirectory(directory, true);
@@ -291,7 +292,7 @@ export async function publishTaskFile<TRecord extends TaskFileRecord>(
       size: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       bytes,
-    }));
+    }, options));
     pending = join(root.path, `.pending-${metadata.id}`);
     await root.check();
     root.admit();
@@ -316,13 +317,18 @@ export async function publishTaskFile<TRecord extends TaskFileRecord>(
   }
 }
 
-function prefixLimit<TRecord extends TaskFileRecord>(kind: TaskFileKind<TRecord>, metadata: TRecord): number {
+type ReadableTaskFileKind<TRecord extends TaskFileRecord> = Pick<
+  TaskFileKind<TRecord, never>,
+  'id' | 'folderSuffix' | 'limits' | 'recordSchema' | 'metadataPrefixBytes' | 'computeOnRead'
+>;
+
+function prefixLimit<TRecord extends TaskFileRecord>(kind: ReadableTaskFileKind<TRecord>, metadata: TRecord): number {
   const requested = kind.metadataPrefixBytes?.(metadata) ?? 0;
   return Math.max(0, Math.min(kind.limits.maxFileBytes, requested));
 }
 
 async function readEntry<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   root: Directory,
   runId: string,
   id: string,
@@ -358,7 +364,7 @@ async function readEntry<TRecord extends TaskFileRecord>(
 }
 
 async function readStoredTaskFile<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
   id: string,
@@ -374,7 +380,7 @@ async function readStoredTaskFile<TRecord extends TaskFileRecord>(
 }
 
 export async function readTaskFile<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
   id: string,
@@ -383,7 +389,7 @@ export async function readTaskFile<TRecord extends TaskFileRecord>(
 }
 
 export async function readTaskFileRecord<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
   id: string,
@@ -400,7 +406,7 @@ function indexReadFailure(error: unknown): Exclude<TaskFileIndexResult<never>, {
 
 /** Internal index read: an I/O failure cannot prove that a published snapshot is gone. */
 export async function readTaskFileRecordForIndex<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
   id: string,
@@ -413,7 +419,7 @@ export async function readTaskFileRecordForIndex<TRecord extends TaskFileRecord>
 
 /** Shares the public list's validated bounded walk and per-entry reader, preserving uncertain IDs. */
 export async function scanTaskFilesForIndex<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
 ): Promise<TaskFileIndexResult<{ records: TRecord[]; indeterminate: string[] }>> {
@@ -459,7 +465,7 @@ export async function checkTaskFileContentForIndex(
 }
 
 export async function listTaskFiles<TRecord extends TaskFileRecord>(
-  kind: TaskFileKind<TRecord>,
+  kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
 ): Promise<TRecord[]> {

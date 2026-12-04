@@ -63,5 +63,52 @@ it.each([undefined, 'owner'])('publishes with project context %s without reading
     const result = JSON.parse(String(output.mock.calls[0]?.[0]));
     expect(result.link).toBe(`${projectId ? `/p/${projectId}` : ''}/tasks/${runId}/files?artifact=${result.id}`);
     expect(result.markdown).toBe(`[report\\.md](${result.link})`);
+    expect(result.groupKey).toBe(`path:${source}`);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('supports explicit --key flags (before/after path, = form, and --) and rejects malformed flags', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cez-artifact-key-'));
+  const runId = randomUUID();
+  const dir = artifactDirectory(root, runId);
+  const env = { CEZ_HOME: join(root, 'home'), CEZ_ARTIFACTS_DIR: dir, CEZ_TASK_ID: runId };
+  const first = join(root, 'plan-v1.html');
+  const second = join(root, 'plan-v2.html');
+  const dashed = join(root, '-dash.html');
+  try {
+    await writeFile(first, '<title>Plan v1</title>');
+    await writeFile(second, '<title>Plan v2</title>');
+    await writeFile(dashed, '<title>Dashed</title>');
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    expect(await runArtifactCommand(['publish', '--key', 'auto-merge-plan', first], env)).toBe(0);
+    const r1 = JSON.parse(String(output.mock.calls[0]?.[0]));
+    expect(r1).toMatchObject({ key: 'auto-merge-plan', groupKey: 'key:auto-merge-plan', sourcePath: first });
+
+    expect(await runArtifactCommand(['publish', second, '--key=auto-merge-plan'], env)).toBe(0);
+    const r2 = JSON.parse(String(output.mock.calls[1]?.[0]));
+    expect(r2).toMatchObject({ key: 'auto-merge-plan', groupKey: 'key:auto-merge-plan', sourcePath: second });
+    expect(r2.id).not.toBe(r1.id);
+    expect((await readArtifact(dir, runId, r1.id))?.metadata.key).toBe('auto-merge-plan');
+    expect((await readArtifact(dir, runId, r2.id))?.metadata.key).toBe('auto-merge-plan');
+
+    expect(await runArtifactCommand(['publish', '--', dashed], env)).toBe(0);
+    const r3 = JSON.parse(String(output.mock.calls[2]?.[0]));
+    expect(r3).toMatchObject({ groupKey: `path:${dashed}`, sourcePath: dashed });
+    expect(Object.keys(r3)).not.toContain('key');
+
+    for (const bad of [
+      ['publish', '--key'],
+      ['publish', '--key', '', first],
+      ['publish', '--key', ' padded ', first],
+      ['publish', '--key', 'a', '--key', 'b', first],
+      ['publish', '--unknown', first],
+      ['publish', first, second],
+    ]) {
+      error.mockClear();
+      expect(await runArtifactCommand(bad, env)).toBe(1);
+      expect(JSON.parse(String(error.mock.calls[0]?.[0])).error).toBeTruthy();
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
