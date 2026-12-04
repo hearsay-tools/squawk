@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TAILWIND_V3_CONFIG_SHIM } from './report-libraries'
-import { isHtmlPath, prepareReport, REPORT_ALLOW, REPORT_CSP, REPORT_SANDBOX, WRAPPER_CSP, wrapReport } from './html-report'
+import { DARK_FALLBACK, isHtmlPath, prepareReport, REPORT_ALLOW, REPORT_CSP, REPORT_SANDBOX, WRAPPER_CSP, wrapReport } from './html-report'
 
 const parse = (srcdoc: string) => new DOMParser().parseFromString(srcdoc, 'text/html')
 
@@ -214,7 +214,48 @@ describe('prepareReport with report libraries', () => {
   })
 })
 
+describe('prepareReport surfaces (hearsay-tools/squawk#4837)', () => {
+  const fallback = (srcdoc: string) => parse(srcdoc).querySelector('style[data-squawk-surface]')
+
+  it('leaves a paper report as the report wrote it', () => {
+    const { srcdoc, surface } = prepareReport('<p>x</p>')
+    expect(surface).toBe('paper')
+    expect(fallback(srcdoc)).toBeNull()
+  })
+
+  it('gives a dark report a layered fallback sheet after the CSP and referrer, before the report\'s own styles', () => {
+    const { srcdoc, surface } = prepareReport('<head><style>p{margin:0}</style></head><p>x</p>', {}, 'dark')
+    expect(surface).toBe('dark')
+    const head = [...parse(srcdoc).head.children]
+    expect(head.map(node => node.getAttribute('http-equiv') ?? node.getAttribute('name') ?? node.getAttribute('data-squawk-surface'))).toEqual(['Content-Security-Policy', 'referrer', 'dark', null])
+    expect(head[2]!.textContent).toBe(DARK_FALLBACK)
+    expect(DARK_FALLBACK).toMatch(/^@layer squawk-surface\{:root\{color-scheme:dark;/)
+  })
+
+  it.each([
+    ['a sheet colour', '<style>body{color:#111827}</style><p>x</p>'],
+    ['a sheet background', '<style>.page { background: white }</style><p>x</p>'],
+    ['a style attribute', '<body style="background-color:#fff"><p>x</p></body>'],
+    ['a legacy attribute', '<body bgcolor="white"><p>x</p></body>'],
+    ['a Tailwind colour class', '<body class="md:bg-slate-50"><p>x</p></body>'],
+  ])('picks paper in auto for a report with %s', (_label, html) => {
+    const { srcdoc, surface } = prepareReport(html, {}, 'auto')
+    expect(surface).toBe('paper')
+    expect(fallback(srcdoc)).toBeNull()
+  })
+
+  it('picks dark in auto for a report that leaves its colours to the browser', () => {
+    const { srcdoc, surface } = prepareReport('<style>p{border-color:red;--brand-color:red}</style><p class="p-4 text-lg">x</p>', {}, 'auto')
+    expect(surface).toBe('dark')
+    expect(fallback(srcdoc)!.textContent).toBe(DARK_FALLBACK)
+  })
+})
+
 describe('wrapReport', () => {
+  it.each([['paper', 'light'], ['dark', 'dark']] as const)('gives a %s report a %s wrapper page', (surface, scheme) => {
+    expect(parse(wrapReport('<p>x</p>', 'R', surface)).head.querySelector('style')!.textContent).toContain(`:root{color-scheme:${scheme}}`)
+  })
+
   it('holds only the report frame, under the same sandbox, with every navigation of it refused', () => {
     const inner = prepareReport('<p title="a&quot;b">R&amp;D</p><script>x = "&"</script>').srcdoc
     const wrapper = parse(wrapReport(inner, 'Report: "q" & a'))

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type SyntheticEvent } from 'react'
-import { prepareReport, REPORT_ALLOW, REPORT_SANDBOX, wrapReport, type BlockedContent } from '@/lib/html-report'
+import { useOptionalResolvedTheme } from '@/components/theme-provider'
+import { Button } from '@/components/ui/button'
+import { prepareReport, REPORT_ALLOW, REPORT_SANDBOX, wrapReport, type BlockedContent, type ReportSurface } from '@/lib/html-report'
 import { findLibraries, loadLibraries, type ReportLibraries } from '@/lib/report-libraries'
+import { useReportSurface } from '@/lib/report-surface'
 import { cn } from '@/lib/utils'
 
 const LABELS: [keyof BlockedContent, string, string][] = [
@@ -57,10 +60,14 @@ function ReportFrame({ html, title, fragment, className, libraries }: {
   className?: string | undefined
   libraries: ReportLibraries
 }) {
-  const { srcdoc, blocked } = useMemo(() => {
-    const prepared = prepareReport(html, libraries)
-    return { srcdoc: wrapReport(prepared.srcdoc, title), blocked: prepared.blocked }
-  }, [html, libraries, title])
+  // In the Dark theme a report shows on a dimmed paper page or a dark fallback page
+  // (hearsay-tools/squawk#4837); the Light theme keeps the report's own page.
+  const dark = useOptionalResolvedTheme() === 'dark'
+  const [choice, choose] = useReportSurface()
+  const { srcdoc, blocked, surface } = useMemo(() => {
+    const prepared = prepareReport(html, libraries, dark ? choice : 'paper')
+    return { srcdoc: wrapReport(prepared.srcdoc, title, prepared.surface), blocked: prepared.blocked, surface: prepared.surface }
+  }, [html, libraries, title, dark, choice])
   // The cockpit moves the report to the route fragment: a fragment navigation of the report
   // frame's own `about:srcdoc` document scrolls it in place, with no reload and, by `replace`, no
   // history entry. The target URL is always `about:srcdoc`, so this cannot send the frame anywhere
@@ -77,19 +84,46 @@ function ReportFrame({ html, title, fragment, className, libraries }: {
         </p>
       ) : null}
       {/* The report sits on a recessed well as a framed page; the `--report-*` tokens decide how
-          strong the frame is per theme. */}
-      <div data-slot="html-report-viewport" className="flex min-h-0 flex-1 flex-col bg-report-well p-2 md:p-4">
-      <iframe
-        data-slot="html-report-frame"
-        title={title}
-        sandbox={REPORT_SANDBOX}
-        allow={REPORT_ALLOW}
-        srcDoc={srcdoc}
-        referrerPolicy="no-referrer"
-        onLoad={openAtFragment}
-        className="block min-h-0 w-full flex-1 rounded-md border border-report-frame-edge bg-report-canvas shadow-sm ring-4 ring-report-frame-ring"
-      />
+          strong the frame is per theme and how far a paper page is dimmed. */}
+      <div data-slot="html-report-viewport" className="flex min-h-0 flex-1 flex-col gap-2 bg-report-well p-2 md:p-4">
+        {dark ? <SurfaceSwitch surface={surface} onChoose={choose} /> : null}
+        <iframe
+          data-slot="html-report-frame"
+          data-surface={surface}
+          title={title}
+          sandbox={REPORT_SANDBOX}
+          allow={REPORT_ALLOW}
+          srcDoc={srcdoc}
+          referrerPolicy="no-referrer"
+          onLoad={openAtFragment}
+          className={cn(
+            'block min-h-0 w-full flex-1 rounded-md border border-report-frame-edge shadow-sm ring-4 ring-report-frame-ring',
+            surface === 'dark' ? 'bg-report-canvas' : 'bg-report-paper [filter:var(--report-paper-filter)]',
+          )}
+        />
       </div>
+    </div>
+  )
+}
+
+const SURFACES: [ReportSurface, string][] = [['paper', 'Paper'], ['dark', 'Dark']]
+
+/** Paper or Dark: the page the report shows on in the Dark theme. The choice holds for every report. */
+function SurfaceSwitch({ surface, onChoose }: { surface: ReportSurface; onChoose: (surface: ReportSurface) => void }) {
+  return (
+    <div role="group" aria-label="Report page" data-slot="html-report-surface" className="flex shrink-0 justify-end gap-1">
+      {SURFACES.map(([value, label]) => (
+        <Button
+          key={value}
+          type="button"
+          size="sm"
+          variant={surface === value ? 'outline' : 'ghost'}
+          aria-pressed={surface === value}
+          onClick={() => onChoose(value)}
+        >
+          {label}
+        </Button>
+      ))}
     </div>
   )
 }

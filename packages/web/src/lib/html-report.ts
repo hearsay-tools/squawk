@@ -172,12 +172,46 @@ function countResources(doc: Document, blocked: BlockedContent): void {
   }
 }
 
-export function prepareReport(html: string, libraries: ReportLibraries = {}): { srcdoc: string; blocked: BlockedContent } {
+/**
+ * The page a report shows on in the Dark theme (hearsay-tools/squawk#4837). `paper` is the
+ * report's own light page; the reader dims it. `dark` adds {@link DARK_FALLBACK}. `auto` picks
+ * `paper` for a report that sets its own colours and `dark` for one that does not.
+ */
+export type ReportSurface = 'paper' | 'dark'
+
+/**
+ * The dark page's defaults, in a cascade layer first in `<head>`: every style the report declares
+ * wins over a layered one, so the sheet only fills what the report leaves to the browser. The
+ * browser's own dark system colours paint the page, text and links; the reader's
+ * `--color-report-canvas` is the same `Canvas`, so the frame shows no seam while it loads.
+ */
+export const DARK_FALLBACK = '@layer squawk-surface{:root{color-scheme:dark;background:Canvas;color:CanvasText}}'
+
+const STYLE_COLOR = /(?:^|[\s{;])(?:color|background(?:-color)?)\s*:/i
+const CLASS_COLOR = /(?:^|[\s:])(?:bg|text)-(?:white|black|\[|[a-z]+-\d)/
+
+/** Whether the report sets a text or page colour of its own: in a sheet, a `style` attribute, a
+ *  legacy colour attribute, or a Tailwind colour class. */
+function declaresColors(doc: Document): boolean {
+  for (const style of doc.querySelectorAll('style')) if (STYLE_COLOR.test(style.textContent ?? '')) return true
+  for (const element of doc.querySelectorAll('[style]')) if (STYLE_COLOR.test(element.getAttribute('style')!)) return true
+  if (doc.querySelector('[bgcolor], body[text], font[color]')) return true
+  return [...doc.querySelectorAll('[class]')].some(element => CLASS_COLOR.test(element.getAttribute('class')!))
+}
+
+export function prepareReport(html: string, libraries: ReportLibraries = {}, surface: ReportSurface | 'auto' = 'paper'): { srcdoc: string; blocked: BlockedContent; surface: ReportSurface } {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const blocked: BlockedContent = { scripts: 0, remote: 0, relative: 0, forms: 0, embeds: 0 }
   removeActive(doc, blocked, libraries)
   rewriteLinks(doc, blocked)
   countResources(doc, blocked)
+  const resolved = surface === 'auto' ? (declaresColors(doc) ? 'paper' : 'dark') : surface
+  if (resolved === 'dark') {
+    const fallback = doc.createElement('style')
+    fallback.setAttribute('data-squawk-surface', 'dark')
+    fallback.textContent = DARK_FALLBACK
+    doc.head.prepend(fallback)
+  }
   const csp = doc.createElement('meta')
   csp.setAttribute('http-equiv', 'Content-Security-Policy')
   csp.setAttribute('content', REPORT_CSP)
@@ -185,7 +219,7 @@ export function prepareReport(html: string, libraries: ReportLibraries = {}): { 
   referrer.setAttribute('name', 'referrer')
   referrer.setAttribute('content', 'no-referrer')
   doc.head.prepend(csp, referrer)
-  return { srcdoc: `<!DOCTYPE html>${doc.documentElement.outerHTML}`, blocked }
+  return { srcdoc: `<!DOCTYPE html>${doc.documentElement.outerHTML}`, blocked, surface: resolved }
 }
 
 const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
@@ -196,9 +230,11 @@ const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(
  * frame: a report script cannot send a request by moving its own frame (`location = …`, a meta
  * refresh). In-page anchors and new tabs are not navigations of the frame, so they still work.
  */
-export function wrapReport(srcdoc: string, title: string): string {
+export function wrapReport(srcdoc: string, title: string, surface: ReportSurface = 'paper'): string {
+  // The wrapper takes the report page's colour scheme, so the browser paints no light canvas
+  // behind a dark report while it loads.
   return `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${WRAPPER_CSP}">`
     + '<meta name="referrer" content="no-referrer">'
-    + '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style></head>'
+    + `<style>:root{color-scheme:${surface === 'dark' ? 'dark' : 'light'}}html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;border:0;width:100%;height:100%}</style></head>`
     + `<body><iframe title="${escapeAttribute(title)}" sandbox="${REPORT_SANDBOX}" allow="${REPORT_ALLOW}" referrerpolicy="no-referrer" srcdoc="${escapeAttribute(srcdoc)}"></iframe></body></html>`
 }
