@@ -145,7 +145,7 @@ export interface RunsRouteDeps {
   conversationsAvailable?: boolean | undefined;
   previewHost?: PreviewHost | undefined;
   capabilities: ServerCapabilitiesFn;
-  modelCatalog: RunnerModelCatalog;
+  modelCatalog: Pick<RunnerModelCatalog, 'get'>;
   providerStatus: ProviderStatusBundle['providerStatus'];
   providerActionError: ProviderStatusBundle['providerActionError'];
   resolveWorkspaceProfile: ResolveWorkspaceProfileFn;
@@ -174,7 +174,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     runSearchLabels,
   } = deps;
 
-  deps.delegation?.service.setDiscovery({ models: modelCatalog, providers: providerStatus });
+  deps.delegation?.service?.setDiscovery?.({ models: modelCatalog, providers: providerStatus });
   const resolveCleanup = createCleanupResolver(deps.sessionController, deps.workerCleanup);
 
   return new Hono<ProjectApiEnv>()

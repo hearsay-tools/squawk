@@ -204,7 +204,9 @@ export class CoreSessionController {
 
   private authenticateTaskSession(scoped: boolean): MiddlewareHandler<TaskActorRouteEnv> {
     return async (c, next) => {
-      if (!scoped && this.matchesExternalPrefix(c.req.path)) return next();
+      // Unmatched paths under an external feature prefix (e.g. `/api/v1/delegation/*`) must not
+      // fall through into `/api/v1`'s task-actor catch-all 403.
+      if (!scoped && this.matchesExternalPrefix(c.req.path)) return c.notFound();
       if (!hasLoopbackSessionHeaders(c.req.header('host'), c.req.header('origin'), c.req.url, c.req.header('sec-fetch-site'))) {
         return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
       }
