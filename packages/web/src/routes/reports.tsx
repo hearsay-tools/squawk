@@ -95,7 +95,7 @@ function ReportsShelf() {
       pages: result.data?.pages.length ?? 1,
     })
   }
-  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [previewKey, setPreviewKey] = useState<string | null>(null)
   const showPreview = useSplitCapacity(contentRef)
 
   useLayoutEffect(() => {
@@ -124,7 +124,8 @@ function ReportsShelf() {
     return current
   })
 
-  const selected = reports.find(report => report.id === previewId) ?? reports[0] ?? null
+  const reportPreviewKey = (report: Report) => `${report.runId}\0${report.groupKey || report.id}`
+  const selected = (previewKey ? reports.find(report => reportPreviewKey(report) === previewKey) : undefined) ?? reports[0] ?? null
   const density = result.isPending ? 'full' : pageShellDensity(reports.length)
 
   return (
@@ -231,7 +232,7 @@ function ReportsShelf() {
                                 data-slot="report-preview-select"
                                 aria-label={`Preview ${reportTitle(report)}`}
                                 aria-pressed={isPreviewed}
-                                onClick={() => setPreviewId(report.id)}
+                                onClick={() => setPreviewKey(reportPreviewKey(report))}
                                 className="reports-preview-btn"
                               >
                                 <EyeIcon aria-hidden="true" />

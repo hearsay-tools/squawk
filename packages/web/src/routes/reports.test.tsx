@@ -228,9 +228,21 @@ describe('Reports shelf', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/cannot reach/i))
     expect(mocks.useReports).not.toHaveBeenCalled()
 
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.getByText('No published reports yet')).toBeTruthy())
     expect(attempts).toBe(2)
     expect(mocks.useReports).toHaveBeenCalled()
+  })
+
+  it('keeps preview selection on the chosen group across republishes and new rows', () => {
+    const rowA = { id: 'a1', runId: 's1', groupKey: 'path:/a.html', title: 'Alpha', name: 'a.html', taskTitle: 'T1', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['a1'] }
+    const rowB = { id: 'b1', runId: 's2', groupKey: 'path:/b.html', title: 'Beta', name: 'b.html', taskTitle: 'T2', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['b1'] }
+    mocks.useReports.mockReturnValue(result({ data: { pages: [{ reports: [rowA, rowB], total: 2, nextCursor: null }] } }))
+    const view = mount('/p/shop/reports')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Beta' }))
+    mocks.useReports.mockReturnValue(result({ data: { pages: [{ reports: [{ ...rowA, id: 'a2', versionCount: 2, versionIds: ['a1', 'a2'] }, { ...rowB, id: 'b2', versionCount: 2, versionIds: ['b1', 'b2'] }], total: 2, nextCursor: null }] } }))
+    view.rerender(<MemoryRouter initialEntries={['/p/shop/reports']}><Location /><Routes><Route path="/p/:projectId/reports" element={<ReportsRoute />} /></Routes></MemoryRouter>)
+    expect(document.querySelector<HTMLAnchorElement>('[data-slot="reports-preview-open"]')?.getAttribute('href')).toBe('/p/shop/tasks/s2/report/b2')
   })
 })
