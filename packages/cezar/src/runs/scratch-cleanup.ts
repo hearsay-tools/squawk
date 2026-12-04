@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentTmpDirMayExist, removeAgentTmpDir, sweepAgentTmpDirs } from './agent-tmpdir.ts';
-import type { RunAccess, RunClaims, RunLookup, RunQueries, StoreHandle, TaskExecutions } from './ports.ts';
+import type { RunAccess, RunClaims, RunLookup, RunQueries, StoreHandle, TaskExecutions, TaskScopeControl } from './ports.ts';
 import { deletionRefusal } from './removal-slots.ts';
 import { workerEvidenceRunIds } from './worker-execution.ts';
 import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from '../core/retry-backoff.ts';
@@ -19,7 +19,9 @@ type Pending = {
 export interface ScratchCleanupStore extends RunLookup, Pick<StoreHandle, 'unavailable'> {
   readonly queries: Pick<RunQueries, 'listRuns' | 'listWorkerIds' | 'listQuarantinedRunIds'>;
   readonly claims: Pick<RunAccess, 'writeRefusal'> & Pick<RunClaims, 'listForeignClaimedRunIds'>;
-  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'readTaskExecutionState' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe' | 'plainScopeOnlyScratchSafe'>;
+  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'readTaskExecutionState' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe' | 'plainScopeOnlyScratchSafe'> & {
+    readonly scopes?: Pick<TaskScopeControl, 'hasKeeper' | 'releaseKeeperIfIdle'> | undefined;
+  };
 }
 
 const uuidSchema = z.uuid();
@@ -144,19 +146,21 @@ export class TaskScratchCleanup {
     // No await between ownership/generation + holder proof and rm. Admission is synchronous
     // too, so a queued stale callback can never touch the next generation's scratch.
     try {
+      if (this.store.taskExecutions.scopes?.hasKeeper(id)) void this.store.taskExecutions.scopes.releaseKeeperIfIdle(id);
+      const run = this.store.getRun(id);
+      // Plain-task end reaps pass `{ finishedAt, archived }` BEFORE checking `safe` so a contained
+      // running `hsq job` (which makes `scopes.empty` false) still stamps `.hsq-job-kept` before exit (E4 C1).
+      const context = !sweep && run && run.delegation?.role !== 'worker'
+        ? { finishedAt: run.finishedAt, archived: run.archived }
+        : undefined;
+      const refused = deletionRefusal(id, 'scratch', this.dataDir, context);
       const safe = generation
         ? Boolean(execution?.generation === generation && execution.scratchCleanup &&
             execution.scratchCleanup.resourceId === resourceId && !this.busy(id) &&
             this.store.taskExecutions.taskScratchResourcesSafe(id, generation, resourceId))
         : Boolean(executionState === 'absent' && !this.busy(id) &&
             this.store.taskExecutions.plainScopeOnlyScratchSafe(id));
-      const run = this.store.getRun(id);
-      // Plain-task end reaps pass `{ finishedAt, archived }` so `jobsDeletionGate` honors `.hsq-job-kept`
-      // after a job exits (hearsay-tools/squawk#3138); startup sweep (`sweep`) and workers keep prior semantics.
-      const context = !sweep && run && run.delegation?.role !== 'worker'
-        ? { finishedAt: run.finishedAt, archived: run.archived }
-        : undefined;
-      if (safe && deletionRefusal(id, 'scratch', this.dataDir, context) === undefined) removeAgentTmpDir(this.dataDir, id);
+      if (safe && refused === undefined) removeAgentTmpDir(this.dataDir, id);
     } catch { /* Transient evidence/read failures retain the durable intent for another wake. */ }
     // Uncertainty has no age limit or force-delete exit; it backs off instead.
     this.arm(id, attempts + 1, retryDelayMs(attempts, this.backoff, noJitter), now, sweep);

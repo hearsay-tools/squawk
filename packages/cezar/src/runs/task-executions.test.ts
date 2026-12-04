@@ -1,10 +1,10 @@
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processStartToken } from '../core/process-stat.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
@@ -135,6 +135,7 @@ describe('RunStore.taskExecutions core topic', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     setHostScope(undefined);
     store.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -265,8 +266,8 @@ describe('RunStore.taskExecutions core topic', () => {
       try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ }
     }
 
-    // Hitting WORKER_PROCESS_CAP sets overflow: true without dropping entries, and recordedHolders fails closed.
-    for (let pid = 1000; pid < 1031; pid++) expect(store.taskExecutions.appendTaskProcess(run.id, generation, pid)).toBe(true);
+    // Hitting WORKER_PROCESS_CAP with non-prunable entries sets overflow: true without dropping entries, and recordedHolders fails closed.
+    for (let pid = 1000; pid < 1032; pid++) expect(store.taskExecutions.appendTaskProcess(run.id, generation, pid)).toBe(true);
     expect(store.taskExecutions.appendTaskProcess(run.id, generation, 1032)).toBe(false);
     const overflowed = store.taskExecutions.readTaskProcesses(run.id, generation);
     expect(typeof overflowed).toBe('object');
@@ -295,5 +296,69 @@ describe('RunStore.taskExecutions core topic', () => {
     expect(controllerRefusal(42, 'worker').message).toContain("worker's execution");
     expect(() => store.taskExecutions.commitTaskExecutionStart(randomUUID())).toThrow('the task is unavailable');
     expect(() => store.taskExecutions.commitTaskExecutionStart(randomUUID(), { subject: 'worker' })).toThrow('the worker is being destroyed');
+  });
+
+  it.runIf(process.platform !== 'win32')('keeps preview PIDs out of .processes.json so a live preview never blocks Continue (reviewer B1)', () => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    const run = store.createRun({ title: 'preview continue', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const g1 = store.taskExecutions.commitTaskExecutionStart(run.id);
+    const preview = spawn(process.execPath, ['-e', 'setInterval(() => {}, 30000)'], { detached: true, stdio: 'ignore' });
+    try {
+      store.taskExecutions.spawnScope(run.id, { recordExecutionProcess: false })!.started(preview.pid!);
+      const procs = store.taskExecutions.readTaskProcesses(run.id, g1);
+      expect(typeof procs === 'object' && procs.processes.some(p => p.pid === preview.pid)).toBe(false);
+      expect(store.taskExecutions.scopes.empty(run.id)).toBe(false);
+
+      setRunStatus(store, run.id, RUN_STATUS.done);
+      expect(store.taskExecutions.commitTaskExecutionComplete(run.id, g1)).toBe(true);
+      // Continue starts a new generation even while the preview server remains alive in the task scope.
+      const g2 = store.taskExecutions.commitTaskExecutionStart(run.id);
+      expect(g2).not.toBe(g1);
+    } finally {
+      try { process.kill(-preview.pid!, 'SIGKILL'); } catch { /* gone */ }
+    }
+  });
+
+  it.runIf(process.platform !== 'win32')('prunes provably-dead entries past 32 sequential spawns and unblocks contained overflow once empty (reviewer B2)', async () => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    const run = store.createRun({ title: 'long workflow', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const g1 = store.taskExecutions.commitTaskExecutionStart(run.id);
+    const procPath = store.taskExecutions.processesPath(run.id);
+
+    // Seed 32 provably-dead entries with startToken (modeling 32 completed sequential checks).
+    const dead = spawn(process.execPath, ['-e', '']);
+    await new Promise<void>(resolve => dead.once('exit', () => resolve()));
+    const raw = JSON.parse(readFileSync(procPath, 'utf8')) as { generation: string; controller: { pid: number; startToken?: string }; processes: unknown[] };
+    writeFileSync(procPath, JSON.stringify({
+      ...raw,
+      processes: Array.from({ length: 32 }, (_, idx) => ({ pid: dead.pid! + idx + 1000, startToken: `dead:${idx}` })),
+    }), { mode: 0o600 });
+
+    // 33rd sequential spawn prunes the dead entries and records without setting overflow.
+    expect(store.taskExecutions.appendTaskProcess(run.id, g1, process.pid)).toBe(true);
+    const after33 = store.taskExecutions.readTaskProcesses(run.id, g1);
+    expect(typeof after33).toBe('object');
+    if (typeof after33 === 'object') {
+      expect(after33.overflow).toBeUndefined();
+      expect(after33.processes).toHaveLength(1);
+      expect(after33.processes[0]!.pid).toBe(process.pid);
+    }
+
+    // Even when overflow IS set (e.g. >32 concurrent processes), a contained empty scope unblocks Continue and DELETE.
+    const run2 = store.createRun({ title: 'contained overflow', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const g2 = store.taskExecutions.commitTaskExecutionStart(run2.id);
+    setRunStatus(store, run2.id, RUN_STATUS.done);
+    expect(store.taskExecutions.commitTaskExecutionComplete(run2.id, g2, { interrupted: true })).toBe(true);
+    const procPath2 = store.taskExecutions.processesPath(run2.id);
+    const raw2 = JSON.parse(readFileSync(procPath2, 'utf8')) as Record<string, unknown>;
+    writeFileSync(procPath2, JSON.stringify({ ...raw2, overflow: true }), { mode: 0o600 });
+    vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'cgroup', guarantee: 'contained' });
+    let empty = false;
+    vi.spyOn(store.taskExecutions.scopes, 'empty').mockImplementation(() => empty);
+    expect(store.retention.canDeleteRun(run2.id)).toBe(false);
+    expect(() => store.taskExecutions.commitTaskExecutionStart(run2.id)).toThrow();
+    empty = true;
+    expect(store.retention.canDeleteRun(run2.id)).toBe(true);
+    expect(store.taskExecutions.commitTaskExecutionStart(run2.id)).not.toBe(g2);
   });
 });

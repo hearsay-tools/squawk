@@ -62,6 +62,7 @@ export interface RetentionState {
   readTaskProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
   isTornStartProcesses(id: string, executionGeneration?: string): boolean;
   taskScopeEmpty(id: string): boolean;
+  taskScopeContained?(): boolean;
   identityPath(id: string): string;
   processesPath(id: string): string;
   scopePath(id: string): string;
@@ -276,8 +277,11 @@ export class RunRetentionTopic implements RunRetention {
       const processes = this.state.readTaskProcesses(id, execution.generation);
       if (processes === 'unknown') {
         if (!this.state.isTornStartProcesses(id, execution.generation)) return false;
-      } else if (recordedHolders(processes) !== 'safe') {
-        return false;
+      } else {
+        const holders = recordedHolders(processes);
+        const overflowContainedEmpty = holders !== 'safe' && holders.length === 0 && typeof processes === 'object' &&
+          processes.overflow && this.state.taskScopeContained?.() === true && this.state.taskScopeEmpty(id);
+        if (holders !== 'safe' && !overflowContainedEmpty) return false;
       }
     }
     return this.state.taskScopeEmpty(id);

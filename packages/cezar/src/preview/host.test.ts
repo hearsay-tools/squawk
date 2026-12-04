@@ -1554,7 +1554,7 @@ describe('PreviewHost', () => {
     ctx.store = { ...ctx.store, taskExecutions: { spawnScope } };
     await host.open(ctx, fakeViewer(), { port: 5173 });
     await host.run(ctx.runId, 5173);
-    expect(spawnScope).toHaveBeenCalledWith(ctx.runId);
+    expect(spawnScope).toHaveBeenCalledWith(ctx.runId, { recordExecutionProcess: false });
     expect(capturedScope).toBe(scope);
     await host.close();
   });

@@ -58,7 +58,12 @@ export class TaskOrphans {
     const record = isWorker
       ? this.context.store.workerExecutions.readWorkerProcesses(runId, generation)
       : this.context.store.taskExecutions.readTaskProcesses(runId, generation);
-    return record === 'unknown' || (record !== 'absent' && record.overflow) ? 'unknown' : record;
+    if (record === 'unknown') return 'unknown';
+    if (record !== 'absent' && record.overflow) {
+      const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
+      return scopes.describe().guarantee === 'contained' && scopes.empty(runId) ? record : 'unknown';
+    }
+    return record;
   }
 
   /** #469: the generation a dead controller left `starting`, if this manager may judge it. A

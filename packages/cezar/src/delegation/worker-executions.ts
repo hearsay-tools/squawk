@@ -93,8 +93,8 @@ export class WorkerExecutionsTopic implements WorkerExecutions, WorkerExecutionR
     this.state.taskExecutions.writeTaskScope(id, record);
   }
 
-  spawnScope(id: string): SpawnScope | undefined {
-    return this.state.taskExecutions.spawnScope(id);
+  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): SpawnScope | undefined {
+    return this.state.taskExecutions.spawnScope(id, opts);
   }
 
   appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean {

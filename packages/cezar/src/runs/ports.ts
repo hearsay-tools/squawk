@@ -179,7 +179,7 @@ export interface TaskExecutions {
   workerIdentityState(id: string): 'present' | 'absent' | 'unknown';
   readTaskScope(id: string): ScopeRecord | 'absent' | 'unknown';
   writeTaskScope(id: string, record: ScopeRecord): void;
-  spawnScope(id: string): AgentRunSpec['scope'];
+  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): AgentRunSpec['scope'];
   taskResourcesSafe(id: string, generation: string, resourceId?: string): boolean;
   taskResourceHolders(id: string, generation: string, resourceId?: string, opts?: { admittingQueued?: boolean }): 'safe' | number[];
   retainTaskScratchCleanup(id: string): void;
@@ -199,7 +199,7 @@ export interface WorkerExecutions {
   workerScratchResourcesSafe(id: string, generation: string, resourceId: string): boolean;
   commitWorkerExecutionStart(id: string): string;
   readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
-  spawnScope(id: string): AgentRunSpec['scope'];
+  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): AgentRunSpec['scope'];
   appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean;
   commitWorkerExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean }): boolean;
   readonly scopes: WorkerScopeControl;

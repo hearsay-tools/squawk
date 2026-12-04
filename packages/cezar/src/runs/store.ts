@@ -251,6 +251,7 @@ export class RunStore {
       readTaskProcesses: (id, generation) => this.taskExecutions.readTaskProcesses(id, generation),
       isTornStartProcesses: (id, executionGeneration) => this.taskExecutions.isTornStartProcesses(id, executionGeneration),
       taskScopeEmpty: (id) => this.taskExecutions.scopes.empty(id),
+      taskScopeContained: () => this.taskExecutions.scopes.describe().guarantee === 'contained',
       identityPath: (id) => this.workerExecutions.identityPath(id),
       processesPath: (id) => this.taskExecutions.processesPath(id), scopePath: (id) => this.taskExecutions.scopePath(id),
       executionPath: (id) => this.taskExecutions.executionPath(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),

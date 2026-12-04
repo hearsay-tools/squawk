@@ -439,7 +439,8 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(manager.settleOrphanedWorkerExecution(containedRun.id, { fresh: true })).toBe(true);
     expect(store.taskExecutions.readTaskExecution(containedRun.id)).toMatchObject({ generation: containedGen, phase: 'complete', interrupted: true });
 
-    // 2. Overflowed .processes.json never goes false-green during orphan settlement.
+    // 2. Overflowed .processes.json fails closed on non-contained (groups) hosts and non-empty contained hosts,
+    //    and unblocks on a contained host only once scopes.empty(id) proves every process has exited.
     const overflowRun = store.createRun({
       title: 'overflowed',
       workflow: WORKFLOW.name,
@@ -459,8 +460,22 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     const parsed = JSON.parse(readFileSync(procPath, 'utf8')) as Record<string, unknown>;
     writeFileSync(procPath, JSON.stringify({ ...parsed, overflow: true }), { mode: 0o600 });
     setRunStatus(store, overflowRun.id, RUN_STATUS.failed);
+
+    // Non-empty contained scope: fails closed.
+    scopeEmpty = false;
     expect(manager.settleOrphanedWorkerExecution(overflowRun.id, { fresh: true })).toBe(false);
     expect(store.taskExecutions.readTaskExecution(overflowRun.id)).toMatchObject({ generation: overflowGen, phase: 'starting' });
+
+    // Non-contained (groups) host: fails closed even when scope reads empty.
+    scopeEmpty = true;
+    vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'groups', guarantee: 'scoped' });
+    expect(manager.settleOrphanedWorkerExecution(overflowRun.id, { fresh: true })).toBe(false);
+    expect(store.taskExecutions.readTaskExecution(overflowRun.id)).toMatchObject({ generation: overflowGen, phase: 'starting' });
+
+    // Contained host once empty: proves all processes exited and settles interrupted.
+    vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'cgroup', guarantee: 'contained' });
+    expect(manager.settleOrphanedWorkerExecution(overflowRun.id, { fresh: true })).toBe(true);
+    expect(store.taskExecutions.readTaskExecution(overflowRun.id)).toMatchObject({ generation: overflowGen, phase: 'complete', interrupted: true });
   });
 
   it.runIf(process.platform !== 'win32')('disposed same-process plain generation without processes settles non-interrupted so next Continue preserves scope daemons (E4 D1)', async () => {

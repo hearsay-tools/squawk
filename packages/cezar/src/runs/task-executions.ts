@@ -154,7 +154,12 @@ export class TaskExecutionsTopic implements TaskExecutions {
     const record = this.readTaskProcesses(id, generation);
     if (record === 'unknown' || !agentTmpDirOwnershipProven(this.dataDir, id)) return [];
     // Only the generation's recorded processes count; an outside process blocks nothing (ADR 0032).
-    return recordedHolders(record);
+    const holders = recordedHolders(record);
+    if (holders !== 'safe' && holders.length === 0 && typeof record === 'object' && record.overflow &&
+      this.scopes.describe().guarantee === 'contained' && this.scopes.empty(id)) {
+      return 'safe';
+    }
+    return holders;
   }
 
   /** Upgrade a completed checkpoint while terminal task ownership is still known.
@@ -282,13 +287,15 @@ export class TaskExecutionsTopic implements TaskExecutions {
   }
 
   /** The scope every task's processes start in (E4 S5, ADR 0032). Legacy non-UUID IDs cannot own
-   *  `.scope.json`. Records started PIDs into `.processes.json` while a generation is `starting` so
-   *  `worktreeSetup`, `check`, and preview processes block premature crash recovery (E4 B4). */
-  spawnScope(id: string): SpawnScope | undefined {
+   *  `.scope.json`. Execution-bound spawns (`worktreeSetup`, `check`, sessions) record started PIDs
+   *  into `.processes.json` while a generation is `starting`; long-lived services (previews) pass
+   *  `recordExecutionProcess: false` so they stay in `.scope.json` without blocking Continue (E4 B1/B4). */
+  spawnScope(id: string, opts: { recordExecutionProcess?: boolean } = {}): SpawnScope | undefined {
     if (!isUuid(id)) return undefined;
     const run = this.state.peek(id);
     if (!run || run.delegation?.role === 'invalid') return undefined;
     const inner = this.scopes.spawnScope(id);
+    if (opts.recordExecutionProcess === false) return inner;
     return {
       ...inner,
       started: (pid: number) => {
@@ -301,19 +308,33 @@ export class TaskExecutionsTopic implements TaskExecutions {
     };
   }
 
-  /** Bound to the current generation. Past the cap the record never drops an entry and marks
-   *  `overflow: true` so orphan/holder checks fail closed instead of going false-green (E4 B4). */
+  /** Bound to the current generation. At the cap, prunes entries provably dead by startToken so
+   *  long sequential workflows never wedge; if still at cap with live/unproven entries, keeps all
+   *  entries and marks `overflow: true` so orphan/holder checks fail closed until proven empty (E4 B2/B4). */
   appendTaskProcess(id: string, generation: string, pid: number, pgid?: number): boolean {
     const record = this.readTaskProcesses(id, generation);
     if (typeof record === 'string' || this.readTaskExecution(id)?.generation !== generation) return false;
     const entry: RecordedProcess = { pid, ...startToken(pid), ...(pgid === undefined ? {} : { pgid }) };
     if (record.processes.some(known => known.pid === entry.pid && known.startToken === entry.startToken)) return true;
-    if (record.processes.length >= WORKER_PROCESS_CAP) {
-      if (!record.overflow) this.writeTaskProcesses(id, { ...record, overflow: true });
-      return false;
+    let processes = record.processes;
+    if (processes.length >= WORKER_PROCESS_CAP) {
+      processes = processes.filter(known => known.startToken === undefined || recordedProcessLive(known));
+      if (processes.length >= WORKER_PROCESS_CAP) {
+        if (!record.overflow) this.writeTaskProcesses(id, { ...record, overflow: true });
+        return false;
+      }
     }
-    this.writeTaskProcesses(id, { ...record, processes: [...record.processes, entry] });
+    this.writeTaskProcesses(id, { ...record, processes: [...processes, entry] });
     return true;
+  }
+
+  private clearResolvedOverflow(id: string, generation: string): void {
+    const record = this.readTaskProcesses(id, generation);
+    if (typeof record !== 'object' || !record.overflow) return;
+    const kept = record.processes.filter(known => known.startToken === undefined || recordedProcessLive(known));
+    if (kept.some(recordedProcessLive)) return;
+    const { overflow: _overflow, ...rest } = record;
+    this.writeTaskProcesses(id, { ...rest, processes: kept });
   }
 
   private buildCompletedProof(
@@ -368,6 +389,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
       const committedRun = this.runWithExecutionEnded(target.run, target.nonWorkerCanEnd);
       this.state.commitIndex(new Map([[id, committedRun]]));
       if (this.readTaskExecution(id)?.generation !== generation) return false;
+      if (!opts.interrupted) this.clearResolvedOverflow(id, generation);
       this.writeTaskExecution(id, this.buildCompletedProof(generation, proof, committedRun, opts));
       // The earlier index event cannot attest exit: subscribers must observe the
       // durable private proof before a terminal task can satisfy a lifecycle wait.

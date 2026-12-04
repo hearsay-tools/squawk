@@ -537,4 +537,39 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
       removeAgentTmpDir(dataDir, run.id);
     }
   });
+
+  it.runIf(process.platform === 'linux')('stamps .hsq-job-kept even while scopes.empty is false (contained job) and rechecks idle Windows keeper on probe (reviewer C1/E1)', async () => {
+    const { run, dataDir, scratch } = completedPlain('owned');
+    store.updateRun(run.id, { finishedAt: NOW });
+    const holder = await groupHolder(scratch);
+    own(run.id, holder.pid);
+    const exitFile = join(scratch, 'contained.1.exit');
+    const start = processStartToken(process.pid);
+    claimJob(jobPaths(scratch, 'contained'), {
+      name: 'contained', pid: process.pid, ...(start === undefined ? {} : { start }),
+      command: ['x'], startedAt: new Date().toISOString(), log: join(scratch, 'contained.1.log'), exitFile,
+    });
+    vi.spyOn(store.taskExecutions.scopes, 'hasKeeper').mockReturnValue(true);
+    const releaseKeeper = vi.spyOn(store.taskExecutions.scopes, 'releaseKeeperIfIdle').mockResolvedValue();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);
+    try {
+      // First end probe runs while BOTH scope is populated (safe === false) and job is running:
+      // jobsDeletionGate must still run and stamp .hsq-job-kept.
+      cleanup.schedule(run.id);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(existsSync(join(scratch, '.hsq-job-kept'))).toBe(true);
+      expect(releaseKeeper).toHaveBeenCalledWith(run.id);
+
+      // Now both the scope process and the hsq job exit: .hsq-job-kept still keeps $TMPDIR!
+      await holder.close();
+      writeFileSync(exitFile, '0\n');
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(readFileSync(join(scratch, 'keep'), 'utf8')).toBe('plain-durable');
+    } finally {
+      cleanup.pause();
+      await holder.close();
+      removeAgentTmpDir(dataDir, run.id);
+    }
+  });
 });

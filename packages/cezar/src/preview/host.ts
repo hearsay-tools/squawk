@@ -223,8 +223,9 @@ export class PreviewHost implements PreviewHostLike {
     const previous = entry.servers.get(port);
     if (owned(previous) && this.stopping.has(previous)) return;
     if (this.heldByOther(entry, server)) return;
-    // Every task's preview server starts in its task scope, so delete/remove-worktree ends it (E4 S5, ADR 0032).
-    const scope = entry.ctx.store.taskExecutions?.spawnScope(entry.ctx.runId) ?? entry.ctx.store.workerExecutions?.spawnScope(entry.ctx.runId);
+    // Every task's preview server starts in its task scope so delete/remove-worktree stops it,
+    // without entering `.processes.json` so a live preview does not block Continue (E4 S5, B1).
+    const scope = entry.ctx.store.taskExecutions?.spawnScope(entry.ctx.runId, { recordExecutionProcess: false }) ?? entry.ctx.store.workerExecutions?.spawnScope(entry.ctx.runId, { recordExecutionProcess: false });
     const dev = this.deps.createServer({ server, worktreePath: entry.ctx.worktreePath, dir: this.runDir(entry.ctx), scope });
     // A DevServer is born `starting` without emitting it, so the host records that transition, before
     // it reserves the port: a refused record write leaves no live entry and no held port behind.
