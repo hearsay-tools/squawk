@@ -538,9 +538,11 @@ function AccountSignIn({ account, runners, status, editable }: {
           {status && status.status !== 'connected' && runnerEntry(runners, account.provider)?.browserLogin ? (
             <BrowserSignInButton provider={account.provider} {...(account.isDefault ? {} : { profileId: account.id })} label={account.label} />
           ) : null}
-          {editable && status && status.status !== 'connected' && runnerEntry(runners, account.provider)?.terminalLogin !== false ? (
+          {editable && status && (status.status !== 'connected' || (!account.exists && status.requiresAccountHome !== false))
+            && runnerEntry(runners, account.provider)?.terminalLogin !== false ? (
             <Button
               type="button"
+              variant="outline"
               size="sm"
               data-action="account-connect"
               disabled={connect.isPending}
@@ -580,9 +582,7 @@ function folderAdvisory(account: AgentProfile, runners: RunnersResponse, status:
       slot: 'account-missing',
       label: 'Not initialized',
       guidance: editable
-        ? status.status === 'connected'
-          ? 'Folder not created yet. Use Check again to refresh.'
-          : 'Folder not created yet. Connect will make it.'
+        ? 'Folder not created yet. Connect will make it.'
         : 'Folder not created on the host yet.',
     }
   }

@@ -600,6 +600,12 @@ describe('the global Agents section', () => {
     // The status dot separates the name from the state; no middle dot sits between them.
     expect(line.textContent).not.toContain('·')
     expect(row.querySelector('[data-slot="account-folder-guidance"]')).not.toBeNull()
+    // An uninitialized folder gets the same secondary Connect, not a solid gold CTA.
+    const connect = row.querySelector('[data-action="account-connect"]')!
+    expect(connect).not.toBeNull()
+    expect(connect.className).toContain('bg-card')
+    expect(connect.className).not.toContain('bg-action')
+    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toContain('Connect will make it')
   })
 
   it('refreshes health and agent profiles when a mutation is refused after remote-settings is withdrawn', async () => {
