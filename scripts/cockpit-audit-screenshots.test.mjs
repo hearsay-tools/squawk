@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { hasBuiltMirror, parseOptions, readinessExpression, USAGE } from '../.ai/scripts/cockpit-audit-screenshots/capture.mjs';
+import { createAuditRepos, createReviewWorktree } from '../.ai/scripts/cockpit-audit-screenshots/fixture.mjs';
+import { buildManifest, filterShots, PAGE_GROUPS, RUN_IDS, SHOTS, VIEWPORTS } from '../.ai/scripts/cockpit-audit-screenshots/manifest.mjs';
+import { MOCK_ISSUES, MOCK_PRS, MOCK_REPO, writeMockBins } from '../.ai/scripts/cockpit-audit-screenshots/mock-bins.mjs';
+
+function scratch(t, prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+
+test('SHOTS preserves baseline slots 01-43 and expands mobile across every page group', () => {
+  assert.equal(SHOTS.length, 70);
+  const files = SHOTS.map((s) => s.file);
+  assert.equal(new Set(files).size, SHOTS.length, 'every screenshot filename is unique');
+
+  // Verify key historical baseline slots remain unchanged for cross-commit diffs.
+  assert.equal(SHOTS[0].file, 'screenshots/01-tasks-overview-dark.png');
+  assert.equal(SHOTS[31].file, 'screenshots/32-not-found-dark.png');
+  assert.equal(SHOTS[32].file, 'screenshots/33-tasks-overview-light.png');
+  assert.equal(SHOTS[37].file, 'screenshots/38-settings-global-agents-light.png');
+  assert.equal(SHOTS[38].file, 'screenshots/39-tasks-overview-mobile.png');
+  assert.equal(SHOTS[42].file, 'screenshots/43-settings-global-appearance-mobile.png');
+
+  const mobileShots = SHOTS.filter((s) => s.viewportKey === 'mobile');
+  assert.equal(mobileShots.length, 32);
+  const mobileGroups = new Set(mobileShots.map((s) => s.pageGroup));
+  for (const group of PAGE_GROUPS) {
+    assert.ok(mobileGroups.has(group), `mobile set covers page group: ${group}`);
+  }
+  assert.ok(mobileShots.some((s) => s.theme === 'light'), 'mobile set includes light theme parity');
+  assert.ok(mobileShots.some((s) => s.route.endsWith('/question')), 'mobile set includes task Question tab');
+  assert.ok(mobileShots.some((s) => s.route.endsWith('/activity') && s.route.includes('/tasks/')), 'mobile set includes task Activity tab');
+});
+
+test('filterShots and buildManifest filter and summarize deterministically', () => {
+  const mobileDark = filterShots(SHOTS, { viewport: 'mobile', theme: 'dark' });
+  assert.equal(mobileDark.length, 30);
+  assert.ok(mobileDark.every((s) => s.viewport === VIEWPORTS.mobile.label && s.theme === 'dark'));
+
+  const onlyGit = filterShots(SHOTS, { only: ['git-branches'] });
+  assert.deepEqual(onlyGit.map((s) => s.id), ['12-git-branches-dark', '53-git-branches-mobile']);
+
+  const manifest = buildManifest({
+    generatedAt: '2026-12-04T09:00:00.000Z',
+    commit: '8a4011a12',
+    entries: onlyGit.map((s) => ({ ...s, bytes: 12345 })),
+  });
+  assert.equal(manifest.count, 2);
+  assert.equal(manifest.desktopCount, 1);
+  assert.equal(manifest.mobileCount, 1);
+  assert.equal(manifest.screenshots[0].bytes, 12345);
+});
+
+test('parseOptions validates flags and rejects invalid filters', () => {
+  const parsed = parseOptions(['--viewport', 'mobile', '--skip-build', '--out', 'tmp-out'], '/repo');
+  assert.equal(parsed.out, '/repo/tmp-out');
+  assert.equal(parsed.skipBuild, true);
+  assert.equal(parsed.shots.length, 32);
+
+  assert.throws(() => parseOptions(['--viewport', 'tablet']), /unknown viewport/);
+  assert.throws(() => parseOptions(['--theme', 'sepia']), /unknown theme/);
+  assert.throws(() => parseOptions(['--group', 'bogus']), /unknown group/);
+  assert.throws(() => parseOptions(['--only', 'nonexistent-shot-xyz']), /no screenshots matched/);
+  assert.match(USAGE, /--skip-build/);
+  assert.equal(hasBuiltMirror('/does/not/exist'), false);
+});
+
+test('readinessExpression adds route-specific guards for dynamic pages', () => {
+  const ghShot = SHOTS.find((s) => s.id === '15-github-dark');
+  assert.match(readinessExpression(ghShot), /gh-row/);
+  const wfShot = SHOTS.find((s) => s.id === '19-workflows-dark');
+  assert.match(readinessExpression(wfShot), /feature-delivery/);
+  const rptShot = SHOTS.find((s) => s.id === '20-reports-dark');
+  assert.match(readinessExpression(rptShot), /Refresh Token Grace Window Audit/);
+});
+
+test('writeMockBins produces working gh and claude stubs', (t) => {
+  const work = scratch(t, 'cez-audit-bins-');
+  const { ghPath, claudePath } = writeMockBins(work);
+
+  const repoOut = execFileSync(ghPath, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' }).trim();
+  assert.equal(repoOut, MOCK_REPO);
+
+  const issuesGraphql = JSON.parse(execFileSync(ghPath, ['api', 'graphql', '-f', 'query=query { repository { issues(first: 10) { nodes { number } } } }'], { encoding: 'utf8' }));
+  assert.equal(issuesGraphql.data.repository.issues.totalCount, MOCK_ISSUES.length);
+
+  const prsGraphql = JSON.parse(execFileSync(ghPath, ['api', 'graphql', '-f', 'query=query { repository { pullRequests(first: 10) { nodes { number } } } }'], { encoding: 'utf8' }));
+  assert.equal(prsGraphql.data.repository.pullRequests.totalCount, MOCK_PRS.length);
+
+  const comments = JSON.parse(execFileSync(ghPath, ['api', 'repos/acme-corp/acme-api/issues/1/comments', '--paginate'], { encoding: 'utf8' }));
+  assert.equal(comments.length, 3);
+
+  const claudeVersion = execFileSync(claudePath, ['--version'], { encoding: 'utf8' }).trim();
+  assert.match(claudeVersion, /Claude Code/);
+});
+
+test('createAuditRepos builds acme-api with branches, worktree commits, and uncommitted changes', (t) => {
+  const work = scratch(t, 'cez-audit-repos-');
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: join(work, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Audit Test',
+    GIT_AUTHOR_EMAIL: 'audit@acme.invalid',
+    GIT_COMMITTER_NAME: 'Audit Test',
+    GIT_COMMITTER_EMAIL: 'audit@acme.invalid',
+  };
+  const repos = createAuditRepos({ root: work, env });
+  const reviewWorktree = createReviewWorktree({
+    acmeApi: repos.acmeApi,
+    dataDir: join(repos.acmeApi, '.ai/squawk'),
+    env,
+  });
+
+  assert.ok(existsSync(join(repos.acmeApi, '.agents/skills/api-contract-review/SKILL.md')));
+  assert.ok(existsSync(join(repos.acmeApi, '.ai/squawk/workflows/feature-delivery.yaml')));
+  assert.ok(existsSync(join(reviewWorktree, 'src/auth/token-rotation.ts')));
+
+  const branches = git(repos.acmeApi, 'branch', '--format=%(refname:short)').split('\n');
+  assert.ok(branches.includes('main'));
+  assert.ok(branches.includes('feat/oauth-pkce'));
+  assert.ok(branches.includes(`cez/${RUN_IDS.review.slice(0, 8)}`));
+
+  const status = git(repos.acmeApi, 'status', '--short', '-uall');
+  assert.match(status, /src\/health\.ts/);
+  assert.match(status, /docs\/release-notes\.md/);
+
+  const worktreeCommits = git(reviewWorktree, 'rev-list', '--count', 'main..HEAD');
+  assert.equal(worktreeCommits, '2');
+});
