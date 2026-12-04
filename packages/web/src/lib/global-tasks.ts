@@ -91,7 +91,7 @@ export function projectFilterValue(projectId: string, hostId?: string | undefine
 export const UNTAGGED = ' untagged'
 
 /** How the table is grouped. `'none'` is no alternative grouping: the page then shows the
- *  sidebar's status groups (Needs you, Finished, Working; one Archived group for history), the
+ *  sidebar's status groups (Needs you, Working, Finished; one Archived group for history), the
  *  default since hearsay-tools/cezarion#1616. The others replace those groups. */
 export type GroupBy = 'none' | 'project' | 'tag' | 'status' | 'workflow'
 

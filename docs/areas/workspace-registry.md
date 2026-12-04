@@ -390,7 +390,7 @@ Every view is project-scoped:
 `<projectId>` is a slug derived from the folder name (`my-app`, then `my-app-2`
 on a collision), and `/p/default/…` always means the project Squawk was started
 in. The desktop rail selects the project. Its sidebar shows the project header,
-view tabs and task list, ordered **Needs you → Finished → Working**.
+view tabs and task list, ordered **Needs you → Working → Finished**.
 A global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`) selects no
 project (hearsay-tools/squawk#4881): the sidebar header says **Workspace · All projects**
 with no branch, a **Project shortcuts · _project_** label heads the view tabs and task
@@ -481,7 +481,7 @@ live at `/settings/global`.
 **Settings → Sidebar** controls this project's task rows on desktop and mobile.
 Set **Overall**, **Needs You**, **Finished**, and **Working** to a positive whole
 number or **Unlimited**. Defaults are 10 overall and Unlimited for each section.
-The overall budget is allocated in section order (Needs You, Finished, Working),
+The overall budget is allocated in section order (Needs You, Working, Finished),
 and each section must also fit its own limit. Unlimited removes only its selected
 constraint. Pinned rows and groups containing pins bypass both budgets; a grouped
 task counts as one row. Archived uses only the overall limit, with no pin exemption.

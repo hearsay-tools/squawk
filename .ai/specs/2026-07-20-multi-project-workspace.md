@@ -443,6 +443,7 @@ leading `projectId` segment.
 **Task-section update (hearsay-tools/cezarion#811, 2026-10-04):** active lists now order Needs you,
 Finished, Working. Pins sort first within their status section and are exempt
 from the shared ten-row budget, which allocates Finished before Working.
+(Superseded by hearsay-tools/squawk#4911: active lists now order Needs you, Working, Finished, and the budget allocates Working before Finished.)
 Section folding starts expanded and persists separately from project folding
 in `cez-sidebar-sections-collapsed`, keyed by canonical project id and section.
 Full task counts (including variant members) and attention remain visible on
