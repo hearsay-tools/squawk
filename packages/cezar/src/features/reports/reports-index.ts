@@ -1,5 +1,6 @@
 import { ReportsWatch, reportMetadataKey } from './reports-watch.ts';
 import { z } from 'zod';
+import { artifactGroupKey } from '@open-mercato/cezar-contract/artifacts';
 import { matchesRunSearch } from '@open-mercato/cezar-contract/run-search';
 import { reportTitle } from '@open-mercato/cezar-contract/report-title';
 import type { ReportsQuery, ReportsResponse, Report } from '@open-mercato/cezar-contract/reports';
@@ -31,11 +32,19 @@ export function reportsIndex(store: ReportsStore): ReportsIndex {
 }
 const cursor = (row: IndexedArtifact): ReportCursor => [row.createdAt, row.id];
 const after = (row: IndexedArtifact, before: ReportCursor) => row.createdAt < before[0] || (row.createdAt === before[0] && row.id > before[1]);
+function parseCursor(raw: string | undefined): ReportCursor | undefined | 'invalid' {
+  if (!raw) return undefined;
+  try { return cursorSchema.parse(JSON.parse(Buffer.from(raw, 'base64url').toString())); }
+  catch { return 'invalid'; }
+}
 function report(row: ReportRow): Report | null {
   const summary = parseStoredSummary(row.summary);
   if (!summary) return null;
-  return { id: row.id, runId: row.runId, name: row.name, title: reportTitle(row), createdAt: row.createdAt, size: row.size,
-    taskTitle: summary.title, taskStatus: summary.status };
+  return {
+    id: row.id, runId: row.runId, name: row.name, title: reportTitle(row), createdAt: row.createdAt, size: row.size,
+    taskTitle: summary.title, taskStatus: summary.status,
+    groupKey: row.groupKey, versionCount: row.versionCount, versionIds: row.versionIds,
+  };
 }
 
 export class ReportsIndex {
@@ -163,7 +172,11 @@ export class ReportsIndex {
       this.db.reports.retry(runId, revision);
       return false;
     }
-    const artifacts: IndexedArtifact[] = scan.state === 'read' ? scan.value.artifacts.filter(a => /\.html?$/i.test(a.name)) : [];
+    const artifacts: IndexedArtifact[] = scan.state === 'read'
+      ? scan.value.artifacts
+        .filter(a => /\.html?$/i.test(a.name))
+        .map(a => ({ id: a.id, runId: a.runId, name: a.name, ...(a.title === undefined ? {} : { title: a.title }), createdAt: a.createdAt, size: a.size, groupKey: artifactGroupKey(a) }))
+      : [];
     const uncertain = scan.state === 'read' ? scan.value.indeterminate : [];
     for (const cached of previous) if (uncertain.includes(cached.id)) artifacts.push(cached);
     const complete = uncertain.length === 0;
@@ -213,32 +226,70 @@ export class ReportsIndex {
     return matches;
   }
   async list(query: ReportsQuery): Promise<ReportsResponse | { error: string }> {
-    let before: ReportCursor | undefined;
-    if (query.before) {
-      try { before = cursorSchema.parse(JSON.parse(Buffer.from(query.before, 'base64url').toString())); }
-      catch { return { error: 'before is not a cursor this server wrote' }; }
-    }
+    const parsedBefore = parseCursor(query.before);
+    if (parsedBefore === 'invalid') return { error: 'before is not a cursor this server wrote' };
+    let before = parsedBefore;
     await this.backfill();
     await this.reconcile();
     const q = query.q?.trim().toLowerCase() ?? '';
-    const matches = this.matchingRows(q, query.runId);
+    let matches = this.matchingRows(q, query.runId);
     const filtered = q !== '' || query.runId !== undefined;
     const limit = query.limit ?? 50;
     const reports: Report[] = [];
+    const emitted = new Set<string>();
     while (reports.length <= limit) {
       const count = limit + 1 - reports.length;
       const rows = filtered ? matches.filter(row => !before || after(row, before)).slice(0, count) : this.db.reports.page(before, count);
       if (!rows.length) break;
-      for (const row of rows) {
-        before = cursor(row);
-        const entry = report(row);
-        if (entry && await this.present(row) !== false) reports.push(entry);
-      }
+      const refresh = await this.collectPageRows(rows, q, filtered, emitted, reports, value => { before = value; });
+      if (refresh) matches = this.matchingRows(q, query.runId);
     }
     const more = reports.length > limit;
     if (more) reports.pop();
     const last = reports.at(-1);
     return { reports, total: matches.length,
       nextCursor: more && last ? Buffer.from(JSON.stringify(cursor(last))).toString('base64url') : null };
+  }
+  private async collectPageRows(
+    rows: readonly ReportRow[],
+    q: string,
+    filtered: boolean,
+    emitted: Set<string>,
+    reports: Report[],
+    advance: (next: ReportCursor) => void,
+  ): Promise<boolean> {
+    for (const row of rows) {
+      advance(cursor(row));
+      const key = `${row.runId}\0${row.groupKey}`;
+      if (emitted.has(key)) continue;
+      const entry = report(row);
+      const alive = entry ? await this.present(row) : false;
+      if (entry && alive !== false) {
+        emitted.add(key);
+        reports.push(entry);
+        continue;
+      }
+      if (alive === false && row.versionCount > 1) {
+        const fallback = await this.promoteSurvivingVersion(row.runId, row.groupKey, q);
+        if (fallback) { emitted.add(key); reports.push(fallback); }
+        if (filtered) return true;
+      }
+    }
+    return false;
+  }
+  private matchesQueryRow(row: ReportRow, q: string): boolean {
+    if (!q) return true;
+    const summary = parseStoredSummary(row.summary);
+    return Boolean(summary && (reportTitle(row).toLowerCase().includes(q) || row.name.toLowerCase().includes(q) || matchesRunSearch(summary, q, { scope: 'stored' })));
+  }
+  private async promoteSurvivingVersion(runId: string, groupKey: string, q: string): Promise<Report | null> {
+    for (;;) {
+      const candidate = this.db.reports.latestForGroup(runId, groupKey);
+      if (!candidate) return null;
+      const entry = report(candidate);
+      if (!entry) return null;
+      if (await this.present(candidate) === false) continue;
+      return this.matchesQueryRow(candidate, q) ? entry : null;
+    }
   }
 }

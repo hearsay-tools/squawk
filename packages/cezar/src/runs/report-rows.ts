@@ -9,10 +9,24 @@ export const REPORTS_MIGRATION = `
   CREATE INDEX artifacts_created_at ON artifacts (created_at DESC, id);
   CREATE INDEX artifacts_run_id ON artifacts (run_id);
 `;
+export const REPORTS_GROUPING_MIGRATION = `
+  -- Schema 17 rebuilds the artifacts cache with group_key and clears backfill completion so
+  -- ReportsIndex repopulates every owned task's HTML snapshots from disk with canonical group keys.
+  DROP TABLE IF EXISTS artifacts;
+  CREATE TABLE artifacts (
+    id TEXT PRIMARY KEY, run_id TEXT NOT NULL, name TEXT NOT NULL,
+    title TEXT, created_at TEXT NOT NULL, size INTEGER NOT NULL,
+    group_key TEXT
+  ) STRICT;
+  CREATE INDEX artifacts_created_at ON artifacts (created_at DESC, id);
+  CREATE INDEX artifacts_run_id ON artifacts (run_id);
+  CREATE INDEX artifacts_run_group ON artifacts (run_id, group_key, created_at DESC, id DESC);
+  DELETE FROM meta WHERE key = '${REPORTS_BACKFILL_KEY}';
+`;
 export interface IndexedArtifact {
-  id: string; runId: string; name: string; title?: string | undefined; createdAt: string; size: number;
+  id: string; runId: string; name: string; title?: string | undefined; createdAt: string; size: number; groupKey: string;
 }
-export type ReportRow = IndexedArtifact & { summary: string };
+export type ReportRow = IndexedArtifact & { summary: string; versionCount: number; versionIds: string[] };
 export type ReportCursor = readonly [string, string];
 const instances = new WeakMap<DatabaseSync, ReportRows>();
 type Execute = <T>(work: () => T) => T;
@@ -22,9 +36,55 @@ export function reportRows(db: DatabaseSync, execute: Execute): ReportRows {
   return rows;
 }
 function artifact(row: Record<string, unknown>): IndexedArtifact {
-  return { id: row.id as string, runId: row.run_id as string, name: row.name as string,
-    ...(row.title === null ? {} : { title: row.title as string }), createdAt: row.created_at as string, size: row.size as number };
+  const id = row.id as string;
+  return {
+    id,
+    runId: row.run_id as string,
+    name: row.name as string,
+    ...(row.title === null ? {} : { title: row.title as string }),
+    createdAt: row.created_at as string,
+    size: row.size as number,
+    groupKey: (row.group_key as string | null | undefined) ?? id,
+  };
 }
+function parseVersionIds(raw: unknown, fallbackId: string): string[] {
+  if (typeof raw !== 'string') return [fallbackId];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every(item => typeof item === 'string') ? parsed : [fallbackId];
+  } catch { return [fallbackId]; }
+}
+function groupedReportRow(row: Record<string, unknown>): ReportRow {
+  const base = artifact(row);
+  const versionIds = parseVersionIds(row.version_ids, base.id);
+  const versionCount = typeof row.version_count === 'number' && row.version_count >= 1 ? row.version_count : versionIds.length;
+  return { ...base, summary: row.summary as string, versionCount, versionIds };
+}
+
+const GROUPED_CTE = `
+  WITH grouped AS (
+    SELECT a.*,
+           COALESCE(a.group_key, a.id) AS eff_group,
+           ROW_NUMBER() OVER (
+             PARTITION BY a.run_id, COALESCE(a.group_key, a.id)
+             ORDER BY a.created_at DESC, a.id DESC
+           ) AS rn,
+           COUNT(*) OVER (
+             PARTITION BY a.run_id, COALESCE(a.group_key, a.id)
+           ) AS version_count
+    FROM artifacts a
+  )
+`;
+const GROUPED_SELECT = `
+  SELECT g.id, g.run_id, g.name, g.title, g.created_at, g.size, g.eff_group AS group_key,
+         g.version_count,
+         (SELECT json_group_array(v.id ORDER BY v.created_at ASC, v.id ASC)
+            FROM artifacts v
+           WHERE v.run_id = g.run_id AND COALESCE(v.group_key, v.id) = g.eff_group) AS version_ids,
+         r.summary
+    FROM grouped g
+    JOIN runs r ON r.id = g.run_id
+`;
 
 /** Prepared once per connection. Only replace() owns a transaction; mark/delete join the run write. */
 export class ReportRows {
@@ -41,13 +101,17 @@ export class ReportRows {
       clearRun: db.prepare('DELETE FROM meta WHERE key = ?'),
       deleteRun: db.prepare('DELETE FROM artifacts WHERE run_id = ?'),
       drop: db.prepare('DELETE FROM artifacts WHERE id = ?'),
-      insert: db.prepare('INSERT INTO artifacts (id, run_id, name, title, created_at, size) VALUES (?, ?, ?, ?, ?, ?)'),
-      count: db.prepare('SELECT COUNT(*) AS total FROM artifacts a JOIN runs r ON r.id = a.run_id'),
-      all: db.prepare('SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id'),
-      allForRun: db.prepare('SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id WHERE a.run_id = ? ORDER BY a.created_at DESC, a.id'),
-      first: db.prepare('SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id LIMIT ?'),
-      page: db.prepare(`SELECT a.*, r.summary FROM artifacts a JOIN runs r ON r.id = a.run_id
-        WHERE a.created_at < ? OR (a.created_at = ? AND a.id > ?) ORDER BY a.created_at DESC, a.id LIMIT ?`),
+      insert: db.prepare('INSERT INTO artifacts (id, run_id, name, title, created_at, size, group_key) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+      count: db.prepare('SELECT COUNT(*) AS total FROM (SELECT 1 FROM artifacts a JOIN runs r ON r.id = a.run_id GROUP BY a.run_id, COALESCE(a.group_key, a.id))'),
+      allRaw: db.prepare('SELECT a.* FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id'),
+      all: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 ORDER BY g.created_at DESC, g.id`),
+      allForRun: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 AND g.run_id = ? ORDER BY g.created_at DESC, g.id`),
+      first: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 ORDER BY g.created_at DESC, g.id LIMIT ?`),
+      page: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT}
+        WHERE g.rn = 1 AND (g.created_at < ? OR (g.created_at = ? AND g.id > ?))
+        ORDER BY g.created_at DESC, g.id LIMIT ?`),
+      latestForGroup: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT}
+        WHERE g.rn = 1 AND g.run_id = ? AND g.eff_group = ? LIMIT 1`),
       perRun: db.prepare('SELECT * FROM artifacts WHERE run_id = ?'),
     };
   }
@@ -61,26 +125,32 @@ export class ReportRows {
   count(): number { return this.execute(() => this.statements.count.get()!.total as number); }
   page(before: ReportCursor | undefined, limit: number): ReportRow[] {
     return this.execute(() => {
-    const rows = before ? this.statements.page.all(before[0], before[0], before[1], limit) : this.statements.first.all(limit);
-    return rows.map(row => ({ ...artifact(row), summary: row.summary as string }));
+      const rows = before ? this.statements.page.all(before[0], before[0], before[1], limit) : this.statements.first.all(limit);
+      return rows.map(groupedReportRow);
     });
   }
-  /** Every cached row with its task summary, newest first; only one task's rows when `runId` is given. */
+  latestForGroup(runId: string, groupKey: string): ReportRow | undefined {
+    return this.execute(() => {
+      const row = this.statements.latestForGroup.get(runId, groupKey);
+      return row ? groupedReportRow(row) : undefined;
+    });
+  }
+  /** Every grouped latest cached row with its task summary, newest first; only one task's rows when `runId` is given. */
   *summaries(runId?: string): Generator<ReportRow> {
     const iterator = this.execute(() => runId === undefined ? this.statements.all.iterate() : this.statements.allForRun.iterate(runId));
     for (let next = this.execute(() => iterator.next()); !next.done; next = this.execute(() => iterator.next())) {
-      const row = next.value; yield { ...artifact(row), summary: row.summary as string };
+      yield groupedReportRow(next.value);
     }
   }
   forRun(id: string): IndexedArtifact[] { return this.execute(() => this.statements.perRun.all(id).map(artifact)); }
-  list(): IndexedArtifact[] { return this.execute(() => this.statements.all.all().map(artifact)); }
+  list(): IndexedArtifact[] { return this.execute(() => this.statements.allRaw.all().map(artifact)); }
   replace(runId: string, artifacts: readonly IndexedArtifact[], revision?: number, complete = true): void {
     this.execute(() => {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.statements.deleteRun.run(runId);
       if (this.statements.exists.get(runId)) {
-        for (const a of artifacts) this.statements.insert.run(a.id, runId, a.name, a.title ?? null, a.createdAt, a.size);
+        for (const a of artifacts) this.statements.insert.run(a.id, runId, a.name, a.title ?? null, a.createdAt, a.size, a.groupKey);
       }
       if (complete) this.statements.clear.run(`reports-dirty:${runId}`, revision ?? -1);
       else this.retry(runId, revision);

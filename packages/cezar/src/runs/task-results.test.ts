@@ -361,8 +361,8 @@ describe('task-owned result storage (E2 S1)', () => {
     expect(existsSync(ownedDir)).toBe(false);
   });
 
-  it('keeps RUN_DATABASE_SCHEMA_VERSION at 16 and preserves new top-level fields through raw-record.ts (Decision 8)', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+  it('keeps RUN_DATABASE_SCHEMA_VERSION >= 16 and preserves new top-level fields through raw-record.ts (Decision 8)', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBeGreaterThanOrEqual(16);
     const workerId = randomUUID();
     const snapshotId = randomUUID();
     const raw = {

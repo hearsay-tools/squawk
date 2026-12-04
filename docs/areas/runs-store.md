@@ -115,7 +115,7 @@ One embedded SQLite file per project, `.ai/cezar/runs.db` (`node:sqlite`, WAL; N
 
 ## Published report cache
 
-Schema 10 adds `artifacts`, an HTML-only cache of owned snapshot metadata. Files remain the
+Schema 10 adds `artifacts`, an HTML-only cache of owned snapshot metadata, and Schema 17 adds `group_key` (`key:<key>` when published with `--key`, otherwise `path:<sourcePath>`) and clears `reports-backfill-complete` so owned runs re-index with canonical group keys. Files remain the
 source of truth. The server starts backfill after listening; lazy project contexts start it
 behind the running listener. `reports-backfill-complete` in `meta` records a completed pass;
 an indeterminate scan leaves it absent for retry.

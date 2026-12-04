@@ -563,4 +563,35 @@ describe('project reports', () => {
   it('refuses a malformed task filter', async () => {
     for (const query of ['?runId=', '?runId=not-a-task', '?runId=run-1']) expect((await get(query)).status).toBe(400);
   });
+
+  it('groups republished HTML snapshots by sourcePath and explicit --key, returning the latest version with history', async () => {
+    const run = task('Grouped reports');
+    const source = join(root, 'auto-merge-plan.html');
+    writeFileSync(source, '<!doctype html><title>Plan v1</title><p>v1</p>');
+    const v1 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, source);
+    writeFileSync(source, '<!doctype html><title>Plan v2</title><p>v2</p>');
+    const v2 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, source);
+
+    const altA = join(root, 'plan-a.html');
+    const altB = join(root, 'plan-b.html');
+    writeFileSync(altA, '<!doctype html><title>Keyed v1</title>');
+    const k1 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, altA, { key: 'release-plan' });
+    writeFileSync(altB, '<!doctype html><title>Keyed v2</title>');
+    const k2 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, altB, { key: 'release-plan' });
+
+    const listed = await page(`?runId=${run.id}`);
+    expect(listed.total).toBe(2);
+    expect(listed.reports).toHaveLength(2);
+    const byPath = listed.reports.find(r => r.groupKey === `path:${source}`);
+    const byKey = listed.reports.find(r => r.groupKey === 'key:release-plan');
+    expect(byPath).toMatchObject({ id: v2.id, title: 'Plan v2', versionCount: 2, versionIds: [v1.id, v2.id] });
+    expect(byKey).toMatchObject({ id: k2.id, title: 'Keyed v2', versionCount: 2, versionIds: [k1.id, k2.id] });
+
+    // Deleting the latest version's content on disk promotes the surviving older version.
+    rmSync(join(artifactDirectory(dataDir, run.id), v2.id, 'content'));
+    const afterDelete = await page(`?runId=${run.id}`);
+    expect(afterDelete.total).toBe(2);
+    const promoted = afterDelete.reports.find(r => r.groupKey === `path:${source}`);
+    expect(promoted).toMatchObject({ id: v1.id, title: 'Plan v1', versionCount: 1, versionIds: [v1.id] });
+  });
 });
