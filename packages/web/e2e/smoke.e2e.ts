@@ -270,12 +270,13 @@ describe('cockpit app shell', () => {
     try {
       browser.evaluate(`document.querySelector('${handle}').focus()`)
       browser.waitForFunction(`document.activeElement === document.querySelector('${handle}')`)
-      // +16px (280px sidebar, 255px inner) fits 7 slots: 6 inline tabs + More.
+      // +16px (280px sidebar, 255px inner) fits 7 slots: all 7 inline when <=7 views exist, else 6 + More.
+      const expectedAt280 = allLabels.length <= 7 ? allLabels : allLabels.slice(0, 6)
       browser.press('ArrowRight')
       expect(browser.waitForValue(
         `Array.from(document.querySelectorAll('${nav} a')).map(a => a.getAttribute('aria-label'))`,
-        value => Array.isArray(value) && value.length === Math.min(allLabels.length, 6),
-      )).toEqual(allLabels.slice(0, 6))
+        value => Array.isArray(value) && value.length === expectedAt280.length,
+      )).toEqual(expectedAt280)
       expect(browser.count(trigger)).toBe(allLabels.length > 7 ? 1 : 0)
 
       // End jumps to 420px: all views fit inline, More disappears, and the active page lights its own tab.
