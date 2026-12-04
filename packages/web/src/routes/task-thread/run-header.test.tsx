@@ -1192,11 +1192,12 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
     )
   }
 
-  // hearsay-tools/squawk#4711: the open tab sits after the fixed tabs and before the linked items.
-  it('shows the Question tab with its pending dot after Preview while a question waits, current only on the Question tab', () => {
+  // The open tab sits directly after Session while a question waits so it stays reachable
+  // without horizontal scrolling on phones and narrow desktops.
+  it('shows the Question tab with its pending dot directly after Session while a question waits, current only on the Question tab', () => {
     renderQuestionTab('changes')
     expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
-      'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173', 'Question, waiting for an answer',
+      'Session', 'Question, waiting for an answer', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173',
     ])
     const question = tabRow().getByRole('link', { name: /^Question/ })
     expect(question.getAttribute('href')).toMatch(/\/tasks\/r1\/question$/)

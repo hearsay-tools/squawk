@@ -308,10 +308,10 @@ function MoreItemTabs({ runId, overflow, measuring, count, replace }: { runId: s
   )
 }
 
-/** The Session | Activity | Changes | Commits | Files | Preview tab row plus the linked item tabs
- *  (hearsay-tools/cezarion#692): the inline
- *  tabs and the "+N" overflow menu, with the phone-only scroll-into-view for the active tab,
- *  which can sit past the right edge of the sideways-scrolling row. */
+/** The Session | [Question] | Activity | Changes | Commits | Files | Preview tab row plus the
+ *  linked item tabs (hearsay-tools/cezarion#692): the inline tabs and the "+N" overflow menu,
+ *  with scroll-into-view for the active tab, which can sit past the right edge of the
+ *  sideways-scrolling row. */
 function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, itemTabs, phoneBar, isDesktop, actions, sidePaneOn }: {
   run: ApiRun
   /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
@@ -387,6 +387,15 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
       <TabLink to={`/tasks/${run.id}`} active={tab === 'session'} replace={phoneBar} className={sessionBeside ? 'border-soft-foreground text-foreground' : undefined}>
         Session
       </TabLink>
+      {/* The open tab (hearsay-tools/squawk#4711): directly after Session while a question waits so
+          it stays visible and reachable without horizontal scrolling on phones and narrow desktops.
+          Its dot shows the question from every tab of the task. */}
+      {questionTab ? (
+        <TabLink to={`/tasks/${run.id}/question`} active={tab === 'question'} replace={phoneBar} label="Question, waiting for an answer">
+          Question
+          <StatusDot tone="pending" aria-hidden="true" data-slot="question-tab-dot" className="ml-1.5" />
+        </TabLink>
+      ) : null}
       <TabLink to={`/tasks/${run.id}/activity`} active={tab === 'activity'} replace={phoneBar}>
         Activity
       </TabLink>
@@ -400,14 +409,6 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
         Files
       </TabLink>
       {previewTab ? <PreviewTab run={run} active={tab === 'preview'} replace={phoneBar} /> : null}
-      {/* The open tab (hearsay-tools/squawk#4711): after the fixed tabs, before the linked items,
-          while a question waits. Its dot shows the question from every tab of the task. */}
-      {questionTab ? (
-        <TabLink to={`/tasks/${run.id}/question`} active={tab === 'question'} replace={phoneBar} label="Question, waiting for an answer">
-          Question
-          <StatusDot tone="pending" aria-hidden="true" data-slot="question-tab-dot" className="ml-1.5" />
-        </TabLink>
-      ) : null}
       {inlineItemTabs.map((item) => (
         <TabLink
           key={itemKey(item)}
