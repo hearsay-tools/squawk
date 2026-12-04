@@ -1,12 +1,16 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pidExists, processStartToken, type RecordedProcess } from '../core/process-stat.ts';
-import { probeCgroups } from './cgroup.ts';
-import { SCOPE_GROUP_CAP, scopeRecordSchema, type ScopeRecord } from './scope.ts';
+import { sessionContainment } from '../core/session-containment.ts';
+import { spawnSessionLeader } from '../core/session-process.ts';
+import { ignoreTermSource } from '../stubborn-child.testkit.ts';
+import { probeCgroups, type CgroupFs } from './cgroup.ts';
+import { SCOPE_CGROUP_CAP, SCOPE_GROUP_CAP, scopeRecordSchema, type ScopeRecord } from './scope.ts';
 import * as groupsModule from './groups.ts';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { TaskScopes, type HostScope, type ScopeStore } from './task-scopes.ts';
@@ -125,6 +129,24 @@ describe('TaskScopes', () => {
     expect(record.groups).toEqual([]);
   });
 
+  it('an unreadable execution proof or process record is never empty or stopped, and stop reports it (pre-PR review rounds 9-10, Codex 4793666041 class)', async () => {
+    const workerId = randomUUID(), { store } = memoryStore({ record: { workerId, cgroups: [], groups: [], jobs: [] } });
+    const processes = store.readWorkerProcesses;
+    let unreadable: 'proof' | 'processes' | undefined = 'proof';
+    // A worker from before scopes lists its session groups only in its execution and process records.
+    store.readWorkerExecution = () => unreadable === 'proof' ? 'unknown' : { generation: 'g' };
+    store.readWorkerProcesses = (id, generation) => unreadable === 'processes' ? 'unknown' : processes(id, generation);
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    for (const which of ['proof', 'processes'] as const) {
+      unreadable = which;
+      expect(scopes.empty(workerId)).toBe(false);
+      expect(scopes.stopped(workerId)).toBe(false);
+      expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: false, error: expect.stringMatching(/record is unreadable/) });
+    }
+    unreadable = undefined;
+    expect(scopes.empty(workerId)).toBe(true);
+  });
+
   it.runIf(posix)('groups: refuses to record a process whose identity cannot be read', async () => {
     const child = spawn('true', [], { detached: true, stdio: 'ignore' });
     await new Promise(resolve => child.once('exit', resolve));
@@ -209,5 +231,165 @@ describe('TaskScopes', () => {
     expect(pidExists(second.printed)).toBe(true);
     expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
     expect(pidExists(second.printed)).toBe(false);
+  });
+
+  it.runIf(posix)('plain task (no delegation): scopes spawn, refuse under workspaceRemoval, and stop ends owned groups', async () => {
+    const taskId = randomUUID();
+    let record: ScopeRecord | 'unknown' | undefined;
+    let removing = false;
+    const store: ScopeStore = {
+      readWorkerScope: () => record ?? 'absent',
+      writeWorkerScope: (_id, next) => { record = next; },
+      getRun: id => ({
+        id,
+        workspace: { kind: 'owned', resourceId: randomUUID(), path: '/tmp/ws', branch: 'cez/test' },
+        ...(removing ? { workspaceRemoval: { mode: 'remove', requestedAt: new Date().toISOString() } } : {}),
+      }) as unknown as RunRecord,
+      readWorkerExecution: () => undefined,
+      readWorkerProcesses: () => 'absent',
+    };
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    const { leader, printed } = await launch(scopes, taskId, 'sleep 30 & echo $!; wait');
+    expect(record).toMatchObject({ workerId: taskId, cgroups: [], jobs: [], groups: [{ pid: leader, pgid: leader }] });
+    expect(scopes.empty(taskId)).toBe(false);
+    removing = true;
+    expect(() => scopes.spawnScope(taskId).command('true', [])).toThrow(/workspace remove has begun/);
+    expect(await scopes.stop(taskId, HANG_GUARD_MS)).toEqual({ stopped: true });
+    expect(pidExists(printed)).toBe(false);
+    expect(scopes.empty(taskId)).toBe(true);
+  });
+
+  it.runIf('base' in cgroupHost && sessionContainment().backend === 'cgroup')('cgroup: plain task nested session evacuates daemon on normal exit and reaps only session on abnormal exit', async () => {
+    const base = (cgroupHost as { base: string }).base;
+    const taskId = randomUUID();
+    let record: ScopeRecord | undefined;
+    const store: ScopeStore = {
+      readWorkerScope: () => record ?? 'absent',
+      writeWorkerScope: (_id, next) => { record = next; },
+      getRun: id => ({ id, workspace: { kind: 'project', path: '/tmp/proj' } }) as unknown as RunRecord,
+      readWorkerExecution: () => undefined,
+      readWorkerProcesses: () => 'absent',
+    };
+    const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }));
+    const dir = mkdtempSync(join(tmpdir(), 'cez-plain-scope-'));
+    const daemonPidFile = join(dir, 'daemon.pid');
+    const s1GoFile = join(dir, 's1.go');
+    const badPidFile = join(dir, 'bad.pid');
+    try {
+      // Session 1 runs inside a nested session cgroup, then exits normally (0): its detached daemon evacuates up into the plain task container.
+      const normalScript = `
+        const { spawn } = require('child_process');
+        const fs = require('fs');
+        const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${ignoreTermSource()} setInterval(() => {}, 20000);`)}], { detached: true, stdio: 'ignore' });
+        child.unref();
+        fs.writeFileSync(${JSON.stringify(`${daemonPidFile}.tmp`)}, String(child.pid));
+        fs.renameSync(${JSON.stringify(`${daemonPidFile}.tmp`)}, ${JSON.stringify(daemonPidFile)});
+        const timer = setInterval(() => {
+          if (fs.existsSync(${JSON.stringify(s1GoFile)})) { clearInterval(timer); process.exit(0); }
+        }, 15);
+      `;
+      const s1 = spawnSessionLeader(process.execPath, ['-e', normalScript], {
+        cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+      });
+      // bound: hang guard while session 1 atomically writes its detached child's pid file.
+      await vi.waitFor(() => expect(existsSync(daemonPidFile)).toBe(true), { timeout: HANG_GUARD_MS, interval: 25 });
+      const daemonPid = Number(readFileSync(daemonPidFile, 'utf8'));
+      expect(Number.isInteger(daemonPid) && daemonPid > 0).toBe(true);
+      started.push(daemonPid);
+      // Assert nested session cgroup is active while Session 1 is running (fails loudly if fallback occurred).
+      expect(readFileSync(`/proc/${s1.pid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      writeFileSync(s1GoFile, '1');
+      await once(s1, 'exit');
+      expect(pidExists(daemonPid)).toBe(true);
+      expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}`);
+      expect(readFileSync(`/proc/${daemonPid}/cgroup`, 'utf8')).not.toContain('/squawk-session-');
+
+      // Session 2 exits abnormally (SIGKILL): its own detached child dies, while Session 1's daemon survives.
+      const crashScript = `
+        const { spawn } = require('child_process');
+        const fs = require('fs');
+        const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${ignoreTermSource()} setInterval(() => {}, 20000);`)}], { detached: true, stdio: 'ignore' });
+        child.unref();
+        fs.writeFileSync(${JSON.stringify(`${badPidFile}.tmp`)}, String(child.pid));
+        fs.renameSync(${JSON.stringify(`${badPidFile}.tmp`)}, ${JSON.stringify(badPidFile)});
+        setInterval(() => {}, 20000);
+      `;
+      const s2 = spawnSessionLeader(process.execPath, ['-e', crashScript], {
+        cwd: dir, env: process.env, timings: { killGraceMs: 100 }, scope: scopes.spawnScope(taskId),
+      });
+      // bound: hang guard while session 2 atomically renames its detached child's pid file into place.
+      await vi.waitFor(() => expect(existsSync(badPidFile)).toBe(true), { timeout: HANG_GUARD_MS, interval: 25 });
+      const badPid = Number(readFileSync(badPidFile, 'utf8'));
+      expect(Number.isInteger(badPid) && badPid > 0).toBe(true);
+      started.push(badPid);
+      // Assert nested session cgroup is active while Session 2 is running before SIGKILL.
+      expect(readFileSync(`/proc/${s2.pid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      expect(readFileSync(`/proc/${badPid}/cgroup`, 'utf8')).toContain(`/squawk-worker-${taskId}/squawk-session-`);
+      s2.kill('SIGKILL');
+      await once(s2, 'exit');
+      // bound: hang guard for session container reap after SIGKILL.
+      await vi.waitFor(() => expect(pidExists(badPid)).toBe(false), { timeout: HANG_GUARD_MS, interval: 25 });
+      expect(pidExists(daemonPid)).toBe(true);
+
+      // scopes.stop ends the evacuated daemon in the outer plain task container.
+      expect(await scopes.stop(taskId, HANG_GUARD_MS)).toEqual({ stopped: true });
+      expect(pidExists(daemonPid)).toBe(false);
+    } finally {
+      await scopes.stop(taskId, HANG_GUARD_MS);
+    }
+  });
+
+  it('cgroup: prunes absent and unpopulated cgroups across >8 restarts while still enforcing the cap on live cgroups (E4 C2)', () => {
+    const taskId = randomUUID();
+    const { store, state } = memoryStore();
+    const dirs = new Set<string>();
+    const populated = new Set<string>();
+    let failRmdir: string | undefined;
+    const fakeFs: CgroupFs = {
+      readFile: path => {
+        const dir = path.slice(0, -'/cgroup.events'.length);
+        if (!dirs.has(dir)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        return populated.has(dir) ? 'populated 1\n' : 'populated 0\n';
+      },
+      writeFile: () => undefined,
+      mkdir: path => { dirs.add(path); },
+      rmdir: path => {
+        if (path === failRmdir) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        dirs.delete(path);
+      },
+      isDir: path => dirs.has(path),
+      children: () => [],
+    };
+    let base = '/sys/fs/cgroup/restart-0';
+    const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }), undefined, fakeFs);
+
+    // 10 distinct controller bases where previous cgroups are absent or unpopulated: prunes cleanly without hitting the cap.
+    for (let i = 0; i < SCOPE_CGROUP_CAP + 2; i++) {
+      base = `/sys/fs/cgroup/restart-${i}`;
+      expect(scopes.spawnScope(taskId).cgroupDir?.()).toBe(`${base}/squawk-worker-${taskId}`);
+    }
+    expect((state.record as ScopeRecord).cgroups).toEqual([`/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 1}/squawk-worker-${taskId}`]);
+
+    // When removing an unpopulated cgroup fails (EBUSY), keep its path recorded so later stop/prune retries it (CodeRabbit 4793717977).
+    const stuck = `/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 1}/squawk-worker-${taskId}`;
+    failRmdir = stuck;
+    base = `/sys/fs/cgroup/restart-${SCOPE_CGROUP_CAP + 2}`;
+    expect(scopes.spawnScope(taskId).cgroupDir?.()).toBe(`${base}/squawk-worker-${taskId}`);
+    expect((state.record as ScopeRecord).cgroups).toEqual([stuck, `${base}/squawk-worker-${taskId}`]);
+    failRmdir = undefined;
+
+    // When SCOPE_CGROUP_CAP distinct cgroups are all genuinely populated, the next distinct base still throws the cap error.
+    state.record = undefined;
+    dirs.clear();
+    populated.clear();
+    for (let i = 0; i < SCOPE_CGROUP_CAP; i++) {
+      base = `/sys/fs/cgroup/live-${i}`;
+      const dir = scopes.spawnScope(taskId).cgroupDir?.();
+      expect(dir).toBeDefined();
+      populated.add(dir!);
+    }
+    base = `/sys/fs/cgroup/live-${SCOPE_CGROUP_CAP}`;
+    expect(() => scopes.spawnScope(taskId).cgroupDir?.()).toThrow(`already spans ${SCOPE_CGROUP_CAP} cgroups`);
   });
 });

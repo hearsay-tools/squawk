@@ -26,7 +26,7 @@ import { isLiveRecord, newestFirst, type ListOrder } from './run-row.ts';
 import { supervisedWorkers } from './supervised.ts';
 import { recordedHolders } from './task-resource-holders.ts';
 import type { RunTranscriptFacts } from './transcript-facts-topic.ts';
-import { workerIdentityRunIds, type WorkerExecution } from './worker-execution.ts';
+import { workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
 
 const MAX_RUNS_KEPT = 300;
 
@@ -60,7 +60,9 @@ export interface RetentionState {
   readTaskExecution(id: string): WorkerExecution | undefined;
   readTaskExecutionState(id: string): WorkerExecution | 'absent' | 'unknown';
   readTaskProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
+  isTornStartProcesses(id: string, executionGeneration?: string): boolean;
   taskScopeEmpty(id: string): boolean;
+  taskScopeContained?(): boolean;
   identityPath(id: string): string;
   processesPath(id: string): string;
   scopePath(id: string): string;
@@ -79,8 +81,7 @@ export class RunRetentionTopic implements RunRetention {
     const run = this.state.peek(id);
     if (run?.delegation?.role === 'invalid') return false;
     if (run?.delegation?.role === 'worker') return supervisedWorkers(this.state, run).length === 0 && this.state.workerDeletionEvidence(id);
-    const identityWorkers = workerIdentityRunIds(this.dataDir);
-    if (!identityWorkers || identityWorkers.includes(id)) return false;
+    if (workerIdentityFileState(this.state.sourceDataDir(id), id) !== 'absent') return false;
     // Pre-removal admission allows populated plain-task scopes so phase 5 (`workspaces/task-removal.ts`)
     // can stop them; final `deleteRun(id)` still requires readable complete execution and an empty scope.
     if (!opts.allowPopulatedPlainScope && !this.plainTaskSidecarsSafe(id)) return false;
@@ -270,11 +271,18 @@ export class RunRetentionTopic implements RunRetention {
     const execution = this.state.readTaskExecutionState(id);
     if (execution === 'unknown') return false;
     if (execution === 'absent') {
-      if (this.state.readTaskProcesses(id, '') !== 'absent') return false;
+      if (this.state.readTaskProcesses(id, '') !== 'absent' && !this.state.isTornStartProcesses(id, undefined)) return false;
     } else {
       if (execution.phase !== 'complete') return false;
       const processes = this.state.readTaskProcesses(id, execution.generation);
-      if (processes === 'unknown' || recordedHolders(processes) !== 'safe') return false;
+      if (processes === 'unknown') {
+        if (!this.state.isTornStartProcesses(id, execution.generation)) return false;
+      } else {
+        const holders = recordedHolders(processes);
+        const overflowContainedEmpty = holders !== 'safe' && holders.length === 0 && typeof processes === 'object' &&
+          processes.overflow && this.state.taskScopeContained?.() === true && this.state.taskScopeEmpty(id);
+        if (holders !== 'safe' && !overflowContainedEmpty) return false;
+      }
     }
     return this.state.taskScopeEmpty(id);
   }

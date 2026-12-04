@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import { fallbackProjectWriteError, projectPaths } from '../project-paths.ts';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
@@ -81,6 +82,7 @@ export { AUTONOMOUS_NUDGE, NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NO
 
 /** Bounded FIFO size of recent non-worker `run.execution-ended` emissions per RunManager. */
 const MAX_PUBLISHED_EXECUTION_ENDS = 256;
+const uuidSchema = z.uuid();
 
 /**
  * The mini workflow engine: executes a `WorkflowDef` against a repo, one step
@@ -294,6 +296,11 @@ export class RunManager {
       }),
       this.#store.lifecycle.subscribe({
         'run.status-changed': ({ run, from, to, exit }) => this.#onNonWorkerStatusChanged(run, from, to, exit),
+        'run.execution-ended': ({ runId, run, revision, settled }) => {
+          if (run && run.delegation?.role !== 'worker') {
+            this.#rememberPublishedExecutionEnd(runId, { revision, settled });
+          }
+        },
       }),
       this.#store.lifecycle.subscribe({
         'run.created': ({ run }) => this.#releaseEndedRunMemory(run),
@@ -538,13 +545,22 @@ export class RunManager {
     this.#finishNonWorkerExecution(run.id);
   }
 
+  #canPublishNonWorkerExecution(runId: string): RunRecord | undefined {
+    if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return undefined;
+    const run = this.#store.getRun(runId);
+    if (!run || run.delegation?.role === 'worker') return undefined;
+    if (run.status === 'queued' || run.status === 'running' || run.stopping || this.#store.claims.writeRefusal(runId)) return undefined;
+    const proof = uuidSchema.safeParse(runId).success ? this.#store.taskExecutions.readTaskExecutionState(runId) : 'absent';
+    // An unreadable proof stays pending with the orphan reprobe, which publishes once it is decided;
+    // a `starting` one publishes when its generation completes.
+    if (proof === 'unknown') this.#modules.orphans.armOrphanReprobe(runId);
+    return proof === 'absent' || (proof !== 'unknown' && proof.phase === 'complete') ? run : undefined;
+  }
+
   /** Durably commit the non-worker `executionEnded` marker after final autosave and publish `run.execution-ended` once. */
   #finishNonWorkerExecution(runId: string): void {
-    if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return;
-    const run = this.#store.getRun(runId);
-    if (!run || run.delegation?.role === 'worker') return;
-    if (run.status === 'queued' || run.status === 'running' || run.stopping) return;
-    if (this.#store.claims.writeRefusal(runId)) return;
+    const run = this.#canPublishNonWorkerExecution(runId);
+    if (!run) return;
     const revision = run.executionRevision ?? 0;
     const settled = isTerminalStatus(run.status);
     const previous = this.#lastPublishedExecutionEnd.get(runId);

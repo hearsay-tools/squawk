@@ -63,7 +63,7 @@ export const startToken = (pid: number) => { const token = processStartToken(pid
 
 /** `pgid`: the session leader leads its own process group (hearsay-tools/cezarion#890). */
 export type RecordedProcess = { pid: number; startToken?: string | undefined; pgid?: number | undefined };
-export type WorkerProcessRecord = { generation: string; controller: RecordedProcess; processes: RecordedProcess[] };
+export type WorkerProcessRecord = { generation: string; controller: RecordedProcess; processes: RecordedProcess[]; overflow?: true | undefined };
 
 export function pidExists(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
@@ -91,6 +91,13 @@ export function recordedProcessLive(entry: RecordedProcess): boolean {
   if (entry.startToken === undefined) return true;
   const current = processStartToken(entry.pid);
   return current === undefined || sameIncarnation(entry.startToken, current);
+}
+
+/** Whether a recorded process is proven gone: a start token that no longer matches, or, without
+ * one, a signal-0 probe answering `ESRCH` (any other error proves nothing). */
+export function recordedProcessGone(entry: RecordedProcess): boolean {
+  if (entry.startToken !== undefined) return !recordedProcessLive(entry);
+  try { process.kill(entry.pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
 }
 
 export function isCurrentProcess(entry: RecordedProcess): boolean {

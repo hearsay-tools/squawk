@@ -35,5 +35,6 @@ export function recordedHolders(record: WorkerProcessRecord | 'absent'): 'safe' 
   if (record === 'absent') return 'safe';
   if (!isCurrentProcess(record.controller) && recordedProcessLive(record.controller)) return [record.controller.pid];
   const pids = record.processes.filter(recordedProcessLive).map(entry => entry.pid);
-  return pids.length ? pids : 'safe';
+  if (pids.length) return pids;
+  return record.overflow ? [] : 'safe';
 }

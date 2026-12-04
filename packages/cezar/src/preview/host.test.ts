@@ -7,7 +7,7 @@ import { ChromiumError, installCommand } from './chromium.ts';
 import { ChromiumMissingError, PREVIEW_BROWSER_IDLE_MS, PREVIEW_SERVER_IDLE_MS, PreviewHost, type BrowserExit, type PreviewHostDeps, type RunContext } from './host.ts';
 import { fakeAgentClient, fakeCdp, fakeConnection, fakeViewer } from './preview.testkit.ts';
 import type { CdpConnection } from './cdp.ts';
-import { fakeStore, flush, navigations, server, setup, stages } from './host.testkit.ts';
+import { FakeDevServer, fakeStore, flush, navigations, server, setup, stages } from './host.testkit.ts';
 
 describe('PreviewHost', () => {
   let dirs: string[] = [];
@@ -1538,5 +1538,24 @@ describe('PreviewHost', () => {
         expect(conn.requests.filter(r => r.method === 'Target.attachToTarget' && r.sessionId === undefined)).toHaveLength(1);
       });
     });
+  });
+
+  it('passes store.taskExecutions.spawnScope(runId) to createServer for plain tasks (E4 S5)', async () => {
+    const scope = { command: (file: string, args: readonly string[]): [string, string[]] => [file, [...args]], started: vi.fn() };
+    const spawnScope = vi.fn(() => scope);
+    let capturedScope: unknown;
+    const { host, ctx } = make(undefined, undefined, undefined, {
+      home: testHome(),
+      createServer: (opts) => {
+        capturedScope = opts.scope;
+        return new FakeDevServer(opts);
+      },
+    });
+    ctx.store = { ...ctx.store, taskExecutions: { spawnScope } };
+    await host.open(ctx, fakeViewer(), { port: 5173 });
+    await host.run(ctx.runId, 5173);
+    expect(spawnScope).toHaveBeenCalledWith(ctx.runId, { recordExecutionProcess: false });
+    expect(capturedScope).toBe(scope);
+    await host.close();
   });
 });

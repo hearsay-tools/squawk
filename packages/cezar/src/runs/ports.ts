@@ -150,14 +150,15 @@ export interface WorkerResults {
 
 /** The processes of a worker's scope that a core caller stops (`workflows/run/task-orphans.ts`). */
 export interface WorkerScopeControl {
+  describe(): { backend: ScopeBackend; guarantee: ScopeGuarantee };
   empty(workerId: string): boolean;
   stopped(workerId: string): boolean;
   kill(workerId: string): void;
+  releaseKeeperIfIdle(workerId: string, timeoutMs?: number): Promise<void>;
 }
 
 /** A task's process scope (`task-scope/task-scopes.ts`, `store.taskExecutions.scopes`). */
 export interface TaskScopeControl extends WorkerScopeControl {
-  describe(): { backend: ScopeBackend; guarantee: ScopeGuarantee };
   spawnScope(taskId: string): SpawnScope;
   stop(taskId: string, timeoutMs: number): Promise<ScopeStop>;
 }
@@ -170,18 +171,22 @@ export interface TaskExecutions {
   scopePath(id: string, write?: boolean): string;
   readTaskExecution(id: string): WorkerExecution | undefined;
   readTaskExecutionState(id: string): WorkerExecution | 'absent' | 'unknown';
+  listExecutionRunIds(): string[] | undefined;
   writeTaskExecution(id: string, proof: WorkerExecution, fresh?: boolean): void;
   readTaskProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
+  isTornStartProcesses(id: string, executionGeneration?: string): boolean;
+  workerIdentityState(id: string): 'present' | 'absent' | 'unknown';
   readTaskScope(id: string): ScopeRecord | 'absent' | 'unknown';
   writeTaskScope(id: string, record: ScopeRecord): void;
-  spawnScope(id: string): AgentRunSpec['scope'];
+  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): AgentRunSpec['scope'];
   taskResourcesSafe(id: string, generation: string, resourceId?: string): boolean;
   taskResourceHolders(id: string, generation: string, resourceId?: string, opts?: { admittingQueued?: boolean }): 'safe' | number[];
   retainTaskScratchCleanup(id: string): void;
   taskScratchResourcesSafe(id: string, generation: string, resourceId?: string): boolean;
-  commitTaskExecutionStart(id: string): string;
+  plainScopeOnlyScratchSafe(id: string): boolean;
+  commitTaskExecutionStart(id: string, opts?: { subject?: 'worker' | 'task' }): string;
   appendTaskProcess(id: string, generation: string, pid: number, pgid?: number): boolean;
-  commitTaskExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean }): boolean;
+  commitTaskExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean; publish?: boolean }): boolean;
 }
 
 /** A worker's execution, scope and processes (`delegation/worker-executions.ts`, `store.workerExecutions`). */
@@ -193,7 +198,7 @@ export interface WorkerExecutions {
   workerScratchResourcesSafe(id: string, generation: string, resourceId: string): boolean;
   commitWorkerExecutionStart(id: string): string;
   readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
-  spawnScope(id: string): AgentRunSpec['scope'];
+  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): AgentRunSpec['scope'];
   appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean;
   commitWorkerExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean }): boolean;
   readonly scopes: WorkerScopeControl;

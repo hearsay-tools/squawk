@@ -47,6 +47,10 @@ interface ContinuationAcceptanceHost {
   isSyntheticContinuation(run: RunRecord, step: StepState): boolean;
 }
 
+function checkpointUnavailable(run: RunRecord): string {
+  return run.delegation?.role === 'worker' ? 'worker execution checkpoint unavailable' : 'task execution checkpoint unavailable';
+}
+
 export class ContinuationAcceptance {
   constructor(private readonly context: RunModuleContext, private readonly host: ContinuationAcceptanceHost,
     private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: TaskExecutions,
@@ -194,9 +198,14 @@ export class ContinuationAcceptance {
         ...queuedPatch,
       }, undefined, conversation, workerOverride, identityStaged);
     }
-    this.context.store.archive.setArchived(runId, false);
-    this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
-    this.context.store.persistence.flush();
+    try {
+      this.context.store.archive.setArchived(runId, false);
+      this.host.move(runId, 'continue-line', { stopping: undefined, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
+      this.context.store.persistence.flush();
+    } catch (error) {
+      void this.host.finishWorkerExecution(runId);
+      throw error;
+    }
     return undefined;
   }
 
@@ -241,7 +250,7 @@ export class ContinuationAcceptance {
     // Usage-limit holds join the line even for a human Continue, behind known account deadlines.
     const toLine = deferForCapacity || isUsageLimitHold(run);
     try { this.workerExecutions.beginWorkerExecution(runId, !toLine); }
-    catch (error) { return admissionRefusal(error, 'worker execution checkpoint unavailable'); }
+    catch (error) { return admissionRefusal(error, checkpointUnavailable(run)); }
     this.autoResumeScheduler.clearAutoResume(runId);
     if (!deferForCapacity) this.host.clearWakeBackoff(runId);
     const failure = continuation.previousFailure(run);
@@ -283,7 +292,12 @@ export class ContinuationAcceptance {
     if (run.delegation?.role === 'worker') {
       return this.commitWorkerContinuationRecord(runId, exit, acceptedPatch, continuationStep, conversation, workerOverride, false);
     }
-    this.context.store.move(runId, exit, { ...acceptedPatch, ...this.nonWorkerRevisionPatch(runId, run) });
+    try {
+      this.context.store.move(runId, exit, { ...acceptedPatch, ...this.nonWorkerRevisionPatch(runId, run) });
+    } catch (error) {
+      void this.host.finishWorkerExecution(runId);
+      throw error;
+    }
   }
 
   private dispatchAcceptedContinuation(runId: string, toLine: boolean, stepId: string,
@@ -298,9 +312,15 @@ export class ContinuationAcceptance {
       return { ok: true };
     }
     this.line.markStarting(runId);
-    void this.context.work.track('runContinuation', this.host.runContinuation(runId, stepId, resumeSessionId, targetRunner, prompt, images))
-      .catch((err: unknown) => this.failCrashedContinuation(runId, err))
-      .finally(() => this.host.finishWorkerExecution(runId));
+    void this.context.work.track('runContinuation', (async () => {
+      try {
+        await this.host.runContinuation(runId, stepId, resumeSessionId, targetRunner, prompt, images);
+      } catch (err: unknown) {
+        this.failCrashedContinuation(runId, err);
+      } finally {
+        await this.host.finishWorkerExecution(runId);
+      }
+    })());
     return { ok: true };
   }
 

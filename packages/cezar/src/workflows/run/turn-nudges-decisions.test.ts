@@ -21,6 +21,7 @@ import type { RunManager } from '../run.ts';
 import { AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NO_REPLY_NOTE, AUTONOMOUS_NUDGE, COMPLETION_NUDGE_NOTE, NO_WAIT_NO_REPLY_NOTE, NO_WAIT_NUDGE_NOTE } from '../turn-end.ts';
 import { COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES } from './constants.ts';
 import { QUICK_TASK_WORKFLOW } from '../types.ts';
+import { SessionEndedBeforeAcknowledgement } from '../../core/agent-runner-values.ts';
 import { observationClock } from '../../core/observation-clock.testkit.ts';
 import { completionRefusalQueueDecision } from './turn-nudges.ts';
 import * as activeRuns from '../active-run.ts';
@@ -274,11 +275,20 @@ describe('the acknowledgement bound of a submitted autonomous nudge', () => {
         emit = event => onEvent?.(event);
         emitUi = event => options?.onUiEvent?.(event);
         heartbeat = () => { options?.onActivity?.(); emitUi({ type: 'usage.updated', usage: { input: 1, output: 1, total: 2 } }); };
-        const close = () => { open = false; finish({ text: '', toolCalls: [], tokensUsed: 0 }); };
-        // The nudge's acknowledgement settles only when the test acknowledges it.
+        let rejectAck: ((err: Error) => void) | undefined;
+        const close = () => {
+          open = false;
+          rejectAck?.(new SessionEndedBeforeAcknowledgement());
+          rejectAck = undefined;
+          finish({ text: '', toolCalls: [], tokensUsed: 0 });
+        };
+        // The nudge's acknowledgement settles only when the test acknowledges it, or rejects on close (AgentSession contract).
         const sendAgentMessage = vi.fn(() => {
           if (startsTurnOnSend) emitUi({ type: 'turn.started', turnId: randomUUID() });
-          return new Promise<void>(resolve => { acknowledge = resolve; });
+          return new Promise<void>((resolve, reject) => {
+            acknowledge = () => { rejectAck = undefined; resolve(); };
+            rejectAck = reject;
+          });
         });
         session = { get open() { return open; }, result, sendMessage: vi.fn(() => true), sendAgentMessage,
           end: vi.fn(close), interrupt: vi.fn(close), discardQueuedMessages: vi.fn(), holdsHumanInput: () => false };

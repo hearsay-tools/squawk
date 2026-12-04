@@ -1,17 +1,28 @@
+import { z } from 'zod';
 import { agentTmpDirMayExist, removeAgentTmpDir, sweepAgentTmpDirs } from './agent-tmpdir.ts';
 import type { RunAccess, RunClaims, RunLookup, RunQueries, StoreHandle, TaskExecutions } from './ports.ts';
 import { deletionRefusal } from './removal-slots.ts';
 import { workerEvidenceRunIds } from './worker-execution.ts';
 import { noJitter, retryDelayMs, SCRATCH_BACKOFF, type Backoff } from '../core/retry-backoff.ts';
 
-type Pending = { at: number; attempts: number; generation?: string | undefined; resourceId?: string | undefined };
+type Pending = {
+  at: number;
+  attempts: number;
+  generation?: string | undefined;
+  resourceId?: string | undefined;
+  sweep?: boolean | undefined;
+  finishedAt?: string | undefined;
+  archived?: boolean | undefined;
+};
 
 /** The store slice `TaskScratchCleanup` reads; avoids importing `store.ts` or any feature. */
 export interface ScratchCleanupStore extends RunLookup, Pick<StoreHandle, 'unavailable'> {
   readonly queries: Pick<RunQueries, 'listRuns' | 'listWorkerIds' | 'listQuarantinedRunIds'>;
   readonly claims: Pick<RunAccess, 'writeRefusal'> & Pick<RunClaims, 'listForeignClaimedRunIds'>;
-  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe'>;
+  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'readTaskExecutionState' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe' | 'plainScopeOnlyScratchSafe'>;
 }
+
+const uuidSchema = z.uuid();
 
 /**
  * Keep terminal cleanup intent in the generation checkpoint as well as the index. Retain and
@@ -51,7 +62,7 @@ export class TaskScratchCleanup {
     // by id (indexed, nothing decoded, #779). Other finished runs were reaped when they ended.
     const live = this.store.queries.listRuns();
     const owners = [...this.store.queries.listWorkerIds(), ...this.store.queries.listQuarantinedRunIds()];
-    for (const id of new Set([...live.map(run => run.id), ...owners, ...(retained ?? [])])) this.schedule(id);
+    for (const id of new Set([...live.map(run => run.id), ...owners, ...(retained ?? [])])) this.schedule(id, { sweep: true });
     // The sweep independently reserves every private-evidence id, even if the index lost it, and
     // every run another process claims (#779): its live runs are not in this store's live set, and
     // their scratch is theirs.
@@ -63,39 +74,54 @@ export class TaskScratchCleanup {
     }
   }
   /** A cleanup intent: probe now. An id already pending for the same generation keeps its place
-   * in the backoff, so a repeated terminal `run` event cannot reset it; a new generation starts over. */
-  schedule(id: string): void {
+   * in the backoff, so a repeated terminal `run` event cannot reset it; a new generation, archive,
+   * or new finish starts over. `immediate` runs attempt 0 synchronously when not already ticking
+   * (plain-task end reaps), still arming backoff retries when a live scope or job holds scratch. */
+  schedule(id: string, opts: { sweep?: boolean; immediate?: boolean } = {}): void {
     const pending = this.due.get(id);
-    if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation) return;
-    this.arm(id, 0, 0);
+    const run = this.store.getRun(id);
+    if (pending && this.store.taskExecutions.readTaskExecution(id)?.generation === pending.generation &&
+      pending.archived === Boolean(run?.archived) && pending.finishedAt === run?.finishedAt &&
+      (opts.sweep || !pending.sweep)) return;
+    const now = Date.now();
+    if (opts.immediate && !this.ticking) {
+      this.ticking = true;
+      try {
+        this.arm(id, 0, 0, now, opts.sweep);
+        const entry = this.due.get(id);
+        if (entry) this.probe(id, entry, now);
+      } finally { this.ticking = false; }
+      this.wake();
+      return;
+    }
+    this.arm(id, 0, 0, now, opts.sweep);
   }
 
   /**
    * Admission for one arm: no due entry when scratch is absent, foreign, live, or still running.
    * Retain still runs before that last gate so older complete checkpoints stay reconstructed.
    */
-  private scratchCleanupDue(id: string): false | Pick<Pending, 'generation' | 'resourceId'> {
-    if (!this.enabled || this.store.unavailable) return false;
+  private scratchCleanupDue(id: string): false | Pick<Pending, 'generation' | 'resourceId' | 'finishedAt' | 'archived'> {
+    if (!this.enabled || this.store.unavailable || !uuidSchema.safeParse(id).success) return false;
     // The scratch check first: most ids have none, and a finished record is decoded to ask (#779).
     if (!agentTmpDirMayExist(this.dataDir, id)) return false;
     // Another process's run (#779, plan step 3): cleaning up after it is its owner's job, or the
     // job of whoever adopts it once that owner is gone.
     if (this.store.claims.writeRefusal(id)) return false;
     const run = this.store.getRun(id);
-    if (run && (['queued', 'running', 'waiting'].includes(run.status) ||
-      (run.delegation?.role !== 'worker' && run.delegation?.role !== 'invalid'))) return false;
+    if (run && ['queued', 'running', 'waiting'].includes(run.status)) return false;
     // Reconstruct older complete checkpoints while the valid terminal index still exists.
     try { this.store.taskExecutions.retainTaskScratchCleanup(id); } catch { /* retry unreadable evidence */ }
     const proof = this.store.taskExecutions.readTaskExecution(id);
-    if (run?.delegation?.role === 'worker' && proof && proof.phase !== 'complete') return false;
-    return { generation: proof?.generation, resourceId: proof?.scratchCleanup?.resourceId };
+    if (run && run.delegation?.role !== 'invalid' && proof && proof.phase !== 'complete') return false;
+    return { generation: proof?.generation, resourceId: proof?.scratchCleanup?.resourceId, finishedAt: run?.finishedAt, archived: Boolean(run?.archived) };
   }
 
-  private arm(id: string, attempts: number, delay: number, from = Date.now()): void {
+  private arm(id: string, attempts: number, delay: number, from = Date.now(), sweep?: boolean): void {
     this.due.delete(id);
     const proof = this.scratchCleanupDue(id);
     if (!proof) return;
-    this.due.set(id, { at: from + delay, attempts, generation: proof.generation, resourceId: proof.resourceId });
+    this.due.set(id, { at: from + delay, attempts, ...proof, ...(sweep ? { sweep: true } : {}) });
     if (!this.ticking) this.wake();
   }
 
@@ -123,19 +149,29 @@ export class TaskScratchCleanup {
     this.wake();
   }
 
-  private probe(id: string, { attempts, generation, resourceId }: Pending, now: number): void {
+  private probe(id: string, { attempts, generation, resourceId, sweep }: Pending, now: number): void {
     this.due.delete(id);
-    const execution = this.store.taskExecutions.readTaskExecution(id);
+    const executionState = this.store.taskExecutions.readTaskExecutionState(id);
+    const execution = typeof executionState === 'object' ? executionState : undefined;
     // No await between ownership/generation + holder proof and rm. Admission is synchronous
     // too, so a queued stale callback can never touch the next generation's scratch.
     try {
-      if (generation && execution?.generation === generation && execution.scratchCleanup &&
-        execution.scratchCleanup.resourceId === resourceId && !this.busy(id) &&
-        this.store.taskExecutions.taskScratchResourcesSafe(id, generation, resourceId) &&
-        // A deletion gate keeps the scratch, as a running job does (hearsay-tools/squawk#3138).
-        deletionRefusal(id, 'scratch', this.dataDir) === undefined) removeAgentTmpDir(this.dataDir, id);
+      const run = this.store.getRun(id);
+      // Plain-task end reaps pass `{ finishedAt, archived }` BEFORE checking `safe` so a contained
+      // running `hsq job` (which makes `scopes.empty` false) still stamps `.hsq-job-kept` before exit (E4 C1).
+      const context = !sweep && run && run.delegation?.role !== 'worker'
+        ? { finishedAt: run.finishedAt, archived: run.archived }
+        : undefined;
+      const refused = deletionRefusal(id, 'scratch', this.dataDir, context);
+      const safe = generation
+        ? Boolean(execution?.generation === generation && execution.scratchCleanup &&
+            execution.scratchCleanup.resourceId === resourceId && !this.busy(id) &&
+            this.store.taskExecutions.taskScratchResourcesSafe(id, generation, resourceId))
+        : Boolean(executionState === 'absent' && !this.busy(id) &&
+            this.store.taskExecutions.plainScopeOnlyScratchSafe(id));
+      if (safe && refused === undefined) removeAgentTmpDir(this.dataDir, id);
     } catch { /* Transient evidence/read failures retain the durable intent for another wake. */ }
     // Uncertainty has no age limit or force-delete exit; it backs off instead.
-    this.arm(id, attempts + 1, retryDelayMs(attempts, this.backoff, noJitter), now);
+    this.arm(id, attempts + 1, retryDelayMs(attempts, this.backoff, noJitter), now, sweep);
   }
 }
