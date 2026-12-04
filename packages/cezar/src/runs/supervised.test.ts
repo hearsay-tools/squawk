@@ -82,9 +82,10 @@ describe('supervisedRunsOf', () => {
     expect(supervisedRunsOf(store, workerId).map((r) => r.id).sort()).toEqual([plainUnderWorker.id, subWorkerId].sort());
     expect(supervisedRunsOf(store, plainSupervisor.id).map((r) => r.id)).toEqual([plainUnderPlain.id]);
     expect(supervisedRunsOf(store, subWorkerId)).toEqual([]);
-    // listWorkersOf remains flat-family delegation workers only.
+    // listWorkersOf remains flat-family delegation workers only, and listRunsByParent excludes quarantined records.
     expect(store.queries.listWorkersOf(root.id).map((r) => r.id).sort()).toEqual([subWorkerId, workerId].sort());
     expect(store.queries.listWorkersOf(plainSupervisor.id)).toEqual([]);
+    expect(store.queries.listRunsByParent(root.id).map((r) => r.id)).not.toContain(quarantined.id);
 
     // Settle all runs and reopen without keepLive so lookups read cold SQLite rows through parent_run_id.
     for (const id of [root.id, workerId, subWorkerId, plainUnderRoot.id, plainSupervisor.id, plainUnderPlain.id, plainUnderWorker.id, quarantined.id]) {
@@ -100,6 +101,7 @@ describe('supervisedRunsOf', () => {
     expect(supervisedRunsOf(store, plainSupervisor.id).map((r) => r.id)).toEqual([plainUnderPlain.id]);
     expect(store.queries.listWorkersOf(root.id).map((r) => r.id).sort()).toEqual([subWorkerId, workerId].sort());
     expect(store.queries.listWorkersOf(plainSupervisor.id)).toEqual([]);
+    expect(store.queries.listRunsByParent(root.id).map((r) => r.id)).not.toContain(quarantined.id);
   });
 
   it('deduplicates candidates across family and parent queries behind the narrow port and ignores self-supervision', () => {

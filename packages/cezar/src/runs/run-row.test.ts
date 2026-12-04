@@ -159,6 +159,7 @@ describe('encodeRunRow', () => {
     expect(encodeRunRow(record({ delegation: worker() })).parentRunId).toBe('parent-1');
     expect(encodeRunRow(record({ delegation: worker({ supervisorRunId: supervisorId }), supervisorRunId: supervisorId })).parentRunId).toBe('parent-1');
     expect(encodeRunRow(record({ supervisorRunId: supervisorId })).parentRunId).toBe(supervisorId);
+    expect(encodeRunRow(record({ delegation: { role: 'invalid' } as unknown as RunRecord['delegation'], supervisorRunId: supervisorId })).parentRunId).toBeNull();
     expect(encodeRunRow(record({ delegation: { role: 'root' } as unknown as RunRecord['delegation'] })).parentRunId).toBeNull();
   });
 });

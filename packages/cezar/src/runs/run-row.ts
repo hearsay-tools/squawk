@@ -78,8 +78,10 @@ export function automationRunsOf(run: RunRecord): Array<[string, string | null]>
   return rows.length > 0 ? rows : null;
 }
 
-/** The `parent_run_id` column value for a run: a worker's family root, else its top-level supervisor. */
+/** The `parent_run_id` column value for a run: a worker's family root, else its top-level supervisor
+ *  (null for quarantined delegation records, matching `supervisorIdOf`). */
 export function rowParentRunId(run: Pick<RunRecord, 'delegation' | 'supervisorRunId'>): string | null {
+  if (run.delegation?.role === 'invalid') return null;
   return run.delegation?.role === 'worker' ? run.delegation.parentRunId : (run.supervisorRunId ?? null);
 }
 
