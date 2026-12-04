@@ -80,18 +80,19 @@ export function PendingAskHeader({
   const contextControl = contextRunId !== undefined ? (
     <ShowContextLink runId={contextRunId} compact={compact} className={compact ? 'ms-auto' : undefined} />
   ) : onShowOrigin && compact ? (
-    // The long label does not fit the one-row phone header at 320 px: an icon keeps its name.
+    // The long label does not fit the one-row phone header at 320 px: a short visible label
+    // names it, since a phone has no hover tooltip (hearsay-tools/squawk#4912).
     <Button
       type="button"
       variant="ghost"
-      size="icon-sm"
+      size="sm"
       data-slot="ask-show-origin"
-      aria-label="Show where it was asked"
       title="Show where it was asked"
-      className="ms-auto shrink-0 text-link-foreground"
+      className="ms-auto shrink-0 px-2 text-xs font-medium text-link-foreground underline underline-offset-4"
       onClick={onShowOrigin}
     >
-      <LocateFixedIcon aria-hidden="true" className="size-4" />
+      <LocateFixedIcon aria-hidden="true" className="size-3.5" />
+      Where asked
     </Button>
   ) : onShowOrigin ? (
     <ShowOriginLink onShowOrigin={onShowOrigin} />
