@@ -158,21 +158,21 @@ describe('toolDisplay', () => {
         expected: { toolKind: 'task', title: 'Agent', subtitle: undefined },
       },
 
-      // ---- skill (claude's Skill invocation — #529) ----
+      // ---- skill (claude's Skill invocation — #529): loading a skill is not a subagent ----
       {
         name: 'Skill',
         input: { skill: 'om-auto-fix-issue', args: '529' },
-        expected: { toolKind: 'task', title: 'Skill: om-auto-fix-issue', subtitle: '529' },
+        expected: { toolKind: 'other', title: 'Skill: om-auto-fix-issue', subtitle: '529' },
       },
       {
         name: 'skill',
         input: { skill: 'om-code-review' },
-        expected: { toolKind: 'task', title: 'Skill: om-code-review', subtitle: undefined },
+        expected: { toolKind: 'other', title: 'Skill: om-code-review', subtitle: undefined },
       },
       {
         name: 'Skill',
         input: {},
-        expected: { toolKind: 'task', title: 'Skill', subtitle: undefined },
+        expected: { toolKind: 'other', title: 'Skill', subtitle: undefined },
       },
 
       // ---- plan: claude TodoWrite, opencode todowrite, codex todoList/plan ----

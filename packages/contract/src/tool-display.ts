@@ -100,7 +100,7 @@ const TOOL_KINDS = new Map<string, ToolKind>([
   ['read', 'read'], ['imageview', 'read'],
   ['glob', 'search'], ['grep', 'search'],
   ['webfetch', 'fetch'], ['websearch', 'fetch'],
-  ['task', 'task'], ['agent', 'task'], ['skill', 'task'], ['spawnagent', 'task'], ['subtask', 'task'],
+  ['task', 'task'], ['agent', 'task'], ['spawnagent', 'task'], ['subtask', 'task'],
   ['todowrite', 'plan'], ['todolist', 'plan'], ['plan', 'plan'],
   ['taskcreate', 'plan'], ['taskupdate', 'plan'], ['tasklist', 'plan'],
   ['contextcompaction', 'other'], ['mcptoolcall', 'other'],
@@ -150,23 +150,26 @@ function fetchDisplay(key: string, input: unknown): ToolDisplay {
 const skillName = (input: unknown): string | undefined => rawField(input, 'skill', 'name', 'command');
 const subagentType = (input: unknown): string | undefined => rawField(input, 'subagent_type', 'subagentType');
 
-/** A Skill's name; an agent's whole prompt (OMP: `task`), which its title shortens to the description. */
-function taskTarget(key: string, input: unknown): string | undefined {
-  if (key === 'skill') return skillName(input);
+/** An agent's whole prompt (OMP: `task`), which its title shortens to the description. */
+function taskTarget(input: unknown): string | undefined {
   return rawField(input, 'prompt', 'task', 'description') ?? subagentType(input);
 }
 
-function taskDisplay(key: string, input: unknown): ToolDisplay {
-  // claude's `Skill` invocation: `{skill, args?}` — the skill name is the whole title.
-  if (key === 'skill') {
-    const skill = label(skillName(input));
-    return {
-      toolKind: 'task',
-      title: skill ? `Skill: ${skill}` : 'Skill',
-      subtitle: field(input, 'args', 'description'),
-    };
-  }
+/**
+ * claude's and opencode's `Skill` invocation: `{skill, args?}`, the skill name is the whole title.
+ * Loading a skill only adds its text to the session, so it is not a subagent. A runner whose skill
+ * forks a subagent (claude `context: fork`) promotes the item to `task` when the fork starts.
+ */
+function skillDisplay(input: unknown): ToolDisplay {
+  const skill = label(skillName(input));
+  return {
+    toolKind: 'other',
+    title: skill ? `Skill: ${skill}` : 'Skill',
+    subtitle: field(input, 'args', 'description'),
+  };
+}
 
+function taskDisplay(key: string, input: unknown): ToolDisplay {
   // claude dispatches sub-agents through `Agent` today and `Task` historically;
   // opencode uses `task`. Fall back to the subagent type when no description is usable.
   const verb = key === 'agent' ? 'Agent' : 'Task';
@@ -207,6 +210,7 @@ function otherDisplay(name: string, key: string, input: unknown): ToolDisplay {
 
 export function toolDisplay(name: string, input?: unknown): ToolDisplay {
   const key = typeof name === 'string' ? name.toLowerCase() : '';
+  if (key === 'skill') return skillDisplay(input);
   switch (TOOL_KINDS.get(key)) {
     case 'execute':
       return {
@@ -242,6 +246,7 @@ export function toolDisplay(name: string, input?: unknown): ToolDisplay {
  */
 export function toolDetailText(name: string, input?: unknown): string | undefined {
   const key = typeof name === 'string' ? name.toLowerCase() : '';
+  if (key === 'skill') return skillName(input);
   switch (TOOL_KINDS.get(key)) {
     case 'execute':
       return rawCommand(input);
@@ -254,7 +259,7 @@ export function toolDetailText(name: string, input?: unknown): string | undefine
     case 'fetch':
       return fetchTarget(key, input);
     case 'task':
-      return taskTarget(key, input);
+      return taskTarget(input);
     default:
       return undefined;
   }
