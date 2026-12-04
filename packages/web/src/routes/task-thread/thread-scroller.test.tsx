@@ -100,6 +100,49 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     ])
   })
 
+  it('observes footer content instead of the jump row when the review dock grows', () => {
+    const observed: Element[] = []
+    let resize!: ResizeObserverCallback
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe(element: Element) { observed.push(element) }
+      disconnect() {}
+    })
+    const Harness = () => {
+      const controls = useThreadScroll('review-layout')
+      return (
+        <main data-slot="main">
+          <section data-route="task-thread">
+            <div data-slot="thread-rows" ref={controls.attachContent} />
+            <footer data-slot="thread-dock">
+              {controls.pillVisible && <div data-slot="thread-jump">Jump to latest</div>}
+              <div data-slot="thread-footer-content" />
+            </footer>
+          </section>
+        </main>
+      )
+    }
+    render(<Harness />)
+    const main = document.querySelector<HTMLElement>('[data-slot="main"]')!
+    Object.defineProperties(main, { clientHeight: { value: 500 }, scrollHeight: { value: 2000 } })
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1500)
+
+    // Browser find/focus scrolls without wheel intent. Mounting the jump row must
+    // not feed back into the pin; the footer's composer/question still can resize.
+    main.scrollTop = 500
+    fireEvent.scroll(main)
+    expect(document.querySelector('[data-slot="thread-jump"]')).not.toBeNull()
+    const dock = document.querySelector('[data-slot="thread-dock"]')!
+    const footer = document.querySelector('[data-slot="thread-footer-content"]')!
+    if (observed.includes(dock)) act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(500)
+    expect(observed).toContain(footer)
+    expect(observed).not.toContain(dock)
+    act(() => resize([], {} as ResizeObserver))
+    expect(main.scrollTop).toBe(1500)
+  })
+
   it('updates the jump button on layout changes without a scroll event', () => {
     let resize!: ResizeObserverCallback
     vi.stubGlobal('ResizeObserver', class {
