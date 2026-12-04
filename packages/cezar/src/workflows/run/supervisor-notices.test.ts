@@ -81,13 +81,16 @@ describe('supervisor park and hold notices (hearsay-tools/squawk#4780)', () => {
 
   it('detects whether the parking turn emitted a supervisor-contact event at or after since', () => {
     const since = '2026-10-20T12:13:00.000Z';
-    const contact = (ts: string, supervisorRunId = parent): RunEvent => supervisorContactEventSchema.parse({
-      seq: 2, ts, type: 'supervisor-contact', supervisorRunId, messageId: randomUUID(),
+    const contact = (ts: string, supervisorRunId = parent, sentAt?: string): RunEvent => supervisorContactEventSchema.parse({
+      seq: 2, ts, type: 'supervisor-contact', supervisorRunId, messageId: randomUUID(), ...(sentAt === undefined ? {} : { sentAt }),
     });
     const turnStart: RunEvent = { seq: 1, ts: since, type: 'turn.started' };
     expect(contactedSupervisorSince([turnStart, contact(since)], parent, since)).toBe(true);
     expect(contactedSupervisorSince([contact('2026-10-20T12:12:59.000Z'), turnStart], parent, since)).toBe(false);
     expect(contactedSupervisorSince([turnStart, contact('2026-10-20T12:12:59.000Z')], parent, since)).toBe(false);
+    // Retry repair of a pre-upgrade message written after turn.started keeps the original send time in sentAt.
+    expect(contactedSupervisorSince([turnStart, contact('2026-10-20T12:14:00.000Z', parent, '2026-10-20T12:12:59.000Z')], parent, since)).toBe(false);
+    expect(contactedSupervisorSince([turnStart, contact('2026-10-20T12:14:00.000Z', parent, since)], parent, since)).toBe(true);
     expect(contactedSupervisorSince([turnStart, contact(since, randomUUID())], parent, since)).toBe(false);
     expect(contactedSupervisorSince([turnStart, contact(since)], parent, undefined)).toBe(false);
   });

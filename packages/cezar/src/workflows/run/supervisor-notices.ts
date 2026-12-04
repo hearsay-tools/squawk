@@ -93,8 +93,9 @@ export function contactedSupervisorSince(
   if (since === undefined) return false;
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]!;
-    if (event.type === 'supervisor-contact' && event.supervisorRunId === supervisorRunId && event.ts >= since) {
-      return true;
+    if (event.type === 'supervisor-contact' && event.supervisorRunId === supervisorRunId) {
+      const contactedAt = typeof event.sentAt === 'string' ? event.sentAt : event.ts;
+      if (contactedAt >= since) return true;
     }
     if (event.type === 'turn.started') break;
   }

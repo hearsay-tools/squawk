@@ -104,6 +104,7 @@ export const supervisorContactEventSchema = runEventSchema.extend({
   type: z.literal('supervisor-contact'),
   supervisorRunId: z.uuid(),
   messageId: z.uuid().optional(),
+  sentAt: z.string().optional(),
 });
 export type SupervisorContactEvent = z.infer<typeof supervisorContactEventSchema>;
 

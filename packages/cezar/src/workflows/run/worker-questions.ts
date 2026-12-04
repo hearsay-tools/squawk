@@ -487,7 +487,9 @@ export class WorkerQuestions {
       !this.host.hasQueuedAgentInputs(worker.id);
   }
 
-  /** Whether the supervisor's inbox has reached `INBOX_LIMIT` undelivered entries. */
+  /** Whether the supervisor's inbox has reached `INBOX_LIMIT` undelivered entries. Core checks
+   *  unread inbox count directly without reading the conversation ledger (spec Decisions §5.2);
+   *  guaranteed peer replies still bypass `inboxFull` in `assertConversationCapacity`. */
   parkNoticeAtCapacity(workerId: string, waitId: string, supervisor: RunRecord): boolean {
     const undelivered = (supervisor.agentInputs ?? []).filter(entry => !entry.deliveredAt).length;
     if (undelivered < INBOX_LIMIT) return false;

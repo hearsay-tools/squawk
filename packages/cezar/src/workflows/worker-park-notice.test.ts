@@ -175,6 +175,31 @@ describe('a parked worker tells its waiting supervisor why (hearsay-tools/squawk
     expect(conversationOf(p.id).some(message => message.id === own)).toBe(false);
     expect(store.conversations.findMessage(p.id, own)?.id).toBe(own);
     expect(notices(p.id, w.id)).toEqual([]);
+
+    // Retry repair of a pre-upgrade message preserves its original createdAt as sentAt so it does
+    // not suppress the current turn's park notice.
+    const w2 = await parkedWorker(p.id, 'Parked in a later turn.');
+    const oldId = randomUUID();
+    const oldText = 'Earlier turn update.';
+    const oldCreatedAt = new Date(Date.parse(store.getRun(w2.id)!.createdAt) - 60_000).toISOString();
+    const appendEvent = store.eventLog.appendEvent.bind(store.eventLog);
+    const preUpgrade = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
+      if (runId === w2.id && event.type === 'supervisor-contact') return { seq: 0, ts: oldCreatedAt, ...event };
+      return appendEvent(runId, event);
+    });
+    await service.send(callerOf(w2.id), { id: oldId, recipientRunId: p.id, kind: 'progress', text: oldText, timeoutSeconds: 600 });
+    preUpgrade.mockRestore();
+    const latestState = conversationState(store.getRun(p.id))!;
+    store.commitConversation(p.id, {
+      ...latestState,
+      messages: latestState.messages.map(message => message.id === oldId ? { ...message, createdAt: oldCreatedAt } : message),
+    });
+    const retry = await service.send(callerOf(w2.id), { id: oldId, recipientRunId: p.id, kind: 'progress', text: oldText, timeoutSeconds: 600 });
+    expect(retry.effect).toBe('unchanged');
+    const repaired = store.eventLog.readEvents(w2.id).find(event => event.type === 'supervisor-contact' && event.messageId === oldId);
+    expect(repaired).toMatchObject({ supervisorRunId: p.id, messageId: oldId, sentAt: oldCreatedAt });
+    const w2Wait = register(p.id, [w2.id]);
+    expect(notices(p.id, w2.id)).toMatchObject([{ id: parkNoticeId(w2.id, w2Wait.id), source: 'lifecycle', parentRunId: p.id }]);
   });
 
   it('a request wait on a reply from a parked worker gets the notice via awaitsTask, and defers while input is queued', async () => {
