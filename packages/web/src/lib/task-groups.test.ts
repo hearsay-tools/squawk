@@ -283,7 +283,8 @@ describe('groupRuns', () => {
   })
 
   it('orders the sidebar sections Needs you, Working, Finished and caps them in that order (hearsay-tools/squawk#4883)', () => {
-    expect(SIDEBAR_BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished'])
+    expect(SIDEBAR_BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished', 'Archived'])
+    expect([...SIDEBAR_BUCKET_ORDER].sort()).toEqual([...BUCKET_ORDER].sort())
     const runs = [
       run({ id: 'done', status: RUN_STATUS.done }),
       run({ id: 'waiting', status: RUN_STATUS.waiting }),

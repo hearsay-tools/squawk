@@ -29,8 +29,9 @@ export type BucketLabel = 'Needs you' | 'Working' | 'Finished' | 'Archived'
 export const BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Finished', 'Working', 'Archived']
 
 /** The sidebar quick-list's order (hearsay-tools/squawk#4883): active work above finished work.
- *  `capBuckets` spends the row budget in this order too. */
-export const SIDEBAR_BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished']
+ *  `capBuckets` spends the row budget in this order too. Exhaustive like `BUCKET_ORDER`, so no
+ *  bucket's rows can drop out of `groupRuns`. */
+export const SIDEBAR_BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished', 'Archived']
 
 /**
  * Sort weight per status: needs-you first, then the pipeline in the order it will actually
