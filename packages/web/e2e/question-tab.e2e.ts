@@ -385,8 +385,34 @@ describe('the Question tab', () => {
       (value): value is true => value === true, { failure: 'Session did not focus the place the question was asked' })
   })
 
-  it('walks the tab at 390 px: Context opens the view under the header, and its card folds to read the context', () => {
+  it('walks the tab at 390 px: Question tab is reachable without scrolling, Context opens the view, and its card folds to read the context', () => {
     open(WAITING, 390, 844, 'on')
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    // Directly after Session and wholly inside the phone tab row without horizontal scrolling.
+    expect(browser.waitForValue(`(() => {
+      if (document.fonts.status !== 'loaded') return null;
+      const row = document.querySelector('[data-slot="run-tabs"]');
+      const question = row?.querySelector(${JSON.stringify(questionTab(WAITING))});
+      if (!row || !question) return null;
+      const links = [...row.querySelectorAll(':scope > a')];
+      const rowBox = row.getBoundingClientRect();
+      const qBox = question.getBoundingClientRect();
+      return {
+        index: links.indexOf(question),
+        scrollLeft: Math.round(row.scrollLeft),
+        visibleWithoutScroll: qBox.left >= rowBox.left - 1 && qBox.right <= rowBox.right + 1,
+        touchHeight: qBox.height >= 44,
+        touchWidth: qBox.width >= 44,
+      };
+    })()`)).toEqual({ index: 1, scrollLeft: 0, visibleWithoutScroll: true, touchHeight: true, touchWidth: true })
+    shootBothThemes('question-tab-session-390')
+    // Tapping the Question tab directly opens the view without scrolling the tab row.
+    browser.click(questionTab(WAITING))
+    pathname(path(WAITING, 'question'))
+    sampleView((value) => value.context !== null)
+    // Back on Session, Context opens the same Question view under the header.
+    browser.click(`[data-slot="run-tabs"] a[href="${path(WAITING)}"]`)
+    pathname(path(WAITING))
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.text(`${PINNED} [data-slot="ask-show-context"]`)).toBe('Context')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
