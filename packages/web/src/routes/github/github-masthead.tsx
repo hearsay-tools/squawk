@@ -41,8 +41,6 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
         </span>
       </span>
     ) : undefined,
-    // On a phone the top bar already names the project, and the list starts sooner without the line.
-    hideSubtitleOnMobile: true,
     secondaryActions: <GithubPageActions {...actions} compact={!isDesktop} />,
     headerExtra: listInUrl && n === undefined ? (
       <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center gap-3 md:hidden">

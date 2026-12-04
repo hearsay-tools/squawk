@@ -366,8 +366,8 @@ describe('the phone filter screen and entry rules', () => {
     expect(refresh.getAttribute('data-slot')).toBe('gh-refresh')
     expect(refresh.textContent).toBe('')
     expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
-    // The repository line is hidden below md, and every narrow sits in the one scrolling row.
-    expect(document.querySelector('[data-slot="page-header-subtitle"]')?.className).toContain('max-md:hidden')
+    // The repository line stays under the title, and every narrow sits in the one scrolling row.
+    expect(document.querySelector('[data-slot="gh-repo"]')).not.toBeNull()
     const narrows = document.querySelector('[data-slot="gh-filter-narrows"]')!
     expect(narrows.className).toContain('max-md:overflow-x-auto')
     for (const slot of ['gh-label-filter', 'gh-assigned-me', 'gh-clear-filters']) {
