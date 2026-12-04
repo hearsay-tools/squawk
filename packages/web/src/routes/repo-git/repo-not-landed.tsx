@@ -10,7 +10,7 @@ import { Sha } from '@/components/data-primitives'
 import { PageShellEmptyState, PageShellSparseFooter } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { ChangeCounts } from '@/components/diff/change-counts'
-import { BranchHistoryNotice, BranchKeptReason } from './branch-kept-reason'
+import { BranchHistoryNotice, BranchKeptReason, hasIncompleteHistory } from './branch-kept-reason'
 import { CheckIcon, CopyIcon, EllipsisIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceStatusProvider, useReferenceStatus } from '@/components/reference-status'
@@ -36,21 +36,27 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 /** The note the whole Git view shows when the forge could not answer (issue 08 §A). */
 export const NO_FORGE_NOTE = 'Squash-merged branches may show as not landed without GitHub'
 
-type Group = { key: 'no-pr' | 'pr-open' | 'deleted'; title: string; note?: string | undefined; rows: RepoBranchEntry[] }
+type Group = { key: 'no-pr' | 'pr-unknown' | 'pr-open' | 'deleted'; title: string; note?: string | undefined; rows: RepoBranchEntry[] }
 
-/** Not landed's three groups, in the board's order; an empty group is not drawn. */
-export function notLandedGroups(branches: readonly RepoBranchEntry[]): Group[] {
+/** Not landed's groups, in the board's order; an empty group is not drawn. `No pull request`
+ *  holds only branches GitHub confirmed have none: when the forge could not answer
+ *  (`prStateKnown` false) or did not return a branch's full PR history, the branch goes to
+ *  `PR status unknown` (hearsay-tools/squawk#4885). */
+export function notLandedGroups(branches: readonly RepoBranchEntry[], prStateKnown: boolean): Group[] {
   const noPr: RepoBranchEntry[] = []
+  const prUnknown: RepoBranchEntry[] = []
   const prOpen: RepoBranchEntry[] = []
   const deleted: RepoBranchEntry[] = []
   for (const entry of branches) {
     if (entry.class === 'orphan') deleted.push(entry)
     else if (entry.class !== 'not-landed') continue
     else if (entry.pr && (entry.pr.state === 'open' || entry.pr.state === 'draft')) prOpen.push(entry)
+    else if (!prStateKnown || hasIncompleteHistory(entry)) prUnknown.push(entry)
     else noPr.push(entry)
   }
   const groups: Group[] = [
     { key: 'no-pr', title: 'No pull request', note: 'nobody sees this work until you act', rows: noPr },
+    { key: 'pr-unknown', title: 'PR status unknown', note: 'GitHub could not confirm whether a pull request exists', rows: prUnknown },
     { key: 'pr-open', title: 'Pull request open', rows: prOpen },
     { key: 'deleted', title: 'Task deleted', note: 'this branch is the only copy of the work', rows: deleted },
   ]
@@ -69,8 +75,8 @@ export function retainedFinishedTasks(branches: readonly RepoBranchEntry[]): num
 
 /**
  * Git → Not landed (issue 08 §C): finished tasks whose commits are not on the base, and `cez/*`
- * branches whose task was deleted. Grouped by what the user can do about them: no PR yet, a PR
- * open, or the branch is all that is left. Nothing here can be bulk-deleted. Delete branch sits in
+ * branches whose task was deleted. Grouped by what the user can do about them: no PR yet, PR status
+ * unknown, a PR open, or the branch is all that is left. Nothing here can be bulk-deleted. Delete branch sits in
  * each row's `…` menu and asks for the branch name typed; the server re-classifies it anyway.
  */
 export function RepoNotLandedSection() {
@@ -96,7 +102,7 @@ export function RepoNotLandedSection() {
       />
     )
   }
-  const groups = notLandedGroups(branches.data.branches)
+  const groups = notLandedGroups(branches.data.branches, branches.data.prStateKnown)
   const totalNotLanded = groups.reduce((sum, group) => sum + group.rows.length, 0)
   const retained = retainedFinishedTasks(branches.data.branches)
   const retainedNote = retained > 0 ? (

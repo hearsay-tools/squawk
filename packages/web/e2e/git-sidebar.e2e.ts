@@ -357,7 +357,8 @@ describe('Git → Not landed and the branch cleanup (issue 08 §C)', () => {
     expect(browser.text(`${HEADER} h1`)).toBe('Not landed')
     expect(browser.evaluate(litJs)).toEqual(['not-landed'])
     expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="not-landed-group"]')].map((group) => [group.dataset.group, [...group.querySelectorAll('[data-slot="not-landed-row"]')].map((row) => row.dataset.branch)])`)).toEqual([
-      ['no-pr', ['cez/nl-task']],
+      // No remote, so GitHub was never asked: the branch's PR status is unknown (hearsay-tools/squawk#4885).
+      ['pr-unknown', ['cez/nl-task']],
       ['deleted', ['cez/orphan1']],
     ])
     expect(browser.count('[data-slot="git-no-forge"]')).toBe(1)
