@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { dismissWithEscape } from './contrast'
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
@@ -35,7 +36,7 @@ async function createFinishedRun(origin: string, projectId: string, task: string
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-multi-host-all-tasks-e2e-'))
-  const mainRepo = join(root, 'main', 'shared-app')
+  const mainRepo = join(root, 'main', 'shared-application-with-long-project-name')
   const remoteData = join(root, 'remote-data')
   const fakeBinDir = join(root, 'fake-bin')
   const fakeSshConfigPath = join(root, 'fake-ssh.json')
@@ -45,7 +46,7 @@ beforeAll(async () => {
   initFixtureGitRepo(mainRepo, 'Local Shared App')
 
   const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', CEZ_AUTONAME: '0' })
-  const remoteRepo = join(remoteEnv.HOME!, 'projects', 'shared-app')
+  const remoteRepo = join(remoteEnv.HOME!, 'projects', 'shared-application-with-long-project-name')
   mkdirSync(remoteRepo, { recursive: true })
   initFixtureGitRepo(remoteRepo, 'Remote Shared App')
   remoteServer = spawnFixtureServer([squawkCli, 'serve', '--no-project', '--port', '0', '--no-open'], { env: remoteEnv, stdio: 'ignore' })
@@ -71,7 +72,7 @@ beforeAll(async () => {
   sharedProjectId = remoteProjectId
   const addHost = await fetch(`${mainOrigin}/api/v1/hosts`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id: 'remote-b', label: 'Remote Lab', sshAlias: 'remote-b-ssh', port: remotePort }),
+    body: JSON.stringify({ id: 'remote-b', label: 'Remote Lab with a long descriptive host label', sshAlias: 'remote-b-ssh', port: remotePort }),
   })
   expect(addHost.status).toBe(201)
   await waitForHostState(mainOrigin, 'remote-b', 'connected')
@@ -129,6 +130,21 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
     writeFileSync(downFile, 'down', 'utf8')
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]')?.getAttribute('data-host-stale') === 'true'`)
+    // Keep remote links and folded Usage reachable at the narrowest desktop Task track.
+    browser.setViewport(1024, 900)
+    browser.click('[data-slot="task-columns-trigger"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="popover-content"]') !== null`)
+    for (const column of ['runner', 'branch', 'usage']) browser.click(`[data-column-toggle="${column}"]`)
+    dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
+    const staleRow = `[data-slot="global-task-row"][data-run-id="${liveRemoteId}"]`
+    browser.waitForFunction(`document.querySelector('${staleRow} [data-slot="task-meta-line"]').scrollWidth > document.querySelector('${staleRow} [data-slot="task-meta-line"]').clientWidth`)
+    for (const control of ['[data-slot="task-project"]', '[data-task-control="usage"]']) {
+      browser.evaluate(`document.querySelector('${staleRow} ${control}').focus()`)
+      expect(browser.waitForValue(`(() => { const control = document.querySelector('${staleRow} ${control}'); const line = control.closest('[data-slot="task-meta-line"]'); const r = control.getBoundingClientRect(); const bounds = line.getBoundingClientRect(); return document.activeElement === control && r.left >= bounds.left - 1 && r.right <= bounds.right + 1 })()`)).toBe(true)
+    }
+    browser.click(`${staleRow} [data-task-control="usage"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="task-telemetry-popover"]') !== null`)
+    dismissWithEscape(browser, { content: '[data-slot="task-telemetry-popover"]', focus: `${staleRow} [data-task-control="usage"]` })
     rmSync(downFile, { force: true })
     browser.waitForFunction(`(() => { const el = document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]'); return el !== null && el.getAttribute('data-host-stale') === null; })()`)
   }, 120_000)
