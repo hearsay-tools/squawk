@@ -4,9 +4,8 @@ import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { familyWorkers, isLiveWorker, supervisedRunsOf } from '../../runs/supervised.ts';
-import { familyRecordIdOf, supervisedReceipts, supervisorIdOf } from '../../runs/task-rights.ts';
-import type { ConversationState, RequestOutcome } from '@open-mercato/cezar-contract';
-import type { ConversationMessage } from '@open-mercato/cezar-contract/conversations';
+import { familyRecordOf, supervisedReceipts, supervisorIdOf } from '../../runs/task-rights.ts';
+import type { RequestOutcome } from '@open-mercato/cezar-contract';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { HumanWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
 import { formatAskRequestLines, type AskRequest } from '../../core/ask.ts';
@@ -14,20 +13,23 @@ import { askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import { enqueueAgentInput, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { INBOX_LIMIT, uuidFrom } from '../../core/uuid-from.ts';
-import { commitNewMessage, inboxSlotsUsed } from '../../delegation/conversations.ts';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
 import {
+  contactedSupervisorSince,
   holdNoticeId,
-  holdNoticeMessage,
-  messagedParentSince,
+  holdNoticeInput,
+  isOwnSupervisorNotice,
+  noticeIdInUseProjectionId,
+  noticeProjectionId,
   parkedByTurn,
-  parkNoticeHasLedgerRoom,
   parkNoticeId,
   parkNoticeIdInUse,
-  parkNoticeMessage,
+  parkNoticeInput,
   parkNoticeWait,
   parkingTurn,
-} from '../../delegation/park-notice.ts';
+  recordParkNoticeSkipped,
+  type SupervisorNoticeKind,
+} from './supervisor-notices.ts';
 import { workerQuestionRouting } from '../question-routing.ts';
 import { WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts';
 import { historyDeletionPending, rootFinishRequested } from './run-guards.ts';
@@ -342,71 +344,138 @@ export class WorkerQuestions {
   }
 
   /**
-   * A worker parked before finishing while its parent waits on it tells the parent why
-   * (hearsay-tools/cezarion#1327). Kept on delegation conversations until E5 S6.
+   * A supervised task parked before finishing while its supervisor waits on it tells the supervisor
+   * why through an existing `source: 'lifecycle'` inbox notice (hearsay-tools/cezarion#1327,
+   * hearsay-tools/squawk#4780). No conversation ledger write occurs.
    */
   noticeParkedWorker(workerId: string): void {
-    const worker = this.context.store.getRun(workerId);
-    if (worker?.delegation?.role !== 'worker' || worker.delegation.destroy) return;
-    const hold = usageLimitHoldOf(worker);
-    if (hold) { this.noticeHeldWorker(worker, hold); return; }
-    if (!this.parkedBeforeFinishing(worker)) return;
-    const target = this.parkNoticeTarget(worker, parkNoticeId);
+    const task = this.context.store.getRun(workerId);
+    const supervisorId = supervisorIdOf(task);
+    if (!task || supervisorId === undefined || (task.delegation?.role === 'worker' && task.delegation.destroy)) return;
+    const hold = usageLimitHoldOf(task);
+    if (hold) { this.noticeHeldWorker(task, supervisorId, hold); return; }
+    if (!this.parkedBeforeFinishing(task)) return;
+    const target = this.parkNoticeTarget(task, supervisorId, 'park');
     if (!target) return;
-    const { root, parent, parentId, state, wait } = target;
-    const turn = parkingTurn(this.context.store.eventLog.readEvents(workerId));
-    if (messagedParentSince(this.context.store.conversations, root.id, workerId, parentId, turn.startedAt) || this.parkNoticeAtCapacity(workerId, wait.id, parent, state)) return;
-    const now = new Date().toISOString();
-    const message = parkNoticeMessage({ workerRunId: workerId, parentRunId: parentId, waitId: wait.id, waits: worker.waits ?? [],
-      ...(turn.text === undefined ? {} : { lastText: turn.text }), now, redact: text => this.context.store.redaction.redactText(text) });
-    this.commitNoticeMessage(root.id, workerId, parentId, wait.id, state, message, now);
+    const { supervisor, wait, noticeId, projectionId } = target;
+    if (this.recoverOrConflictNotice(task.id, supervisorId, supervisor, wait.id, 'park', noticeId, projectionId)) return;
+    const events = this.context.store.eventLog.readEvents(workerId);
+    const turn = parkingTurn(events);
+    if (contactedSupervisorSince(events, supervisorId, turn.startedAt) || this.parkNoticeAtCapacity(workerId, wait.id, supervisor)) return;
+    const notice = parkNoticeInput({
+      workerRunId: workerId, supervisorRunId: supervisorId, waitId: wait.id, waits: task.waits ?? [],
+      ...(turn.text === undefined ? {} : { lastText: turn.text }),
+      now: new Date().toISOString(), redact: text => this.context.store.redaction.redactText(text),
+    });
+    this.enqueueSupervisorNotice(task.id, supervisorId, supervisor, wait.id, 'park', projectionId, notice);
   }
 
-  /** A worker that entered a usage-limit or provider-error hold tells its waiting supervisor so
-   *  the supervisor can wait for auto-resume or resume it immediately with another model/effort. */
-  private noticeHeldWorker(worker: RunRecord, hold: NonNullable<ReturnType<typeof usageLimitHoldOf>>): void {
-    if (worker.stopping || this.context.store.transcriptFacts.transcriptFacts(worker.id).pendingAsk ||
-      this.host.active(worker.id)?.boundary.pendingHumanAsk) return;
-    const target = this.parkNoticeTarget(worker, holdNoticeId);
+  /** A supervised task that entered a usage-limit or provider-error hold tells its waiting
+   *  supervisor so the supervisor can wait for auto-resume or resume it with another model/effort. */
+  private noticeHeldWorker(task: RunRecord, supervisorId: string, hold: NonNullable<ReturnType<typeof usageLimitHoldOf>>): void {
+    if (task.stopping || this.context.store.transcriptFacts.transcriptFacts(task.id).pendingAsk ||
+      this.host.active(task.id)?.boundary.pendingHumanAsk) return;
+    const target = this.parkNoticeTarget(task, supervisorId, 'hold');
     if (!target) return;
-    const { root, parent, parentId, state, wait } = target;
-    if (this.parkNoticeAtCapacity(worker.id, wait.id, parent, state)) return;
-    const now = new Date().toISOString();
-    const message = holdNoticeMessage({
-      workerRunId: worker.id, parentRunId: parentId, waitId: wait.id,
+    const { supervisor, wait, noticeId, projectionId } = target;
+    if (this.recoverOrConflictNotice(task.id, supervisorId, supervisor, wait.id, 'hold', noticeId, projectionId)) return;
+    if (this.parkNoticeAtCapacity(task.id, wait.id, supervisor)) return;
+    const notice = holdNoticeInput({
+      workerRunId: task.id, supervisorRunId: supervisorId, waitId: wait.id,
       reason: hold.reason, resumeAt: hold.resumeAt,
       ...(hold.error === undefined ? {} : { error: hold.error }),
-      ...atContinue.workerHoldSettings(worker),
-      now, redact: text => this.context.store.redaction.redactText(text),
+      ...atContinue.workerHoldSettings(task),
+      now: new Date().toISOString(), redact: text => this.context.store.redaction.redactText(text),
     });
-    this.commitNoticeMessage(root.id, worker.id, parentId, wait.id, state, message, now);
+    this.enqueueSupervisorNotice(task.id, supervisorId, supervisor, wait.id, 'hold', projectionId, notice);
   }
 
-  private commitNoticeMessage(rootId: string, workerId: string, parentId: string, waitId: string, state: ConversationState, message: ConversationMessage, now: string): void {
-    const input = { id: message.id, source: 'agent' as const, parentRunId: rootId, text: message.text, createdAt: now,
-      conversation: { senderRunId: workerId, recipientRunId: parentId, kind: 'progress' as const } };
-    if (!commitNewMessage(this.context.store, rootId, { ...state, messages: [...state.messages, message] }, { recipientRunId: parentId, input }, () => parkNoticeIdInUse(this.context.store, workerId, waitId))) return;
-    this.host.deliverConversationInput(parentId);
+  /** Crash recovery and ID-collision check before enqueueing a park/hold notice. Returns true when
+   *  `supervisor.agentInputs` already holds `noticeId` (either our own notice needing its lost
+   *  projection repaired, or another task's colliding message). */
+  private recoverOrConflictNotice(
+    taskId: string,
+    supervisorId: string,
+    supervisor: RunRecord,
+    waitId: string,
+    kind: SupervisorNoticeKind,
+    noticeId: string,
+    projectionId: string,
+  ): boolean {
+    const existing = supervisor.agentInputs?.find(entry => entry.id === noticeId);
+    if (!existing) return false;
+    if (isOwnSupervisorNotice(existing, taskId, supervisorId)) {
+      if (!this.context.store.eventLog.hasProjection(taskId, projectionId)) {
+        this.context.store.eventLog.appendEvent(taskId, {
+          type: 'supervisor-notice', kind, projectionId, waitId, supervisorRunId: supervisorId, noticeId,
+        });
+      }
+      this.host.deliverConversationInput(supervisorId);
+      return true;
+    }
+    parkNoticeIdInUse(this.context.store, taskId, waitId, kind);
+    return true;
   }
 
-  /** Where a parked worker's notice goes: the task that started it, when that task waits on it and
-   *  can read it. The family record holds the ledger. */
-  private parkNoticeTarget(worker: RunRecord, noticeIdFor: (workerId: string, waitId: string) => string) {
-    this.context.store.compactConversation(familyRecordIdOf(worker)!);
-    const root = this.context.store.getRun(familyRecordIdOf(worker)!);
-    const parentId = supervisorIdOf(worker)!;
-    const parent = this.context.store.getRun(parentId);
-    if (root?.delegation?.role !== 'root' || !parent || !this.supervisorTakesMessages(parent) ||
-      !supervisedReceipts(root, parentId).some(receipt => receipt.workerId === worker.id && !receipt.deletion)) return undefined;
-    const state = root.delegation.conversation ?? { messages: [], outcomes: [] };
-    const wait = parkNoticeWait(worker.id, parent.waits ?? [], id => this.context.store.conversations.findMessage(root.id, id), noticeIdFor);
-    return wait ? { root, parent, parentId, state, wait } : undefined;
+  private enqueueSupervisorNotice(
+    taskId: string,
+    supervisorId: string,
+    supervisor: RunRecord,
+    waitId: string,
+    kind: SupervisorNoticeKind,
+    projectionId: string,
+    notice: AgentInput,
+  ): void {
+    try {
+      const nextInputs = enqueueAgentInput(supervisor, notice);
+      this.context.store.commitAgentInputs(supervisorId, nextInputs);
+    } catch (error) {
+      if (error instanceof DelegationPolicyError && error.code === 'capacity_limit') {
+        recordParkNoticeSkipped(this.context.store, taskId, waitId);
+        return;
+      }
+      if (error instanceof DelegationPolicyError && error.code === 'invalid_input') {
+        parkNoticeIdInUse(this.context.store, taskId, waitId, kind);
+        return;
+      }
+      console.warn(`[hsq] supervisor ${kind} notice not queued: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    if (!this.context.store.eventLog.hasProjection(taskId, projectionId)) {
+      this.context.store.eventLog.appendEvent(taskId, {
+        type: 'supervisor-notice', kind, projectionId, waitId, supervisorRunId: supervisorId, noticeId: notice.id,
+      });
+    }
+    this.host.deliverConversationInput(supervisorId);
   }
 
-  /** The task that started a worker can still read a message from it. */
+  /** Where a parked or held task's notice goes: its direct supervisor (`supervisorIdOf`), when that
+   *  supervisor waits on it and can read inbox notices, and neither row is owned by another process. */
+  private parkNoticeTarget(task: RunRecord, supervisorId: string, kind: SupervisorNoticeKind) {
+    if (historyDeletionPending(this.context.store, task.id) || rootFinishRequested(this.context.store, task.id)) return undefined;
+    if (this.context.store.claims.writeRefusal(task.id) || this.context.store.claims.writeRefusal(supervisorId)) return undefined;
+    const supervisor = this.context.store.getRun(supervisorId);
+    if (!supervisor || !this.supervisorTakesMessages(supervisor)) return undefined;
+    if (task.delegation?.role === 'worker') {
+      const root = familyRecordOf(task, id => this.context.store.getRun(id));
+      if (!root || !supervisedReceipts(root, supervisorId).some(receipt => receipt.workerId === task.id && !receipt.deletion)) return undefined;
+    }
+    const wait = parkNoticeWait(task.id, supervisor.waits ?? [], this.context.store, candidate =>
+      this.context.store.eventLog.hasProjection(task.id, noticeProjectionId(kind, candidate.id)) ||
+      this.context.store.eventLog.hasProjection(task.id, noticeIdInUseProjectionId(kind, candidate.id)));
+    if (!wait) return undefined;
+    const noticeId = kind === 'hold' ? holdNoticeId(task.id, wait.id) : parkNoticeId(task.id, wait.id);
+    const projectionId = noticeProjectionId(kind, wait.id);
+    return { supervisor, wait, noticeId, projectionId };
+  }
+
+  /** The supervisor can still read inbox notices from a task it supervises. */
   private supervisorTakesMessages(supervisor: RunRecord): boolean {
-    if (supervisor.delegation?.role !== 'worker') return this.parentTakesMessages(supervisor);
-    return ['queued', 'running', 'waiting'].includes(supervisor.status) && !supervisor.stopping && !supervisor.delegation.destroy &&
+    return supervisor.delegation?.role !== 'invalid' &&
+      ['queued', 'running', 'waiting'].includes(supervisor.status) &&
+      !supervisor.stopping &&
+      !(supervisor.delegation?.role === 'worker' && supervisor.delegation.destroy) &&
+      !rootFinishRequested(this.context.store, supervisor.id) &&
       !historyDeletionPending(this.context.store, supervisor.id);
   }
 
@@ -418,13 +487,11 @@ export class WorkerQuestions {
       !this.host.hasQueuedAgentInputs(worker.id);
   }
 
-  /** The ledger and the parent's inbox keep room as `service.send` counts it. */
-  parkNoticeAtCapacity(workerId: string, waitId: string, parent: RunRecord, state: ConversationState): boolean {
-    if (parkNoticeHasLedgerRoom(state) && inboxSlotsUsed(parent) < INBOX_LIMIT) return false;
-    const projectionId = `park-notice-skipped:${waitId}`;
-    if (!this.context.store.eventLog.hasProjection(workerId, projectionId)) {
-      this.context.store.eventLog.appendEvent(workerId, { type: 'note', tone: 'warning', projectionId, message: 'Parked, but the parent conversation is at capacity: no park notice was sent.' });
-    }
+  /** Whether the supervisor's inbox has reached `INBOX_LIMIT` undelivered entries. */
+  parkNoticeAtCapacity(workerId: string, waitId: string, supervisor: RunRecord): boolean {
+    const undelivered = (supervisor.agentInputs ?? []).filter(entry => !entry.deliveredAt).length;
+    if (undelivered < INBOX_LIMIT) return false;
+    recordParkNoticeSkipped(this.context.store, workerId, waitId);
     return true;
   }
 
@@ -528,12 +595,6 @@ export class WorkerQuestions {
       const ask = this.context.store.transcriptFacts.transcriptFacts(run.id).pendingAsk;
       if (ask) this.closeQuestion(run.id, ask.seq, 'parent-stopped');
     }
-  }
-
-  /** The parent can still read a message from its worker. */
-  parentTakesMessages(parent: RunRecord): boolean {
-    return parent.delegation?.role === 'root' && ['queued', 'running', 'waiting'].includes(parent.status) && !parent.stopping &&
-      !rootFinishRequested(this.context.store, parent.id) && !historyDeletionPending(this.context.store, parent.id);
   }
 
   /** A worker that ended a second turn with no wait or done after its no-wait nudge asks its

@@ -7,7 +7,13 @@ import type { ConversationMessage } from '@open-mercato/cezar-contract';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { holdNoticeId, parkNoticeId } from '../delegation/park-notice.ts';
+import { workerOperationSchema } from '@open-mercato/cezar-contract/delegation';
+import {
+  holdNoticeId,
+  noticeProjectionId,
+  parkNoticeId,
+  parkNoticeSkippedProjectionId,
+} from './run/supervisor-notices.ts';
 import { projectConversationEvents } from '../delegation/conversations.ts';
 import { CONVERSATION_ARCHIVE_THRESHOLD } from '../runs/conversation-compaction.ts';
 import { conversationOf as conversationState } from '../runs/task-rights.ts';
@@ -18,17 +24,19 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
 
-/** hearsay-tools/cezarion#1327: the single-runner paths of the park notice. The BUILT_IN_RUNNER_IDS cells
- *  U3n, U3r and U3d (`waits-parity-mixed-cells.testkit.ts`) pin it on every native wire. */
-describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1327)', { timeout: 45_000 }, () => {
+/** hearsay-tools/cezarion#1327, hearsay-tools/squawk#4780: single-runner paths of relation-based
+ *  `source: 'lifecycle'` park and hold notices. The BUILT_IN_RUNNER_IDS cells U3n, U3r and U3d
+ *  (`waits-parity-mixed-cells.testkit.ts`) pin it on every native wire. */
+describe('a parked worker tells its waiting supervisor why (hearsay-tools/squawk#4780)', { timeout: 45_000 }, () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   useWorkerWaitFixture();
   const conversationOf = (id: string): ConversationMessage[] => {
     const delegation = store.getRun(id)?.delegation;
     return delegation?.role === 'root' ? delegation.conversation?.messages ?? [] : [];
   };
-  const notices = (parentId: string, workerId: string) => conversationOf(parentId).filter(message =>
-    message.senderRunId === workerId && message.kind === 'progress' && message.text.startsWith(`Squawk notice: `));
+  const notices = (supervisorId: string, workerId: string) => (store.getRun(supervisorId)?.agentInputs ?? []).filter(input =>
+    input.source === 'lifecycle' && input.purpose === undefined && !input.conversation &&
+    input.text.startsWith(`Squawk notice: your worker ${workerId} `));
   const parked = (id: string) => store.getRun(id)?.status === 'waiting';
   const turnEnds = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'turn-end').length;
   /** A root parent, parked, that may message its workers, with a delegation service for both. */
@@ -46,43 +54,51 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     return w;
   }
 
-  it('posts the notice a crash lost before its commit when recovery runs, with no live session', async () => {
+  it('posts the notice a crash lost before enqueue on recovery, and does not double it if a crash lost only the projection', async () => {
     const { p } = await family();
     const w = await worker(p.id, `${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'Re-check the load run.' })} ${thenSay('Waiting on the load run.')}`);
     const wait = register(p.id, [w.id]);
-    // The crash: the worker parks, and its notice is never committed.
-    const commit = store.commitConversation.bind(store);
-    const lostNotice = vi.spyOn(store, 'commitConversation').mockImplementation((...args) => {
-      if (args[2]?.input.text.startsWith(`Squawk notice: `)) return;
-      return commit(...args);
+    const expectedId = parkNoticeId(w.id, wait.id);
+    // Crash 1: the worker parks, and its notice fails before enqueue (so neither inbox nor projection commits).
+    const commitInputs = store.commitAgentInputs.bind(store);
+    const lostEnqueue = vi.spyOn(store, 'commitAgentInputs').mockImplementation((id, inputs) => {
+      if (id === p.id && inputs.some(entry => entry.id === expectedId)) throw new Error('simulated crash before enqueue');
+      return commitInputs(id, inputs);
     });
     manager.enqueueOwnedRun(w.id);
     await until(() => parked(w.id) && (store.getRun(w.id)?.waits ?? []).some(entry => entry.kind === 'timer' && entry.phase === 'open'), () => timeline(w.id));
     expect(notices(p.id, w.id)).toEqual([]);
-    expect(lostNotice.mock.calls.some(args => args[2]?.input.conversation?.senderRunId === w.id)).toBe(true);
-    // Recovery finalizes the parked worker's execution, and the worker still parked by its own turn
-    // (hearsay-tools/squawk#3502).
+    expect(lostEnqueue.mock.calls.some(([id, inputs]) => id === p.id && inputs.some(entry => entry.id === expectedId))).toBe(true);
+    // Recovery finalizes the parked worker's execution and enqueues the notice once.
     await restart(false, undefined, eventCheckpoint());
     expect(store.workerExecutions.readWorkerExecution(w.id)?.phase).toBe('complete');
     await until(() => notices(p.id, w.id).length > 0, () => timeline(w.id));
     const [notice, ...more] = notices(p.id, w.id);
     expect(more).toEqual([]);
-    expect(notice).toMatchObject({ id: parkNoticeId(w.id, wait.id), recipientRunId: p.id, state: 'accepted' });
+    expect(notice).toMatchObject({ id: expectedId, source: 'lifecycle', parentRunId: p.id });
     expect(notice!.text).toMatch(/It waits on: timer [0-9a-f-]+ at \S+ \(Re-check the load run\.\)/);
     expect(notice!.text).toContain('Its last message:\n');
-    // The mock emits the tool envelope as assistant text before thenSay. Its additive
-    // receipt now fills the bounded excerpt; recovery must retain that last message.
     expect(notice!.text).toContain('Registered. End your turn to wait');
     expect(notice!.text).toContain('…');
-    // The parent's input commits with the message.
-    expect(store.getRun(p.id)?.agentInputs?.filter(input => input.id === notice!.id)).toEqual([
-      expect.objectContaining({ conversation: { senderRunId: w.id, recipientRunId: p.id, kind: 'progress' } })]);
-    // Recovery again finds the same message and posts nothing more.
+    expect(conversationOf(p.id).filter(message => message.id === expectedId)).toEqual([]);
+    expect(store.eventLog.hasProjection(w.id, noticeProjectionId('park', wait.id))).toBe(true);
+    // Crash 2: simulate a crash between inbox enqueue and projection append by stripping the
+    // projection event from the worker's log before restarting; recovery repairs the projection
+    // without doubling the supervisor's inbox entry.
+    const events = eventCheckpoint();
+    for (const [path, content] of events) {
+      events.set(path, content.split('\n').filter(line => !line.includes(noticeProjectionId('park', wait.id))).join('\n'));
+    }
+    await restart(false, undefined, events);
+    expect(notices(p.id, w.id)).toHaveLength(1);
+    expect(store.getRun(p.id)?.agentInputs?.filter(entry => entry.id === expectedId)).toHaveLength(1);
+    expect(store.eventLog.hasProjection(w.id, noticeProjectionId('park', wait.id))).toBe(true);
+    // Recovery again finds the projection and posts nothing more.
     await restart();
     expect(notices(p.id, w.id)).toHaveLength(1);
   });
 
-  it('sends one hold notice for a worker on an auto-resume hold, and recovery does not duplicate it', async () => {
+  it('sends one hold notice for a worker on an auto-resume hold, reports held multi-step settings, and recovery does not duplicate it', async () => {
     vi.stubEnv('CEZ_MOCK_LIMIT_RESET_SECONDS', '3600');
     const { p } = await family();
     const w = await worker(p.id, 'mock:limit Waiting on the account.');
@@ -92,20 +108,15 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     await until(() => notices(p.id, w.id).length > 0, () => timeline(w.id));
     const [notice, ...more] = notices(p.id, w.id);
     expect(more).toEqual([]);
-    expect(notice).toMatchObject({ id: holdNoticeId(w.id, wait.id), recipientRunId: p.id, state: 'accepted' });
+    expect(notice).toMatchObject({ id: holdNoticeId(w.id, wait.id), source: 'lifecycle', parentRunId: p.id });
     expect(notice!.text).toContain('hit a usage limit and is on hold until');
     expect(notice!.text).toContain(`worker resume ${w.id}`);
     expect(notice!.text).toContain('[--model <model>] [--effort <level>]');
-    // Recovery's sweep keeps the single notice and posts no duplicate.
-    await restart(false, undefined, eventCheckpoint());
-    expect(store.getRun(w.id)).toMatchObject({ status: RUN_STATUS.waiting, autoResumeAt: expect.any(String) });
-    expect(notices(p.id, w.id)).toHaveLength(1);
-  });
-
-  it('reports the held step runner, model and effort in a multi-step worker hold notice', async () => {
-    const { p } = await family();
-    const w = await worker(p.id, 'multi-step');
-    fixtureUpdateRun(w.id, {
+    expect(conversationOf(p.id).filter(message => message.id === holdNoticeId(w.id, wait.id))).toEqual([]);
+    expect(store.eventLog.hasProjection(w.id, noticeProjectionId('hold', wait.id))).toBe(true);
+    // Multi-step worker hold notice on the same parent reports the held step's runner, model and effort.
+    const multi = await worker(p.id, 'multi-step');
+    fixtureUpdateRun(multi.id, {
       status: RUN_STATUS.waiting,
       runner: 'codex',
       model: 'gpt-5.1-codex',
@@ -122,95 +133,95 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
       },
       workflowCursor: { mode: 'resume', stepId: 'review' },
     });
-    store.addStep(w.id, { id: 'review', name: 'Review', kind: STEP_KIND.agent });
-    store.updateStep(w.id, 'review', { status: STEP_STATUS.failed, backend: 'claude' });
-    const wait = register(p.id, [w.id]);
-    const [notice] = notices(p.id, w.id);
-    expect(notice).toMatchObject({ id: holdNoticeId(w.id, wait.id) });
-    expect(notice!.text).toContain('Current settings: runner: claude, model: opus, effort: high.');
-    expect(notice!.text).not.toContain('gpt-5.1-codex');
+    store.addStep(multi.id, { id: 'review', name: 'Review', kind: STEP_KIND.agent });
+    store.updateStep(multi.id, 'review', { status: STEP_STATUS.failed, backend: 'claude' });
+    const multiWait = register(p.id, [multi.id]);
+    const [multiNotice] = notices(p.id, multi.id);
+    expect(multiNotice).toMatchObject({ id: holdNoticeId(multi.id, multiWait.id), source: 'lifecycle', parentRunId: p.id });
+    expect(multiNotice!.text).toContain('Current settings: runner: claude, model: opus, effort: high.');
+    expect(multiNotice!.text).not.toContain('gpt-5.1-codex');
+    // Recovery's sweep keeps the single notice and posts no duplicate.
+    await restart(false, undefined, eventCheckpoint());
+    expect(store.getRun(w.id)).toMatchObject({ status: RUN_STATUS.waiting, autoResumeAt: expect.any(String) });
+    expect(notices(p.id, w.id)).toHaveLength(1);
+    expect(notices(p.id, multi.id)).toHaveLength(1);
   });
 
-  it('sends no notice when the turn that parked already messaged the parent', async () => {
+  // hearsay-tools/squawk#4192, hearsay-tools/squawk#4780: `supervisor-contact` on the worker's event
+  // log suppresses a duplicate park notice even after ledger compaction archives the message.
+  it('sends no notice when the turn that parked emitted supervisor-contact, including after ledger compaction', async () => {
     const { p, service, callerOf } = await family();
     const w = await parkedWorker(p.id, 'Parked after reporting.');
     const own = randomUUID();
     await service.send(callerOf(w.id), { id: own, recipientRunId: p.id, kind: 'progress', text: 'I wait on the CI run of PR 12.', timeoutSeconds: 600 });
-    register(p.id, [w.id]);
-    expect(conversationOf(p.id).filter(message => message.senderRunId === w.id).map(message => message.id)).toEqual([own]);
-  });
-
-  // hearsay-tools/squawk#4192 review: compaction before the notice moves the turn's own message to
-  // the archive; the suppression still finds it there.
-  it('sends no notice when the turn that parked already messaged the parent and that message is archived', async () => {
-    const { p, service, callerOf } = await family();
-    const w = await parkedWorker(p.id, 'Parked after reporting.');
-    const own = randomUUID();
-    await service.send(callerOf(w.id), { id: own, recipientRunId: p.id, kind: 'progress', text: 'I wait on the CI run of PR 12.', timeoutSeconds: 600 });
+    expect(store.eventLog.readEvents(w.id).some(event => event.type === 'supervisor-contact' && event.supervisorRunId === p.id && event.messageId === own)).toBe(true);
+    // Before compaction: suppressed.
+    const firstWait = register(p.id, [w.id]);
+    expect(notices(p.id, w.id)).toEqual([]);
+    expect(store.eventLog.hasProjection(w.id, noticeProjectionId('park', firstWait.id))).toBe(false);
+    // Compact the ledger so `own` moves to the archive.
     const input = store.getRun(p.id)?.agentInputs?.find(entry => entry.id === own);
     if (!input?.deliveredAt) store.commitOutcome(p.id, { kind: 'delivered', inputIds: [own], at: new Date().toISOString() });
-    // A threshold-size ledger of settled parent-to-worker history, older than the activity window.
     const createdAt = new Date(Date.parse(store.getRun(w.id)!.createdAt) - 60_000).toISOString();
     const state = conversationState(store.getRun(p.id)) ?? { messages: [], outcomes: [] };
     store.commitConversation(p.id, { ...state, messages: [...state.messages, ...Array.from({ length: CONVERSATION_ARCHIVE_THRESHOLD }, (_, n): ConversationMessage =>
       ({ id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, kind: 'progress', text: `m${n}`, createdAt, requestHash: 'a'.repeat(64), state: 'accepted' }))] });
     projectConversationEvents(store, store.getRun(p.id)!);
-    // The worker's own message ages past the activity window before the parent registers its wait.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
     try {
+      store.compactConversation(p.id);
       register(p.id, [w.id]);
     } finally { vi.useRealTimers(); }
     expect(conversationOf(p.id).some(message => message.id === own)).toBe(false);
     expect(store.conversations.findMessage(p.id, own)?.id).toBe(own);
     expect(notices(p.id, w.id)).toEqual([]);
-    expect(store.conversations.findMessage(p.id, parkNoticeId(w.id, store.getRun(p.id)!.waits!.at(-1)!.id))).toBeUndefined();
   });
 
-  it('a request wait on a reply from a parked worker gets the notice', async () => {
+  it('a request wait on a reply from a parked worker gets the notice via awaitsTask, and defers while input is queued', async () => {
     const { p, service, callerOf } = await family();
     const w = await parkedWorker(p.id, 'Parked before the request.');
+    // Part 1: request already delivered and worker parked again without replying.
     const request = randomUUID();
     const turns = turnEnds(w.id);
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     await service.send(callerOf(p.id), { id: request, recipientRunId: w.id, kind: 'request', text: messagesPrompt('claude', ['Read it; still blocked.']), timeoutSeconds: 600 });
-    // The request runs as the worker's next turn, which parks again without a reply.
     await until(() => turnEnds(w.id) > turns && parked(w.id), () => timeline(w.id));
     expect(notices(p.id, w.id)).toEqual([]);
     const wait = manager.registerWorkerListWait(p.id, { requestIds: [request], timeoutSeconds: 600 }, 'cez-worker-wait');
     const [notice, ...more] = notices(p.id, w.id);
     expect(more).toEqual([]);
-    expect(notice).toMatchObject({ id: parkNoticeId(w.id, wait.id) });
+    expect(notice).toMatchObject({ id: parkNoticeId(w.id, wait.id), source: 'lifecycle', parentRunId: p.id });
     expect(notice!.text).toContain('Its last message:\nRead it; still blocked.');
-  });
+    expect(conversationOf(p.id).filter(message => message.id === parkNoticeId(w.id, wait.id))).toEqual([]);
 
-  it('a worker with queued input sends no notice when the wait opens, and the turn that takes the input sends it at its park', async () => {
-    const { p, service, callerOf } = await family();
-    const w = await parkedWorker(p.id, 'Parked before the request.');
-    // The scheduler holds the request, so it stays queued on the parked worker.
+    // Part 2: a worker with queued input sends no notice when the wait opens, and the turn that takes it sends it at its park.
+    const w2 = await parkedWorker(p.id, 'Parked before second request.');
     const cap = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
     const projectCap = vi.spyOn(semaphore, 'projectMaxParallel').mockReturnValue(0);
-    const request = randomUUID();
+    const request2 = randomUUID();
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-    await service.send(callerOf(p.id), { id: request, recipientRunId: w.id, kind: 'request', text: messagesPrompt('claude', ['Took the request; still blocked.']), timeoutSeconds: 600 });
-    const wait = manager.registerWorkerListWait(p.id, { requestIds: [request], timeoutSeconds: 600 }, 'cez-worker-wait');
-    expect(notices(p.id, w.id)).toEqual([]);
-    expect(store.getRun(w.id)?.agentInputs?.some(input => input.id === request && !input.deliveredAt)).toBe(true);
+    await service.send(callerOf(p.id), { id: request2, recipientRunId: w2.id, kind: 'request', text: messagesPrompt('claude', ['Took the request; still blocked.']), timeoutSeconds: 600 });
+    const wait2 = manager.registerWorkerListWait(p.id, { requestIds: [request2], timeoutSeconds: 600 }, 'cez-worker-wait');
+    expect(notices(p.id, w2.id)).toEqual([]);
+    expect(store.getRun(w2.id)?.agentInputs?.some(input => input.id === request2 && !input.deliveredAt)).toBe(true);
     cap.mockRestore(); projectCap.mockRestore();
     await semaphore.release();
-    await until(() => notices(p.id, w.id).length > 0 && parked(w.id), () => timeline(w.id));
-    const [notice, ...more] = notices(p.id, w.id);
-    expect(more).toEqual([]);
-    expect(notice).toMatchObject({ id: parkNoticeId(w.id, wait.id) });
-    expect(notice!.text).toContain('Its last message:\nTook the request; still blocked.');
+    await until(() => notices(p.id, w2.id).length > 0 && parked(w2.id), () => timeline(w2.id));
+    const [notice2, ...more2] = notices(p.id, w2.id);
+    expect(more2).toEqual([]);
+    expect(notice2).toMatchObject({ id: parkNoticeId(w2.id, wait2.id), source: 'lifecycle', parentRunId: p.id });
+    expect(notice2!.text).toContain('Its last message:\nTook the request; still blocked.');
   });
 
   // hearsay-tools/cezarion#1990 review: a peer that sends first under the notice's deterministic ID.
   it('a peer message that took the notice ID first sends no notice and notes it on the worker once', async () => {
     const { p, service, callerOf } = await family();
-    const commit = store.commitConversation.bind(store);
-    const notify = vi.spyOn(store, 'commitConversation').mockImplementation((...args) => {
-      if (args[2]?.input.text.startsWith(`Squawk notice: `)) return;
-      return commit(...args);
+    const commitInputs = store.commitAgentInputs.bind(store);
+    const notify = vi.spyOn(store, 'commitAgentInputs').mockImplementation((id, inputs) => {
+      if (id === p.id && inputs.some(entry => entry.source === 'lifecycle' && entry.text.startsWith('Squawk notice: '))) {
+        throw new Error('simulated lost enqueue before peer send');
+      }
+      return commitInputs(id, inputs);
     });
     const w = await parkedWorker(p.id, 'Parked behind a peer.');
     const wait = register(p.id, [w.id]);
@@ -218,7 +229,7 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner: 'claude', steps: [] });
     setRunStatus(store, peer.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     await service.send(callerOf(peer.id), { id, recipientRunId: p.id, kind: 'progress', text: 'Peer progress first', timeoutSeconds: 600 });
-    expect(notify.mock.calls.some(args => args[2]?.input.conversation?.senderRunId === w.id)).toBe(true);
+    expect(notify.mock.calls.some(([runId, inputs]) => runId === p.id && inputs.some(entry => entry.id === id))).toBe(true);
     notify.mockRestore();
     register(p.id, [(await worker(p.id)).id]);
     register(p.id, [(await worker(p.id)).id]);
@@ -228,27 +239,10 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
       expect.objectContaining({ text: 'Peer progress first', conversation: expect.objectContaining({ senderRunId: peer.id, relationship: 'peer' }) })]);
   });
 
-  it('an open peer request holding the parent\'s last inbox slot sends no notice, and the peer\'s reply still fits', async () => {
-    const { p, service, callerOf } = await family();
-    const now = new Date().toISOString();
-    fixtureUpdateRun(p.id, { agentInputs: Array.from({ length: 31 }, () => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: 'queued', createdAt: now })) });
-    const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner: 'claude', steps: [] });
-    setRunStatus(store, peer.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
-    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-    const request = await service.send(callerOf(p.id), { id: randomUUID(), recipientRunId: peer.id, kind: 'request', text: 'Which versions?', timeoutSeconds: 600 });
-    const w = await parkedWorker(p.id, 'Parked beside a held slot.');
-    register(p.id, [w.id]);
-    expect(notices(p.id, w.id)).toEqual([]);
-    expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'note' && String(event.message).includes('no park notice was sent'))).toHaveLength(1);
-    const reply = await service.send(callerOf(peer.id), { id: randomUUID(), recipientRunId: p.id, kind: 'reply', requestId: request.message.id, text: 'zod 4', timeoutSeconds: 600 });
-    expect(reply.outcome).toMatchObject({ status: 'replied' });
-    expect(store.getRun(p.id)?.agentInputs?.filter(input => !input.deliveredAt)).toHaveLength(32);
-  });
-
-  it('a full parent inbox sends no notice and notes it on the worker once', async () => {
+  it('a full supervisor inbox records park-notice-skipped once and sends no notice', async () => {
     const { p } = await family();
     const now = new Date().toISOString();
-    // 32 undelivered plain inputs fill the parent's inbox; nothing wakes it.
+    // 32 undelivered plain inputs fill the supervisor's inbox; nothing wakes it.
     fixtureUpdateRun(p.id, { agentInputs: Array.from({ length: 32 }, () => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text: 'queued', createdAt: now })) });
     const w = await parkedWorker(p.id, 'Parked with a full inbox.');
     const wait = register(p.id, [w.id]);
@@ -256,6 +250,30 @@ describe('a parked worker tells its waiting parent why (hearsay-tools/cezarion#1
     register(p.id, [(await worker(p.id)).id]);
     expect(store.getRun(p.id)?.waits?.find(entry => entry.id === wait.id)?.phase).toBe('open');
     expect(notices(p.id, w.id)).toEqual([]);
+    expect(store.eventLog.hasProjection(w.id, parkNoticeSkippedProjectionId(wait.id))).toBe(true);
     expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'note' && String(event.message).includes('no park notice was sent'))).toHaveLength(1);
+  });
+
+  it('sends a sub-worker park notice directly to its supervising worker, not the root', async () => {
+    const { p } = await family();
+    // Supervising worker W: starts, parks, and holds permissions to wait on its own sub-worker.
+    const w = await parkedWorker(p.id, 'Supervising worker parked.');
+    store.commitDelegation([{
+      id: w.id,
+      delegation: { ...w.delegation!, permissions: [...workerOperationSchema.options], spawnGrant: { kinds: ['shared'], live: 2 } } as never,
+    }]);
+    // Sub-worker S supervised by W (not root P).
+    const sub = await parkedWorker(w.id, 'Sub-worker parked waiting for instructions.');
+    expect(store.getRun(sub.id)?.supervisorRunId).toBe(w.id);
+    const wait = register(w.id, [sub.id]);
+    await until(() => notices(w.id, sub.id).length > 0, () => timeline(sub.id));
+    const [notice, ...more] = notices(w.id, sub.id);
+    expect(more).toEqual([]);
+    expect(notice).toMatchObject({ id: parkNoticeId(sub.id, wait.id), source: 'lifecycle', parentRunId: w.id });
+    expect(notice!.text).toContain('Its last message:\nSub-worker parked waiting for instructions.');
+    expect(store.eventLog.hasProjection(sub.id, noticeProjectionId('park', wait.id))).toBe(true);
+    // Root receives no notice for the sub-worker, and no conversation ledger row is written.
+    expect(notices(p.id, sub.id)).toEqual([]);
+    expect(conversationOf(p.id).filter(message => message.id === parkNoticeId(sub.id, wait.id))).toEqual([]);
   });
 });
