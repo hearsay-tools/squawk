@@ -40,8 +40,8 @@ interface RunSettlementHost {
   move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
   dropActive(id: string): void;
   saveWorktree(id: string, state: ActiveRun, reason: AutosaveReason): Promise<void>;
-  settleSuccess(id: string, durableRootFinish?: boolean, keepStepId?: string): Promise<void>;
-  deferParentCompletion(id: string): boolean;
+  settleSuccess(id: string, durableRootFinish?: boolean, keepStepId?: string, humanFinish?: boolean): Promise<void>;
+  deferParentCompletion(id: string, humanFinish?: boolean): boolean;
   closingWakeDecision(id: string, holds: boolean, cancelled: boolean, error: string | undefined): 'park' | 'settle' | 'capped';
   cleanCloseFailsDelivery(id: string, state: ActiveRun): boolean;
   preserveRunAfterDisposal(id: string, state: ActiveRun): boolean;
@@ -395,14 +395,14 @@ export class RunSettlement {
    * OFF) AND the run is not autonomous. Autonomous runs — and runs with the gate
    * off — settle straight to `done`, leaving the diff in the worktree untouched.
    */
-  async settleSuccess(runId: string, durableRootFinish = false, keepStepId?: string): Promise<void> {
-    return this.context.work.track('settleSuccess', this.settleSuccessWork(runId, durableRootFinish, keepStepId));
+  async settleSuccess(runId: string, durableRootFinish = false, keepStepId?: string, humanFinish = false): Promise<void> {
+    return this.context.work.track('settleSuccess', this.settleSuccessWork(runId, durableRootFinish, keepStepId, humanFinish));
   }
 
-  private async settleSuccessWork(runId: string, durableRootFinish = false, keepStepId?: string): Promise<void> {
+  private async settleSuccessWork(runId: string, durableRootFinish = false, keepStepId?: string, humanFinish = false): Promise<void> {
     const state = this.host.active.get(runId);
     const continuationGeneration = this.host.generation(runId);
-    if (this.host.deferParentCompletion(runId)) return;
+    if (this.host.deferParentCompletion(runId, humanFinish)) return;
     const run = this.context.store.getRun(runId);
     let review = false;
     if (run?.worktreePath && existsSync(run.worktreePath)) {
@@ -417,7 +417,7 @@ export class RunSettlement {
       return;
     }
     // A worker's accepted continuation or a new child can defer parent completion.
-    if (this.host.deferParentCompletion(runId)) return;
+    if (this.host.deferParentCompletion(runId, humanFinish)) return;
     if (durableRootFinish) {
       // A later explicit cancellation wins over a slow diff. Publication/cascade
       // follows the atomic terminal/step checkpoint, never the other way around.

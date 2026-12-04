@@ -163,15 +163,17 @@ export class RunFinish {
     step('retire-wake', () => this.host.retireEmptyWake(runId));
   }
 
-  completionRefusal(runId: string): CompletionRefusal | undefined { return completionGateReads.completionRefusal(this.context, this.completionGateHost, runId); }
+  completionRefusal(runId: string, options?: { humanFinish?: boolean }): CompletionRefusal | undefined {
+    return completionGateReads.completionRefusal(this.context, this.completionGateHost, runId, options);
+  }
 
   /** The read-only verdict and explicit Finish share this decision. Operational failures
    * (for example a failed durable write) are still handled at execution time. */
   private finishDecision(runId: string):
     { action: 'session' | 'root' | 'waiting' | 'review' } | { reason: string; warn?: boolean } { return completionGateReads.finishDecision(this.context, this.completionGateHost, runId); }
 
-  deferParentCompletion(runId: string): boolean {
-    const gate = this.completionGate(runId);
+  deferParentCompletion(runId: string, humanFinish = false): boolean {
+    const gate = this.completionGate(runId, humanFinish);
     if (gate === 'accept') return false;
     const state = this.completionGateHost.active.get(runId);
     // Mid-turn, the live turn end takes its done to the gate itself, behind owed input and waits.
@@ -184,7 +186,7 @@ export class RunFinish {
   /** The completion gate for a root's done: `accept`; a refusal a live session takes as its turn
    *  end's (`settleTurn`); or `held` when the gate settled it itself: a stopped root, a refusal
    *  queued for a closed session, or a pending human question that parks for the user. */
-  completionGate(runId: string): 'accept' | 'held' | CompletionRefusal {
+  completionGate(runId: string, humanFinish = false): 'accept' | 'held' | CompletionRefusal {
     let parent = this.context.store.getRun(runId);
     if (!parent) return 'accept';
     const gated = completionGateReads.gatesCompletion(this.context, parent);
@@ -193,14 +195,14 @@ export class RunFinish {
     const state = this.completionGateHost.active.get(runId);
     const hasSupervised = receiptsOf(parent).length > 0 || supervisedRunsOf(this.context.store, runId).length > 0;
     const pendingAsk = this.familyQuestionPending(runId, hasSupervised, state);
-    if (!pendingAsk && this.completionMayPass(runId)) return 'accept';
+    if (!pendingAsk && this.completionMayPass(runId, humanFinish)) return 'accept';
     if (isFamilyRecord(parent) && parent.delegation.finishRequestedAt) {
       // Legacy accepted Finish cannot strand the new gate behind an execution ban.
       const { finishRequestedAt: _intent, ...delegation } = parent.delegation;
       this.context.store.commitDelegation([{ id: runId, delegation }]);
       parent = { ...parent, delegation };
     }
-    const refusal = pendingAsk ? undefined : this.completionRefusal(runId);
+    const refusal = pendingAsk ? undefined : this.completionRefusal(runId, humanFinish ? { humanFinish: true } : undefined);
     if (refusal && state?.liveSession.session?.open) return refusal;
     // A legacy accepted Finish takes the same path as a done: its refusal reopens the session.
     if (refusal) { this.turnNudges.queueCompletionRefusal(runId, refusal); return 'held'; }
@@ -223,8 +225,10 @@ export class RunFinish {
     return hasPendingHumanAsk(runId, id => this.completionGateHost.pendingHumanAskSeq(id)) || !!state?.boundary.pendingHumanAsk;
   }
 
-  /** Human Finish keeps the worker guarantees and bypasses request obligations only. */
-  private completionMayPass(runId: string): boolean { return completionGateReads.completionMayPass(this.context, this.completionGateHost, runId); }
+  /** Human Finish keeps the worker guarantees and bypasses obligations marked `bypassOnHumanFinish`. */
+  private completionMayPass(runId: string, humanFinish = false): boolean {
+    return completionGateReads.completionMayPass(this.context, this.completionGateHost, runId, humanFinish);
+  }
 
   /** Finish can arrive during continuation preflight. Retain its accepted
    * payload in the ordinary queue, releasing the slot without opening a session. */
@@ -296,7 +300,7 @@ export class RunFinish {
           this.context.store.updateStep(runId, step.id, { status: 'done', finishedAt });
         }
       }
-      void this.runSettlement.settleSuccess(runId);
+      void this.runSettlement.settleSuccess(runId, false, undefined, true);
       return true;
     }
     if (decision.action === 'review') {

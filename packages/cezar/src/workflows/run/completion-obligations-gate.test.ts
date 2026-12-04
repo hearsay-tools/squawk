@@ -65,9 +65,10 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     const delegationObligations = await import('../../delegation/completion-obligations.ts');
     const completionGate = await import('./completion-gate.ts');
     const runFinish = await import('./run-finish.ts');
+    const runSettlement = await import('./run-settlement.ts');
     const turnSettler = await import('./turn-settler.ts');
     const launchContext = await import('./launch-context.ts');
-    return { activeRun, registry, delegationObligations, completionGate, runFinish, turnSettler, launchContext };
+    return { activeRun, registry, delegationObligations, completionGate, runFinish, runSettlement, turnSettler, launchContext };
   }
 
   function makeContext(): RunModuleContext {
@@ -491,5 +492,89 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     expect(blockersCompleteDeleted).toEqual([
       { workerId: liveWorker.id, reason: 'outstanding' },
     ]);
+  });
+
+  it('carries human Finish intent through sessionless waiting plain-task settlement for bypassable obligations and blocks non-bypassable ones', async () => {
+    const { registry, completionGate, runFinish, runSettlement } = await loadFreshModules();
+    let bypass = true;
+    registry.registerCompletionObligation({
+      id: 'test:plain-parked-obligation',
+      get bypassOnHumanFinish() { return bypass; },
+      evaluate: () => ({ code: 'requests_outstanding', message: 'Plugin obligation still open.' }),
+    });
+    registry.sealCompletionObligations();
+
+    const context = makeContext();
+    const queueCompletionRefusal = vi.fn();
+    const gateHost: CompletionGateHost = {
+      active,
+      pendingHumanAskSeq: () => undefined,
+      isActive: () => false,
+      holdsAgentWaits: () => false,
+      waitingBeforeFinalWorkflowStep: () => false,
+      parentCompletionBlockers: (runId) => completionGate.parentCompletionBlockers(context, gateHost, runId),
+      unansweredQuestions: () => [],
+    };
+    let finish!: InstanceType<typeof runFinish.RunFinish>;
+    const settlement = new runSettlement.RunSettlement(
+      context,
+      unused('humanWaits'),
+      unused('workerQuestions'),
+      unused('worktreeAutosave'),
+      unused('line'),
+      unused('autoResumeScheduler'),
+      unused('workerExecutions'),
+      gateHost,
+      unused<ConstructorParameters<typeof runSettlement.RunSettlement>[8]>('settlementHost', {
+        active,
+        generation: () => undefined,
+        deferParentCompletion: (id: string, humanFinish?: boolean) => finish.deferParentCompletion(id, humanFinish),
+      }),
+      'closed',
+      'cap',
+    );
+    finish = new runFinish.RunFinish(
+      context,
+      gateHost,
+      settlement,
+      unused('turnSettler'),
+      unused<ConstructorParameters<typeof runFinish.RunFinish>[4]>('turnNudges', { queueCompletionRefusal }),
+      unused('line'),
+      unused('finishHost'),
+    );
+
+    const makeParkedPlain = (title: string) => {
+      const run = store.createRun({
+        title,
+        task: title,
+        workflow: 'quick-task',
+        steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+      });
+      setRunStatus(store, run.id, RUN_STATUS.waiting, { currentStepId: 'task' });
+      store.updateStep(run.id, 'task', { status: STEP_STATUS.waiting });
+      return run;
+    };
+
+    // 1. Bypassable plugin obligation: sessionless parked plain task Finishes and settles to done with no refusal queued.
+    const bypassableRun = makeParkedPlain('parked-plain-bypassable');
+    expect(finish.finish(bypassableRun.id)).toBe(true);
+    await Promise.all([...context.work.pending.keys()]);
+    expect(store.getRun(bypassableRun.id)?.status).toBe(RUN_STATUS.done);
+    expect(queueCompletionRefusal).not.toHaveBeenCalled();
+
+    // 2. Non-bypassable plugin obligation: Finish is refused (stays waiting), and direct humanFinish settlement check still blocks and queues refusal.
+    bypass = false;
+    const nonBypassableRun = makeParkedPlain('parked-plain-non-bypassable');
+    expect(finish.finish(nonBypassableRun.id)).toBe(false);
+    await Promise.all([...context.work.pending.keys()]);
+    expect(store.getRun(nonBypassableRun.id)?.status).toBe(RUN_STATUS.waiting);
+    expect(queueCompletionRefusal).not.toHaveBeenCalled();
+
+    expect(finish.deferParentCompletion(nonBypassableRun.id, true)).toBe(true);
+    expect(queueCompletionRefusal).toHaveBeenCalledTimes(1);
+    expect(queueCompletionRefusal).toHaveBeenCalledWith(nonBypassableRun.id, expect.objectContaining({
+      code: 'requests_outstanding',
+      message: 'Plugin obligation still open.',
+    }));
   });
 });

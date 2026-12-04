@@ -189,9 +189,14 @@ export function finishBlockedReason(context: RunModuleContext, host: CompletionG
 }
 
 /** Human Finish keeps the worker guarantees and bypasses obligations marked `bypassOnHumanFinish`. */
-export function completionMayPass(context: RunModuleContext, host: CompletionGateHost, runId: string): boolean {
+export function completionMayPass(
+  context: RunModuleContext,
+  host: CompletionGateHost,
+  runId: string,
+  explicitHumanFinish = false,
+): boolean {
   const run = context.store.getRun(runId);
-  const humanFinish = host.active.get(runId)?.liveSession.finishRequested || finishing(run);
+  const humanFinish = explicitHumanFinish || host.active.get(runId)?.liveSession.finishRequested || finishing(run);
   if (!humanFinish) return !completionRefusal(context, host, runId);
   if (host.parentCompletionBlockers(runId).length > 0) return false;
   return !run || !evaluateObligationsForRun(context, host, runId, run, true);
