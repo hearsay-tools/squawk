@@ -334,10 +334,11 @@ export class DelegationService {
     existing?.manager.pauseWorkerCleanup();
     this.projects.set(project.id, project);
     // Close any legacy pre-E5 `worker-question-routed` RequestOutcome when the asking task's
-    // pending ask is answered directly by an operator or closed unanswered.
+    // pending ask is answered by anything but its legacy reply, or closed unanswered. A legacy
+    // reply has already written its `replied` outcome, which the close keeps.
     const unsubscribe = project.store.lifecycle.subscribe({
       'run.event': ({ runId, event }) => {
-        if (event.type === 'human-input-delivered' && event.source !== 'parent' && typeof event.askSeq === 'number') {
+        if (event.type === 'human-input-delivered' && typeof event.askSeq === 'number') {
           closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, 'completed-without-reply');
         } else if (event.type === 'human-ask-closed' && typeof event.askSeq === 'number') {
           closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, event.reason === 'parent-stopped' ? 'parent-stopped' : 'completed-without-reply');

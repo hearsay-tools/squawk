@@ -128,7 +128,7 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     } finally { close(); }
   });
 
-  it('keeps pre-E5 saved routed asks working via message reply, pre-upgrade queued reply on native-ask, and direct operator answer closing RequestOutcome', async () => {
+  it('keeps pre-E5 saved routed asks working via message reply, and closes their RequestOutcome on a direct operator or worker answer', async () => {
     const { p, service, callerFor, close } = await delegatingParent({ task: 'mock:hold', permissions: ['spawn', 'wait', 'steer'] });
     try {
       await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -179,6 +179,28 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
       await until(() => answered(w.id).some(e => e.askSeq === askB.seq));
       await until(() => said(w.id, 'Parent chose C'));
       expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: legacyIdB, status: 'replied' }));
+      expect(conversationOf(p.id)?.outcomes.filter(outcome => outcome.requestId === legacyIdB)).toHaveLength(1);
+
+      // Case C: Saved pre-E5 routed ask answered by `worker answer` -> closes RequestOutcome.
+      const askC = store.eventLog.appendEvent(w.id, {
+        type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Choice', question: 'Pick E or F?' }],
+      });
+      const legacyIdC = uuidFrom(`worker-question:${w.id}:${askC.seq}`);
+      store.eventLog.appendEvent(w.id, { type: 'worker-question-routed', askSeq: askC.seq, messageId: legacyIdC, parentRunId: p.id });
+      const stateAfterB = conversationOf(p.id)!;
+      store.commitConversation(p.id, {
+        messages: [...stateAfterB.messages, {
+          id: legacyIdC, senderRunId: w.id, recipientRunId: p.id,
+          // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+          kind: 'request', text: 'Legacy routed ask C', createdAt: now, requestHash: 'c'.repeat(64), state: 'accepted',
+          question: { questions: [{ header: 'Choice', question: 'Pick E or F?' }] },
+        }],
+        outcomes: stateAfterB.outcomes,
+      });
+      await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq: askC.seq, text: 'mock:agent-echo Parent chose E' });
+      await until(() => answered(w.id).some(e => e.askSeq === askC.seq));
+      await until(() => said(w.id, 'Parent chose E'));
+      expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: legacyIdC, status: 'completed-without-reply' }));
     } finally { close(); }
   });
 
