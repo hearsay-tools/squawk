@@ -38,6 +38,13 @@ it('opens consent for the chosen account and submits a pasted remote redirect', 
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+it('renders Connect as a secondary outline button, not a solid gold CTA', () => {
+  render(<QueryClientProvider client={signInClient()}><BrowserSignInButton provider="antigravity" label="Personal" /></QueryClientProvider>)
+  const button = screen.getByRole('button', { name: 'Connect' })
+  expect(button.className).toContain('bg-card')
+  expect(button.className).not.toContain('bg-action')
+})
+
 it('cancels the native flow when the consent window closes', async () => {
   const calls: RequestInit[] = []
   vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => { calls.push(init ?? {}); return response({ id, state: 'waiting', url: consent }) }))

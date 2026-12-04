@@ -600,6 +600,25 @@ describe('the global Agents section', () => {
     // The status dot separates the name from the state; no middle dot sits between them.
     expect(line.textContent).not.toContain('·')
     expect(row.querySelector('[data-slot="account-folder-guidance"]')).not.toBeNull()
+    // Signed in but no folder: Connect would only report "already connected", so none is offered.
+    expect(row.querySelector('[data-action="account-connect"]')).toBeNull()
+    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toContain('Use Check again')
+  })
+
+  it('shows a secondary outline Connect on an uninitialized account that is not connected', async () => {
+    serve({ editable: true, profileCapableProviders: ['claude', 'codex'], selections: {},
+      profiles: [profile({ id: 'default', isDefault: true, exists: false, looksValid: false,
+        status: { provider: 'claude', status: 'disconnected' } })] })
+    renderAccounts()
+    const row = await waitForRow('default')
+    const connect = await waitFor(() => {
+      const el = row.querySelector('[data-action="account-connect"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(connect.className).toContain('bg-card')
+    expect(connect.className).not.toContain('bg-action')
+    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toContain('Connect will make it')
   })
 
   it('refreshes health and agent profiles when a mutation is refused after remote-settings is withdrawn', async () => {

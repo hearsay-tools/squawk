@@ -541,6 +541,7 @@ function AccountSignIn({ account, runners, status, editable }: {
           {editable && status && status.status !== 'connected' && runnerEntry(runners, account.provider)?.terminalLogin !== false ? (
             <Button
               type="button"
+              variant="outline"
               size="sm"
               data-action="account-connect"
               disabled={connect.isPending}

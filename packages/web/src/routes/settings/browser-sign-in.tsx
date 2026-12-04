@@ -81,7 +81,7 @@ export function BrowserSignInButton({ provider, profileId, label }: { provider: 
   const capabilities = useHealth().data?.capabilities
   if (capabilities?.settingsAdmin !== true) return null
   return <>
-    <Button type="button" size="sm" data-action="account-connect" disabled={start.isPending} onClick={connect}>Connect</Button>
+    <Button type="button" variant="outline" size="sm" data-action="account-connect" disabled={start.isPending} onClick={connect}>Connect</Button>
     <Dialog open={open} onOpenChange={value => { if (!value) close() }}>
       <DialogContent>
         <DialogHeader>
