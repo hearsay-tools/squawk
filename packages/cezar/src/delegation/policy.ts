@@ -3,7 +3,7 @@ import type { WorkerOperation, WorkerCollectedResult } from '@open-mercato/cezar
 import type { WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import type { RunRecord } from '../runs/store.ts';
-import { familyRecordOf, finishing, grantsOf, historyDeleting, holdsOperation, mayOperate, maySpawn, receiptsOf, receiptSupervisorId, type Lookup } from '../runs/task-rights.ts';
+import { familyRecordOf, finishing, grantsOf, historyDeleting, holdsOperation, mayOperate, maySpawn, receiptsOf, receiptSupervisorId, supervisorIdOf, type Lookup } from '../runs/task-rights.ts';
 import { isAuthenticatedCaller, type Caller } from '../core/session-credentials.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from './capacity.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
@@ -69,6 +69,25 @@ export function authorizeWorker(caller: Caller, target: RunRecord | undefined, o
   }
   // Reads, wait and idempotent stop/destroy remain scoped but are allowed through destruction.
   // This grants no permission to relaunch or delete resources without the manager/Git barriers.
+}
+
+/** Authorizes answering a supervised task's pending question (hearsay-tools/squawk#4779).
+ *  Uses the supervisor relation directly (`supervisorIdOf(target) === caller.runId`), stays allowed
+ *  while Finish is pending, and requires neither `steer` nor `allowMessaging`. */
+export function authorizeSupervisorAnswer(
+  caller: Caller,
+  target: RunRecord | undefined,
+  supervisor: RunRecord | undefined,
+  projectId: string,
+): asserts supervisor is RunRecord {
+  if (!isAuthenticatedCaller(caller) || caller.projectId !== projectId || !supervisor || caller.runId !== supervisor.id) denyScope();
+  if (supervisor.delegation?.role === 'invalid') denyScope();
+  if (!target || target.delegation?.role === 'invalid' || supervisorIdOf(target) !== supervisor.id) denyScope();
+  requireActiveParent(supervisor);
+  const destroy = target.delegation?.role === 'worker' ? target.delegation.destroy : undefined;
+  if (destroy || target.stopping || !['queued', 'running', 'waiting'].includes(target.status)) {
+    throw new DelegationPolicyError('incompatible_state', 'Supervised task is no longer accepting answers');
+  }
 }
 
 /** Listing is an inspection of the authenticated parent's durable receipts. */

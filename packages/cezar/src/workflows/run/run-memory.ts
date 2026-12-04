@@ -27,6 +27,8 @@ export interface RunSlot {
   nativeSkillInputs?: NativeInput[];
   /** The current native skill read, owned by `NativeSkillInputQueue`. */
   nativeSkillRead?: NativeInputRead;
+  /** Active supervisor question notice for this asking task, owned by `WorkerQuestions`. */
+  questionNotice?: { supervisorId: string; noticeId: string };
 }
 
 /** The fields an execution owns: `dropActive` forgets them, as each owner did before. */

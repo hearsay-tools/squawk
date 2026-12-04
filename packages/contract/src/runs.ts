@@ -960,6 +960,7 @@ export const messageInputSchema = z
   .object({
     text: z.string().max(100_000).default(''),
     images: z.array(attachmentInputSchema).max(4).default([]),
+    askSeq: z.number().int().nonnegative().optional(),
   })
   .refine((m) => m.text.trim().length > 0 || m.images.length > 0, {
     message: 'message needs text or at least one attachment',

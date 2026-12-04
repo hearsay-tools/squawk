@@ -2,46 +2,44 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { eventCheckpoint, manager, restart, store, toolGenerationOf, until } from './worker-wait-claude.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { eventsOf, askedPair, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, askedPair, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
-describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { timeout: 45_000 }, () => {
+describe('operator direct answer and supervisor done gate (hearsay-tools/squawk#4779)', { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
 
-it('keeps a routed question parent-only', async () => {
+  it('allows an operator to answer a live supervised ask directly and retires the unread supervisor notice', async () => {
     const f = await askedPair();
     try {
-      const refusals = () => eventsOf(f.w.id, 'note').filter(event => event.message === 'This question was sent to the parent task; answer it there.');
-      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo human answer' }])).toBe(false);
-      expect(refusals()).toHaveLength(1);
-      expect(eventsOf(f.w.id, 'human-input-delivered')).toEqual([]);
-      expect(eventsOf(f.w.id, 'user-message').some(event => String(event.text).includes('human answer'))).toBe(false);
+      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo human answer' }])).toBe(true);
+      await until(() => eventsOf(f.w.id, 'human-input-delivered').length === 1);
+      expect(eventsOf(f.w.id, 'human-input-delivered')[0]).toMatchObject({ askSeq: f.askSeq });
+      expect(eventsOf(f.w.id, 'human-input-delivered')[0]!.source).toBeUndefined();
+      await until(() => said(f.w.id, 'human answer'));
+      expect(eventsOf(f.w.id, 'user-message').some(event => String(event.text).includes('human answer'))).toBe(true);
+      const notice = store.getRun(f.p.id)?.agentInputs?.find(input => input.id === f.questionId);
+      expect(!notice || !!notice.consumedAt || !notice.awaitingRead).toBe(true);
     } finally { f.close(); }
   });
 
-it('refuses a human Continue on a routed question whose session is gone', async () => {
+  it('allows a human Continue to answer a sessionless supervised ask after restart', async () => {
     const f = await askedPair();
     f.close();
     await restart(false, undefined, eventCheckpoint());
     await until(() => ['running', 'waiting'].includes(store.getRun(f.p.id)?.status ?? '') && store.getRun(f.w.id)?.status === 'waiting');
-    expect(manager.continueRun(f.w.id, { text: 'human answer' })).toEqual({ ok: false, error: 'This question was sent to the parent task; answer it there.' });
-    expect(eventsOf(f.w.id, 'human-input-delivered')).toEqual([]);
+    expect(manager.continueRun(f.w.id, { text: 'mock:agent-echo human answer' })).toEqual({ ok: true });
+    await until(() => eventsOf(f.w.id, 'human-input-delivered').length === 1);
+    await until(() => said(f.w.id, 'human answer'));
   });
 
-// hearsay-tools/cezarion#1301: the question's delivery turn ended with a live worker, so its
-  // re-check timer is open and a blocked done parks on it with the refusal as a note. With no wait
-  // open, the blocked done gets the questions refusal as a nudge, without the will-wait sentence:
-  // waiting on the worker would deadlock, as the worker waits on this parent.
-  // hearsay-tools/cezarion#2397: cezar_done answers the agent itself while a worker question is
-  // unanswered: the refusal names the reply command, and no wait opens on that worker.
-  it('refuses cezar_done on an unanswered worker question with the reply command, never a wait on that worker', async () => {
+  it('refuses cezar_done on an unanswered supervised question with the worker answer command, never a wait on that worker', async () => {
     const f = await askedPair();
     try {
       await until(() => !!store.getRun(f.p.id)?.agentInputs?.find(input => input.id === f.questionId)?.deliveredAt && store.getRun(f.p.id)?.status === 'waiting');
       const answer = await manager.squawkToolHandlers(f.p.id, toolGenerationOf(f.p.id)).finishTurn({}, new AbortController().signal);
       expect(answer).toMatchObject({ ok: false, code: 'worker_questions', workers: [{ worker_id: f.w.id, reason: 'question' }] });
-      expect(answer.ok === false && answer.message).toContain(`hsq message reply ${f.w.id} '<answer>' --id <new-UUID> --request-id ${f.questionId}`);
+      expect(answer.ok === false && answer.message).toContain(`hsq worker answer ${f.w.id} --ask ${f.askSeq} '<answer>'`);
       expect(store.getRun(f.p.id)?.status).toBe(RUN_STATUS.waiting);
       expect(store.getRun(f.p.id)?.waits?.filter(wait => wait.kind === 'task' || wait.kind === 'request') ?? []).toEqual([]);
       expect(manager.finishBlockedReason(f.p.id)).toContain(f.w.id);

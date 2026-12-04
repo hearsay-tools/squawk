@@ -600,6 +600,7 @@ export const delegationErrorResponseSchema = z.object({
   code: z.enum([
     'unavailable_transport', 'unauthenticated', 'denied_scope', 'invalid_input',
     'invalid_baseline', 'incompatible_state', 'capacity_limit', 'unavailable_diff', 'incomplete_cleanup',
+    'stale_question',
   ]),
   error: errorSchema,
   modelChoices: modelChoicesSchema.optional(),
@@ -612,6 +613,18 @@ export const workerSpawnResultSchema = z.object({ workerId: z.uuid(), baselineSh
 export type WorkerSpawnResult = z.infer<typeof workerSpawnResultSchema>;
 export const workerSteerResultSchema = z.object({ workerId: z.uuid(), state: z.enum(['queued', 'delivered']) }).strict();
 export type WorkerSteerResult = z.infer<typeof workerSteerResultSchema>;
+export const workerAnswerRequestSchema = z.object({
+  askSeq: z.number().int().nonnegative(),
+  text: z.string().max(100_000).refine(text => text.trim().length > 0, { message: 'answer text is required' }),
+  id: z.uuid().optional(),
+}).strict();
+export type WorkerAnswerRequest = z.infer<typeof workerAnswerRequestSchema>;
+export const workerAnswerResultSchema = z.object({
+  workerId: z.uuid(),
+  askSeq: z.number().int().nonnegative(),
+  state: z.enum(['queued', 'delivered']),
+}).strict();
+export type WorkerAnswerResult = z.infer<typeof workerAnswerResultSchema>;
 export const workerWaitResultSchema = z.object({ wait: workerWaitSchema, instruction: z.string().min(1).max(1_000) }).strict();
 export type WorkerWaitResult = z.infer<typeof workerWaitResultSchema>;
 export const workerEmptyRequestSchema = z.object({}).strict();

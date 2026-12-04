@@ -167,7 +167,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   // Question tab's rule, so a draft outlives a return from that tab.
   useDropAnsweredDraft(run.id, pinnedAsk !== undefined || questionWaits(run))
   const [composerPending, setComposerPending] = useState(false)
-  const cardFold = askCardFold(fold, dockRef, besideQuestion && pinnedAsk?.routedToParent !== true)
+  const cardFold = askCardFold(fold, dockRef, besideQuestion)
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
 

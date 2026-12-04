@@ -35,7 +35,9 @@ import type { TaskExecutions } from './task-executions.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
-import type { QuestionAnswerSource, WorkerQuestions } from './worker-questions.ts';
+import type { WorkerQuestions } from './worker-questions.ts';
+import { executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
+export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
 import { acceptedDoneDelivery } from './done-accepted.ts';
@@ -281,7 +283,6 @@ function handToTransport<T>(state: ActiveRun, session: AgentSession, inputIds: r
   return sent;
 }
 
-type RoutedAnswer = { askSeq: number; source: QuestionAnswerSource; reply: AgentInput; text: string; state: ActiveRun | undefined; fallback: boolean };
 export const HELD_HUMAN_INPUT_RECHECK_MS = 250;
 interface InputDeliveryHost {
   active: ReadonlyMap<string, ActiveRun>;
@@ -318,7 +319,7 @@ function unreadInputUnconfirmedNote(count: number): string {
 export class InputDelivery {
   private readonly nativeInputs: NativeSkillInputQueue;
 
-  constructor(private readonly context: RunModuleContext, private readonly host: InputDeliveryHost, private readonly maxAutoContinues: number, private readonly routedQuestionRefusal: string,
+  constructor(private readonly context: RunModuleContext, private readonly host: InputDeliveryHost, private readonly maxAutoContinues: number,
     private readonly timers = new LivenessTimers(), memory = new RunMemory()) {
     this.nativeInputs = new NativeSkillInputQueue(context, {
       get active() { return host.active; }, get attachments() { return host.attachments; },
@@ -381,9 +382,10 @@ export class InputDelivery {
   deliverConversationInput(runId: string): void {
     if (this.context.disposed()) return;
     const run = this.context.store.getRun(runId);
-    if (!run?.delegation || run.delegation.role === 'invalid' || historyDeletionPending(this.context.store, runId) ||
+    if (!run || run.delegation?.role === 'invalid' || historyDeletionPending(this.context.store, runId) ||
       this.host.executionBlockedByRootFinish(run) || !['queued', 'running', 'waiting'].includes(run.status) ||
       this.host.workerExecutionStopped(runId)) return;
+    this.retireStaleAnswers(runId);
     // Only the parent's reply to a routed question answers it (#505), through the answer seam.
     // An answer already executing keeps its checkpoint until turn-end but holds no input (#935).
     if (this.host.hasUnansweredHumanAsk(runId)) this.answerRoutedQuestion(runId);
@@ -398,37 +400,25 @@ export class InputDelivery {
     else if (!this.host.recoveringRun(runId)) this.flushAgentInputs(runId);
   }
 
+  /** Shared core answer operation (hearsay-tools/squawk#4779): delegates to `pending-question-answer.ts`. */
+  answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    return executeAnswerPendingQuestion(this.context, {
+      workerQuestions: this.host.workerQuestions,
+      workerExecutionStopped: id => this.host.workerExecutionStopped(id),
+      sendMessage: (id, content) => this.sendMessage(id, content),
+      continueRun: (id, continueOpts, defer) => this.host.continueRun(id, continueOpts, defer),
+      answerRoutedQuestion: id => this.answerRoutedQuestion(id),
+    }, taskId, opts);
+  }
+
   /** The parent's reply answers the routed question like a human answer would: through the
    * live session's native answer seam, or by reopening a session that is gone (#505). */
   answerRoutedQuestion(runId: string, admitted = false): void {
-    const answer = this.pendingRoutedAnswer(runId);
+    const answer = resolvePendingRoutedAnswer(this.context, this.host.workerQuestions, this.host.active, runId);
     if (!answer) return;
     const { state } = answer;
-    if (!state) this.reopenRoutedAnswer(runId, answer);
+    if (!state) reopenRoutedAnswerSession(this.context, this.host, runId, answer);
     else this.deliverRoutedAnswer(runId, state, answer, admitted);
-  }
-
-  private pendingRoutedAnswer(runId: string) {
-    const answer = this.host.workerQuestions.pendingAnswer(runId);
-    const run = this.context.store.getRun(runId);
-    // A stopped worker is the human's to continue; a parent answer never revives it.
-    if (!answer || run?.delegation?.role !== 'worker' || !['queued', 'running', 'waiting'].includes(run.status)) return undefined;
-    // Verbatim: a native answer seam parses `Header: label` lines, exactly as a human's.
-    const reply = answer.input;
-    const text = reply.text;
-    const state = this.host.active.get(runId);
-    const fallback = this.host.workerQuestions.isWorkerFallbackAsk(runId, answer.askSeq);
-    return { askSeq: answer.askSeq, source: answer.source, reply, text, state, fallback };
-  }
-
-  private reopenRoutedAnswer(runId: string, answer: RoutedAnswer): void {
-    const { text, reply, fallback } = answer;
-    // An automated answer is not a human override: the reopened session waits for capacity.
-    // It withdraws no wait (hearsay-tools/cezarion#1235).
-    if (this.host.isActive(runId)) return;
-    const result = this.host.continueRun(runId, { text, answerInputId: reply.id }, true);
-    if (!result.ok) this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: `parent answer not delivered: ${result.error}` });
-    else if (fallback) this.host.workerQuestions.chargeWorkerFallbackReply(runId);
   }
 
   private deliverRoutedAnswer(runId: string, state: ActiveRun, answer: RoutedAnswer, admitted: boolean): void {
@@ -443,14 +433,15 @@ export class InputDelivery {
       this.host.queueWaitWake(runId);
       return;
     }
-    const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id) : undefined;
+    const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
     const session = state.liveSession.session;
     const content = [{ type: 'text' as const, text }, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : [])];
     const delivered = [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])];
     const opensTurn = state.boundary.atTurnBoundary === session;
     if (!handToTransport(state, session, delivered, wire => wire.sendMessage(content))) return;
     state.inputState.markTurnOpeners(delivered, opensTurn);
-    this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, source });
+    this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source, closingInputId: reply.id });
+    this.host.workerQuestions.retireQuestionNotice(runId, askSeq);
     inputReceipts.commitRoutedAnswer(this.context, runId, state, { askSeq, delivered: [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])] }, fallback, this.maxAutoContinues);
     // Spend the answer's admission now so later messages can steer before its turn ends.
     if (this.host.line.retireAdmission(runId)) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session: state.liveSession.session });
@@ -809,6 +800,7 @@ export class InputDelivery {
     if (!state?.liveSession.session?.open || state.liveSession.cancelled || state.inputState.agentInputError || state.inputState.agentInputFlight || !run ||
       !['queued', 'running', 'waiting'].includes(run.status) || this.host.executionBlockedByRootFinish(run) ||
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
+    run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
     // and messages; one pending mid-turn (a native ask) takes nothing until its turn ends.
@@ -939,12 +931,10 @@ export class InputDelivery {
   }
 
   private authorizeHumanMessage(runId: string): boolean {
-    // A human may supersede Squawk's fallback question. The worker's own question belongs to
-    // its parent, so refuse it before accepting a held message as well as before delivery.
+    // Operators can answer any pending ask directly (hearsay-tools/squawk#4779, P2 Option 1);
+    // Squawk's fallback question is superseded first so it closes cleanly.
     this.host.workerQuestions.supersedeWorkerFallback(runId);
-    if (!this.host.workerQuestions.answeredElsewhere(runId)) return true;
-    this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: this.routedQuestionRefusal });
-    return false;
+    return true;
   }
 
   private prepareMessageContent(runId: string, state: ActiveRun, content: PastedContent[], nativeBlocks?: ContentBlock[], saved?: PersistedAttachment[]) {
@@ -959,9 +949,9 @@ export class InputDelivery {
       ? [...expanded, pastedAttachmentsNote(persisted)]
       : expanded.length ? expanded : [{ type: 'text', text: 'The user attached a document, but it could not be saved. Ask them to attach it again before discussing its contents.' }];
     const answeringAskSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
-    // An answer opening a turn carries held conversation messages after the answer.
+    // An answer opening a turn carries held conversation messages after the answer (never queued question answers).
     const bundle = answeringAskSeq !== undefined && state.boundary.atTurnBoundary === state.liveSession.session
-      ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations)) : undefined;
+      ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), undefined, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
     // Human input answers all human waits. Agent input gets its footer in submitAgentInput.
     const footer = openWaitsFooter((this.context.store.getRun(runId)?.waits ?? []).filter(wait => !waitPolicyForWait(wait).userAnswers));
     const deliverable = [...attached, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : []),
@@ -986,7 +976,8 @@ export class InputDelivery {
     // A human message starts a fresh completion cycle (hearsay-tools/cezarion#1301).
     startCompletionCycle(state);
     if (answeringAskSeq !== undefined) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq });
+      this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId });
+      this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
     }
     inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
@@ -994,4 +985,6 @@ export class InputDelivery {
     if (answeringAskSeq !== undefined && !state.boundary.pendingHumanAsk) this.flushAgentInputs(runId, beforeHumanReset);
     this.resumeParkedRun(runId, state, beforeHumanReset);
   }
+
+  private retireStaleAnswers(runId: string): RunRecord | undefined { return retireStaleQueuedAnswers(this.context.store, (id, req) => this.host.workerQuestions.retireUnreadParentQuestion(id, req), runId).run; }
 }

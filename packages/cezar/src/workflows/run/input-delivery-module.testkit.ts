@@ -19,6 +19,7 @@ import type { RunLine } from './run-line.ts';
 import { markTurnBoundary, type SessionHelperHost } from './session-events.ts';
 import type { RunModuleContext, SessionTurn } from './types.ts';
 import { pendingConversationWakes } from './wake-ledger.ts';
+import { closeAsk } from './pending-question-answer.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 import '../../delegation/worker-executions.testkit.ts';
 
@@ -58,7 +59,8 @@ function deliveryHost(context: RunModuleContext, active: ReadonlyMap<string, Act
     settleTurn: vi.fn(() => true), boundaryTurn: (_id, _state, session, done) => ({ session, done, stepId: 'task', ask: null, nudgedLastTurn: false, humanGate: false, monitoring: false }),
     waitEngine: unused<DeliveryHost['waitEngine']>('wait engine', { resolvePeerWaits: () => undefined }),
     workerExecutions: unused<DeliveryHost['workerExecutions']>('worker executions', { trackDelivery: () => undefined }),
-    workerQuestions: unused<DeliveryHost['workerQuestions']>('worker questions', { supersedeWorkerFallback: () => false }),
+    workerQuestions: unused<DeliveryHost['workerQuestions']>('worker questions', { supersedeWorkerFallback: () => false, retireQuestionNotice: () => {},
+      closeAsk: (id, close) => closeAsk(context.store, () => undefined, id, close) }),
     humanWaits: unused<DeliveryHost['humanWaits']>('human waits', { holdsAgentWaits: () => true }),
   });
 }
@@ -92,7 +94,7 @@ export function inputDeliveryModule(policy: InputDeliveryPolicy): InputDeliveryM
     reconcileWorkerWaits: () => undefined, isCurrentState: (id, current) => active.get(id) === current,
     openDeliveryScope: (...args) => delivery.openDeliveryScope(...args), flushAgentInputs: id => { delivery.flushAgentInputs(id); },
   };
-  const delivery: InputDelivery = new InputDelivery(context, deliveryHost(context, active, () => delivery, receiptHost), MAX_AUTO_CONTINUES, 'routed refusal');
+  const delivery: InputDelivery = new InputDelivery(context, deliveryHost(context, active, () => delivery, receiptHost), MAX_AUTO_CONTINUES);
   const steps = unused<inputReceipts.InputReceiptSteps>('receipt steps', {
     clearUnread: clearUnreadInputTimer, clearHeld: clearHeldHumanInputTimer, noteActivity: () => undefined });
   const turn: SessionTurn = { text: '', scheduleWakeup: undefined, sessionError: undefined };

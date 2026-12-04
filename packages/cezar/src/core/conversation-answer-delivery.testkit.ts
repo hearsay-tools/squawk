@@ -17,6 +17,7 @@ import { createRunner } from './runner-registry.ts';
 import { HARNESS_ADAPTERS, promptFor, waitFor } from './harness-parity-core.testkit.ts';
 import { ANSWER_DELIVERY_GROUPS, answerDeliveryFamilies } from './conversation-answer-delivery-rows.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
+import { questionAnswerInputId, questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
 
 
 // hearsay-tools/cezarion#935: a Continue executing an answer keeps that answer's checkpoint until
@@ -29,19 +30,19 @@ interface AnswerFixture {
   store: RunStore; manager: RunManager; runId: string; askSeq: number;
   /** The parent's ordinary `worker send`, with no inbox read or manual flush. */
   send: (text: string, requestId?: string) => Promise<string>;
-  /** The parent's reply to the worker's pending question, which reopens its closed session. */
-  answer: (text: string) => Promise<string>;
+  /** The supervisor's answer to the supervised task's pending question, reopening if closed. */
+  answer: (text: string, targetAskSeq?: number) => Promise<string>;
   /** Close every session again; `store` and `manager` are the reopened ones afterwards. */
   restart: () => Promise<void>;
 }
 
-/** A worker whose own question, routed to its parent, survives a closed session, ready for the
- *  parent's answer. */
+/** A worker whose own question, notifying its supervisor, survives a closed session, ready for the
+ *  supervisor's answer. */
 async function withAnsweredWorker(backend: string, env: Record<string, string>, body: (fixture: AnswerFixture) => Promise<void>): Promise<void> {
   await withOwnedInputRun(backend, 'ask', async fixture => {
     const { repoRoot, runId, parentRunId } = fixture;
     fixture.manager.enqueueOwnedRun(runId);
-    await waitFor(() => fixture.store.eventLog.readEvents(runId).some(event => event.type === 'worker-question-routed'));
+    await waitFor(() => fixture.store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
     await waitFor(() => fixture.store.getRun(runId)?.status === RUN_STATUS.waiting);
     const askSeq = fixture.store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!.seq;
     // Native question turns stay open, so a restart is the session close every wire shares.
@@ -57,8 +58,10 @@ async function withAnsweredWorker(backend: string, env: Record<string, string>, 
         ...(requestId ? { kind: 'reply' as const, requestId } : { kind: 'progress' as const }) });
       return id;
     };
-    const questionId = String(store.eventLog.readEvents(runId).find(event => event.type === 'worker-question-routed' && event.askSeq === askSeq)!.messageId);
-    const answer = (text: string) => send(text, questionId);
+    const answer = async (text: string, targetAskSeq = askSeq) => {
+      await service.answer(caller, { workerId: runId }, { askSeq: targetAskSeq, text });
+      return questionAnswerInputId(runId, targetAskSeq);
+    };
     const answerFixture: AnswerFixture = { store, manager, runId, askSeq, send, answer, restart: async () => {
       ({ store, manager } = await fixture.restart());
       Object.assign(answerFixture, { store, manager });
@@ -179,10 +182,10 @@ export const answerDeliveryCells = answerDeliveryFamilies({
       const pending = store.transcriptFacts.transcriptFacts(runId).pendingAsk!;
       const answered = pending.seq;
       const start = lastSeq(store, runId);
-      const answer = `Vitest ${promptFor(backend, held.scenario)}`;
-      expect(pending.routedMessageId).toBeDefined();
+      const answerText = `Vitest ${promptFor(backend, held.scenario)}`;
+      expect(store.eventLog.hasProjection(runId, questionNoticeProjectionId(answered))).toBe(true);
       // Each question's answer, by the question's seq.
-      const answers = new Map([[answered, await send(answer, pending.routedMessageId)]]);
+      const answers = new Map([[answered, await answerFixture.answer(answerText, answered)]]);
       await waitFor(() => firstAfter(store, runId, 'ask.requested', start) !== undefined);
       const newer = firstAfter(store, runId, 'ask.requested', start)!;
       await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
@@ -191,12 +194,9 @@ export const answerDeliveryCells = answerDeliveryFamilies({
       const later = await send('mock:agent-echo progress after the newer question');
       await expectBesideOrHeld(later, newer);
 
-      // With the steer grant the newer question reaches the parent (#505), whose reply is
-      // the one input it answers, through the answer seam. Every message is delivered by then.
-      const routedTo = () => store.eventLog.readEvents(runId).find(event => event.type === 'worker-question-routed' && event.askSeq === newer);
-      await waitFor(() => routedTo() !== undefined);
-      const routed = routedTo()!;
-      answers.set(newer, await send('Vitest', String(routed.messageId)));
+      // The newer question notifies the supervisor, whose `worker answer` answers it through the answer seam.
+      await waitFor(() => store.eventLog.hasProjection(runId, questionNoticeProjectionId(newer)));
+      answers.set(newer, await answerFixture.answer('Vitest', newer));
       await waitFor(() => [early, later].every(id => !!input(store, runId, id)?.deliveredAt));
       expect(projectionSeq(store, runId, later, 'delivered')).toBeGreaterThan(newer);
       expect(checkpoints(store, runId, answered)).toHaveLength(1);
@@ -205,7 +205,10 @@ export const answerDeliveryCells = answerDeliveryFamilies({
       // A native question takes nothing but its answer: a held message reaches the wire only after
       // that answer did.
       for (const { id, seq } of heldBehindNative) {
-        expect(projectionSeq(store, runId, id, 'delivered')).toBeGreaterThan(projectionSeq(store, runId, answers.get(seq)!, 'delivered')!);
+        const answerDelivered = Date.parse(input(store, runId, answers.get(seq)!)!.deliveredAt!);
+        const msgDelivered = Date.parse(input(store, runId, id)!.deliveredAt!);
+        expect(msgDelivered).toBeGreaterThanOrEqual(answerDelivered);
+        expect(projectionSeq(store, runId, id, 'delivered')).toBeGreaterThan(seq);
       }
       await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
     });

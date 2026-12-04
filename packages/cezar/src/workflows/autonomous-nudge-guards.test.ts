@@ -84,9 +84,9 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       submitAgentInput: readySubmit, parkForUser: vi.fn(),
       line: unused<Host['line']>('inputLine', { isParked: () => false, isAdmitted: () => false }),
       humanWaits: unused<Host['humanWaits']>('inputHumanWaits', { holdsAgentWaits: () => false }),
-      workerQuestions: unused<Host['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false }),
+      workerQuestions: unused<Host['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
     });
-    return new InputDelivery(context, host, 40, 'Reply to the parent.');
+    return new InputDelivery(context, host, 40);
   }
   let id: string;
   let state: State;

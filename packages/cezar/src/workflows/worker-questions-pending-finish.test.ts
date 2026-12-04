@@ -11,8 +11,7 @@ import '../core/created-runners.testkit.ts';
 import { delegatingParent, manager, register, root, semaphore, store, until, waitOf, worker } from './worker-wait-core.testkit.ts';
 import { WAIT_KIND, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { gate, thenSay, toolCall } from './waits-parity.testkit.ts';
-import { requestOutcomeSchema } from '@open-mercato/cezar-contract/conversations';
-import { conversationOf, eventsOf, closedAs, noHumanCard, steeringParent, askedPair, expectSettledParentRefusal, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, closedAs, noHumanCard, steeringParent, askedPair, expectSettledParentRefusal, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -52,15 +51,16 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
       expect(manager.sendMessage(p.id, [{ type: 'text', text: `${besideWait ? `${timer} ` : ''}${toolCall('cezar_done', {})} ${gate(opened)} ${thenSay('All done.')}` }])).toBe(true);
       await until(() => accepted.has(p.id));
       const w = await worker(p.id, 'mock:cezar-ask'); manager.enqueueOwnedRun(w.id);
-      await until(() => eventsOf(w.id, 'worker-question-routed').length === 1);
-      const questionId = String(eventsOf(w.id, 'worker-question-routed')[0]!.messageId);
+      await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1);
+      const notified = eventsOf(w.id, 'supervisor-question-notified')[0]!;
+      const questionId = String(notified.noticeId);
       writeFileSync(opened, '');
-      const refusal = `hsq message reply ${w.id} '<answer>' --id <new-UUID> --request-id ${questionId}`;
+      const refusal = 'Your supervised tasks asked questions you have not answered';
       const refusedNotes = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith('Completion blocked: ') && String(event.message).includes(refusal));
       const nudges = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith(COMPLETION_NUDGE_NOTE));
       const withdrawn = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith('cezar_done withdrawn: ')).map(event => event.message);
       await until(() => withdrawn().length === 1 && !!store.getRun(p.id)?.agentInputs?.find(input => input.id === questionId)?.deliveredAt && store.getRun(p.id)?.status === 'waiting');
-      expect(withdrawn()).toEqual(['cezar_done withdrawn: a new agent request']);
+      expect(withdrawn()).toEqual(['cezar_done withdrawn: a supervised task question']);
       expect(store.getRun(p.id)?.doneAccepted).toBeUndefined();
       expect(refusedNotes()).toEqual([]);
       expect(nudges()).toEqual([]);
@@ -83,7 +83,6 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     manager.cancel(f.p.id);
     await until(() => closedAs(f.w.id).length === 1 && store.getRun(f.w.id)?.status === 'cancelled');
     expect(eventsOf(f.w.id, 'human-ask-closed')).toEqual([expect.objectContaining({ askSeq, reason: 'parent-stopped' })]);
-    expect(conversationOf(f.p.id)?.outcomes).toEqual([expect.objectContaining({ requestId: f.questionId, status: requestOutcomeSchema.shape.status.enum.cancelled })]);
     noHumanCard(f.w.id);
     await until(() => !manager.isActive(f.w.id));
     expectSettledParentRefusal(f.w.id, f.p.id, 'cancelled');
@@ -101,8 +100,8 @@ it('wakes a parent parked on its worker when the worker asks, within maxParallel
     register(p.id, [w.id]);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     manager.enqueueOwnedRun(w.id);
-    await until(() => eventsOf(w.id, 'worker-question-routed').length === 1);
-    const questionId = String(eventsOf(w.id, 'worker-question-routed')[0]!.messageId);
+    await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1);
+    const questionId = String(eventsOf(w.id, 'supervisor-question-notified')[0]!.noticeId);
     await until(() => !!store.getRun(p.id)?.agentInputs?.find(input => input.id === questionId)?.deliveredAt);
     expect(semaphore.busy()).toBeLessThanOrEqual(1);
   });

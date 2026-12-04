@@ -27,9 +27,9 @@ async function openSession(fixture: Fixture, mode: 'fresh' | 'continuation'): Pr
     expect(manager.continueRun(runId, { text: 'continue baseline' }).ok).toBe(true);
     await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
   }
-  // The idle worker parks on Squawk's fallback question, routed to its parent
-  // (hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2410).
-  await waitFor(() => store.transcriptFacts.transcriptFacts(runId).pendingAsk?.routedMessageId !== undefined);
+  // The idle worker parks on Squawk's fallback question, notifying its supervisor
+  // (hearsay-tools/cezarion#1301, hearsay-tools/squawk#4779).
+  await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
 }
 
 /** The checkpoint now follows the real HTTP ACK, so the previous fixture's

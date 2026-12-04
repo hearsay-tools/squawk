@@ -9,6 +9,7 @@ import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { TurnNudges } from './turn-nudges.ts';
 import { WORKER_FALLBACK_NOTE } from '../turn-end.ts';
+import { questionNoticeId } from './worker-questions.ts';
 
 function workerFixture() {
   const f = boundaryOrderFixture();
@@ -45,11 +46,14 @@ it('worker turn-end no-wait routes parent ask before park and slot release', () 
   const f = workerFixture();
   f.settler.openTurnEndHumanWait(f.run.id, f.state, 'step', 'no-wait', 'cause', true);
   order(f.log, ['event:note', 'alias', 'event:ask.requested', 'prepare', 'boundary:human-wait-opened/prepare', 'surfaced', 'route',
-    'event:worker-question-routed', 'parent-input', 'move', 'flush', 'line-park', 'release', 'reconcile', 'wake']);
+    'event:supervisor-question-notified', 'parent-input', 'move', 'flush', 'line-park', 'release', 'reconcile', 'wake']);
   const parent = f.store.getRun(f.parent.id)!;
   const messages = parent.delegation?.role === 'root' ? parent.delegation.conversation?.messages ?? [] : [];
-  expect(messages).toHaveLength(1); expect(messages[0]?.senderRunId).toBe(f.run.id);
-  expect(parent.agentInputs?.map(input => input.id)).toEqual([messages[0]!.id]);
+  expect(messages).toEqual([]);
+  const askSeq = f.store.eventLog.readEvents(f.run.id).find(event => event.type === 'ask.requested')!.seq;
+  expect(parent.agentInputs?.map(input => ({ id: input.id, source: input.source }))).toEqual([
+    { id: questionNoticeId(f.run.id, askSeq), source: 'lifecycle' },
+  ]);
   expect(parent.status).toBe(RUN_STATUS.failed);
   expect(f.store.eventLog.readEvents(f.run.id).filter(event => event.type === 'human-ask-closed')).toEqual([]);
   expect(f.store.getRun(f.run.id)?.status).toBe(RUN_STATUS.waiting);

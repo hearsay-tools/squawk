@@ -6,10 +6,11 @@ import { ConversationIdInUseError } from '../runs/conversation-identity.ts';
 import type { RunRecord } from '../runs/run-decode.ts';
 import type { RunStore } from '../runs/store.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
-import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup, RunWrites } from '../runs/ports.ts';
+import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup } from '../runs/ports.ts';
 import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../runs/task-rights.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { activeLedgerHasRoom, INBOX_LIMIT, openRequestsFull } from './questions.ts';
+import { INBOX_LIMIT } from '../core/uuid-from.ts';
+import { activeLedgerHasRoom, openRequestsFull } from './questions.ts';
 
 /**
  * A request settles by its two participants, read from the message itself: its sender closed or
@@ -240,12 +241,15 @@ export function orphanedPeerMessage(input: AgentInput): ConversationMessage | un
   return { id: input.id, ...input.conversation, text: input.text, createdAt: input.createdAt, ...(input.deadline ? { deadline: input.deadline } : {}), requestHash, state: 'accepted' };
 }
 
-/** A Cezar-written message (a routed question, a park notice) whose deterministic ID a peer
+/** A Cezar-written message (a park notice) whose deterministic ID a peer
  *  already took: nothing is written, and `onConflict` says what happens instead. */
-export function commitNewMessage(store: RunWrites,
+export function commitNewMessage(store: RunStore,
   rootId: string, conversation: ConversationState, delivery: { recipientRunId: string; input: AgentInput }, onConflict: () => void): boolean {
-  try { store.commitConversation(rootId, conversation, delivery); return true; }
+  try { store.commitConversation(rootId, conversation, delivery); }
   catch (error) { if (!(error instanceof ConversationIdInUseError)) throw error; onConflict(); return false; }
+  const updated = store.getRun(rootId);
+  if (updated) projectConversationEvents(store, updated);
+  return true;
 }
 
 /** The caller took part in a peer conversation with `otherId`: a peer message between them in

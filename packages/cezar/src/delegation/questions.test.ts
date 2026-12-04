@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { conversationMessageSchema } from '@open-mercato/cezar-contract/conversations';
 import type { AgentInput, AskRequest } from '@open-mercato/cezar-contract';
-import { ACTIVE_MESSAGE_LIMIT, answersQuestion, conversationCapacity, formatQuestionText, INBOX_LIMIT, OPEN_REQUEST_LIMIT, questionMessage } from './questions.ts';
+import { INBOX_LIMIT } from '../core/uuid-from.ts';
+import { ACTIVE_MESSAGE_LIMIT, answersQuestion, conversationCapacity, formatQuestionText, OPEN_REQUEST_LIMIT, questionMessage } from './questions.ts';
 
 const W = randomUUID(); const P = randomUUID();
 const request: AskRequest = { questions: [{ header: 'DB', question: 'Which database?', options: [{ label: 'Postgres', description: 'Managed' }, { label: 'SQLite' }] }] };

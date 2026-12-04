@@ -8,8 +8,7 @@ import { DelegationService } from '../delegation/service.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, until, waitOf, work } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
-import { requestOutcomeSchema } from '@open-mercato/cezar-contract/conversations';
-import { conversationOf, eventsOf, closedAs, noHumanCard, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, closedAs, noHumanCard, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -30,7 +29,6 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
       manager.reconcileWorkerWaits();
       await until(() => closedAs(f.w.id).length === 1);
       expect(closedAs(f.w.id)).toEqual(['parent-stopped']);
-      expect(conversationOf(f.p.id)?.outcomes).toEqual([expect.objectContaining({ requestId: f.questionId, status: requestOutcomeSchema.shape.status.enum.cancelled })]);
       expect(store.getRun(f.p.id)?.stopping).toBe(true);
       noHumanCard(f.w.id);
     } finally {
@@ -65,42 +63,40 @@ it("waits for capacity before a parent's answer resumes the worker", async () =>
     } finally { f.close(); }
   });
 
-it('records the routing on recovery when the crash fell between the question and its event', async () => {
+it('records the notification projection on recovery when the crash fell between enqueuing the notice and its event', async () => {
     const f = await askedPair();
     f.close();
-    // Drop the routing event from the checkpoint; the committed question stays.
+    // Drop the notification event from the checkpoint; the committed notice stays in supervisor agentInputs.
     const events = eventCheckpoint();
-    for (const [path, content] of events) events.set(path, content.split('\n').filter(line => !line.includes('"worker-question-routed"')).join('\n'));
+    for (const [path, content] of events) events.set(path, content.split('\n').filter(line => !line.includes('"supervisor-question-notified"')).join('\n'));
     await restart(false, undefined, events);
-    await until(() => eventsOf(f.w.id, 'worker-question-routed').length === 1);
-    expect(eventsOf(f.w.id, 'worker-question-routed')[0]).toMatchObject({ messageId: f.questionId });
+    await until(() => eventsOf(f.w.id, 'supervisor-question-notified').length === 1);
+    expect(eventsOf(f.w.id, 'supervisor-question-notified')[0]).toMatchObject({ noticeId: f.questionId });
     const credentials = new CredentialRegistry();
     try {
       const parentCaller = credentials.authenticate(credentials.issue('project', f.p.id, randomUUID()))!;
       const service = new DelegationService();
       service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       await until(() => ['running', 'waiting'].includes(store.getRun(f.p.id)?.status ?? '') && store.getRun(f.w.id)?.status === 'waiting');
-      await service.send(parentCaller, { id: randomUUID(), recipientRunId: f.w.id, kind: 'reply', requestId: f.questionId, text: 'mock:agent-echo Use the parser', timeoutSeconds: 600 });
+      await service.answer(parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: 'mock:agent-echo Use the parser' });
       await until(() => answered(f.w.id).length === 1);
     } finally { credentials.close(); }
   });
 
-it('routes the question on recovery when the crash fell before it reached the parent', async () => {
+it('notifies the supervisor on recovery when the crash fell before the notice reached the supervisor', async () => {
     const f = await askedPair();
     f.close();
     const events = eventCheckpoint();
-    for (const [path, content] of events) events.set(path, content.split('\n').filter(line => !line.includes('"worker-question-routed"')).join('\n'));
-    type DiskRun = { id: string; agentInputs?: Array<{ id: string }> | undefined; delegation?: { conversation?: { messages: Array<{ id: string }> } } };
+    for (const [path, content] of events) events.set(path, content.split('\n').filter(line => !line.includes('"supervisor-question-notified"')).join('\n'));
+    type DiskRun = { id: string; agentInputs?: Array<{ id: string }> | undefined };
     const disk = readPersistedRuns(join(root, '.ai/cezar')) as DiskRun[];
     for (const run of disk) if (run.id === f.p.id) {
       run.agentInputs = run.agentInputs?.filter(input => input.id !== f.questionId);
-      const conversation = run.delegation?.conversation;
-      if (conversation) conversation.messages = conversation.messages.filter(message => message.id !== f.questionId);
     }
     await restart(false, disk, events);
-    await until(() => eventsOf(f.w.id, 'worker-question-routed').length === 1);
-    expect(eventsOf(f.w.id, 'worker-question-routed')[0]).toMatchObject({ messageId: f.questionId });
-    expect(conversationOf(f.p.id)?.messages.some(message => message.id === f.questionId)).toBe(true);
+    await until(() => eventsOf(f.w.id, 'supervisor-question-notified').length === 1);
+    expect(eventsOf(f.w.id, 'supervisor-question-notified')[0]).toMatchObject({ noticeId: f.questionId });
+    expect(store.getRun(f.p.id)?.agentInputs?.some(input => input.id === f.questionId && input.source === 'lifecycle')).toBe(true);
     expect(eventsOf(f.w.id, 'worker-question-fallback')).toEqual([]);
   });
 

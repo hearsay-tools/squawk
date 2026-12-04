@@ -305,8 +305,8 @@ async function startParent(task: string, runner: string, permissions: WorkerOper
   await start.of(run.id);
   checkpoint('parent-session-open'); return run;
 }
-/** The root may message its workers, as provisioned roots do, so their questions reach it
- *  (hearsay-tools/cezarion#2410). */
+/** The root may message its workers, as provisioned roots do. Questions reach a supervisor
+ *  without this grant (hearsay-tools/squawk#4779). */
 export function grantSteer(rootId: string): void {
   const delegation = store.getRun(rootId)?.delegation;
   if (delegation?.role !== 'root') throw Error('missing root');

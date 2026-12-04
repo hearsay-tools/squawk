@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { type RunRecord } from '../runs/store.ts';
-import { fixtureUpdateRun, manager, parent, register, restart, root, store, terminal, until, useWorkerWaitFixture, waitOf, worker } from './worker-wait-claude.testkit.ts';
+import { fixtureUpdateRun, manager, parent, register, restart, spendWorkerBudget, root, store, terminal, until, useWorkerWaitFixture, waitOf, worker } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -48,6 +48,8 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
    *  as `wait`, the list emptied, and `inputs` as its only agent inputs. */
   async function legacyParked(legacyWait: (wait: WorkerWait) => WorkerWait, inputs: (p: RunRecord, w: RunRecord, wait: WorkerWait) => unknown[]) {
     const p = await parent(); const w = await worker(p.id);
+    // A spent budget parks the idle worker instead of asking its parent (hearsay-tools/squawk#4779).
+    spendWorkerBudget(w.id);
     const wait = register(p.id, [w.id]);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     store.persistence.flush();

@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { deliveredBesideWorkerMessages, checkpoint, controlledWire, fixtureUpdateRun, manager, parent, register, root, semaphore, store, terminal, timeline, until, useWorkerWaitFixture, waitOf, worker } from './worker-wait-claude.testkit.ts';
+import { deliveredBesideWorkerMessages, checkpoint, controlledWire, fixtureUpdateRun, manager, parent, register, root, semaphore, spendWorkerBudget, store, terminal, timeline, until, useWorkerWaitFixture, waitOf, worker } from './worker-wait-claude.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 sealTestRunners();
@@ -15,7 +15,8 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
   useWorkerWaitFixture();
   it('releases only on yield and admits a live wake behind already queued work', async () => {
     const p = await parent(); const w = await worker(p.id);
-    register(p.id, [w.id]); manager.enqueueOwnedRun(w.id);
+    // A spent budget parks the idle worker with its park notice instead of asking (hearsay-tools/squawk#4779).
+    spendWorkerBudget(w.id); register(p.id, [w.id]); manager.enqueueOwnedRun(w.id);
     expect(store.getRun(w.id)?.status).toBe('queued'); expect(semaphore.busy()).toBe(1);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     await until(() => store.getRun(w.id)?.status === 'running');

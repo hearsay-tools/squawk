@@ -6,7 +6,6 @@ import { openRegistered, registrationIdentity, replayRegistration, repeatRegistr
 import { workerWaitRequestSchema, type WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { requestWaitRequestSchema, type RequestWaitRequest } from '@open-mercato/cezar-contract/conversations';
 import { workerWaitEntryToLegacy } from '@open-mercato/cezar-contract/waits';
-import { supervisedByFamilyRecord } from '../../runs/task-rights.ts';
 import { randomUUID } from 'node:crypto';
 import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -131,7 +130,7 @@ export class WaitRegistry {
     const refuse = (code: WaitErrorCode | AskErrorCode): never => {
       // Fixed codes only: no tool arguments, credentials or provider diagnostics.
       warnRegistrationRefused(code);
-      throw Object.assign(new Error(code === 'autonomous_run' || code === 'supervisor_is_worker' ? askErrorMessage(code) : waitErrorMessage(code)), { code });
+      throw Object.assign(new Error(code === 'autonomous_run' ? askErrorMessage(code) : waitErrorMessage(code)), { code });
     };
     const assertCanRegister = () => {
       const refused = toolSessionRefusal(this.context.store.getRun(runId), state, this.host.active(runId), generation, capabilitySignal, this.context.disposed());
@@ -154,8 +153,6 @@ export class WaitRegistry {
     const card = askCardFields(squawkAskRequestSchema.parse(request));
     const { refuse, assertCanRegister } = this.registrationGate(runId, generation, capabilitySignal);
     const { state: active, run } = assertCanRegister();
-    // A question card goes to the task that holds the family record; a worker another worker started asks that worker by message.
-    if (run.delegation?.role === 'worker' && !supervisedByFamilyRecord(run)) refuse('supervisor_is_worker');
     const turnId = active.waitIdentity.ensureCiTurn();
     if (active.boundary.autonomous && this.host.countAutomaticWakes(runId) < this.maxAutoContinues) refuse('autonomous_run');
     // The question this turn's opening answers stays open only until the turn end settles it, so

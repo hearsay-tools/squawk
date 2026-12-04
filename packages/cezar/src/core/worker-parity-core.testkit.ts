@@ -14,7 +14,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
@@ -33,30 +32,24 @@ import { profileEnv } from './agent-profiles.ts';
 import { fixedSkillCatalog } from './runner-skill-fixture.testkit.ts';
 import { HARNESS_ADAPTERS, promptFor, waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
 import { trackTurnBookkeeping } from './workflow-parity-core.testkit.ts';
+import { questionAnswerInputId, questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
 
 const execFileAsync = promisify(execFile);
 const GIT_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 /**
- * The owning parent answers the worker's pending question (hearsay-tools/cezarion#2410): the reply is
- * committed with its outcome as `service.send` does, and goes to the worker through the answer seam a
- * human answer used before. A worker's question has one addressee, so no human answers it.
+ * The supervisor answers the supervised task's pending question via the shared core
+ * `answerPendingQuestion` operation (hearsay-tools/squawk#4779).
  */
-export async function answerAsParent(store: RunStore, manager: RunManager, parentRunId: string, workerRunId: string, text: string): Promise<string> {
-  await waitFor(() => store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk?.routedMessageId !== undefined);
-  const requestId = store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk!.routedMessageId!;
-  const root = store.getRun(parentRunId)?.delegation;
-  if (root?.role !== 'root' || !root.conversation) throw Error('the parent has no conversation');
-  const now = new Date().toISOString();
-  const id = randomUUID();
-  const attribution = { senderRunId: parentRunId, recipientRunId: workerRunId, kind: 'reply' as const, requestId };
-  const state = root.conversation;
-  store.commitConversation(parentRunId, {
-    messages: [...state.messages, { id, ...attribution, text, createdAt: now, requestHash: 'b'.repeat(64), state: 'accepted' }],
-    outcomes: [...state.outcomes, { requestId, status: 'replied', observedAt: now, replyId: id }],
-  }, { recipientRunId: workerRunId, input: { id, source: agentInputSchema.shape.source.enum.agent, parentRunId, text, createdAt: now, conversation: attribution } });
-  manager.deliverConversationInput(workerRunId);
-  return id;
+export async function answerAsParent(store: RunStore, manager: RunManager, _parentRunId: string, workerRunId: string, text: string): Promise<string> {
+  await waitFor(() => {
+    const ask = store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk;
+    return ask !== undefined && (ask.routedMessageId !== undefined || store.eventLog.hasProjection(workerRunId, questionNoticeProjectionId(ask.seq)));
+  });
+  const askSeq = store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk!.seq;
+  const result = manager.answerPendingQuestion(workerRunId, { text, source: 'parent', askSeq });
+  if (!result.ok) throw Error(`answerPendingQuestion failed (${result.code}): ${result.error}`);
+  return questionAnswerInputId(workerRunId, askSeq);
 }
 
 function readOptional(path: string): string | undefined {

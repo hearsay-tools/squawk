@@ -261,6 +261,7 @@ export class FamilyReconciler {
           this.context.store.move(parent.id, 'cancel-root');
         }
         if (this.endStoppedParent(parent)) continue;
+        this.host.retireSettledQuestions(parent.id);
         if (executionBlockedByRootFinish(this.context.store, parent)) continue;
         this.reconcileWorkerEntries(parent);
       }
@@ -279,7 +280,7 @@ export class FamilyReconciler {
    */
   private endStoppedParent(parent: RunRecord): boolean {
     const recovering = this.host.recoveringRun(parent);
-    if (parent.stopping && parent.delegation?.role === 'root' && !recovering) this.host.closeRoutedQuestions(parent.id);
+    if (parent.stopping && !recovering) this.host.closeRoutedQuestions(parent.id);
     if (['queued', 'running', 'waiting'].includes(parent.status)) return false;
     if (recovering) return true;
     const waits = parent.waits ?? [];
