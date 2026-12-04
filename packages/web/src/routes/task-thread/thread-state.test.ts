@@ -989,6 +989,15 @@ describe('reduceThread — AskUser cards (#473)', () => {
     expect(ask).toMatchObject({ resolved: true, answer: 'Library: date-fns' })
   })
 
+  it('a supervisor-question-notified event marks the ask with supervisorRunId', () => {
+    const supervisorRunId = '11111111-2222-4333-8444-555555555555'
+    const notified = allItems([
+      line(2, 'ask.requested', ASK),
+      line(3, 'supervisor-question-notified', { askSeq: 2, supervisorRunId, noticeId: '31111111-2222-4333-8444-555555555555' }),
+    ]).find((i) => i.kind === 'ask')
+    expect(notified).toMatchObject({ resolved: false, routedToParent: true, parentRunId: supervisorRunId })
+  })
+
   // #505: a worker's question travels to its parent, and the parent's reply answers it.
   it('a routed worker question is read-only until the parent answers it', () => {
     const parentRunId = '11111111-2222-4333-8444-555555555555'

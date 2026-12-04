@@ -109,7 +109,7 @@ beforeAll(async () => {
   const routed = transcript(WORKER, 'a0000000-0000-4000-8000-000000004712', {
     context: 'The worker found two ways to split the module.',
     questions: [{ header: 'Split', question: 'Which split should the worker take?', options: [{ label: 'By route' }, { label: 'By feature' }] }],
-  }, [{ type: 'worker-question-routed', stepId: 'task', messageId: randomUUID(), parentRunId: PARENT }])
+  }, [{ type: 'supervisor-question-notified', stepId: 'task', supervisorRunId: PARENT, noticeId: randomUUID() }])
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
@@ -397,21 +397,24 @@ describe('the Question tab', () => {
     shootBothThemes('question-390')
   })
 
-  it('shows a worker\'s routed question in the same tab, with its dot and the read-only card', () => {
+  it('shows a supervised task\'s question in the same tab, interactive with Supervisor notified', () => {
     open(WORKER, 1440, 900, 'off')
-    browser.waitForFunction(`document.querySelector('[data-slot="ask-card"][data-routed="parent"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     expect(browser.count(`${questionTab(WORKER)} [data-slot="question-tab-dot"]`)).toBe(1)
     browser.click(questionTab(WORKER))
     pathname(path(WORKER, 'question'))
-    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"][data-routed="parent"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     sampleView()
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('The worker found two ways to split the module.')
-    // Read-only: no answer controls, a hint that names the parent.
-    expect(browser.text(`${VIEW} [data-slot="ask-routed-hint"]`)).toContain('Routed to parent')
-    expect(browser.count(`${VIEW} [data-slot="ask-question"]`)).toBe(0)
-    expect(browser.evaluate(`[...document.querySelectorAll('${VIEW} [data-slot="ask-card"] button')].map(el => el.textContent.trim())`)).toEqual(['Show where it was asked'])
-    expect(browser.count(`${VIEW} textarea`)).toBe(0)
-    expect(browser.count(`${VIEW} [data-slot="ask-mode-reply"]`)).toBe(0)
+    // Interactive on the task's own page with the Supervisor notified badge (hearsay-tools/squawk#4779).
+    expect(browser.text(`${VIEW} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
+    expect(browser.count(`${VIEW} [data-slot="ask-mode-reply"]`)).toBe(1)
+    expect(browser.count(`${VIEW} [data-slot="ask-card"] button`)).toBeGreaterThan(1)
     shootBothThemes('question-routed-1440')
+    // Phone width: pinned card keeps one-row compact header with Supervisor notified pill visible.
+    open(WORKER, 390, 844, 'off')
+    browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-supervisor-notified"]') !== null`)
+    expect(browser.text(`${PINNED} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
+    shootBothThemes('question-supervised-390')
   })
 })

@@ -451,6 +451,8 @@ export interface ContinueOptions {
   /** Which login of that agent reopens it (spec 2026-07-29-agent-profiles). Switching account
    *  starts a fresh session server-side — a session id lives inside ONE account's config dir. */
   agentProfile?: string | undefined
+  /** Pending question sequence when this continuation answers an ask (hearsay-tools/squawk#4779). */
+  askSeq?: number | undefined
 }
 
 /** Reopen a finished run's session. 409 (with the reason) when it cannot be resumed. An optional
@@ -464,6 +466,7 @@ export async function continueRun({ projectId, runId: id, hostId }: RunAddress, 
     ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
     ...(opts.agentProfile !== undefined ? { agentProfile: opts.agentProfile } : {}),
+    ...(opts.askSeq !== undefined ? { askSeq: opts.askSeq } : {}),
   }
   return unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].continue.$post({
@@ -612,7 +615,11 @@ export async function sendMessage({ projectId, runId: id, hostId }: RunAddress, 
   return unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].messages.$post({
       param: { projectId, id: encodeURIComponent(id) },
-      json: { text: message.text ?? '', images: message.images ?? [] },
+      json: {
+        text: message.text ?? '',
+        images: message.images ?? [],
+        ...(message.askSeq !== undefined ? { askSeq: message.askSeq } : {}),
+      },
     }),
     runPath(id, '/messages'),
   )

@@ -92,7 +92,7 @@ export interface AskAnswerDelivery {
    * toast. The composer rethrows a returned failure to retain its draft and attachments.
    * `undefined` is success.
    */
-  send: (text: string, images?: MessageInput['images']) => Promise<string | undefined>
+  send: (text: string, images?: MessageInput['images'], askSeq?: number) => Promise<string | undefined>
 }
 
 /**
@@ -152,16 +152,20 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
         ? (mode === 'resume' ? existingProvider.reason : activeProvider.reason)
         : undefined
 
-  const resumeWith = (text: string, images?: MessageInput['images']) => {
+  const resumeWith = (text: string, images?: MessageInput['images'], askSeq?: number) => {
     if (!remoteHost && !existingProvider.usable) {
       return Promise.reject(new Error(existingProvider.reason ?? 'The run provider is unavailable.'))
     }
     // No runner override: the server keeps the run's own backend and model, so answering a
     // question cannot silently switch engines when another provider happens to be connected.
-    return resume.mutateAsync({ text, ...(images === undefined ? {} : { images }) })
+    return resume.mutateAsync({
+      text,
+      ...(images === undefined ? {} : { images }),
+      ...(askSeq === undefined ? {} : { askSeq }),
+    })
   }
 
-  const send = async (text: string, images?: MessageInput['images']): Promise<string | undefined> => {
+  const send = async (text: string, images?: MessageInput['images'], askSeq?: number): Promise<string | undefined> => {
     // Defense in depth — every entry point is already disabled while blocked, and the card
     // renders `reason` on its own, so repeating it as an error would say the same thing twice.
     // The REASON still comes back, for the caller that has no `reason` on screen to repeat.
@@ -172,23 +176,29 @@ export function useAskAnswer(run: ApiRun, projectId?: string, hostId?: string): 
     setErrorState(undefined)
     try {
       if (mode === 'resume') {
-        await resumeAfterIdleTeardown(() => resumeWith(text, images))
+        await resumeAfterIdleTeardown(() => resumeWith(text, images, askSeq))
         return undefined
       }
       try {
-        await sendMessage.mutateAsync({ text, ...(images === undefined ? {} : { images }) })
+        await sendMessage.mutateAsync({
+          text,
+          ...(images === undefined ? {} : { images }),
+          ...(askSeq === undefined ? {} : { askSeq }),
+        })
       } catch (sendError) {
         // The cached record said "live" but the session had already closed — resume instead
         // of dropping the answer the user just gave. The old session can still be settling
         // after the message 409, so the continuation helper owns that narrow retry window.
+        // Never retry `stale_question`: the ask already closed or advanced (hearsay-tools/squawk#4779).
         if (
           sendError instanceof ApiError &&
           sendError.status === 409 &&
+          sendError.code !== 'stale_question' &&
           (sendError.code === undefined || !GATEWAY_ERROR_CODE_SET.has(sendError.code)) &&
           lastSessionId(run) !== undefined
         ) {
           try {
-            await resumeAfterIdleTeardown(() => resumeWith(text, images))
+            await resumeAfterIdleTeardown(() => resumeWith(text, images, askSeq))
           } catch (resumeError) {
             const detail = formatApiError(resumeError)
             throw new Error(`Session closed. Retry to reopen the session. ${detail}`, { cause: resumeError })
