@@ -130,6 +130,11 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(items.at(-1)).toContain('open on GitHub')
     expect(items).toHaveLength(6)
     expect(meta.textContent).not.toContain('·')
+    // The dot is the item's own flex column, so a fact that wraps keeps its later lines beside
+    // the dot instead of under it, in the clipped gutter.
+    for (const item of meta.querySelectorAll('[data-slot="meta-line-item"]')) {
+      expect(item.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'before:shrink-0']))
+    }
   })
 
   it('replaces the PR sub-nav with a Files changed link when subNav is null', () => {

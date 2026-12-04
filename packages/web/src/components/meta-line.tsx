@@ -8,8 +8,10 @@ import { cn } from '@/lib/utils'
  * Each item leads with its own dot, and the inner row is pulled left by one dot slot under a
  * left-edge clip. The dot that would open a line falls into the clipped slot, so a wrapped line
  * never starts or ends on a stray dot. The clip keeps 3px outside the left edge and 8px on the
- * other sides, so a focus ring on the first item stays visible. `null`, `false` and `undefined`
- * children are dropped, so a caller lists its optional facts inline.
+ * other sides, so a focus ring on the first item stays visible. Each item is a flex row whose dot
+ * is its own column, so a fact that wraps keeps its later lines beside the dot, out of the clip.
+ * `null`, `false` and `undefined` children are dropped, so a caller lists its optional facts
+ * inline.
  */
 export function MetaLine({
   as: Tag = 'p',
@@ -31,7 +33,7 @@ export function MetaLine({
           <span
             key={index}
             data-slot="meta-line-item"
-            className={cn("min-w-0 before:inline-block before:w-[15px] before:text-center before:content-['·'_/_'']", itemClassName)}
+            className={cn("flex min-w-0 items-baseline before:w-[15px] before:shrink-0 before:text-center before:content-['·'_/_'']", itemClassName)}
           >
             {child}
           </span>

@@ -604,6 +604,13 @@ describe('the suspended lazy Git routes (routes.tsx fallbacks)', () => {
     expect(q('[data-slot="git-back"]')?.getAttribute('href')).toBe('/git')
   })
 
+  it('keeps the whole Back to Git tap box inside the flush loading surface (no pull-up margin)', () => {
+    renderFallback('/git/branches')
+    const row = q('[data-slot="git-back-row"]')!
+    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['px-4', 'pt-2']))
+    expect(row.className).not.toContain('-mt-')
+  })
+
   it('the bare /git index never links to itself', () => {
     renderFallback('/git')
     expect(q('[data-slot="git-back"]')).toBeNull()
