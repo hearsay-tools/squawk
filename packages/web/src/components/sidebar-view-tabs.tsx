@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { EllipsisIcon } from 'lucide-react'
+import { ChevronDownIcon, EllipsisIcon } from 'lucide-react'
 import type { NavItem } from './nav-items'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -107,7 +107,8 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
   // Every tab is one fixed 28px slot (hearsay-tools/squawk#4884): the active tab takes the selected
   // fill, never a label, so no tab moves when the page changes. The row keeps a fixed 8px gap and
   // promotes overflow views inline as the sidebar widens or density tightens; More hides once all
-  // views fit. While an overflow page is still in More, the trigger wears that page's icon.
+  // views fit. While an overflow page is still in More, the trigger wears that page's icon with a
+  // menu chevron, and one click still opens the other overflow views.
   const activeOverflow = overflow.find(item => item.to === activeTo)
   const overflowActive = activeOverflow !== undefined
   const OverflowIcon = activeOverflow?.icon ?? EllipsisIcon
@@ -125,7 +126,11 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
     {overflow.length ? <DropdownMenu open={menuOpen} onOpenChange={setOpen}>
       <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><button type="button" data-view-tab aria-label={moreLabel} aria-current={activeOverflow ? 'page' : undefined} data-active={overflowActive ? 'true' : undefined}
         className={cn(TAB_CLASS, 'w-7', (menuOpen || overflowActive) && TAB_ACTIVE_CLASS)}>
-        <OverflowIcon className="size-[15px] shrink-0" aria-hidden="true" />
+        <span className="relative"><OverflowIcon className="size-[15px] shrink-0" aria-hidden="true" />
+          {/* The page's icon replaces the ellipsis, so a chevron keeps the slot readable as the
+              menu that still holds the other overflow views (hearsay-tools/squawk#4914). */}
+          {activeOverflow ? <ChevronDownIcon data-slot="more-views-chevron" className="absolute -right-[6px] -bottom-[5px] size-[10px] rounded-full bg-sidebar-row-selected stroke-[3]" aria-hidden="true" /> : null}
+        </span>
       </button></DropdownMenuTrigger></TooltipTrigger><TooltipContent side="bottom" sideOffset={6} style={{ pointerEvents: 'none' }}>{moreLabel}</TooltipContent></Tooltip>
       <DropdownMenuContent align="end" sideOffset={4} className="w-48 rounded-[10px] border-border bg-sidebar p-[5px] shadow-[0_10px_28px_#00000047]">
         {overflow.map(item => { const Icon = item.icon; const active = item.to === activeTo

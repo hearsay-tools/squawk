@@ -1085,13 +1085,16 @@ it.each(['/tasks', '/tools', '/activity'])('keeps sidebar navigation on its disp
     '/api/v1/p/default/run-summaries': [run({ id: 'boot-task', title: 'Boot task', titleSummary: undefined })],
   })
   renderShell(entry)
-  expect(await screen.findByText('Boot task')).toBeTruthy()
   const sidebar = within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
-  expect(sidebar.getByRole('link', { name: 'All' }).getAttribute('href')).toBe('/p/cezar/')
-  expect(sidebar.getByRole('link', { name: 'Tasks' }).getAttribute('href')).toBe('/p/cezar/')
+  // The boot project resolves once health answers.
+  await waitFor(() => expect(sidebar.getByRole('link', { name: 'Tasks' }).getAttribute('href')).toBe('/p/cezar/'))
+  const workspace = sidebar.getByRole('navigation', { name: 'Workspace' })
   expect(sidebar.getByRole('link', { name: 'Activity' }).getAttribute('href')).toBe('/p/cezar/activity')
   expect(sidebar.getByRole('link', { name: /New task/ }).getAttribute('href')).toBe('/p/cezar/new')
-  expect(document.querySelector('[data-slot="task-row"] a')?.getAttribute('href')).toBe('/p/cezar/tasks/boot-task')
+  // The body lists workspace pages, unscoped, and never the boot project's tasks (hearsay-tools/squawk#4913).
+  expect(within(workspace).getByRole('link', { name: 'All tasks' }).getAttribute('href')).toBe('/tasks')
+  expect(document.querySelector('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBeNull()
+  expect(sidebar.queryByText('Boot task')).toBeNull()
   // Publishing navigation context must not change the routed view's API scope.
   const { queryScope } = await import('@open-mercato/cezar-api-client/utils/project-scope')
   expect(queryScope()).toBe('shop')

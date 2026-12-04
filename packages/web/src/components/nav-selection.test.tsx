@@ -76,12 +76,33 @@ describe('sidebar nav selection (#619)', () => {
     expect(more.querySelector('svg.lucide-ellipsis')).toBeNull()
   })
 
+  it.each([
+    ['/p/acme/git', 'Git'],
+    ['/p/acme/automations', 'Automations'],
+    ['/p/acme/workflows', 'Workflows'],
+    ['/p/acme/reports', 'Reports'],
+  ])('keeps every other overflow view one click away on %s (hearsay-tools/squawk#4914)', async (entry, label) => {
+    renderShell(entry, { automationsAvailable: true })
+    const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    // The page keeps its own icon; the chevron marks the slot as the menu trigger.
+    expect(more.querySelector('[data-slot="more-views-chevron"]')).not.toBeNull()
+    fireEvent.keyDown(more, { key: 'Enter' })
+    const others = ['Git', 'Automations', 'Workflows', 'Reports'].filter(name => name !== label)
+    for (const name of others) {
+      const item = await screen.findByRole('menuitem', { name })
+      expect(item.getAttribute('aria-current')).toBeNull()
+    }
+    expect(screen.getByRole('menuitem', { name: label }).getAttribute('aria-current')).toBe('page')
+  })
+
   it('keeps the plain More slot when no overflow page is active', () => {
     renderShell('/p/acme/skills', { automationsAvailable: true })
     const more = within(nav()).getByRole('button', { name: 'More views' })
     expect(more.getAttribute('aria-current')).toBeNull()
     expect(more.className.split(' ')).toContain('w-7')
     expect(more.textContent).toBe('')
+    expect(more.querySelector('[data-slot="more-views-chevron"]')).toBeNull()
   })
 
   it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {
@@ -148,6 +169,38 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
       expect(within(nav()).queryAllByRole('button', { current: 'page' })).toHaveLength(0)
     },
   )
+
+  it.each([
+    ['/tasks', 'All tasks'],
+    ['/activity', 'All activity'],
+    ['/tools', 'Tools'],
+    ['/settings/global/agents', 'Global settings'],
+  ])('lists workspace pages, not one project\'s tasks, under the Workspace header on %s (hearsay-tools/squawk#4913)', (entry, current) => {
+    renderShell(entry, { ...props, taskQuickList: <p data-slot="acme-tasks">Tasks 4</p> })
+    expect(sidebar().querySelector('[data-slot="task-quick-list"]')).toBeNull()
+    expect(sidebar().querySelector('[data-slot="acme-tasks"]')).toBeNull()
+    const workspace = within(sidebar()).getByRole('navigation', { name: 'Workspace' })
+    const links = within(workspace).getAllByRole('link')
+    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['All tasks', '/tasks'],
+      ['All activity', '/activity'],
+      ['Tools', '/tools'],
+      ['Global settings', '/settings/global/appearance'],
+    ])
+    expect(within(workspace).getByRole('link', { current: 'page' }).textContent).toBe(current)
+  })
+
+  it('keeps a global route\'s own sidebar list, such as global settings sections', () => {
+    renderShell('/settings/global/appearance', { ...props, sidebarList: <p data-slot="settings-list">sections</p> })
+    expect(sidebar().querySelector('[data-slot="settings-list"]')).not.toBeNull()
+    expect(within(sidebar()).queryByRole('navigation', { name: 'Workspace' })).toBeNull()
+  })
+
+  it.each(['/p/acme/', '/p/acme/activity', '/p/acme/git'])('keeps the project task quick-list on the project route %s', (entry) => {
+    renderShell(entry, { ...props, taskQuickList: <p data-slot="acme-tasks">Tasks 4</p> })
+    expect(sidebar().querySelector('[data-slot="task-quick-list"] [data-slot="acme-tasks"]')).not.toBeNull()
+    expect(within(sidebar()).queryByRole('navigation', { name: 'Workspace' })).toBeNull()
+  })
 
   it.each([['/p/acme/', 'Tasks'], ['/p/acme/activity', 'Activity'], ['/p/acme/settings', 'Settings']])(
     'keeps the project header and its current tab on the project route %s',
