@@ -134,15 +134,24 @@ export type AskCloseEvent =
 
 /** The one on-close cleanup (hearsay-tools/squawk#4779): close the ask and record which input
  *  closed it in the same transcript event, then retire every other queued answer to it. A crash
- *  between the two leaves the record, so the guard on recovery or the next delivery retires them. */
+ *  between the two leaves the record, so the guard on recovery or the next delivery retires them.
+ *  A supervisor's answer has no `user-message`: the close event carries its text for the transcript. */
 export function closeAsk(
   store: RunStore,
   retireInput: (taskId: string, inputId: string) => void,
   taskId: string,
   close: AskCloseEvent,
 ): void {
-  store.eventLog.appendEvent(taskId, askClosedEvent(close));
+  const answer = close.type === 'human-input-delivered' && close.source === 'parent' && close.closingInputId !== undefined
+    ? store.getRun(taskId)?.agentInputs?.find(input => input.id === close.closingInputId)?.text
+    : undefined;
+  store.eventLog.appendEvent(taskId, { ...askClosedEvent(close), ...(answer ? { answer } : {}) });
   retireStaleQueuedAnswers(store, retireInput, taskId);
+}
+
+/** True when the transcript records that `askSeq` closed (`ask-closed:<askSeq>:<inputId>`). */
+export function isAskClosed(projectionIds: readonly string[], askSeq: number): boolean {
+  return closingInputOf(projectionIds, askSeq) !== undefined;
 }
 
 /** The transcript event that closes the ask and carries its closing-input record. */

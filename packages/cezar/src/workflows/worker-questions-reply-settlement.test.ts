@@ -72,6 +72,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
       await service.answer(parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: 'mock:agent-echo Use the parser' });
       await until(() => answered(f.w.id).length === 1);
       expect(waitOf(store.getRun(f.w.id))?.requestIds).toEqual([request]);
+      expect(answered(f.w.id)[0]).toMatchObject({ answer: 'mock:agent-echo Use the parser' });
     } finally { credentials2.close(); }
   });
 

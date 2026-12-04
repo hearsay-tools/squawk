@@ -39,6 +39,8 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
       expect(res).toMatchObject({ workerId: f.w.id, askSeq: secondAskSeq });
       await until(() => answered(f.w.id).some(event => event.askSeq === secondAskSeq));
       await until(() => said(f.w.id, 'Answer N+1'));
+      // The transcript keeps what the supervisor decided: no `user-message` carries it.
+      expect(answered(f.w.id).find(event => event.askSeq === secondAskSeq)).toMatchObject({ answer: 'mock:agent-echo Answer N+1' });
     } finally { f.close(); }
   });
 

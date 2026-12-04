@@ -579,6 +579,8 @@ function reduceHumanInputDelivered(fold: FoldState, event: RunEvent): void {
   if (event.source !== 'parent') return
   ask.resolved = true
   ask.answeredBy = 'parent'
+  const answer = str(event.answer)
+  if (answer !== undefined && answer !== '') ask.answer = answer
   fold.pendingAsk = undefined
 }
 

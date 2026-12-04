@@ -174,6 +174,7 @@ export async function replyAfterRestart(holdResources = false) {
       await until(() => answered(f.w.id).length === 1);
       await until(() => said(f.w.id, 'Use the parser'));
       expect(eventsOf(f.w.id, 'user-message').some(event => String(event.text).includes('Use the parser'))).toBe(false);
+      expect(answered(f.w.id)[0]).toMatchObject({ answer: 'mock:agent-echo Use the parser' });
     } finally { await releaseHolder?.(); credentials.close(); }
   }
 
