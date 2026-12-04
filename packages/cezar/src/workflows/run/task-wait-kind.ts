@@ -399,6 +399,10 @@ export function registerTaskWaitKind(): void {
     inputs: builtInWaitInputs('task'),
     lifecycle: taskWatch,
     registerRequest: (request, context) => registerTaskRequest(request as TaskWaitRequest, context),
+    awaitsTask: (wait, taskId) => {
+      const task = wait as TaskWaitEntry;
+      return task.relation === 'supervised' && task.ids.includes(taskId);
+    },
   };
   registerWaitKind(taskRegistration);
 }

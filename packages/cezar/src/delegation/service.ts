@@ -4,7 +4,7 @@ import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 import { projectPaths } from '../project-paths.ts';
 import type { Home } from '../home/home.ts';
-import { assertReplyDirection, sendRequestContext, sendAdmission, sendMessage, sendInput, type ConversationPair } from './conversation-send.ts';
+import { assertReplyDirection, recordSupervisorContact, sendRequestContext, sendAdmission, sendMessage, sendInput, type ConversationPair } from './conversation-send.ts';
 import { discoverTasks } from './task-discovery.ts';
 import { discoveredRunners, missingModelChoices, type HostDiscovery } from '../discovery/choices.ts';
 import { assertConversationCapacity, commitAccepted, inboxEntryIn, inboxSlotsUsed,
@@ -545,6 +545,7 @@ export class DelegationService {
     this.commitSend(pair, root, next, input, resume, enqueue, resumeOverrides);
     try {
       projectConversationEvents(project.store, project.store.getRun(root.id)!);
+      if (enqueue) recordSupervisorContact(pair, message.id);
       project.manager.reconcileWorkerWaits();
       if (enqueue) project.manager.deliverConversationInput(recipient.id);
     } catch {
@@ -564,6 +565,7 @@ export class DelegationService {
     if (existing.requestHash !== requestHash) throw new DelegationPolicyError('invalid_input', 'Message ID payload conflict');
     try {
       projectConversationEvents(project.store, project.store.getRun(root.id)!);
+      if (existing.state === 'accepted' || existing.state === 'late') recordSupervisorContact(pair, existing.id);
       project.manager.reconcileWorkerWaits();
       if (recipient.agentInputs?.some(input => input.id === existing.id && !input.deliveredAt)) project.manager.deliverConversationInput(recipient.id);
     } catch {
