@@ -3,15 +3,16 @@
 // Builds an isolated e2e cockpit mirror (unless --skip-build), seeds deterministic multi-project
 // repos, runs, waits, automations, skills, workflows, and published HTML reports, then captures
 // desktop dark, desktop light, and expanded mobile screenshots plus manifest.json.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { ensureTestInstallMarker } from '../../../scripts/test-install-marker.mjs';
 import { resolveBrowserLaunch } from '../resolve-browser-launch.mjs';
-import { Cockpit, findAgentBrowser, REPO_ROOT, serverEnv, waitUntil } from '../readme-screenshots/capture.mjs';
+import { findAgentBrowser, REPO_ROOT, serverEnv, waitUntil } from '../readme-screenshots/capture.mjs';
 import { createAuditRepos, seedApiState, seedRunsAndReports } from './fixture.mjs';
 import { buildManifest, filterShots, PAGE_GROUPS, SHOTS, VIEWPORTS } from './manifest.mjs';
 import { writeMockBins } from './mock-bins.mjs';
@@ -112,6 +113,63 @@ function currentCommit(repoRoot) {
     }).trim();
   } catch {
     return 'unknown';
+  }
+}
+
+class AuditCockpit {
+  static async start({ repo, env, logFile, cli }) {
+    ensureTestInstallMarker(env.CEZ_HOME);
+    const child = spawn(process.execPath, [cli, 'serve', '--repo', repo, '--port', '0', '--no-open'], {
+      env,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const cockpit = new AuditCockpit(child);
+    // Register before awaiting startup so SIGINT/SIGTERM during boot still stops the process group.
+    openResources.add(cockpit);
+    let output = '';
+    const record = (chunk) => {
+      output += chunk;
+      writeFileSync(logFile, output);
+    };
+    child.stdout.setEncoding('utf8').on('data', record);
+    child.stderr.setEncoding('utf8').on('data', record);
+    try {
+      cockpit.url = await waitUntil(
+        () => (child.exitCode === null
+          ? /cockpit → (http:\/\/127\.0\.0\.1:\d+)/.exec(output)?.[1]
+          : Promise.reject(new Error(`the cockpit exited; see ${logFile}`))),
+        'the cockpit to listen',
+        60_000,
+        200,
+      );
+    } catch (error) {
+      await cockpit.stop();
+      throw error;
+    }
+    return cockpit;
+  }
+
+  constructor(child) {
+    this.child = child;
+  }
+
+  async stop() {
+    openResources.delete(this);
+    if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+    const exited = new Promise((done) => this.child.once('exit', done));
+    try {
+      process.kill(-this.child.pid, 'SIGTERM');
+    } catch {
+      return;
+    }
+    if (await Promise.race([exited.then(() => true), sleep(15_000).then(() => false)])) return;
+    try {
+      process.kill(-this.child.pid, 'SIGKILL');
+    } catch {
+      return;
+    }
+    await exited;
   }
 }
 
@@ -300,12 +358,10 @@ async function runCapture(options, { browserBin, work, log }) {
 
   // Phase A: boot server once to initialize schema, register projects, and seed API-owned state.
   log('booting isolated cockpit for API seeding');
-  const initCockpit = await Cockpit.start({ repo: repos.acmeApi, env, logFile: join(work, 'init-cockpit.log'), cli });
-  openResources.add(initCockpit);
+  const initCockpit = await AuditCockpit.start({ repo: repos.acmeApi, env, logFile: join(work, 'init-cockpit.log'), cli });
   try {
     await seedApiState({ cockpit: initCockpit, repos });
   } finally {
-    openResources.delete(initCockpit);
     await initCockpit.stop();
   }
 
@@ -315,8 +371,7 @@ async function runCapture(options, { browserBin, work, log }) {
 
   // Phase C: boot final server and capture all requested screenshots.
   log('booting isolated cockpit for screenshot capture');
-  const cockpit = await Cockpit.start({ repo: repos.acmeApi, env, logFile: join(work, 'capture-cockpit.log'), cli });
-  openResources.add(cockpit);
+  const cockpit = await AuditCockpit.start({ repo: repos.acmeApi, env, logFile: join(work, 'capture-cockpit.log'), cli });
   let browser;
   const stagingDir = join(work, 'staging');
   try {
@@ -334,7 +389,6 @@ async function runCapture(options, { browserBin, work, log }) {
     return manifest;
   } finally {
     browser?.close();
-    openResources.delete(cockpit);
     await cockpit.stop();
   }
 }
