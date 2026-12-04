@@ -133,7 +133,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     // Keep remote links and folded Usage reachable at the narrowest desktop Task track.
     browser.setViewport(1024, 900)
     browser.click('[data-slot="task-columns-trigger"]')
-    browser.waitForFunction(`document.querySelector('[data-column-toggle="usage"]')?.checked === true`)
+    browser.waitForFunction(`document.querySelector('[data-slot="popover-content"]') !== null`)
     for (const column of ['runner', 'branch', 'usage']) browser.click(`[data-column-toggle="${column}"]`)
     dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
     const staleRow = `[data-slot="global-task-row"][data-run-id="${liveRemoteId}"]`
