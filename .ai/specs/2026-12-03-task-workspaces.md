@@ -1,5 +1,5 @@
 # Task workspaces: workspace kinds, one verified removal, and one process container
-Status: active
+Status: done
 
 Epic: E4 (hearsay-tools/squawk#4760) of [the task supervision track](2026-11-30-task-supervision-primitives.md), under
 hearsay-tools/squawk#4589. Approved by the owner on 2026-12-03.
@@ -18,6 +18,12 @@ Builds on E1 (hearsay-tools/squawk#4590, done), E2 (hearsay-tools/squawk#4627,
 and [ADR 0076](../../docs/adr/0076-hold-worktree-mutation-claims-without-a-keeper.md).
 Baseline: `main` at `fadfdfa815a064f741397c319326028c1bdaed02` (`fadfdfa81`, 2026-12-03; after E3 S1
 `35fa1f387`, E3 S2 `c5714ef3f`, and E3 S3 `649cba394`).
+Implementation record: S1 hearsay-tools/squawk#4761 (PR hearsay-tools/squawk#4771, `72b9d909a`),
+S2 hearsay-tools/squawk#4762 (PR hearsay-tools/squawk#4787, `6c36ddb74`), S3 hearsay-tools/squawk#4763
+(PR hearsay-tools/squawk#4792, `b517e7710`), S4 hearsay-tools/squawk#4764 (PR hearsay-tools/squawk#4820,
+`0b796e1e7`), S5 hearsay-tools/squawk#4765 (PR hearsay-tools/squawk#4826, `503f01659`), S6
+hearsay-tools/squawk#4766 (this close-out). `lint/layer-import.baseline.json` holds **41** entries
+(**24** in `delegation/`, **0** in `worker-scope/`), and `RUN_DATABASE_SCHEMA_VERSION` stays **16**.
 Paths are under `packages/cezar/src/` unless noted.
 
 ## Goal
@@ -577,15 +583,39 @@ At `fadfdfa81`, `lint/layer-import.baseline.json` has **44** entries (**27** in 
 
 ### 8. Squeal rule-5 reporting
 
-After S6 merges to `main`, run the command below on all 19 baseline paths (using moved
-`task-scope/` and `workspaces/` paths) plus new core files (`workspaces/task-removal.ts`,
-`runs/task-workspace.ts`, `runs/task-executions.ts`, `runs/scratch-cleanup.ts`), require
-`complete: true`, and record the delta table here and in
-[the plugin core roadmap](2026-11-18-plugin-core-roadmap.md):
+Measured on `main` after E4 S5 at `503f01659` (`squeal status <path> --json`, stdout
+`.selection.testFiles | length` and `.selection.complete`; all 22 rows `complete: true`; each
+after total includes `121` `/e2e/` browser specs vs `0` at the `1b1d18cc3` baseline). S6 changes
+only cockpit Settings copy, docs, changelog, and spec/roadmap files, so these counts match S6 on
+`main`. `runs/scratch-cleanup.ts` is the moved home of `delegation/scratch-cleanup.ts` (S2); the
+other three new core files appear at the bottom of the table:
 
-```sh
-squeal status <path> --json
-```
+| File (`1b1d18cc3` → `503f01659`) | Baseline unit (`1b1d18cc3`) | After total (`503f01659`) | After unit (non-e2e) | Unit delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `packages/cezar/src/core/session-containment.ts` | 941 | 1,088 | 967 | +26 | `true` |
+| `packages/cezar/src/core/session-process.ts` | 959 | 1,104 | 983 | +24 | `true` |
+| `packages/cezar/src/worker-scope/worker-scopes.ts` → `packages/cezar/src/task-scope/task-scopes.ts` (S2) | 729 | 842 | 721 | −8 | `true` |
+| `packages/cezar/src/worker-scope/scope.ts` → `packages/cezar/src/task-scope/scope.ts` (S2) | 729 | 842 | 721 | −8 | `true` |
+| `packages/cezar/src/delegation/workspace.ts` → `packages/cezar/src/workspaces/workspace.ts` (S1) | 707 | 841 | 720 | +13 | `true` |
+| `packages/cezar/src/delegation/workspace-kinds.ts` | 678 | 702 | 581 | −97 | `true` |
+| `packages/cezar/src/delegation/workspace-record.ts` → `packages/cezar/src/workspaces/workspace-record.ts` (S1) | 707 | 846 | 725 | +18 | `true` |
+| `packages/cezar/src/delegation/workspace-removal.ts` → `packages/cezar/src/workspaces/workspace-removal.ts` (S1) | 694 | 841 | 720 | +26 | `true` |
+| `packages/cezar/src/delegation/worktree-teardown.ts` → `packages/cezar/src/workspaces/worktree-teardown.ts` (S1) | 674 | 736 | 615 | −59 | `true` |
+| `packages/cezar/src/delegation/worker-cleanup.ts` | 66 | 190 | 69 | +3 | `true` |
+| `packages/cezar/src/delegation/worker-executions.ts` | 704 | 835 | 714 | +10 | `true` |
+| `packages/cezar/src/delegation/scratch-cleanup.ts` → `packages/cezar/src/runs/scratch-cleanup.ts` (S2) | 425 | 546 | 425 | 0 | `true` |
+| `packages/cezar/src/git-worktree.ts` | 731 | 863 | 742 | +11 | `true` |
+| `packages/cezar/src/git-worktree-release.ts` | 572 | 722 | 601 | +29 | `true` |
+| `packages/cezar/src/runs/retention.ts` | 571 | 701 | 580 | +9 | `true` |
+| `packages/cezar/src/runs/run-retention.ts` | 703 | 835 | 714 | +11 | `true` |
+| `packages/cezar/src/workflows/run/task-execution-ended.ts` | 733 | 865 | 744 | +11 | `true` |
+| `packages/cezar/src/server/runs-routes.ts` | 177 | 303 | 182 | +5 | `true` |
+| `packages/cezar/src/server/run-checkout.ts` | 178 | 304 | 183 | +5 | `true` |
+| `packages/cezar/src/workspaces/task-removal.ts` | — | 715 | 594 | new (S3) | `true` |
+| `packages/cezar/src/runs/task-workspace.ts` | — | 849 | 728 | new (S1) | `true` |
+| `packages/cezar/src/runs/task-executions.ts` | — | 835 | 714 | new (S2) | `true` |
+
+Recorded here and in [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md#track-task-supervision).
 
 ## Product decisions
 

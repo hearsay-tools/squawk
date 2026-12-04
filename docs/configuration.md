@@ -14,7 +14,7 @@ JSON:
   "plannerModel": "sonnet",  // model the "Plan first" button uses to draft chains
   "baseBranch": "develop",   // branch worktrees fork from + PRs target (also settable in the Git view)
   "worktreeSetup": { "commands": ["npm ci"] }, // prepare each new worktree before the agent starts (below)
-  "worktreeTeardown": { "commands": ["docker compose down"] } // stop a worker worktree's own services before destroy (below)
+  "worktreeTeardown": { "commands": ["docker compose down"] } // stop a task worktree's own services before removal (below)
 }
 ```
 
@@ -108,12 +108,12 @@ Without the key nothing runs, exactly as before. Examples:
 | Rust | `["cargo fetch"]` |
 | Copy local env | `["cp \"$CEZ_PROJECT_ROOT/.env\" .env"]` |
 
-### Stopping a worker worktree's services before destroy
+### Stopping a task worktree's services before removal
 
-A worker's worktree can start things that keep running after the worker settles: a test
-server, a file watcher, a container. Worker destroy refuses while a process still works in
-the worktree, and names each one by its pid and executable name, never its arguments. Give the project a
-`worktreeTeardown` and destroy runs those commands in the worker's worktree first:
+A task or worker worktree can start services that keep running after the task settles: a test
+server, a file watcher, or a container. Give the project a `worktreeTeardown` and Squawk runs
+those commands in a task's own worktree before removing it (task Delete, Remove worktree,
+worker destroy, and directory-only retention reclaim), before stopping the task's process scope:
 
 ```jsonc
 // .ai/squawk/config.json (.ai/cezar/config.json before the project moves)
@@ -123,16 +123,23 @@ the worktree, and names each one by its pid and executable name, never its argum
 }
 ```
 
-The key has the shape, the limits and the environment of `worktreeSetup`. The commands run
-only in a worktree whose ownership destroy has proven, before destroy stops the worker's
-process scope. A failed command or a timeout is recorded in the worker's events, and destroy
-goes on: stopping the scope ends what the worker started (on macOS, and on Linux without
-cgroup delegation, a process that left the worker's process groups can survive; see
-[ADR 0032](adr/0032-prove-process-and-workspace-ownership-before-cleanup.md)). A process that
-is not the worker's is never signalled and does not block the removal. Without the key nothing
-runs, exactly as before.
+The key has the shape, limits, and environment of `worktreeSetup`. Commands run in order only
+in a worktree whose ownership Squawk has proven, and never for shared or project-directory
+tasks. The first failure or timeout stops teardown without blocking removal: Squawk logs the
+failure (recording a `worktree teardown failed:` event when the run record survives, and
+showing a warning toast on Delete), then stops the task's process scope. Stopping the scope
+ends what the task started (on macOS, and on Linux without cgroup delegation, a process that
+left the task's process groups can survive; see
+[ADR 0032](adr/0032-prove-process-and-workspace-ownership-before-cleanup.md)). On Windows,
+every task's outer Job Object keeps `KILL_ON_JOB_CLOSE`, so a plain task's `hsq job` also
+ends when the cockpit exits. A process that Squawk did not start for the task is never
+signalled and does not block removal. If a task process refuses to stop or a live foreign
+controller owns the task, Delete and Remove worktree return `409` naming the blocker and keep
+the worktree and run record intact; worker destroy stays `incomplete` and retries. Retention
+reclaim skips any finished task whose process scope is still non-empty. Without the key, no
+teardown command runs.
 
-Or edit it in **Settings → Worktrees → Stop worker services before destroy**, one command per
+Or edit it in **Settings → Worktrees → Stop worktree services before removal**, one command per
 line. Like setup, a hosted cockpit shows it read-only until the host operator runs
 `hsq remote-settings enable`.
 
