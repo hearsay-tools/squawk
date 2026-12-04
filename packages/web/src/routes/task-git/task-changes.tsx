@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
+import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
@@ -8,6 +9,7 @@ import { queryKeys, runResultVersion, useHealth, useProjectForge, useRepo, useRu
 import type { ApiRun, ChangedFile, DiffStat } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { DisclosureCount, MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode, type DiffProps } from '@/components/diff'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
@@ -16,7 +18,6 @@ import { toast } from '@/components/ui/toaster'
 import { gitActionPolicy, type GitActionId } from '@/lib/git-actions'
 import { diffStatFromChanges, splitUnifiedDiff } from '@/lib/unified-diff'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { cn } from '@/lib/utils'
 
 import { engineOwnsRun } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { addLineNote } from '../task-thread/line-notes'
@@ -382,45 +383,24 @@ function ChangesLayout({
   // scroller. On mobile (<md), collapses into a compact disclosure bar so the diff starts high on
   // the screen.
   const treePane = (
-    <>
-      <button
-        type="button"
-        data-slot="changes-tree-toggle"
-        aria-expanded={mobileTreeOpen}
-        onClick={() => setMobileTreeOpen((open) => !open)}
-        className="flex min-h-tap w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-foreground md:hidden"
-      >
-        <span>
-          Changed files{' '}
-          <span className="font-normal text-muted-foreground">({files.length})</span>
-        </span>
-        <ChevronDownIcon
-          size={16}
-          aria-hidden="true"
-          className={cn(
-            'size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',
-            mobileTreeOpen && 'rotate-180',
-          )}
-        />
-      </button>
+    <MobileDisclosure
+      slot="changes-tree-toggle"
+      open={mobileTreeOpen}
+      onOpenChange={setMobileTreeOpen}
+      title={<>Changed files <DisclosureCount count={files.length} /></>}
+      detail={selected}
+    >
       <h2 className="mb-3 hidden border-b border-border pb-3 text-xs font-semibold md:block">Changed files</h2>
-      <div
-        className={cn(
-          mobileTreeOpen
-            ? 'border-t border-border px-3.5 py-3 md:border-t-0 md:p-0'
-            : 'hidden md:block',
-        )}
-      >
-        <ChangesTree
-          root={tree}
-          selected={selected}
-          onSelect={(path) => {
-            selectFile(path)
-            setMobileTreeOpen(false)
-          }}
-        />
-      </div>
-    </>
+      <ChangesTree
+        root={tree}
+        selected={selected}
+        onSelect={(path) => {
+          // Fold first, so the scroll targets the layout the reader sees.
+          flushSync(() => setMobileTreeOpen(false))
+          selectFile(path)
+        }}
+      />
+    </MobileDisclosure>
   )
   return (
     <CodeWorkbench

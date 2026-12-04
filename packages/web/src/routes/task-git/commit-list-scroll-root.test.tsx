@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import type { ReactNode, RefObject } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ vi.mock('virtua', () => ({
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   seen.scroller = null
   seen.startMargin = -1
 })
@@ -54,4 +55,34 @@ it('virtualizes on the shell main when no pane scrolls on its own', () => {
   renderList(false)
   expect(seen.scroller?.getAttribute('data-slot')).toBe('main')
   expect(seen.startMargin).toBe(300)
+})
+
+it('measures the margin again when a list that mounted hidden shows (hearsay-tools/squawk#4852)', () => {
+  // A hidden list has no box: every rect reads 0 until it shows, and only its resize says so.
+  let shown = false
+  const resized: Array<() => void> = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized.push(callback) }
+    observe() {}
+    disconnect() {}
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const slot = this.getAttribute('data-slot')
+    const top = !shown || slot === 'main' ? 0 : slot === 'pane' ? 100 : 300
+    return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) }
+  })
+  render(
+    <MemoryRouter>
+      <main data-slot="main">
+        <div data-slot="pane" data-scroll-root="">
+          <CommitList slot="task-commits" commits={commits} />
+        </div>
+      </main>
+    </MemoryRouter>,
+  )
+  expect(seen.startMargin).toBe(0)
+
+  shown = true
+  act(() => resized.forEach((callback) => callback()))
+  expect(seen.startMargin).toBe(200)
 })

@@ -1,11 +1,12 @@
 import { ChevronRightIcon, EyeIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 
 import type { DiffStat } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { highlight, highlightSync, langForPath, type SynToken } from '@/lib/highlighter'
-import { scrollRootOf } from '@/lib/scroll-root'
+import { observeLayoutShift, scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
 
 import {
@@ -156,6 +157,7 @@ export function DiffView({
 
   const scrollElRef = useRef<HTMLElement | null>(null)
   const virtualizerRef = useRef<VirtualizerHandle | null>(null)
+  const syncMarginRef = useRef<(() => void) | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useImperativeHandle(
@@ -167,7 +169,10 @@ export function DiffView({
         const handle = virtualizerRef.current
         // Virtualized: the target may not be mounted, so the scroll goes through the index.
         // Flat: the element is always there, and scrollIntoView keeps the smooth behavior.
-        if (handle) handle.scrollToIndex(index, { align: 'start' })
+        if (handle) {
+          syncMarginRef.current?.()
+          handle.scrollToIndex(index, { align: 'start' })
+        }
         else findFileElement(rootRef.current, path)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
       },
     }),
@@ -213,7 +218,7 @@ export function DiffView({
         {actions ? <div data-slot="diff-actions" className="ms-auto flex items-center gap-1.5">{actions}</div> : null}
       </div>
       {renderMode === 'virtual' ? (
-        <VirtualFiles files={files} handleRef={virtualizerRef} scrollElRef={scrollElRef} card={card} />
+        <VirtualFiles files={files} handleRef={virtualizerRef} syncMarginRef={syncMarginRef} scrollElRef={scrollElRef} card={card} />
       ) : (
         <div data-slot="diff-files" data-virtualized="false">
           {files.map((file) => (
@@ -249,11 +254,14 @@ export function DiffView({
 function VirtualFiles({
   files,
   handleRef,
+  syncMarginRef,
   scrollElRef,
   card,
 }: {
   files: DiffFileChange[]
   handleRef: React.RefObject<VirtualizerHandle | null>
+  /** Renders the start margin the layout has now, before a scroll. */
+  syncMarginRef: React.RefObject<(() => void) | null>
   scrollElRef: React.RefObject<HTMLElement | null>
   card: (file: DiffFileChange) => React.ReactNode
 }) {
@@ -262,30 +270,45 @@ function VirtualFiles({
   // virtua needs the distance between the scroller's content start and the virtualizer (the
   // run header, toolbar and totals line above it). Measured, not assumed — header height
   // varies by breakpoint and content. A stale value only shifts the overscan window
-  // (buffered), so re-measuring on viewport resize is enough.
+  // (buffered), so it re-measures on a viewport resize and when its own box or one above it
+  // resizes.
   //
   // The scroller is resolved from THIS component's own element, not handed down from the
   // parent's ref callback: React attaches refs child-first, so a parent element's callback
   // runs AFTER this layout effect: the ref would still be null here, `measure()` would bail,
   // and with stable deps it would never run again — pinning startMargin at 0 forever.
   const [startMargin, setStartMargin] = useState(0)
+  // The margin the layout has now, which can run ahead of the rendered one: a scroll asked in the
+  // same step as a layout change (a phone file tree that folds on a pick) first renders it, so
+  // every retry virtua makes after it measures cards uses the margin the reader sees.
+  const marginNow = () => {
+    const container = containerRef.current
+    const scroller = scrollElRef.current
+    if (!container || !scroller) return null
+    return Math.max(
+      0,
+      Math.round(container.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop),
+    )
+  }
+  useLayoutEffect(() => {
+    syncMarginRef.current = () => {
+      const margin = marginNow()
+      if (margin !== null && margin !== startMargin) flushSync(() => setStartMargin(margin))
+    }
+  })
   useLayoutEffect(() => {
     const measure = () => {
-      const container = containerRef.current
-      const scroller = scrollElRef.current
-      if (!container || !scroller) return
-      setStartMargin(
-        Math.max(
-          0,
-          Math.round(
-            container.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop,
-          ),
-        ),
-      )
+      const margin = marginNow()
+      if (margin !== null) setStartMargin(margin)
     }
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    // Content above can grow without a window resize: a folded phone file tree that opens.
+    const stopObserving = observeLayoutShift(containerRef.current, scrollElRef.current, measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      stopObserving()
+    }
   }, [scrollElRef])
 
   return (

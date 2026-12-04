@@ -30,6 +30,7 @@ const TABS = '[data-slot="agent-config-agent"]'
 const PI_TAB = `${TABS}[data-agent="pi"]`
 const PI_MCP_EMPTY =
   '[data-slot="agent-config-group"][data-group="mcp"][data-agent="pi"] [data-slot="agent-config-group-empty"]'
+const NAV_TOGGLE = '[data-slot="agent-config-nav-toggle"]'
 const AA_NORMAL_TEXT = 4.5
 
 let browser: AgentBrowser
@@ -96,6 +97,16 @@ describe('settings → agent config: the Pi pane', () => {
 
         browser.click(PI_TAB)
         browser.waitForFunction(`document.querySelector(${JSON.stringify(PI_MCP_EMPTY)}) !== null`)
+        if (variant.viewport.width === 360) {
+          // On a phone the file list folds into a 44px bar while a file is open, so the editor
+          // starts high (hearsay-tools/squawk#4852); a tap opens the list.
+          const bar = rectOf(NAV_TOGGLE)
+          expect(bar.height).toBeGreaterThanOrEqual(44)
+          expect(browser.evaluate(`document.querySelector(${JSON.stringify(NAV_TOGGLE)}).getAttribute('aria-expanded')`)).toBe('false')
+          expect(browser.isVisible(PI_MCP_EMPTY)).toBe(false)
+          browser.click(NAV_TOGGLE)
+          browser.waitForFunction(`document.querySelector(${JSON.stringify(NAV_TOGGLE)}).getAttribute('aria-expanded') === 'true'`)
+        }
         expect(browser.isVisible(PI_MCP_EMPTY)).toBe(true)
         expect(browser.text(PI_MCP_EMPTY)).toMatch(/No MCP/)
         expect(browser.text(PI_MCP_EMPTY)).toMatch(/extension/i)

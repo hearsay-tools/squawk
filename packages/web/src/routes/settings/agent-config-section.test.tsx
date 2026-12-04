@@ -679,3 +679,43 @@ describe('a config file that does not exist yet', () => {
     expect(document.querySelector('[data-slot="settings-save-bar"]')).toBeNull()
   })
 })
+
+describe('the config file list on a phone (hearsay-tools/squawk#4852)', () => {
+  /** The disclosure bar and whether the file list it folds shows below md. */
+  function disclosure() {
+    const bar = document.querySelector<HTMLButtonElement>('[data-slot="agent-config-nav-toggle"]')!
+    const body = document.getElementById(bar.getAttribute('aria-controls')!)!
+    return { bar, open: bar.getAttribute('aria-expanded') === 'true' && body.dataset.state === 'open' }
+  }
+  const detail = () => document.querySelector('[data-slot="agent-config-nav-toggle-detail"]')?.textContent
+
+  it('folds the list into a closed bar naming the open file, opens on tap and closes on a pick', async () => {
+    serve({ editable: true, userMcp: null, files: [
+      fileOf({ id: 'claude.settings', label: '.claude/settings.json' }),
+      fileOf({ id: 'claude.mcp', label: '.mcp.json', kind: 'mcp', holdsMcp: true }),
+    ] })
+    renderSection()
+    await waitFor(() => expect(screen.getByLabelText('.claude/settings.json contents')).toBeTruthy())
+    expect(disclosure().open).toBe(false)
+    expect(disclosure().bar.textContent).toContain('Config files (2)')
+    expect(detail()).toBe('.claude/settings.json')
+
+    fireEvent.click(disclosure().bar)
+    expect(disclosure().open).toBe(true)
+    fireEvent.click(nav().getByText('.mcp.json'))
+    await waitFor(() => expect(screen.getByLabelText('.mcp.json contents')).toBeTruthy())
+    expect(disclosure().open).toBe(false)
+    expect(detail()).toBe('.mcp.json')
+  })
+
+  it('keeps the list open for an agent with no file to open', async () => {
+    serve({ editable: true, userMcp: null, files: [fileOf({ id: 'claude.settings', label: '.claude/settings.json' })] })
+    renderSection()
+    await waitFor(() => expect(agentTab('pi')).toBeTruthy())
+    expect(disclosure().open).toBe(false)
+    fireEvent.click(agentTab('pi'))
+    await waitFor(() => expect(document.querySelector('[data-slot="agent-config-editor-empty"]')).not.toBeNull())
+    expect(disclosure().open).toBe(true)
+    expect(disclosure().bar.textContent).toContain('Config files (0)')
+  })
+})

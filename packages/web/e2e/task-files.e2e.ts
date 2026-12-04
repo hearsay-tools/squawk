@@ -301,12 +301,12 @@ describe('the Files tab against a live dry-run worktree', () => {
     }
   })
 
-  it('below md the columns stack, the tree stays usable, and nothing overflows sideways', () => {
+  it('below md the columns stack, the tree stays open until a pick folds it, and nothing overflows sideways', () => {
     browser.setViewport(390, 844)
     browser.goto(`${baseUrl}${scoped(`/tasks/${runId}/files`)}`)
     browser.waitForFunction(`document.querySelector('[data-slot="files-tree"]') !== null`)
 
-    // Unlike Changes, the tree must stay visible on phones — it is the only navigation.
+    // With no file open the tree stays visible on phones — it is the only navigation.
     expect(
       waitForSettledSample(browser,
         `document.querySelector('[data-slot="files-tree"]').offsetParent !== null`,
@@ -315,6 +315,18 @@ describe('the Files tab against a live dry-run worktree', () => {
     expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
 
     browser.screenshot(`${artifactsDir}/files-mobile.png`)
+
+    // A pick folds the tree into a 44px bar that names the file, above the preview
+    // (hearsay-tools/squawk#4852); a tap opens the tree again.
+    browser.click('[data-slot="files-file"][data-path="README.md"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="file-preview-head"]')?.textContent.includes('README.md') ?? false`)
+    expect(
+      waitForSettledSample(browser,
+        `(() => { const bar = document.querySelector('[data-slot="files-tree-toggle"]'); const tree = document.querySelector('[data-slot="files-tree"]'); const preview = document.querySelector('[data-slot="file-preview-head"]'); const box = bar.getBoundingClientRect(); return bar.checkVisibility() && box.height >= 44 && box.right <= innerWidth && box.bottom <= preview.getBoundingClientRect().top && preview.getBoundingClientRect().top < innerHeight && bar.getAttribute('aria-expanded') === 'false' && bar.textContent.includes('README.md') && !tree.checkVisibility() })()`,
+      ),
+    ).toBe(true)
+    browser.click('[data-slot="files-tree-toggle"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="files-tree"]').checkVisibility()`)
     browser.setViewport(1440, 900)
   })
 })
