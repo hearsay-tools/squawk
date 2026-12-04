@@ -1,7 +1,7 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WorkerOperation } from '@open-mercato/cezar-contract';
-import { isAuthenticatedCaller } from '../delegation/credentials.ts';
+import { isAuthenticatedCaller } from '../core/session-credentials.ts';
 import { runnersUnderTest, useRunners } from '../core/runners-under-test.testkit.ts';
 import { delegatingParent, parent, STARTUP_STALL_MS, store, useWorkerWaitFixture } from './worker-wait-claude.testkit.ts';
 

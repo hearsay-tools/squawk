@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, vi } from 'vitest';
 import type { RunStore, RunRecord } from '../runs/store.ts';
-import { CredentialRegistry, type Caller } from './credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { DelegationService, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
 
 export async function removeAfterOwnedWork(root: string, ownedWork: Promise<void>): Promise<void> {

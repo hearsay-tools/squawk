@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { CredentialRegistry, type Caller } from './credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { DelegationService, type WorkerCleanupFactory } from './service.ts';
 import { copyServiceRepository, removeAfterOwnedWork } from './service.testkit.ts';
 

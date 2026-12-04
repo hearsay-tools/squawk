@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { CredentialRegistry } from './credentials.ts';
+import { CredentialRegistry, isAuthenticatedCaller, type Caller } from './session-credentials.ts';
 
 const registry = new CredentialRegistry();
 afterEach(() => registry.revoke('root'));
@@ -15,6 +15,8 @@ describe('CredentialRegistry', () => {
     expect(registry.authenticate(second)).toBeUndefined();
     const caller = registry.authenticate(token)!;
     expect(caller).toMatchObject({ projectId: 'project', runId: 'root', generation: 'generation-1' });
+    expect(isAuthenticatedCaller(caller)).toBe(true);
+    expect(isAuthenticatedCaller({ ...caller } as Caller)).toBe(false);
     expect(Object.isFrozen(caller)).toBe(true);
     expect(() => Object.assign(caller, { runId: 'forged' })).toThrow();
     expect(JSON.stringify(registry)).not.toContain(token);
@@ -30,11 +32,16 @@ describe('CredentialRegistry', () => {
 
   it('rotates the previous run credentials while leaving other runs independent', () => {
     const first = registry.issue('project', 'root', 'generation-1');
+    const firstCaller = registry.authenticate(first)!;
     const peer = registry.issue('project', 'peer', 'generation-1');
     const next = registry.issue('project', 'root', 'generation-2');
     expect(registry.authenticate(first)).toBeUndefined();
+    expect(isAuthenticatedCaller(firstCaller)).toBe(false);
     expect(registry.authenticate(next)).toMatchObject({ generation: 'generation-2' });
     expect(registry.authenticate(peer)).toMatchObject({ runId: 'peer' });
+    // Revoking an older generation leaves the newer generation active.
+    registry.revoke('root', 'generation-1');
+    expect(registry.authenticate(next)).toMatchObject({ generation: 'generation-2' });
     registry.revoke('peer');
   });
 
@@ -45,6 +52,20 @@ describe('CredentialRegistry', () => {
     registry.revoke('root');
     expect(registry.authenticate(first)).toBeUndefined();
     expect(registry.authenticate(second)).toBeUndefined();
+  });
+
+  it('revokes every credential belonging to one project while leaving other projects intact', () => {
+    const local = new CredentialRegistry();
+    const p1a = local.issue('project-1', 'run-a', 'gen-1');
+    const p1b = local.issue('project-1', 'run-b', 'gen-1');
+    const p2 = local.issue('project-2', 'run-c', 'gen-1');
+    const p1aCaller = local.authenticate(p1a)!;
+    local.revokeProject('project-1');
+    expect(local.authenticate(p1a)).toBeUndefined();
+    expect(local.authenticate(p1b)).toBeUndefined();
+    expect(isAuthenticatedCaller(p1aCaller)).toBe(false);
+    expect(local.authenticate(p2)).toMatchObject({ projectId: 'project-2', runId: 'run-c' });
+    local.close();
   });
 
   it('close revokes every credential and prevents reuse of the closed registry', () => {

@@ -8,7 +8,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { provisionDelegationSession, DelegationController } from './provision.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
-import * as transport from './transport.ts';
+import * as transport from '../core/session-transport.ts';
 
 describe('session provisioning', () => {
   let f: ReturnType<typeof fixture>;
@@ -172,7 +172,7 @@ describe('session provisioning', () => {
     }
   });
   it('always starts the listener; one failed listener leaves ordinary execution unprovisioned and logs once without secrets', async () => {
-    const listen = vi.spyOn(transport, 'startDelegationTransport'); const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listen = vi.spyOn(transport, 'startSessionTransport'); const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv('CEZ_DELEGATION', '0'); const on = await DelegationController.start(); expect(listen).toHaveBeenCalledTimes(1); expect(on.url).toBeDefined(); await on.close();
     listen.mockRejectedValue(Error('unavailable'));
     const broken = await DelegationController.start();

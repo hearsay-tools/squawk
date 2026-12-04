@@ -95,8 +95,8 @@ import { QUICK_TASK_WORKFLOW, skillTaskSteps, plannedWorkflow, allowedToolsForSt
 import { resolveRunnerSkill } from '../core/runner-skill-reference.ts';
 import { findWorkflow } from '../workflows/load.ts';
 
-import type { Caller } from './credentials.ts';
-import { isAuthenticatedCaller } from './credentials.ts';
+import type { Caller } from '../core/session-credentials.ts';
+import { isAuthenticatedCaller } from '../core/session-credentials.ts';
 import { parseDelegationEffort } from '../core/effort.ts';
 import { authorizeWorkerList, authorizeSpawn, authorizeSpawnReplay, authorizeWorker, authorizeCancelWait, authorizeRetainedResult, requireWorkersAllowed, workspaceChoiceOf } from './policy.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';

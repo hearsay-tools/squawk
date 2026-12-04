@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, describe, vi } from 'vitest';
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from './session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';

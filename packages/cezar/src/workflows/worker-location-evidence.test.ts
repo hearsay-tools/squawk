@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HARNESS_ADAPTERS } from '../core/harness-parity.testkit.ts';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { agentTmpDir, agentTmpEnv, agentTmpDirLocations } from '../runs/agent-tmpdir.ts';
 import { manager, root, store, worker, until, executions, bookkeeping, reopenRuntime, useWorkerWaitFixture } from './worker-wait.testkit.ts';

@@ -9,7 +9,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import type { ProjectRunManager } from '../server/project-context.ts';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
-import type { Caller } from './credentials.ts';
+import type { Caller } from '../core/session-credentials.ts';
 import type { DelegationService } from './service.ts';
 import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 

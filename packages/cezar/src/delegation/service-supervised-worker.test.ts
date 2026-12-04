@@ -15,7 +15,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { supervisedReceipts } from '../runs/task-rights.ts';
 import { parentReadiness } from './readiness.ts';
 import { ownLimitRefusal, workerCapacity } from './capacity.ts';
-import type { Caller } from './credentials.ts';
+import type { Caller } from '../core/session-credentials.ts';
 import { NO_SPAWN_GRANT, WORKERS_OFF } from './policy.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';

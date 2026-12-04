@@ -17,7 +17,7 @@ import { registerRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { unused } from '../workflows/unused.testkit.ts';
 import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
-import { CredentialRegistry, type Caller } from './credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { DelegationService, type DelegationManager, type WorkerCleanupFactory } from './service.ts';
 import { workerCleanups } from './worker-cleanup.ts';

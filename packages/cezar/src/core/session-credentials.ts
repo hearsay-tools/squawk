@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
-const callerBrand: unique symbol = Symbol('delegation caller');
+const callerBrand: unique symbol = Symbol('session caller');
 const authenticatedCallers = new WeakSet<Caller>();
 
 /** Internal identity minted by credential lookup, never deserialized from a request. */

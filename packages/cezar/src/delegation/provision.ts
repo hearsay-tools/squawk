@@ -6,15 +6,15 @@ import type { RunManager } from '../workflows/run.ts';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { RunRecord, RunStore } from '../runs/store.ts';
-import { CredentialRegistry } from './credentials.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import { DelegationService, rootDelegation, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
 import { WORKERS_OFF } from './policy.ts';
 import { maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../runs/task-rights.ts';
 import { workspaceKind } from './workspace-kinds.ts';
 import { openCompletionRequests } from '../workflows/completion-policy.ts';
-import { createDelegationRoutes } from './routes.ts';
-import { createDelegationApp, startDelegationTransport } from './transport.ts';
+import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
+import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 import { delegationEndpoint } from './cli.ts';
 
 export type DelegationSession = { restrictCrossSessionMessaging: true; env: Record<string, string>; instructions: string; revoke(): void };
@@ -189,17 +189,24 @@ export function provisionDelegationSession(options: { projectId: string; runId: 
 export class DelegationController {
   readonly service: DelegationService;
   readonly credentials = new CredentialRegistry();
-  private transport?: Awaited<ReturnType<typeof startDelegationTransport>> | undefined;
+  private transport?: SessionTransport | undefined;
+  private mountedDelegation?: { url: string; unmount(): void } | undefined;
   private projects = new Map<string, { project: DelegationProject; detach(): void }>();
   private closed = false;
   private warned = false;
   /** `cleanup` lets the service destroy workers; the process entries pass `workerCleanups()`. */
   constructor(cleanup?: WorkerCleanupFactory) { this.service = new DelegationService(cleanup); }
-  get url(): string | undefined { return this.transport?.url; }
+  get url(): string | undefined { return this.mountedDelegation?.url ?? this.transport?.urlFor(DELEGATION_ROUTE_PREFIX); }
   static async start(cleanup?: WorkerCleanupFactory): Promise<DelegationController> {
     const controller = new DelegationController(cleanup);
     // Always on since hearsay-tools/cezarion#2784: each task's switches gate workers and messaging.
-    try { controller.transport = await startDelegationTransport(createDelegationApp(createDelegationRoutes(controller.service, controller.credentials))); }
+    try {
+      controller.transport = await startSessionTransport();
+      controller.mountedDelegation = controller.transport.mount(
+        DELEGATION_ROUTE_PREFIX,
+        createDelegationRoutes(controller.service, controller.credentials),
+      );
+    }
     catch { controller.unavailable(); }
     return controller;
   }
@@ -211,8 +218,9 @@ export class DelegationController {
     this.projects.get(project.id)?.detach();
     const unregister = this.service.registerProject(project);
     const clear = project.manager.setDelegationProvisioner((runId, runner) => {
-      if (this.closed || !this.transport) return;
-      try { return provisionDelegationSession({ projectId: project.id, runId, store: project.store, credentials: this.credentials, url: this.transport.url, ...(runner ? { runner } : {}) }); }
+      const url = this.url;
+      if (this.closed || !url) return;
+      try { return provisionDelegationSession({ projectId: project.id, runId, store: project.store, credentials: this.credentials, url, ...(runner ? { runner } : {}) }); }
       catch { this.credentials.revoke(runId); this.unavailable(); return; }
     });
     const detach = () => {
@@ -229,6 +237,8 @@ export class DelegationController {
     this.closed = true;
     for (const { detach } of [...this.projects.values()]) detach();
     this.credentials.close();
+    this.mountedDelegation?.unmount();
+    this.mountedDelegation = undefined;
     const transport = this.transport; this.transport = undefined;
     await transport?.close();
   }

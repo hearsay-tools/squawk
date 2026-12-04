@@ -14,8 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runWorkerCommand, runMessageCommand } from './cli.ts';
 import '../core/every-runner.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { createDelegationRoutes } from './routes.ts';
-import { createDelegationApp, startDelegationTransport } from './transport.ts';
+import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
+import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 import { workerCleanups } from './worker-cleanup.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 
@@ -23,12 +23,13 @@ import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 // (the transport round trips, with `wait`'s ~1 s, are the slowest); the Node 24.15 floor shard
 // runs them about 4x slower, where two of them passed 5 s (hearsay-tools/cezarion#974).
 describe('bundled worker CLI', { timeout: 20_000 }, () => {
-  let f: ReturnType<typeof fixture>, transport: Awaited<ReturnType<typeof startDelegationTransport>>;
+  let f: ReturnType<typeof fixture>, transport: SessionTransport, url: string;
   let output: ReturnType<typeof vi.spyOn>, env: NodeJS.ProcessEnv;
   beforeEach(async () => {
     f = fixture(workerCleanups());
-    transport = await startDelegationTransport(createDelegationApp(createDelegationRoutes(f.service, f.credentials)));
-    env = { CEZ_DELEGATION_URL: transport.url, CEZ_DELEGATION_TOKEN: f.token };
+    transport = await startSessionTransport();
+    url = transport.mount(DELEGATION_ROUTE_PREFIX, createDelegationRoutes(f.service, f.credentials)).url;
+    env = { CEZ_DELEGATION_URL: url, CEZ_DELEGATION_TOKEN: f.token };
     output = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(async () => { await transport?.close(); await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -51,7 +52,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ workers: [{ ...entry, workerId: randomUUID() }] })));
     expect(await runWorkerCommand(['list'], env)).toBe(0);
     expect(json().workers).toHaveLength(2);
-    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([`${transport.url}/list`, `${transport.url}/list?offset=32`]);
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([`${url}/list`, `${url}/list?offset=32`]);
   });
   it('preserves JSON usage for no args', async () => {
     expect(await runWorkerCommand([], env)).toBe(1);
@@ -499,17 +500,17 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     }
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ messages: [], outcomes: [] })));
     expect(await runMessageCommand(['conversation', recipientRunId], env)).toBe(0);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${transport.url}/conversation`);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/conversation`);
     expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ recipientRunId });
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ requestId, status: requestOutcomeSchema.shape.status.enum.cancelled, observedAt: new Date().toISOString() })));
     expect(await runMessageCommand(['cancel-request', requestId], env)).toBe(0);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${transport.url}/cancel-request`);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/cancel-request`);
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ secret: 'unrecognized' })));
     expect(await runMessageCommand(['conversation', recipientRunId], env)).toBe(1);
     expect(json().code).toBe('unavailable_transport');
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ code: 'incompatible_state', error: 'test' }), { status: 409 }));
     await runMessageCommand(['wait', '--request', requestId, '--mode', 'one'], env);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${transport.url}/wait`);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/wait`);
     expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ requestIds: [requestId], mode: 'one' });
     for (const args of [['request', recipientRunId, 'text'], ['reply', recipientRunId, 'text', '--id', id], ['request', recipientRunId, 'text', '--id', id, '--request-id', requestId], ['wait', recipientRunId, '--request', requestId]]) {
       expect(await runMessageCommand(args, env)).toBe(1); expect(json().code).toBe('invalid_input');

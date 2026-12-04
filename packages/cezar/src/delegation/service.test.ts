@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RunStore } from '../runs/store.ts';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
-import type { Caller } from './credentials.ts';
+import type { Caller } from '../core/session-credentials.ts';
 
 import { fixture } from "./service.testkit.ts";
 import { scheduledDestroyAttempts, workerCleanupInternals } from "./service.testkit.ts";
