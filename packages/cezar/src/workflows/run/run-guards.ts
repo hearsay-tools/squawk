@@ -1,4 +1,5 @@
 import type { ActiveRun } from '../active-run.ts';
+import { familyKey } from '../../runs/run-claims.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 
@@ -32,9 +33,9 @@ export function canProceedWithRun(
   return !(!run || run.stopping || workerExecutionStopped() || executionBlockedByRootFinish(run));
 }
 
-/** The delegation family a run belongs to, by its root's id: a worker's parent, else itself. */
+/** The claim family a run belongs to, by its root's id: its `parent_run_id` root, else itself. */
 export function familyOf(run: RunRecord): string {
-  return run.delegation?.role === 'worker' ? run.delegation.parentRunId : run.id;
+  return familyKey(run);
 }
 
 export function isDisposedDelegatedRun(store: RunLookup, disposed: () => boolean, runId: string): boolean {

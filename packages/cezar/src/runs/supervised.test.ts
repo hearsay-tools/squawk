@@ -145,8 +145,18 @@ describe('supervisedRunsOf', () => {
     expect(store.queries.heldIds()).toContain(child.id);
     expect(store.claims.runOwnership(child.id)).toBe('held');
     expect(store.claims.writeRefusal(child.id)).toBeUndefined();
+    expect(store.queries.listFamilyRunIds(supervisor.id).sort()).toEqual([child.id, supervisor.id].sort());
+    expect(store.queries.listFamiliesRunIds([supervisor.id])[0]?.slice().sort()).toEqual([child.id, supervisor.id].sort());
     expect(store.updateRun(child.id, { title: 'updated after reopen' })?.title).toBe('updated after reopen');
+    setRunStatus(store, child.id, RUN_STATUS.done);
     store.persistence.flush();
+    store.close();
+
+    // Cold family enumeration matches held family enumeration.
+    store = openTestRunStore(dataDir);
+    expect(store.queries.heldIds()).toEqual([]);
+    expect(store.queries.listFamilyRunIds(supervisor.id).sort()).toEqual([child.id, supervisor.id].sort());
+    expect(store.queries.listFamiliesRunIds([supervisor.id])[0]?.slice().sort()).toEqual([child.id, supervisor.id].sort());
   });
 
   it('keeps held and cold root lists, archived roots, search, and peer pages consistent for non-delegation supervised runs (B1)', () => {

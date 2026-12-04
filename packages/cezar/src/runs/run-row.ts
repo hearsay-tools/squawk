@@ -43,10 +43,9 @@ export function newestFirst(a: ListOrder, b: ListOrder): number {
 }
 
 /** The family a run belongs to, by its root's id. A worker a worker started is filed under the root too. */
-export function familyRootOf(run: Pick<RunRecord, 'id' | 'delegation'>): string | undefined {
+export function familyRootOf(run: Pick<RunRecord, 'id' | 'delegation' | 'supervisorRunId'>): string | undefined {
   if (run.delegation?.role === 'root') return run.id;
-  if (run.delegation?.role === 'worker') return run.delegation.parentRunId;
-  return undefined;
+  return rowParentRunId(run) ?? undefined;
 }
 
 /** A worker family's root once the family may end (hearsay-tools/squawk#911): archived, settled

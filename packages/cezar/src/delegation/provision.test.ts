@@ -141,11 +141,13 @@ describe('session provisioning', () => {
     const direct = f.store.getRun(workerId)!.delegation!;
     const supervisorRunId = randomUUID();
     f.store.commitDelegation([{ id: workerId, delegation: { ...direct, supervisorRunId } as typeof direct }]);
+    f.store.updateRun(workerId, { supervisorRunId });
     const supervised = provision(workerId)!.instructions;
     expect(supervised).toContain(`Your parent run ID is ${supervisorRunId}.`);
     expect(supervised).toContain('Send every question to your parent as a request with hsq message request and wait for its reply: no question card reaches your parent or a human.');
     expect(supervised).not.toContain('any question you raise goes to your parent too');
     f.store.commitDelegation([{ id: workerId, delegation: direct }]);
+    f.store.updateRun(workerId, { supervisorRunId: f.parent.id });
     expect(root.instructions).toContain('Message, steer and diff apply to workers you started yourself; a worker that one of your workers started is reached through that worker.');
     const { spawnGrant: _grant, ...ungranted } = granted as typeof granted & { spawnGrant?: unknown };
     f.store.commitDelegation([{ id: workerId, delegation: ungranted as typeof granted }]);

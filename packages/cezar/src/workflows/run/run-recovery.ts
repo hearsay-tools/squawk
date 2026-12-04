@@ -16,6 +16,7 @@ import { askCardFields } from './turn-markers.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
+import { familyRootOf } from '../../runs/run-row.ts';
 import { supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { RunModuleContext } from './types.ts';
 import { familyOf, rootFinishRequested } from './run-guards.ts';
@@ -197,9 +198,7 @@ export class RunRecovery {
       const run = this.context.store.getRun(id);
       if (!run || run.delegation?.role === 'invalid' || !inScope(run)) continue;
       orphanIds.push(id);
-      const familyRoot = run.delegation?.role === 'worker'
-        ? run.delegation.parentRunId
-        : run.delegation?.role === 'root' ? run.id : undefined;
+      const familyRoot = familyRootOf(run);
       if (familyRoot !== undefined) {
         for (const member of this.context.store.queries.listFamilyRunIds(familyRoot)) orphanFactIds.add(member);
       } else {
