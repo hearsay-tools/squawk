@@ -6,7 +6,16 @@
  */
 import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
+import { productEnvEntries } from './product-env.ts';
 import { createKeyedRegistry } from './registry.ts';
+
+/** Launch-part id that owns the core session credential env keys. */
+export const CORE_SESSION_CREDENTIAL_PART_ID = 'core:session-credential';
+
+const RESERVED_SESSION_ENV_KEYS = new Set<string>(Object.keys({
+  ...productEnvEntries('DELEGATION_URL', ''),
+  ...productEnvEntries('DELEGATION_TOKEN', ''),
+}));
 
 /** The cockpit a launch can reach, or undefined when no cockpit is attached. */
 export type LaunchCockpitAddress = { readonly origin: string; readonly projectId: string } | undefined;
@@ -150,6 +159,25 @@ export function registeredLaunchParts(): LaunchPartDefinition[] {
 
 const defaultWarn = (message: string): void => { console.warn(message); };
 
+function mergeLaunchPartEnv(
+  target: Record<string, string>,
+  partId: string,
+  incoming: Record<string, string>,
+  warn: (message: string) => void,
+): void {
+  if (partId === CORE_SESSION_CREDENTIAL_PART_ID) {
+    Object.assign(target, incoming);
+    return;
+  }
+  for (const [key, value] of Object.entries(incoming)) {
+    if (RESERVED_SESSION_ENV_KEYS.has(key)) {
+      warn(`Launch part '${partId}' attempted to set reserved session credential env '${key}' and was ignored.`);
+      continue;
+    }
+    target[key] = value;
+  }
+}
+
 /**
  * Run every launch part in order. Each part sees the env of the parts before it. A part's
  * `revoke` callback registers with `cleanup` as soon as that part returns so mid-launch
@@ -176,7 +204,7 @@ export async function resolveLaunchParts(
       continue;
     }
     if (typeof contribution?.revoke === 'function') cleanup.add(contribution.revoke);
-    if (contribution?.env) Object.assign(env, contribution.env);
+    if (contribution?.env) mergeLaunchPartEnv(env, part.id, contribution.env, warn);
     if (typeof contribution?.prompt === 'string' && contribution.prompt.length > 0) prompts.push(contribution.prompt);
     if (contribution?.restrictCrossSessionMessaging) restrictCrossSessionMessaging = true;
   }

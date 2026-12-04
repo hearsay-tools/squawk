@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { LaunchPartContext, LaunchPartContribution, LaunchPartDefinition, LaunchRunSnapshot } from './launch-registry.ts';
+import { CORE_SESSION_CREDENTIAL_PART_ID, type LaunchPartContext, type LaunchPartContribution, type LaunchPartDefinition, type LaunchRunSnapshot } from './launch-registry.ts';
 import { productEnvEntries } from './product-env.ts';
 import { isLoopbackSessionUrl } from './session-transport.ts';
 
@@ -14,7 +14,7 @@ export function needsSessionCredential(run: LaunchRunSnapshot): boolean {
  * order and see the resolved session env).
  */
 export const coreSessionCredentialLaunchPart: LaunchPartDefinition = {
-  id: 'core:session-credential',
+  id: CORE_SESSION_CREDENTIAL_PART_ID,
   order: 1,
   contribute(context: LaunchPartContext): LaunchPartContribution | undefined {
     const { session, run, projectId } = context;

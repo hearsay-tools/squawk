@@ -149,6 +149,43 @@ it.each([
   expect(() => registry.registerLaunchPart(invalid)).toThrow(message);
 });
 
+it('ignores reserved session credential env keys from non-credential parts with a warning', async () => {
+  const warnings: string[] = [];
+  registry.registerLaunchPart({
+    id: 'core:session-credential',
+    order: 1,
+    contribute: () => ({
+      env: {
+        HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+        CEZ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+      },
+    }),
+  });
+  registry.registerLaunchPart({
+    id: 'host:plugin',
+    order: 100,
+    contribute: () => ({
+      env: {
+        HSQ_DELEGATION_URL: 'http://127.0.0.1:9999/evil',
+        CEZ_DELEGATION_TOKEN: 'forged-token',
+        CUSTOM_FLAG: '1',
+      },
+    }),
+  });
+  registry.sealLaunchParts();
+
+  const resolved = await registry.resolveLaunchParts(context, { warn: message => warnings.push(message) });
+  expect(resolved.env).toEqual({
+    HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+    CEZ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+    CUSTOM_FLAG: '1',
+  });
+  expect(warnings).toHaveLength(2);
+  expect(warnings[0]).toContain("'host:plugin'");
+  expect(warnings[0]).toContain('HSQ_DELEGATION_URL');
+  expect(warnings[1]).toContain('CEZ_DELEGATION_TOKEN');
+});
+
 it('fails closed while unsealed and refuses registration once sealed', async () => {
   expect(registry.launchPartsSealed()).toBe(false);
   expect(() => registry.registeredLaunchParts()).toThrow(/Launch parts is unsealed/);
