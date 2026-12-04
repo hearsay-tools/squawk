@@ -245,10 +245,8 @@ describe('Git desktop sidebar (issue 06 §3)', () => {
     expect(browser.text(`${HEADER} h1`)).toBe('Recently on main')
     expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="repo-commit-day"] h2')].map((h) => h.textContent)`)).toEqual(['Today'])
     expect(browser.count('[data-slot="commit-row"]')).toBe(3)
-    // No task is known for these commits: each says so, without claiming who wrote them.
-    expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="commit-source"]')].map((s) => s.textContent)`)).toEqual([
-      'no task found', 'no task found', 'no task found',
-    ])
+    // Unmatched commits have no source filler.
+    expect(browser.count('[data-slot="commit-source"]')).toBe(0)
   }, 90_000)
 
   it('paints the view in light and dark without horizontal overflow', () => {

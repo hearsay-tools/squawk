@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
-import { BranchKeptReason } from './branch-kept-reason'
+import { BranchHistoryNotice, BranchKeptReason } from './branch-kept-reason'
 import { useSwitchBranch, useSwitchPending } from './use-git-checkout'
 import { cn, isHttpUrl } from '@/lib/utils'
 
@@ -43,7 +43,8 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
     : allBranches
 
   return (
-    <section data-slot="repo-branches" className="min-w-0">
+    <section data-slot="repo-branches" className="flex min-w-0 flex-col gap-4">
+      <BranchHistoryNotice entries={classified.data?.branches ?? []} retry={() => void classified.refetch()} />
       <div className="min-w-0 rounded-xl border border-border bg-card p-5">
         <h2 className="sr-only">Branches</h2>
         <label className="relative block">
