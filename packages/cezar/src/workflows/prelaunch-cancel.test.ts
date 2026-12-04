@@ -215,7 +215,7 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     const ciTools = { descriptor: unused<NonNullable<Awaited<ReturnType<LaunchPreambleHost['provisionCiSession']>>>['descriptor']>('CI descriptor'), env: {}, revoke: previous.liveSession.revokeCiTools! };
     const host: LaunchPreambleHost = {
       provisionSession: () => delegation,
-      launchParts: async () => ({ env: {}, prompts: [] }),
+      launchParts: async () => ({ env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: () => {} }),
       provisionCiSession: async () => { toolsEntered(); await toolsGate; return ciTools; },
       launchStale: (...args) => launchStale(context, helper, ...args),
     };

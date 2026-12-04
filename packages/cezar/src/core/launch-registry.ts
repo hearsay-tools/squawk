@@ -1,13 +1,39 @@
 /**
- * The launch slot (spec 2026-11-26-launch-slot-and-bundled-jobs § 1-3). Features and host plugins
- * register launch parts. Each agent launch resolves them once, in ascending `order`, into session
- * env entries and system-prompt parts. Core knows no feature names.
+ * The launch slot (spec 2026-11-26-launch-slot-and-bundled-jobs § 1-3,
+ * spec 2026-12-03-task-supervisor § 2.3). Features and host plugins register launch parts.
+ * Each agent launch resolves them once, in ascending `order`, into session env entries,
+ * system-prompt parts, cross-session restrictions and cleanup callbacks. Core knows no feature names.
  */
+import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
 import { createKeyedRegistry } from './registry.ts';
 
 /** The cockpit a launch can reach, or undefined when no cockpit is attached. */
 export type LaunchCockpitAddress = { readonly origin: string; readonly projectId: string } | undefined;
+
+/** Per-project private session listener handle handed to launch parts. */
+export interface LaunchSessionHandle {
+  readonly url: string;
+  issueCredential(projectId: string, runId: string, generation: string): string;
+  revokeCredential(runId: string, generation?: string): void;
+  registerSessionSecret(token: string): void;
+}
+
+/** Read-only snapshot of the launching run's supervision and delegation facts. */
+export interface LaunchRunSnapshot {
+  readonly id: string;
+  readonly supervisorRunId?: string | undefined;
+  readonly runner?: string | undefined;
+  readonly allowWorkers: boolean;
+  readonly allowMessaging: boolean;
+  readonly hasSupervisedTasks: boolean;
+  readonly delegationRole?: 'root' | 'worker' | 'invalid' | undefined;
+  readonly hasOpenCompletionRequests: boolean;
+  readonly hasReceipts: boolean;
+  readonly workspace?: WorkerWorkspace | undefined;
+  readonly maySpawn: boolean;
+  readonly supervisedByFamilyRecord: boolean;
+}
 
 /** What a launch part reads. `env` holds the profile env and the entries of earlier parts. */
 export interface LaunchPartContext {
@@ -17,12 +43,19 @@ export interface LaunchPartContext {
   readonly home: Home;
   readonly cockpit: LaunchCockpitAddress;
   readonly env: Readonly<Record<string, string>>;
+  readonly runner?: string | undefined;
+  readonly projectId?: string | undefined;
+  readonly session?: LaunchSessionHandle | undefined;
+  readonly run?: LaunchRunSnapshot | undefined;
+  readonly ensureRootDelegation?: (() => void) | undefined;
 }
 
 /** What one launch part adds to a launch. */
 export interface LaunchPartContribution {
   readonly env?: Readonly<Record<string, string>> | undefined;
   readonly prompt?: string | undefined;
+  readonly revoke?: (() => void) | undefined;
+  readonly restrictCrossSessionMessaging?: boolean | undefined;
 }
 
 export interface LaunchPartDefinition {
@@ -32,10 +65,49 @@ export interface LaunchPartDefinition {
   contribute(context: LaunchPartContext): LaunchPartContribution | undefined | Promise<LaunchPartContribution | undefined>;
 }
 
+/** Mutable launch cleanup owner installed before awaiting launch parts (spec 2026-12-03 P5). */
+export interface LaunchCleanup {
+  /** Register one part's revoke callback; invoked immediately when `revokeAll` has already run. */
+  add(revoke: () => void): void;
+  /** Revoke every registered callback once (idempotent). */
+  readonly revokeAll: () => void;
+  /** Whether `revokeAll` has already run. */
+  readonly revoked: boolean;
+}
+
+/** Create a launch cleanup owner that revokes registered callbacks at most once and runs late registrations immediately. */
+export function createLaunchCleanup(): LaunchCleanup {
+  const revokers: Array<() => void> = [];
+  let revoked = false;
+  const runSafely = (revoke: () => void): void => {
+    try { revoke(); } catch { /* cleanup must still revoke every remaining token */ }
+  };
+  const revokeAll = (): void => {
+    if (revoked) return;
+    revoked = true;
+    for (const revoke of revokers.splice(0)) runSafely(revoke);
+  };
+  return {
+    add(revoke: () => void): void {
+      if (revoked) { runSafely(revoke); return; }
+      revokers.push(revoke);
+    },
+    revokeAll,
+    get revoked() { return revoked; },
+  };
+}
+
 /** The merged result of every launch part. */
 export interface ResolvedLaunchParts {
   env: Record<string, string>;
   prompts: string[];
+  restrictCrossSessionMessaging: boolean;
+  revokeAll(): void;
+}
+
+export interface ResolveLaunchPartsOptions {
+  warn?: ((message: string) => void) | undefined;
+  cleanup?: LaunchCleanup | undefined;
 }
 
 export const DEFAULT_LAUNCH_PART_ORDER = 100;
@@ -79,16 +151,21 @@ export function registeredLaunchParts(): LaunchPartDefinition[] {
 const defaultWarn = (message: string): void => { console.warn(message); };
 
 /**
- * Run every launch part in order. Each part sees the env of the parts before it. A part that
- * throws or rejects is skipped with one warning; the launch goes on without it.
+ * Run every launch part in order. Each part sees the env of the parts before it. A part's
+ * `revoke` callback registers with `cleanup` as soon as that part returns so mid-launch
+ * cancellation revokes tokens issued so far. A part that throws or rejects is skipped with one
+ * warning; the launch goes on without it.
  */
 export async function resolveLaunchParts(
   context: LaunchPartContext,
-  warn: (message: string) => void = defaultWarn,
+  warnOrOptions: ((message: string) => void) | ResolveLaunchPartsOptions = defaultWarn,
 ): Promise<ResolvedLaunchParts> {
+  const warn = typeof warnOrOptions === 'function' ? warnOrOptions : (warnOrOptions.warn ?? defaultWarn);
+  const cleanup = typeof warnOrOptions === 'function' ? createLaunchCleanup() : (warnOrOptions.cleanup ?? createLaunchCleanup());
   const ordered = registeredLaunchParts();
   const env: Record<string, string> = {};
   const prompts: string[] = [];
+  let restrictCrossSessionMessaging = false;
   for (const part of ordered) {
     let contribution: LaunchPartContribution | undefined;
     try {
@@ -97,8 +174,10 @@ export async function resolveLaunchParts(
       warn(`Launch part '${part.id}' failed and was skipped: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
+    if (typeof contribution?.revoke === 'function') cleanup.add(contribution.revoke);
     if (contribution?.env) Object.assign(env, contribution.env);
     if (typeof contribution?.prompt === 'string' && contribution.prompt.length > 0) prompts.push(contribution.prompt);
+    if (contribution?.restrictCrossSessionMessaging) restrictCrossSessionMessaging = true;
   }
-  return { env, prompts };
+  return { env, prompts, restrictCrossSessionMessaging, revokeAll: cleanup.revokeAll };
 }

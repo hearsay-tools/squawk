@@ -36,22 +36,92 @@ it('awaits async parts, folds env into later parts and skips empty prompts', asy
   registry.registerLaunchPart({ id: 'three', order: 3, contribute: ({ env }) => { seen.push(env); return undefined; } });
   registry.sealLaunchParts();
   const resolved = await registry.resolveLaunchParts(context);
-  expect(resolved).toEqual({ env: { A: '1', B: '12' }, prompts: ['one'] });
+  expect(resolved).toMatchObject({ env: { A: '1', B: '12' }, prompts: ['one'], restrictCrossSessionMessaging: false });
   expect(seen).toEqual([{ PROFILE: 'p' }, { PROFILE: 'p', A: '1' }, { PROFILE: 'p', A: '1', B: '12' }]);
   expect(Object.isFrozen(seen[1])).toBe(true);
 });
 
-it('warns once per failing part, names it and launches with the others', async () => {
-  registry.registerLaunchPart({ id: 'throws', order: 1, contribute: () => { throw new Error('boom'); } });
-  registry.registerLaunchPart({ id: 'rejects', order: 2, contribute: async () => { throw new Error('later'); } });
-  registry.registerLaunchPart(part('works', 'works', 3));
+it('warns once per failing part, names it and launches with the others without leaking earlier revokers', async () => {
+  const earlierRevoke = vi.fn();
+  registry.registerLaunchPart({ id: 'credential', order: 1, contribute: () => ({ env: { TOKEN: 't' }, revoke: earlierRevoke }) });
+  registry.registerLaunchPart({ id: 'throws', order: 2, contribute: () => { throw new Error('boom'); } });
+  registry.registerLaunchPart({ id: 'rejects', order: 3, contribute: async () => { throw new Error('later'); } });
+  registry.registerLaunchPart(part('works', 'works', 4));
   registry.sealLaunchParts();
   const warn = vi.fn();
-  expect(await registry.resolveLaunchParts(context, warn)).toEqual({ env: {}, prompts: ['works'] });
+  const resolved = await registry.resolveLaunchParts(context, warn);
+  expect(resolved).toMatchObject({ env: { TOKEN: 't' }, prompts: ['works'], restrictCrossSessionMessaging: false });
   expect(warn.mock.calls).toEqual([
     [expect.stringMatching(/'throws'.*boom/)],
     [expect.stringMatching(/'rejects'.*later/)],
   ]);
+  expect(earlierRevoke).not.toHaveBeenCalled();
+  resolved.revokeAll();
+  resolved.revokeAll();
+  expect(earlierRevoke).toHaveBeenCalledTimes(1);
+});
+
+it('folds restrictCrossSessionMessaging from any contributing part', async () => {
+  registry.registerLaunchPart({ id: 'a', order: 1, contribute: () => ({ env: { A: '1' } }) });
+  registry.registerLaunchPart({ id: 'b', order: 2, contribute: () => ({ restrictCrossSessionMessaging: true }) });
+  registry.registerLaunchPart({ id: 'c', order: 3, contribute: () => ({ restrictCrossSessionMessaging: false }) });
+  registry.sealLaunchParts();
+  const resolved = await registry.resolveLaunchParts(context);
+  expect(resolved.restrictCrossSessionMessaging).toBe(true);
+});
+
+it('registers revokers immediately as each part resolves and invokes late revokers at once after cleanup ran', async () => {
+  const firstRevoke = vi.fn();
+  const secondRevoke = vi.fn();
+  let releaseSecond!: () => void;
+  let enteredSecond!: () => void;
+  const secondEntered = new Promise<void>(resolve => { enteredSecond = resolve; });
+  const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
+
+  registry.registerLaunchPart({ id: 'first', order: 1, contribute: () => ({ env: { A: '1' }, revoke: firstRevoke }) });
+  registry.registerLaunchPart({
+    id: 'second',
+    order: 2,
+    contribute: async () => {
+      enteredSecond();
+      await secondGate;
+      return { env: { B: '2' }, revoke: secondRevoke };
+    },
+  });
+  registry.sealLaunchParts();
+
+  const cleanup = registry.createLaunchCleanup();
+  const pending = registry.resolveLaunchParts(context, { cleanup });
+  await secondEntered;
+
+  // Cleanup runs while the second part is still pending: first token is revoked immediately.
+  cleanup.revokeAll();
+  expect(cleanup.revoked).toBe(true);
+  expect(firstRevoke).toHaveBeenCalledTimes(1);
+  expect(secondRevoke).not.toHaveBeenCalled();
+
+  // When the second part resolves later, its late revoker is invoked at once.
+  releaseSecond();
+  const resolved = await pending;
+  expect(secondRevoke).toHaveBeenCalledTimes(1);
+  expect(resolved.revokeAll).toBe(cleanup.revokeAll);
+  resolved.revokeAll();
+  expect(firstRevoke).toHaveBeenCalledTimes(1);
+  expect(secondRevoke).toHaveBeenCalledTimes(1);
+});
+
+it('continues revoking remaining callbacks when one revoker throws', () => {
+  const cleanup = registry.createLaunchCleanup();
+  const bad = vi.fn(() => { throw new Error('revoke failed'); });
+  const good = vi.fn();
+  const lateBad = vi.fn(() => { throw new Error('late failed'); });
+  cleanup.add(bad);
+  cleanup.add(good);
+  expect(() => cleanup.revokeAll()).not.toThrow();
+  expect(bad).toHaveBeenCalledTimes(1);
+  expect(good).toHaveBeenCalledTimes(1);
+  expect(() => cleanup.add(lateBad)).not.toThrow();
+  expect(lateBad).toHaveBeenCalledTimes(1);
 });
 
 it('refuses a duplicate id and accepts the same part again', () => {

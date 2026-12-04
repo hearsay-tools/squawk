@@ -64,6 +64,15 @@ export type {
   ServerWorkspaceSummaryFeedPort,
 } from '../core/server-hook-registry.ts';
 export type { RunSlots, DeletionGate, DeletionGateContext, DeletionKind, ReclaimPreparation, ReclaimContext, RemovalCleanup } from '../runs/removal-slots.ts';
-export type { LaunchCockpitAddress, LaunchPartContext, LaunchPartContribution, LaunchPartDefinition } from '../core/launch-registry.ts';
+export type {
+  LaunchCleanup,
+  LaunchCockpitAddress,
+  LaunchPartContext,
+  LaunchPartContribution,
+  LaunchPartDefinition,
+  LaunchRunSnapshot,
+  LaunchSessionHandle,
+  ResolvedLaunchParts,
+} from '../core/launch-registry.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';
