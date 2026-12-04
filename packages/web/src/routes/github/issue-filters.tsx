@@ -155,7 +155,7 @@ function IssueStatusPopover({
       <p role="status" className="sr-only">{message}</p>
       <Popover open={statusOpen} onOpenChange={setStatusOpen}>
         <PopoverTrigger asChild>
-          <button ref={triggerRef} type="button" className={`${control} inline-flex items-center justify-center ${message ? '' : 'invisible max-md:hidden'}`} aria-label="Project board status" tabIndex={message ? undefined : -1}>
+          <button ref={triggerRef} type="button" className={`${control} inline-flex items-center justify-center max-md:order-last ${message ? '' : 'invisible'}`} aria-label="Project board status" tabIndex={message ? undefined : -1}>
             {data.projectsState === 'refreshing'
               ? <RefreshCwIcon size={14} aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
               : <TriangleAlertIcon size={14} aria-hidden="true" className="size-3.5" />}
