@@ -419,12 +419,13 @@ indicators, including tasks outside the visible row limit. These controls work
 in the mobile drawer too. **Archive all** appears only on Finished and archives
 all eligible unpinned tasks, including hidden rows; individual archive actions
 and Undo remain available. Archived keeps its existing history view.
-The view tabs are Tasks, Activity, GitHub, Skills and Settings. More views holds Git,
-Workflows and Reports, and Automations when enabled. Each tab is one fixed icon slot and
-the current one takes the selected fill, so no tab moves between pages. On a page in
-More, the More slot shows that page's icon, its name where the column has room, and the
-accessible name `More views: <page>`. New task on `/p/<id>/new` takes the selected fill
-and the current mark's edge (hearsay-tools/squawk#4884). The project menu
+The view tabs lead with Tasks, Activity, GitHub, Skills and Settings, then promote Git,
+Automations (when enabled), Workflows and Reports inline in that order as the column width
+or density gives them room; only views that still do not fit stay in More views, and More
+hides once every view fits. Each tab and the More trigger is one fixed icon slot and the
+current one takes the selected fill, so no tab moves between pages. On a page in More, the
+More slot shows that page's icon and the accessible name `More views: <page>`. New task on
+`/p/<id>/new` takes the selected fill and the current mark's edge (hearsay-tools/squawk#4884). The project menu
 offers Mark all read and project settings; local mode also offers Open in and
 Copy path. Active/Archived remains below the Tasks heading. The new-task
 composer names the project it will run in.
