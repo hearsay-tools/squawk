@@ -8,7 +8,7 @@ import { useLocation, useNavigationType } from 'react-router'
 import { openCommandPalette } from '@/lib/command-palette-events'
 import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
-import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, elsewhereSignal, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
+import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, elsewhereSignal, menuButtonLabel, workspaceTasksSignal, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import { commandShortcutHint } from '@/lib/use-command-shortcut'
 import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/project-router'
@@ -352,10 +352,10 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
   workspace: boolean
   repo: RepoChip | null
 }) {
-  // A global route has no project of its own, so its Tasks badge counts the whole workspace and
-  // its Tasks tab opens All tasks, the list that holds every task the badge counts.
+  // A global route has no project of its own, so its Tasks tab opens All tasks and its badge
+  // counts exactly the tasks that list holds.
   const signal = workspace
-    ? (elsewhereSignal(mobileProjects, null) ?? undefined)
+    ? (workspaceTasksSignal(mobileProjects) ?? undefined)
     : currentProjectId !== null ? mobileProjects?.signals?.get(currentProjectId) : undefined
   return (
     <div

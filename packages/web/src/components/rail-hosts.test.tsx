@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMainHostsProjects } from '@/api/hosts'
-import { DrawerProjects, elsewhereSignal } from '@/components/mobile-projects'
+import { AppShell } from '@/components/app-shell'
+import { DrawerProjects, elsewhereSignal, workspaceTasksSignal, type MobileProjectNav } from '@/components/mobile-projects'
 import { ProjectRail } from '@/components/project-rail'
 import type { RailHostsData } from '@/components/rail-hosts'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -227,5 +228,53 @@ describe('ProjectRail with saved hosts', () => {
     )
     const loadingNotes = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="notes"] a') as HTMLElement
     expect(loadingNotes.getAttribute('aria-label')).toBe('notes (This server) · activity unknown')
+  })
+})
+
+describe('phone Tasks badge on a global route with saved hosts (hearsay-tools/squawk#4882)', () => {
+  // The active server's own projects, plus This server and one other connected host.
+  const nav = (): MobileProjectNav => ({
+    projects: [makeProject('remote-api', 'Remote API')],
+    signals: new Map([['remote-api', { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 }]]),
+    hostsData: {
+      localProjects: [makeProject('cezar', 'cezar')],
+      hosts: [
+        makeHostProjectsEntry('alpha', 'connected', [makeProject('remote-api', 'Remote API')], 'Alpha Host'),
+        makeHostProjectsEntry('beta', 'connected', [makeProject('beta-app', 'Beta App')], 'Beta Host'),
+      ],
+      hostSignals: {
+        local: { known: true, byProject: new Map([['cezar', { needsYou: 3, failedUnread: 0, inMotion: 0, finishedUnread: 0 }]]) },
+        knownHosts: new Set(['alpha', 'beta']),
+        byHost: new Map([
+          ['alpha', new Map([['remote-api', { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 }]])],
+          ['beta', new Map([['beta-app', { needsYou: 4, failedUnread: 0, inMotion: 0, finishedUnread: 0 }]])],
+        ]),
+      },
+    },
+  })
+
+  it('counts every connected host at the root cockpit, where All tasks merges them', () => {
+    // Root: the local projects (here remote-api's id stands for a local one) plus alpha and beta.
+    expect(workspaceTasksSignal(nav())?.needsYou).toBe(2 + 2 + 4)
+  })
+
+  it('counts only the open host under /h/<hostId>/, whose All tasks lists that host alone', () => {
+    initHostContext({ pathname: '/h/alpha/tools' })
+    expect(workspaceTasksSignal(nav())?.needsYou).toBe(2)
+    // The menu button keeps counting every other host: it opens the drawer, which lists them.
+    expect(elsewhereSignal(nav(), null)?.needsYou).toBe(2 + 3 + 4)
+    expect(workspaceTasksSignal({ ...nav(), signals: null })).toBeNull()
+  })
+
+  it('links the badge to the open host’s All tasks and counts that host only (pre-PR review H2)', () => {
+    initHostContext({ pathname: '/h/alpha/tools' })
+    render(
+      <ThemeProvider><MemoryRouter basename="/h/alpha" initialEntries={['/h/alpha/tools']}>
+        <AppShell mobileProjects={nav()}><p>route</p></AppShell>
+      </MemoryRouter></ThemeProvider>,
+    )
+    const tasks = document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/"]')!
+    expect(tasks.getAttribute('href')).toBe('/h/alpha/tasks')
+    expect(tasks.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe('2')
   })
 })

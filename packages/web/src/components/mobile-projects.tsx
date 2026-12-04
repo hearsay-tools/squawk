@@ -57,6 +57,19 @@ export function elsewhereSignal(nav: MobileProjectNav | null | undefined, curren
   return sumSignals(parts)
 }
 
+/**
+ * The phone's Tasks badge on a global route: the tasks All tasks lists, so a tap shows every task
+ * it counts. At the root cockpit `/tasks` merges every local project and every connected host, the
+ * same sum as the menu button with no current project. Under `/h/<hostId>/` it lists that host's
+ * own projects only, so only they count. Null while activity is unknown.
+ */
+export function workspaceTasksSignal(nav: MobileProjectNav | null | undefined): ProjectSignal | null {
+  if (getActiveHostId() === null) return elsewhereSignal(nav, null)
+  if (!nav?.signals) return null
+  const signals = nav.signals
+  return sumSignals(nav.projects.map((project) => signals.get(project.id)))
+}
+
 /** `Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished`, or plain `Open projects`. */
 export function menuButtonLabel(elsewhere: ProjectSignal | null): string {
   const parts = projectSignalParts(elsewhere ?? undefined).map((part) => part.text)
