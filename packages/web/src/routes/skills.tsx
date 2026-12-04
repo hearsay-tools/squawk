@@ -79,7 +79,7 @@ export function SkillsRoute() {
       <div className="flex flex-wrap items-center gap-2">
         <RunnerSwitch runner={runner} onChange={(next) => { setRunner(next); setAccount(null) }} />
         <AccountSelect runner={runner} account={account} onChange={setAccount} />
-        <span className="ml-auto text-xs text-muted-foreground" data-slot="skills-count">
+        <span className="ml-auto px-1 text-xs text-muted-foreground max-md:ml-0 max-md:basis-full" data-slot="skills-count">
           {query.list ? `${skills.length} ${skills.length === 1 ? 'skill' : 'skills'}${query.list.source === 'cache' ? ' · from cache' : ''}` : null}
         </span>
       </div>
@@ -127,10 +127,10 @@ function RunnerSwitch({ runner, onChange }: { runner: Runner; onChange: (runner:
   const runners = useRunners().data
   if (!runners) return null
   return (
-    <div role="group" aria-label="Runner" className="flex max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-muted/60 p-1">
+    <div role="group" aria-label="Runner" className="flex max-w-full flex-wrap gap-1 rounded-lg border border-border bg-muted/60 p-1">
       {runners.runners.map((entry) => (
         <button key={entry.id} type="button" aria-pressed={entry.id === runner} onClick={() => onChange(entry.id)}
-          className="h-8 shrink-0 rounded-md border border-transparent px-3 text-[13px] font-normal text-muted-foreground transition-colors focus-visible:outline-2 aria-pressed:border-border aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs pointer-hover:text-foreground max-md:h-tap">
+          className="h-8 min-w-0 rounded-md border border-transparent px-3 text-[13px] font-normal text-muted-foreground transition-colors focus-visible:outline-2 aria-pressed:border-border aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs pointer-hover:text-foreground max-md:h-tap max-md:min-w-tap">
           {entry.displayName}
         </button>
       ))}
