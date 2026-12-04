@@ -35,8 +35,16 @@ import type { TaskExecutions } from './task-executions.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
-import { questionAnswerInputId, type QuestionAnswerSource, type WorkerQuestions } from './worker-questions.ts';
-import { supervisorIdOf } from '../../runs/task-rights.ts';
+import type { WorkerQuestions } from './worker-questions.ts';
+import {
+  executeAnswerPendingQuestion,
+  reopenRoutedAnswerSession,
+  resolvePendingRoutedAnswer,
+  type AnswerPendingQuestionOptions,
+  type AnswerPendingQuestionResult,
+  type RoutedAnswer,
+} from './pending-question-answer.ts';
+export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
 import { acceptedDoneDelivery } from './done-accepted.ts';
@@ -282,18 +290,6 @@ function handToTransport<T>(state: ActiveRun, session: AgentSession, inputIds: r
   return sent;
 }
 
-type RoutedAnswer = { askSeq: number; source: QuestionAnswerSource; reply: AgentInput; text: string; state: ActiveRun | undefined; fallback: boolean };
-export type AnswerPendingQuestionSource = 'parent' | 'user' | 'cezar';
-export interface AnswerPendingQuestionOptions {
-  text: string;
-  source: AnswerPendingQuestionSource;
-  askSeq?: number | undefined;
-  answerInputId?: string | undefined;
-  images?: PastedContent[] | undefined;
-}
-export type AnswerPendingQuestionResult =
-  | { ok: true; askSeq: number; state: 'delivered' | 'queued' }
-  | { ok: false; code: 'not_found' | 'stale_question' | 'incompatible_state'; error: string };
 export const HELD_HUMAN_INPUT_RECHECK_MS = 250;
 interface InputDeliveryHost {
   active: ReadonlyMap<string, ActiveRun>;
@@ -410,108 +406,25 @@ export class InputDelivery {
     else if (!this.host.recoveringRun(runId)) this.flushAgentInputs(runId);
   }
 
-  /** Shared core answer operation (hearsay-tools/squawk#4779): binds to one open ask (`askSeq`
-   *  checked when given), delivers via live wire or scheduler continuation, records
-   *  `human-input-delivered`, resolves `HumanWaitEntry`, and retires any unread supervisor notice. */
+  /** Shared core answer operation (hearsay-tools/squawk#4779): delegates to `pending-question-answer.ts`. */
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
-    const validated = this.validatePendingAnswerTarget(taskId, opts.askSeq);
-    if (!validated.ok) return validated;
-    const { run, pendingSeq } = validated;
-    if (opts.source === 'user') return this.deliverOperatorAnswer(taskId, pendingSeq, opts);
-    return this.deliverSupervisorAnswer(taskId, run, pendingSeq, opts);
-  }
-
-  private validatePendingAnswerTarget(
-    taskId: string,
-    askSeq: number | undefined,
-  ): { ok: true; run: RunRecord; pendingSeq: number } | Extract<AnswerPendingQuestionResult, { ok: false }> {
-    const run = this.context.store.getRun(taskId);
-    if (!run) return { ok: false, code: 'not_found', error: 'Task not found' };
-    if (!this.acceptsPendingAnswer(taskId, run)) {
-      return { ok: false, code: 'incompatible_state', error: 'Task is no longer accepting answers' };
-    }
-    const pendingSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, taskId);
-    if (pendingSeq === undefined) {
-      return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
-    }
-    if (askSeq !== undefined && pendingSeq !== askSeq) {
-      return { ok: false, code: 'stale_question', error: `Question ${askSeq} is no longer open (current open question is ${pendingSeq})` };
-    }
-    return { ok: true, run, pendingSeq };
-  }
-
-  private acceptsPendingAnswer(taskId: string, run: RunRecord): boolean {
-    const destroyed = run.delegation?.role === 'worker' && Boolean(run.delegation.destroy);
-    return !this.context.disposed() &&
-      !historyDeletionPending(this.context.store, taskId) &&
-      ['queued', 'running', 'waiting'].includes(run.status) &&
-      !run.stopping &&
-      !destroyed &&
-      !this.host.workerExecutionStopped(taskId);
-  }
-
-  private deliverOperatorAnswer(taskId: string, pendingSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
-    const content: PastedContent[] = [
-      ...(opts.images ?? []),
-      ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : []),
-    ];
-    if (this.sendMessage(taskId, content)) return { ok: true, askSeq: pendingSeq, state: 'delivered' };
-    const resumed = this.host.continueRun(taskId, {
-      text: opts.text,
-      ...(opts.images?.length ? { images: opts.images } : {}),
-    }, false);
-    if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
-    this.host.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
-    return { ok: true, askSeq: pendingSeq, state: 'queued' };
-  }
-
-  private deliverSupervisorAnswer(taskId: string, run: RunRecord, pendingSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
-    const supervisorId = supervisorIdOf(run) ?? taskId;
-    const isCezar = opts.source === 'cezar';
-    const storedId = isCezar ? this.host.workerQuestions.undeliveredAnswerId(taskId, pendingSeq) : questionAnswerInputId(taskId, pendingSeq);
-    if (!run.agentInputs?.some(entry => entry.id === storedId)) {
-      const input: AgentInput = isCezar
-        ? { id: storedId, parentRunId: taskId, source: 'lifecycle', purpose: 'undelivered-question', text: opts.text, createdAt: new Date().toISOString() }
-        : { id: storedId, source: 'agent', parentRunId: supervisorId, text: opts.text, createdAt: new Date().toISOString() };
-      this.context.store.commitAgentInputs(taskId, [...(run.agentInputs ?? []), input]);
-    }
-    this.host.workerQuestions.retireQuestionNotice(taskId, pendingSeq, supervisorId);
-    this.answerRoutedQuestion(taskId);
-    const delivered = !!this.context.store.getRun(taskId)?.agentInputs?.find(entry => entry.id === storedId)?.deliveredAt;
-    return { ok: true, askSeq: pendingSeq, state: delivered ? 'delivered' : 'queued' };
+    return executeAnswerPendingQuestion(this.context, {
+      workerQuestions: this.host.workerQuestions,
+      workerExecutionStopped: id => this.host.workerExecutionStopped(id),
+      sendMessage: (id, content) => this.sendMessage(id, content),
+      continueRun: (id, continueOpts, defer) => this.host.continueRun(id, continueOpts, defer),
+      answerRoutedQuestion: id => this.answerRoutedQuestion(id),
+    }, taskId, opts);
   }
 
   /** The parent's reply answers the routed question like a human answer would: through the
    * live session's native answer seam, or by reopening a session that is gone (#505). */
   answerRoutedQuestion(runId: string, admitted = false): void {
-    const answer = this.pendingRoutedAnswer(runId);
+    const answer = resolvePendingRoutedAnswer(this.context, this.host.workerQuestions, this.host.active, runId);
     if (!answer) return;
     const { state } = answer;
-    if (!state) this.reopenRoutedAnswer(runId, answer);
+    if (!state) reopenRoutedAnswerSession(this.context, this.host, runId, answer);
     else this.deliverRoutedAnswer(runId, state, answer, admitted);
-  }
-
-  private pendingRoutedAnswer(runId: string) {
-    const answer = this.host.workerQuestions.pendingAnswer(runId);
-    const run = this.context.store.getRun(runId);
-    // A stopped task is the human's to continue; a supervisor answer never revives it.
-    if (!answer || !run || supervisorIdOf(run) === undefined || !['queued', 'running', 'waiting'].includes(run.status)) return undefined;
-    // Verbatim: a native answer seam parses `Header: label` lines, exactly as a human's.
-    const reply = answer.input;
-    const text = reply.text;
-    const state = this.host.active.get(runId);
-    const fallback = this.host.workerQuestions.isWorkerFallbackAsk(runId, answer.askSeq);
-    return { askSeq: answer.askSeq, source: answer.source, reply, text, state, fallback };
-  }
-
-  private reopenRoutedAnswer(runId: string, answer: RoutedAnswer): void {
-    const { text, reply, fallback } = answer;
-    // An automated answer is not a human override: the reopened session waits for capacity.
-    // It withdraws no wait (hearsay-tools/cezarion#1235).
-    if (this.host.isActive(runId)) return;
-    const result = this.host.continueRun(runId, { text, answerInputId: reply.id }, true);
-    if (!result.ok) this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: `parent answer not delivered: ${result.error}` });
-    else if (fallback) this.host.workerQuestions.chargeWorkerFallbackReply(runId);
   }
 
   private deliverRoutedAnswer(runId: string, state: ActiveRun, answer: RoutedAnswer, admitted: boolean): void {

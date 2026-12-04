@@ -9,7 +9,7 @@ import type { ConversationState, RequestOutcome } from '@open-mercato/cezar-cont
 import type { ConversationMessage } from '@open-mercato/cezar-contract/conversations';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { HumanWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
-import type { AskRequest } from '../../core/ask.ts';
+import { formatAskRequestLines, type AskRequest } from '../../core/ask.ts';
 import { askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import { enqueueAgentInput, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
@@ -96,17 +96,12 @@ export function questionAnswerInputId(taskId: string, askSeq: number): string {
 
 /** Format the supervisor notice carried in an existing schema-16 `source: 'lifecycle'` AgentInput. */
 export function formatSupervisorQuestionNotice(taskId: string, askSeq: number, request: AskRequest): string {
-  const lines = [`${SUPERVISOR_QUESTION_NOTICE_PREFIX}${taskId} is waiting for your answer (ask ${askSeq}):`];
-  if (request.context !== undefined) lines.push('Context:', request.context, '');
-  request.questions.forEach((question, index) => {
-    const hint = !question.options ? ' (open question: answer in your own words)' : question.multiSelect ? ' (choose one or more)' : '';
-    lines.push(`${index + 1}. [${question.header}] ${question.question}${hint}`);
-    for (const option of question.options ?? []) lines.push(`   - ${option.label}${option.description ? `: ${option.description}` : ''}`);
-  });
-  const format = request.questions.map(question => `${question.header}: ${question.options ? '<option>' : '<your answer>'}`).join('\n');
-  lines.push(`Answer with one line per question, exactly as the task reads a human answer:\n${format}`);
-  lines.push(commandText(`Answer it with: cez worker answer ${taskId} --ask ${askSeq} '<answer>'`));
-  lines.push('If you cannot decide, ask the human with your own question, then answer with their decision.');
+  const lines = [
+    `${SUPERVISOR_QUESTION_NOTICE_PREFIX}${taskId} is waiting for your answer (ask ${askSeq}):`,
+    ...formatAskRequestLines(request, 'the task'),
+    commandText(`Answer it with: cez worker answer ${taskId} --ask ${askSeq} '<answer>'`),
+    'If you cannot decide, ask the human with your own question, then answer with their decision.',
+  ];
   return lines.join('\n');
 }
 

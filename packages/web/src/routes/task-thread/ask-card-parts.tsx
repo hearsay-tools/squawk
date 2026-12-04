@@ -43,7 +43,7 @@ function questionSummaryText(
  *  (hearsay-tools/squawk#4779). One treatment across desktop, phone and read-only Activity cards. */
 export function SupervisorNotifiedPill({ className }: { className?: string | undefined }) {
   return (
-    <Pill data-slot="ask-supervisor-notified" className={cn('px-2 py-0.5', className)}>
+    <Pill data-slot="ask-supervisor-notified" className={cn('border border-border/70 px-2 py-0.5', className)}>
       Supervisor notified
     </Pill>
   )

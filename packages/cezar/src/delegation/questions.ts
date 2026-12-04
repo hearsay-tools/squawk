@@ -1,6 +1,7 @@
 import { commandText } from '../home/command.ts';
 import { createHash } from 'node:crypto';
 import type { AgentInput, AskRequest, ConversationCapacity, ConversationMessage, ConversationState } from '@open-mercato/cezar-contract';
+import { formatAskRequestLines } from '../core/ask.ts';
 import { INBOX_LIMIT, uuidFrom } from '../core/uuid-from.ts';
 
 /** A worker's question travels to its owning parent as a conversation request (#505). Its ID
@@ -22,19 +23,12 @@ export function questionMessage(input: {
 
 /** What the parent reads: the context, the questions, their options, and the exact reply command. */
 export function formatQuestionText(workerRunId: string, messageId: string, request: AskRequest): string {
-  const lines = [`Your worker ${workerRunId} is waiting for your answer:`];
-  // hearsay-tools/cezarion#1458: the draft or findings the question depends on come first.
-  if (request.context !== undefined) lines.push('Context:', request.context, '');
-  request.questions.forEach((question, index) => {
-    // hearsay-tools/cezarion#1234: a question without options is open; multiSelect needs options.
-    const hint = !question.options ? ' (open question: answer in your own words)' : question.multiSelect ? ' (choose one or more)' : '';
-    lines.push(`${index + 1}. [${question.header}] ${question.question}${hint}`);
-    for (const option of question.options ?? []) lines.push(`   - ${option.label}${option.description ? `: ${option.description}` : ''}`);
-  });
-  const format = request.questions.map(question => `${question.header}: ${question.options ? '<option>' : '<your answer>'}`).join('\n');
-  lines.push(`Answer with one line per question, exactly as the worker reads a human answer:\n${format}`);
-  lines.push(commandText(`Send it with: cez message reply ${workerRunId} '<answer>' --id <new-message-UUID> --request-id ${messageId}`));
-  lines.push('If you cannot decide, ask the human with your own question, then reply with their answer.');
+  const lines = [
+    `Your worker ${workerRunId} is waiting for your answer:`,
+    ...formatAskRequestLines(request, 'the worker'),
+    commandText(`Send it with: cez message reply ${workerRunId} '<answer>' --id <new-message-UUID> --request-id ${messageId}`),
+    'If you cannot decide, ask the human with your own question, then reply with their answer.',
+  ];
   return lines.join('\n');
 }
 
