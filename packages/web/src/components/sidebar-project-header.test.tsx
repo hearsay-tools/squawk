@@ -170,7 +170,7 @@ it('uses URL project runs above the route provider even when the mutable scope i
   expect(client.getQueryData<{ seenAt?: string | undefined }[]>(['previous', 'runs', 'list'])?.[0]?.seenAt).toBeUndefined()
 })
 
-it('names the workspace with no branch and no project menu on a global route (#4881)', () => {
+it('names the workspace with no branch and no project menu on a global route (hearsay-tools/squawk#4881)', () => {
   render(<SidebarWorkspaceHeader />)
   expect(document.querySelector('[data-slot="workspace-header-name"]')?.textContent).toBe('Workspace')
   expect(document.querySelector('[data-slot="workspace-header-detail"]')?.textContent).toBe('All projects')

@@ -36,7 +36,7 @@ const sidebar = () => document.querySelector('[data-slot="sidebar"]') as HTMLEle
 const nav = () => within(sidebar()).getByRole('navigation', { name: 'Main' })
 
 describe('sidebar nav selection (#619)', () => {
-  it('marks the active tab with the selected fill and keeps every tab an icon-only slot (#4884)', () => {
+  it('marks the active tab with the selected fill and keeps every tab an icon-only slot (hearsay-tools/squawk#4884)', () => {
     renderShell('/p/acme/activity')
     const activity = within(nav()).getByRole('link', { name: 'Activity' })
     expect(activity.getAttribute('aria-current')).toBe('page')
@@ -48,7 +48,7 @@ describe('sidebar nav selection (#619)', () => {
   })
 
   it.each(['/p/acme/', '/p/acme/activity', '/p/acme/github', '/p/acme/skills', '/p/acme/settings', '/p/acme/git'])(
-    'gives every primary tab the same fixed slot on %s (#4884)',
+    'gives every primary tab the same fixed slot on %s (hearsay-tools/squawk#4884)',
     (entry) => {
       renderShell(entry)
       const tabs = within(nav()).getAllByRole('link')
@@ -65,7 +65,7 @@ describe('sidebar nav selection (#619)', () => {
     ['/p/acme/automations', 'Automations'],
     ['/p/acme/workflows/feature-delivery', 'Workflows'],
     ['/p/acme/reports', 'Reports'],
-  ])('names the active overflow page %s on the More slot (#4884)', (entry, label) => {
+  ])('names the active overflow page %s on the More slot (hearsay-tools/squawk#4884)', (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
     expect(more.getAttribute('aria-current')).toBe('page')
@@ -83,7 +83,7 @@ describe('sidebar nav selection (#619)', () => {
     expect(more.querySelector('[data-slot="view-tab-overflow-label"]')).toBeNull()
   })
 
-  it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (#4884)', (entry) => {
+  it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {
     renderShell(entry)
     const item = sidebar().querySelector('[data-sidebar-item="new-task"]')!
     expect(item.getAttribute('aria-current')).toBe('page')
@@ -129,7 +129,7 @@ describe('sidebar nav selection (#619)', () => {
   })
 })
 
-describe('desktop sidebar scope on global routes (#4881)', () => {
+describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', () => {
   const projectHeader = <div data-slot="project-header"><span data-slot="project-header-name">acme</span><span>main</span></div>
   const props: Partial<AppShellProps> = { projectHeader, repo: { name: 'acme', branch: 'main' }, sidebarProjectId: 'acme' }
 

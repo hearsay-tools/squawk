@@ -62,7 +62,7 @@ describe('AppShell mobile tab bar (#621)', () => {
   })
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])(
-    'badges Tasks with the workspace needs-you total on the global route %s (#4882)',
+    'badges Tasks with the workspace needs-you total on the global route %s (hearsay-tools/squawk#4882)',
     (entry) => {
       renderShell(entry)
       expect(tabBar()!.querySelector('[data-tab="/"] [data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('9')

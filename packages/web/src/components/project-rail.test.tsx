@@ -161,7 +161,7 @@ describe('ProjectRail with one registered project', () => {
   })
 })
 
-describe('ProjectRail attention badge (#4882)', () => {
+describe('ProjectRail attention badge (hearsay-tools/squawk#4882)', () => {
   it('draws nothing for an idle project', () => {
     renderRail({ signals: new Map([['toolkit-dev', signal()]]) })
     expect(badge('toolkit-dev')).toBeNull()

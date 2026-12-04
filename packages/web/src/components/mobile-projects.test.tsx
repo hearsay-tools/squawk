@@ -124,7 +124,7 @@ describe('mobile top bar', () => {
     expect(picker.textContent).toContain('main')
   })
 
-  it('puts the OTHER projects’ most urgent count and the next state’s dot on the menu button, and spells all four out (#4882)', () => {
+  it('puts the OTHER projects’ most urgent count and the next state’s dot on the menu button, and spells all four out (hearsay-tools/squawk#4882)', () => {
     renderShell('/p/cezarion/', nav())
     const button = menuButton()
     expect(button.getAttribute('aria-label')).toBe('Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished')

@@ -68,7 +68,7 @@ describe('MobileTabBar', () => {
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
   })
 
-  it('badges Tasks with the needs-you count and a failed dot, never working or finished (#4882)', () => {
+  it('badges Tasks with the needs-you count and a failed dot, never working or finished (hearsay-tools/squawk#4882)', () => {
     renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
     const tasks = within(bar()).getByRole('link', { name: 'Tasks' })
     const count = tasks.querySelector('[data-slot="attention-count"]')!
@@ -84,7 +84,7 @@ describe('MobileTabBar', () => {
     expect(bar().querySelector('[data-slot="attention-dot"]')).toBeNull()
   })
 
-  it('keeps the counter below the bar’s top edge, clear of the icon (#4882)', () => {
+  it('keeps the counter below the bar’s top edge, clear of the icon (hearsay-tools/squawk#4882)', () => {
     // The 6px clearance from the bar's top border resolves in mobile-tab-bar.e2e.ts.
     renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 } })
     const count = bar().querySelector('[data-slot="attention-count"]')!

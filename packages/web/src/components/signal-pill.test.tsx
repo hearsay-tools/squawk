@@ -15,7 +15,7 @@ const signal = (overrides: Partial<ProjectSignal> = {}): ProjectSignal => ({
   ...overrides,
 })
 
-describe('attentionBadgeParts (#4882)', () => {
+describe('attentionBadgeParts (hearsay-tools/squawk#4882)', () => {
   it.each([
     [signal(), { primary: null, secondary: null }],
     [signal({ needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 }), { primary: { tone: 'amber', count: 2 }, secondary: 'red' }],
@@ -37,7 +37,7 @@ describe('attentionBadgeParts (#4882)', () => {
   })
 })
 
-describe('AttentionBadge (#4882)', () => {
+describe('AttentionBadge (hearsay-tools/squawk#4882)', () => {
   const renderBadge = (props: React.ComponentProps<typeof AttentionBadge>) => render(<span className="relative"><AttentionBadge {...props} /></span>)
   const count = () => document.querySelector<HTMLElement>('[data-slot="attention-count"]')
   const dot = () => document.querySelector<HTMLElement>('[data-slot="attention-dot"]')
