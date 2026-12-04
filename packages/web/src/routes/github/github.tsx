@@ -32,7 +32,7 @@ import { IssueFilters } from './issue-filters'
 import { allLabels, labelDotStyle } from './github-filter'
 import { GithubFilterScreen } from './github-filter-screen'
 import { GithubLoading } from './github-loading'
-import { githubHeaderProps, GithubNothingSelected } from './github-masthead'
+import { githubHeaderProps, GithubNothingSelected, GithubPageActions } from './github-masthead'
 import { GithubRow, type GithubDetailLinkState } from './github-row'
 import { referenceColumnWidth, rowReferenceStatus } from './github-row-model'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
@@ -228,8 +228,10 @@ export function GithubRoute({
         density="full"
         headerSpacing="compact"
         className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
-        header={header}
       >
+        <div className="flex justify-end [margin-block-end:theme(spacing.2)]">
+          <GithubPageActions automationsAvailable={automationsAvailable} refreshing={refresh.isPending} onRefresh={onRefresh} />
+        </div>
         <GithubDetailPane
           view={view}
           selected={selected}
@@ -501,7 +503,7 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
           placeholder={view === 'issues' ? 'Filter issues…' : 'Filter pull requests…'}
           value={filters.query}
           onChange={(event) => filters.setQuery(event.target.value)}
-          className="min-h-tap w-full rounded-lg border border-card-edge bg-card shadow-card py-1 pr-2.5 pl-8 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="min-h-tap w-full rounded-md border border-card-edge bg-card shadow-card py-1 pr-2.5 pl-8 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
       </div>
       <LabelFilter
@@ -516,7 +518,7 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
         type="button"
         disabled={!filters.filtering}
         data-slot="gh-clear-filters"
-        className="min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-border disabled:bg-transparent disabled:text-muted-foreground"
+        className="min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-40"
         onClick={filters.clearFilters}
       >
         Clear filters
@@ -828,6 +830,7 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
   return (
     <GithubItemDetail
       item={item}
+      heading="h1"
       comments={rows.commentsOf(item)}
       afterHeading={item.kind === 'issue' ? (
         <IssueLinkedTasks key={item.url} number={item.number} repo={repo} />

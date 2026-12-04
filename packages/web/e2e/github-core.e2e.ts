@@ -100,7 +100,7 @@ describe('the GitHub tab against the live dry-run server', () => {
     expect(browser.url()).toBe(`${baseUrl}${scoped(`/github/issues/${first.number}`)}`)
     expect(browser.count('[data-slot="gh-list"]')).toBe(0)
     expect(browser.text('[data-slot="gh-meta"]')).toContain(`#${first.number}`)
-    expect(browser.text('[data-slot="gh-detail-inner"] h2')).toBe(first.title)
+    expect(browser.text('[data-slot="gh-detail-inner"] h1')).toBe(first.title)
     expect(browser.count('[data-slot="gh-detail-inner"] [data-slot="gh-label"]')).toBe(
       first.labels.length,
     )

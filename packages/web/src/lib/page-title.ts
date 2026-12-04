@@ -44,6 +44,11 @@ export function pageTitleContext(
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
   if (task) return { pageLabel: null, taskId: task.params.id ?? null }
 
+  const githubItem = ['/github/issues/:n', '/github/prs/:n', '/github/prs/:n/changes']
+    .map((path) => matchPath({ path, end: true }, projectPath))
+    .find((match) => match !== null)
+  if (githubItem) return { pageLabel: `GitHub / #${githubItem.params.n}`, taskId: null }
+
   const settings = settingsPageLabel(projectPath)
   if (settings !== null) return { pageLabel: settings, taskId: null }
 

@@ -75,11 +75,11 @@ const ROW_SUMMARY = (number: number) => `(() => {
 const DETAIL_PAGE = `(() => {
   const detail = document.querySelector('[data-slot="gh-detail"]');
   const back = document.querySelector('[data-slot="gh-back"]');
-  const masthead = document.querySelector('[data-slot="gh-masthead"]');
+  const body = document.querySelector('[data-route="github"] [data-slot="page-shell-body"]');
   const main = document.querySelector('[data-slot="main"]');
-  if (!detail || !back || !masthead || !document.querySelector('[data-slot="gh-detail-inner"]')) return null;
+  if (!detail || !back || !body || !document.querySelector('[data-slot="gh-detail-inner"]')) return null;
   return {
-    fullWidth: Math.abs(detail.getBoundingClientRect().width - masthead.getBoundingClientRect().width) <= 1,
+    fullWidth: Math.abs(detail.getBoundingClientRect().width - body.getBoundingClientRect().width) <= 1,
     noList: document.querySelector('[data-slot="gh-list"]') === null,
     backVisible: back.checkVisibility() && back.getBoundingClientRect().height >= 44,
     overflow: document.documentElement.scrollWidth > innerWidth || main.scrollWidth > main.clientWidth + 1,
