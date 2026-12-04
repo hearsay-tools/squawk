@@ -165,12 +165,17 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
   it('shows the Tasks badge and a header New task button that opens /new', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
-    // One run waits on the user, so the Tasks tab carries the current project's top pill.
-    const badge = browser.waitForValue(`[...document.querySelectorAll('${TAB_BAR} a[data-tab="/"] [data-slot="rail-pill-top"] [data-segment]')].map((el) => el.getAttribute('data-segment'))`, (tones: string[] | null) => Array.isArray(tones) && tones.length > 0)
-    expect(badge).toContain('amber')
-    expect(browser.count(`${TAB_BAR} a[data-tab="/activity"] [data-slot="rail-pill-top"]`)).toBe(0)
-    // The in-motion pill is status, not a reason to tap: never on the bar.
-    expect(browser.count(`${TAB_BAR} [data-slot="rail-pill-bottom"]`)).toBe(0)
+    // One run waits on the user, so the Tasks tab carries the current project's needs-you counter.
+    const tasksBadge = `[...document.querySelectorAll('${TAB_BAR} [data-slot="attention-count"], ${TAB_BAR} [data-slot="attention-dot"]')].map((el) => (el.closest('[data-tab]')?.getAttribute('data-tab') ?? '') + ' ' + el.getAttribute('data-slot') + ':' + el.getAttribute('data-signal-tone') + ':' + el.textContent)`
+    // Only needs you and failed are a reason to tap: the finished run never adds a dot, and no
+    // other tab carries a badge.
+    expect(browser.waitForValue(tasksBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/ attention-count:amber:1'])
+    // A global route has no project of its own, so the badge counts the whole workspace
+    // (hearsay-tools/squawk#4882): this fixture's one project, so the same needs-you count.
+    browser.goto(`${base}/tasks`)
+    browser.waitForFunction(`location.pathname === '/tasks' && document.querySelector('${TAB_BAR}') !== null`)
+    expect(browser.waitForValue(tasksBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/ attention-count:amber:1'])
+    openList()
     // No button floats over the list: New task is the page header's own action.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null`)).toBe(true)
     browser.click(NEW_TASK)

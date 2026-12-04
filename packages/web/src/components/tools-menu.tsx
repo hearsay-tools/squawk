@@ -7,6 +7,8 @@ import type { BackendCheck, HealthResponse } from '@open-mercato/cezar-api-clien
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 import { runnerIds } from '@/api/runners'
 import { StatusDot } from '@/components/status-dot'
+import { FOOTER_ICON_ACTIVE_CLASS } from '@/components/nav-row-styles'
+import { cn } from '@/lib/utils'
 import { TOOL_SETTINGS_PATH, toolHint, toolRecovery } from '@/lib/tool-status'
 import { toolAvailabilityPresentation } from '@/lib/status-semantics'
 import {
@@ -87,10 +89,14 @@ export function ToolsMenu({
   health,
   runners,
   sessionScope,
+  active = false,
 }: {
   health: HealthResponse | undefined
   runners: RunnersResponse | undefined
   sessionScope?: ReactNode
+  /** On `/tools`: the trigger wears the selected fill, the global page's place in the sidebar
+   *  (hearsay-tools/squawk#4881). */
+  active?: boolean
 }) {
   if (!health) return null
 
@@ -105,8 +111,9 @@ export function ToolsMenu({
           type="button"
           data-slot="tools-menu-trigger"
           aria-label="Tools"
+          aria-current={active ? 'page' : undefined}
           title={toolsTooltip(health, runners)}
-          className="relative flex items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-[12px] font-normal text-soft-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-row-selected data-[state=open]:text-foreground"
+          className={cn('relative flex items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-[12px] font-normal text-soft-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-row-selected data-[state=open]:text-foreground', active && FOOTER_ICON_ACTIVE_CLASS)}
         >
           <WrenchIcon className="size-[15px]" aria-hidden="true" />
           {blocker ? <StatusDot tone="pending" className="absolute top-1 left-5 size-1.5" /> : null}

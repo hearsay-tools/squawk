@@ -9,11 +9,10 @@ import {
 } from '@open-mercato/cezar-api-client/contract/project-signal'
 
 /**
- * What a project's mark on the rail says (#618): four counts, two pills.
- *
- * Top pill, "for you": `needsYou` (amber) and `failedUnread` (red). Bottom pill, "in motion and
- * new": `inMotion` (violet) and `finishedUnread` (green). Position carries the meaning, so the
- * rail needs no dots — a dot means a run's state on a task row, and no shape may mean two things.
+ * What a project's mark on the rail says (#618): four counts, in urgency order: `needsYou`
+ * (amber), `failedUnread` (red), `inMotion` (violet) and `finishedUnread` (green). The mark's
+ * badge (`AttentionBadge`, hearsay-tools/squawk#4882) shows the first with a count as a number and
+ * the next as a ringed dot at the mark's corner; the accessible name spells all four.
  *
  * Core classification (`runSignalCategory`, `projectSignal`, `projectSignalsEqual`) lives in
  * `@open-mercato/cezar-contract/project-signal` so the server and cockpit share one rule.

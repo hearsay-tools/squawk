@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
-import { SidebarProjectHeader } from './sidebar-project-header'
+import { SidebarProjectHeader, SidebarWorkspaceHeader } from './sidebar-project-header'
 import { resetToasts, Toaster } from './ui/toaster'
 
 const root = '/home/me/code/other-project'
@@ -168,4 +168,13 @@ it('uses URL project runs above the route provider even when the mutable scope i
   fireEvent.click(mark)
   await waitFor(() => expect(requests.filter(r => r.method === 'POST').map(r => r.url)).toEqual(['/api/v1/p/other/runs/done/read', '/api/v1/p/other/runs/failed/read']))
   expect(client.getQueryData<{ seenAt?: string | undefined }[]>(['previous', 'runs', 'list'])?.[0]?.seenAt).toBeUndefined()
+})
+
+it('names the workspace with no branch and no project menu on a global route (hearsay-tools/squawk#4881)', () => {
+  render(<SidebarWorkspaceHeader />)
+  expect(document.querySelector('[data-slot="workspace-header-name"]')?.textContent).toBe('Workspace')
+  expect(document.querySelector('[data-slot="workspace-header-detail"]')?.textContent).toBe('All projects')
+  expect(screen.queryByRole('button', { name: 'Project menu' })).toBeNull()
+  expect(document.querySelector('[data-slot="project-header-detail"]')).toBeNull()
+  expect(document.querySelector('[data-slot="workspace-header-mark"]')?.getAttribute('aria-hidden')).toBe('true')
 })

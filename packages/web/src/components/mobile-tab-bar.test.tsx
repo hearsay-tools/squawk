@@ -68,18 +68,36 @@ describe('MobileTabBar', () => {
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
   })
 
-  it('badges Tasks with the top pill only', () => {
+  it('badges Tasks with the needs-you count and a failed dot, never working or finished (hearsay-tools/squawk#4882)', () => {
     renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
     const tasks = within(bar()).getByRole('link', { name: 'Tasks' })
-    expect(tasks.querySelector('[data-slot="rail-pill-top"]')).not.toBeNull()
-    const counts = Array.from(tasks.querySelectorAll('[data-segment]'), (segment) => segment.getAttribute('data-count'))
-    expect(counts.sort()).toEqual(['1', '2'])
-    expect(bar().querySelector('[data-slot="rail-pill-bottom"]')).toBeNull()
+    const count = tasks.querySelector('[data-slot="attention-count"]')!
+    expect([count.getAttribute('data-signal-tone'), count.getAttribute('data-count')]).toEqual(['amber', '2'])
+    expect(tasks.querySelector('[data-slot="attention-dot"]')?.getAttribute('data-signal-tone')).toBe('red')
+    expect(bar().querySelectorAll('[data-slot="attention-count"]')).toHaveLength(1)
+  })
+
+  it('counts unread failures when nothing needs you', () => {
+    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 3, inMotion: 1, finishedUnread: 0 } })
+    const count = bar().querySelector('[data-slot="attention-count"]')!
+    expect([count.getAttribute('data-signal-tone'), count.getAttribute('data-count')]).toEqual(['red', '3'])
+    expect(bar().querySelector('[data-slot="attention-dot"]')).toBeNull()
+  })
+
+  it('keeps the counter below the bar’s top edge, clear of the icon (hearsay-tools/squawk#4882)', () => {
+    // The 6px clearance from the bar's top border resolves in mobile-tab-bar.e2e.ts.
+    renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 } })
+    const count = bar().querySelector('[data-slot="attention-count"]')!
+    expect(count.className).toContain('-top-[3px]')
+    expect(count.className).not.toContain('-top-[6px]')
   })
 
   it('renders no badge for an idle or unknown project', () => {
     renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 0, inMotion: 5, finishedUnread: 2 } })
-    expect(bar().querySelector('[data-slot^="rail-pill"]')).toBeNull()
+    expect(bar().querySelector('[data-slot^="attention-"]')).toBeNull()
+    cleanup()
+    renderBar('/', { forge: true })
+    expect(bar().querySelector('[data-slot^="attention-"]')).toBeNull()
   })
 
   it('holds the view tabs only: no New task button floats over the page', () => {

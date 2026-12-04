@@ -391,6 +391,25 @@ Every view is project-scoped:
 on a collision), and `/p/default/…` always means the project Squawk was started
 in. The desktop rail selects the project. Its sidebar shows the project header,
 view tabs and task list, ordered **Needs you → Finished → Working**.
+A global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`) selects no
+project (hearsay-tools/squawk#4881): the sidebar header says **Workspace · All projects**
+with no branch, a **Project shortcuts · _project_** label heads the view tabs and task
+list it still offers, and no view tab is current. The rail's bottom group lights the
+page instead: All projects on `/tasks`, All activity on `/activity`, Global settings on
+`/settings/global/*`; on `/tools` the sidebar footer's Tools trigger is lit.
+Each project mark (rail, expanded rail, phone drawer and menu button) carries one
+attention badge (hearsay-tools/squawk#4882): a counter for the most urgent state
+(needs you, failed, working, finished) and a dot for the next. Its accessible name and,
+where a row has room, its state words list every count. Every count reads one
+selector, `scopedSignal` (`packages/web/src/lib/signal-scope.ts`), so a badge counts
+exactly what its destination lists. A mark or drawer row counts its project. The
+phone's Tasks tab counts needs you and failed only: the current project's on a project
+route; on a global route, where it opens All tasks, what that page lists: at the root
+the open server and every connected host whose activity is known, under `/h/<hostId>/`
+that host alone. The menu button opens the drawer, so it counts every project the drawer
+lists, other hosts included, except the current project. Like every attention count, both
+skip a stale host: All tasks still lists its last rows with a stale marker, but the host
+cannot confirm them.
 Pins stay first within their status section and do not spend the default ten-row
 budget; Finished takes priority over Working when that budget fills up. Each
 section starts expanded and folds independently using its heading (click, Enter
@@ -401,7 +420,11 @@ in the mobile drawer too. **Archive all** appears only on Finished and archives
 all eligible unpinned tasks, including hidden rows; individual archive actions
 and Undo remain available. Archived keeps its existing history view.
 The view tabs are Tasks, Activity, GitHub, Skills and Settings. More views holds Git,
-Workflows and Reports, and Automations when enabled. The project menu
+Workflows and Reports, and Automations when enabled. Each tab is one fixed icon slot and
+the current one takes the selected fill, so no tab moves between pages. On a page in
+More, the More slot shows that page's icon, its name where the column has room, and the
+accessible name `More views: <page>`. New task on `/p/<id>/new` takes the selected fill
+and the current mark's edge (hearsay-tools/squawk#4884). The project menu
 offers Mark all read and project settings; local mode also offers Open in and
 Copy path. Active/Archived remains below the Tasks heading. The new-task
 composer names the project it will run in.

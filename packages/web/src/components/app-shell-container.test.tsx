@@ -243,7 +243,7 @@ describe('sidebar wiring', () => {
     renderShell('/p/cezar/reports')
 
     expect(document.title).toBe('Reports · Squawk')
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More views: Reports' }), { key: 'Enter' })
     expect(await screen.findByRole('menuitem', { name: 'Reports' })).toBeTruthy()
   })
 
@@ -813,13 +813,13 @@ describe('project rail wiring', () => {
     renderShell('/p/cezar/')
 
     await rail()
-    await waitFor(() => expect(railMark('shop').querySelector('[data-slot="rail-pill-top"]')).not.toBeNull())
+    await waitFor(() => expect(railMark('shop').querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')).not.toBeNull())
     // The current project reads the same index and has nothing to say.
-    expect(railMark('cezar').querySelector('[data-slot="rail-pill-top"]')).toBeNull()
+    expect(railMark('cezar').querySelector('[data-slot="attention-count"]')).toBeNull()
     expect(within(railMark('shop')).getByRole('link').getAttribute('aria-label')).toBe('shop · 1 needs you')
   })
 
-  it('shrinks a pill when the index says the run was opened, with no reload', async () => {
+  it('drops the badge when the index says the run was opened, with no reload', async () => {
     const done = indexRow({ id: 'd1', status: RUN_STATUS.done, finishedAt: '2026-07-21T13:00:00.000Z' })
     serve({
       '/api/v1/health': HEALTH,
@@ -832,13 +832,13 @@ describe('project rail wiring', () => {
     })
     const { client } = renderShell('/p/shop/')
 
-    await waitFor(() => expect(railMark('cezar')?.querySelector('[data-segment="green"]')).not.toBeNull())
+    await waitFor(() => expect(railMark('cezar')?.querySelector('[data-slot="attention-count"][data-signal-tone="green"]')).not.toBeNull())
 
     act(() => {
       client.setQueryData(workspaceQueryKeys.runsIndex, railIndex([{ ...done, seenAt: '2026-07-21T14:00:00.000Z' }]))
     })
 
-    await waitFor(() => expect(railMark('cezar').querySelector('[data-slot="rail-pill-bottom"]')).toBeNull())
+    await waitFor(() => expect(railMark('cezar').querySelector('[data-slot="attention-count"]')).toBeNull())
   })
 
   it('never says recent runs only, even for a project whose archived runs the index capped (#864)', async () => {
@@ -951,11 +951,11 @@ describe('project rail wiring', () => {
       client.setQueryData(workspaceQueryKeys.projects, TWO_PROJECTS)
     })
 
-    await waitFor(() => expect(railMark('shop')?.querySelector('[data-segment="amber"]')?.textContent).toBe('1'))
+    await waitFor(() => expect(railMark('shop')?.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('1'))
     expect(indexCalls()).toBe(2)
   })
 
-  // #620: the phone paints the same signal (menu button pills, drawer rows), so the index is read
+  // #620: the phone paints the same signal (menu button badge, drawer rows), so the index is read
   // at every width, once.
   it('reads the runs index once below md and paints it on the menu button and the drawer rows', async () => {
     vi.stubGlobal(
@@ -982,7 +982,7 @@ describe('project rail wiring', () => {
     expect(fetchMock.mock.calls.filter(([input]) => String(input).replace('?archived=recent', '') === '/api/v1/workspace/runs-index')).toHaveLength(1)
     // The project button never carries a count: it would read as the current project's.
     const picker = document.querySelector('[data-slot="mobile-project-picker"]') as HTMLElement
-    expect(picker.querySelector('[data-segment]')).toBeNull()
+    expect(picker.querySelector('[data-slot^="attention-"]')).toBeNull()
     fireEvent.click(menu)
     const drawer = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
     const rows = within(drawer).getAllByRole('link').filter((link) => link.getAttribute('data-slot') === 'drawer-project')
@@ -1263,8 +1263,16 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     expect(title.textContent).toBe(expectedTitle)
     expect(title.className).not.toContain('sr-only')
 
-    // Desktop sidebar still carries the boot project.
-    expect(repoChip()?.textContent).toBe('cezar')
+    // The desktop sidebar names the workspace, with no branch, and labels the boot project's
+    // views and tasks as shortcuts (hearsay-tools/squawk#4881).
+    const sidebar = document.querySelector('[data-slot="sidebar"]') as HTMLElement
+    expect(repoChip()).toBeNull()
+    expect(sidebar.querySelector('[data-slot="workspace-header"]')?.textContent).toBe('WorkspaceAll projects')
+    expect(sidebar.textContent).not.toContain('feat/cockpit')
+    expect(sidebar.querySelector('[data-slot="sidebar-project-shortcuts-name"]')?.textContent).toBe('cezar')
+    expect(sidebar.querySelector('[data-slot="view-tabs"] [aria-current="page"]')).toBeNull()
+    // The Tools trigger is the /tools page's place in the sidebar.
+    expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')?.getAttribute('aria-current')).toBe(entry === '/tools' ? 'page' : null)
 
     // Hamburger trigger still opens the project and global navigation drawer.
     fireEvent.click(within(bar).getByRole('button', { name: /^Open projects/ }))

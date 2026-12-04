@@ -56,8 +56,8 @@ it('hides Automations nav link, renders cockpit Not Found on direct /automations
   browser.goto(`${base}/p/${project}/`)
   browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]') !== null`)
   expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
-  if (browser.count('[data-slot="sidebar"] button[aria-label="More views"]') > 0) {
-    browser.click('[data-slot="sidebar"] button[aria-label="More views"]')
+  if (browser.count('[data-slot="sidebar"] button[aria-label^="More views"]') > 0) {
+    browser.click('[data-slot="sidebar"] button[aria-label^="More views"]')
     browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
     expect(browser.count('[role="menu"] a[href$="/automations"]')).toBe(0)
   }

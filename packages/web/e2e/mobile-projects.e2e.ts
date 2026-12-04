@@ -14,8 +14,8 @@ import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, r
 /**
  * #620: the phone's top bar and project drawer, against the shared dry-run environment plus one
  * seeded second project (the way `project-rail.e2e.ts` seeds its own): a run in review, a failed
- * one and a finished one, all unread. Asserts what only a browser can: real geometry, the pills on
- * the menu button and the rows, the drawer's order and reach, and text contrast in both themes.
+ * one and a finished one, all unread. Asserts what only a browser can: real geometry, the attention
+ * badge on the menu button and the rows, the drawer's order and reach, and text contrast in both themes.
  */
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -82,6 +82,9 @@ afterAll(() => {
   if (seedDir) rmSync(seedDir, { recursive: true, force: true })
 })
 
+type Box = { left: number; top: number; right: number; bottom: number }
+const overlaps = (a: Box | null, b: Box | null) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
 const phoneVariants = contrastQaVariants.filter((variant) => variant.viewport.width === 360)
 
 describe('mobile top bar and project drawer', () => {
@@ -110,18 +113,36 @@ describe('mobile top bar and project drawer', () => {
       expect(bar.picker?.[1]).toBeGreaterThanOrEqual(44)
       expect(bar.overflow).toBeLessThanOrEqual(0)
 
-      // The pills are the rail's.
-      const pills = waitForSettledSample(browser, `(() => {
+      // The badge is the rail's: the most urgent count, then a dot for the next state, both clear
+      // of the menu icon and of each other.
+      const badge = waitForSettledSample(browser, `(() => {
         const menu = document.querySelector(${JSON.stringify(MENU)})
+        const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
+        const count = menu.querySelector('[data-slot="attention-count"]')
+        const dot = menu.querySelector('[data-slot="attention-dot"]')
         return {
-          topSegments: [...menu.querySelectorAll('[data-slot="rail-pill-top"] [data-segment]')].map((el) => el.getAttribute('data-segment') + ':' + el.textContent),
-          bottomSegments: [...menu.querySelectorAll('[data-slot="rail-pill-bottom"] [data-segment]')].map((el) => el.getAttribute('data-segment') + ':' + el.textContent),
-          picker: !!document.querySelector('[data-slot="mobile-project-picker"] [data-segment]') }
-      })()`) as { topSegments: string[]; bottomSegments: string[]; picker: boolean }
-      expect(pills.topSegments).toEqual(['amber:1', 'red:1'])
-      expect(pills.bottomSegments).toEqual(['green:1'])
+          count: count ? count.getAttribute('data-signal-tone') + ':' + count.textContent : null,
+          dot: dot?.getAttribute('data-signal-tone') ?? null,
+          counts: menu.querySelectorAll('[data-slot="attention-count"]').length,
+          dots: menu.querySelectorAll('[data-slot="attention-dot"]').length,
+          countBox: box(count), dotBox: box(dot), iconBox: box(menu.querySelector('svg')), menuBox: box(menu),
+          picker: !!document.querySelector('[data-slot="mobile-project-picker"] [data-slot^="attention-"]') }
+      })()`) as { count: string | null; dot: string | null; counts: number; dots: number; countBox: Box; dotBox: Box; iconBox: Box; menuBox: Box; picker: boolean }
+      expect(badge.count).toBe('amber:1')
+      expect(badge.dot).toBe('red')
+      expect([badge.counts, badge.dots]).toEqual([1, 1])
+      expect(badge.iconBox).not.toBeNull()
+      expect(overlaps(badge.countBox, badge.dotBox), JSON.stringify(badge)).toBe(false)
+      expect(overlaps(badge.countBox, badge.iconBox), JSON.stringify(badge)).toBe(false)
+      expect(overlaps(badge.dotBox, badge.iconBox), JSON.stringify(badge)).toBe(false)
+      for (const part of [badge.countBox, badge.dotBox]) {
+        expect(part.left, JSON.stringify(badge)).toBeGreaterThanOrEqual(badge.menuBox.left)
+        expect(part.right, JSON.stringify(badge)).toBeLessThanOrEqual(badge.menuBox.right)
+        expect(part.top, JSON.stringify(badge)).toBeGreaterThanOrEqual(badge.menuBox.top)
+        expect(part.bottom, JSON.stringify(badge)).toBeLessThanOrEqual(badge.menuBox.bottom)
+      }
       // No count on the project button, ever.
-      expect(pills.picker).toBe(false)
+      expect(badge.picker).toBe(false)
 
       browser.click(MENU)
       browser.waitForFunction(`document.querySelector(${JSON.stringify(DRAWER)})?.getBoundingClientRect().x === 0`)
@@ -153,11 +174,12 @@ describe('mobile top bar and project drawer', () => {
 
       const other = browser.evaluate(`(() => {
         const row = document.querySelector('${DRAWER} [data-slot="drawer-project"][data-project-id="${OTHER.id}"]')
-        return { state: row.querySelector('[data-slot="drawer-project-state"]').textContent, pills: row.querySelectorAll('[data-segment]').length,
+        return { state: row.querySelector('[data-slot="drawer-project-state"]').textContent,
+          badge: [...row.querySelectorAll('[data-slot="attention-count"], [data-slot="attention-dot"]')].map((el) => el.getAttribute('data-slot') + ':' + el.getAttribute('data-signal-tone')),
           words: [...row.querySelectorAll('[data-tone]')].map((el) => el.getAttribute('data-tone') + ':' + getComputedStyle(el).color) }
-      })()`) as { state: string; pills: number; words: string[] }
+      })()`) as { state: string; badge: string[]; words: string[] }
       expect(other.state).toBe('1 needs you·1 failed·1 finished')
-      expect(other.pills).toBe(3)
+      expect(other.badge).toEqual(['attention-count:amber', 'attention-dot:red'])
       expect(new Set(other.words.map((word) => word.split(':')[1])).size).toBe(3)
 
       // Text on the drawer's own surfaces: the section label and the current row's name.

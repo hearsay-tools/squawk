@@ -5,13 +5,15 @@ import { Link as RouterLink, useLocation } from 'react-router'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { AddProjectMenu } from '@/components/add-project-menu'
 import { ShellSidebarWidthContext } from '@/components/shell-contexts'
+import { ActivityIcon } from 'lucide-react'
 import { LayersIcon, PlusIcon, Settings2Icon } from '@/components/design-icons'
 import { FOOTER_ICON_ACTIVE_CLASS } from '@/components/nav-row-styles'
 import { useTheme } from '@/components/theme-provider'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { pathnameProjectId, scopeTo } from '@/lib/project-router'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { SignalPill, signalPillSegments } from '@/components/signal-pill'
+import { AttentionBadge } from '@/components/signal-pill'
+import { scopedSignal } from '@/lib/signal-scope'
 import { ProjectStateWords } from '@/components/project-state-words'
 import { RailHostsContent, RailHostsWarning, type RailHostsData } from '@/components/rail-hosts'
 import { projectInitials, projectSignalLabel, type ProjectSignal } from '@/lib/project-signal'
@@ -28,11 +30,12 @@ const SortableRailProjects = React.lazy(() => import('./project-rail-sortable'))
 
 /**
  * The project rail (#618): a 60px, workspace-level column left of the desktop sidebar. Every
- * registered project gets a mark, and every mark carries two pills — top "for you" (amber needs
- * you, red failed), bottom "in motion and new" (violet working, green finished). The sidebar next
- * to it stays project-level. The whole column is `md`-up; below it the drawer carries the same signal (slice 4).
+ * registered project gets a mark, and every mark carries the attention badge: one counter for its
+ * most urgent state (amber needs you, red failed, violet working, green finished) and one dot for
+ * the next (`AttentionBadge`, hearsay-tools/squawk#4882). The sidebar next to it stays
+ * project-level. The whole column is `md`-up; below it the drawer carries the same signal (slice 4).
  *
- * On a wide screen it unfolds (#711) to 232px: the same marks and pills beside each project's full
+ * On a wide screen it unfolds (#711) to 232px: the same marks and badges beside each project's full
  * name and its state in words, the mobile drawer's row at desktop scale. One toggle at the top of
  * the bottom group switches; the choice is per browser (`lib/project-rail-expanded.ts`), and a
  * window too narrow to keep the main column at 640px shows the collapsed rail with no toggle.
@@ -70,7 +73,7 @@ function dragClass(sort: RailSort | undefined) {
   return sort.isDragging ? 'relative z-10 opacity-40 [-webkit-touch-callout:none]' : '[-webkit-touch-callout:none]'
 }
 
-/** One project's row: 52px tall so a pill above and below the mark never touches its neighbours. */
+/** One project's row: 52px tall so the badge's counter and dot never touch its neighbours. */
 function ProjectMark({
   project,
   signal,
@@ -134,8 +137,7 @@ function ProjectMark({
         >
           {projectInitials(project.name)}
         </RouterLink>
-        <SignalPill position="top" segments={signalPillSegments(signal).top} />
-        <SignalPill position="bottom" segments={signalPillSegments(signal).bottom} />
+        <AttentionBadge signal={signal} />
       </div>
     </div>
   )
@@ -144,7 +146,7 @@ function ProjectMark({
 /** Names and state words mount with the expanded rail and fade in after its width settles. */
 const TEXT_IN = 'motion-safe:rail-text-in'
 
-/** The expanded rail's project row (#711): 52px, the collapsed rail's mark on the left (both pills,
+/** The expanded rail's project row (#711): 52px, the collapsed rail's mark on the left (same badge,
  *  same positions), the full name and at most two state words. The whole row is the link. */
 function ExpandedProjectRow({
   project,
@@ -168,8 +170,7 @@ function ExpandedProjectRow({
 }) {
   // The words are on screen, so no tooltip; the accessible name still spells all four counts.
   const label = projectSignalLabel(project.name, signal, { unknown: !known })
-  const { top, bottom } = signalPillSegments(signal)
-  // The pills' ring is the surface under them, so the cut-out follows the row's fill.
+  // The badge's ring is the surface under them, so the cut-out follows the row's fill.
   const ring = current ? 'border-sidebar-row-selected' : 'border-background group-hover:border-sidebar-row-hover'
   return (
     <div
@@ -210,14 +211,13 @@ function ExpandedProjectRow({
           )}
         >
           {projectInitials(project.name)}
-          <SignalPill position="top" segments={top} className={ring} />
-          <SignalPill position="bottom" segments={bottom} className={ring} />
+          <AttentionBadge signal={signal} ring={ring} />
         </span>
         <span className={cn('flex min-w-0 flex-1 flex-col gap-px', TEXT_IN)}>
           <span data-slot="rail-project-name" className={cn('truncate text-[13.5px] leading-[18px] font-semibold', current ? 'text-foreground' : 'text-muted-foreground')}>
             {project.name}
           </span>
-          {/* Two parts at most: a third is cut mid-word at 232px. The pills show all four. */}
+          {/* Two parts at most: a third is cut mid-word at 232px. The accessible name keeps all four. */}
           <ProjectStateWords
             signal={signal}
             known={known}
@@ -408,15 +408,26 @@ function RailAddProject({ expanded }: { expanded: boolean }) {
   )
 }
 
-/** The pinned bottom group: the expand toggle, All projects, global settings and the theme
- *  toggle. */
-function RailBottom({ roomToExpand, expanded, toggle, railId, allProjectsActive, settingsActive }: {
+/** Which workspace page the URL is, if any: each lights its own bottom-group link. */
+type WorkspacePage = 'tasks' | 'activity' | 'settings' | null
+
+/** The workspace page of a pathname: All tasks, All activity or Global settings. */
+export function railWorkspacePage(pathname: string): WorkspacePage {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (clean === '/tasks') return 'tasks'
+  if (clean === '/activity') return 'activity'
+  if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'settings'
+  return null
+}
+
+/** The pinned bottom group: the expand toggle, All projects, All activity, global settings and
+ *  the theme toggle. */
+function RailBottom({ roomToExpand, expanded, toggle, railId, page }: {
   roomToExpand: boolean
   expanded: boolean
   toggle: () => void
   railId: string
-  allProjectsActive: boolean
-  settingsActive: boolean
+  page: WorkspacePage
 }) {
   return (
     <div data-slot="rail-bottom" className={cn('flex shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
@@ -437,10 +448,13 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, allProjectsActive,
           {expanded ? <span className={BOTTOM_LABEL}>Collapse</span> : null}
         </button>
       ) : null}
-      <RailLink to="/tasks" label="All projects" slot="rail-all-projects" active={allProjectsActive} expanded={expanded}>
+      <RailLink to="/tasks" label="All projects" slot="rail-all-projects" active={page === 'tasks'} expanded={expanded}>
         <LayersIcon className="size-4 shrink-0" aria-hidden="true" />
       </RailLink>
-      <RailLink to="/settings/global/appearance" label="Global settings" slot="rail-global-settings" active={settingsActive} expanded={expanded}>
+      <RailLink to="/activity" label="All activity" slot="rail-all-activity" active={page === 'activity'} expanded={expanded}>
+        <ActivityIcon className="size-4 shrink-0" aria-hidden="true" />
+      </RailLink>
+      <RailLink to="/settings/global/appearance" label="Global settings" slot="rail-global-settings" active={page === 'settings'} expanded={expanded}>
         <Settings2Icon className="size-4 shrink-0" aria-hidden="true" />
       </RailLink>
       <ThemeToggle
@@ -476,11 +490,10 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
     setStoredExpanded(next)
     writeStoredRailExpanded(next)
   }
-  // The URL's own scope. Global routes (`/settings/global`, `/tasks`) carry none, so no mark is
-  // current there — the bottom group's icon is.
+  // The URL's own scope. Global routes (`/tasks`, `/activity`, `/tools`, `/settings/global`) carry
+  // none, so no mark is current there: the bottom group's link is, or the sidebar footer's Tools.
   const currentProjectId = pathnameProjectId(pathname)
-  const allProjectsActive = pathname === '/tasks'
-  const settingsActive = pathname === '/settings/global' || pathname.startsWith('/settings/global/')
+  const workspacePage = railWorkspacePage(pathname)
   const railId = React.useId()
   const projectsRef = React.useRef<HTMLDivElement>(null)
   const pendingFocus = React.useRef<{ link: HTMLAnchorElement; projectId: string } | null>(null)
@@ -505,7 +518,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   const sortable = canReorder && onReorder !== undefined && projects.length > 1
   const renderProject = (project: ProjectListEntry, sort?: RailSort) => {
     const Row = expanded ? ExpandedProjectRow : ProjectMark
-    return <Row key={project.id} project={project} signal={signals?.get(project.id)} known={signals !== null}
+    return <Row key={project.id} project={project} signal={scopedSignal({ projects, signals }, { kind: 'project', projectId: project.id }) ?? undefined} known={signals !== null}
       current={project.id === currentProjectId} target={projectTarget(project.id)}
       onSwitchProject={onSwitchProject} onSelectProject={onSelectProject} sort={sort} />
   }
@@ -562,7 +575,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
         )}
       </div>
 
-      <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} allProjectsActive={allProjectsActive} settingsActive={settingsActive} />
+      <RailBottom roomToExpand={roomToExpand} expanded={expanded} toggle={toggle} railId={railId} page={workspacePage} />
     </nav>
   )
 }

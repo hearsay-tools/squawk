@@ -8,6 +8,7 @@ import type * as React from 'react'
 import { openProjectIn } from '@/api/client'
 import { useHealth, useMarkRunSeen, useOpenTargets, useProjects, useProjectRuns } from '@/api/queries'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
+import { LayersIcon } from '@/components/design-icons'
 import { useSidebarNavigate } from '@/components/shell-contexts'
 import { cliTargetRunner, openInIcon } from '@/components/open-in-menu'
 import {
@@ -227,5 +228,24 @@ function ProjectOpenSubmenu({ disabled, projectId }: { disabled: boolean; projec
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
+  )
+}
+
+/**
+ * The desktop sidebar header on a global route (`/tasks`, `/activity`, `/tools`,
+ * `/settings/global/*`, hearsay-tools/squawk#4881): the workspace, not one project, so no branch
+ * and no project menu. The mark is the mobile workspace scope button's.
+ */
+export function SidebarWorkspaceHeader() {
+  return (
+    <div data-slot="workspace-header" className="flex min-w-0 items-center gap-2.5 px-[14px] pt-[14px] pb-2.5">
+      <span aria-hidden="true" data-slot="workspace-header-mark" className="flex size-7 shrink-0 items-center justify-center rounded-[7px] border border-border bg-muted text-foreground">
+        <LayersIcon className="size-[15px]" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-px">
+        <div data-slot="workspace-header-name" className="truncate text-[14px] font-semibold text-foreground">Workspace</div>
+        <div data-slot="workspace-header-detail" className="truncate text-xs text-soft-foreground">All projects</div>
+      </div>
+    </div>
   )
 }

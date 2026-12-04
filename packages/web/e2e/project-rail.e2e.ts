@@ -14,8 +14,9 @@ import { contrastSampleExpression, focusWithKeyboard, hoverVisiblePoint, type Co
 import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
 /**
  * The project rail (#618), end to end: a needs-you run in a project you are NOT standing in lights
- * that project's mark, the two pills carry the right segments in the right places and inks, and
- * the rail is a desktop-only column outside the resizable sidebar.
+ * that project's mark, its attention badge carries the most urgent count at the top-right and the
+ * next state's dot at the bottom-right, and the rail is a desktop-only column outside the
+ * resizable sidebar.
  *
  * The other project is a throwaway git repo registered next to the boot project, with a
  * `.ai/cezar/runs.json` seeded before the server ever opens it. `GET /workspace/runs-index` reads
@@ -98,14 +99,16 @@ afterAll(() => {
   if (seedDir) rmSync(seedDir, { recursive: true, force: true })
 })
 
+type Box = { left: number; top: number; right: number; bottom: number }
+
 const mark = (id: string) => `[data-slot="rail-project"][data-project-id="${id}"]`
 
-/** Load the boot project with the given theme and wait for the other project's pill to arrive. */
+/** Load the boot project with the given theme and wait for the other project's badge to arrive. */
 function gotoRail(theme: 'dark' | 'light' = 'dark'): void {
   browser.goto(baseUrl + `/p/${bootProject}/`)
   browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
   browser.goto(baseUrl + `/p/${bootProject}/`)
-  browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="rail-pill-top"]') !== null`)
+  browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
 }
 
 beforeEach(() => {
@@ -114,14 +117,34 @@ beforeEach(() => {
 })
 
 describe('project rail', () => {
-  it('lights the top pill of a non-current project with a needs-review run', () => {
+  it('badges a non-current project with a needs-review run', () => {
     gotoRail()
-    const top = `${mark(OTHER.id)} [data-slot="rail-pill-top"]`
-    expect(browser.text(`${top} [data-segment="amber"]`)).toBe('1')
-    expect(browser.text(`${top} [data-segment="red"]`)).toBe('1')
-    expect(browser.text(`${mark(OTHER.id)} [data-slot="rail-pill-bottom"] [data-segment="green"]`)).toBe('1')
-    // The current project is quiet, and says so.
-    expect(browser.count(`${mark(bootProject)} [data-slot="rail-pill-top"]`)).toBe(0)
+    // Needs you outranks failed and finished: its count is the counter, failed is the dot.
+    const badge = waitForSettledSample(browser, `(() => {
+      const root = document.querySelector('${mark(OTHER.id)}')
+      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
+      const count = root.querySelector('[data-slot="attention-count"]')
+      const dot = root.querySelector('[data-slot="attention-dot"]')
+      return {
+        counts: [...root.querySelectorAll('[data-slot="attention-count"]')].map((el) => el.getAttribute('data-signal-tone') + ':' + el.textContent),
+        dots: [...root.querySelectorAll('[data-slot="attention-dot"]')].map((el) => el.getAttribute('data-signal-tone')),
+        count: count ? box(count) : null, dot: dot ? box(dot) : null, mark: box(root.querySelector('a')),
+      }
+    })()`) as { counts: string[]; dots: string[]; count: Box; dot: Box; mark: Box }
+    expect(badge.counts).toEqual(['amber:1'])
+    expect(badge.dots).toEqual(['red'])
+    // The counter sits on the mark's top-right corner, the dot on its bottom-right, and they never meet.
+    const centre = (part: Box) => [(part.left + part.right) / 2, (part.top + part.bottom) / 2] as const
+    const markCentre = centre(badge.mark)
+    expect(centre(badge.count)[0], JSON.stringify(badge)).toBeGreaterThan(markCentre[0])
+    expect(centre(badge.count)[1], JSON.stringify(badge)).toBeLessThan(markCentre[1])
+    expect(centre(badge.dot)[0], JSON.stringify(badge)).toBeGreaterThan(markCentre[0])
+    expect(centre(badge.dot)[1], JSON.stringify(badge)).toBeGreaterThan(markCentre[1])
+    const overlap = badge.count.left < badge.dot.right && badge.dot.left < badge.count.right && badge.count.top < badge.dot.bottom && badge.dot.top < badge.count.bottom
+    expect(overlap, JSON.stringify(badge)).toBe(false)
+    // The current project needs nothing from you, and says so: no amber or red counter (a red dot
+    // would need an amber counter above it).
+    expect(browser.count(`${mark(bootProject)} [data-slot="attention-count"][data-signal-tone="amber"], ${mark(bootProject)} [data-slot="attention-count"][data-signal-tone="red"]`)).toBe(0)
     expect(String(browser.evaluate(`document.querySelector('${mark(OTHER.id)} a').getAttribute('aria-label')`))).toBe(
       `${OTHER.name} · 1 needs you · 1 failed · 1 finished`,
     )
@@ -196,12 +219,12 @@ describe('project rail', () => {
     pathIs(`/p/${OTHER.id}/tasks/rail-review?x=1`)
     // A page the server confirms is gone degrades to the project home.
     browser.goto(baseUrl + `/p/${bootProject}/`)
-    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="rail-pill-top"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
     remembered(bootProject, `/p/${bootProject}/`)
     browser.evaluate(`localStorage.setItem('cez-project-locations', JSON.stringify({ ${JSON.stringify(OTHER.id)}: { projectId: ${JSON.stringify(OTHER.id)}, pathname: '/p/${OTHER.id}/tasks/deleted-run' } }))`)
     // The rail's links are resolved on render, so the seeded memory is picked up by a fresh load.
     browser.goto(baseUrl + `/p/${bootProject}/`)
-    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="rail-pill-top"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
     switchTo(OTHER.id)
     pathIs(`/p/${OTHER.id}/`)
     browser.evaluate(`localStorage.removeItem('cez-project-locations')`)
@@ -286,7 +309,7 @@ describe('expandable project rail (#711)', () => {
     expect(box('main')!.width).toBe(mainBefore.width - shift)
     const other = `${mark(OTHER.id)} a`
     expect(browser.text(`${other} [data-slot="rail-project-name"]`)).toBe(OTHER.name)
-    // Two words at most; the third (finished) stays on the pill and in the accessible name.
+    // Two words at most; the third (finished) stays in the accessible name.
     expect(String(browser.evaluate(`document.querySelector('${other} [data-slot="rail-project-state"]').textContent`))).toBe('1 needs you·1 failed')
     expect(String(browser.evaluate(`document.querySelector('${other}').getAttribute('aria-label')`))).toBe(`${OTHER.name} · 1 needs you · 1 failed · 1 finished`)
     mkdirSync(artifactsDir, { recursive: true })
