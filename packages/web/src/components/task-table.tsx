@@ -342,8 +342,9 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
   trailing?: React.ReactNode
 }) {
   const { status, scheduled, queuePosition, runnerModel, tags } = model
+  const scrollAccess = singleLine ? { role: 'group', 'aria-label': `Metadata for ${model.title}`, tabIndex: 0 } : undefined
   return (
-    <div data-slot="task-meta-line" className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-clip whitespace-nowrap' : 'flex-wrap')}>
+    <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap')}>
       <Pill
         dot={status.tone}
         shape={status.shape}

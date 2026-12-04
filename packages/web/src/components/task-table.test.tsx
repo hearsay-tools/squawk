@@ -149,6 +149,9 @@ describe('TaskTable', () => {
     expect(meta.querySelectorAll('[data-slot="task-tag"]')).toHaveLength(2)
     expect(meta.className).toContain('flex-nowrap')
     expect(meta.className).toContain('whitespace-nowrap')
+    expect(meta.className).toContain('overflow-x-auto')
+    expect(meta.getAttribute('tabindex')).toBe('0')
+    expect(meta.getAttribute('aria-label')).toBe('Metadata for Unify task lists')
     expect(container.querySelector('[data-task-control="title"]')!.parentElement!.contains(project)).toBe(false)
   })
 
