@@ -1,5 +1,6 @@
 import { ChevronRightIcon, EyeIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 
 import type { DiffStat } from '@open-mercato/cezar-api-client'
@@ -156,7 +157,7 @@ export function DiffView({
 
   const scrollElRef = useRef<HTMLElement | null>(null)
   const virtualizerRef = useRef<VirtualizerHandle | null>(null)
-  const marginDriftRef = useRef<(() => number) | null>(null)
+  const syncMarginRef = useRef<(() => void) | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
   useImperativeHandle(
@@ -168,7 +169,10 @@ export function DiffView({
         const handle = virtualizerRef.current
         // Virtualized: the target may not be mounted, so the scroll goes through the index.
         // Flat: the element is always there, and scrollIntoView keeps the smooth behavior.
-        if (handle) handle.scrollToIndex(index, { align: 'start', offset: marginDriftRef.current?.() ?? 0 })
+        if (handle) {
+          syncMarginRef.current?.()
+          handle.scrollToIndex(index, { align: 'start' })
+        }
         else findFileElement(rootRef.current, path)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
       },
     }),
@@ -214,7 +218,7 @@ export function DiffView({
         {actions ? <div data-slot="diff-actions" className="ms-auto flex items-center gap-1.5">{actions}</div> : null}
       </div>
       {renderMode === 'virtual' ? (
-        <VirtualFiles files={files} handleRef={virtualizerRef} marginDriftRef={marginDriftRef} scrollElRef={scrollElRef} card={card} />
+        <VirtualFiles files={files} handleRef={virtualizerRef} syncMarginRef={syncMarginRef} scrollElRef={scrollElRef} card={card} />
       ) : (
         <div data-slot="diff-files" data-virtualized="false">
           {files.map((file) => (
@@ -250,14 +254,14 @@ export function DiffView({
 function VirtualFiles({
   files,
   handleRef,
-  marginDriftRef,
+  syncMarginRef,
   scrollElRef,
   card,
 }: {
   files: DiffFileChange[]
   handleRef: React.RefObject<VirtualizerHandle | null>
-  /** How far the measured start margin has moved since the last render. */
-  marginDriftRef: React.RefObject<(() => number) | null>
+  /** Renders the start margin the layout has now, before a scroll. */
+  syncMarginRef: React.RefObject<(() => void) | null>
   scrollElRef: React.RefObject<HTMLElement | null>
   card: (file: DiffFileChange) => React.ReactNode
 }) {
@@ -275,7 +279,8 @@ function VirtualFiles({
   // and with stable deps it would never run again — pinning startMargin at 0 forever.
   const [startMargin, setStartMargin] = useState(0)
   // The margin the layout has now, which can run ahead of the rendered one: a scroll asked in the
-  // same step as a layout change (a phone file tree that folds on a pick) adds the difference.
+  // same step as a layout change (a phone file tree that folds on a pick) first renders it, so
+  // every retry virtua makes after it measures cards uses the margin the reader sees.
   const marginNow = () => {
     const container = containerRef.current
     const scroller = scrollElRef.current
@@ -286,7 +291,10 @@ function VirtualFiles({
     )
   }
   useLayoutEffect(() => {
-    marginDriftRef.current = () => (marginNow() ?? startMargin) - startMargin
+    syncMarginRef.current = () => {
+      const margin = marginNow()
+      if (margin !== null && margin !== startMargin) flushSync(() => setStartMargin(margin))
+    }
   })
   useLayoutEffect(() => {
     const measure = () => {
