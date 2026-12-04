@@ -131,4 +131,55 @@ describe('supervisedRunsOf', () => {
     const found: RunRecord[] = supervisedRunsOf(fake, rootId);
     expect(found.map((r) => r.id)).toEqual([nonDelegationId, workerId]);
   });
+
+  it('keeps reopened live non-delegation supervised runs held under their supervisor claim (D1)', () => {
+    const supervisor = store.createRun(INPUT);
+    setRunStatus(store, supervisor.id, RUN_STATUS.done);
+    const child = store.createRun(INPUT);
+    setRunStatus(store, child.id, RUN_STATUS.running, { supervisorRunId: supervisor.id });
+    store.persistence.flush();
+    store.close();
+
+    // Supervisor is settled (cold) while supervised non-delegation child is live.
+    store = openTestRunStore(dataDir, { keepLive: true });
+    expect(store.queries.heldIds()).toContain(child.id);
+    expect(store.claims.runOwnership(child.id)).toBe('held');
+    expect(store.claims.writeRefusal(child.id)).toBeUndefined();
+    expect(store.updateRun(child.id, { title: 'updated after reopen' })?.title).toBe('updated after reopen');
+    store.persistence.flush();
+  });
+
+  it('keeps held and cold root lists, archived roots, search, and peer pages consistent for non-delegation supervised runs (B1)', () => {
+    const token = 'unique-supervised-token-e5s1';
+    const supervisor = store.createRun({ ...INPUT, title: `sup ${token}` });
+    const child = store.createRun({ ...INPUT, title: `child ${token}` });
+    const caller = store.createRun({ ...INPUT, title: 'peer caller' });
+    setRunStatus(store, child.id, RUN_STATUS.running, { supervisorRunId: supervisor.id });
+
+    // While child is held and unarchived: hidden from root-only lists, search, and peer discovery; visible in project window.
+    expect(store.queries.listRunSummaries({ archivedWindow: 10, roots: true }).runs.map((r) => r.id)).not.toContain(child.id);
+    expect(store.queries.listRunSummaries({ archivedWindow: 10 }).runs.map((r) => r.id)).toContain(child.id);
+    expect(store.queries.searchRunSummaries(token, 10).runs.map((r) => r.id)).toEqual([supervisor.id]);
+    expect(store.queries.listPeerTaskSummaries({ callerId: caller.id, all: true }).runs.map((r) => r.id)).not.toContain(child.id);
+
+    // While child is held and archived: hidden from archived-roots page and project window too.
+    setRunStatus(store, child.id, RUN_STATUS.done, { archived: true });
+    expect(store.queries.listRunSummaries({ archivedWindow: 10 }).runs.map((r) => r.id)).not.toContain(child.id);
+    const heldArchived = store.queries.listArchivedRuns({ limit: 10 });
+    expect('runs' in heldArchived ? heldArchived.runs.map((r) => r.id) : []).not.toContain(child.id);
+    setRunStatus(store, supervisor.id, RUN_STATUS.done);
+    setRunStatus(store, caller.id, RUN_STATUS.done);
+    store.persistence.flush();
+    store.close();
+
+    // After reopen (cold SQLite): identical membership.
+    store = openTestRunStore(dataDir);
+    expect(store.queries.heldIds()).toEqual([]);
+    expect(store.queries.listRunSummaries({ archivedWindow: 10, roots: true }).runs.map((r) => r.id)).not.toContain(child.id);
+    expect(store.queries.listRunSummaries({ archivedWindow: 10 }).runs.map((r) => r.id)).not.toContain(child.id);
+    expect(store.queries.searchRunSummaries(token, 10).runs.map((r) => r.id)).toEqual([supervisor.id]);
+    expect(store.queries.listPeerTaskSummaries({ callerId: caller.id, all: true }).runs.map((r) => r.id)).not.toContain(child.id);
+    const coldArchived = store.queries.listArchivedRuns({ limit: 10 });
+    expect('runs' in coldArchived ? coldArchived.runs.map((r) => r.id) : []).not.toContain(child.id);
+  });
 });

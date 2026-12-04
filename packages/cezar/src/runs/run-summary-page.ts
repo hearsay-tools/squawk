@@ -1,6 +1,7 @@
 import { upgradeRemovedRunnerSummary } from './legacy-run-rows.ts';
 import { toRunSummary, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunDatabase } from './run-database.ts';
+import { rowParentRunId } from './run-row.ts';
 import type { RunRecord } from './store.ts';
 
 type Order = { createdAt: string; seq: number };
@@ -12,6 +13,7 @@ type PageContext = {
 };
 function heldPeers(context: PageContext, options: PeerTaskPageOptions): Ranked[] {
   return [...context.held.values()].filter(run => run.id !== options.callerId &&
+    rowParentRunId(run) === null &&
     (run.delegation === undefined || (run.delegation.role === 'root' && !run.delegation.historyDeletion)) &&
     (options.all || !run.archived) && !context.skipped.has(run.id)).map(run => [toRunSummary(run), context.order(run)]);
 }

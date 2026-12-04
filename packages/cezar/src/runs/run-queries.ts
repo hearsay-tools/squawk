@@ -182,7 +182,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (summary) summaries.set(row.id, [summary, row]);
     }
     for (const [id, run] of this.held) {
-      if (archivedWindow !== undefined && (run.archived || roots) && run.delegation?.role === 'worker') continue;
+      if (archivedWindow !== undefined && (run.archived || roots) && rowParentRunId(run) !== null) continue;
       summaries.set(id, [toRunSummary(run), this.listOrder(run)]);
     }
     const runs = sortNewestFirst(summaries.values());
@@ -239,7 +239,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    *  (already left out of `ranked`), and with `q` it must match. A held worker never lists. */
   private overlayHeldArchived(ranked: Map<string, ArchivedKey>, q: string, automationNames: AutomationNames | undefined): void {
     for (const [id, run] of this.held) {
-      if (!run.archived || run.delegation?.role === 'worker') continue;
+      if (!run.archived || rowParentRunId(run) !== null) continue;
       const summary = toRunSummary(run);
       if (q === '' || matchesRunSearch(summary, q, { automationNames })) ranked.set(id, { ...this.listOrder(run), summary });
     }
@@ -287,7 +287,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       return matched.size <= limit;
     });
     for (const [id, run] of this.held) {
-      if (run.delegation?.role === 'worker') continue;
+      if (rowParentRunId(run) !== null) continue;
       const summary = toRunSummary(run);
       if (matchesRunSearch(summary, query)) matched.set(id, [summary, this.listOrder(run)]);
     }
