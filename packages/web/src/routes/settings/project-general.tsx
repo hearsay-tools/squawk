@@ -75,7 +75,7 @@ export function ProjectGeneral() {
 
   return (
     <div data-slot="project-general" className="flex w-full flex-col gap-5">
-      <section className="flex flex-col gap-5 rounded-lg border border-border bg-card p-5 [&_select]:min-h-tap [&_select]:w-full">
+      <section className="flex flex-col gap-5 rounded-lg border border-card-edge bg-card p-5 shadow-card [&_select]:min-h-tap [&_select]:w-full">
       <h2 className="text-lg font-semibold">General</h2>
       <ProjectFolderField />
       <ProjectFacts project={project} />
@@ -98,7 +98,7 @@ export function ProjectGeneral() {
       </SettingsField>
       {webhooks !== 'absent' ? <ProjectWebhooksField key={project.id} project={project} /> : null}
       </section>
-      <section className="rounded-lg border border-border bg-card p-5"><RemoveProject project={project} projects={registry.projects} bootProject={registry.bootProject} /></section>
+      <section className="rounded-lg border border-card-edge bg-card p-5 shadow-card"><RemoveProject project={project} projects={registry.projects} bootProject={registry.bootProject} /></section>
     </div>
   )
 }
