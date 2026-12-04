@@ -1,7 +1,7 @@
 import { commandText } from '../home/command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
-import { isRegisteredRunner, knownRunnerIds, runnersSealed } from '../core/runner-registry.ts';
+import { isRegisteredRunner, runnersSealed } from '../core/runner-registry.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '../plugin/index.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { fileURLToPath } from 'node:url';
@@ -94,7 +94,8 @@ function rootSessionInstructions(
     subagentMessaging,
     `Owned workers are available through the bundled command ${invocation}.`,
     `Commands return JSON.`,
-    `Before choosing a runner, model or effort, use ${bundledWorkerInvocation('discover')} runners, then ${bundledWorkerInvocation('discover')} models --runner=<name>.`,
+    `By default, omit --runner, --model and --effort so the worker inherits your active runner, account, model and effort.`,
+    `Only when a task requires a different runner, model or effort, use ${bundledWorkerInvocation('discover')} runners, then ${bundledWorkerInvocation('discover')} models --runner=<name> before choosing one.`,
     `Discovery lists host default-account runner status, enablement, model IDs and advertised per-model effortLevels; absent effort metadata means unknown. It uses your controller automatically.`,
     `When overrides are allowed and effortLevels is nonempty, choose an explicit --effort level for the task from that list. Do not leave effort on auto by habit.`,
     `A spawn --effort pin applies to every agent step whose effort is unset. Use a shared effort only when every affected step's model advertises that level; otherwise use a workflow with compatible per-step effort settings. A high-only model and a low-only model need separate step settings.`,
@@ -105,10 +106,10 @@ function rootSessionInstructions(
     `Supervised task questions arrive as inbox notices naming the task ID and ask sequence; answer with ${invocation} answer <worker-id> --ask <askSeq> '<answer>', one '<header>: <answer>' line per question (an option's label, or your own words for a question without options), which the task reads verbatim as its answer. Legacy routed questions still accept ${messaging} reply. If you cannot decide, ask the human with your own question, then answer with their decision. Progress and follow-ups never answer it, and you cannot finish while it is unanswered.`,
     `Use ${invocation} spawn --baseline parent-head --request-id <UUID> '<task>' (or an explicit committed ref).`,
     `Reuse the request ID only for the exact same task/baseline/context/runner/model/effort/workflow/skill on a retry.`,
-    `Optional spawn flags: --workflow <name> or --skill <name> (mutually exclusive), --context '<selected text>' or --context-file <local-UTF-8-file> (mutually exclusive), --workspace shared (the worker runs in your worktree at your HEAD, with no worktree or branch of its own and no --baseline; see spawn --help), --attach <path> (repeatable; copies a git-ignored file from your worktree into the worker's worktree at the same relative path before it starts; tracked or unignored files and .gitignore are refused, commit those instead), --runner <${knownRunnerIds().join('|')}>, --model <model>, --effort <low|medium|high|xhigh|max|auto>.`,
+    `Optional spawn flags: --workflow <name> or --skill <name> (mutually exclusive), --context '<selected text>' or --context-file <local-UTF-8-file> (mutually exclusive), --workspace shared (the worker runs in your worktree at your HEAD, with no worktree or branch of its own and no --baseline; see spawn --help), --attach <path> (repeatable; copies a git-ignored file from your worktree into the worker's worktree at the same relative path before it starts; tracked or unignored files and .gitignore are refused, commit those instead), --runner <runner>, --model <model>, --effort <low|medium|high|xhigh|max|auto>.`,
     `--workflow runs a catalog workflow (the built-in quick-task or a .ai/cezar/workflows/*.yaml name) inside the worker, agent and check steps alike; --skill runs one discovered skill as the worker task; omitting both means quick-task; a worker inherits your extra system prompt, never your selected skill.`,
     `--runner, --model and --effort fill only the steps that leave those fields unset; an unknown name fails. Agent steps may mix runners: each step is pinned to its own runner, account, model, effort and grants at spawn, and a step's agentProfile names its account explicitly.`,
-    `Example: spawn --baseline parent-head --request-id <UUID> --runner codex --effort high --context 'Inspect only the parser' 'Review parser'. Use high here only when the selected model advertises it and overrides are allowed.`,
+    `Example: spawn --baseline parent-head --request-id <UUID> --runner <runner> --effort <level> --context 'Inspect only the parser' 'Review parser'. Pass --effort only with a level the selected model advertises when overrides are allowed.`,
     `Example: spawn --baseline parent-head --request-id <UUID> --workflow review 'Review the parser change'.`,
     `Task plus context text is limited to 100,000 characters.`,
     `The API also accepts up to 32 baseline-file, parent-attachment or parent-file references, with at most 8 MiB of copied attachments.`,

@@ -9,7 +9,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { LaunchPartContext } from '../core/launch-registry.ts';
 import { coreSessionCredentialLaunchPart } from '../core/session-credential-launch-part.ts';
 import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
-import { delegationInstructionsLaunchPart, DelegationController } from './provision.ts';
+import { bundledWorkerInvocation, delegationInstructionsLaunchPart, DelegationController } from './provision.ts';
 import { rootDelegation } from './service.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
 import * as transport from '../core/session-transport.ts';
@@ -85,13 +85,26 @@ describe('session provisioning', () => {
   });
   it('teaches runner selection and live message delivery in the parent instructions', async () => {
     const { instructions } = (await provision())!;
-    expect(instructions).toContain(`--runner <${BUILT_IN_RUNNER_IDS.join('|')}>`);
-    expect(instructions).toContain('--request-id <UUID> --runner codex');
+    expect(instructions).toContain('--runner <runner>, --model <model>, --effort <low|medium|high|xhigh|max|auto>');
+    expect(instructions).toContain('--request-id <UUID> --runner <runner>');
     expect(instructions).toContain('inbox remains a fallback read during an active turn; it acknowledges only the messages it returns');
     // Messages reach a live session mid-turn; nothing promises turn-boundary delivery.
     expect(instructions).toContain('Messages reach the recipient\'s live session as soon as they are accepted, including mid-turn');
     expect(instructions).toContain('receipts report queued, delivered and consumed separately');
     expect(instructions).toContain('conversation <recipient-run-id> [--before <cursor>] for history or investigation; it does not acknowledge messages');
+  });
+  it('defaults to inheriting runner/model/effort and names no specific provider or model', async () => {
+    const { instructions } = (await provision())!;
+    const inheritIdx = instructions.indexOf('By default, omit --runner, --model and --effort so the worker inherits your active runner, account, model and effort.');
+    const discoverIdx = instructions.search(/Only when a task requires a different runner, model or effort, use .* discover runners, then .* discover models --runner=<name> before choosing one\./);
+    expect(inheritIdx).toBeGreaterThanOrEqual(0);
+    expect(discoverIdx).toBeGreaterThan(inheritIdx);
+    const normalized = (['worker', 'discover', 'message'] as const).reduce(
+      (acc, cmd) => acc.replaceAll(bundledWorkerInvocation(cmd), `<${cmd}>`),
+      instructions,
+    );
+    for (const runner of BUILT_IN_RUNNER_IDS) expect(normalized).not.toMatch(new RegExp(`\\b${runner}\\b`, 'i'));
+    expect(normalized).not.toMatch(/\b(gpt-|sonnet|opus|haiku|gemini)\b/i);
   });
   // hearsay-tools/cezarion#1149: a parent that never reads --help still learns --attach and its ignored-only rule.
   it('teaches --attach and the parent-file reference in the parent instructions', async () => {
@@ -102,7 +115,7 @@ describe('session provisioning', () => {
   // hearsay-tools/cezarion#2440: listing --effort alone leaves the choice to inherited defaults.
   it('teaches deliberate effort selection, supported levels and inheritance in the parent instructions', async () => {
     const { instructions } = (await provision())!;
-    expect(instructions).toMatch(/Before choosing a runner, model or effort, use .* discover runners, then .* discover models --runner=<name>\./);
+    expect(instructions).toMatch(/Only when a task requires a different runner, model or effort, use .* discover runners, then .* discover models --runner=<name> before choosing one\./);
     expect(instructions).toContain('When overrides are allowed and effortLevels is nonempty, choose an explicit --effort level for the task from that list.');
     expect(instructions).toContain('Do not leave effort on auto by habit.');
     expect(instructions).toContain('An empty effortLevels list advertises no levels; absent metadata means support is unknown.');
@@ -110,8 +123,8 @@ describe('session provisioning', () => {
     expect(instructions).toContain('--effort <low|medium|high|xhigh|max|auto>');
     expect(instructions).toContain('Omitting --effort or using --effort auto applies the same rules: same-runner workers inherit the parent\'s effort; workers on another runner leave effort to that runner.');
     expect(instructions).toContain('--runner, --model and --effort fill only the steps that leave those fields unset');
-    expect(instructions).toContain('--runner codex --effort high --context');
-    expect(instructions).toContain('Use high here only when the selected model advertises it and overrides are allowed.');
+    expect(instructions).toContain('--runner <runner> --effort <level> --context');
+    expect(instructions).toContain('Pass --effort only with a level the selected model advertises when overrides are allowed.');
   });
   it('teaches per-step settings when workflow models have no shared effort level', async () => {
     const { instructions } = (await provision())!;

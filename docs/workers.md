@@ -15,7 +15,7 @@ The provisioned command has these forms (the session instructions supply the abs
 
 ```sh
 hsq worker spawn --baseline parent-head --request-id <UUID> 'Implement the assigned change'
-hsq worker spawn --baseline parent-head --request-id <UUID> --runner codex --effort high --context-file ./selected-context.txt 'Review the parser'
+hsq worker spawn --baseline parent-head --request-id <UUID> --runner <runner> --effort <level> --context-file ./selected-context.txt 'Review the parser'
 hsq worker spawn --baseline parent-head --request-id <UUID> --workflow review 'Review the parser change'
 hsq worker spawn --workspace shared --request-id <UUID> 'Review the committed change; do not edit files'
 hsq worker list                         # A root: its whole family. A worker: the workers it started. With revisions and cleanup resources (fetches pages automatically)
