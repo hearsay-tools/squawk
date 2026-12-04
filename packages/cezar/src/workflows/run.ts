@@ -5,7 +5,7 @@ import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { assertProjectAdmitted, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
 import { isLiveRecord } from '../runs/run-row.ts';
 import type { Home } from '../home/home.ts';
-import { atContinue, atStepOpen, atTaskHead, bindLaunchSource } from './run/launch-read-resolver.ts';
+import { atContinue, atDelegation, atStepOpen, atTaskHead, bindLaunchSource } from './run/launch-read-resolver.ts';
 import { composeRunModules, type RunModules } from './run/compose.ts';
 import { RunMemory } from './run/run-memory.ts';
 import { UNREAD_INPUT_GRACE_MS, QUEUE_WATCHDOG_MS, REPO_REDISCOVERY_MS } from './run/constants.ts';
@@ -32,7 +32,7 @@ import type { RunModuleContext } from './run/types.ts';
 import * as launchContext from './run/launch-context.ts';
 import { openingInputs } from './run/opening.ts';
 import { releaseActiveResources } from './run/drop-active.ts';
-import { delegationExecutionSettings, selectDelegationExecutionSettings } from './run/execution-settings.ts';
+import { delegationExecutionSettings, selectDelegationExecutionSettings, type ReadModelSettings } from './run/execution-settings.ts';
 export { agentDirectories, composeSystemPrompt, leadingSlashSkillName, resolveExtraSystemPrompt } from './run/prompts.ts';
 export { stepLabel } from './run/steps.ts';
 export { makeRunTitle } from '../runs/run-title.ts';
@@ -448,8 +448,8 @@ export class RunManager {
    * does not know is refused rather than degraded to the default, because a worker silently
    * running on another login is a billing boundary crossed without anyone choosing it.
    */
-  async selectDelegationExecutionSettings(runId: string, selection: { backend?: string | undefined; model?: string | undefined; effort?: string | undefined; agentProfile?: string }, validateModel?: (settings: DelegationExecutionSettings) => Promise<void>): Promise<DelegationExecutionSettings> {
-    return selectDelegationExecutionSettings(this.#repoRoot, this.delegationExecutionSettings(runId), selection, validateModel, this.#context.home);
+  async selectDelegationExecutionSettings(runId: string, selection: { backend?: string | undefined; model?: string | undefined; effort?: string | undefined; agentProfile?: string }, validateModel?: (settings: DelegationExecutionSettings) => Promise<void>, readModelSettings: ReadModelSettings = atDelegation.readModelSettings): Promise<DelegationExecutionSettings> {
+    return selectDelegationExecutionSettings(this.#repoRoot, this.delegationExecutionSettings(runId), selection, validateModel, this.#context.home, readModelSettings);
   }
 
   /**

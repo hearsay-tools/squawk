@@ -180,7 +180,7 @@ async function resolveSpawnSteps(manager: DelegationManager, parentId: string, r
     };
     const key = JSON.stringify(selection);
     let pending = cache.get(key);
-    if (!pending) { pending = manager.selectDelegationExecutionSettings(parentId, selection, settings => validateModel(step, settings)); cache.set(key, pending); }
+    if (!pending) { pending = manager.selectDelegationExecutionSettings(parentId, selection, settings => validateModel(step, settings), readAgentModelSettings); cache.set(key, pending); }
     const settings = await pending;
     resolved.push({ step, settings, grants: narrowGrants({ ...(settings.allowedTools === undefined ? {} : { allowedTools: settings.allowedTools }),
       ...(settings.bashAllowlist === undefined ? {} : { bashAllowlist: settings.bashAllowlist }) }, step, settings.runner) });

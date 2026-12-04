@@ -8,7 +8,7 @@ import { enqueueAgentInput, hasLiveInboxClaim } from '../core/agent-input-queue.
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { extractTaskRefs, refineTaskRefs } from '../runs/task-refs.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
-import { atTaskHead } from '../workflows/run/launch-read-resolver.ts';
+import { atDelegation, atTaskHead } from '../workflows/run/launch-read-resolver.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { assertProjectAdmitted } from './cockpit-ownership.ts';
@@ -214,8 +214,8 @@ export class FakeRunManager implements ProjectRunManager {
     return delegationExecutionSettings(undefined);
   }
 
-  async selectDelegationExecutionSettings(...[runId, selection, validateModel]: Method<'selectDelegationExecutionSettings'>): ReturnType<RunManager['selectDelegationExecutionSettings']> {
-    return selectDelegationExecutionSettings(this.#root, this.delegationExecutionSettings(runId), selection, validateModel, this.#options.home);
+  async selectDelegationExecutionSettings(...[runId, selection, validateModel, readModelSettings = atDelegation.readModelSettings]: Method<'selectDelegationExecutionSettings'>): ReturnType<RunManager['selectDelegationExecutionSettings']> {
+    return selectDelegationExecutionSettings(this.#root, this.delegationExecutionSettings(runId), selection, validateModel, this.#options.home, readModelSettings);
   }
 
   /** Steering input for a worker with no session queues on the record, as the engine does. */

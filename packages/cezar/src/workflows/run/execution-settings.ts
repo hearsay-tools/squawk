@@ -26,7 +26,7 @@ export async function selectDelegationExecutionSettings(
   selection: { backend?: string | undefined; model?: string | undefined; effort?: string | undefined; agentProfile?: string },
   validateModel: ((settings: DelegationExecutionSettings) => Promise<void>) | undefined,
   home: Home,
-  readModelSettings: ReadModelSettings = atDelegation.readModelSettings,
+  readModelSettings: ReadModelSettings,
 ): Promise<DelegationExecutionSettings> {
   const runner = selection.backend ?? parent.runner;
   const sameBackend = runner === parent.runner;
@@ -65,7 +65,7 @@ async function bindAccount(repoRoot: string, parent: DelegationExecutionSettings
   return { accountBinding, env };
 }
 
-async function chooseModel(repoRoot: string, parent: DelegationExecutionSettings, selection: ExecutionSelection, runner: string, sameBackend: boolean, effortPin: string | undefined, locked: boolean, accountBinding: WorkerAccountBinding, env: NodeJS.ProcessEnv, validateModel?: (settings: DelegationExecutionSettings) => Promise<void>, readModelSettings: ReadModelSettings = atDelegation.readModelSettings): Promise<DelegationExecutionSettings> {
+async function chooseModel(repoRoot: string, parent: DelegationExecutionSettings, selection: ExecutionSelection, runner: string, sameBackend: boolean, effortPin: string | undefined, locked: boolean, accountBinding: WorkerAccountBinding, env: NodeJS.ProcessEnv, validateModel: ((settings: DelegationExecutionSettings) => Promise<void>) | undefined, readModelSettings: ReadModelSettings): Promise<DelegationExecutionSettings> {
   const native = await readModelSettings(runner, repoRoot, env);
   const chosen = selection.model ?? (sameBackend ? parent.model : locked ? undefined : native.model);
   const normalized = atDelegation.normalizeModel(runner, chosen, { configuredProvider: native.provider });
