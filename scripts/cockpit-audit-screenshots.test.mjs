@@ -75,13 +75,23 @@ test('parseOptions validates flags and rejects invalid filters', () => {
   assert.equal(hasBuiltMirror('/does/not/exist'), false);
 });
 
-test('readinessExpression adds route-specific guards for dynamic pages', () => {
+test('readinessExpression adds route-specific guards and blocks all Loading placeholders', () => {
   const ghShot = SHOTS.find((s) => s.id === '15-github-dark');
   assert.match(readinessExpression(ghShot), /gh-row/);
   const wfShot = SHOTS.find((s) => s.id === '19-workflows-dark');
   assert.match(readinessExpression(wfShot), /feature-delivery/);
   const rptShot = SHOTS.find((s) => s.id === '20-reports-dark');
   assert.match(readinessExpression(rptShot), /Refresh Token Grace Window Audit/);
+  const skillsShot = SHOTS.find((s) => s.id === '18-skills-dark');
+  assert.match(readinessExpression(skillsShot), /api-contract-review/);
+  const changesShot = SHOTS.find((s) => s.id === '06-task-changes-dark');
+  assert.match(readinessExpression(changesShot), /token-rotation\.ts/);
+  const commitsShot = SHOTS.find((s) => s.id === '08-task-commits-dark');
+  assert.match(readinessExpression(commitsShot), /grace window/);
+  const loadingGuard = /\bLoading(?:\s+[a-z][a-z\s]{0,30})?(?:\u2026|\.\.\.)/i;
+  assert.equal(loadingGuard.test('Loading changes\u2026'), true);
+  assert.equal(loadingGuard.test('Loading commits\u2026'), true);
+  assert.equal(loadingGuard.test('Loading skills\u2026'), true);
 });
 
 test('writeMockBins produces working gh and claude stubs', (t) => {
@@ -102,6 +112,15 @@ test('writeMockBins produces working gh and claude stubs', (t) => {
 
   const claudeVersion = execFileSync(claudePath, ['--version'], { encoding: 'utf8' }).trim();
   assert.match(claudeVersion, /Claude Code/);
+
+  const skillsReply = JSON.parse(execFileSync(claudePath, ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json'], {
+    input: `${JSON.stringify({ type: 'control_request', request_id: 'skills', request: { subtype: 'get_skills_dialog' } })}\n`,
+    encoding: 'utf8',
+  }).trim());
+  assert.equal(skillsReply.type, 'control_response');
+  assert.equal(skillsReply.response.subtype, 'success');
+  assert.equal(skillsReply.response.request_id, 'skills');
+  assert.ok(skillsReply.response.response.skills.some((s) => s.name === 'api-contract-review' && s.source === 'project'));
 });
 
 test('createAuditRepos builds acme-api with branches, worktree commits, and uncommitted changes', (t) => {

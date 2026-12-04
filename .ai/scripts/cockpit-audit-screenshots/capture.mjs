@@ -195,30 +195,40 @@ class AuditBrowser {
   }
 }
 
+const ROUTE_TEXT_EXPECTATIONS = Object.freeze([
+  { match: (route) => route.includes('/github/issues/'), text: 'Rotate refresh tokens' },
+  { match: (route) => route.includes('/workflows'), text: 'feature-delivery' },
+  { match: (route) => route.endsWith('/reports'), text: 'Refresh Token Grace Window Audit' },
+  { match: (route) => route.endsWith('/automations'), text: 'Daily stale-branch digest' },
+  { match: (route) => route.endsWith('/skills'), text: 'api-contract-review' },
+  { match: (route) => route.includes('/files?path='), text: 'DEFAULT_GRACE_WINDOW_MS' },
+  { match: (route) => route.endsWith('/changes') && route.includes('/tasks/'), text: 'token-rotation.ts' },
+  { match: (route) => route.endsWith('/commits'), text: 'grace window' },
+  { match: (route) => route.endsWith('/tasks/11111111-1111-4111-8111-111111111111'), text: 'The header formatter and middleware are ready' },
+  { match: (route) => route.endsWith('/tasks/22222222-2222-4222-8222-222222222222'), text: 'graceExpiresAtMs' },
+  { match: (route) => route.endsWith('/git/branches'), text: 'feat/oauth-pkce' },
+  { match: (route) => route.endsWith('/git/changes'), text: 'release-notes' },
+  { match: (route) => route.endsWith('/git/not-landed'), text: 'cez/55555555' },
+  { match: (route) => route.endsWith('/settings/prompt-templates'), text: 'Re-run targeted tests' },
+]);
+
 /** Return a JS boolean expression confirming route-specific content has finished loading. */
 export function readinessExpression(shot) {
-  const base = 'document.fonts.status === "loaded" && !/Loading\\u2026|Loading (?:automations|reports|settings|activity|the question|workspace tools)\\u2026/.test(document.querySelector("main")?.innerText ?? "")';
+  const notLoading = [
+    'document.fonts.status === "loaded"',
+    '!document.querySelector(\'[data-route="scope-resolving"], [data-slot="files-loading"], [data-slot="prompt-templates-loading"]\')',
+    '!/\\bLoading(?:\\s+[a-z][a-z\\s]{0,30})?(?:\\u2026|\\.\\.\\.)/i.test(document.querySelector("main")?.innerText ?? "")',
+  ].join(' && ');
   if (shot.route.endsWith('/github')) {
     return shot.viewportKey === 'desktop'
-      ? `${base} && Boolean(document.querySelector('[data-slot="gh-row"]'))`
-      : `${base} && (Boolean(document.querySelector('[data-slot="gh-row"]')) || (document.querySelector("main")?.innerText ?? "").includes("All open"))`;
+      ? `${notLoading} && Boolean(document.querySelector('[data-slot="gh-row"]'))`
+      : `${notLoading} && (Boolean(document.querySelector('[data-slot="gh-row"]')) || (document.querySelector("main")?.innerText ?? "").includes("All open"))`;
   }
-  if (shot.route.includes('/github/issues/')) {
-    return `${base} && (document.querySelector("main")?.innerText ?? "").includes("Rotate refresh tokens")`;
+  const expected = ROUTE_TEXT_EXPECTATIONS.find((rule) => rule.match(shot.route));
+  if (expected) {
+    return `${notLoading} && (document.querySelector("main")?.innerText ?? "").includes(${JSON.stringify(expected.text)})`;
   }
-  if (shot.route.includes('/workflows')) {
-    return `${base} && (document.querySelector("main")?.innerText ?? "").includes("feature-delivery")`;
-  }
-  if (shot.route.endsWith('/reports')) {
-    return `${base} && (document.querySelector("main")?.innerText ?? "").includes("Refresh Token Grace Window Audit")`;
-  }
-  if (shot.route.endsWith('/automations')) {
-    return `${base} && (document.querySelector("main")?.innerText ?? "").includes("Daily stale-branch digest")`;
-  }
-  if (shot.route.includes('/files?path=')) {
-    return `${base} && (document.querySelector("main")?.innerText ?? "").includes("DEFAULT_GRACE_WINDOW_MS")`;
-  }
-  return `${base} && (document.querySelector("main")?.innerText ?? "").trim().length > 20`;
+  return `${notLoading} && (document.querySelector("main")?.innerText ?? "").trim().length > 20`;
 }
 
 async function captureAllShots({ browser, cockpit, shots, stagingDir, log }) {

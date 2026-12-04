@@ -312,9 +312,15 @@ export function createAuditRepos({ root, env }) {
   git(acmeApi, env, 'remote', 'add', 'origin', `https://github.com/${MOCK_REPO}.git`);
   const baseSha = git(acmeApi, env, 'rev-parse', 'HEAD');
 
-  // Secondary branches so /git/branches has rich data
+  // Secondary branches so /git/branches and /git/not-landed have rich data
   git(acmeApi, env, 'branch', 'feat/oauth-pkce');
   git(acmeApi, env, 'branch', 'fix/retry-jitter');
+  git(acmeApi, env, 'checkout', '-q', '-b', `cez/${RUN_IDS.done.slice(0, 8)}`);
+  writeFiles(acmeApi, {
+    'src/observability/db-pool-spans.ts': 'export function recordPoolWaitSpan(durationMs: number): { name: string; durationMs: number } {\n  return { name: \'db.pool.acquire\', durationMs };\n}\n',
+  });
+  commitWithDate(acmeApi, env, 'feat(otel): emit spans for database pool acquisition waits', '2026-12-04T04:15:00Z');
+  git(acmeApi, env, 'checkout', '-q', 'main');
 
   // Uncommitted working-tree edits on acme-api main for /git/changes
   writeFiles(acmeApi, {
@@ -754,32 +760,35 @@ function writeTranscript(dataDir, runId, events) {
 function seedTranscripts(dataDir, now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   writeTranscript(dataDir, RUN_IDS.waiting, [
-    { type: 'step.start', stepId: 'plan', stepName: 'Plan', ts: tMinus(47) },
-    { type: 'assistant.text', stepId: 'plan', text: 'Reviewed `src/rate-limit/sliding-window.ts`. I will attach `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers via shared response middleware and add unit tests for burst clamping.', ts: tMinus(43) },
-    { type: 'step.end', stepId: 'plan', status: 'done', ts: tMinus(41) },
-    { type: 'step.start', stepId: 'implement', stepName: 'Implement', ts: tMinus(40) },
-    { type: 'tool.use', stepId: 'implement', toolId: 't1', name: 'Read', input: { file_path: 'src/rate-limit/sliding-window.ts' }, ts: tMinus(38) },
-    { type: 'tool.result', stepId: 'implement', toolId: 't1', content: 'export function formatRateHeaders(quota: WindowQuota): Record<string, string>', ts: tMinus(37) },
-    { type: 'assistant.text', stepId: 'implement', text: 'The header formatter and middleware are ready. Before finalizing the degraded-store branch, I need one product decision on Redis outage handling.', ts: tMinus(13) },
+    { type: 'step-start', stepId: 'plan', name: 'Plan', kind: 'agent', iteration: 1, ts: tMinus(47) },
+    { type: 'text', stepId: 'plan', text: 'Reviewed `src/rate-limit/sliding-window.ts`. I will attach `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers via shared response middleware and add unit tests for burst clamping.', ts: tMinus(43) },
+    { type: 'step-end', stepId: 'plan', status: 'done', ts: tMinus(41) },
+    { type: 'step-start', stepId: 'implement', name: 'Implement', kind: 'agent', iteration: 1, ts: tMinus(40) },
+    { type: 'tool-call', stepId: 'implement', id: 'toolu_wait_1', tool: 'Read', input: { file_path: 'src/rate-limit/sliding-window.ts' }, ts: tMinus(38) },
+    { type: 'tool-result', stepId: 'implement', toolCallId: 'toolu_wait_1', result: 'export function formatRateHeaders(quota: WindowQuota): Record<string, string>', ts: tMinus(37) },
+    { type: 'tool-call', stepId: 'implement', id: 'toolu_wait_2', tool: 'Bash', input: { command: 'npm test -- src/rate-limit/sliding-window.test.ts', description: 'Run rate limiter unit tests' }, ts: tMinus(20) },
+    { type: 'tool-result', stepId: 'implement', toolCallId: 'toolu_wait_2', result: 'Test Files  1 passed (1)\n     Tests  6 passed (6)', ts: tMinus(19) },
+    { type: 'text', stepId: 'implement', text: 'The header formatter and middleware are ready. Before finalizing the degraded-store branch, I need one product decision on Redis outage handling.', ts: tMinus(13) },
   ]);
 
   writeTranscript(dataDir, RUN_IDS.review, [
-    { type: 'step.start', stepId: 'plan', stepName: 'Plan', ts: tMinus(109) },
-    { type: 'assistant.text', stepId: 'plan', text: 'Plan: persist `previousTokenHash` and `graceExpiresAtMs` (`now + 5_000`), accept the previous hash inside the window, and flag `replay_detected` outside it.', ts: tMinus(100) },
-    { type: 'step.end', stepId: 'plan', status: 'done', ts: tMinus(98) },
-    { type: 'step.start', stepId: 'implement', stepName: 'Implement', ts: tMinus(97) },
-    { type: 'tool.use', stepId: 'implement', toolId: 'r1', name: 'Edit', input: { file_path: 'src/auth/token-rotation.ts' }, ts: tMinus(60) },
-    { type: 'tool.result', stepId: 'implement', toolId: 'r1', content: 'Updated src/auth/token-rotation.ts (+41 / -5)', ts: tMinus(59) },
-    { type: 'assistant.text', stepId: 'implement', text: 'Implemented the 5-second grace window and added three unit tests covering active renewal, grace-window renewal, and post-grace replay revocation.', ts: tMinus(27) },
-    { type: 'step.end', stepId: 'implement', status: 'done', ts: tMinus(26) },
-    { type: 'step.start', stepId: 'verify', stepName: 'Verify', ts: tMinus(25) },
-    { type: 'tool.result', stepId: 'verify', toolId: 'v1', content: 'Test Files  1 passed (1)\n     Tests  3 passed (3)\nTypecheck clean.', ts: tMinus(22) },
-    { type: 'step.end', stepId: 'verify', status: 'done', ts: tMinus(22) },
+    { type: 'step-start', stepId: 'plan', name: 'Plan', kind: 'agent', iteration: 1, ts: tMinus(109) },
+    { type: 'text', stepId: 'plan', text: 'Plan: persist `previousTokenHash` and `graceExpiresAtMs` (`now + 5_000`), accept the previous hash inside the window, and flag `replay_detected` outside it.', ts: tMinus(100) },
+    { type: 'step-end', stepId: 'plan', status: 'done', ts: tMinus(98) },
+    { type: 'step-start', stepId: 'implement', name: 'Implement', kind: 'agent', iteration: 1, ts: tMinus(97) },
+    { type: 'tool-call', stepId: 'implement', id: 'toolu_rev_1', tool: 'Edit', input: { file_path: 'src/auth/token-rotation.ts' }, ts: tMinus(60) },
+    { type: 'tool-result', stepId: 'implement', toolCallId: 'toolu_rev_1', result: 'Updated src/auth/token-rotation.ts (+41 / -5)', ts: tMinus(59) },
+    { type: 'text', stepId: 'implement', text: 'Implemented the 5-second grace window and added three unit tests covering active renewal, grace-window renewal, and post-grace replay revocation.', ts: tMinus(27) },
+    { type: 'step-end', stepId: 'implement', status: 'done', ts: tMinus(26) },
+    { type: 'step-start', stepId: 'verify', name: 'Verify', kind: 'check', iteration: 1, ts: tMinus(25) },
+    { type: 'tool-call', stepId: 'verify', id: 'toolu_rev_2', tool: 'Bash', input: { command: 'npm test && npm run typecheck', description: 'Verify tests and types' }, ts: tMinus(24) },
+    { type: 'tool-result', stepId: 'verify', toolCallId: 'toolu_rev_2', result: 'Test Files  1 passed (1)\n     Tests  3 passed (3)\nTypecheck clean.', ts: tMinus(22) },
+    { type: 'step-end', stepId: 'verify', status: 'done', ts: tMinus(22) },
   ]);
 
   writeTranscript(dataDir, RUN_IDS.parent, [
-    { type: 'step.start', stepId: 'task', stepName: 'Task', ts: tMinus(29) },
-    { type: 'assistant.text', stepId: 'task', text: 'Delegated regression test authoring for Stripe webhook drift boundaries to a focused worker and opened a worker wait until it settles.', ts: tMinus(16) },
+    { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(29) },
+    { type: 'text', stepId: 'task', text: 'Delegated regression test authoring for Stripe webhook drift boundaries to a focused worker and opened a worker wait until it settles.', ts: tMinus(16) },
   ]);
 }
 

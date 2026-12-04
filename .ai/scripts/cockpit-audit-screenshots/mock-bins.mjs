@@ -202,14 +202,71 @@ if (args[0] === '--version') {
 `;
 }
 
+export const MOCK_CLAUDE_SKILLS = Object.freeze([
+  {
+    name: 'api-contract-review',
+    display_name: 'api-contract-review',
+    description: 'Check HTTP routes and Zod schemas for breaking request or response changes.',
+    source: 'project',
+  },
+  {
+    name: 'deploy-check',
+    display_name: 'deploy-check',
+    description: 'Validate migrations, environment keys, and health endpoints before release.',
+    source: 'project',
+  },
+  {
+    name: 'incident-triage',
+    display_name: 'incident-triage',
+    description: 'Summarize failing alerts, correlate recent deploys, and list rollback steps.',
+    source: 'project',
+  },
+  {
+    name: 'code-review',
+    display_name: 'code-review',
+    description: 'Methodical code review across correctness, tests, security, and maintainability.',
+    source: 'user',
+  },
+  {
+    name: 'security:audit',
+    display_name: 'security:audit',
+    description: 'Inspect authentication, authorization, and secret-handling boundaries.',
+    source: 'plugin',
+  },
+]);
+
 /** Build a standalone Node executable string for the mock `claude` CLI. */
 export function buildMockClaudeSource() {
+  const skillsJson = JSON.stringify(MOCK_CLAUDE_SKILLS);
   return `#!/usr/bin/env node
+const readline = require('node:readline');
+const SKILLS = ${skillsJson};
 const args = process.argv.slice(2);
+
 if (args.includes('--version') || args.includes('-v')) {
   process.stdout.write('2.1.12 (Claude Code)\\n');
+} else if (args.includes('--help')) {
+  process.stdout.write('Usage: claude [options]\\n  --input-format <format>\\n  --output-format <format>\\n');
 } else if (args[0] === 'auth' && args[1] === 'status') {
   process.stdout.write(JSON.stringify({ loggedIn: true, email: 'alex@acme-corp.example', authMethod: 'oauth' }) + '\\n');
+} else if (args.includes('stream-json')) {
+  const rl = readline.createInterface({ input: process.stdin });
+  rl.on('line', (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw.trim()); } catch { return; }
+    if (msg?.type !== 'control_request') return;
+    const subtype = msg.request?.subtype;
+    const response = subtype === 'get_skills_dialog'
+      ? { skills: SKILLS }
+      : subtype === 'list_models'
+        ? { models: ['claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5'].map((value) => ({ value, displayName: value })) }
+        : {};
+    process.stdout.write(JSON.stringify({
+      type: 'control_response',
+      response: { subtype: 'success', request_id: msg.request_id, response },
+    }) + '\\n');
+    if (subtype === 'get_skills_dialog') rl.close();
+  });
 } else {
   process.stdout.write('claude mock ready\\n');
 }
