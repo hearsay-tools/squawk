@@ -19,6 +19,7 @@ import {
   refPrefixMatches,
   runTitle,
   sectionTasksPath,
+  SIDEBAR_BUCKET_ORDER,
   SIDEBAR_SECTIONS,
   sidebarActiveRunId,
   sidebarCounts,
@@ -279,6 +280,21 @@ describe('groupRuns', () => {
 
   it('declares the bucket order it renders in', () => {
     expect(BUCKET_ORDER).toEqual(['Needs you', 'Finished', 'Working', 'Archived'])
+  })
+
+  it('orders the sidebar sections Needs you, Working, Finished and caps them in that order (hearsay-tools/squawk#4883)', () => {
+    expect(SIDEBAR_BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished', 'Archived'])
+    expect([...SIDEBAR_BUCKET_ORDER].sort()).toEqual([...BUCKET_ORDER].sort())
+    const runs = [
+      run({ id: 'done', status: RUN_STATUS.done }),
+      run({ id: 'waiting', status: RUN_STATUS.waiting }),
+      run({ id: 'running', status: RUN_STATUS.running }),
+    ]
+    const sidebar = groupRuns(runs, 'active', undefined, SIDEBAR_BUCKET_ORDER)
+    expect(shape(sidebar)).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
+    expect(shape(capBuckets(sidebar, 2))).toEqual(['Needs you: waiting', 'Working: running'])
+    // The Tasks pages keep their order.
+    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Finished: done', 'Working: running'])
   })
 
   it('puts every archived run under one Archived bucket regardless of status', () => {
