@@ -381,23 +381,27 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 })
 
 /**
- * Project settings → Worktrees: "Stop worker services before destroy" (hearsay-tools/squawk#914).
+ * Project settings → Worktrees: "Stop worktree services before removal" (hearsay-tools/squawk#914,
+ * hearsay-tools/squawk#4766).
  * The same field as setup over `worktreeTeardown`; a save never sends the setup key.
  */
 describe('Project settings → Worktrees: worktree teardown commands (hearsay-tools/squawk#914)', () => {
   const commandsBox = () => document.querySelector<HTMLTextAreaElement>('[data-slot="worktree-teardown-commands"]')
   const timeoutInput = () => document.querySelector<HTMLInputElement>('[data-slot="worktree-teardown-timeout"]')
   const configPuts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config')
-  const EMPTY = 'No teardown commands configured. Destroy runs no commands in worker worktrees.'
+  const EMPTY = 'No teardown commands configured. No commands will run before worktree removal.'
+  const HINT =
+    'Runs in order in a task’s own worktree before Squawk removes it (Delete, Remove worktree, worker destroy, or retention reclaim), before the task’s processes stop. The first failure stops teardown and does not block removal. Squawk logs the failure, and Delete shows it in a warning toast.'
   const LOCAL = { localHandoff: true }
 
-  it('an empty configuration says destroy runs no commands', async () => {
+  it('an empty configuration says no commands run before worktree removal', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
     renderAt('/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.value).toBe('')
     expect(screen.getByText(EMPTY)).toBeTruthy()
-    expect(screen.getByText('Stop worker services before destroy')).toBeTruthy()
+    expect(screen.getByText('Stop worktree services before removal')).toBeTruthy()
+    expect(screen.getByText(HINT)).toBeTruthy()
     expect(saveDisabled()).toBe(true)
   })
 
@@ -440,6 +444,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
     expect(saveDisabled()).toBe(true)
     const readonly = document.querySelector('[data-slot="worktree-teardown-readonly"]')?.textContent
     expect(readonly).toContain('worktreeTeardown.commands')
+    expect(readonly).toContain('Valid file edits apply to the next worktree removal.')
     expect(readonly).toContain(`${productCommand()} remote-settings enable`)
   })
 

@@ -49,12 +49,12 @@ export const WORKTREE_COMMANDS_COPY: Record<'setup' | 'teardown', WorktreeComman
     key: 'worktreeTeardown',
     issueKey: 'worktreeTeardownIssue',
     slot: 'worktree-teardown',
-    title: 'Stop worker services before destroy',
-    hint: 'Runs in order in a worker’s worktree when the worker is destroyed, before its processes stop. The first failure stops teardown; destroy goes on and records it on the worker.',
-    empty: 'No teardown commands configured. Destroy runs no commands in worker worktrees.',
+    title: 'Stop worktree services before removal',
+    hint: 'Runs in order in a task’s own worktree before Squawk removes it (Delete, Remove worktree, worker destroy, or retention reclaim), before the task’s processes stop. The first failure stops teardown and does not block removal. Squawk logs the failure, and Delete shows it in a warning toast.',
+    empty: 'No teardown commands configured. No commands will run before worktree removal.',
     label: 'Worktree teardown commands, one per line',
     example: 'docker compose down',
-    fileEditApplies: 'Valid file edits apply to the next worker destroy.',
+    fileEditApplies: 'Valid file edits apply to the next worktree removal.',
   },
 }
 
@@ -70,8 +70,9 @@ function commandsPlaceholder(copy: WorktreeCommandsCopy, editable: boolean): str
  * - "Prepare new worktrees" (`worktreeSetup`, hearsay-tools/cezarion#917, spec
  *   `.ai/specs/2026-10-07-worktree-setup.md`): runs in every new task and worker worktree before
  *   the agent starts.
- * - "Stop worker services before destroy" (`worktreeTeardown`, hearsay-tools/squawk#914): runs in a
- *   worker's worktree when destroy starts, before destroy stops the worker's processes.
+ * - "Stop worktree services before removal" (`worktreeTeardown`, hearsay-tools/squawk#914,
+ *   hearsay-tools/squawk#4766): runs in a task's own worktree before removal (Delete, Remove
+ *   worktree, worker destroy, or retention reclaim), before the task's processes stop.
  * One command per line; blank lines are dropped.
  *
  * Editable on a local cockpit, or on a remote one whose host operator ran `cez remote-settings

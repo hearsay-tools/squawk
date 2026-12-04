@@ -523,7 +523,18 @@ hearsay-tools/squawk#4706): `runs/lifecycle.ts` publishes `run.attention-changed
 `cezar_wait` (with schema-16 boundary mapping and `taskWaitExtras`), and `POST /runs/wait` holds
 `hsq task wait`, `hsq task start --wait`, and MCP `task_wait` on the server with `--for`/`for`
 and default `mode: 'any'` (plus `one`). `layer-import.baseline.json` drops to **44** entries
-(**27** in `delegation/`), and `RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
+(**27** in `delegation/`), and `RUN_DATABASE_SCHEMA_VERSION` stays at **16**. E4 (hearsay-tools/squawk#4760,
+[spec](2026-12-03-task-workspaces.md)) is done on 2026-12-04 across S1–S6 (issues
+hearsay-tools/squawk#4761 to hearsay-tools/squawk#4766; PRs hearsay-tools/squawk#4771,
+hearsay-tools/squawk#4787, hearsay-tools/squawk#4792, hearsay-tools/squawk#4820,
+hearsay-tools/squawk#4826, and S6): every task carries `workspace.kind` (`owned`, `shared`,
+`project`) with ownership receipts on new plain `owned` tasks, one core verified removal
+(`workspaces/task-removal.ts`) serves `worker destroy`, `DELETE /runs/:id` (with `teardownWarning`
+toast), `POST /runs/:id/remove-worktree`, and directory-only `reclaimWorktree`, and every task runs
+inside core `TaskScopes` (`task-scope/`) with `.execution.json`, `.processes.json`, `.scope.json`,
+and deferred `TaskScratchCleanup` (`runs/scratch-cleanup.ts`). `layer-import.baseline.json` drops
+to **41** entries (**24** in `delegation/`, `worker-scope/` removed from `feature:workers`), and
+`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
 The spec of each later part confirms its part of the design, and the task supervision spec says
 which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
 
@@ -573,6 +584,36 @@ total includes 117 browser E2E specs vs 116 at `72fef02a7`):
 | `packages/cezar/src/workflows/run/task-wait-kind.ts` | — | — | 852 | 735 | new | `true` |
 | `packages/cezar/src/workflows/run/task-wait-reconcile.ts` | — | — | 852 | 735 | new | `true` |
 | `packages/cezar/src/server/task-wait.ts` | — | — | 294 | 177 | new | `true` |
+
+Squeal rule-5 selection counts for E4 (`squeal status <path> --json`, stdout
+`.selection.testFiles | length` and `.selection.complete`; all 22 rows `complete: true`; measured
+on `main` `503f01659` after S5 — S6 changes no service file; each after total includes `121` `/e2e/`
+browser specs vs `0` at the `1b1d18cc3` baseline):
+
+| File (`1b1d18cc3` → `503f01659`) | Baseline unit (`1b1d18cc3`) | After total (`503f01659`) | After unit (non-e2e) | Unit delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `packages/cezar/src/core/session-containment.ts` | 941 | 1,088 | 967 | +26 | `true` |
+| `packages/cezar/src/core/session-process.ts` | 959 | 1,104 | 983 | +24 | `true` |
+| `packages/cezar/src/worker-scope/worker-scopes.ts` → `packages/cezar/src/task-scope/task-scopes.ts` (S2) | 729 | 842 | 721 | −8 | `true` |
+| `packages/cezar/src/worker-scope/scope.ts` → `packages/cezar/src/task-scope/scope.ts` (S2) | 729 | 842 | 721 | −8 | `true` |
+| `packages/cezar/src/delegation/workspace.ts` → `packages/cezar/src/workspaces/workspace.ts` (S1) | 707 | 841 | 720 | +13 | `true` |
+| `packages/cezar/src/delegation/workspace-kinds.ts` | 678 | 702 | 581 | −97 | `true` |
+| `packages/cezar/src/delegation/workspace-record.ts` → `packages/cezar/src/workspaces/workspace-record.ts` (S1) | 707 | 846 | 725 | +18 | `true` |
+| `packages/cezar/src/delegation/workspace-removal.ts` → `packages/cezar/src/workspaces/workspace-removal.ts` (S1) | 694 | 841 | 720 | +26 | `true` |
+| `packages/cezar/src/delegation/worktree-teardown.ts` → `packages/cezar/src/workspaces/worktree-teardown.ts` (S1) | 674 | 736 | 615 | −59 | `true` |
+| `packages/cezar/src/delegation/worker-cleanup.ts` | 66 | 190 | 69 | +3 | `true` |
+| `packages/cezar/src/delegation/worker-executions.ts` | 704 | 835 | 714 | +10 | `true` |
+| `packages/cezar/src/delegation/scratch-cleanup.ts` → `packages/cezar/src/runs/scratch-cleanup.ts` (S2) | 425 | 546 | 425 | 0 | `true` |
+| `packages/cezar/src/git-worktree.ts` | 731 | 863 | 742 | +11 | `true` |
+| `packages/cezar/src/git-worktree-release.ts` | 572 | 722 | 601 | +29 | `true` |
+| `packages/cezar/src/runs/retention.ts` | 571 | 701 | 580 | +9 | `true` |
+| `packages/cezar/src/runs/run-retention.ts` | 703 | 835 | 714 | +11 | `true` |
+| `packages/cezar/src/workflows/run/task-execution-ended.ts` | 733 | 865 | 744 | +11 | `true` |
+| `packages/cezar/src/server/runs-routes.ts` | 177 | 303 | 182 | +5 | `true` |
+| `packages/cezar/src/server/run-checkout.ts` | 178 | 304 | 183 | +5 | `true` |
+| `packages/cezar/src/workspaces/task-removal.ts` | — | 715 | 594 | new (S3) | `true` |
+| `packages/cezar/src/runs/task-workspace.ts` | — | 849 | 728 | new (S1) | `true` |
+| `packages/cezar/src/runs/task-executions.ts` | — | 835 | 714 | new (S2) | `true` |
 
 ## Evidence
 
