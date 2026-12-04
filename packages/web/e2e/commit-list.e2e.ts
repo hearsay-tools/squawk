@@ -98,6 +98,44 @@ function openCommits() {
   browser.waitForFunction(`document.querySelectorAll('[data-slot="commit-row"]').length > 0`)
 }
 
+/**
+ * Scroll `scroller` to 1500px and return the fold gap of the FIRST window virtua mounts there:
+ * the topmost mounted row's top minus the scroller's top. That window renders while virtua still
+ * counts the scroll as moving down, so it mounts no buffer above the fold, and a `startMargin`
+ * shorter than the real distance to the rows shows as a positive gap. When the scroll ends
+ * (virtua's 150ms debounce), the buffer above covers the same error, so a settled measurement
+ * alone catches it only when it samples before that debounce.
+ */
+function firstWindowGap(scroller: string): number {
+  browser.evaluate(`(() => {
+    const scroller = ${scroller}
+    const before = new Set([...scroller.querySelectorAll('[data-slot="commit-row"]')].map((row) => row.dataset.sha))
+    let frames = 0
+    const report = (json) => { document.documentElement.dataset.e2eFirstWindow = json }
+    const sample = () => {
+      frames += 1
+      const rows = [...scroller.querySelectorAll('[data-slot="commit-row"]')]
+      if ((rows.length === 0 || rows.some((row) => before.has(row.dataset.sha))) && frames < 600) {
+        requestAnimationFrame(sample)
+        return
+      }
+      const fold = scroller.getBoundingClientRect().top
+      const gap = rows.length === 0 ? NaN : Math.round(Math.min(...rows.map((row) => row.getBoundingClientRect().top - fold)))
+      report(JSON.stringify({ gap, moved: !rows.some((row) => before.has(row.dataset.sha)) }))
+    }
+    delete document.documentElement.dataset.e2eFirstWindow
+    scroller.scrollTop = 1500
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+    requestAnimationFrame(sample)
+  })()`)
+  const first = JSON.parse(browser.waitForValue(
+    `document.documentElement.dataset.e2eFirstWindow || null`,
+    (value): value is string => typeof value === 'string',
+  )) as { gap: number | null; moved: boolean }
+  expect(first.moved, 'virtua never re-windowed after the scroll').toBe(true)
+  return first.gap ?? Number.NaN
+}
+
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-commit-list-'))
   const worktree = join(dataRoot, '.ai/cezar/worktrees', RUN_ID)
@@ -164,23 +202,13 @@ describe(`the task Commits tab on a ${COMMITS}-commit branch`, () => {
   }, 60_000)
 
   it('mounts rows that cover the viewport after scrolling (startMargin is real)', () => {
-    // Park with a real scroll event and let virtua re-window before measuring: a raw scrollTop
-    // write is not a frame, and asserting in the same tick reads the pre-scroll window.
-    browser.waitForFunction(`(() => {
-      const m = ${MAIN}
-      if (Math.abs(m.scrollTop - 1500) > 50) {
-        m.scrollTop = 1500
-        m.dispatchEvent(new Event('scroll', { bubbles: true }))
-        return false
-      }
-      return document.querySelectorAll('[data-slot="commit-row"]').length > 0
-    })()`)
+    // The first window after the scroll mounts no buffer above the fold: it shows a short
+    // `startMargin` as an uncovered band at the top.
+    expect(firstWindowGap(MAIN)).toBeLessThanOrEqual(SUB_PIXEL)
 
     // The same trap the diff hit: measure `startMargin` before the scroller ref is attached and
-    // virtua windows around the wrong offset, leaving an uncovered band at the top.
-    // Existing rows alone do not prove the scroll has re-windowed: removing the header's
-    // activity controls (#751) exposed a transient 32px gap before the next layout. Require
-    // stable geometry before asserting coverage, retaining the same two-pixel limit for a persistent gap.
+    // virtua windows around the wrong offset, leaving an uncovered band at the top. After the
+    // scroll ends the window must still reach the fold.
     const gap = browser.waitForStable<number>(
       `(() => {
         const scroller = ${MAIN}
@@ -240,15 +268,7 @@ describe('the task Commits tab in the side pane', () => {
       expect(browser.evaluate(`(${PANE}).querySelector('[data-slot="task-commits"]').dataset.virtualized`)).toBe('true')
       expect(browser.evaluate(`(${PANE}).hasAttribute('data-scroll-root')`)).toBe(true)
 
-      browser.waitForFunction(`(() => {
-        const p = ${PANE}
-        if (Math.abs(p.scrollTop - 1500) > 50) {
-          p.scrollTop = 1500
-          p.dispatchEvent(new Event('scroll', { bubbles: true }))
-          return false
-        }
-        return p.querySelectorAll('[data-slot="commit-row"]').length > 0
-      })()`)
+      expect(firstWindowGap(PANE)).toBeLessThanOrEqual(SUB_PIXEL)
       // The rows re-window around the pane's offset: the topmost mounted row reaches its fold.
       const gap = browser.waitForStable<number>(
         `(() => {
