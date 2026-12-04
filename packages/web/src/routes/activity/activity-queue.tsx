@@ -316,7 +316,7 @@ export function ActivityQueue({
           {items.length}
         </span>
         <span className="text-[12px] text-muted-foreground sm:ml-auto">
-          Replies, reviews and failures · resolve inline
+          Replies, permissions, reviews and failures · resolve inline
         </span>
       </div>
       <ActivityProjectGroups
