@@ -54,13 +54,13 @@ it('hides Automations nav link, renders cockpit Not Found on direct /automations
   expect((await fetch(`${base}/api/v1/automations`)).status).toBe(404)
 
   browser.goto(`${base}/p/${project}/`)
-  browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]') !== null`)
+  browser.waitForFunction(
+    `document.querySelector('[data-slot="sidebar"]') !== null`
+    + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
+  )
   expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
-  if (browser.count('[data-slot="sidebar"] button[aria-label^="More views"]') > 0) {
-    browser.click('[data-slot="sidebar"] button[aria-label^="More views"]')
-    browser.waitForFunction(`document.querySelector('[role="menu"]') !== null`)
-    expect(browser.count('[role="menu"] a[href$="/automations"]')).toBe(0)
-  }
+  // Without forge, automations or reports, all six remaining views fit inline (no More button).
+  expect(browser.count('[data-slot="sidebar"] button[aria-label^="More views"]')).toBe(0)
 
   for (const path of ['/automations', '/automations/new']) {
     browser.goto(`${base}/p/${project}${path}`)

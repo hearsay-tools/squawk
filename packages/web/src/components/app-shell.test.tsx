@@ -290,12 +290,12 @@ describe('AppShell', () => {
   })
 
   // R6 Step 1.1: no forge, no GitHub tab — the nav item disappears entirely (spec's
-  // degradation table), it does not render disabled.
-  it('drops the GitHub item when the forge is unavailable', () => {
+  // degradation table), it does not render disabled, and Git promotes into the freed slot.
+  it('drops the GitHub item when the forge is unavailable and promotes Git into the freed slot', () => {
     renderShell('/', { forgeAvailable: false })
-    const links = allNavLinks()
-    expect(links.map((a) => a.getAttribute('href'))).not.toContain('/github')
-    expect(links).toHaveLength(4)
+    const hrefs = allNavLinks().map((a) => a.getAttribute('href'))
+    expect(hrefs).not.toContain('/github')
+    expect(hrefs).toEqual(['/', '/activity', '/skills', '/settings', '/git'])
   })
 
   it('shows Automations in overflow once the capability is on', async () => {

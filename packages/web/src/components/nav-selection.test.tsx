@@ -70,9 +70,9 @@ describe('sidebar nav selection (#619)', () => {
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
     expect(more.getAttribute('aria-current')).toBe('page')
     expect(more.className).toContain('bg-sidebar-row-selected')
-    // The page's own label rides in the slot (shown where the column has room) …
-    expect(more.querySelector('[data-slot="view-tab-overflow-label"]')?.textContent).toBe(label)
-    // … beside the page's own icon, never the bare ellipsis.
+    expect(more.className.split(' ')).toContain('w-7')
+    expect(more.textContent).toBe('')
+    // The page's own icon stands in for the bare ellipsis while it stays in overflow.
     expect(more.querySelector('svg.lucide-ellipsis')).toBeNull()
   })
 
@@ -80,7 +80,8 @@ describe('sidebar nav selection (#619)', () => {
     renderShell('/p/acme/skills', { automationsAvailable: true })
     const more = within(nav()).getByRole('button', { name: 'More views' })
     expect(more.getAttribute('aria-current')).toBeNull()
-    expect(more.querySelector('[data-slot="view-tab-overflow-label"]')).toBeNull()
+    expect(more.className.split(' ')).toContain('w-7')
+    expect(more.textContent).toBe('')
   })
 
   it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {

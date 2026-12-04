@@ -107,11 +107,9 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
 
-  browser.click('[data-slot="sidebar"] button[aria-label^="More views"]')
-  browser.waitForFunction(`document.querySelector('[role="menu"] a[href$="/workflows"]') !== null`)
-  expect(browser.count('[role="menu"] a[href$="/reports"]')).toBe(0)
-  browser.press('Escape')
-  browser.waitForFunction(`document.querySelector('[role="menu"]') === null`)
+  // With forge, automations and reports all absent, all six remaining views fit inline (no More button).
+  expect(browser.count('[data-slot="view-tabs"] a[href$="/workflows"]')).toBe(1)
+  expect(browser.count('[data-slot="sidebar"] button[aria-label^="More views"]')).toBe(0)
 
   browser.click('[data-slot="command-palette-hint"]')
   browser.waitForFunction(`document.querySelector('[role="dialog"] [data-nav-to="/workflows"]') !== null`)

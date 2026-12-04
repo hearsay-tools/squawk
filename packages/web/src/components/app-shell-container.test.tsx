@@ -221,7 +221,7 @@ describe('sidebar wiring', () => {
     expect(await screen.findByRole('menuitem', { name: 'Automations' })).toBeTruthy()
   })
 
-  it('hides Reports from More views and titles /reports as Not found when capabilities.reports is absent', async () => {
+  it('hides Reports from the view tabs and titles /reports as Not found when capabilities.reports is absent', async () => {
     const { reports: _omitted, ...capabilitiesWithoutReports } = HEALTH.capabilities
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: 'cezar', capabilities: capabilitiesWithoutReports },
@@ -233,9 +233,10 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(versionChip()).not.toBeNull())
     await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Not found'))
     expect(document.title).toBe('cezar · Squawk')
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
-    expect(await screen.findByRole('menuitem', { name: 'Workflows' })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: 'Reports' })).toBeNull()
+    // Without forge, automations or reports, all six remaining views fit inline with no More button.
+    expect(inSidebar().getByRole('link', { name: 'Workflows' })).toBeTruthy()
+    expect(inSidebar().queryByRole('link', { name: 'Reports' })).toBeNull()
+    expect(inSidebar().queryByRole('button', { name: /^More views/ })).toBeNull()
   })
 
   it('keeps Reports in More views and as the page title while health is loading', async () => {
