@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ruleCases } from './ast-rule.testkit.ts';
+import { capabilityReadOutsideOwner } from './capability-read-outside-owner.ts';
 import { childKilledRead } from './child-killed-read.ts';
+import { invalidKebabPaths } from './kebab-filenames.ts';
+import { liveTransportOutsideOwner } from './live-transport-outside-owner.ts';
+import { noJsonStringifyShell } from './no-json-stringify-shell.ts';
+import { packageBoundaryImport } from './package-boundary-import.ts';
 import { regexModuleSyntax } from './regex-module-syntax.ts';
 import { runStoreTestkitImport } from './run-store-testkit-import.ts';
 
@@ -115,5 +120,79 @@ describe('AST rule scopes', () => {
   ])('child-killed-read and run-store-testkit-import read %s: %s', (file, applies) => {
     expect(childKilledRead.applies(file)).toBe(applies);
     expect(runStoreTestkitImport.applies(file)).toBe(applies);
+  });
+});
+
+ruleCases(packageBoundaryImport, {
+  file: 'packages/cezar/src/server/routes.ts',
+  valid: [
+    "import { x } from '@open-mercato/cezar-contract/waits';",
+    "import type { AppType } from '@open-mercato/cezar-api-client';",
+    "import { y } from '../core/shell-env.ts';",
+  ],
+  invalid: [
+    "import { x } from '../../../contract/src/waits.ts';",
+    "export { x } from '../../../web/src/lib/a.ts';",
+    "const m = await import('../../../contract/src/waits.ts');",
+    "import { createSquawkClient } from '@open-mercato/cezar-api-client';",
+    "import { x } from '@open-mercato/cezar-api-client/contract/waits';",
+  ],
+});
+
+ruleCases(liveTransportOutsideOwner, {
+  file: 'packages/web/src/routes/feature.tsx',
+  valid: [
+    'const label = "WebSocket";',
+    'type Ws = WebSocket;',
+  ],
+  invalid: [
+    "const ws = new WebSocket('ws://localhost');",
+    "const es = new EventSource('/api/v1/events');",
+    'const Ctor = globalThis.WebSocket;',
+    'const Ctor = window.EventSource;',
+  ],
+});
+
+ruleCases(capabilityReadOutsideOwner, {
+  file: 'packages/web/src/routes/feature.tsx',
+  valid: [
+    'const ok = useReportsAvailable();',
+    'const ok = webhooksAvailable(health);',
+    'const x = other.reports;',
+  ],
+  invalid: [
+    'const ok = health.capabilities.reports;',
+    'const ok = health?.capabilities?.webhooks;',
+    'const ok = capabilities.reports;',
+  ],
+});
+
+ruleCases(noJsonStringifyShell, {
+  file: 'packages/cezar/src/core/runner.ts',
+  valid: [
+    'execSync(`echo ${shellQuote(value)}`);',
+    'const payload = JSON.stringify({ ok: true });',
+    "execFileSync('git', ['commit', '-m', JSON.stringify(x)]);",
+  ],
+  invalid: [
+    'execSync(`echo ${JSON.stringify(value)}`);',
+    'exec("echo " + JSON.stringify(value));',
+    "spawnSync('sh', ['-c', `echo ${JSON.stringify(value)}`]);",
+  ],
+});
+
+describe('kebab-filenames', () => {
+  it('accepts kebab-case and allowed fixtures/readmes, and rejects CamelCase or snake_case', () => {
+    expect(invalidKebabPaths([
+      'packages/cezar/src/core/shell-env.ts',
+      'packages/web/src/components/ui/button.tsx',
+      'packages/cezar/src/runners/claude/__fixtures__/README.md',
+      'packages/web/src/assets/fonts/inter-LICENSE.txt',
+      'packages/cezar/src/BadFile.ts',
+      'packages/web/src/bad_dir/ok.ts',
+    ])).toEqual([
+      'packages/cezar/src/BadFile.ts:1 kebab-filenames: "BadFile.ts" must use kebab-case (lowercase letters, digits, hyphens and dots) (AGENTS.md)',
+      'packages/web/src/bad_dir/ok.ts:1 kebab-filenames: "bad_dir" must use kebab-case (lowercase letters, digits, hyphens and dots) (AGENTS.md)',
+    ]);
   });
 });

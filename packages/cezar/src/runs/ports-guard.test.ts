@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
 import { mayHold, NAME_ESCAPE, sourceFiles } from './service-sources.testkit.ts';
+import { RunStore } from './store.ts';
 
 /**
  * A caller of the run store takes a port from `runs/ports.ts`, never a `Pick<RunStore, …>` or a
@@ -109,5 +110,22 @@ describe('run store ports', () => {
       return mayHoldPortBypass(source) ? portBypasses(source, relative(src, path)) : [];
     });
     expect(found).toEqual([]);
+  });
+
+  it('adds no forwarding methods to RunStore.prototype; put new operations on narrow topic stores', () => {
+    const ALLOWED_METHODS = [
+      'ackInboxInputs', 'addStep', 'buildRun', 'change', 'claimInboxInputs', 'clearExpiredInboxClaims',
+      'close', 'commitAgentInputs', 'commitAgentInputsUnconfirmed', 'commitAutoResumeWithdrawal',
+      'commitConversation', 'commitDelegation', 'commitDestroyRetry', 'commitHumanMessageBesideWaits',
+      'commitOutcome', 'commitRootFinishIntent', 'commitWait', 'commitWaitRegistration',
+      'commitWorkerContinuation', 'compactConversation', 'compactLedger', 'createOwnedRun', 'createRun',
+      'defaultWorkspace', 'getRun', 'isUnreadable', 'liveReadSnapshot', 'move', 'plannedWorktreePath',
+      'publishExecutionEnded', 'redactPatch', 'releaseInboxInputs', 'requeueAwaitingReadInputs',
+      'updateRun', 'updateStep', 'writeRun',
+    ];
+    const actual = Object.getOwnPropertyNames(RunStore.prototype)
+      .filter((name) => name !== 'constructor' && typeof Object.getOwnPropertyDescriptor(RunStore.prototype, name)?.value === 'function')
+      .sort();
+    expect(actual).toEqual(ALLOWED_METHODS);
   });
 });

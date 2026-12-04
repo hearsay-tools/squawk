@@ -1,4 +1,5 @@
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +23,7 @@ import {
 } from './run-database.ts';
 import { AUTOMATION_RUNS_INDEX } from './automation-runs.ts';
 import { CONVERSATION_MEMBERS_INDEX } from './conversation-members.ts';
+import { MIGRATIONS } from './run-database-migrations.ts';
 
 let dir: string;
 let path: string;
@@ -976,4 +978,19 @@ it('binds issue and PR repair verification to the written revision and removes i
   db.transaction({ upserts: [], deletes: ['issue'] });
   expect(db.getMeta('issue-attribution:issue')).toBeUndefined();
   expect(db.getMeta('pr-reference-heal:issue')).toBeUndefined();
+});
+
+it('keeps shipped SQLite migrations append-only and aligned with RUN_DATABASE_SCHEMA_VERSION', () => {
+  const SHIPPED_MIGRATION_DIGESTS = [
+    'c9e47a54a0039cbf', 'b50523514de22241', '96461c9856c0bfd6', '0d5f5922e4b9b44e',
+    'b60cf8ca26ad4cb6', '8f0c0f9d7fa8ba86', '025d089280d60718', '7146529e924a9d5e',
+    'a0793f57c7d357de', '05eef095b07b486a', '1ef5210b11afa5d7', '589d043c3be5ed8c',
+    '4f03d4aa8db2e0e4', '40a3d7b968001c67', '520e3fbf6027d498', '48152535caec4874',
+  ];
+  expect(MIGRATIONS).toHaveLength(RUN_DATABASE_SCHEMA_VERSION);
+  expect(MIGRATIONS.length).toBeGreaterThanOrEqual(SHIPPED_MIGRATION_DIGESTS.length);
+  const actual = MIGRATIONS.slice(0, SHIPPED_MIGRATION_DIGESTS.length).map((sql) =>
+    createHash('sha256').update(sql).digest('hex').slice(0, 16),
+  );
+  expect(actual).toEqual(SHIPPED_MIGRATION_DIGESTS);
 });

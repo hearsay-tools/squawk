@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { readExemptions, scanRootImports } from './contract-root-import.ts';
 import { baselineFile as contrastBaselineFile, readContrastBaseline, scan as scanContrast, paletteSurfaces } from './card-2-contrast.ts';
 import { fileLengthProblems } from './file-length.ts';
+import { kebabFilenameProblems } from './kebab-filenames.ts';
 import { RULES } from './plugin.ts';
 import { compareSetters, readSetterBaseline, scanSetters, WEB_SRC } from './raw-query-setter.ts';
 import { readReaders, readsResumeTime } from './run-fact-reader.ts';
@@ -190,7 +191,7 @@ export function waitProblems(): string[] {
 }
 
 export function repositoryProblems(): string[] {
-  return [...staleEntries(), ...layerMapProblems(), ...staleProductEnvReads(), ...fileLengthProblems(), ...guardianCssProblems(), ...externalTestHomeProblems()];
+  return [...staleEntries(), ...layerMapProblems(), ...staleProductEnvReads(), ...fileLengthProblems(), ...kebabFilenameProblems(), ...guardianCssProblems(), ...externalTestHomeProblems()];
 }
 
 async function lintProblems(withOxlint: boolean): Promise<string[]> {
