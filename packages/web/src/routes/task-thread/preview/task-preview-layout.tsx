@@ -1,4 +1,4 @@
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Outlet, useLocation, useParams } from 'react-router'
 
 import type { ApiRun, HealthResponse } from '@open-mercato/cezar-api-client'
@@ -32,14 +32,29 @@ import { SIDE_PANE_QUERY, useMediaQuery } from './use-media-query'
  *  tree, so it never remounts when the side tab changes or the side pane turns on from Session. */
 const TaskThreadRoute = lazy(() => import('../task-thread').then(module => ({ default: module.TaskThreadRoute })))
 /** The header renders Markdown (its notes panel), so it rides the thread chunk, not the main bundle. */
-/** The header's component once its chunk has loaded, which the first task page starts. */
-let LoadedRunHeader: typeof import('../run-header').RunHeader | undefined
+/** The header's component once its chunk has loaded, which the first task page starts. The header
+ *  reads it as an external store, so React re-renders the header when the chunk loads. A plain
+ *  variable read could leave the header empty for good: in a transition React can render the
+ *  header, wait on the gate, and replay only the gate once the chunk loads
+ *  (hearsay-tools/squawk#4755). */
+let loadedRunHeader: typeof import('../run-header').RunHeader | undefined
+let runHeaderChunk: Promise<void> | undefined
+const runHeaderListeners = new Set<() => void>()
+function loadRunHeader(): Promise<void> {
+  runHeaderChunk ??= import('../run-header').then(module => {
+    loadedRunHeader = module.RunHeader
+    for (const listener of runHeaderListeners) listener()
+  })
+  return runHeaderChunk
+}
+function subscribeRunHeader(listener: () => void): () => void {
+  runHeaderListeners.add(listener)
+  return () => { runHeaderListeners.delete(listener) }
+}
+const readRunHeader = () => loadedRunHeader
 /** Holds the task page's Suspense boundary until the header's chunk has loaded. It renders after
  *  the tabs, so their chunks load at the same time; it shows nothing. */
-const RunHeaderGate = lazy(() => import('../run-header').then(module => {
-  LoadedRunHeader = module.RunHeader
-  return { default: () => null }
-}))
+const RunHeaderGate = lazy(() => loadRunHeader().then(() => ({ default: () => null })))
 /** Lazy like the thread chunk they share: the gate's mutations and notes box load with the first task view. */
 const ReviewStrip = lazy(() => import('../review-strip').then(module => ({ default: module.ReviewStrip })))
 const AcceptCelebration = lazy(() => import('../review-panel').then(module => ({ default: module.AcceptCelebration })))
@@ -323,8 +338,7 @@ function TaskHeaderFrame({ run, page, item, reportTabs, preview, question, onSwi
   </SessionHeaderContext.Provider>
 }
 
-/** The run header, from the first render after its chunk has loaded. Its own component, so the
- *  boundary's retry reads the loaded chunk. */
+/** The run header, once its chunk has loaded; the gate holds the boundary until then. */
 function TaskHeader({ run, page, item, reportTabs, preview, question, onSwitch, register, onMarkedUnread }: {
   run: ApiRun
   page: TaskPage
@@ -336,9 +350,10 @@ function TaskHeader({ run, page, item, reportTabs, preview, question, onSwitch, 
   register: SessionHeaderRegister
   onMarkedUnread: () => void
 }) {
-  if (!LoadedRunHeader) return null
+  const RunHeader = useSyncExternalStore(subscribeRunHeader, readRunHeader)
+  if (!RunHeader) return null
   // One header per task: its rename draft and menus belong to that run, never to the next.
-  return <LoadedRunHeader
+  return <RunHeader
     key={run.id}
     run={run}
     tab={headerTab(page, item)}
