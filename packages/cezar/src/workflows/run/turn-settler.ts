@@ -14,7 +14,8 @@ import type { RunEventLog, RunLookup, RunWrites } from '../../runs/ports.ts';
 import { failedResultAfter, humanMessageAfter, instructionAfter, laterTurn, registeredAfter } from './done-accepted.ts';
 import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ActiveRun } from '../active-run.ts';
-import { openCompletionRequests, sentRequestInstructions, type CompletionRefusal } from '../completion-policy.ts';
+import { completionObligationNoWaitNudges } from '../../core/completion-obligation-registry.ts';
+import type { CompletionRefusal } from '../completion-policy.ts';
 import { NO_WAIT_NOTE, COMPLETION_NUDGE_NOTE, decideTurnEnd, type TurnEndDecision, type TurnEndFacts, type TurnEndOutcome } from '../turn-end.ts';
 import { isSquawkHumanWait, openWaits } from '../waits.ts';
 import { classifyTurnEnd, discardQueuedMessagesOnAsk, emitAskRequested } from './turn-markers.ts';
@@ -251,10 +252,11 @@ export class TurnSettler {
   private turnEndFacts(runId: string, state: ActiveRun, session: AgentSession | undefined, turn: SettledTurn,
     refused: CompletionRefusal | undefined, inputTaken: boolean | undefined): TurnEndFacts {
     const run = this.context.store.getRun(runId);
+    const autoWait = hasRefusalAutoWait(refused);
     return {
       sessionOpen: !state.liveSession.cancelled && !!session?.open,
       done: turn.done,
-      ...(refused ? { doneRefused: { liveWorkers: refused.liveWorkerIds.length > 0 || !!refused.requestIds?.length } } : {}),
+      ...(refused ? { doneRefused: { liveWorkers: refused.liveWorkerIds.length > 0 || autoWait } } : {}),
       inputInFlight: !!state.inputState.agentInputFlight,
       inputQueued: this.host.hasQueuedAgentInputs(runId, state.inputState.agentInputFlight?.inputIds),
       inputTaken,
@@ -266,7 +268,7 @@ export class TurnSettler {
       squawkHumanWait: (run?.waits ?? []).some(isSquawkHumanWait),
       stepScope: !!session && state.boundary.nextStep?.session === session,
       noWaitNudgedLastTurn: turn.nudgedLastTurn,
-      completionNudgedLastTurn: (!!session && state.boundary.completionNudgeAnswered === session) || (!!refused?.requestIds?.length && !!state.boundary.sentRequestRefused),
+      completionNudgedLastTurn: (!!session && state.boundary.completionNudgeAnswered === session) || (autoWait && !!state.boundary.sentRequestRefused),
       autonomous: !!state.boundary.autonomous,
       budgetSpent: this.host.countAutomaticWakes(runId) >= this.maxAutoContinues,
     };
@@ -365,10 +367,11 @@ export class TurnSettler {
     return this.parkedOutcome(runId);
   }
 
-  /** One nudge per cycle: Squawk waits on the live workers for the agent, then parks as `park` does. */
+  /** One nudge per cycle: Squawk waits on the live workers or obligation for the agent, then parks as `park` does. */
   private carryOutCompletionWait(carry: BoundaryCarry): TurnEndOutcome {
     carry.noteRefusal();
-    this.host.waitRegistry.registerCompletionWait(carry.runId, carry.refused!.liveWorkerIds, carry.refused!.requestIds);
+    if (carry.refused!.registerAutoWait) carry.refused!.registerAutoWait();
+    else this.host.waitRegistry.registerCompletionWait(carry.runId, carry.refused!.liveWorkerIds, carry.refused!.requestIds);
     return this.carryOutPark(carry);
   }
 
@@ -415,8 +418,9 @@ export class TurnSettler {
   /** The no-wait cause's nudge. One the wire refuses waits for input readiness when it is
    *  autonomous, else opens Squawk's no-wait human wait. */
   private carryOutNoWaitNudge({ runId, state, session, stepId }: BoundaryCarry, text: string): TurnEndOutcome {
-    const sent = openCompletionRequests(this.context.store, runId).sent;
-    if (sent.length) text += ` ${sentRequestInstructions(sent)}`;
+    const run = this.context.store.getRun(runId);
+    const nudges = run ? completionObligationNoWaitNudges({ runId, run, store: this.context.store }) : [];
+    if (nudges.length) text += ` ${nudges.join(' ')}`;
     if (this.host.sendTurnEndNudge(runId, state, stepId, text)) return { kind: 'nudge', cause: 'no-wait', autonomous: !!state.boundary.autonomous };
     if (nudgeRefusedAt(state, session)) return { kind: 'readiness' };
     if (!this.host.canAutoContinue(runId, state)) this.parkForUser(runId, state, stepId);
@@ -573,6 +577,10 @@ export function acceptedDoneHolds(run: RunRecord, events: readonly RunEvent[], t
  *  later deliveries charge as wakes do, so the wake cap still holds. */
 export function spendDoneFreeTurn(store: RunWrites, runId: string): void {
   store.commitOutcome(runId, { kind: 'done-free-turn' }, {}, { bestEffort: true });
+}
+
+function hasRefusalAutoWait(refused: CompletionRefusal | undefined): boolean {
+  return Boolean(refused?.requestIds?.length || refused?.registerAutoWait);
 }
 
 /** Input the run has not handed to the agent yet: a queued agent input or a resolved wait result. */

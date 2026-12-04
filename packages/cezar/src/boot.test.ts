@@ -18,6 +18,7 @@ const SEAL_ALLOWLIST = new Set([
   'built-in-run-slots.ts',
   'core/capability-registry.ts',
   'core/cli-registry.ts',
+  'core/completion-obligation-registry.ts',
   'core/forge-registry.ts',
   'core/http-route-registry.ts',
   'core/launch-registry.ts',
@@ -42,7 +43,7 @@ function productionSources(dir = ''): string[] {
   });
 }
 
-it('seals all thirteen registries and runs beforeSeal only on the first full boot', async () => {
+it('seals all fourteen registries and runs beforeSeal only on the first full boot', async () => {
   vi.resetModules();
   const boot = await import('./boot.ts');
   const order: string[] = [];
@@ -60,9 +61,10 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
+  const completionObligations = await import('./core/completion-obligation-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
@@ -76,12 +78,13 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
     'core:session-credential', 'delegation:instructions', 'automations', 'webhooks', 'artifacts', 'jobs',
   ]);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
+  expect(completionObligations.registeredCompletionObligations().map(obligation => obligation.id)).toEqual(['conversations:open-requests']);
   expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
   expect(order).toEqual(['hook']);
@@ -111,12 +114,13 @@ it('seals only the CLI command table on a cold boot', async () => {
   const serverHooks = await import('./core/server-hook-registry.ts');
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
+  const completionObligations = await import('./core/completion-obligation-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), workers.workerExecutionsSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), taskFileKinds.taskFileKindsSealed(),
-  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false, false]);
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), completionObligations.completionObligationsSealed(), taskFileKinds.taskFileKindsSealed(),
+  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]);
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });

@@ -30,10 +30,11 @@ export function supervisedWorkers(store: Reads, run: RunRecord | undefined): Run
  * Non-`delegation` supervised rows are added in E6.
  */
 export function supervisedRunsOf(store: SupervisedRunsStore, supervisorId: string): RunRecord[] {
-  const family = familyRecordIdOf(store.getRun(supervisorId));
-  if (family === undefined) return [];
-  return store.queries.listWorkersOf(family)
-    .filter((candidate) => candidate.id !== supervisorId && supervisorIdOf(candidate) === supervisorId);
+  const supervisor = store.getRun(supervisorId);
+  if (!supervisor || supervisor.delegation?.role === 'invalid') return [];
+  const family = familyRecordIdOf(supervisor);
+  const candidates = store.queries.listWorkersOf(family ?? supervisorId);
+  return candidates.filter((candidate) => candidate.id !== supervisorId && supervisorIdOf(candidate) === supervisorId);
 }
 
 /**
@@ -45,10 +46,16 @@ export function completionWorkerIds(store: Reads, run: RunRecord, family: RunRec
   return [...new Set([...inspectableReceipts(run, family).map(receipt => receipt.workerId), ...records.map(worker => worker.id)])];
 }
 
-/** The completion gate holds a task that holds a family record, and a worker that started a
- *  worker: the same gate, with the same reads, for every supervisor. `family` is the run's family record. */
-export function holdsCompletionGate(run: RunRecord | undefined, family: RunRecord | undefined): run is RunRecord {
-  return !!run && !!family && (family.id === run.id || supervisedReceipts(family, run.id).length > 0);
+/** The completion gate holds a family root, a worker with supervised receipts, and any task that
+ *  supervises at least one run (`supervisedRunsOf`): the same gate for every supervisor. */
+export function holdsCompletionGate(
+  run: RunRecord | undefined,
+  family: RunRecord | undefined,
+  store?: SupervisedRunsStore,
+): run is RunRecord {
+  if (!run || run.delegation?.role === 'invalid') return false;
+  if (family && (family.id === run.id || supervisedReceipts(family, run.id).length > 0)) return true;
+  return store !== undefined && supervisedRunsOf(store, run.id).length > 0;
 }
 
 export function isLiveWorker(worker: RunRecord): boolean {

@@ -8,7 +8,7 @@ import { recordedDirectory } from '../runs/shared-hosts.ts';
 import { completionWorkerIds, familyWorkers, holdsCompletionGate, supervisedWorkers } from '../runs/supervised.ts';
 import { runRelationships } from '../server/run-relationships.ts';
 import { reconcileConversationState } from '../delegation/conversations.ts';
-import { openCompletionRequests } from './completion-policy.ts';
+import { openCompletionRequests } from '../delegation/completion-obligations.ts';
 import { settledParentRefusalError } from './continuation-admission.ts';
 import { SUPERVISOR_IS_WORKER, workerQuestionRouting } from './question-routing.ts';
 import { assertOwnedWorkerWaitScope, assertRequestWaitScope } from './wait-scope.ts';
@@ -35,7 +35,7 @@ const family = (...runs: RunRecord[]) => {
   const all = runs.length ? runs : [root(), isolated(W), isolated(S), child()];
   const getRun = (id: string) => all.find(run => run.id === id);
   const workers = () => all.filter(run => run.delegation?.role === 'worker');
-  return { getRun, listWorkersOf: (id: string) => id === R ? workers() : [], queries: { listOwnedWorkers: (id: string) => id === R ? workers() : [] }, workerExecutions: { readWorkerExecution: () => undefined } };
+  return { getRun, listWorkersOf: (id: string) => id === R ? workers() : [], queries: { listOwnedWorkers: (id: string) => id === R ? workers() : [], listWorkersOf: (id: string) => id === R ? workers() : [] }, workerExecutions: { readWorkerExecution: () => undefined } };
 };
 const refusal = (check: () => void) => { try { check(); return undefined; } catch (error) { return (error as { code?: string }).code; } };
 

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskResultSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawnCapacityRefusal } from '../delegation/capacity.ts';
-import { parentReadiness } from '../delegation/readiness.ts';
+import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { closeClaimSession, openClaimSession } from '../runs/run-claims.ts';

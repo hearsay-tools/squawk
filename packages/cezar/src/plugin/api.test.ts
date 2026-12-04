@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, CompletionObligationDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -20,10 +20,11 @@ async function fresh() {
   const slots = await import('../runs/removal-slots.ts');
   const lifecycle = await import('../runs/lifecycle-registry.ts');
   const launch = await import('../core/launch-registry.ts');
+  const completionObligations = await import('../core/completion-obligation-registry.ts');
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts(); completionObligations.sealCompletionObligations();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -38,9 +39,10 @@ async function fresh() {
       gates: slots.deletionRefusal('run', 'history', '/data'),
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
       launch: launch.registeredLaunchParts().map(part => part.id),
+      completionObligations: completionObligations.registeredCompletionObligations().map(obligation => obligation.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges, slots, lifecycle, launch, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges, slots, lifecycle, launch, completionObligations, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -59,6 +61,7 @@ const forge = (id: string): ForgeDefinition => ({
 });
 const gate = { name: 'plugin-gate', refuse: () => 'held by the plugin' };
 const launchPart = (id: string, order?: unknown) => ({ id, order, contribute: () => undefined }) as unknown as LaunchPartDefinition;
+const completionObligation = (id: string): CompletionObligationDefinition => ({ id, evaluate: () => undefined });
 
 /** One entry in every registry, then `last` runs inside setup. */
 function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () => {}): SquawkPlugin {
@@ -76,11 +79,12 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerRemovalSlots({ gates: [gate] });
     api.onRunLifecycle({ 'store.closed': () => {} });
     api.registerLaunchPart(launchPart('fixture-part'));
+    api.registerCompletionObligation(completionObligation('fixture-obligation'));
     await last(api);
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [], completionObligations: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -96,11 +100,12 @@ describe('runPluginSetup', () => {
       env.capabilities.checkCapabilityRegistration(capability('fixture-cap'));
       env.forges.checkForgeRegistration(forge('fixture-forge'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
+      env.completionObligations.checkCompletionObligationRegistration(completionObligation('fixture-obligation'));
     };
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'], completionObligations: ['fixture-obligation'],
     });
   });
 
@@ -122,6 +127,9 @@ describe('runPluginSetup', () => {
     ['a plugin wait kind with a built-in name', api => api.registerWaitKind(wait('timer')), /reserved or invalid kind 'timer'/],
     ['an empty tool name', api => api.registerAgentTool(tool('')), /invalid key/],
     ['a duplicate launch part id in the plugin', api => api.registerLaunchPart(launchPart('fixture-part')), /registers 'fixture-part' twice/],
+    ['a duplicate completion obligation id in the plugin', api => api.registerCompletionObligation(completionObligation('fixture-obligation')), /registers 'fixture-obligation' twice/],
+    ['an empty completion obligation id', api => api.registerCompletionObligation(completionObligation('')), /Completion obligations: invalid id/],
+    ['a completion obligation without evaluate', api => api.registerCompletionObligation({ id: 'no-eval' } as unknown as CompletionObligationDefinition), /evaluate function/],
     ['a duplicate HTTP route id in the plugin', api => api.registerHttpRoute(httpRoute('fixture-route', '/api/v1/other')), /registers 'fixture-route' twice/],
     ['a duplicate HTTP route path in the plugin', api => api.registerHttpRoute(httpRoute('other-route', '/api/v1/fixture-route')), /registers path '\/api\/v1\/fixture-route' twice/],
     ['an HTTP route outside /api/v1/', api => api.registerHttpRoute(httpRoute('bad-path', '/mcp')), /path must start with '\/api\/v1\/'/],

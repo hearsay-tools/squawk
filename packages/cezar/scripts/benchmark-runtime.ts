@@ -5,6 +5,8 @@ import { installWindowsIdentityStore } from '../src/workspaces/windows-identity-
 import { installPluginResolveHook } from '../src/plugin/resolve-hook.ts';
 import { registerBuiltInRunSlots, sealBuiltInRunSlots } from '../src/built-in-run-slots.ts';
 import { registerBuiltInLaunchParts, sealBuiltInLaunchParts } from '../src/built-in-launch-parts.ts';
+import { registerDelegationCompletionObligations } from '../src/delegation/completion-obligations.ts';
+import { sealCompletionObligations } from '../src/core/completion-obligation-registry.ts';
 
 installPluginResolveHook();
 const { loadBundledRunners } = await import('../src/plugin/loader.ts');
@@ -27,4 +29,6 @@ export function prepareBenchmarkRuntime(): void {
   sealBuiltInWaitKinds();
   registerBuiltInTools();
   sealBuiltInTools();
+  registerDelegationCompletionObligations();
+  sealCompletionObligations();
 }

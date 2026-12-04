@@ -2,12 +2,17 @@ import { WAIT_KINDS } from './wait-kinds.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunModuleContext } from './types.ts';
+import {
+  evaluateCompletionObligations,
+  monitorsAnyLiveObligation,
+} from '../../core/completion-obligation-registry.ts';
 import { hasRegisteredRunProcess } from '../../core/process-usage.ts';
-import { parentReadiness } from '../../delegation/readiness.ts';
+import { parentReadiness } from './supervisor-readiness.ts';
+import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { familyRecordOf, finishing, isFamilyRecord, isRootTask, receiptsOf, supervisorIdOf } from '../../runs/task-rights.ts';
-import { completionWorkerIds, holdsCompletionGate } from '../../runs/supervised.ts';
+import { completionWorkerIds, holdsCompletionGate, isLiveWorker, supervisedRunsOf } from '../../runs/supervised.ts';
 import { openWaits } from '../waits.ts';
-import { openCompletionRequests, rootCompletionRefusal, type CompletionRefusal } from '../completion-policy.ts';
+import { rootCompletionRefusal, type CompletionRefusal } from '../completion-policy.ts';
 import { hasPendingHumanAsk } from './pending-ask-facts.ts';
 
 export interface CompletionGateHost {
@@ -17,36 +22,108 @@ export interface CompletionGateHost {
   holdsAgentWaits(runId: string): boolean;
   waitingBeforeFinalWorkflowStep(run: RunRecord): boolean;
   parentCompletionBlockers(runId: string): ReturnType<typeof parentCompletionBlockers>;
-  unansweredQuestions(runId: string): { workerId: string; messageId: string }[];
+  unansweredQuestions(runId: string): { workerId: string; messageId?: string | undefined }[];
 }
 
-/** The completion gate holds a task that holds a family record, and a worker that started a
- *  worker: the same gate for every supervisor. */
+/** The completion gate holds a family root, a worker that started a worker, and any task that
+ *  supervises at least one run (`supervisedRunsOf`): the same gate for every supervisor. */
 export function gatesCompletion(context: RunModuleContext, run: RunRecord | undefined): run is RunRecord {
-  return holdsCompletionGate(run, familyRecordOf(run, id => context.store.getRun(id)));
+  return holdsCompletionGate(run, familyRecordOf(run, id => context.store.getRun(id)), context.store);
 }
 
-export function completionRefusal(context: RunModuleContext, host: CompletionGateHost, runId: string): CompletionRefusal | undefined {
-  if (!gatesCompletion(context, context.store.getRun(runId))) return undefined;
-  return rootCompletionRefusal({ questions: host.unansweredQuestions(runId), blockers: host.parentCompletionBlockers(runId),
-    requests: openCompletionRequests(context.store, runId), incomingRefused: !!host.active.get(runId)?.boundary.incomingRequestRefused });
+/** Unanswered questions on supervised tasks: routed worker questions plus any live supervised task
+ *  with an open non-routed `pendingAsk` (spec 2026-12-03-task-supervisor § 4.2(a)). */
+function supervisedQuestions(
+  context: RunModuleContext,
+  host: CompletionGateHost,
+  runId: string,
+): { workerId: string; messageId?: string | undefined }[] {
+  const questions = [...host.unansweredQuestions(runId)];
+  const seen = new Set(questions.map(q => q.workerId));
+  for (const child of supervisedRunsOf(context.store, runId)) {
+    if (!isLiveWorker(child) || seen.has(child.id)) continue;
+    const ask = context.store.transcriptFacts?.transcriptFacts(child.id)?.pendingAsk;
+    if (ask && ask.routedMessageId === undefined) {
+      questions.push({ workerId: child.id });
+      seen.add(child.id);
+    }
+  }
+  return questions;
+}
+
+function evaluateObligationsForRun(
+  context: RunModuleContext,
+  host: CompletionGateHost,
+  runId: string,
+  run: RunRecord,
+  humanFinish: boolean,
+) {
+  const boundary = host.active.get(runId)?.boundary;
+  return evaluateCompletionObligations({
+    runId,
+    run,
+    store: context.store,
+    humanFinish,
+    incomingRefused: !!boundary?.incomingRequestRefused,
+    sentRefused: !!boundary?.sentRequestRefused,
+  });
+}
+
+export function completionRefusal(
+  context: RunModuleContext,
+  host: CompletionGateHost,
+  runId: string,
+  options?: { humanFinish?: boolean },
+): CompletionRefusal | undefined {
+  const run = context.store.getRun(runId);
+  if (!run) return undefined;
+  const humanFinish = options?.humanFinish ?? false;
+  if (gatesCompletion(context, run)) {
+    const core = rootCompletionRefusal({
+      questions: supervisedQuestions(context, host, runId),
+      blockers: host.parentCompletionBlockers(runId),
+    });
+    if (core) return core;
+  }
+  const blocker = evaluateObligationsForRun(context, host, runId, run, humanFinish);
+  if (!blocker) return undefined;
+  return {
+    code: blocker.code,
+    message: blocker.message,
+    workers: [],
+    liveWorkerIds: [],
+    ...(blocker.requestIds?.length ? { requestIds: [...blocker.requestIds] } : {}),
+    ...(blocker.oncePerCycle ? { oncePerCycle: true } : {}),
+    ...(blocker.registerAutoWait ? { registerAutoWait: blocker.registerAutoWait } : {}),
+  };
 }
 
 export function parentCompletionBlockers(context: RunModuleContext, host: CompletionGateHost, runId: string) {
   const parent = context.store.getRun(runId);
+  if (!parent || parent.delegation?.role === 'invalid') return [];
   const family = familyRecordOf(parent, id => context.store.getRun(id));
-  if (!parent || !family) return [];
-  const workers = parentReadiness(parent, family, completionWorkerIds(context.store.queries, parent, family).map(workerId => {
-    const run = context.store.getRun(workerId);
+  const supervised = supervisedRunsOf(context.store, runId);
+  if (!family && supervised.length === 0) return [];
+  const supervisedById = new Map(supervised.map(run => [run.id, run]));
+  const workerIds = [...new Set([
+    ...(family ? completionWorkerIds(context.store.queries, parent, family) : []),
+    ...supervised.map(run => run.id),
+  ])];
+  return parentReadiness(parent, family, workerIds.map(workerId => {
+    const run = context.store.getRun(workerId) ?? supervisedById.get(workerId);
+    const terminated = !run
+      ? false
+      : run.delegation?.role === 'worker'
+        ? context.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete'
+        : isTaskExecutionEnded(run, context.store, id => host.isActive(id));
     return {
       workerId,
       run,
-      terminated: context.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete',
-      result: run ? undefined : context.store.workerResults.readDeletedWorkerResult(family.id, workerId),
-      legacyResult: run ? context.store.workerResults.readLegacyWorkerResult(family.id, workerId) : undefined,
+      terminated,
+      result: !run && family ? context.store.workerResults.readDeletedWorkerResult(family.id, workerId) : undefined,
+      legacyResult: run && family ? context.store.workerResults.readLegacyWorkerResult(family.id, workerId) : undefined,
     };
   }));
-  return [...workers, ...openCompletionRequests(context.store, runId).sent.map(request => ({ workerId: request.recipientRunId, reason: 'request' as const, request }))];
 }
 
 /** A settled-but-uncollected result is work for the parent, not a live worker.
@@ -60,22 +137,32 @@ export function hasLiveWorkers(context: RunModuleContext, host: CompletionGateHo
 /** Live workers keep a turn end monitoring unless the agent already waits on workers: an open
  *  worker entry is the wait, so no implicit re-check timer goes beside it (hearsay-tools/cezarion#1235). */
 export function monitorsLiveWorkers(context: RunModuleContext, host: CompletionGateHost, runId: string): boolean {
-  const open = openWaits(context.store.getRun(runId) ?? {});
+  const run = context.store.getRun(runId);
+  const open = openWaits(run ?? {});
   const waitingOnWorkers = (WAIT_KINDS.task?.select(open) ?? []).some((wait) => wait.relation === 'supervised')
-    || (WAIT_KINDS.request?.select(open) ?? []).length > 0;
+    || (run !== undefined && monitorsAnyLiveObligation(run));
   return hasLiveWorkers(context, host, runId) && !waitingOnWorkers;
 }
 
 export function delegationFinishBlockedReason(context: RunModuleContext, host: CompletionGateHost, runId: string): string | undefined {
   const parent = context.store.getRun(runId);
-  // A root without workers finishes like any task (hearsay-tools/cezarion#2784): every task is a root
-  // once its first session is provisioned, and these rules protect a family, not a lone task.
-  if (receiptsOf(parent).length === 0) return undefined;
-  if (hasPendingHumanAsk(runId, id => host.pendingHumanAskSeq(id)) || host.active.get(runId)?.boundary.pendingHumanAsk) return 'Answer the pending human question before finishing.';
-  const questions = host.unansweredQuestions(runId);
-  if (questions.length) return `Answer your workers' questions before finishing: ${questions.map(q => q.workerId).join(', ')}`;
-  const blockers = host.parentCompletionBlockers(runId).filter(blocker => blocker.reason !== 'request');
-  return blockers.length ? `Workers must finish or be stopped, prove termination, and have their latest results collected before finishing: ${blockers.map(b => `${b.workerId} (${b.reason})`).join(', ')}` : undefined;
+  if (!parent) return undefined;
+  // A root without workers or supervised tasks finishes like any task (hearsay-tools/cezarion#2784):
+  // every task is a root once its first session is provisioned, and these rules protect supervised
+  // work, not a lone task.
+  const hasSupervised = receiptsOf(parent).length > 0 || supervisedRunsOf(context.store, runId).length > 0;
+  if (hasSupervised) {
+    if (hasPendingHumanAsk(runId, id => host.pendingHumanAskSeq(id)) || host.active.get(runId)?.boundary.pendingHumanAsk) {
+      return 'Answer the pending human question before finishing.';
+    }
+    const questions = supervisedQuestions(context, host, runId);
+    if (questions.length) return `Answer your workers' questions before finishing: ${questions.map(q => q.workerId).join(', ')}`;
+    const blockers = host.parentCompletionBlockers(runId);
+    if (blockers.length) {
+      return `Workers must finish or be stopped, prove termination, and have their latest results collected before finishing: ${blockers.map(b => `${b.workerId} (${b.reason})`).join(', ')}`;
+    }
+  }
+  return evaluateObligationsForRun(context, host, runId, parent, true)?.message;
 }
 
 /** The read-only verdict and explicit Finish share this decision. Operational failures
@@ -101,11 +188,18 @@ export function finishBlockedReason(context: RunModuleContext, host: CompletionG
   return 'reason' in decision ? decision.reason : undefined;
 }
 
-/** Human Finish keeps the worker guarantees and bypasses request obligations only. */
-export function completionMayPass(context: RunModuleContext, host: CompletionGateHost, runId: string): boolean {
+/** Human Finish keeps the worker guarantees and bypasses obligations marked `bypassOnHumanFinish`. */
+export function completionMayPass(
+  context: RunModuleContext,
+  host: CompletionGateHost,
+  runId: string,
+  explicitHumanFinish = false,
+): boolean {
   const run = context.store.getRun(runId);
-  const humanFinish = host.active.get(runId)?.liveSession.finishRequested || finishing(run);
-  return humanFinish ? host.parentCompletionBlockers(runId).every(blocker => blocker.reason === 'request') : !completionRefusal(context, host, runId);
+  const humanFinish = explicitHumanFinish || host.active.get(runId)?.liveSession.finishRequested || finishing(run);
+  if (!humanFinish) return !completionRefusal(context, host, runId);
+  if (host.parentCompletionBlockers(runId).length > 0) return false;
+  return !run || !evaluateObligationsForRun(context, host, runId, run, true);
 }
 
 /** A refusal `queueCompletionRefusal` queued and the run has not received yet. */
@@ -120,4 +214,3 @@ export function owesCompletionRefusal(context: RunModuleContext, host: Completio
 export function holdsClosingWakes(context: RunModuleContext, host: CompletionGateHost, runId: string): boolean {
   return host.holdsAgentWaits(runId) || owesCompletionRefusal(context, host, runId);
 }
-

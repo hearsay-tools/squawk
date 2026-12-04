@@ -2,7 +2,7 @@ import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, Acti
 import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@open-mercato/cezar-contract/activity';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
-import { workerRevision } from '../delegation/results.ts';
+import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { ConversationLedger, RunFamilyReads, RunQueries } from '../runs/ports.ts';
 import { readActivityRequests, type ActivityRequestStore } from './requests.ts';
