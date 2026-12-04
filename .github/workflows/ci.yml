@@ -604,13 +604,12 @@ jobs:
           fi
           node .github/scripts/check-clones.cjs --base "$base" --head "$head"
 
-  # Keep typechecking mandatory while using Blacksmith's smallest x64 tier
-  # for PRs and diagnostic dispatches. Main and queue verification stay free.
+  # Keep typechecking mandatory on GitHub-hosted Ubuntu for every event.
   typecheck:
     name: Typecheck
     needs: queue-proof
     if: ${{ !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') }}
-    runs-on: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       # Workflow lint pins. actionlint 1.7.10 is the first release that reads YAML

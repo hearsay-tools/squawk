@@ -387,20 +387,10 @@ preflight. `verify` requires all of them. Other events keep their existing test 
 exactly the `engines.node` minimum (Node 24.21.0). Every job installs Node without a GitHub API call (§ Node setup without GitHub API calls):
 
 - Eight Vitest shards on `ubuntu-24.04` each install dependencies and run `npm test -- --shard=N/8 --maxWorkers=4` for N=1..8. In merge groups the same command runs under `squeal ci record` (§ Squeal shared results), with no change to the test command or exit code.
-- The required typecheck job uses `blacksmith-2vcpu-ubuntu-2404` (2 vCPU, 8 GB) for PRs and manual dispatches, and `ubuntu-24.04` for pushes and merge groups. It runs pinned workflow lint, issue-citation checking and `npm run typecheck` for all change surfaces, including docs, infrastructure and release bumps. It uses the minimum-Node setup.
+- The required typecheck job runs on `ubuntu-24.04`. It runs pinned workflow lint, issue-citation checking and `npm run typecheck` for all change surfaces, including docs, infrastructure and release bumps. It uses the minimum-Node setup.
 - Two unit jobs on `ubuntu-24.04` run package unit tests and repository script tests from source on exactly Node 24.21.0. Each installs dependencies and runs beside build/package.
 - The build/package job on `ubuntu-24.04` runs on exactly Node 24.21.0. It runs the full application build, packaged CLI E2E typecheck and tests, and release-package dry-run packing. Only the packaged tests and their typecheck read build output. The packaged tests install the tarball, start the CLI and exercise the SQLite run store on the minimum supported Node version.
 - Eight cockpit browser E2E shards on GitHub-hosted `ubuntu-latest` each provision the `agent-browser` provider, build and start their own test environment, and run `npm run test:e2e -- --allow-skip --shard=N/8`. In merge groups the same command runs under `squeal ci record` after `sh .ai/scripts/test-env-up.sh` (§ Squeal shared results), with no change to the test command or exit code. Every shard rejects skipped or failed `TEST_E2E_STATUS` logs.
-
-The separate typecheck uses Blacksmith's 3,000 monthly x64 2-vCPU equivalent
-minutes. A seven-day sample projects about 2,833 PR/dispatch typecheck jobs per
-30 days. One hosted Blacksmith typecheck job passed in 54 seconds; at that
-runtime, the projection is about 2,629 equivalent minutes including existing
-release verification. If every job took that long and billing rounded each job
-up to a minute, the estimate would be 2,921 minutes including releases. Typecheck
-itself took 30 seconds on Blacksmith versus 22 seconds on the same-head GitHub
-control, so no execution-speed gain is claimed. Rounding and other organization
-usage are unknown; this is an allocation estimate, not a guaranteed free bill. See the [allocation report](../benchmarks/ci-runner-allocation-2026-10.md).
 
 On merge groups and manual dispatches, the full Vitest suite runs once across the eight `.node-version` shards. Main pushes reuse eligible exact-SHA queue proof or run full CI as a fallback. PRs select tests as described above. There is no second full-suite floor matrix. The build/package job checks compatibility at the minimum version; it does not claim full Vitest coverage there once `.node-version` moves on. Its Node download keeps a bounded time and retries for stalled downloads (hearsay-tools/cezarion#1214), now inside the node-dist action (§ Transient setup failures). The Vitest sequencer keeps its measured weights, upper-quartile fallback for new files and complete test inventory. Individual test timeouts remain unchanged.
 
@@ -1039,7 +1029,7 @@ The worker-wait tests are split into three scenario suites with a shared fixture
 
 The runner selection and three updated split-suite weights were measured together against the same application revision. Three successful matched pairs reduced median queue-inclusive CI verification workflow time from 208 to 178 seconds; weights alone did not improve the GitHub median. The [Blacksmith comparison](../benchmarks/blacksmith.md) retains all runs, cache conditions and failures. These manual-dispatch measurements exclude npm publication, which keeps its GitHub-hosted runner and existing gate.
 
-The release workflow's verification job also uses `blacksmith-4vcpu-ubuntu-2404`, with its existing commands and default Vitest worker policy. Two successful matched release-verification pairs reduced median queue-inclusive job time from 438 to 354.5 seconds; one failure on each provider is retained in the report. Stable and snapshot npm publishing remain on GitHub-hosted runners.
+The release workflow's verification job was also benchmarked on `blacksmith-4vcpu-ubuntu-2404`, with its existing commands and default Vitest worker policy. Two successful matched release-verification pairs reduced median queue-inclusive job time from 438 to 354.5 seconds; one failure on each provider is retained in the report. All CI and release verification and publishing jobs now run on GitHub-hosted runners.
 
 ### Proving a `ci.yml` change
 

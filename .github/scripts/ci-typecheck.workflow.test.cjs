@@ -14,24 +14,28 @@ const gate = ci.jobs.verify.steps.find(step => step.name === 'Require every veri
 const evaluate = (expression, context) => runInNewContext(expression.slice(3, -2)
   .replace(/needs\.([\w]+-[\w-]+)/g, "needs['$1']"), context);
 
-test('typecheck uses the smallest Blacksmith runner only for PRs and dispatches', () => {
-  for (const [event_name, expected] of [
-    ['pull_request', 'blacksmith-2vcpu-ubuntu-2404'],
-    ['workflow_dispatch', 'blacksmith-2vcpu-ubuntu-2404'],
-    ['push', 'ubuntu-24.04'], ['merge_group', 'ubuntu-24.04'],
-  ]) {
-    assert.equal(evaluate(leaf['runs-on'], { github: { event_name } }), expected);
-    for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
-      for (const verified of ['true', 'false', '']) for (const cancelled of [true, false]) {
-        assert.equal(evaluate(leaf.if, { cancelled: () => cancelled,
-          needs: { 'queue-proof': { result, outputs: { verified } } } }),
-        !cancelled && !(result === 'success' && verified === 'true'));
-      }
+test('typecheck runs on GitHub-hosted Ubuntu for every event', () => {
+  assert.equal(leaf['runs-on'], 'ubuntu-24.04');
+  for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
+    for (const verified of ['true', 'false', '']) for (const cancelled of [true, false]) {
+      assert.equal(evaluate(leaf.if, { cancelled: () => cancelled,
+        needs: { 'queue-proof': { result, outputs: { verified } } } }),
+      !cancelled && !(result === 'success' && verified === 'true'));
     }
   }
   assert.equal(leaf.needs, 'queue-proof');
   assert.notEqual(leaf.if, ci.jobs['build-and-package'].if, 'typecheck does not share the heavy-job condition');
   assert.deepEqual(leaf.permissions, { contents: 'read', 'pull-requests': 'read' });
+});
+
+test('no workflow job uses a Blacksmith runner', () => {
+  const workflowsDir = path.join(__dirname, '../workflows');
+  for (const file of fs.readdirSync(workflowsDir).filter(name => /\.ya?ml$/.test(name))) {
+    const parsed = yaml.parse(fs.readFileSync(path.join(workflowsDir, file), 'utf8'));
+    for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
+      assert.doesNotMatch(JSON.stringify(job['runs-on'] ?? ''), /blacksmith/i, `${file} job ${id}`);
+    }
+  }
 });
 
 test('typecheck keeps minimum Node, its bounded download retry and an independent full check', () => {
