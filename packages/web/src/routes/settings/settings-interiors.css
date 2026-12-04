@@ -135,14 +135,6 @@
 .settings-panel [data-slot=settings-config-editor] > [data-slot=agent-config-editor-frame] { margin-block-start: 8px; }
 
 @media (max-width: 767px) {
-  .settings-route[data-route=settings] [data-slot=settings-index] { gap: 0; margin-block-start: 0; border: 1px solid var(--border); border-block-start: 0; border-radius: 0 0 10px 10px; padding-block: 12px; padding-inline: 16px; background: var(--card); }
-  .settings-route[data-route=settings] [data-slot=settings-index] a { border: 0; border-radius: 0; padding-block: 16px; padding-inline: 0; }
-  .settings-route[data-route=settings] [data-slot=settings-index] a > span:first-child,
-  .settings-route[data-route=settings] [data-slot=settings-index] a > span:nth-child(2) > span + span { display: none; }
-  .settings-route[data-route=settings] [data-slot=settings-index] a > span:nth-child(2) > span:first-child { font-size: 13px; font-weight: 400; color: var(--muted-foreground); }
-}
-
-@media (max-width: 767px) {
   .settings-panel .settings-resource-controls > span { align-self: center; }
   .settings-panel .settings-resource-controls input { flex-basis: 100%; }
   .settings-panel [data-slot=resources-composer-defaults] .settings-select { width: 100%; }
