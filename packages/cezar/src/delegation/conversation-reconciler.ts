@@ -59,7 +59,7 @@ export function attachConversationReconciler(project: ConversationReconcilerProj
       timers.delete(rootId);
       if (disposed) return;
       // This root's own family by name: it may have no live member left by its deadline
-      // (#779), which the pass over live families would skip.
+      // (hearsay-tools/cezarion#779), which the pass over live families would skip.
       try {
         project.manager.reconcileWorkerWaits(rootId);
         project.manager.reconcileWorkerWaits();
