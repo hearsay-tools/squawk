@@ -295,6 +295,7 @@ try_reuse() {
   [ "$(json_get "$ENV_DESCRIPTOR" environment.serverHome)" = .ai/qa/server-home ] || { log "not reusing: server HOME isolation changed"; return 1; }
   [ "$(json_get "$ENV_DESCRIPTOR" environment.watch)" = "$WATCH_KEY" ] || { log "not reusing: the watcher settings changed (now: $WATCH_KEY)"; return 1; }
   [ "$(json_get "$ENV_DESCRIPTOR" servedRoot)" = "$SERVED_ROOT" ] && [ -d "$SERVED_ROOT" ] || { log "not reusing: the served project is not $SERVED_ROOT"; return 1; }
+  [ -n "$(json_get "$ENV_DESCRIPTOR" servedDataDir)" ] || { log "not reusing: the descriptor names no servedDataDir"; return 1; }
   { [ -n "$pid" ] && [ -n "$url" ]; } || { log "not reusing: descriptor has no app pid or base URL"; return 1; }
   # A state file is a claim, not proof: the PID must still be alive…
   kill -0 "$pid" 2>/dev/null || { log "not reusing: app pid $pid is gone"; return 1; }
@@ -687,10 +688,24 @@ start_app() {
 }
 
 # ---- 7. descriptor write ----------------------------------------------------
+# The served project's write root (packages/cezar/src/project-paths.ts), read once after the boot.
+# Specs read it from the descriptor (servedDataDir() in packages/web/e2e/agent-browser.ts): deriving
+# it in a spec reads the clone's .git, which a clean `squeal ci export` checkout lacks, so Squeal
+# leaves that spec out of the shared results (hearsay-tools/squawk#4768).
+served_data_dir() {
+  node --input-type=module -e '
+    const { pathToFileURL } = await import("node:url");
+    const [module, root] = process.argv.slice(1);
+    const { projectPaths } = await import(pathToFileURL(module).href);
+    process.stdout.write(projectPaths(root).write);
+  ' "$REPO_ROOT/packages/cezar/src/project-paths.ts" "$SERVED_ROOT"
+}
+
 write_descriptor() {
+  SERVED_DATA_DIR=$(served_data_dir) || { log "cannot resolve the data directory of $SERVED_ROOT"; exit 1; }
   node -e '
     const fs = require("fs");
-    const [out, baseUrl, port, pid, start, cmd, bInstalled, bCmd, bVer, bNotes, desc, platform, launchPath, servedRoot, serverEnv, watch, inputsSha] = process.argv.slice(1);
+    const [out, baseUrl, port, pid, start, cmd, bInstalled, bCmd, bVer, bNotes, desc, platform, launchPath, servedRoot, serverEnv, watch, inputsSha, servedDataDir] = process.argv.slice(1);
     let launch = {};
     try { launch = JSON.parse(fs.readFileSync(launchPath, "utf8")); } catch { /* resolver absent */ }
     const browser = {
@@ -711,6 +726,7 @@ write_descriptor() {
       mode: "prod",
       baseUrl,
       servedRoot,
+      servedDataDir,
       startedByThisRepo: true,
       startScript: ".ai/scripts/test-env-up.sh",
       stopScript: ".ai/scripts/test-env-down.sh",
@@ -729,7 +745,7 @@ write_descriptor() {
     "${SERVER_ENV:+$SERVER_ENV }CEZ_DRY_RUN=1 CEZ_HOME=.ai/qa/cez-home HOME=.ai/qa/server-home USERPROFILE=.ai/qa/server-home node $E2E_BUILD_ROOT/dist/index.js --port 0 --no-open --repo $SERVED_ROOT" \
     "$BROWSER_INSTALLED" "$BROWSER_COMMAND" "$BROWSER_VERSION" "$BROWSER_NOTES" "$BROWSER_DESCRIPTOR" \
     "$(uname -s 2>/dev/null | grep -qi Linux && { grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null && echo wsl2 || echo linux; } || echo darwin)" \
-    "$BROWSER_LAUNCH_JSON" "$SERVED_ROOT" "$SERVER_ENV_KEY" "$WATCH_KEY" "$INPUTS_SHA"
+    "$BROWSER_LAUNCH_JSON" "$SERVED_ROOT" "$SERVER_ENV_KEY" "$WATCH_KEY" "$INPUTS_SHA" "$SERVED_DATA_DIR"
 }
 
 # ---- main -------------------------------------------------------------------

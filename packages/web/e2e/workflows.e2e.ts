@@ -1,12 +1,11 @@
 import { writeMockSkills, refreshMockSkills } from './runner-skills-fixture'
-import { projectPaths } from '../../cezar/src/project-paths.ts'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { clickInView, waitForSettledSample } from './visual-ready'
 import { parse } from 'yaml'
 
-import { AgentBrowser, readTestEnv, servedRoot } from './agent-browser'
+import { AgentBrowser, readTestEnv, servedDataDir, servedRoot } from './agent-browser'
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
 
 /**
@@ -29,7 +28,7 @@ const repoRoot = servedRoot()
 const ALPHA = 'e2e-wb-alpha'
 const BETA = 'e2e-wb-beta'
 const FLOW = 'e2e-wb-flow'
-const savedFlowPath = resolve(projectPaths(repoRoot).write, `workflows/${FLOW}.yaml`)
+const savedFlowPath = resolve(servedDataDir(), `workflows/${FLOW}.yaml`)
 const presentationArtifacts = resolve(artifactsDir, 'workflow-editor-presentation')
 
 let browser: AgentBrowser

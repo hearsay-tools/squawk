@@ -152,6 +152,8 @@ type EnvDescriptor = {
   baseUrl: string
   /** The project the shared server serves: an isolated clone, never this checkout. */
   servedRoot?: string
+  /** The served project's write root (project-paths.ts), resolved at boot. */
+  servedDataDir?: string
   browser: {
     installed: boolean
     command: string
@@ -215,6 +217,20 @@ export function servedRoot(): string {
     throw new Error(`cezar e2e: ${descriptorPath} names no servedRoot. Re-run .ai/scripts/test-env-up.sh --force.`)
   }
   return root
+}
+
+/**
+ * The served project's data directory, where its `config.json`, workflows and `runs.db` live.
+ * test-env-up.sh resolves it once at boot. Deriving it here with project-paths.ts reads the
+ * clone's `.git`, which a clean `squeal ci export` checkout lacks, so Squeal would leave
+ * the spec out of the shared results (hearsay-tools/squawk#4768).
+ */
+export function servedDataDir(): string {
+  const { servedDataDir: dir } = readTestEnv()
+  if (!dir) {
+    throw new Error(`cezar e2e: ${descriptorPath} names no servedDataDir. Re-run .ai/scripts/test-env-up.sh --force.`)
+  }
+  return dir
 }
 
 /**

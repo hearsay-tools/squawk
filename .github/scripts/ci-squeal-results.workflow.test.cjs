@@ -374,6 +374,21 @@ test('an export that writes no file skips the upload and the publish without fai
   }
 });
 
+// hearsay-tools/squawk#4768: an export with all eight browser parts names each browser spec it left
+// out, after the upload, without failing the job, so the publish still runs.
+test('the browser coverage check runs only on a browser export and never fails the job', () => {
+  const job = ci().jobs['squeal-export'];
+  const names = job.steps.map((s) => s.name);
+  const check = step(job, 'Check browser specs in the Squeal export');
+  assert.equal(names.indexOf(check.name), names.indexOf('Upload Squeal results') + 1);
+  assert.equal(check['continue-on-error'], true);
+  assert.equal(check.run, 'node .github/scripts/squeal-e2e-coverage.cjs "$RUNNER_TEMP/squeal-results.json.gz"');
+  for (const [exists, browser, runs] of [['true', 'true', true], ['true', '', false], ['false', 'true', false]]) {
+    const steps = { results: { outputs: { exists } }, export: { outputs: { browser } } };
+    assert.equal(expression(check.if, context('merge_group', { steps })), runs, `${exists}/${browser}`);
+  }
+});
+
 // node:test results for Squeal (hearsay-tools/squeal spec 018 D23, D26, D29): a merge-group-only job
 // runs both unit suites on .node-version with Squeal's reporter added. The export leaves out a suite
 // whose flags differ from its squeal.config.json nodeTest entry, so the recorded commands must keep
@@ -424,15 +439,19 @@ test('the export adds node:test and complete browser shard parts, and falls back
       'printf x > "$RUNNER_TEMP/squeal-results.json.gz"',
     ].join('\n') + '\n', { mode: 0o755 });
     for (const n of [1, 2]) fs.mkdirSync(path.join(temp, 'squeal-parts', `squeal-parts-shard-${n}`), { recursive: true });
+    const output = path.join(temp, 'output');
     const exported = (extraEnv = {}) => {
       fs.rmSync(path.join(temp, 'squeal-results.json.gz'), { force: true });
+      fs.writeFileSync(output, '');
       const result = spawnSync('bash', ['-e', '-c', run], {
         encoding: 'utf8',
-        env: { PATH: `${bin}:/usr/bin:/bin`, RUNNER_TEMP: temp, ...extraEnv },
+        env: { PATH: `${bin}:/usr/bin:/bin`, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, ...extraEnv },
       });
       assert.equal(result.status, 0, result.stderr);
       return result.stdout;
     };
+    // `browser=true` only when the export with all eight browser parts wrote the file.
+    const browserOutput = () => fs.readFileSync(output, 'utf8');
     const shards = `${temp}/squeal-parts/squeal-parts-shard-1 ${temp}/squeal-parts/squeal-parts-shard-2`;
     const out = `--out ${temp}/squeal-results.json.gz\n`;
     assert.equal(exported(), `squeal ci export --parts ${shards} ${out}`);
@@ -449,9 +468,11 @@ test('the export adds node:test and complete browser shard parts, and falls back
     }
     fs.mkdirSync(path.join(temp, 'squeal-parts-browser', 'squeal-parts-browser-shard-8'), { recursive: true });
     assert.equal(exported(), `squeal ci export --parts ${unitAndNode} ${out}`, 'empty 8th browser shard dir is treated as incomplete');
+    assert.equal(browserOutput(), '');
     fs.writeFileSync(path.join(temp, 'squeal-parts-browser', 'squeal-parts-browser-shard-8', 'part.json'), '{}');
     const browserShards = Array.from({ length: 8 }, (_, i) => `${temp}/squeal-parts-browser/squeal-parts-browser-shard-${i + 1}`).join(' ');
     assert.equal(exported(), `squeal ci export --parts ${unitAndNode} ${browserShards} ${out}`, 'all 8 non-empty browser shard dirs join the export');
+    assert.equal(browserOutput(), 'browser=true\n');
     const fallback = exported({ REFUSE_BROWSER: '1' });
     assert.equal(
       fallback,
@@ -460,6 +481,7 @@ test('the export adds node:test and complete browser shard parts, and falls back
         + `squeal ci export --parts ${unitAndNode} ${out}`,
       'if exporting with browser parts writes no file, the step retries without browser parts',
     );
+    assert.equal(browserOutput(), '', 'the fallback export holds no browser specs to check');
     assert.equal(fs.readFileSync(path.join(temp, 'squeal-results.json.gz'), 'utf8'), 'x');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

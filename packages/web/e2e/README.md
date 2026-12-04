@@ -382,7 +382,9 @@ production build. It reuses an already-healthy instance instead of double-bootin
 
 That descriptor is runtime state: a pid, a port, timestamps and a status, rewritten by every
 boot and stop. `squeal.config.json` declares it in `runtimeFiles`, so a restart does not
-queue the browser specs again (hearsay-tools/cezarion#1977). Settings that can change a
+queue the browser specs again (hearsay-tools/cezarion#1977). The same rule names `.ai/qa/cez-home/config/.migrating` and
+`.ai/qa/cez-home/config/install.json`: `HomeStore` reads them, the boot writes them, and a clean
+`squeal ci export` checkout has neither (hearsay-tools/squawk#4768). Settings that can change a
 result live in the tracked `.ai/scripts/test-env.inputs.json`: the server's default
 `--server-env` set and the pinned agent-browser release. The bootstrap uses an agent-browser
 on `PATH` only when it is that release. Otherwise it downloads the pinned release into
@@ -438,7 +440,18 @@ with a fresh clone.
 A spec that seeds state for the server to read — skills, workflows, `.ai/cezar/config.json`,
 a registry root for the boot project — writes it under `servedRoot()` from `agent-browser.ts`,
 never under a path derived from `import.meta.dirname`. The server never reads those paths.
-Evidence and artifacts stay in this checkout's `.ai/qa`.
+State in the served project's data folder (`config.json`, saved workflows) goes under
+`servedDataDir()`, which the descriptor names. Never derive that folder from `servedRoot()`
+with `project-paths.ts`: it reads the clone's `.git`, which a clean `squeal ci export`
+checkout lacks, so Squeal leaves the spec out of the shared results
+(hearsay-tools/squawk#4768). Evidence and artifacts stay in this checkout's `.ai/qa`.
+
+A spec that renders one component through Vite starts the page with
+`spawnViteFixture({ name, html, tsx })` from `vite-fixture.ts`, opens
+`viteFixturePath({ name })` and stops it with `stopViteFixture`. The files stay in a temp
+folder; nothing is written under `packages/web/`. `.github/scripts/e2e-squeal-export-patterns.test.cjs`
+keeps both patterns out, and the merge-group `squeal-export` job names any browser spec the
+export still leaves out.
 
 A cold boot deletes the previous descriptor before it starts anything. If the boot then fails,
 specs report that no env exists and point at `.ai/qa/test-env-app.log`. Before this change they
