@@ -35,7 +35,8 @@ import type { TaskExecutions } from './task-executions.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
-import type { QuestionAnswerSource, WorkerQuestions } from './worker-questions.ts';
+import { questionAnswerInputId, type QuestionAnswerSource, type WorkerQuestions } from './worker-questions.ts';
+import { supervisorIdOf } from '../../runs/task-rights.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
 import { acceptedDoneDelivery } from './done-accepted.ts';
@@ -282,6 +283,17 @@ function handToTransport<T>(state: ActiveRun, session: AgentSession, inputIds: r
 }
 
 type RoutedAnswer = { askSeq: number; source: QuestionAnswerSource; reply: AgentInput; text: string; state: ActiveRun | undefined; fallback: boolean };
+export type AnswerPendingQuestionSource = 'parent' | 'user' | 'cezar';
+export interface AnswerPendingQuestionOptions {
+  text: string;
+  source: AnswerPendingQuestionSource;
+  askSeq?: number | undefined;
+  answerInputId?: string | undefined;
+  images?: PastedContent[] | undefined;
+}
+export type AnswerPendingQuestionResult =
+  | { ok: true; askSeq: number; state: 'delivered' | 'queued' }
+  | { ok: false; code: 'not_found' | 'stale_question' | 'incompatible_state'; error: string };
 export const HELD_HUMAN_INPUT_RECHECK_MS = 250;
 interface InputDeliveryHost {
   active: ReadonlyMap<string, ActiveRun>;
@@ -398,6 +410,77 @@ export class InputDelivery {
     else if (!this.host.recoveringRun(runId)) this.flushAgentInputs(runId);
   }
 
+  /** Shared core answer operation (hearsay-tools/squawk#4779): binds to one open ask (`askSeq`
+   *  checked when given), delivers via live wire or scheduler continuation, records
+   *  `human-input-delivered`, resolves `HumanWaitEntry`, and retires any unread supervisor notice. */
+  answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const validated = this.validatePendingAnswerTarget(taskId, opts.askSeq);
+    if (!validated.ok) return validated;
+    const { run, pendingSeq } = validated;
+    if (opts.source === 'user') return this.deliverOperatorAnswer(taskId, pendingSeq, opts);
+    return this.deliverSupervisorAnswer(taskId, run, pendingSeq, opts);
+  }
+
+  private validatePendingAnswerTarget(
+    taskId: string,
+    askSeq: number | undefined,
+  ): { ok: true; run: RunRecord; pendingSeq: number } | Extract<AnswerPendingQuestionResult, { ok: false }> {
+    const run = this.context.store.getRun(taskId);
+    if (!run) return { ok: false, code: 'not_found', error: 'Task not found' };
+    if (!this.acceptsPendingAnswer(taskId, run)) {
+      return { ok: false, code: 'incompatible_state', error: 'Task is no longer accepting answers' };
+    }
+    const pendingSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, taskId);
+    if (pendingSeq === undefined) {
+      return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
+    }
+    if (askSeq !== undefined && pendingSeq !== askSeq) {
+      return { ok: false, code: 'stale_question', error: `Question ${askSeq} is no longer open (current open question is ${pendingSeq})` };
+    }
+    return { ok: true, run, pendingSeq };
+  }
+
+  private acceptsPendingAnswer(taskId: string, run: RunRecord): boolean {
+    const destroyed = run.delegation?.role === 'worker' && Boolean(run.delegation.destroy);
+    return !this.context.disposed() &&
+      !historyDeletionPending(this.context.store, taskId) &&
+      ['queued', 'running', 'waiting'].includes(run.status) &&
+      !run.stopping &&
+      !destroyed &&
+      !this.host.workerExecutionStopped(taskId);
+  }
+
+  private deliverOperatorAnswer(taskId: string, pendingSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const content: PastedContent[] = [
+      ...(opts.images ?? []),
+      ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : []),
+    ];
+    if (this.sendMessage(taskId, content)) return { ok: true, askSeq: pendingSeq, state: 'delivered' };
+    const resumed = this.host.continueRun(taskId, {
+      text: opts.text,
+      ...(opts.images?.length ? { images: opts.images } : {}),
+    }, false);
+    if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
+    this.host.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
+    return { ok: true, askSeq: pendingSeq, state: 'queued' };
+  }
+
+  private deliverSupervisorAnswer(taskId: string, run: RunRecord, pendingSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const supervisorId = supervisorIdOf(run) ?? taskId;
+    const isCezar = opts.source === 'cezar';
+    const storedId = isCezar ? this.host.workerQuestions.undeliveredAnswerId(taskId, pendingSeq) : questionAnswerInputId(taskId, pendingSeq);
+    if (!run.agentInputs?.some(entry => entry.id === storedId)) {
+      const input: AgentInput = isCezar
+        ? { id: storedId, parentRunId: taskId, source: 'lifecycle', purpose: 'undelivered-question', text: opts.text, createdAt: new Date().toISOString() }
+        : { id: storedId, source: 'agent', parentRunId: supervisorId, text: opts.text, createdAt: new Date().toISOString() };
+      this.context.store.commitAgentInputs(taskId, [...(run.agentInputs ?? []), input]);
+    }
+    this.host.workerQuestions.retireQuestionNotice(taskId, pendingSeq, supervisorId);
+    this.answerRoutedQuestion(taskId);
+    const delivered = !!this.context.store.getRun(taskId)?.agentInputs?.find(entry => entry.id === storedId)?.deliveredAt;
+    return { ok: true, askSeq: pendingSeq, state: delivered ? 'delivered' : 'queued' };
+  }
+
   /** The parent's reply answers the routed question like a human answer would: through the
    * live session's native answer seam, or by reopening a session that is gone (#505). */
   answerRoutedQuestion(runId: string, admitted = false): void {
@@ -451,6 +534,7 @@ export class InputDelivery {
     if (!handToTransport(state, session, delivered, wire => wire.sendMessage(content))) return;
     state.inputState.markTurnOpeners(delivered, opensTurn);
     this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, source });
+    this.host.workerQuestions.retireQuestionNotice(runId, askSeq);
     inputReceipts.commitRoutedAnswer(this.context, runId, state, { askSeq, delivered: [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])] }, fallback, this.maxAutoContinues);
     // Spend the answer's admission now so later messages can steer before its turn ends.
     if (this.host.line.retireAdmission(runId)) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session: state.liveSession.session });
@@ -987,6 +1071,7 @@ export class InputDelivery {
     startCompletionCycle(state);
     if (answeringAskSeq !== undefined) {
       this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq });
+      this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
     }
     inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });

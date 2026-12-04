@@ -59,6 +59,7 @@ import {
   sharedSpawnRefusal,
   workerSpawnRequestSchema,
   workerSteerRequestSchema,
+  workerAnswerRequestSchema,
   workerWaitRequestSchema,
   peerWaitRequestSchema,
   type PeerWaitRequest,
@@ -74,6 +75,8 @@ import {
   type WorkerParams,
   type WorkerSpawnRequest,
   type WorkerSteerRequest,
+  type WorkerAnswerRequest,
+  type WorkerAnswerResult,
   type WorkerSummaryPage,
   type WorkerSummaryRequest,
   type WorkerDestroyResult,
@@ -99,14 +102,15 @@ import { findWorkflow } from '../workflows/load.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import { isAuthenticatedCaller } from '../core/session-credentials.ts';
 import { parseDelegationEffort } from '../core/effort.ts';
-import { authorizeWorkerList, authorizeSpawn, authorizeSpawnReplay, authorizeWorker, authorizeCancelWait, authorizeRetainedResult, requireWorkersAllowed, workspaceChoiceOf } from './policy.ts';
+import { authorizeWorkerList, authorizeSpawn, authorizeSpawnReplay, authorizeWorker, authorizeSupervisorAnswer, authorizeCancelWait, authorizeRetainedResult, requireWorkersAllowed, workspaceChoiceOf } from './policy.ts';
+import { uuidFrom } from '../core/uuid-from.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
 import { resolveWorkerBaseline } from '../workspaces/workspace.ts';
 import { workerWorkspacePort, workspaceKindOf, workspaceKinds, type WorkspaceKind } from './workspace-kinds.ts';
 import { registeredRunnerId } from '../core/runner-registry.ts';
 
 export type DelegationManager = Pick<RunManager,
-  | 'acknowledgeInbox' | 'awaitRunTermination' | 'canClaimInboxInput'
+  | 'acknowledgeInbox' | 'answerPendingQuestion' | 'awaitRunTermination' | 'canClaimInboxInput'
   | 'cancelPeerWait' | 'cancelWorkerWait' | 'claimWorkerCleanup' | 'continueRun'
   | 'deliverConversationInput' | 'enqueueOwnedRun' | 'isActive' | 'pauseWorkerCleanup'
   | 'previewHost' | 'reconcileWorkerWaits' | 'recoverWorkerCleanup' | 'registerPeerWait'
@@ -320,18 +324,66 @@ export class DelegationService {
   private projects = new Map<string, DelegationProject>();
   private serial = new Map<string, Promise<unknown>>();
   private cleanups = new Map<string, WorkerCleanupPort>();
+  private lifecycleSubscriptions = new Map<string, () => void>();
   constructor(private readonly cleanup?: WorkerCleanupFactory) {}
   registerProject(project: DelegationProject): () => void {
     const existing = this.projects.get(project.id);
     if (existing?.store === project.store && existing.manager === project.manager) return () => {};
     this.cleanups.get(project.id)?.detach();
+    this.lifecycleSubscriptions.get(project.id)?.();
     existing?.manager.pauseWorkerCleanup();
     this.projects.set(project.id, project);
+    // Close any legacy pre-E5 `worker-question-routed` RequestOutcome when the asking task's
+    // pending ask is answered directly by an operator or closed unanswered.
+    const unsubscribe = project.store.lifecycle.subscribe({
+      'run.event': ({ runId, event }) => {
+        if (event.type === 'human-input-delivered' && event.source !== 'parent' && typeof event.askSeq === 'number') {
+          this.closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, 'completed-without-reply');
+        } else if (event.type === 'human-ask-closed' && typeof event.askSeq === 'number') {
+          this.closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, event.reason === 'parent-stopped' ? 'parent-stopped' : 'completed-without-reply');
+        }
+      },
+    });
+    this.lifecycleSubscriptions.set(project.id, unsubscribe);
     // The port stays for the manager's life: a manager whose project detached still settles the worker runs it holds.
     project.manager.setWorkerWorkspaces(workerWorkspacePort);
     if (this.cleanup) this.cleanups.set(project.id, this.cleanup(project, () => this.projects.get(project.id) === project,
       (key, operation) => this.serialized(key, operation)));
-    return () => { if (this.projects.get(project.id) === project) { this.cleanups.get(project.id)?.detach(); project.manager.pauseWorkerCleanup(); this.projects.delete(project.id); this.cleanups.delete(project.id); } };
+    return () => {
+      if (this.projects.get(project.id) === project) {
+        this.cleanups.get(project.id)?.detach();
+        this.lifecycleSubscriptions.get(project.id)?.();
+        this.lifecycleSubscriptions.delete(project.id);
+        project.manager.pauseWorkerCleanup();
+        this.projects.delete(project.id);
+        this.cleanups.delete(project.id);
+      }
+    };
+  }
+  private closeLegacyRoutedQuestionOutcome(store: RunStore, runId: string, askSeq: number, reason: 'parent-stopped' | 'completed-without-reply'): void {
+    const run = store.getRun(runId);
+    if (run?.delegation?.role !== 'worker') return;
+    const rootId = run.delegation.parentRunId;
+    const root = store.getRun(rootId);
+    if (root?.delegation?.role !== 'root' || historyDeleting(root)) return;
+    const state = root.delegation.conversation;
+    if (!state) return;
+    const requestId = uuidFrom(`worker-question:${runId}:${askSeq}`);
+    if (!state.messages.some(message => message.id === requestId && !!message.question)) return;
+    if (state.outcomes.some(outcome => outcome.requestId === requestId)) return;
+    const status: RequestOutcome['status'] = reason === 'parent-stopped'
+      ? (root.status === 'failed' ? 'failed' : root.status === 'cancelled' || root.stopping ? 'cancelled' : 'completed-without-reply')
+      : 'completed-without-reply';
+    try {
+      store.commitConversation(rootId, {
+        ...state,
+        outcomes: [...state.outcomes, { requestId, status, observedAt: new Date().toISOString() }],
+      });
+      const updated = store.getRun(rootId);
+      if (updated) projectConversationEvents(store, updated);
+    } catch (error) {
+      console.warn(`[hsq] legacy routed question outcome not closed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   /** Called only after manager recovery, when persisted destroy intents may be retried. */
   armDestroyRetries(projectId: string): void { this.cleanups.get(projectId)?.armAfterRecovery(); }
@@ -510,6 +562,9 @@ export class DelegationService {
     // An answer the worker can no longer receive (stopping, stopped, destroyed) would record
     // the question as replied while nothing delivers it; the human answers it instead.
     if (answering && !enqueue) throw new DelegationPolicyError('incompatible_state', 'The worker can no longer receive this answer; its question goes back to the human');
+    if (answering && project.store.transcriptFacts.transcriptFacts(recipient.id).pendingAsk?.routedMessageId !== original.id) {
+      throw new DelegationPolicyError('stale_question', 'Question is no longer open');
+    }
     assertConversationCapacity(state, pair, request.kind, enqueue, request.kind === 'reply' && !settled, answering);
     const replied = withReplyOutcome(ledger, root.id, state, request, settled, now);
     const input = sendInput(pair, root, message, requestHash, now);
@@ -867,6 +922,29 @@ export class DelegationService {
     // `parentRunId` names the family record, as every agent input of a family does.
     const state = project.manager.steerWorker(worker.id, { id: randomUUID(), source: 'agent', parentRunId: familyRecordOf(worker, id => project.store.getRun(id))?.id ?? caller.runId, text: request.text, createdAt: new Date().toISOString() });
     return { workerId: worker.id, state };
+  }
+  async answer(caller: Caller, params: WorkerParams, value: WorkerAnswerRequest): Promise<WorkerAnswerResult> {
+    const request = workerAnswerRequestSchema.parse(value);
+    const project = this.context(caller);
+    const { workerId } = workerParamsSchema.parse(params);
+    const supervisor = project.store.getRun(caller.runId);
+    const target = project.store.getRun(workerId);
+    authorizeSupervisorAnswer(caller, target, supervisor, project.id);
+    if (project.store.redaction.containsSessionSecret(request.text)) {
+      throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
+    }
+    const result = project.manager.answerPendingQuestion(target!.id, {
+      text: request.text,
+      source: 'parent',
+      askSeq: request.askSeq,
+      ...(request.id === undefined ? {} : { answerInputId: request.id }),
+    });
+    if (!result.ok) {
+      if (result.code === 'stale_question') throw new DelegationPolicyError('stale_question', result.error);
+      if (result.code === 'not_found') throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
+      throw new DelegationPolicyError('incompatible_state', result.error);
+    }
+    return { workerId: target!.id, askSeq: result.askSeq, state: result.state };
   }
   async stop(caller: Caller, params: WorkerParams) {
     const { project, worker } = this.target(caller, params, 'stop');

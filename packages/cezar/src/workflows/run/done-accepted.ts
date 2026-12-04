@@ -5,6 +5,7 @@ import type { ActiveRun } from '../active-run.ts';
 import { chargesBudget, resolvedWaits, waitInputId, waitResultText } from '../waits.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';
 import { acceptedDoneHolds } from './turn-settler.ts';
+import { isSupervisorQuestionNotice } from './worker-questions.ts';
 
 /**
  * Reads of the accepted-done record (`RunRecord.doneAccepted`, ADR 0064,
@@ -17,6 +18,7 @@ import { acceptedDoneHolds } from './turn-settler.ts';
  *  family, or the parent's instruction to its worker. A progress note, a reply and a lifecycle
  *  observation ask nothing. */
 function instruction(input: AgentInput): string | undefined {
+  if (isSupervisorQuestionNotice(input)) return 'a supervised task question';
   if (input.source !== 'agent') return undefined;
   if (!input.conversation) return 'a new instruction from the parent';
   // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind

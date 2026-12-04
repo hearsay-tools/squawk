@@ -279,7 +279,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     retireUnreadParentQuestion: (id, request) => modules.workerQuestions.retireUnreadParentQuestion(id, request),
     deleteUnreadInput: (id, input) => { host.active.get(id)?.inputState.forgetUnreadInput(input); },
     updatePendingHumanAsk: (id, value) => { const state = host.active.get(id); if (state) transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: value }); },
-  }, MAX_AUTO_CONTINUES);
+  }, MAX_AUTO_CONTINUES, modules.memory);
   modules.familyReconciler = new FamilyReconciler(context, {
     get waitEngine() { return modules.waitEngine; },
     reapTerminalScratch: id => modules.runSettlement.reapTerminalScratch(id),

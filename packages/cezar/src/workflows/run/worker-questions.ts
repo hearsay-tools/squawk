@@ -22,6 +22,7 @@ import { WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts
 import { historyDeletionPending, rootFinishRequested } from './run-guards.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { pendingHumanAskSeq, hasPendingHumanAsk } from './pending-ask-facts.ts';
+import type { RunMemory } from './run-memory.ts';
 
 interface WorkerQuestionsHost {
   active(id: string): ActiveRun | undefined;
@@ -56,8 +57,96 @@ export interface QuestionAnswer { askSeq: number; input: AgentInput; source: Que
 export const WORKER_FALLBACK_QUESTION = (workerId: string) => `Worker ${workerId} ended its turn without waiting on anything or finishing. Reply with what it should do next.`;
 export const WORKER_FALLBACK_HEADER = 'Worker idle';
 
+/** Prefix of a schema-16 `source: 'lifecycle'` supervisor question notice (hearsay-tools/squawk#4779). */
+export const SUPERVISOR_QUESTION_NOTICE_PREFIX = 'Your supervised task ';
+
+/** Deterministic ID of the supervisor's `source: 'lifecycle'` inbox notice for an ask. */
+export function questionNoticeId(taskId: string, askSeq: number): string {
+  return uuidFrom(`supervisor-question:${taskId}:${askSeq}`);
+}
+
+/** Indexed projection ID on the asking task once its supervisor notice is recorded. */
+export function questionNoticeProjectionId(askSeq: number): string {
+  return `supervisor-question-notified:${askSeq}`;
+}
+
+/** Deterministic ID of the supervisor's answer input queued on the asking task. */
+export function questionAnswerInputId(taskId: string, askSeq: number): string {
+  return uuidFrom(`supervisor-answer:${taskId}:${askSeq}`);
+}
+
+/** Format the supervisor notice carried in an existing schema-16 `source: 'lifecycle'` AgentInput. */
+export function formatSupervisorQuestionNotice(taskId: string, askSeq: number, request: AskRequest): string {
+  const lines = [`${SUPERVISOR_QUESTION_NOTICE_PREFIX}${taskId} is waiting for your answer (ask ${askSeq}):`];
+  if (request.context !== undefined) lines.push('Context:', request.context, '');
+  request.questions.forEach((question, index) => {
+    const hint = !question.options ? ' (open question: answer in your own words)' : question.multiSelect ? ' (choose one or more)' : '';
+    lines.push(`${index + 1}. [${question.header}] ${question.question}${hint}`);
+    for (const option of question.options ?? []) lines.push(`   - ${option.label}${option.description ? `: ${option.description}` : ''}`);
+  });
+  const format = request.questions.map(question => `${question.header}: ${question.options ? '<option>' : '<your answer>'}`).join('\n');
+  lines.push(`Answer with one line per question, exactly as the task reads a human answer:\n${format}`);
+  lines.push(commandText(`Answer it with: cez worker answer ${taskId} --ask ${askSeq} '<answer>'`));
+  lines.push('If you cannot decide, ask the human with your own question, then answer with their decision.');
+  return lines.join('\n');
+}
+
+/** True when `input` is a schema-16 lifecycle notice for a supervised task's pending ask. */
+export function isSupervisorQuestionNotice(input: AgentInput): boolean {
+  return input.source === 'lifecycle' && input.purpose === undefined && input.text.startsWith(SUPERVISOR_QUESTION_NOTICE_PREFIX);
+}
+
 export class WorkerQuestions {
-  constructor(private readonly context: RunModuleContext, private readonly host: WorkerQuestionsHost, private readonly maxAutoContinues: number) {}
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly host: WorkerQuestionsHost,
+    private readonly maxAutoContinues: number,
+    private readonly memory?: RunMemory,
+  ) {}
+
+  protected recordActiveNotice(taskId: string, supervisorId: string, noticeId: string): void {
+    this.memory?.write(taskId, 'questionNotice', { supervisorId, noticeId });
+  }
+
+  /** Retire an unread supervisor question notice for `taskId` (and optionally a specific `askSeq`). */
+  retireQuestionNotice(taskId: string, askSeq?: number, supervisorId?: string): void {
+    const tracked = this.memory?.read(taskId, 'questionNotice');
+    const run = this.context.store.getRun(taskId);
+    const targetSupervisorId = supervisorId ?? supervisorIdOf(run) ?? tracked?.supervisorId;
+    const seq = askSeq ?? this.context.store.transcriptFacts.transcriptFacts(taskId).pendingAsk?.seq;
+    const noticeIds = new Set<string>();
+    if (tracked && (!targetSupervisorId || tracked.supervisorId === targetSupervisorId)) noticeIds.add(tracked.noticeId);
+    if (seq !== undefined) noticeIds.add(questionNoticeId(taskId, seq));
+    if (targetSupervisorId) {
+      for (const noticeId of noticeIds) {
+        try { this.host.retireUnreadParentQuestion(targetSupervisorId, noticeId); }
+        catch (error) { console.warn(`[hsq] supervisor question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
+      }
+    }
+    this.memory?.write(taskId, 'questionNotice', undefined);
+  }
+
+  /** Retire any unread supervisor notice left behind when an asking task row is deleted. */
+  onRunDeleted(runId: string): void {
+    const tracked = this.memory?.read(runId, 'questionNotice');
+    if (tracked) {
+      try { this.host.retireUnreadParentQuestion(tracked.supervisorId, tracked.noticeId); }
+      catch (error) { console.warn(`[hsq] deleted task question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
+      this.memory?.write(runId, 'questionNotice', undefined);
+      return;
+    }
+    // Fallback after a restart before recovery populated `questionNotice`: scan live runs for an
+    // unread lifecycle notice naming this deleted task.
+    const prefix = `${SUPERVISOR_QUESTION_NOTICE_PREFIX}${runId} is waiting for your answer`;
+    for (const candidate of this.context.store.queries.listRuns()) {
+      for (const input of candidate.agentInputs ?? []) {
+        if (input.source === 'lifecycle' && input.purpose === undefined && !input.consumedAt && input.text.startsWith(prefix)) {
+          try { this.host.retireUnreadParentQuestion(candidate.id, input.id); }
+          catch (error) { console.warn(`[hsq] deleted task question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
+        }
+      }
+    }
+  }
 
   /** A worker's pending question goes to its owning parent as a conversation request (#505). The
    * worker still parks on its ask; only the parent's reply answers it. A question with no live
@@ -162,15 +251,17 @@ export class WorkerQuestions {
   }
 
   /** The answers queued for the worker's pending question that it has not taken: the parent's
-   *  replies to the routed question, and Squawk's answer when it was not delivered. */
+   *  replies to the routed question, a supervisor `worker answer` input, and Squawk's answer when it was not delivered. */
   private queuedAnswerIds(workerId: string): string[] {
     const ask = this.context.store.transcriptFacts.transcriptFacts(workerId).pendingAsk;
     const routedId = ask?.routedMessageId;
+    const directAnswerId = ask ? questionAnswerInputId(workerId, ask.seq) : undefined;
     const cezar = ask ? this.undeliveredAnswerId(workerId, ask.seq) : undefined;
     // The worker's own routing marker names the request, so a parent ledger that cannot be read
     // hides no reply to it.
     return (this.context.store.getRun(workerId)?.agentInputs ?? []).filter(input => !input.consumedAt &&
-      ((routedId !== undefined && input.conversation?.kind === 'reply' && input.conversation.requestId === routedId) ||
+      ((directAnswerId !== undefined && input.id === directAnswerId && input.source === 'agent' && !input.conversation) ||
+        (routedId !== undefined && input.conversation?.kind === 'reply' && input.conversation.requestId === routedId) ||
         (input.id === cezar && input.purpose === 'undelivered-question'))).map(input => input.id);
   }
 
@@ -327,22 +418,29 @@ export class WorkerQuestions {
   /** The one reader of what answers a worker's pending question (hearsay-tools/cezarion#2410):
    *  waking, delivering, reopening and recording an answer all read it here. */
   pendingAnswer(runId: string): QuestionAnswer | undefined {
+    const run = this.context.store.getRun(runId);
+    const ask = supervisorIdOf(run) !== undefined ? this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk : undefined;
+    if (ask) {
+      const directId = questionAnswerInputId(runId, ask.seq);
+      const direct = run?.agentInputs?.find(entry => !entry.deliveredAt && entry.id === directId && entry.source === 'agent' && !entry.conversation);
+      if (direct) return { askSeq: ask.seq, input: direct, source: 'parent' };
+    }
     const routed = this.routedAsk(runId);
     if (routed) {
-      const input = this.context.store.getRun(runId)?.agentInputs?.find(entry => !entry.deliveredAt && answersQuestion(routed.message, entry));
+      const input = run?.agentInputs?.find(entry => !entry.deliveredAt && answersQuestion(routed.message, entry));
       if (input) return { askSeq: routed.askSeq, input, source: 'parent' };
     }
     // Squawk's answer stands whether or not the parent's ledger can be read again.
-    const ask = this.context.store.getRun(runId)?.delegation?.role === 'worker' ? this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk : undefined;
     const input = ask && !ask.fallback ? this.undeliveredAnswer(runId, ask.seq) : undefined;
     return ask && input && !input.deliveredAt ? { askSeq: ask.seq, input, source: 'cezar' } : undefined;
   }
 
   /** Who sent `input` as the answer to the worker's pending question; undefined when it is no answer. */
   answerSource(runId: string, input: AgentInput): QuestionAnswerSource | undefined {
+    const ask = this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk;
+    if (ask && input.id === questionAnswerInputId(runId, ask.seq) && input.source === 'agent' && !input.conversation) return 'parent';
     const routed = this.routedAsk(runId);
     if (routed && answersQuestion(routed.message, input)) return 'parent';
-    const ask = this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk;
     return ask && input.purpose === 'undelivered-question' && input.id === this.undeliveredAnswerId(runId, ask.seq) ? 'cezar' : undefined;
   }
 

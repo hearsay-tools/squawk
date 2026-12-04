@@ -26,6 +26,7 @@ export const continueSchema = z.object({
   model: z.string().max(200).optional(),
   /** Reasoning-effort pin (legacy reference 45). Omitted keeps the run's pin; empty string clears it. */
   effort: z.string().max(32).optional(),
+  askSeq: z.number().int().nonnegative().optional(),
 });
 
 // `POST /api/runs/:id/archive` (legacy reference 429) — no body archives; `{archived:false}`
