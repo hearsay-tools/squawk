@@ -575,7 +575,7 @@ function TableCell({
     case 'diff':
       return (
         <div role="cell" data-column-id="diff" className="text-xs">
-          {model.diffStat ? <DiffStat stat={model.diffStat} /> : <span className="text-soft-foreground">—</span>}
+          {model.diffStat ? <DiffStat stat={model.diffStat} compact /> : <span className="text-soft-foreground">—</span>}
         </div>
       )
     case 'reference':

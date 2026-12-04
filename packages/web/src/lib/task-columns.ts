@@ -114,7 +114,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'left',
-    width: '64px',
+    width: '136px',
     icon: 'reference',
   },
   {
