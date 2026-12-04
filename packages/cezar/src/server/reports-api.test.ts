@@ -645,8 +645,9 @@ describe('project reports', () => {
       const metaPath = join(toDir, 'metadata.json');
       writeFileSync(metaPath, JSON.stringify({ ...JSON.parse(readFileSync(metaPath, 'utf8')), id: targetId, createdAt: tiedStamp }));
     }
-    await page(`?runId=${tied.id}`);
+    store.persistence.flush();
     setRunStatus(store, tied.id, RUN_STATUS.done); store.persistence.flush();
+    expect((await page(`?runId=${tied.id}`)).reports.map(r => r.id)).toEqual([id(6), id(5), id(4), id(3), id(2)]);
     rmSync(join(artifactDirectory(dataDir, tied.id), id(4), 'content'));
     const seen: string[] = [];
     let cursor: string | null = null;
