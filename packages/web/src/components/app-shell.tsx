@@ -308,7 +308,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace !== null} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -342,18 +342,21 @@ function DesktopBreadcrumb({ breadcrumb, repo, label }: {
  * inside main; shrinking that viewport keeps it reachable without an overlay. On a list screen
  * below `md` it also carries the tab bar.
  */
-function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, repo }: {
+function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, workspace, repo }: {
   showTabBar: boolean
   items: NavItem[]
   activeTo: string | null
   mobileProjects?: MobileProjectNav | null | undefined
   currentProjectId: string | null
+  /** A global route: Tasks counts and opens the whole workspace. */
+  workspace: boolean
   repo: RepoChip | null
 }) {
-  // A global route has no project of its own, so its Tasks badge counts the whole workspace.
-  const signal = currentProjectId !== null
-    ? mobileProjects?.signals?.get(currentProjectId)
-    : (elsewhereSignal(mobileProjects, null) ?? undefined)
+  // A global route has no project of its own, so its Tasks badge counts the whole workspace and
+  // its Tasks tab opens All tasks, the list that holds every task the badge counts.
+  const signal = workspace
+    ? (elsewhereSignal(mobileProjects, null) ?? undefined)
+    : currentProjectId !== null ? mobileProjects?.signals?.get(currentProjectId) : undefined
   return (
     <div
       data-slot="composer"
@@ -371,6 +374,7 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
             items={items}
             activeTo={activeTo}
             signal={signal}
+            workspace={workspace}
             projectName={mobileProjects?.projects.find((project) => project.id === currentProjectId)?.name ?? repo?.name ?? null}
           />
         </div>

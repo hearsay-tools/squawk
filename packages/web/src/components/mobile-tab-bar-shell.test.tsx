@@ -65,9 +65,33 @@ describe('AppShell mobile tab bar (#621)', () => {
     'badges Tasks with the workspace needs-you total on the global route %s (hearsay-tools/squawk#4882)',
     (entry) => {
       renderShell(entry)
-      expect(tabBar()!.querySelector('[data-tab="/"] [data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('9')
+      const tasks = tabBar()!.querySelector('[data-tab="/"]')!
+      expect(tasks.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('9')
+      // The tab opens All tasks, which lists every task the workspace badge counts, never one
+      // project's list (pre-PR review B1).
+      expect(tasks.getAttribute('href')).toBe('/tasks')
     },
   )
+
+  it('opens All tasks from a global route even when the shown project is idle and only another project waits', () => {
+    renderShell('/tools', {
+      mobileProjects: {
+        ...projects,
+        signals: new Map([
+          ['cezarion', { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
+          ['other', { needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
+        ]),
+      },
+    })
+    const tasks = tabBar()!.querySelector('[data-tab="/"]')!
+    expect(tasks.querySelector('[data-slot="attention-count"]')!.getAttribute('data-count')).toBe('1')
+    expect(tasks.getAttribute('href')).toBe('/tasks')
+  })
+
+  it('keeps the Tasks tab on the project list on a project route', () => {
+    renderShell('/p/cezarion/activity')
+    expect(tabBar()!.querySelector('[data-tab="/"]')!.getAttribute('href')).toBe('/p/cezarion/')
+  })
 
   it('gates the GitHub tab on the forge', () => {
     renderShell('/p/cezarion/', { forgeAvailable: false })

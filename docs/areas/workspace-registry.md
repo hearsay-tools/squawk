@@ -402,7 +402,7 @@ attention badge (hearsay-tools/squawk#4882): a counter for the most urgent state
 (needs you, failed, working, finished) and a dot for the next. Its accessible name and,
 where a row has room, its state words list every count. The phone's Tasks tab counts
 needs you and failed only: the current project's on a project route, the whole
-workspace's on a global route.
+workspace's on a global route, where the tab opens All tasks (`/tasks`).
 Pins stay first within their status section and do not spend the default ten-row
 budget; Finished takes priority over Working when that budget fills up. Each
 section starts expanded and folds independently using its heading (click, Enter

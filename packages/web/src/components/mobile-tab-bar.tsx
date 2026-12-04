@@ -29,6 +29,7 @@ export function MobileTabBar({
   items,
   activeTo,
   signal,
+  workspace = false,
   projectName,
 }: {
   items: readonly NavItem[]
@@ -36,6 +37,9 @@ export function MobileTabBar({
   /** The current project's signal, or the workspace total on a global route; undefined while
    *  unknown. */
   signal?: ProjectSignal | undefined
+  /** A global route: Tasks opens All tasks (`/tasks`), where every task its badge counts is
+   *  listed, rather than a project's list. */
+  workspace?: boolean | undefined
   projectName?: string | null | undefined
 }) {
   const [moreOpen, setMoreOpen] = React.useState(false)
@@ -77,7 +81,7 @@ export function MobileTabBar({
           return (
             <Link
               key={item.to}
-              to={item.to}
+              to={workspace && item.to === '/' ? '/tasks' : item.to}
               data-tab={item.to}
               aria-current={active ? 'page' : undefined}
               className={tabClass(active)}
