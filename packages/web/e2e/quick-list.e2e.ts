@@ -1609,7 +1609,8 @@ describe('archive from the sidebar (#780)', () => {
         const surface = mobile ? '[data-slot="drawer-tasks"]' : desktop
         const toggle = `${surface} [data-bucket="Finished"] [data-slot="section-toggle"]`
         expect(browser.waitForValue(`document.querySelector('${toggle}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-        if (mobile) browser.waitForValue(`(() => { const el = document.querySelector('${surface}'); el.scrollIntoView({ block: 'start' }); const toggle = el.querySelector('[data-bucket="Finished"] [data-slot="section-toggle"]'); const r = toggle.getBoundingClientRect(); const scroller = el.closest('[data-slot="drawer-scroll"]').getBoundingClientRect(); return r.top >= scroller.top && r.bottom <= scroller.bottom; })()`)
+        // Finished is the last section (hearsay-tools/squawk#4883), below the 360px drawer's fold: scroll the toggle itself.
+        if (mobile) browser.waitForValue(`(() => { const el = document.querySelector('${surface}'); const toggle = el.querySelector('[data-bucket="Finished"] [data-slot="section-toggle"]'); toggle.scrollIntoView({ block: 'center' }); const r = toggle.getBoundingClientRect(); const scroller = el.closest('[data-slot="drawer-scroll"]').getBoundingClientRect(); return r.top >= scroller.top && r.bottom <= scroller.bottom; })()`)
         settleVisual(browser, surface, { theme: variant.theme })
         const facts = browser.waitForValue<{ height: number; count: string; unread: boolean }>(`(() => { const el = document.querySelector('${toggle}'); return { height: el.getBoundingClientRect().height, count: el.getAttribute('aria-label'), unread: !!el.querySelector('[aria-label="unread"]') }; })()`)
         expect(facts.count).toBe('Finished 3')
