@@ -85,12 +85,14 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealCapabilities } = await import('./core/capability-registry.ts');
   const { sealForges } = await import('./core/forge-registry.ts');
   const { sealCompletionObligations } = await import('./core/completion-obligation-registry.ts');
+  const { registerDelegationCompletionObligations } = await import('./delegation/completion-obligations.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
   registerBuiltInLaunchParts();
   registerBuiltInStepKinds();
   registerBuiltInTools();
   registerBuiltInWaitKinds();
+  registerDelegationCompletionObligations();
   await (bundledRunnersLoad ??= bundledRunnersDir === undefined
     ? loader.loadBundledRunners()
     : loader.loadBundledRunners(bundledRunnersDir, { allowEmpty: true }));

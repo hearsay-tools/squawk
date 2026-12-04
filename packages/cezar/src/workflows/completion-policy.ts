@@ -1,34 +1,44 @@
 import { commandText } from '../home/command.ts';
 import { transitionTurnBoundary } from './run/turn-boundary.ts';
-import type { SquawkDoneAnswer, ConversationMessage } from '@open-mercato/cezar-contract';
+import type { DoneErrorCode, SquawkDoneAnswer } from '@open-mercato/cezar-contract';
 import { WAIT_MESSAGE_MAX } from '@open-mercato/cezar-contract/wait-limits';
 import type { RunRecord, RunStore } from '../runs/store.ts';
-import { rootsAwaitingPeer } from '../delegation/conversations.ts';
-import { holdsCompletionGate } from '../runs/supervised.ts';
-import { familyRecordOf } from '../runs/task-rights.ts';
 import { retiredFinishPatch } from '../runs/run-exits.ts';
 import type { ActiveRun } from './active-run.ts';
 
 type DoneRefusal = Extract<SquawkDoneAnswer, { ok: false }>;
 export type CompletionRefusal = {
-  code: Extract<DoneRefusal['code'], 'worker_questions' | 'workers_outstanding' | 'workers_uncollected' | 'requests_outstanding' | 'requests_unanswered'>;
-  message: string; workers: NonNullable<DoneRefusal['workers']>; liveWorkerIds: string[]; requestIds?: string[];
+  code: DoneErrorCode;
+  message: string;
+  workers: NonNullable<DoneRefusal['workers']>;
+  liveWorkerIds: string[];
+  requestIds?: string[];
+  oncePerCycle?: boolean;
+  registerAutoWait?: () => void;
 };
 
-/** Read-only completion policy. The manager carries out nudges, waits and settlement. */
-export function rootCompletionRefusal({ questions, blockers, requests, incomingRefused }: {
-  questions: { workerId: string; messageId: string }[];
+/** Read-only core completion policy for supervised tasks. Feature obligations evaluate via `CompletionObligationRegistry`. */
+export function rootCompletionRefusal({ questions, blockers }: {
+  questions: { workerId: string; messageId?: string | undefined }[];
   blockers: { workerId: string; reason: string }[];
-  requests: ReturnType<typeof openCompletionRequests>;
-  incomingRefused: boolean;
 }): CompletionRefusal | undefined {
   // Every command spelled out while it fits the contract's bound, else the general form:
   // `workers` still lists each worker.
   const fit = (full: string, general: string) => full.length <= WAIT_MESSAGE_MAX ? full : general;
   if (questions.length) {
-    return { code: 'worker_questions', message: fit(commandText(`Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`cez message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call cezar_done again.`),
-      commandText(`Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`cez message inbox\` shows each question. Answer each (\`cez message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call cezar_done again.`)),
-    workers: questions.map(q => ({ worker_id: q.workerId, reason: 'question' })), liveWorkerIds: [] };
+    const allRouted = questions.every((q): q is { workerId: string; messageId: string } => q.messageId !== undefined);
+    const full = allRouted
+      ? commandText(`Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`cez message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call cezar_done again.`)
+      : `Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each, then call cezar_done again.`;
+    const general = allRouted
+      ? commandText(`Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`cez message inbox\` shows each question. Answer each (\`cez message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call cezar_done again.`)
+      : `Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each, then call cezar_done again.`;
+    return {
+      code: 'worker_questions',
+      message: fit(full, general),
+      workers: questions.map(q => ({ worker_id: q.workerId, reason: 'question' })),
+      liveWorkerIds: [],
+    };
   }
   const live = blockers.filter(b => b.reason === 'outstanding').map(b => b.workerId);
   if (live.length) {
@@ -42,18 +52,20 @@ export function rootCompletionRefusal({ questions, blockers, requests, incomingR
       `${uncollected.length} settled worker results are not collected yet; \`workers\` lists them. Collect each (\`worker collect <worker-id>\`), then call cezar_done again.`),
     workers: uncollected.map(worker_id => ({ worker_id, reason: 'uncollected' })), liveWorkerIds: [] };
   }
-  if (requests.sent.length) return {
-    code: 'requests_outstanding', message: sentRequestInstructions(requests.sent), workers: [], liveWorkerIds: [], requestIds: requests.sent.map(request => request.id),
-  };
-  if (requests.incoming.length && !incomingRefused) return {
-    code: 'requests_unanswered', message: incomingRequestInstructions(requests.incoming), workers: [], liveWorkerIds: [],
-  };
   return undefined;
 }
 
 /** Tool answers and delivered nudges count once in the same completion cycle. */
 export function recordRequestRefusal(state: ActiveRun, refusal: CompletionRefusal, tool = false): void {
-  transitionTurnBoundary(state, { kind: 'completion-refusal', phase: 'record', session: state.liveSession.session, code: refusal.code, tool });
+  transitionTurnBoundary(state, {
+    kind: 'completion-refusal',
+    phase: 'record',
+    session: state.liveSession.session,
+    code: refusal.code,
+    tool,
+    ...(refusal.oncePerCycle ? { oncePerCycle: true } : {}),
+    ...(refusal.requestIds?.length || refusal.registerAutoWait ? { hasAutoWait: true } : {}),
+  });
 }
 
 
@@ -61,39 +73,6 @@ export function recordRequestRefusal(state: ActiveRun, refusal: CompletionRefusa
  *  answers a refusal nudge, so its blocked done gets a fresh nudge rather than the second step. */
 export function startCompletionCycle(state: ActiveRun): void {
   transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'completion-cycle', session: state.liveSession.session });
-}
-
-
-/**
- * The open requests a run's completion answers for: the ones it sent and the ones sent to it, in
- * its family's ledger, and for the task that holds that ledger the peer requests that await it.
- * Read for every run the completion gate holds (`holdsCompletionGate`); a worker that supervises
- * nobody has no gate and reads none. Only named ledgers are read; incoming peer requests live in
- * their sender's ledger.
- */
-export function openCompletionRequests(store: RunStore, runId: string) {
-  const run = store.getRun(runId);
-  const family = familyRecordOf(run, id => store.getRun(id));
-  if (!family || !holdsCompletionGate(run, family)) return { sent: [], incoming: [] };
-  const requests = (family.id === runId ? [runId, ...rootsAwaitingPeer(store, runId)] : [family.id]).flatMap(id => {
-    const root = store.getRun(id);
-    const conversation = root?.delegation?.role === 'root' ? root.delegation.conversation : undefined;
-    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
-    return conversation?.messages.filter(message => message.kind === 'request' && message.state === 'accepted' &&
-      !conversation.outcomes.some(outcome => outcome.requestId === message.id)) ?? [];
-  });
-  return { sent: requests.filter(request => request.senderRunId === runId), incoming: requests.filter(request => request.recipientRunId === runId) };
-}
-
-export function sentRequestInstructions(requests: ConversationMessage[]): string {
-  return commandText(`Requests are still open: ${requests.map(request => `${request.id} to ${request.recipientRunId} (deadline ${request.deadline})`).join(', ')}. Wait with \`cez message wait --request <UUID>\`, then end your turn, or cancel a request you no longer need with \`cez message cancel-request <UUID>\`.`);
-}
-
-/** As with worker refusals, bound the text while the gate retains every obligation. */
-export function incomingRequestInstructions(requests: ConversationMessage[]): string {
-  const shown = requests.slice(0, 40);
-  const omitted = requests.length - shown.length;
-  return `Requests are unanswered: ${shown.map(request => `${request.id} from ${request.senderRunId}`).join(', ')}. ${omitted ? `${omitted} more incoming requests omitted. ` : ''}Reply to each (a short refusal counts), or call cezar_done again to finish without replying. ${commandText('Read history with `cez message conversation <sender>`.')}`;
 }
 
 /** Terminal publication retires the accepted Finish intent in the same run write. */

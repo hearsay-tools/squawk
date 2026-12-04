@@ -6,7 +6,8 @@ import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
 import type { RunLookup, RunWrites, TranscriptFactsPort } from '../../runs/ports.ts';
 import { doneErrorMessage, doneInputPendingMessage } from '../../ci-wait/errors.ts';
-import { openCompletionRequests, recordRequestRefusal, startCompletionCycle, type CompletionRefusal } from '../completion-policy.ts';
+import { hasFinishablePendingObligations } from '../../core/completion-obligation-registry.ts';
+import { recordRequestRefusal, startCompletionCycle, type CompletionRefusal } from '../completion-policy.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
 import { chargesBudget, openWaitList, openWaits, resolvedWaits, waitInputId } from '../waits.ts';
@@ -24,6 +25,7 @@ import { activeDeliveryIds, factsAtDone, owedAtDone, selectDeliverableAtDone } f
 import type { TurnNudges } from './turn-nudges.ts';
 import type { RunLine } from './run-line.ts';
 import { isFamilyRecord, receiptsOf } from '../../runs/task-rights.ts';
+import { supervisedRunsOf } from '../../runs/supervised.ts';
 
 interface RunFinishHost {
   move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
@@ -184,11 +186,13 @@ export class RunFinish {
    *  queued for a closed session, or a pending human question that parks for the user. */
   completionGate(runId: string): 'accept' | 'held' | CompletionRefusal {
     let parent = this.context.store.getRun(runId);
-    if (!completionGateReads.gatesCompletion(this.context, parent)) return 'accept';
-    // A late success callback has no authority to reopen a stopped/reviewing root.
-    if (['done', 'review', 'failed', 'cancelled'].includes(parent.status)) return 'held';
+    if (!parent) return 'accept';
+    const gated = completionGateReads.gatesCompletion(this.context, parent);
+    // A late success callback has no authority to reopen a stopped/reviewing root or gated supervisor.
+    if (['done', 'review', 'failed', 'cancelled'].includes(parent.status)) return gated ? 'held' : 'accept';
     const state = this.completionGateHost.active.get(runId);
-    const pendingAsk = this.familyQuestionPending(runId, receiptsOf(parent).length, state);
+    const hasSupervised = receiptsOf(parent).length > 0 || supervisedRunsOf(this.context.store, runId).length > 0;
+    const pendingAsk = this.familyQuestionPending(runId, hasSupervised, state);
     if (!pendingAsk && this.completionMayPass(runId)) return 'accept';
     if (isFamilyRecord(parent) && parent.delegation.finishRequestedAt) {
       // Legacy accepted Finish cannot strand the new gate behind an execution ban.
@@ -212,10 +216,10 @@ export class RunFinish {
     return 'held';
   }
 
-  /** Only a root with workers keeps its pending question through completion
+  /** Only a task with supervised work keeps its pending question through completion
    *  (hearsay-tools/cezarion#2784): every task is a root once provisioned. */
-  private familyQuestionPending(runId: string, receipts: number, state: ActiveRun | undefined): boolean {
-    if (receipts === 0) return false;
+  private familyQuestionPending(runId: string, hasSupervised: boolean, state: ActiveRun | undefined): boolean {
+    if (!hasSupervised) return false;
     return hasPendingHumanAsk(runId, id => this.completionGateHost.pendingHumanAskSeq(id)) || !!state?.boundary.pendingHumanAsk;
   }
 
@@ -308,7 +312,7 @@ export class RunFinish {
   /** Persist the human's authority before settling obligations or closing a live session. */
   private acceptRootRequestFinish(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!isFamilyRecord(run) || !openCompletionRequests(this.context.store, runId).sent.length) return;
+    if (!isFamilyRecord(run) || !hasFinishablePendingObligations(this.context.store, runId)) return;
     this.context.store.commitDelegation([{ id: runId, delegation: { ...run.delegation, finishRequestedAt: new Date().toISOString() } }]);
     this.host.reconcileWorkerWaits(runId);
   }

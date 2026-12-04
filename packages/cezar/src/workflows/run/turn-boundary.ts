@@ -50,7 +50,7 @@ type BoundaryMutationEvent = Generation & (
   | { kind: 'unread-expired'; phase: 'restore-boundary' | 'restore-ack' }
   | { kind: 'reply-content'; phase: 'received' | 'resumed' }
   | { kind: 'completion-refusal'; phase: 'nudge-delivered' | 'reset-content' }
-  | { kind: 'completion-refusal'; phase: 'record'; code: CompletionRefusal['code']; tool: boolean }
+  | { kind: 'completion-refusal'; phase: 'record'; code: CompletionRefusal['code']; tool: boolean; oncePerCycle?: boolean; hasAutoWait?: boolean }
   | { kind: 'human-wait-opened'; phase: 'prepare' }
   | { kind: 'human-wait-opened'; phase: 'refresh-question'; pending: boolean }
   | { kind: 'wait-wake-admitted'; phase: 'hold-children'; held: boolean | undefined }
@@ -217,8 +217,8 @@ export class BoundaryGroup {
       case 'nudge-delivered': this.#completionNudged = event.session; return;
       case 'reset-content': this.#noWaitNudgeSawContent = false; return;
       case 'record':
-        if (event.code === 'requests_unanswered') this.#incomingRequestRefused = true;
-        if (event.code !== 'requests_outstanding') return;
+        if (event.code === 'requests_unanswered' || event.oncePerCycle) this.#incomingRequestRefused = true;
+        if (event.code !== 'requests_outstanding' && !event.hasAutoWait) return;
         if (event.tool && this.#sentRequestRefused && event.session) this.#requestRefusedDone = event.session;
         this.#sentRequestRefused = true;
         return;

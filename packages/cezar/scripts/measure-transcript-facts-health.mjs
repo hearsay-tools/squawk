@@ -58,6 +58,10 @@ try {
   const { registerBuiltInTools, sealBuiltInTools } = await import(new URL('built-in-tools.js', runtime.url));
   registerBuiltInTools();
   sealBuiltInTools();
+  const { registerDelegationCompletionObligations } = await import(new URL('delegation/completion-obligations.js', runtime.url));
+  const { sealCompletionObligations } = await import(new URL('core/completion-obligation-registry.js', runtime.url));
+  registerDelegationCompletionObligations();
+  sealCompletionObligations();
   const { RunManager } = await import(new URL('workflows/run.js', runtime.url));
   const { acquireCiResources } = await import(new URL('ci-wait/resources.js', runtime.url));
   const { resolveHome } = await import(new URL('home/resolve.js', runtime.url));

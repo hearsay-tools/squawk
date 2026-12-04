@@ -147,6 +147,10 @@ test('installed CLI completes owned-worker lifecycle with lost spawn reply and o
     const { registerBuiltInTools, sealBuiltInTools } = await load('built-in-tools.js') as typeof import('../../src/built-in-tools.ts');
     registerBuiltInTools();
     sealBuiltInTools();
+    const { registerDelegationCompletionObligations } = await load('delegation/completion-obligations.js') as typeof import('../../src/delegation/completion-obligations.ts');
+    const { sealCompletionObligations } = await load('core/completion-obligation-registry.js') as typeof import('../../src/core/completion-obligation-registry.ts');
+    registerDelegationCompletionObligations();
+    sealCompletionObligations();
     const { DelegationController, bundledWorkerInvocation } = await load('delegation/provision.js') as typeof import('../../src/delegation/provision.ts');
     const { productEnvEntries } = await load('core/product-env.js') as typeof import('../../src/core/product-env.ts');
     const { workerCleanups } = await load('delegation/worker-cleanup.js') as typeof import('../../src/delegation/worker-cleanup.ts');

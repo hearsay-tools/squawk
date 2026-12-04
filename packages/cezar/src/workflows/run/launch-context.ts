@@ -15,7 +15,7 @@ import {
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import { maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
-import { openCompletionRequests } from '../completion-policy.ts';
+import { hasPendingCompletionObligations } from '../../core/completion-obligation-registry.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { buildSessionContext, formatSessionContextReport, type SessionContext } from '../../session-context.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -69,7 +69,6 @@ export function agentEnvForStep(...args: Parameters<typeof atStepOpen.agentEnvFo
 export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnapshot | undefined {
   const run = store.getRun(runId);
   if (!run) return undefined;
-  const open = openCompletionRequests(store, run.id);
   const supervisorRunId = supervisorIdOf(run);
   const recordedRunner = atTaskHead.recordedRunner(run);
   return Object.freeze({
@@ -80,7 +79,7 @@ export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnap
     allowMessaging: messagingAllowed(run),
     hasSupervisedTasks: supervisedRunsOf(store, run.id).length > 0,
     ...(run.delegation === undefined ? {} : { delegationRole: run.delegation.role }),
-    hasOpenCompletionRequests: open.sent.length + open.incoming.length > 0,
+    hasOpenCompletionRequests: hasPendingCompletionObligations(store, run),
     hasReceipts: run.delegation?.role === 'root' && run.delegation.receipts.length > 0,
     ...(run.delegation?.role === 'worker' ? { workspace: run.delegation.workspace } : {}),
     maySpawn: maySpawn(run),

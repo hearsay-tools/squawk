@@ -1,3 +1,4 @@
+import './built-in-completion-obligations.testkit.ts';
 import { registerBuiltInLaunchParts, sealBuiltInLaunchParts } from './built-in-launch-parts.ts';
 
 // Importing this module registers and seals the shipped built-in launch parts
