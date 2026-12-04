@@ -192,7 +192,7 @@ answer), sharing `HostSearchUnansweredNotice`
 (`packages/web/src/components/host-search-unanswered.tsx`) to name every host that did not answer.
 At the root cockpit, `useWorkspaceSignals` also reads connected, loaded, non-stale remote host
 counts through incremental `WeakMap`-cached `host-signals.ts` (`O(1)` across `host-usage` ticks) so
-the desktop rail, mobile menu button (`elsewhereSignal`), and mobile drawer count needs-you tasks
+the desktop rail, mobile menu button (`scopedSignal`'s drawer scope), and mobile drawer count needs-you tasks
 across connected hosts while skipping `stale` hosts. Where the root cockpit holds
 the main workspace SSE feed (`topics` transport), `hosts-changed` replaces the 30 s `/api/v1/hosts`
 and `/api/v1/hosts/projects` polls; under a host prefix (`/h/<hostId>/…`), the cockpit keeps the

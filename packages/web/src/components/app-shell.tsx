@@ -8,7 +8,7 @@ import { useLocation, useNavigationType } from 'react-router'
 import { openCommandPalette } from '@/lib/command-palette-events'
 import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
-import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, elsewhereSignal, menuButtonLabel, workspaceTasksSignal, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
+import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import { commandShortcutHint } from '@/lib/use-command-shortcut'
 import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/project-router'
@@ -36,6 +36,7 @@ import {
   writeStoredSidebarWidth,
 } from '@/lib/sidebar-width'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { scopedSignal, tasksTabScope } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 /** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
  *  `md:hidden` / `md:flex` classes below — they are the same breakpoint expressed twice, once
@@ -287,7 +288,7 @@ export function AppShell({
         }} />
 
         <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
-          <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={elsewhereSignal(mobileProjects, currentProjectId)} onTrigger={(button) => { mobileNavTrigger.current = button }} />
+          <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={scopedSignal(mobileProjects, { kind: 'drawer', except: currentProjectId })} onTrigger={(button) => { mobileNavTrigger.current = button }} />
           <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
 
           {banner ? (
@@ -352,11 +353,9 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
   workspace: boolean
   repo: RepoChip | null
 }) {
-  // A global route has no project of its own, so its Tasks tab opens All tasks and its badge
-  // counts exactly the tasks that list holds.
-  const signal = workspace
-    ? (workspaceTasksSignal(mobileProjects) ?? undefined)
-    : currentProjectId !== null ? mobileProjects?.signals?.get(currentProjectId) : undefined
+  // The badge counts exactly the list the tab opens: its project, or All tasks on a global route.
+  const scope = tasksTabScope(currentProjectId, workspace)
+  const signal = scope === null ? undefined : (scopedSignal(mobileProjects, scope) ?? undefined)
   return (
     <div
       data-slot="composer"

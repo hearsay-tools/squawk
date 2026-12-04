@@ -13,6 +13,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { pathnameProjectId, scopeTo } from '@/lib/project-router'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { AttentionBadge } from '@/components/signal-pill'
+import { scopedSignal } from '@/lib/signal-scope'
 import { ProjectStateWords } from '@/components/project-state-words'
 import { RailHostsContent, RailHostsWarning, type RailHostsData } from '@/components/rail-hosts'
 import { projectInitials, projectSignalLabel, type ProjectSignal } from '@/lib/project-signal'
@@ -517,7 +518,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   const sortable = canReorder && onReorder !== undefined && projects.length > 1
   const renderProject = (project: ProjectListEntry, sort?: RailSort) => {
     const Row = expanded ? ExpandedProjectRow : ProjectMark
-    return <Row key={project.id} project={project} signal={signals?.get(project.id)} known={signals !== null}
+    return <Row key={project.id} project={project} signal={scopedSignal({ projects, signals }, { kind: 'project', projectId: project.id }) ?? undefined} known={signals !== null}
       current={project.id === currentProjectId} target={projectTarget(project.id)}
       onSwitchProject={onSwitchProject} onSelectProject={onSelectProject} sort={sort} />
   }

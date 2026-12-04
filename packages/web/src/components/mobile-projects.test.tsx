@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppShell } from '@/components/app-shell'
-import { elsewhereSignal, menuButtonLabel, type MobileProjectNav } from '@/components/mobile-projects'
+import { menuButtonLabel, type MobileProjectNav } from '@/components/mobile-projects'
+import { scopedSignal } from '@/lib/signal-scope'
 import { ThemeProvider } from '@/components/theme-provider'
 import type { ProjectSignal } from '@/lib/project-signal'
 
@@ -93,16 +94,16 @@ const badge = (root: Element) => {
   ]
 }
 
-describe('elsewhereSignal / menuButtonLabel', () => {
+describe('menu button scope / menuButtonLabel', () => {
   it('sums every project but the current one, all four counts', () => {
-    expect(elsewhereSignal(nav(), 'cezarion')).toEqual({ needsYou: 1, failedUnread: 1, inMotion: 2, finishedUnread: 1 })
+    expect(scopedSignal(nav(), { kind: 'drawer', except: 'cezarion' })).toEqual({ needsYou: 1, failedUnread: 1, inMotion: 2, finishedUnread: 1 })
     // A global route has no current project, so every project is elsewhere.
-    expect(elsewhereSignal(nav(), null)).toEqual({ needsYou: 2, failedUnread: 1, inMotion: 5, finishedUnread: 2 })
+    expect(scopedSignal(nav(), { kind: 'drawer', except: null })).toEqual({ needsYou: 2, failedUnread: 1, inMotion: 5, finishedUnread: 2 })
   })
 
   it('is unknown, not zero, until the runs index has loaded', () => {
-    expect(elsewhereSignal(nav({ signals: null }), 'cezarion')).toBeNull()
-    expect(elsewhereSignal(null, 'cezarion')).toBeNull()
+    expect(scopedSignal(nav({ signals: null }), { kind: 'drawer', except: 'cezarion' })).toBeNull()
+    expect(scopedSignal(null, { kind: 'drawer', except: 'cezarion' })).toBeNull()
   })
 
   it('spells the aggregate out, and says plain "Open projects" when all four are zero', () => {

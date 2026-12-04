@@ -13,9 +13,9 @@ import { useTheme } from '@/components/theme-provider'
 import { NEXT_THEME } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { SheetClose } from '@/components/ui/sheet'
-import { getActiveHostId } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
-import { projectInitials, projectSignalParts, sumSignals, type ProjectSignal } from '@/lib/project-signal'
+import { projectInitials, projectSignalParts, type ProjectSignal } from '@/lib/project-signal'
+import { scopedSignal } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 
 /**
@@ -31,43 +31,6 @@ export type MobileProjectNav = {
   signals: ReadonlyMap<string, ProjectSignal> | null
   /** Saved remote hosts from the main server, when any exist. */
   hostsData?: RailHostsData | undefined
-}
-
-/** Every project (local and connected non-stale remote hosts) except the current one, summed. Null while activity is unknown. */
-export function elsewhereSignal(nav: MobileProjectNav | null | undefined, currentProjectId: string | null): ProjectSignal | null {
-  if (!nav?.signals) return null
-  const signals = nav.signals
-  const parts: (ProjectSignal | undefined)[] = nav.projects
-    .filter((project) => project.id !== currentProjectId)
-    .map((project) => signals.get(project.id))
-  const activeHostId = getActiveHostId()
-  const hostSignals = nav.hostsData?.hostSignals
-  if (hostSignals) {
-    if (activeHostId !== null && hostSignals.local?.known) {
-      for (const projectSignal of hostSignals.local.byProject.values()) parts.push(projectSignal)
-    }
-    for (const host of nav.hostsData?.hosts ?? []) {
-      if (host.id === activeHostId) continue
-      if (host.state !== 'connected' || !hostSignals.knownHosts.has(host.id)) continue
-      const byProject = hostSignals.byHost.get(host.id)
-      if (!byProject) continue
-      for (const projectSignal of byProject.values()) parts.push(projectSignal)
-    }
-  }
-  return sumSignals(parts)
-}
-
-/**
- * The phone's Tasks badge on a global route: the tasks All tasks lists, so a tap shows every task
- * it counts. At the root cockpit `/tasks` merges every local project and every connected host, the
- * same sum as the menu button with no current project. Under `/h/<hostId>/` it lists that host's
- * own projects only, so only they count. Null while activity is unknown.
- */
-export function workspaceTasksSignal(nav: MobileProjectNav | null | undefined): ProjectSignal | null {
-  if (getActiveHostId() === null) return elsewhereSignal(nav, null)
-  if (!nav?.signals) return null
-  const signals = nav.signals
-  return sumSignals(nav.projects.map((project) => signals.get(project.id)))
 }
 
 /** `Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished`, or plain `Open projects`. */
@@ -175,7 +138,7 @@ export function DrawerProjects({ nav, currentProjectId, onNavigate }: {
     <DrawerProjectRow
       key={project.id}
       project={project}
-      signal={nav.signals?.get(project.id)}
+      signal={scopedSignal(nav, { kind: 'project', projectId: project.id }) ?? undefined}
       known={nav.signals !== null}
       current={project.id === currentProjectId}
       onNavigate={onNavigate}
