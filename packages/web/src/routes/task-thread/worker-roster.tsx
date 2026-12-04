@@ -1,0 +1,319 @@
+import { useState } from 'react'
+import { ArrowUpRightIcon, GitBranchIcon, Trash2Icon, TriangleAlertIcon } from '@/components/design-icons'
+import type { ApiRun, WorkerInspection } from '@open-mercato/cezar-api-client'
+import { completionWaitView, workerWaitView } from '@open-mercato/cezar-api-client/contract/waits'
+import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
+
+import { ApiError } from '@/api/client'
+import { useDestroyWorker, useRunRelationships } from '@/api/queries'
+import { Count } from '@/components/data-primitives'
+import { Pill } from '@/components/pill'
+import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
+import { Button } from '@/components/ui/button'
+import { Link } from '@/lib/project-router'
+import { cn } from '@/lib/utils'
+
+import { activityTaskPath } from './activity-route'
+import { ActivityRow } from './run-activity-row'
+import type { SectionDisclosure } from './run-activity-dock'
+import {
+  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, supervisedBy, useRelatedRunTitle,
+  workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone,
+} from './run-relationships'
+
+type WorkerStatus = WorkerInspection['status']
+
+/** How many finished workers show before "Show all". Workers in progress always show. */
+export const FINISHED_FOLD = 8
+
+/** One status in the family: its filter pill's dot and its segment of the proportion bar. The
+ *  order is the order of the pills and of the bar: what still moves first. */
+const STATUS_MARKS: ReadonlyArray<{ status: WorkerStatus; tone: StatusDotTone; shape: StatusDotShape; bar: string }> = [
+  { status: 'running', tone: 'running', shape: 'filled', bar: 'bg-status-running' },
+  { status: 'waiting', tone: 'pending', shape: 'filled', bar: 'bg-pending-strong' },
+  { status: 'queued', tone: 'neutral', shape: 'ring', bar: 'bg-disabled-foreground' },
+  { status: 'review', tone: 'info', shape: 'filled', bar: 'bg-info' },
+  { status: 'done', tone: 'success', shape: 'filled', bar: 'bg-success' },
+  { status: 'failed', tone: 'danger', shape: 'filled', bar: 'bg-danger' },
+  { status: 'cancelled', tone: 'neutral', shape: 'filled', bar: 'bg-soft-foreground' },
+]
+
+const FINISHED = new Set<WorkerStatus>(['done', 'failed', 'cancelled'])
+
+interface RosterEntry {
+  id: string
+  worker: WorkerInspection | undefined
+}
+
+/** A worker the bulk clean up takes: finished, with cleanup still owed. A worker at its review gate
+ *  is left out, because a reviewer has not read its work yet. */
+function bulkCleanable(entry: RosterEntry): entry is RosterEntry & { worker: WorkerInspection } {
+  return entry.worker !== undefined && FINISHED.has(entry.worker.status) && offersCleanUp(entry.worker)
+}
+
+/**
+ * The **Workers** section of the Activity tab: the family as a roster. A proportion bar shows the
+ * statuses at a glance; the pills under it filter the list; workers in progress come before
+ * finished ones, which fold after `FINISHED_FOLD`. The page scrolls the list (ADR 0034).
+ *
+ * The header popover keeps `WorkerActivitySection`; both read the same relationships answer.
+ */
+export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; className?: string | undefined } & SectionDisclosure) {
+  const query = useRunRelationships(run.id)
+  const [filter, setFilter] = useState<WorkerStatus | 'all'>('all')
+  const [showAll, setShowAll] = useState(false)
+  const workers = new Map(query.data?.workers.map(worker => [worker.workerId, worker]))
+  const entries: RosterEntry[] = workerIdsOf(run.delegation, query.data).map(id => ({ id, worker: workers.get(id) }))
+  const tally = STATUS_MARKS.map(mark => ({ ...mark, count: entries.filter(entry => entry.worker?.status === mark.status).length })).filter(mark => mark.count > 0)
+  // A filter whose last worker changed status shows everything again instead of an empty list.
+  const active = filter !== 'all' && tally.some(mark => mark.status === filter) ? filter : 'all'
+  const shown = active === 'all' ? entries : entries.filter(entry => entry.worker?.status === active)
+  const finished = shown.filter(entry => entry.worker === undefined || FINISHED.has(entry.worker.status))
+  const inProgress = shown.filter(entry => !finished.includes(entry))
+  const visibleFinished = showAll ? finished : finished.slice(0, FINISHED_FOLD)
+  const wait = completionWaitView(run) ?? workerWaitView(run)
+  const capacity = query.data?.capacity
+  return (
+    <ActivityRow
+      slot="workers"
+      icon={<GitBranchIcon className="size-4" />}
+      title="Workers"
+      meta={rosterMeta(entries.length, query)}
+      aside={capacity ? <CapacityNote capacity={capacity} /> : undefined}
+      open={open}
+      onToggle={onToggle}
+      className={className}
+    >
+      <div aria-label="Task relationships" className="flex min-w-0 flex-col gap-2.5 text-[13px] text-muted-foreground" role="group">
+        {capacity && capacity.outstanding >= capacity.limit ? (
+          <p role="status" className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2">
+            <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-soft-foreground" />
+            All worker slots are in use. Clean up finished workers to free a slot.
+          </p>
+        ) : null}
+        {wait ? <WaitNote wait={wait} dependencyLabel={workerDependencyLabel(run, wait)} /> : null}
+        {tally.length > 0 ? (
+          <>
+            <div
+              data-slot="worker-proportions"
+              role="img"
+              aria-label={`Workers by status: ${tally.map(mark => `${mark.count} ${workerStatusLabel(mark.status)}`).join(', ')}`}
+              className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-muted"
+            >
+              {tally.map(mark => <span key={mark.status} data-status={mark.status} className={cn('min-w-1', mark.bar)} style={{ flexGrow: mark.count, flexBasis: 0 }} />)}
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+              <div data-slot="worker-filters" role="group" aria-label="Filter workers by status" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                <FilterPill pressed={active === 'all'} onPress={() => setFilter('all')}>All {entries.length}</FilterPill>
+                {tally.map(mark => (
+                  <FilterPill key={mark.status} tone={mark.tone} shape={mark.shape} pressed={active === mark.status} onPress={() => setFilter(mark.status)}>
+                    {mark.count} {workerStatusLabel(mark.status)}
+                  </FilterPill>
+                ))}
+              </div>
+              <BulkCleanUp parentRunId={run.id} workers={entries.filter(bulkCleanable).map(entry => entry.worker)} />
+            </div>
+          </>
+        ) : null}
+        <RosterGroup label="In progress" entries={inProgress} total={inProgress.length} run={run} titles={query.data} lookedUp={query.isSuccess} />
+        <RosterGroup label="Finished" entries={visibleFinished} total={finished.length} run={run} titles={query.data} lookedUp={query.isSuccess} />
+        {finished.length > visibleFinished.length ? (
+          <div>
+            <Button variant="ghost" size="sm" data-slot="worker-show-all" className="text-link-foreground" onClick={() => setShowAll(true)}>
+              Show all {finished.length} finished
+            </Button>
+          </div>
+        ) : null}
+        <LookupState empty={entries.length === 0} query={query} />
+      </div>
+    </ActivityRow>
+  )
+}
+
+/** What the relationships lookup has to say when it is not a plain answer. */
+function LookupState({ empty, query }: { empty: boolean; query: ReturnType<typeof useRunRelationships> }) {
+  return (
+    <>
+      {empty && query.isSuccess ? <p>No workers</p> : null}
+      {query.fetchStatus === 'paused' ? <p role="status">Offline — relationship details will refresh when connected.</p>
+        : query.isPending ? <p role="status">Loading relationships…</p> : null}
+      {query.isError ? <div className="flex flex-wrap items-center gap-2">
+        <p role="status">Could not load relationships. Known task links are retained.</p>
+        <Button variant="outline" onClick={() => void query.refetch()}>Retry relationships</Button>
+      </div> : null}
+    </>
+  )
+}
+
+function rosterMeta(count: number, query: { isError: boolean; isPending: boolean }): React.ReactNode {
+  if (count > 0) return <Count value={count} variant="badge" />
+  return query.isError ? 'Unavailable' : query.isPending ? 'Linking…' : 'No workers'
+}
+
+/** A status pill that filters: the `Pill` and `StatusDot` of every status in the cockpit, inside a
+ *  toggle button. The pressed pill takes the contrast surface; the colour stays in the dot. */
+function FilterPill({ tone, shape, pressed, onPress, children }: {
+  tone?: StatusDotTone
+  shape?: StatusDotShape
+  pressed: boolean
+  onPress: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onPress}
+      className="group/filter inline-flex items-center rounded-full touch:min-h-tap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <Pill
+        {...(tone ? { dot: tone } : {})}
+        {...(shape ? { shape } : {})}
+        className={cn('tabular-nums', pressed ? 'bg-contrast text-contrast-foreground' : 'group-hover/filter:text-foreground')}
+      >
+        {children}
+      </Pill>
+    </button>
+  )
+}
+
+function RosterGroup({ label, entries, total, run, titles, lookedUp }: {
+  label: string
+  entries: RosterEntry[]
+  total: number
+  run: ApiRun
+  titles: Parameters<typeof useRelatedRunTitle>[0]
+  lookedUp: boolean
+}) {
+  const titleOfRun = useRelatedRunTitle(titles)
+  if (entries.length === 0) return null
+  return (
+    <div data-slot="worker-group" className="min-w-0">
+      <h4 className="flex items-center gap-1.5 pb-0.5 text-xs font-semibold text-muted-foreground">{label} <Count value={total} variant="badge" /></h4>
+      <ul className="-mx-1.5 grid min-w-0 gap-px">
+        {entries.map(entry => <RosterRow key={entry.id} entry={entry} run={run} titleOfRun={titleOfRun} lookedUp={lookedUp} />)}
+      </ul>
+    </div>
+  )
+}
+
+/** One worker: a link to its task (inside Activity when this task supervises it), its status in
+ *  words, and the clean up offer at the row's end. */
+function RosterRow({ entry: { id, worker }, run, titleOfRun, lookedUp }: {
+  entry: RosterEntry
+  run: ApiRun
+  titleOfRun: (id: string) => string | undefined
+  lookedUp: boolean
+}) {
+  const inPlace = worker !== undefined && supervisedBy(worker, run.id)
+  const detail = worker ? workerDetail(worker, run.id, titleOfRun) : undefined
+  return (
+    <li data-slot="worker-item" data-status={worker?.status} className="flex min-w-0 flex-wrap items-center gap-x-1">
+      <Link
+        to={inPlace ? activityTaskPath(run.id, id) : `/tasks/${id}`}
+        aria-label={`Worker task ${id}`}
+        className="group flex min-h-tap min-w-0 flex-1 basis-48 items-center gap-2.5 rounded-md px-1.5 py-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <WorkerGlyph status={worker?.status} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
+          {detail}
+        </span>
+        <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(worker?.status))}>{worker ? workerStatusLabel(worker.status) : unknownStatus(lookedUp)}</span>
+        {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
+      </Link>
+      {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} compact /> : null}
+      {worker?.destroy ? <div className="basis-full empty:hidden"><Cleanup state={worker.destroy} /></div> : null}
+    </li>
+  )
+}
+
+/** A listed id with no record: the lookup answered without it, or has not answered. */
+function unknownStatus(lookedUp: boolean): string {
+  return lookedUp ? 'Record unavailable or deleted' : 'Status unavailable'
+}
+
+/** The row's second line: who started the worker when it was not this task, then its agent. */
+function workerDetail(worker: WorkerInspection, runId: string, titleOfRun: (id: string) => string | undefined) {
+  const supervisor = worker.supervisorRunId && worker.supervisorRunId !== runId ? worker.supervisorRunId : undefined
+  const agent = workerAgentLine(worker)
+  if (!supervisor && !agent) return null
+  return (
+    <span className="block truncate text-xs text-muted-foreground">
+      {supervisor ? <span data-slot="worker-supervisor">Started by {titleOfRun(supervisor) ?? `worker ${supervisor.slice(0, 8)}`}</span> : null}
+      {supervisor && agent ? ' · ' : null}
+      {agent ? <span data-slot="worker-agent">{agent}</span> : null}
+    </span>
+  )
+}
+
+/** `codex · gpt-6.1 · high`, and that the worker shares this task's worktree. */
+function workerAgentLine(worker: WorkerInspection): string | undefined {
+  const parts = [worker.backend, worker.model, worker.effort, ownsDirectory(worker.workspace) ? undefined : 'shared worktree']
+    .filter((part): part is string => typeof part === 'string' && part !== '')
+  return parts.length > 0 ? parts.join(' · ') : undefined
+}
+
+type BulkResult = { cleaned: number; held: number; failed: number }
+
+/**
+ * Clean up of every finished worker in one step: one confirmation, then the single-worker
+ * destroy call for each, one at a time. A worker that holds uncommitted files or commits no other
+ * branch reaches is refused by the server and stays; its own row still offers "Discard work and
+ * clean up". Nothing here discards work.
+ */
+function BulkCleanUp({ parentRunId, workers }: { parentRunId: string; workers: WorkerInspection[] }) {
+  const destroy = useDestroyWorker(parentRunId)
+  const [confirming, setConfirming] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | undefined>(undefined)
+  const [result, setResult] = useState<BulkResult | undefined>(undefined)
+  if (workers.length === 0 && !progress && !result) return null
+  const run = async () => {
+    setConfirming(false)
+    setResult(undefined)
+    const outcome: BulkResult = { cleaned: 0, held: 0, failed: 0 }
+    const total = workers.length
+    for (const [index, worker] of workers.entries()) {
+      setProgress({ done: index, total })
+      try {
+        await destroy.mutateAsync({ workerId: worker.workerId })
+        outcome.cleaned += 1
+      } catch (error) {
+        if (error instanceof ApiError && error.work) outcome.held += 1
+        else outcome.failed += 1
+      }
+    }
+    setProgress(undefined)
+    setResult(outcome)
+  }
+  const count = `${workers.length} finished`
+  return (
+    <div data-slot="worker-bulk-clean-up" className={cn('flex min-w-0 flex-wrap items-center gap-2', confirming || result ? 'basis-full' : 'ms-auto')}>
+      {confirming ? <>
+        <span className="break-words text-xs">Removes the worktree and branch of {workers.length === 1 ? '1 finished worker' : `${workers.length} finished workers`}. Each result is saved first. A worker that holds uncommitted files or unlanded commits stays.</span>
+        <Button variant="danger-ghost" size="sm" aria-label={`Confirm clean up of ${count} workers`} onClick={() => void run()}>Clean up {workers.length}</Button>
+        <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
+      </> : progress ? (
+        <span role="status" className="text-xs tabular-nums">Cleaning up {progress.done + 1} of {progress.total}…</span>
+      ) : <>
+        {result ? <span role="status" data-slot="worker-bulk-result" className="break-words text-xs">{bulkResultText(result)}</span> : null}
+        {workers.length > 0 ? (
+          <Button variant="outline" size="sm" className={result ? undefined : 'ms-auto'} onClick={() => setConfirming(true)}>
+            <Trash2Icon aria-hidden className="size-3.5" />
+            Clean up {count}
+          </Button>
+        ) : null}
+      </>}
+    </div>
+  )
+}
+
+const plural = (count: number) => `${count} ${count === 1 ? 'worker' : 'workers'}`
+
+export function bulkResultText({ cleaned, held, failed }: BulkResult): string {
+  return [
+    `Cleaned up ${plural(cleaned)}.`,
+    ...(held ? [`${plural(held)} ${held === 1 ? 'holds' : 'hold'} uncommitted files or unlanded commits and ${held === 1 ? 'stays' : 'stay'}: land the work, or discard it from the worker's row.`] : []),
+    ...(failed ? [`Cleanup did not finish for ${plural(failed)}: try again from the worker's row.`] : []),
+  ].join(' ')
+}

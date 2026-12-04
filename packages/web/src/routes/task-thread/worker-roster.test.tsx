@@ -1,0 +1,190 @@
+import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { useState } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { createQueryClient } from '@/api/query-client'
+import type { ApiRun, WorkerInspection } from '@open-mercato/cezar-api-client'
+
+import { workerStatusLabel } from './run-relationships'
+import { FINISHED_FOLD, WorkerRoster, bulkResultText } from './worker-roster'
+
+const STATUS = workerInspectionSchema.shape.status.enum
+const parentId = '10000000-0000-4000-8000-000000000001'
+// real-clock: the timestamp is fixture data of a cleanup record; no test here reads the clock.
+const at = '2026-09-06T00:00:00.000Z'
+const idOf = (index: number) => `10000000-0000-4000-8000-${String(index + 100).padStart(12, '0')}`
+const workspaceOf = (id: string) => ({ ownerRunId: id, resourceId: id, kind: 'owned-isolated' as const, path: `/managed/${id}`, branch: `cez/${id.slice(-4)}`, baselineSha: 'a'.repeat(40) })
+const cleaned = { requestedAt: at, phase: 'complete' as const, remaining: [] }
+
+/** A worker of the family. A finished one has had its cleanup proven unless `owesCleanUp`. */
+function worker(index: number, status: WorkerInspection['status'], extra: Partial<WorkerInspection> & { owesCleanUp?: boolean } = {}): WorkerInspection {
+  const { owesCleanUp = false, ...rest } = extra
+  const id = idOf(index)
+  const finished = status === STATUS.done || status === STATUS.failed || status === STATUS.cancelled
+  return {
+    workerId: id, parentRunId: parentId, settled: finished || status === STATUS.review, status, workspace: workspaceOf(id),
+    ...(finished && !owesCleanUp ? { destroy: cleaned } : {}),
+    ...rest,
+  }
+}
+
+const rootOf = (workers: WorkerInspection[]): ApiRun => ({
+  id: parentId, title: 'Parent', task: 'Do task', workflow: 'quick-task', status: RUN_STATUS.running, createdAt: at, tokensUsed: 0, archived: false, steps: [],
+  delegation: { role: 'root', permissions: [], receipts: workers.map(item => ({ requestId: item.workerId, workerId: item.workerId, requestHash: 'b'.repeat(64) })) },
+}) as ApiRun
+
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
+
+function Roster({ run }: { run: ApiRun }) {
+  const [open, setOpen] = useState(true)
+  return <WorkerRoster run={run} open={open} onToggle={() => setOpen(value => !value)} />
+}
+
+function setup(workers: WorkerInspection[], destroyResponse: (workerId: string) => Response = workerId => json({ workerId, state: 'complete', remaining: [] })) {
+  const destroyed: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
+    const path = String(url).replace('?archived=recent', '')
+    if (path.endsWith('/relationships')) return json({ workers, capacity: { outstanding: 3, limit: 32, created: 3, creationLimit: 1024 } })
+    if (path.endsWith('/worker-destroy')) {
+      const workerId = /\/runs\/([^/]+)\/worker-destroy$/.exec(path)![1]!
+      destroyed.push(workerId)
+      return destroyResponse(workerId)
+    }
+    if (path.endsWith('/run-summaries')) return json([])
+    return json({})
+  }))
+  const client = createQueryClient(); client.setDefaultOptions({ queries: { retry: false } })
+  render(
+    <QueryClientProvider client={client}>
+      <ProjectScopeProvider projectId="sample">
+        <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}/activity`]}>
+          <Roster run={rootOf(workers)} />
+        </MemoryRouter>
+      </ProjectScopeProvider>
+    </QueryClientProvider>,
+  )
+  return { destroyed }
+}
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const items = () => [...document.querySelectorAll('[data-slot="worker-item"]')]
+const groupLabels = () => [...document.querySelectorAll('[data-slot="worker-group"] h4')].map(head => head.textContent)
+const filters = () => within(screen.getByRole('group', { name: 'Filter workers by status' }))
+
+it('shows the family as a proportion bar, with workers in progress before finished ones', async () => {
+  // The receipts list newest first, so the done worker would lead; the groups put what still moves on top.
+  setup([worker(0, STATUS.running), worker(1, STATUS.review), worker(2, STATUS.done), worker(3, STATUS.done), worker(4, STATUS.cancelled)])
+  const label = (status: WorkerInspection['status']) => workerStatusLabel(status)
+  const bar = await screen.findByRole('img', { name: `Workers by status: 1 ${label(STATUS.running)}, 1 ${label(STATUS.review)}, 2 ${label(STATUS.done)}, 1 ${label(STATUS.cancelled)}` })
+  expect([...bar.children].map(segment => [segment.getAttribute('data-status'), (segment as HTMLElement).style.flexGrow])).toEqual([
+    ['running', '1'], ['review', '1'], ['done', '2'], ['cancelled', '1'],
+  ])
+  expect(groupLabels()).toEqual(['In progress 2', 'Finished 3'])
+  expect(items().map(item => item.getAttribute('data-status'))).toEqual(['review', 'running', 'cancelled', 'done', 'done'])
+  expect(screen.getByRole('status', { name: 'Worker capacity: 3 of 32 in use' })).toBeTruthy()
+})
+
+it('filters the list with a status pill, and All shows every worker again', async () => {
+  setup([worker(0, STATUS.running), worker(1, STATUS.done), worker(2, STATUS.done)])
+  await screen.findByRole('img', { name: /^Workers by status/ })
+  expect(filters().getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(filters().getByRole('button', { name: '2 Done' }))
+  expect(filters().getByRole('button', { name: '2 Done' }).getAttribute('aria-pressed')).toBe('true')
+  expect(filters().getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('false')
+  expect(items().map(item => item.getAttribute('data-status'))).toEqual(['done', 'done'])
+  expect(groupLabels()).toEqual(['Finished 2'])
+  fireEvent.click(filters().getByRole('button', { name: 'All 3' }))
+  expect(items()).toHaveLength(3)
+})
+
+it(`folds finished workers after ${FINISHED_FOLD}; workers in progress always show`, async () => {
+  const family = [
+    ...Array.from({ length: FINISHED_FOLD + 3 }, (_, index) => worker(index, STATUS.done)),
+    ...Array.from({ length: FINISHED_FOLD + 1 }, (_, index) => worker(index + 50, STATUS.running)),
+  ]
+  setup(family)
+  await screen.findByRole('img', { name: /^Workers by status/ })
+  expect(items().filter(item => item.getAttribute('data-status') === 'running')).toHaveLength(FINISHED_FOLD + 1)
+  expect(items().filter(item => item.getAttribute('data-status') === 'done')).toHaveLength(FINISHED_FOLD)
+  fireEvent.click(screen.getByRole('button', { name: `Show all ${FINISHED_FOLD + 3} finished` }))
+  expect(items().filter(item => item.getAttribute('data-status') === 'done')).toHaveLength(FINISHED_FOLD + 3)
+  expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull()
+})
+
+it('names the agent of a worker, and that it shares the worktree', async () => {
+  const shared = { ownerRunId: parentId, resourceId: idOf(1), kind: 'shared' as const, path: '/managed/parent', hostRunId: parentId, baselineSha: 'a'.repeat(40) }
+  setup([
+    worker(0, STATUS.running, { backend: 'codex', model: 'gpt-6.1', effort: 'high' }),
+    worker(1, STATUS.running, { backend: 'claude', workspace: shared }),
+    worker(2, STATUS.running),
+  ])
+  await screen.findByRole('img', { name: /^Workers by status/ })
+  const agentOf = (index: number) => screen.getByRole('link', { name: `Worker task ${idOf(index)}` }).querySelector('[data-slot="worker-agent"]')?.textContent
+  expect(agentOf(0)).toBe('codex · gpt-6.1 · high')
+  expect(agentOf(1)).toBe('claude · shared worktree')
+  expect(agentOf(2)).toBeUndefined()
+})
+
+it('cleans up every finished worker after one confirmation, and leaves a worker at its review gate', async () => {
+  const { destroyed } = setup([
+    worker(0, STATUS.done, { owesCleanUp: true }),
+    worker(1, STATUS.failed, { owesCleanUp: true }),
+    worker(2, STATUS.review),
+    worker(3, STATUS.done),
+    worker(4, STATUS.running),
+  ])
+  fireEvent.click(await screen.findByRole('button', { name: 'Clean up 2 finished' }))
+  expect(destroyed).toEqual([])
+  expect(screen.getByText(/Removes the worktree and branch of 2 finished workers/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clean up of 2 finished workers' }))
+  expect(await screen.findByText('Cleaned up 2 workers.')).toBeTruthy()
+  // Receipts list newest first, so the failed worker goes before the done one.
+  expect(destroyed).toEqual([idOf(1), idOf(0)])
+})
+
+it('Cancel in the bulk confirmation cleans nothing up', async () => {
+  const { destroyed } = setup([worker(0, STATUS.done, { owesCleanUp: true })])
+  fireEvent.click(await screen.findByRole('button', { name: 'Clean up 1 finished' }))
+  const bulk = within(document.querySelector<HTMLElement>('[data-slot="worker-bulk-clean-up"]')!)
+  fireEvent.click(bulk.getByRole('button', { name: 'Cancel' }))
+  expect(bulk.getByRole('button', { name: 'Clean up 1 finished' })).toBeTruthy()
+  expect(destroyed).toEqual([])
+})
+
+it('never discards work in bulk: a worker the server refuses stays, and the result says so', async () => {
+  const held = idOf(0)
+  const { destroyed } = setup(
+    [worker(0, STATUS.done, { owesCleanUp: true }), worker(1, STATUS.done, { owesCleanUp: true })],
+    workerId => workerId === held
+      ? json({ error: 'Worker holds work', code: 'incomplete_cleanup', work: { uncommittedFiles: 2, commits: 1 } }, 409)
+      : json({ workerId, state: 'complete', remaining: [] }),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Clean up 2 finished' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm clean up of 2 finished workers' }))
+  await waitFor(() => expect(document.querySelector('[data-slot="worker-bulk-result"]')?.textContent).toBe(bulkResultText({ cleaned: 1, held: 1, failed: 0 })))
+  expect(destroyed).toHaveLength(2)
+})
+
+it('words the bulk result for each outcome', () => {
+  expect(bulkResultText({ cleaned: 3, held: 0, failed: 0 })).toBe('Cleaned up 3 workers.')
+  expect(bulkResultText({ cleaned: 1, held: 2, failed: 1 })).toBe(
+    "Cleaned up 1 worker. 2 workers hold uncommitted files or unlanded commits and stay: land the work, or discard it from the worker's row. Cleanup did not finish for 1 worker: try again from the worker's row.",
+  )
+})
+
+it('offers the single clean up as an icon button at the row end, with its confirmation on a line of its own', async () => {
+  setup([worker(0, STATUS.done, { owesCleanUp: true })])
+  const trigger = await screen.findByRole('button', { name: `Clean up worker ${idOf(0).slice(0, 8)}` })
+  const box = trigger.closest<HTMLElement>('[data-slot="worker-clean-up"]')!
+  expect(box.dataset.state).toBe('rest')
+  expect(trigger.dataset.buttonSize).toBe('icon-sm')
+  fireEvent.click(trigger)
+  expect(box.dataset.state).toBe('open')
+  expect(within(box).getByText(/Removes this worker's worktree and branch/)).toBeTruthy()
+})

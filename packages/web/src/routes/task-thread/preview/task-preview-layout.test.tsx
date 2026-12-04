@@ -107,6 +107,20 @@ vi.mock('../run-activity-dock', async () => {
     ),
   }
 })
+/** The board is its own test's (`activity-board.test.tsx`); here it names its run and offers the
+ *  two links a row of it follows. */
+vi.mock('../activity-board', async () => {
+  const { activityAgentPath, activityTaskPath } = await import('../activity-route')
+  return {
+    ActivityBoard: ({ run }: { run: { id: string } }) => (
+      <section data-slot="run-activity-dock" data-presentation="board">
+        activity for {run.id}
+        <Link to={activityAgentPath(run.id, 'agent-1')}>subagent row</Link>
+        <Link to={activityTaskPath(run.id, 'w1')}>supervised task row</Link>
+      </section>
+    ),
+  }
+})
 /** The supervised task's view is its own test's (`activity-task-view.test.tsx`); here it shows the
  *  real back row and the task it was given. Which task a route names stays real (`useActivityTask`). */
 vi.mock('../activity-task-view', async (original) => {
@@ -777,7 +791,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the inert Activity chip', async () => {
     renderAt('/tasks/r1/activity')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(activityPage()?.querySelector('[data-presentation="panel"]')).not.toBeNull()
+    expect(activityPage()?.querySelector('[data-presentation="board"]')).not.toBeNull()
     expect(header().dataset.tab).toBe('activity')
     expect(header().dataset.beside).toBe('false')
     expect(screen.getByTestId('activity-chip').textContent).toBe('Task activity')

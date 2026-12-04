@@ -410,7 +410,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     browser.click(tab(WALK, 'activity'))
     expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: 'false', saved: { pane: null, tab: null } })
     expect(pill('chip')).toBe('chip')
-    expect(browser.waitForValue(`document.querySelector('[data-slot="activity-page"] [data-slot="run-activity-dock"][data-presentation="panel"]') !== null`)).toBe(true)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="activity-page"] [data-slot="run-activity-dock"][data-presentation="board"]') !== null`)).toBe(true)
     shoot('activity-page-1440')
     // A sub-path is the Activity tab with its list.
     browser.goto(`${base}${path(WALK, 'activity/agent/x')}`)

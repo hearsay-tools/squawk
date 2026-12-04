@@ -28,7 +28,7 @@ const now = new Date().toISOString()
 const hourAhead = new Date(Date.now() + 3_600_000).toISOString()
 const LIVE = 'live-tail-marker-4713'
 const VIEW = '[data-slot="activity-task"]'
-const LIST = '[data-slot="run-activity-dock"][data-presentation="panel"]'
+const LIST = '[data-slot="run-activity-dock"][data-presentation="board"]'
 const row = (id: string) => `[aria-label="Task relationships"] a[aria-label="Worker task ${id}"]`
 let root: string, base: string, project: string, server: ChildProcess, browser: AgentBrowser
 let diagnostic = ''
