@@ -243,8 +243,10 @@
     [data-slot='ask-header'][data-compact] { gap: 4px; padding-inline: 4px; }
     [data-slot='ask-header'][data-compact] ~ [data-slot='ask-footer'] { padding-inline: 8px; }
     [data-slot='ask-header'][data-compact] [data-slot='ask-mode-switch'] > button { padding-inline: 8px; }
-    [data-slot='ask-header'][data-compact] [data-slot='ask-show-context'] { padding-inline: 6px; }
-    :is([data-slot='ask-header'][data-compact] [data-slot='ask-show-context'], [data-slot='ask-add-comment']) > svg { display: none; }
+    [data-slot='ask-header'][data-compact] :is([data-slot='ask-show-context'], [data-slot='ask-show-origin']) { padding-inline: 6px; }
+    /* "Where asked" stacks on two lines inside its 44 px target, so the fold control keeps its place. */
+    [data-slot='ask-header'][data-compact] [data-slot='ask-show-origin'] { inline-size: min-content; white-space: normal; line-height: 1rem; text-align: center; }
+    :is([data-slot='ask-header'][data-compact] :is([data-slot='ask-show-context'], [data-slot='ask-show-origin']), [data-slot='ask-add-comment']) > svg { display: none; }
     [data-slot='composer'][data-rest] [data-slot='composer-stop-label'] { display: none; }
     [data-slot='composer'][data-rest] [data-slot='composer-actions'] > button:not([aria-label='Stop'], [aria-label='Stopping…']) > svg { display: none; }
     [data-slot='composer'][data-rest] [data-slot='composer-actions'] > button:not([data-button-size='icon']) { padding-inline: 12px; }

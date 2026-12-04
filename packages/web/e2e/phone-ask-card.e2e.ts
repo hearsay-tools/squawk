@@ -394,14 +394,15 @@ describe('the phone pending question', () => {
     }
   })
 
-  it('keeps the header one row for a question without context at 320 px, with the origin control as an icon', async () => {
+  // hearsay-tools/squawk#4912: a phone has no hover tooltip, so the origin control carries a visible label.
+  it('keeps the header one row for a question without context at 320 px, with the origin control labelled', async () => {
     openTask(BARE_ID, 320, 640)
     const open = sample((value) => value.folded === 'false')
     expect(open.headerRows).toBe(1)
     expect(open.rowsFit).toBe(true)
     expectTouchSized(open.controls)
     expect(browser.count(`${PINNED} [data-slot="ask-show-context"]`)).toBe(0)
-    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-show-origin"]').getAttribute('aria-label')`)).toBe('Show where it was asked')
+    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-show-origin"]').textContent.trim()`)).toBe('Where asked')
     await touchTap(`${PINNED} [data-slot="ask-fold"]`)
     sample((value) => value.folded === 'true')
   })
