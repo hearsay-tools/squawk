@@ -43,11 +43,32 @@ test('the input check accepts bounded inputs and names exact spec filters in ord
   assert.deepEqual(result, {
     count: 3,
     slots: [1, 2],
-    files: 'e2e/smoke.e2e.ts e2e/composer.e2e.ts e2e/home-recovery.e2e.ts',
+    files: 'smoke.e2e.ts composer.e2e.ts home-recovery.e2e.ts --exclude phone-composer.e2e.ts',
     order: 'smoke.e2e.ts,composer.e2e.ts,home-recovery.e2e.ts',
   });
   assert.equal(plan({ SPEC: 'smoke.e2e.ts', COUNT: '30', SLOTS: '20' }, e2eDir).slots.length, LIMITS.slots.max);
 });
+
+// hearsay-tools/squawk#4782: `e2e/<name>` selected no spec, so every run failed with "No test files found".
+for (const [spec, preceding] of [
+  ['task-header-phone.e2e.ts', ''],
+  ['activity.e2e.ts', ''],
+  ['home-recovery.e2e.ts', 'smoke.e2e.ts composer.e2e.ts'],
+]) {
+  test(`Vitest selects exactly the planned specs for ${spec}`, async () => {
+    const { createVitest, parseCLI } = await import('vitest/node');
+    const { files, order } = plan({ SPEC: spec, COUNT: '1', SLOTS: '1', PRECEDING: preceding }, e2eDir);
+    // The command .ai/scripts/e2e.sh runs for `npm run test:e2e -- $FILES`.
+    const { filter, options } = parseCLI(['vitest', 'run', '--config', path.join(e2eDir, 'vitest.config.ts'), ...files.split(' ')]);
+    const vitest = await createVitest('test', { ...options, watch: false });
+    try {
+      const specs = await vitest.globTestSpecifications(filter);
+      assert.deepEqual(specs.map(s => path.relative(e2eDir, s.moduleId)).sort(), order.split(',').sort());
+    } finally {
+      await vitest.close();
+    }
+  });
+}
 
 for (const [name, env, message] of [
   ['an unknown spec', { SPEC: 'nope.e2e.ts', COUNT: '1', SLOTS: '1' }, /does not exist/],
