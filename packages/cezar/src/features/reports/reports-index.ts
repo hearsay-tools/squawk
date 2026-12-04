@@ -31,7 +31,7 @@ export function reportsIndex(store: ReportsStore): ReportsIndex {
   return index;
 }
 const cursor = (row: IndexedArtifact): ReportCursor => [row.createdAt, row.id];
-const after = (row: IndexedArtifact, before: ReportCursor) => row.createdAt < before[0] || (row.createdAt === before[0] && row.id > before[1]);
+const after = (row: IndexedArtifact, before: ReportCursor) => row.createdAt < before[0] || (row.createdAt === before[0] && row.id < before[1]);
 function parseCursor(raw: string | undefined): ReportCursor | undefined | 'invalid' {
   if (!raw) return undefined;
   try { return cursorSchema.parse(JSON.parse(Buffer.from(raw, 'base64url').toString())); }
@@ -228,8 +228,7 @@ export class ReportsIndex {
   async list(query: ReportsQuery): Promise<ReportsResponse | { error: string }> {
     const parsedBefore = parseCursor(query.before);
     if (parsedBefore === 'invalid') return { error: 'before is not a cursor this server wrote' };
-    const startBefore = parsedBefore;
-    let before = startBefore;
+    let before = parsedBefore;
     await this.backfill();
     await this.reconcile();
     const q = query.q?.trim().toLowerCase() ?? '';
@@ -237,17 +236,12 @@ export class ReportsIndex {
     const filtered = q !== '' || query.runId !== undefined;
     const limit = query.limit ?? 50;
     const reports: Report[] = [];
-    const verified = new Set<string>();
     while (reports.length <= limit) {
       const count = limit + 1 - reports.length;
       const rows = filtered ? matches.filter(row => !before || after(row, before)).slice(0, count) : this.db.reports.page(before, count);
       if (!rows.length) break;
-      const promoted = await this.collectPageRows(rows, reports, verified, value => { before = value; });
-      if (promoted) {
-        before = startBefore;
-        reports.length = 0;
-        if (filtered) matches = this.matchingRows(q, query.runId);
-      }
+      const promoted = await this.collectPageRows(rows, reports, value => { before = value; });
+      if (promoted && filtered) matches = this.matchingRows(q, query.runId);
     }
     const more = reports.length > limit;
     if (more) reports.pop();
@@ -258,21 +252,15 @@ export class ReportsIndex {
   private async collectPageRows(
     rows: readonly ReportRow[],
     reports: Report[],
-    verified: Set<string>,
     advance: (next: ReportCursor) => void,
   ): Promise<boolean> {
     for (const row of rows) {
-      const entry = report(row);
-      if (!entry) { advance(cursor(row)); continue; }
-      const alive = verified.has(row.id) ? true : await this.present(row);
-      if (alive !== false) {
-        if (alive === true) verified.add(row.id);
-        advance(cursor(row));
-        reports.push(entry);
-        continue;
-      }
-      if (row.versionCount > 1) return true;
       advance(cursor(row));
+      const entry = report(row);
+      if (!entry) continue;
+      const alive = await this.present(row);
+      if (alive !== false) reports.push(entry);
+      else if (row.versionCount > 1) return true;
     }
     return false;
   }

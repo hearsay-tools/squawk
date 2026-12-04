@@ -18,7 +18,7 @@ export const REPORTS_GROUPING_MIGRATION = `
     title TEXT, created_at TEXT NOT NULL, size INTEGER NOT NULL,
     group_key TEXT
   ) STRICT;
-  CREATE INDEX artifacts_created_at ON artifacts (created_at DESC, id);
+  CREATE INDEX artifacts_created_at ON artifacts (created_at DESC, id DESC);
   CREATE INDEX artifacts_run_id ON artifacts (run_id);
   CREATE INDEX artifacts_run_group ON artifacts (run_id, group_key, created_at DESC, id DESC);
   DELETE FROM meta WHERE key = '${REPORTS_BACKFILL_KEY}';
@@ -103,13 +103,13 @@ export class ReportRows {
       drop: db.prepare('DELETE FROM artifacts WHERE id = ?'),
       insert: db.prepare('INSERT INTO artifacts (id, run_id, name, title, created_at, size, group_key) VALUES (?, ?, ?, ?, ?, ?, ?)'),
       count: db.prepare('SELECT COUNT(*) AS total FROM (SELECT 1 FROM artifacts a JOIN runs r ON r.id = a.run_id GROUP BY a.run_id, COALESCE(a.group_key, a.id))'),
-      allRaw: db.prepare('SELECT a.* FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id'),
-      all: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 ORDER BY g.created_at DESC, g.id`),
-      allForRun: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 AND g.run_id = ? ORDER BY g.created_at DESC, g.id`),
-      first: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 ORDER BY g.created_at DESC, g.id LIMIT ?`),
+      allRaw: db.prepare('SELECT a.* FROM artifacts a JOIN runs r ON r.id = a.run_id ORDER BY a.created_at DESC, a.id DESC'),
+      all: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 ORDER BY g.created_at DESC, g.id DESC`),
+      allForRun: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 AND g.run_id = ? ORDER BY g.created_at DESC, g.id DESC`),
+      first: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT} WHERE g.rn = 1 ORDER BY g.created_at DESC, g.id DESC LIMIT ?`),
       page: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT}
-        WHERE g.rn = 1 AND (g.created_at < ? OR (g.created_at = ? AND g.id > ?))
-        ORDER BY g.created_at DESC, g.id LIMIT ?`),
+        WHERE g.rn = 1 AND (g.created_at < ? OR (g.created_at = ? AND g.id < ?))
+        ORDER BY g.created_at DESC, g.id DESC LIMIT ?`),
       perRun: db.prepare('SELECT * FROM artifacts WHERE run_id = ?'),
     };
   }

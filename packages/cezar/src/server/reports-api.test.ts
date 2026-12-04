@@ -631,25 +631,30 @@ describe('project reports', () => {
     expect(second.reports.map(r => r.id)).toEqual([a10.id]);
     expect(second.nextCursor).toBeNull();
 
-    // Tied timestamps: emitting B:2 before dropping A:3 must rebuild the page so promoted A:1 is not hidden.
+    // Tied timestamps across pages: with shared (created_at DESC, id DESC) ordering, a promoted older version
+    // always sorts strictly after its missing newest version and after every prior-page cursor.
     const tied = task('Tied promotion');
     const tiedStamp = stamp(50);
-    const id1 = '00000000-0000-4000-8000-000000000001', id2 = '00000000-0000-4000-8000-000000000002', id3 = '00000000-0000-4000-8000-000000000003';
-    for (const [targetId, source] of [[id1, sourceA], [id2, sourceB], [id3, sourceA]] as const) {
+    const sourceC = join(root, 'c.html'), sourceD = join(root, 'd.html'), sourceE = join(root, 'e.html');
+    for (const [p, t] of [[sourceC, 'C'], [sourceD, 'D'], [sourceE, 'E']] as const) writeFileSync(p, `<!doctype html><title>${t}</title>`);
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    for (const [targetId, source] of [[id(1), sourceA], [id(2), sourceC], [id(3), sourceB], [id(4), sourceA], [id(5), sourceD], [id(6), sourceE]] as const) {
       const created = await publishArtifact(artifactDirectory(dataDir, tied.id), tied.id, source);
-      const fromDir = join(artifactDirectory(dataDir, tied.id), created.id);
       const toDir = join(artifactDirectory(dataDir, tied.id), targetId);
-      renameSync(fromDir, toDir);
+      renameSync(join(artifactDirectory(dataDir, tied.id), created.id), toDir);
       const metaPath = join(toDir, 'metadata.json');
       writeFileSync(metaPath, JSON.stringify({ ...JSON.parse(readFileSync(metaPath, 'utf8')), id: targetId, createdAt: tiedStamp }));
     }
     await page(`?runId=${tied.id}`);
     setRunStatus(store, tied.id, RUN_STATUS.done); store.persistence.flush();
-    rmSync(join(artifactDirectory(dataDir, tied.id), id3, 'content'));
-    const t1 = await page(`?runId=${tied.id}&limit=1`);
-    expect(t1.reports.map(r => r.id)).toEqual([id1]);
-    const t2 = await page(`?runId=${tied.id}&limit=1&before=${encodeURIComponent(t1.nextCursor!)}`);
-    expect(t2.reports.map(r => r.id)).toEqual([id2]);
-    expect(t2.nextCursor).toBeNull();
+    rmSync(join(artifactDirectory(dataDir, tied.id), id(4), 'content'));
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await page(`?runId=${tied.id}&limit=1${cursor ? `&before=${encodeURIComponent(cursor)}` : ''}`);
+      seen.push(...res.reports.map(r => r.id));
+      cursor = res.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual([id(6), id(5), id(3), id(2), id(1)]);
   });
 });
