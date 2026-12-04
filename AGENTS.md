@@ -23,3 +23,4 @@ Repository: `hearsay-tools/squawk` (upstream `open-mercato/cezar`). Always pass 
 | SDLC feedback | `apptension/toolkit-dev` |
 | Friction inbox | `node .github/scripts/friction-inbox.cjs post <file>` ([docs/sdlc/friction.md](docs/sdlc/friction.md#friction-inbox)) |
 | Delivery skills | `.ai/skills/auto-merge/SKILL.md`, `.ai/skills/land-pr/SKILL.md`, `.ai/skills/check-code-quality/SKILL.md`, `.ai/skills/campaign/SKILL.md` |
+| Product vision | `VISION.md` |
