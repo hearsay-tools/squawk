@@ -311,7 +311,7 @@ function AgentsForm({
               value={config.baseBranch ?? ''}
               disabled={save.isPending}
               onValueChange={(next) => saveNow({ baseBranch: next || null }, baseBranchCue.flash)}
-              className="settings-select max-w-full bg-card"
+              className="settings-select settings-select-fit max-w-full bg-card"
               options={[
                 { value: '', label: 'follow checked-out branch (default)' },
                 ...repo.data.branches.map((name) => ({ value: name, label: name })),

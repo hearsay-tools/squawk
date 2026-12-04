@@ -488,12 +488,13 @@ function EditorFrame({
         className="h-[210px]"
       />
       {/* The editor has no placeholder, so this overlay sits on its surface, inset by its 1px
-          border and with its padding and font, and vanishes on the first keystroke. */}
+          border and with its padding and font, and vanishes on the first keystroke. It wraps, so a
+          narrow phone never cuts the example mid-character (hearsay-tools/squawk#4886). */}
       {!file.exists && content === '' && (
         <pre
           data-slot="agent-config-placeholder"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-px m-0 overflow-hidden whitespace-pre px-3 py-2 font-mono text-xs leading-[1.7] text-soft-foreground"
+          className="pointer-events-none absolute inset-px m-0 overflow-hidden whitespace-pre-wrap [overflow-wrap:anywhere] px-3 py-2 font-mono text-xs leading-[1.7] text-soft-foreground"
         >
           {placeholderFor(file, isMcp)}
         </pre>

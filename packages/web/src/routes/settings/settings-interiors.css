@@ -190,6 +190,10 @@
 .settings-panel .settings-select { padding-inline: 12px; border: 1px solid var(--border); border-radius: 8px; }
 .settings-panel .settings-option-row { align-items: center; }
 .settings-panel .settings-option-row :is(.settings-select, output) { width: 16rem; min-width: 0; max-width: 100%; }
+/* A select whose labels are longer than 16rem (Base branch's "follow checked-out branch (default)",
+   hearsay-tools/squawk#4886) fits its label, up to the row's room; a longer one ends in an ellipsis. */
+.settings-panel .settings-option-row .settings-select-fit { width: auto; max-width: min(100%, 28rem); }
+.settings-panel .settings-select-fit > [data-slot=select-value] { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A count select holds one or two digits: a natural 8rem measure, never the field's full width. */
 .settings-panel .settings-field-control > .settings-select:is([data-slot="resources-max-parallel"], [data-slot="resources-max-monitoring"]) { width: 8rem; }
 .settings-panel .settings-resource-controls input[data-slot="resources-memory-limit"], .settings-panel .settings-resource-controls input[data-slot="resources-monitoring-wake-interval"] { flex: none; width: 9rem; }

@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react'
 
 import { useIsDesktop } from '@/lib/use-desktop'
+import { cn } from '@/lib/utils'
 
 import { AskCard, AskContext } from './ask-card'
 import { useComposerDraft } from './composer-draft'
@@ -8,6 +9,12 @@ import { TaskFileScope } from './task-file-scope'
 import type { ThreadAsk } from './thread-state'
 
 const MEASURE = 'mx-auto w-full max-w-[var(--measure)] px-[14px] md:px-6'
+
+/** The context's bottom edge (hearsay-tools/squawk#4886): the line at the scroll edge fades out
+ *  over about one line and is fully transparent before the edge, so no line shows sliced through
+ *  its glyphs. The bottom padding is as tall as the fade, so at the end of the scroll the last line
+ *  sits fully above it. */
+export const CONTEXT_EDGE = 'pb-7 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.75rem),transparent_calc(100%-0.5rem))]'
 
 /**
  * The Question view's two parts (spec 2026-12-02 "Question"): the context scrolls, and the card
@@ -28,7 +35,7 @@ export function QuestionViewLayout({
       {context ? (
         <div
           data-slot="question-view-context"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3 md:pt-4"
+          className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3 md:pt-4', CONTEXT_EDGE)}
         >
           <div className={MEASURE}>
             <TaskFileScope runId={runId}>

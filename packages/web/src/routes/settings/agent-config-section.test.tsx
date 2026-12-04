@@ -647,6 +647,10 @@ describe('a config file that does not exist yet', () => {
     })
     expect(placeholder.textContent).toBe('// File not created yet — example:\n{\n  "permissions": {}\n}')
     expect(placeholder.getAttribute('aria-hidden')).toBe('true')
+    // hearsay-tools/squawk#4886: the example wraps, so a 390px phone never cuts it mid-character.
+    expect(placeholder.className).toEqual(expect.stringContaining('whitespace-pre-wrap'))
+    expect(placeholder.className).toEqual(expect.stringContaining('[overflow-wrap:anywhere]'))
+    expect(placeholder.className).not.toMatch(/(^|\s)whitespace-pre(\s|$)/)
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     expect(document.querySelector('[data-slot="agent-config-save-cue"]')?.textContent).toBe('Enter content above to create this file.')
 

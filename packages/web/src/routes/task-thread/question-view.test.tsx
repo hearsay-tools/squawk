@@ -61,6 +61,10 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(context.className).toEqual(expect.stringContaining('min-h-0'))
     expect(context.className).toEqual(expect.stringContaining('flex-1'))
     expect(context.textContent).toContain('Finding 80')
+    // hearsay-tools/squawk#4886: the line the scroll edge cuts fades out over one line, and the
+    // bottom padding is as tall as the fade, so the last line is fully readable at the end.
+    expect(context.className).toEqual(expect.stringContaining('pb-7'))
+    expect(context.className).toEqual(expect.stringContaining('[mask-image:linear-gradient(to_bottom,black_calc(100%-1.75rem),transparent_calc(100%-0.5rem))]'))
     // The card sits after the context, outside its scroller, and never shrinks.
     expect(Array.from(view.children)).toEqual([context, card])
     expect(context.contains(card)).toBe(false)
