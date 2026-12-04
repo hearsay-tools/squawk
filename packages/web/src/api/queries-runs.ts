@@ -272,8 +272,8 @@ export function useArtifactMetadata(runId: string, artifactId: string | null) {
   return useQuery({ queryKey: [queryScope(), 'runs', 'artifact-metadata', runId, artifactId], queryFn: ({ signal }) => getArtifactMetadata(runId, artifactId!, { signal }), enabled: artifactId !== null, retry: false })
 }
 
-export function useArtifacts(id: string) {
-  return useQuery({ queryKey: [queryScope(), 'runs', 'artifacts', id], queryFn: ({ signal }) => getArtifacts(id, { signal }), retry: false, staleTime: 0, refetchOnWindowFocus: true })
+export function useArtifacts(id: string, enabled = true) {
+  return useQuery({ queryKey: [queryScope(), 'runs', 'artifacts', id], queryFn: ({ signal }) => getArtifacts(id, { signal }), enabled, retry: false, staleTime: 0, refetchOnWindowFocus: true })
 }
 
 /** A run's commit list (Commits tab). Polls while active so new commits appear as the agent

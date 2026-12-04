@@ -180,4 +180,40 @@ describe('a publication link into Files, /tasks/:id/files?artifact= (hearsay-too
     expect(sent.some(path => path.endsWith('/metadata'))).toBe(false)
     expect(where()).toBe(`/p/a/tasks/r1/files?artifact=${REPORT}&path=a.html`)
   })
+
+  it('groups republished HTML and non-HTML artifacts into one row per group with expandable version history and preview switcher', async () => {
+    const REPORT_V1 = '11111111-1111-4111-8111-111111111111'
+    const NOTES_V1 = '22222222-2222-4222-8222-222222222222'
+    const reportV1 = { ...artifact(REPORT_V1, 'report.html'), createdAt: '2026-11-01T08:00:00.000Z' }
+    const reportV2 = { ...artifact(REPORT, 'report.html'), createdAt: '2026-11-01T09:00:00.000Z' }
+    const notesV1 = { ...artifact(NOTES_V1, 'notes.md'), createdAt: '2026-11-01T08:00:00.000Z' }
+    const notesV2 = { ...artifact(NOTES, 'notes.md'), createdAt: '2026-11-01T09:00:00.000Z' }
+    const byId: Record<string, typeof reportV1> = { [REPORT_V1]: reportV1, [REPORT]: reportV2, [NOTES_V1]: notesV1, [NOTES]: notesV2 }
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path === '/api/v1/runs/r1') return json(RUN)
+      if (path === '/api/v1/runs/r1/files?path=') return json({ type: 'dir', path: '', entries: [] })
+      if (path === '/api/v1/runs/r1/artifacts') return json({ artifacts: [reportV1, notesV1, reportV2, notesV2] })
+      const read = /^\/api\/v1\/runs\/r1\/artifacts\/([^/]+)(\/metadata)?$/.exec(path)
+      const found = read ? byId[read[1]!] : undefined
+      if (found && read?.[2]) return json({ artifact: found })
+      if (found) return json({ type: 'file', source: 'artifact', path: found.name, size: 40, binary: false, tooLarge: false, content: `snapshot ${found.id}`, artifact: found })
+      return json({ error: `unstubbed: ${path}` }, 404)
+    }))
+
+    const client = mount('/p/a/tasks/r1/files')
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="artifact-group"]')).toHaveLength(2))
+    expect(document.querySelectorAll('[data-slot="artifact-row"]')).toHaveLength(2)
+
+    // Expand notes.md history and open v1 directly in Files.
+    fireEvent.click(screen.getByRole('button', { name: 'Versions of notes.md' }))
+    const v1Btn = await screen.findByRole('button', { name: /^v1\b/ })
+    fireEvent.click(v1Btn)
+    await waitFor(() => expect(preview()).toContain(`snapshot ${NOTES_V1}`))
+    await waitFor(() => expect(document.querySelector('[data-slot="artifact-version-switcher"]')?.textContent).toBe('v1 of 2'))
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-slot="artifact-version-latest"]')!)
+    await waitFor(() => expect(preview()).toContain(`snapshot ${NOTES}`))
+    await settled(client)
+    expect(where()).toBe(`/p/a/tasks/r1/files?artifact=${NOTES}`)
+  })
 })

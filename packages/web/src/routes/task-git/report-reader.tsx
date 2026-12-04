@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { isHtmlPath } from '@/lib/html-report'
 import type { FileLinkResult, FilePreviewData } from '@open-mercato/cezar-api-client'
 
+import { ArtifactVersionControls, useArtifactVersions } from './artifact-version-controls'
 import { CodeLines } from './file-preview'
 import { REPORT_MISSING } from '../task-thread/report-notice'
 import { reportTabPath, usePublicationKind } from './publication-link'
@@ -157,17 +158,27 @@ function reportName(file: FilePreviewData | null, path: string | null): string {
 
 function ReportBar({ runId, file, name, source, onSource, onBack }: { runId: string; file: FilePreviewData | null; name: string; source: boolean; onSource: () => void; onBack: (() => void) | undefined }) {
   const artifact = file?.artifact
+  const location = useLocation()
+  const navigate = useNavigate()
+  const versions = useArtifactVersions(runId, artifact)
   return (
-    <header data-slot="report-bar" className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-2 md:px-4">
+    <header data-slot="report-bar" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1 md:px-4">
       {onBack ? <Button variant="ghost" className="gap-1.5 px-2" onClick={onBack} aria-label="Back">
         <ArrowLeftIcon size={18} aria-hidden="true" /><span className="max-sm:sr-only">Back</span>
       </Button> : null}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-40 flex-1">
         <h1 className="truncate text-sm font-medium">{name}</h1>
         {file ? <p className="truncate text-xs text-soft-foreground">
           {artifact ? <>Published snapshot · <RelativeTime iso={artifact.createdAt} /></> : 'Live file'} · {formatFileSize(file.size)}
         </p> : null}
       </div>
+      {artifact ? (
+        <ArtifactVersionControls
+          versions={versions}
+          currentId={artifact.id}
+          onSelect={nextId => void navigate({ pathname: reportTabPath(location.pathname, nextId), hash: location.hash })}
+        />
+      ) : null}
       {file && !file.tooLarge && !file.binary ? <Button variant="ghost" className="px-3 text-accent-text" onClick={onSource}>{source ? 'Preview' : 'Source'}</Button> : null}
       {artifact ? <a className="inline-flex min-h-tap items-center rounded-md px-3 text-sm text-accent-text underline focus-visible:ring-2" href={artifactUrl(runId, artifact.id, 'download')}>Download</a> : null}
     </header>

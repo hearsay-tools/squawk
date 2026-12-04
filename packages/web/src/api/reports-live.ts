@@ -101,6 +101,9 @@ export class ReportsFence {
       if (query.state.fetchStatus === 'fetching') this.trailing.add(query)
     }
     void this.client.invalidateQueries(filters, { cancelRefetch: false })
+    if (all) {
+      void this.client.invalidateQueries({ queryKey: [this.project, 'runs', 'artifacts'], refetchType: 'active' }, { cancelRefetch: false })
+    }
   }
 }
 

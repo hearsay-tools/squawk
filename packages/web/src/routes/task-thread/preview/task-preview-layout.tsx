@@ -2,7 +2,7 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { Outlet, useLocation, useParams } from 'react-router'
 
 import type { ApiRun, HealthResponse } from '@open-mercato/cezar-api-client'
-import type { Report } from '@open-mercato/cezar-api-client/contract/reports'
+import { findReportById, type Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { useHealth, useRun } from '@/api/queries'
@@ -130,7 +130,7 @@ export function TaskPreviewLayout() {
     <SplitWorkbenchContext.Provider value={workbench}>
       <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
         <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
-          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname)} reportTabs={reportTabs(reports.reports)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
+          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, reports.reports)} reportTabs={reportTabs(reports.reports)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
             <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
               {main}
             </PreviewSplit>
@@ -300,11 +300,15 @@ function reportTabs(reports: readonly Report[]): ReportItemTab[] {
     .map(report => ({ kind: 'report', id: report.id, title: report.title }))
 }
 
-/** The linked item a route names, for the tab row's underline. */
-function itemTab(pathname: string): Exclude<RunTab, string> | null {
+/** The linked item a route names, for the tab row's underline. Any version in a report group
+ *  activates that group's single report tab (keyed by its latest snapshot id). */
+function itemTab(pathname: string, reports: readonly Report[]): Exclude<RunTab, string> | null {
   const [kind, key] = taskRouteSegments(pathname)
   const lower = kind?.toLowerCase()
-  if (lower === 'report' && key !== undefined) return { kind: 'report', id: key }
+  if (lower === 'report' && key !== undefined) {
+    const group = findReportById(reports, key)
+    return { kind: 'report', id: group?.id ?? key }
+  }
   if ((lower !== 'pr' && lower !== 'issue') || key === undefined || !/^\d+$/.test(key)) return null
   return { kind: lower, number: Number(key) }
 }

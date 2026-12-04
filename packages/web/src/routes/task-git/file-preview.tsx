@@ -126,6 +126,7 @@ export function FileEntryView({
   imageUrl,
   downloadUrl,
   snapshot,
+  versionControls,
   readerHref,
   documentPreview = false,
 }: {
@@ -136,6 +137,7 @@ export function FileEntryView({
   imageUrl?: string
   downloadUrl?: string
   snapshot?: ReactNode
+  versionControls?: ReactNode
   /** Where "Open reader" goes for an HTML file (hearsay-tools/cezarion#2400). */
   readerHref?: string | undefined
   documentPreview?: boolean
@@ -145,7 +147,7 @@ export function FileEntryView({
   const [wrap, setWrap] = useState(true)
   const shownPath = displayPath ?? formatDisplayFilePath(entry.path)
   const view = resolveEntryPresentation(entry, documentPreview, source)
-  const hasActions = Boolean(snapshot || downloadUrl || view.toggle)
+  const hasActions = Boolean(snapshot || versionControls || downloadUrl || view.toggle)
   const code = !view.showImage && view.kind === 'text' && view.rendered === null
   return (
     <Pane className={className}>
@@ -160,7 +162,7 @@ export function FileEntryView({
         {/* Compact beside the size on a desktop mouse; the 44px target on a phone or touch pointer. */}
         {code ? <WrapToggle wrap={wrap} onWrapChange={setWrap} className="rounded-md" /> : null}
       </header>
-      {hasActions ? <PreviewActions snapshot={snapshot} downloadUrl={downloadUrl} source={view.toggle ? source : null}
+      {hasActions ? <PreviewActions snapshot={snapshot} versionControls={versionControls} downloadUrl={downloadUrl} source={view.toggle ? source : null}
         onSource={() => setSource(value => !value)} readerHref={view.html && view.kind === 'text' ? readerHref : undefined} /> : null}
       <EntryBody runId={runId} entry={entry} kind={view.kind} showImage={view.showImage}
         rendered={view.rendered} imageUrl={imageUrl} wrap={wrap} />
@@ -192,8 +194,9 @@ function EntryBody({ runId, entry, kind, showImage, rendered, imageUrl, wrap }: 
   return <CodeLines path={entry.path} text={entry.content ?? ''} wrap={wrap} />
 }
 
-function PreviewActions({ snapshot, downloadUrl, source, onSource, readerHref }: {
+function PreviewActions({ snapshot, versionControls, downloadUrl, source, onSource, readerHref }: {
   snapshot?: ReactNode | undefined
+  versionControls?: ReactNode | undefined
   downloadUrl?: string | undefined
   /** null: the file has no rendered view to toggle. */
   source: boolean | null
@@ -202,6 +205,7 @@ function PreviewActions({ snapshot, downloadUrl, source, onSource, readerHref }:
 }) {
   return <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-xs">
     {snapshot ? <span>Published snapshot · {snapshot}</span> : null}
+    {versionControls}
     {downloadUrl ? <a className="inline-flex min-h-tap items-center text-accent-text underline" href={downloadUrl}>Download</a> : null}
     {source !== null ? <button className="min-h-tap rounded px-2 text-accent-text underline focus-visible:ring-2" onClick={onSource}>{source ? 'Preview' : 'View source'}</button> : null}
     {readerHref ? <ReaderLink href={readerHref} /> : null}

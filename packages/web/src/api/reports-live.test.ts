@@ -4,7 +4,14 @@ import type { ReportsResponse, ReportsFrame } from '@open-mercato/cezar-api-clie
 import { ReportsFence } from './reports-live'
 const epoch = 'a38758b1-daa2-48e0-a9ac-021da66a264e'
 const snapshot = { epoch, generation: 0, metadataGeneration: 0, type: 'snapshot' as const }
-const page = (title = 'Old'): ReportsResponse => ({ total: 1, nextCursor: null, reports: [{ id: 'a38758b1-daa2-48e0-a9ac-021da66a264f', runId: epoch, name: 'report.html', title: 'Report', createdAt: '2026-11-06T00:00:00.000Z', size: 1, taskTitle: title, taskStatus: 'running' }] })
+const REPORT_ID = 'a38758b1-daa2-48e0-a9ac-021da66a264f'
+const page = (title = 'Old'): ReportsResponse => ({
+  total: 1, nextCursor: null,
+  reports: [{
+    id: REPORT_ID, runId: epoch, name: 'report.html', title: 'Report', createdAt: '2026-11-06T00:00:00.000Z',
+    size: 1, taskTitle: title, taskStatus: 'running', groupKey: 'path:/tmp/report.html', versionCount: 1, versionIds: [REPORT_ID],
+  }],
+})
 const metadata = (generation = 1, title = 'New'): ReportsFrame => ({ ...snapshot, type: 'metadata', metadataGeneration: generation, runs: [{ runId: epoch, taskTitle: title, taskStatus: 'done' }] })
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes }); return { promise, resolve } }
 

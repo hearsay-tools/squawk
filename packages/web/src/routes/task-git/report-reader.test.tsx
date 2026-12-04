@@ -230,4 +230,23 @@ describe('Back from the reader', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
     await waitFor(() => expect(at()).toBe('/p/a/tasks/r1'))
   })
+
+  it('shows a version switcher and Latest jump when viewing an older snapshot of a multi-version report', async () => {
+    const base = artifact(OTHER, 'plan.html')
+    const v1 = { ...base, size: 12 }
+    const v2 = { ...artifact(ID, 'plan.html'), createdAt: new Date(Date.parse(base.createdAt) + 300_000).toISOString(), size: 24 }
+    stubFetch({
+      '/api/v1/runs/r1/artifacts': () => json({ artifacts: [v1, v2] }),
+      [`/api/v1/runs/r1/artifacts/${OTHER}`]: () => json({ ...file('plan.html', '<h1>Plan v1</h1>', OTHER), artifact: v1 }),
+      [`/api/v1/runs/r1/artifacts/${ID}`]: () => json({ ...file('plan.html', '<h1>Plan v2</h1>', ID), artifact: v2 }),
+    })
+    renderAt([`/p/a/tasks/r1/report/${OTHER}`])
+    await waitFor(() => expect(document.querySelector('[data-slot="artifact-version-switcher"]')?.textContent).toBe('v1 of 2'))
+    const latestBtn = document.querySelector<HTMLButtonElement>('[data-slot="artifact-version-latest"]')
+    expect(latestBtn?.textContent).toBe('Latest')
+    fireEvent.click(latestBtn!)
+    await waitFor(() => expect(at()).toBe(`/p/a/tasks/r1/report/${ID}`))
+    await waitFor(() => expect(document.querySelector('[data-slot="artifact-version-switcher"]')?.textContent).toBe('v2 of 2'))
+    expect(document.querySelector('[data-slot="artifact-version-latest"]')).toBeNull()
+  })
 })

@@ -90,6 +90,24 @@ describe('Reports shelf', () => {
     expect(JSON.parse(screen.getAllByTestId('location')[0]!.getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'Income' })
   })
 
+  it('shows a version count pill on multi-version grouped reports without altering the report link accessible name', () => {
+    mocks.useReports.mockReturnValue(result({
+      data: {
+        pages: [{
+          reports: [
+            { id: 'v2', runId: 'source', title: 'Auto-merge plan', name: 'plan.html', taskTitle: 'Plan task', createdAt: SAMPLE_CREATED_AT, groupKey: 'path:/tmp/plan.html', versionCount: 3, versionIds: ['v0', 'v1', 'v2'] },
+            { id: 's1', runId: 'source', title: 'Single report', name: 'single.html', taskTitle: 'Plan task', createdAt: SAMPLE_CREATED_AT, groupKey: 'path:/tmp/single.html', versionCount: 1, versionIds: ['s1'] },
+          ],
+        }],
+      },
+    }))
+    mount('/p/shop/reports')
+    expect(screen.getByRole('link', { name: 'Auto-merge plan' }).getAttribute('href')).toBe('/p/shop/tasks/source/report/v2')
+    const pills = document.querySelectorAll('[data-slot="report-version-count"]')
+    expect(pills).toHaveLength(1)
+    expect(pills[0]!.textContent).toBe('3 versions')
+  })
+
   it('declares SplitPage template and sparse/empty/full density on the reports route', () => {
     mocks.useReports.mockReturnValue(result())
     const view = mount('/p/shop/reports')
