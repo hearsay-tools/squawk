@@ -141,12 +141,16 @@ function ciWaitLabel(run: ApiRun, wait: CiWait, settled: boolean) {
     : cancelled ? `${noun} wait cancelled` : result ? outcomes[result.outcome] : `${noun} wait unavailable`
 }
 
+/** The instant a CI wait line dates: its deadline while open, else when it was cancelled or observed. */
+function ciWaitInstant(wait: CiWait, settled: boolean) {
+  return !settled ? wait.deadline : wait.phase === 'cancelled' ? wait.cancelledAt : wait.result?.observedAt
+}
+
 function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWait; settled?: boolean }) {
-  const result = wait.result
   const noun = wait.until === 'checks' ? 'CI' : 'Merge'
   const cancelled = settled && wait.phase === 'cancelled'
   const label = ciWaitLabel(run, wait, settled)
-  const timestamp = !settled ? wait.deadline : cancelled ? wait.cancelledAt : result?.observedAt
+  const timestamp = ciWaitInstant(wait, settled)
   const dateLabel = formatInstant(timestamp)
   const prLabel = `${wait.repository}#${wait.prNumber}`
   return (
@@ -171,17 +175,32 @@ function CiWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: CiWai
   )
 }
 
-/** "Waiting on N workers" / "N request replies": the ids not yet reported, with the deadline. */
-function WorkerWaitStatus({ wait }: { wait: TaskWait | RequestWait }) {
+/** "Waiting for N workers" / "N request replies": the ids not yet reported. */
+function workerWaitText(wait: TaskWait | RequestWait) {
   const byWorker = wait.kind === 'task'
   const reported = new Set(byWorker ? wait.outcomes.map(outcome => outcome.taskId) : wait.requestOutcomes.map(outcome => outcome.requestId))
   const count = (byWorker ? wait.ids : wait.requestIds).filter(id => !reported.has(id)).length
   const noun = byWorker ? (count === 1 ? 'worker' : 'workers') : (count === 1 ? 'request reply' : 'request replies')
+  return `Waiting for ${count} ${noun}`
+}
+
+function peerWaitText(wait: TaskWait) {
+  const count = wait.ids.length
+  return `Waiting for ${count} ${count === 1 ? 'task' : 'tasks'}`
+}
+
+function subagentWaitText(wait: SubagentWait) {
+  const count = (Array.isArray(wait.children) ? wait.children : []).filter(child => child?.status === 'running').length
+  return `Waiting for ${count} ${count === 1 ? 'subagent' : 'subagents'}`
+}
+
+/** "Waiting on N workers" / "N request replies", with the deadline. */
+function WorkerWaitStatus({ wait }: { wait: TaskWait | RequestWait }) {
   const dateLabel = formatInstant(wait.deadline)
   return (
     <div data-slot="worker-wait-status" role="status" aria-live="polite" aria-atomic="true"
       className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      <p>Waiting for {count} {noun}</p>
+      <p>{workerWaitText(wait)}</p>
       {dateLabel ? <p>Deadline{' '}<time dateTime={wait.deadline}>{dateLabel}</time></p> : <p>Worker wait deadline unavailable</p>}
     </div>
   )
@@ -189,12 +208,11 @@ function WorkerWaitStatus({ wait }: { wait: TaskWait | RequestWait }) {
 
 /** "Waiting for N tasks": the peer tasks a peer wait names, with its deadline (hearsay-tools/cezarion#1995). */
 function PeerWaitStatus({ wait }: { wait: TaskWait }) {
-  const count = wait.ids.length
   const dateLabel = formatInstant(wait.deadline)
   return (
     <div data-slot="peer-wait-status" role="status" aria-live="polite" aria-atomic="true"
       className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      <p>Waiting for {count} {count === 1 ? 'task' : 'tasks'}</p>
+      <p>{peerWaitText(wait)}</p>
       {dateLabel ? <p>Deadline{' '}<time dateTime={wait.deadline}>{dateLabel}</time></p> : <p>Peer wait deadline unavailable</p>}
     </div>
   )
@@ -203,12 +221,11 @@ function PeerWaitStatus({ wait }: { wait: TaskWait }) {
 /** "Waiting for N subagents": the native subagents the turn left running, and the safety deadline
  *  that each child event moves (hearsay-tools/cezarion#2431). */
 function SubagentWaitStatus({ wait }: { wait: SubagentWait }) {
-  const count = (Array.isArray(wait.children) ? wait.children : []).filter(child => child?.status === 'running').length
   const dateLabel = formatInstant(wait.deadline)
   return (
     <div data-slot="subagent-wait-status" role="status" aria-live="polite" aria-atomic="true"
       className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-      <p>Waiting for {count} {count === 1 ? 'subagent' : 'subagents'}</p>
+      <p>{subagentWaitText(wait)}</p>
       {dateLabel ? <p>Check by{' '}<time dateTime={wait.deadline}>{dateLabel}</time></p> : <p>Subagent wait deadline unavailable</p>}
     </div>
   )
@@ -262,12 +279,14 @@ function processOutcome(wait: ProcessWait) {
   return `PID ${wait.pid} could not be checked`
 }
 
-function ProcessWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: ProcessWait; settled?: boolean }) {
-  const cancelled = settled && wait.phase === 'cancelled'
-  const label = cancelled ? `Process wait on PID ${wait.pid} cancelled`
-    : settled ? processOutcome(wait)
+function processWaitLabel(run: ApiRun, wait: ProcessWait, settled: boolean) {
+  return settled ? (wait.phase === 'cancelled' ? `Process wait on PID ${wait.pid} cancelled` : processOutcome(wait))
     : wait.phase === 'resolved' ? owedLabel(processOutcome(wait), run)
     : `Waiting for PID ${wait.pid}${wait.note ? ` — ${wait.note}` : ''}`
+}
+
+function ProcessWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: ProcessWait; settled?: boolean }) {
+  const label = processWaitLabel(run, wait, settled)
   const dateLabel = !settled && wait.phase === 'open' ? formatInstant(wait.deadline) : undefined
   return (
     <div data-slot="process-wait-status" role="status" aria-live="polite" aria-atomic="true"
@@ -276,4 +295,56 @@ function ProcessWaitStatus({ run, wait, settled = false }: { run: ApiRun; wait: 
       {dateLabel ? <p>Until{' '}<time dateTime={wait.deadline}>{dateLabel}</time></p> : null}
     </div>
   )
+}
+
+/** One wait as the Activity tab's status card lists it: one line. */
+export interface WaitRow {
+  id: string
+  kind: ListedWait['kind']
+  /** The same `data-slot` the popover's line for this kind carries. */
+  slot: string
+  label: string
+  note?: string | undefined
+  pr?: { label: string; url: string } | undefined
+  /** The deadline of an open wait, or when a settled one was observed or cancelled. */
+  at?: string | undefined
+  /** A resolved wait whose result the agent has not read yet. */
+  owed: boolean
+  /** A settled CI wait's outcome, for its glyph. */
+  outcome?: NonNullable<CiWait['result']>['outcome'] | undefined
+}
+
+/** The run's waits as rows, from the same view as `RunWaitDetails`: the open waits, owed results
+ *  first and then the nearest deadline, and the last settled results. */
+export function waitRows(run: ApiRun): { open: WaitRow[]; settled: WaitRow[]; error: string | undefined } | undefined {
+  const view = waitView(run)
+  if (!view) return undefined
+  const order = (row: WaitRow) => row.owed ? Number.NEGATIVE_INFINITY : row.at ? Date.parse(row.at) || Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY
+  return {
+    open: view.open.map(wait => waitRow(run, wait, false)).sort((a, b) => order(a) - order(b)),
+    settled: [view.error ? undefined : view.lastCi, view.lastProcess].filter(wait => wait !== undefined).map(wait => waitRow(run, wait, true)),
+    error: view.error,
+  }
+}
+
+const WAIT_SLOT: Record<ListedWait['kind'], string> = {
+  pr: 'ci-wait-status', timer: 'monitoring-schedule', task: 'worker-wait-status', request: 'worker-wait-status',
+  process: 'process-wait-status', subagent: 'subagent-wait-status', plugin: 'plugin-wait-status',
+}
+
+function waitRow(run: ApiRun, wait: ListedWait, settled: boolean): WaitRow {
+  const owed = !settled && wait.phase === 'resolved'
+  const row = { id: wait.id, kind: wait.kind, slot: WAIT_SLOT[wait.kind], owed, at: owed ? undefined : wait.deadline }
+  switch (wait.kind) {
+    case 'pr': return {
+      ...row, label: ciWaitLabel(run, wait, settled), at: ciWaitInstant(wait, settled), outcome: settled ? wait.result?.outcome : undefined,
+      pr: { label: `${wait.repository}#${wait.prNumber}`, url: wait.prUrl },
+    }
+    case 'task': return wait.relation === 'peer' ? { ...row, slot: 'peer-wait-status', label: peerWaitText(wait) } : { ...row, label: workerWaitText(wait) }
+    case 'request': return { ...row, label: workerWaitText(wait) }
+    case 'process': return { ...row, label: processWaitLabel(run, wait, settled), at: settled ? undefined : row.at }
+    case 'subagent': return { ...row, label: subagentWaitText(wait) }
+    case 'plugin': return { ...row, label: owed ? owedLabel(wait.summary, run) : wait.summary }
+    case 'timer': return { ...row, label: owed ? owedLabel('Automatic check due', run) : 'Next automatic check', note: wait.note }
+  }
 }

@@ -81,8 +81,8 @@ Guard each rule at the cheapest layer that can see it. Tailwind compiles a `moti
 | Fact | Primitive |
 | --- | --- |
 | Status | `StatusDot` with `activityStatus`' word, inside the halo (`StatusHalo`). The halo's ring runs only for a dot that pulses. |
-| Workflow | `WorkflowGlyph` per step in the `StepRail` state language (`railSteps`). The track is the layout for 2 to 6 steps in a card at least `42rem` wide; otherwise the steps list downward. |
-| Open wait, failed step | `RunWaitDetails`, `WorkerWaitDetails`, the step's `error`. |
+| Workflow | `WorkflowGlyph` per workflow step in the `StepRail` state language (`railSteps`, grouped by `workflowStages`). A Continue is a turn of the step it continues, never a step: the status line and the step's meta count turns (`Do the task · turn 15`, `3 turns`). A workflow of one step draws no track. The track is the layout for 2 to 6 steps in a card at least `42rem` wide; with more, the steps list downward. |
+| Waits, failed step | `ActivityWaits` (`routes/task-thread/activity-waits.tsx`) over `waitRows`, the same view and words as the popover's `RunWaitDetails`. Every open wait is one line: its kind icon, its label, the pull request link and the deadline (`WaitDeadline`). Owed results come first, then the nearest deadline; more than three (`WAIT_FOLD`) fold behind "Show all". The last settled result is a line under "Last result", apart from the open waits. The failed step's `error` and `WorkerWaitDetails` share the box. |
 | Cost, tokens, changes | `formatCost`, `DirectionalUsage`, `DiffStat`, each once, in a tile. The Agent section does not repeat them. A tile with no value does not render. |
 | A section | `ActivityRow` as a card. |
 | A worker | `WorkerGlyph`, `workerStatusLabel`, the task link (`WorkerRoster`, `routes/task-thread/worker-roster.tsx`). |

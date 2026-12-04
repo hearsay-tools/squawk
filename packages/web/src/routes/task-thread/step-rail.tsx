@@ -168,3 +168,26 @@ export function activeStepIndex(currentStepId: string | undefined, steps: Readon
   // 0 for an empty list keeps every caller's `steps[index]` undefined, never a -1.
   return steps.reduce((last, step, index) => step.status === 'skipped' ? last : index, 0)
 }
+
+/** One step of the workflow definition with every turn that ran it: the step itself, then each
+ *  Continue that extended it. `step` carries the status of the latest turn. */
+export interface WorkflowStage {
+  step: StepState
+  turns: StepState[]
+}
+
+/** The steps grouped by workflow step, in workflow order. A Continue is recorded as a step of its
+ *  own (`synthetic: 'continuation'`), but it is another turn of the step it continues, not a step
+ *  of the workflow. A Continue that names no step, or a step that is gone, joins the stage before
+ *  it. Pass the steps as `railSteps` returns them. */
+export function workflowStages(steps: readonly StepState[]): WorkflowStage[] {
+  const stages: WorkflowStage[] = []
+  for (const step of steps) {
+    const home = step.synthetic === 'continuation'
+      ? stages.find(stage => stage.turns[0]!.id === step.continuesStepId) ?? stages.at(-1)
+      : undefined
+    if (home) home.turns.push(step)
+    else stages.push({ step, turns: [step] })
+  }
+  return stages.map(({ step, turns }) => ({ step: { ...step, status: turns.at(-1)!.status }, turns }))
+}

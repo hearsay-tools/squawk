@@ -274,7 +274,7 @@ function formatWaitDeadline(deadline: string, now: number): string {
 
 /** A wait's deadline, rendered with a machine-readable `dateTime` and full local tooltip, ticking
  *  on the slow clock so the countdown stays true while the task sits open. */
-function WaitDeadline({ deadline }: { deadline: string }) {
+export function WaitDeadline({ deadline }: { deadline: string }) {
   const now = useNow(30_000)
   const valid = !Number.isNaN(Date.parse(deadline))
   return (
