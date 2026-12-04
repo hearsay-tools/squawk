@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as profiles from '../workspace/agent-profiles.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import '../core/created-runners.testkit.ts';
-import { executions, manager, parent, restart, semaphore, store, until, worker, work } from './worker-wait-core.testkit.ts';
+import { executions, manager, parent, restart, semaphore, spendWorkerBudget, store, until, worker, work } from './worker-wait-core.testkit.ts';
 import { sessionOf } from './worker-wait-readiness.testkit.ts';
 import { expectLegacyFinishRefused, useWorkerCapacityFixture } from './worker-wait-capacity.testkit.ts';
 
@@ -19,7 +19,8 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
 
   it.each(['queued', 'continued'])('legacy pending inactive Finish holds %s children while unrelated work progresses', async mode => {
     const p = await parent(); await until(() => store.getRun(p.id)?.status === 'waiting'); await restart();
-    const w = await worker(p.id); manager.enqueueOwnedRun(w.id);
+    // A spent budget parks the idle worker instead of waking the parent with a question (hearsay-tools/squawk#4779).
+    const w = await worker(p.id); spendWorkerBudget(w.id); manager.enqueueOwnedRun(w.id);
     await until(() => store.getRun(w.id)?.status === 'waiting');
     manager.finish(w.id); await until(() => !manager.isActive(w.id));
     const queued = await worker(p.id);
@@ -54,7 +55,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     const p = await parent(); await until(() => store.getRun(p.id)?.status === 'waiting'); await restart();
     const w = await worker(p.id);
     if (mode === 'continuation') {
-      manager.enqueueOwnedRun(w.id); await until(() => store.getRun(w.id)?.status === 'waiting');
+      spendWorkerBudget(w.id); manager.enqueueOwnedRun(w.id); await until(() => store.getRun(w.id)?.status === 'waiting');
       manager.finish(w.id); await until(() => !manager.isActive(w.id));
     }
     const env = profiles.resolveProfileEnvForRoot;
