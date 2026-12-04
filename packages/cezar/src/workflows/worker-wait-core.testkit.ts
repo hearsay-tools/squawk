@@ -35,6 +35,7 @@ import { DelegationService } from '../delegation/service.ts';
 import { collectWorkerEvidence } from '../delegation/results.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { workerWorkspacePort } from '../delegation/workspace-kinds.ts';
+import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { MAX_AUTO_CONTINUES, RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
@@ -86,11 +87,14 @@ async function settleTrackedWork(): Promise<void> {
   while (work.pending.size) await Promise.allSettled([...work.pending.keys()]);
 }
 
+let detachConversationReconciler: (() => void) | undefined;
 export const bookkeeping: Promise<unknown>[] = [];
 export const executions: Promise<unknown>[] = [];
 export function track() {
   observeWaitTimers(manager, store);
   manager.setWorkerWorkspaces(workerWorkspacePort);
+  detachConversationReconciler?.();
+  detachConversationReconciler = attachConversationReconciler({ store, manager });
   const handlers = manager.squawkToolHandlers.bind(manager);
   vi.spyOn(manager, 'squawkToolHandlers').mockImplementation((id, generation) => {
     toolGenerations.set(id, generation);
@@ -176,6 +180,7 @@ export function useWorkerWaitFixture(options: { processScope?: false; nudgeReply
       // store beneath execution/bookkeeping. Keep every cleanup attempt independent.
       const sessions = [...work.liveSessions];
       for (const session of sessions) cleanup(() => session.interrupt());
+      cleanup(() => { detachConversationReconciler?.(); detachConversationReconciler = undefined; });
       cleanup(() => manager.dispose());
       await Promise.allSettled(sessions.map(session => session.result));
       for (const pending of [executions, bookkeeping]) {
@@ -305,8 +310,8 @@ async function startParent(task: string, runner: string, permissions: WorkerOper
   await start.of(run.id);
   checkpoint('parent-session-open'); return run;
 }
-/** The root may message its workers, as provisioned roots do, so their questions reach it
- *  (hearsay-tools/cezarion#2410). */
+/** The root may message its workers, as provisioned roots do. Questions reach a supervisor
+ *  without this grant (hearsay-tools/squawk#4779). */
 export function grantSteer(rootId: string): void {
   const delegation = store.getRun(rootId)?.delegation;
   if (delegation?.role !== 'root') throw Error('missing root');
@@ -404,7 +409,7 @@ export async function restart(fakeClock = false, diskCheckpoint?: readonly unkno
   for (const id of store.queries.listRunIds()) manager.cancel(id);
   await until(() => store.queries.listRunIds().every(id => !manager.isActive(id)));
   await Promise.all(executions.splice(0));
-  await Promise.all(bookkeeping.splice(0)); manager.dispose(); store.close(); checkpoint('restart-stopped');
+  await Promise.all(bookkeeping.splice(0)); detachConversationReconciler?.(); detachConversationReconciler = undefined; manager.dispose(); store.close(); checkpoint('restart-stopped');
   seedRuns(join(root, '.ai/cezar'), disk);
   // The store reads a worker record only when no other user can read or write it.
   for (const [path, content] of [...workerRecords, ...events ?? []]) writeFileSync(path, content, { mode: 0o600 });

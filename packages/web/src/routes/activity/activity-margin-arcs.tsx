@@ -9,9 +9,10 @@ import { EMPTY_MOTION, type MotionState } from './activity-motion'
 import { useComets } from './use-comets'
 
 /**
- * Collapsible left-margin SVG arcs spanning the vertical Attention queue and compact Working
+ * Collapsible right-margin SVG arcs spanning the vertical Attention queue and compact Working
  * list (hearsay-tools/squawk#4376). Keeps live task-to-task visibility (marching peer requests,
- * dotted peer waits, hover highlights, and reply comets) without stretched multi-column cards.
+ * dotted peer waits, hover highlights, and reply comets) without stretched multi-column cards,
+ * on the side the rows' own wait detail and elapsed time already read on.
  * Collapses to `0px` when no peer edges connect visible rows, and hides below `md` where rows
  * render inline `PeerLinks`.
  */
@@ -99,7 +100,7 @@ export function peerConnectedIds(
   return linked
 }
 
-/** Build nested rounded-elbow SVG paths in the left gutter, shortest vertical span innermost. */
+/** Build nested rounded-elbow SVG paths in the right gutter, shortest vertical span innermost. */
 export function layoutMarginArcs(
   edges: readonly MarginEdge[],
   anchors: ReadonlyMap<string, { x: number; y: number }>,
@@ -116,21 +117,21 @@ export function layoutMarginArcs(
 
   return measured.map(({ edge, start, end }, index) => {
     const lane = index % MAX_LANES
-    const laneX = Math.max(10, Math.min(start.x, end.x) - LANE_BASE - lane * LANE_STEP)
+    const laneX = Math.max(start.x, end.x) + LANE_BASE + lane * LANE_STEP
     const dy = end.y - start.y
     const dir = dy >= 0 ? 1 : -1
-    const r = Math.min(CORNER_R, Math.abs(dy) / 2, Math.max(2, start.x - laneX - 2))
-    const endX = edge.kind === 'request' ? end.x - 2 : end.x - 6
+    const r = Math.min(CORNER_R, Math.abs(dy) / 2, Math.max(2, laneX - Math.max(start.x, end.x) - 2))
+    const endX = edge.kind === 'request' ? end.x + 2 : end.x + 6
     const path = [
       `M ${start.x} ${start.y}`,
-      `L ${laneX + r} ${start.y}`,
+      `L ${laneX - r} ${start.y}`,
       `Q ${laneX} ${start.y} ${laneX} ${start.y + dir * r}`,
       `L ${laneX} ${end.y - dir * r}`,
-      `Q ${laneX} ${end.y} ${laneX + r} ${end.y}`,
+      `Q ${laneX} ${end.y} ${laneX - r} ${end.y}`,
       `L ${endX} ${end.y}`,
     ].join(' ')
     const labelY = start.y + dy * (0.5 + (index % 2 === 0 ? -0.06 : 0.08))
-    return { edge, path, laneX, labelY, endX: end.x - 4, endY: end.y }
+    return { edge, path, laneX, labelY, endX: end.x + 4, endY: end.y }
   })
 }
 
@@ -141,7 +142,7 @@ function measureRowAnchors(stage: HTMLElement): Map<string, { x: number; y: numb
     const id = el.getAttribute('data-activity-row')
     if (!id) continue
     const rect = el.getBoundingClientRect()
-    anchors.set(id, { x: rect.left - host.left, y: rect.top - host.top + Math.min(rect.height / 2, 24) })
+    anchors.set(id, { x: rect.right - host.left, y: rect.top - host.top + Math.min(rect.height / 2, 24) })
   }
   return anchors
 }

@@ -42,20 +42,40 @@ beforeAll(async () => {
     forge: { available: boolean } | null
     capabilities: { automations: boolean }
   }
-  forgeAvailable = health.forge?.available === true
   automationsAvailable = health.capabilities.automations
   bootProject = await bootProjectId(baseUrl)
   writeSharedProjects(readSharedProjects().filter((project) => project.id === bootProject))
+  const registry = (await fetch(`${baseUrl}/api/v1/projects`).then((r) => r.json())) as {
+    projects: Array<{ id: string; forge?: string | null }>
+  }
+  forgeAvailable = registry.projects.find((project) => project.id === bootProject)?.forge === 'github'
 })
 
-/** Preserve NAV_ITEMS order: Git, the optional Automations, then Workflows and Reports. */
-function expectedOverflowLabels(): string[] {
-  return ['Git', ...(automationsAvailable ? ['Automations'] : []), 'Workflows', 'Reports']
+/** Primary tabs stay on the left; secondary views promote inline in order as slots open. */
+function orderedNavLabels(): string[] {
+  return [
+    'Tasks',
+    'Activity',
+    ...(forgeAvailable ? ['GitHub'] : []),
+    'Skills',
+    'Settings',
+    'Git',
+    ...(automationsAvailable ? ['Automations'] : []),
+    'Workflows',
+    'Reports',
+  ]
 }
 
-/** Git, Workflows and Reports live in More, so the primary row stays unclipped. */
+/** At the default 264px sidebar width (6 slots), 5 tabs sit inline beside More when >6 views exist. */
+function expectedOverflowLabels(): string[] {
+  const ordered = orderedNavLabels()
+  return ordered.length <= 6 ? [] : ordered.slice(5)
+}
+
+/** Inline labels at the default 264px sidebar width. */
 function expectedNavLabels(): string[] {
-  return ['Tasks', 'Activity', ...(forgeAvailable ? ['GitHub'] : []), 'Skills', 'Settings']
+  const ordered = orderedNavLabels()
+  return ordered.length <= 6 ? ordered : ordered.slice(0, 5)
 }
 
 const OVERFLOW_PATHS: Record<string, string> = { Git: '/git', Automations: '/automations', Workflows: '/workflows', Reports: '/reports' }
@@ -145,7 +165,8 @@ describe('cockpit app shell', () => {
     expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === true)).toBe(true)
     expect(browser.isVisible('[data-slot="project-header-name"]')).toBe(true)
     browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]') !== null`)
-    expect(browser.evaluate(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]').textContent`)).toContain('Tasks')
+    // The tabs are icon-only: the accessible name, not text, says which view each one is.
+    expect(browser.waitForValue(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"] a[aria-current="page"]')?.getAttribute('aria-label') ?? null`, value => value === 'Tasks')).toBe('Tasks')
 
     // The GitHub item waits on the health answer — settle it before sampling the nav.
     if (forgeAvailable) {
@@ -180,7 +201,7 @@ describe('cockpit app shell', () => {
     const nav = '[data-slot="sidebar"] [data-slot="view-tabs"]'
     browser.waitForFunction(`document.querySelector('${nav} a[aria-current="page"]') !== null`)
     const expected = expectedOverflowLabels()
-    const trigger = `${nav} [aria-label="More views"]`
+    const trigger = `${nav} [aria-label^="More views"]`
     const facts = waitForSettledSample(browser, `(() => {
       const nav = document.querySelector('${nav}')
       if (!nav || !window.__cezIdle) return null
@@ -189,9 +210,10 @@ describe('cockpit app shell', () => {
         visible: links.filter(a => a.textContent.trim()).map(a => a.getAttribute('aria-label')),
         rows: new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size,
         overflow: nav.scrollWidth > nav.clientWidth,
-        more: !!nav.querySelector('[aria-label="More views"]') }
+        more: !!nav.querySelector('[aria-label^="More views"]') }
     })()`)
-    expect(facts).toEqual({ labels: expectedNavLabels(), visible: ['Tasks'], rows: 1, overflow: false, more: expected.length > 0 })
+    // Every tab is icon-only, the active one too: none wears a visible label.
+    expect(facts).toEqual({ labels: expectedNavLabels(), visible: [], rows: 1, overflow: false, more: expected.length > 0 })
     if (expected.length === 0) return
     browser.evaluate(`document.querySelector('${trigger}').focus()`)
     browser.press('ArrowDown')
@@ -206,8 +228,9 @@ describe('cockpit app shell', () => {
     browser.waitForFunction(`location.pathname === '${scoped('')}' + '${path}' && document.querySelector('[role="menu"]') === null`)
     expect(browser.count(`${nav} a[aria-current="page"]`)).toBe(0)
     expect(browser.count(`${trigger}`)).toBe(1)
-    // An overflow route lights More itself, and the menu item announces the current page.
+    // An overflow route lights More itself, names the page in its label, and the menu item announces the current page.
     browser.waitForFunction(`document.querySelector('${trigger}').getAttribute('data-active') === 'true'`)
+    expect(browser.waitForValue(`document.querySelector('${trigger}').getAttribute('aria-label')`, value => value === `More views: ${expected[0]}`)).toBe(`More views: ${expected[0]}`)
 
     // Keyboard walk to the LAST overflow item (Reports) and activate it.
     const last = expected[expected.length - 1]!
@@ -227,6 +250,61 @@ describe('cockpit app shell', () => {
     expect(browser.waitForValue(`document.querySelector('[role="menu"] a[aria-current="page"]')?.textContent.trim().replace(/\\d+$/, '').trim() ?? null`,
       value => value === last)).toBe(last)
     browser.press('Escape')
+  })
+
+  it('promotes hidden view tabs inline as the sidebar widens and hides More once all fit', () => {
+    const allLabels = orderedNavLabels()
+    const overflow = expectedOverflowLabels()
+    if (overflow.length === 0) return
+    const last = overflow[overflow.length - 1]!
+    const nav = '[data-slot="sidebar"] [data-slot="view-tabs"]'
+    const trigger = `${nav} [aria-label^="More views"]`
+    const handle = '[data-slot="sidebar-resize-handle"]'
+
+    browser.goto(baseUrl + scoped(OVERFLOW_PATHS[last]!))
+    expect(browser.waitForValue(
+      `document.querySelector('${trigger}')?.getAttribute('aria-label') ?? null`,
+      value => value === `More views: ${last}`,
+    )).toBe(`More views: ${last}`)
+
+    try {
+      browser.evaluate(`document.querySelector('${handle}').focus()`)
+      browser.waitForFunction(`document.activeElement === document.querySelector('${handle}')`)
+      // +16px (280px sidebar, 255px inner) fits 7 slots: all 7 inline when <=7 views exist, else 6 + More.
+      const expectedAt280 = allLabels.length <= 7 ? allLabels : allLabels.slice(0, 6)
+      browser.press('ArrowRight')
+      expect(browser.waitForValue(
+        `Array.from(document.querySelectorAll('${nav} a')).map(a => a.getAttribute('aria-label'))`,
+        value => Array.isArray(value) && value.length === expectedAt280.length,
+      )).toEqual(expectedAt280)
+      expect(browser.count(trigger)).toBe(allLabels.length > 7 ? 1 : 0)
+
+      // End jumps to 420px: all views fit inline, More disappears, and the active page lights its own tab.
+      browser.press('End')
+      const wide = waitForSettledSample(browser, `(() => {
+        const el = document.querySelector('${nav}')
+        if (!el) return null
+        const links = [...el.querySelectorAll('a')]
+        if (links.length !== ${allLabels.length}) return null
+        return {
+          labels: links.map(a => a.getAttribute('aria-label')),
+          current: el.querySelector('a[aria-current="page"]')?.getAttribute('aria-label') ?? null,
+          rows: new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size,
+          overflow: el.scrollWidth > el.clientWidth,
+          more: el.querySelectorAll('[aria-label^="More views"]').length,
+        }
+      })()`)
+      expect(wide).toEqual({ labels: allLabels, current: last, rows: 1, overflow: false, more: 0 })
+
+      // Home returns to 264px: overflow returns and More marks the active overflow page again.
+      browser.press('Home')
+      expect(browser.waitForValue(
+        `document.querySelector('${trigger}')?.getAttribute('aria-label') ?? null`,
+        value => value === `More views: ${last}`,
+      )).toBe(`More views: ${last}`)
+    } finally {
+      browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
+    }
   })
 
   it('keeps the themed project name readable and geometry-stable at the minimum sidebar width', () => {

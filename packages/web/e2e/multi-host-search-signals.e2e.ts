@@ -143,7 +143,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     await waitForRunStatus(remoteOrigin, remoteProjectId, askRunId, ['waiting'])
 
     browser.waitForFunction(
-      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="rail-pill-top"] [data-segment="amber"]')?.textContent === '1'`,
+      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="attention-count"][data-signal-tone="amber"]')?.textContent === '1'`,
     )
     browser.setViewport(390, 844)
     browser.waitForFunction(`document.querySelector('button[aria-label^="Open projects"]')?.getAttribute('aria-label')?.includes('1 needs you') === true`)
@@ -152,7 +152,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     await answerRemoteAsk(remoteProjectId, askRunId)
     await waitForRunStatus(remoteOrigin, remoteProjectId, askRunId, ['done', 'review'])
     browser.waitForFunction(
-      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="rail-pill-top"] [data-segment="amber"]') === null`,
+      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="attention-count"][data-signal-tone="amber"]') === null`,
     )
 
     // 3. Stopped host is named as not answering in both CommandPalette and /tasks search.

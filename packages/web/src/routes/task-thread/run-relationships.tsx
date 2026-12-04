@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRightIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, CircleSlashIcon, CircleXIcon, GitBranchIcon } from '@/components/design-icons'
+import { ArrowUpRightIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, CircleSlashIcon, CircleXIcon, GitBranchIcon, Trash2Icon } from '@/components/design-icons'
 import { EyeIcon, LoaderCircleIcon } from 'lucide-react'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { workerWaitLabel, workersWaitingLabel } from '@/lib/attention'
@@ -34,7 +34,7 @@ export function listsWorkers(run: ApiRun): boolean {
 
 /** The worker ids this run is known to link, newest receipts first — the durable list that survives a
  *  failed or offline relationships lookup (a fetched-only list would blink the links away). */
-function workerIdsOf(metadata: Delegation | undefined, data: RunRelationships | undefined): string[] {
+export function workerIdsOf(metadata: Delegation | undefined, data: RunRelationships | undefined): string[] {
   const known = metadata?.role === 'root' ? metadata.receipts.map(receipt => receipt.workerId).reverse() : []
   // #816: receipts are bounded by the 1,024 creation ceiling, so nothing is sliced away here.
   return [...new Set([...known, ...(data?.workers ?? []).map(worker => worker.workerId)])]
@@ -172,7 +172,7 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
                       <span className="block truncate">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
                       {worker?.supervisorRunId && worker.supervisorRunId !== run.id ? <span data-slot="worker-supervisor" className="block truncate text-xs text-muted-foreground">Started by {titleOf(worker.supervisorRunId)}</span> : null}
                     </span>
-                    <span className={cn('max-w-[45%] shrink-0 truncate text-xs', statusTone(worker?.status))}>{status}</span>
+                    <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(worker?.status))}>{status}</span>
                     {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
                   </Link>
                   {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} /> : null}
@@ -196,7 +196,7 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
 /** The parked note's wording. The count covers every open worker wait, as the Activity row's does
  *  (hearsay-tools/cezarion#2588); a request to a peer task reads "waiting on replies"
  *  (hearsay-tools/cezarion#1995). */
-function workerDependencyLabel(run: ApiRun, wait: DelegationWait): string | undefined {
+export function workerDependencyLabel(run: ApiRun, wait: DelegationWait): string | undefined {
   const metadata = run.delegation
   if (!metadata || metadata.role === 'invalid') return undefined
   return workersWaitingLabel(run) ?? workerWaitLabel(metadata.role, wait, 'requestIds' in wait && requestsToPeers(metadata, wait.requestIds))
@@ -256,7 +256,7 @@ export function workerStatusLabel(status: WorkerInspection['status']): string {
   return rawRunStatusLabel(status)
 }
 
-function statusTone(status?: WorkerInspection['status']): string {
+export function workerStatusTone(status?: WorkerInspection['status']): string {
   if (status === 'done') return 'text-semantic-green'
   if (status === 'failed') return 'text-semantic-red'
   if (status === 'review') return 'text-semantic-info'
@@ -274,7 +274,7 @@ function formatWaitDeadline(deadline: string, now: number): string {
 
 /** A wait's deadline, rendered with a machine-readable `dateTime` and full local tooltip, ticking
  *  on the slow clock so the countdown stays true while the task sits open. */
-function WaitDeadline({ deadline }: { deadline: string }) {
+export function WaitDeadline({ deadline }: { deadline: string }) {
   const now = useNow(30_000)
   const valid = !Number.isNaN(Date.parse(deadline))
   return (
@@ -288,7 +288,7 @@ function WaitDeadline({ deadline }: { deadline: string }) {
   )
 }
 
-function WaitNote({ wait, dependencyLabel }: { wait: DelegationWait; dependencyLabel: string | undefined }) {
+export function WaitNote({ wait, dependencyLabel }: { wait: DelegationWait; dependencyLabel: string | undefined }) {
   return <p className="px-2 break-words">
     {wait.phase === 'parked' && dependencyLabel ? canonicalRungLabel('waiting-on-workers', dependencyLabel)
       : 'requestIds' in wait && wait.requestIds ? (wait.phase === 'parked' ? 'Waiting for request replies' : wait.phase === 'wake-pending'
@@ -316,7 +316,7 @@ export function WorkerWaitDetails({ run }: { run: ApiRun }) {
  * slot comes back only when a worker's cleanup is verified complete, so at the limit the note
  * names the one recovery a human has here — cleaning up finished workers.
  */
-function CapacityNote({ capacity }: { capacity: NonNullable<RunRelationships['capacity']> }) {
+export function CapacityNote({ capacity }: { capacity: NonNullable<RunRelationships['capacity']> }) {
   return <span data-slot="worker-capacity" role="status" aria-label={`Worker capacity: ${capacity.outstanding} of ${capacity.limit} in use`}
     className="ms-auto shrink-0 whitespace-nowrap text-[13px] font-normal text-muted-foreground tabular-nums">
     {capacity.outstanding} of {capacity.limit} in use
@@ -334,15 +334,23 @@ const SETTLED = new Set<WorkerInspection['status']>(['review', 'done', 'failed',
  * fixed by clicking again. A refusal to delete uncommitted changes or unlanded commits names
  * them and offers one more step that deletes them (hearsay-tools/squawk#3553).
  */
-function CleanUpWorker({ parentRunId, worker }: { parentRunId: string; worker: WorkerInspection }) {
+/** Whether a worker has stopped and its cleanup is not proven complete: the clean up offer. */
+export function offersCleanUp(worker: WorkerInspection): boolean {
+  return SETTLED.has(worker.status) && !(worker.destroy?.phase === 'complete' && worker.destroy.remaining.length === 0)
+}
+
+/** `compact`: at rest the offer is one icon button at the row's end; the confirmation and a
+ *  refusal take a line of their own (`data-state="open"`). */
+export function CleanUpWorker({ parentRunId, worker, compact = false }: { parentRunId: string; worker: WorkerInspection; compact?: boolean }) {
   const destroy = useDestroyWorker(parentRunId)
   const [confirming, setConfirming] = useState(false)
-  if (!SETTLED.has(worker.status) || (worker.destroy?.phase === 'complete' && worker.destroy.remaining.length === 0)) return null
+  if (!offersCleanUp(worker)) return null
   const short = worker.workerId.slice(0, 8)
   // A destroy already under way retries on its own; this runs one now and restarts its backoff (hearsay-tools/cezarion#879).
   const retrying = !!worker.destroy && worker.destroy.phase !== 'complete'
   const work = destroy.error instanceof ApiError ? destroy.error.work : undefined
-  return <div className="flex min-w-0 flex-wrap items-center gap-2 px-1">
+  const atRest = !confirming && !destroy.isError
+  return <div data-slot="worker-clean-up" data-state={atRest ? 'rest' : 'open'} className={cn('flex min-w-0 flex-wrap items-center gap-2 px-1', compact && (atRest ? 'shrink-0' : 'basis-full pb-1'))}>
     {confirming ? <>
       <span className="break-words text-xs">{ownsDirectory(worker.workspace)
         ? 'Removes this worker\'s worktree and branch. Its result is saved first.'
@@ -356,15 +364,7 @@ function CleanUpWorker({ parentRunId, worker }: { parentRunId: string; worker: W
         Clean up
       </Button>
       <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
-    </> : <Button
-      variant="outline"
-      size="sm"
-      aria-label={retrying ? `Retry clean up of worker ${short}` : `Clean up worker ${short}`}
-      disabled={destroy.isPending}
-      onClick={() => setConfirming(true)}
-    >
-      {destroy.isPending ? 'Cleaning up…' : retrying ? 'Retry clean up' : 'Clean up'}
-    </Button>}
+    </> : <CleanUpTrigger icon={compact && atRest} retrying={retrying} pending={destroy.isPending} short={short} onPress={() => setConfirming(true)} />}
     {destroy.isError && !confirming ? <span role="status" className="break-words text-xs">{work
       ? `Cleanup stopped: this worker holds ${describeWork(work)}. Land or commit what you need first, or discard it.`
       : `Cleanup did not finish: ${destroy.error.message}`}</span> : null}
@@ -377,6 +377,23 @@ function CleanUpWorker({ parentRunId, worker }: { parentRunId: string; worker: W
       Discard work and clean up
     </Button> : null}
   </div>
+}
+
+/** The clean up offer at rest: a labelled button, or the icon button of a compact row. */
+function CleanUpTrigger({ icon, retrying, pending, short, onPress }: { icon: boolean; retrying: boolean; pending: boolean; short: string; onPress: () => void }) {
+  const label = retrying ? 'Retry clean up' : 'Clean up'
+  return (
+    <Button
+      variant={icon ? 'ghost' : 'outline'}
+      size={icon ? 'icon-sm' : 'sm'}
+      aria-label={`${label} ${retrying ? 'of ' : ''}worker ${short}`}
+      title={icon ? label : undefined}
+      disabled={pending}
+      onClick={onPress}
+    >
+      {icon ? <Trash2Icon aria-hidden className="size-4" /> : pending ? 'Cleaning up…' : label}
+    </Button>
+  )
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`

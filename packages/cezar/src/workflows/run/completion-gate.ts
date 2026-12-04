@@ -22,7 +22,7 @@ export interface CompletionGateHost {
   holdsAgentWaits(runId: string): boolean;
   waitingBeforeFinalWorkflowStep(run: RunRecord): boolean;
   parentCompletionBlockers(runId: string): ReturnType<typeof parentCompletionBlockers>;
-  unansweredQuestions(runId: string): { workerId: string; messageId?: string | undefined }[];
+  unansweredQuestions(runId: string): { workerId: string; askSeq?: number | undefined; messageId?: string | undefined }[];
 }
 
 /** The completion gate holds a family root, a worker that started a worker, and any task that
@@ -37,14 +37,14 @@ function supervisedQuestions(
   context: RunModuleContext,
   host: CompletionGateHost,
   runId: string,
-): { workerId: string; messageId?: string | undefined }[] {
+): { workerId: string; askSeq?: number | undefined; messageId?: string | undefined }[] {
   const questions = [...host.unansweredQuestions(runId)];
   const seen = new Set(questions.map(q => q.workerId));
   for (const child of supervisedRunsOf(context.store, runId)) {
     if (!isLiveWorker(child) || seen.has(child.id)) continue;
     const ask = context.store.transcriptFacts?.transcriptFacts(child.id)?.pendingAsk;
     if (ask && ask.routedMessageId === undefined) {
-      questions.push({ workerId: child.id });
+      questions.push({ workerId: child.id, askSeq: ask.seq });
       seen.add(child.id);
     }
   }

@@ -2,7 +2,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { parkNoticeId } from '../delegation/park-notice.ts';
+import { parkNoticeId } from './run/supervisor-notices.ts';
 import { manager, semaphore, store, until, useWorkerWaitFixture, waitOf, lastWaitOf, workerEntryOf, work } from './worker-wait-claude.testkit.ts';
 import { conversationPair, turnEnds } from './worker-wait-conversations.testkit.ts';
 
@@ -67,12 +67,18 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
   // hearsay-tools/cezarion#1235: neither message ends the worker wait.
   it('a request-only inbox ACK beside a progress wake still awaiting provider ACK leaves the worker wait open', async () => {
     const f = await conversationPair();
+    // Let the opening park notice drain first: as a lifecycle barrier (hearsay-tools/squawk#4780),
+    // it would otherwise hold the pending transport slot ahead of the progress message under test.
+    const turns = turnEnds(f.p.id);
+    const wait = manager.registerWorkerWait(f.p.id, { workerIds: [f.w.id], timeoutSeconds: 600 });
+    const notice = parkNoticeId(f.w.id, wait.id);
+    await until(() => turnEnds(f.p.id) > turns && waitOf(store.getRun(f.p.id))?.phase === 'parked' &&
+      !!store.getRun(f.p.id)?.agentInputs?.find(input => input.id === notice)?.deliveredAt);
     const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
     let acknowledge!: () => void;
     const pending = new Promise<void>(resolve => { acknowledge = resolve; });
     const send = vi.spyOn([...work.liveSessions][0]!, 'sendAgentMessage').mockReturnValue(pending);
     try {
-      const wait = manager.registerWorkerWait(f.p.id, { workerIds: [f.w.id], timeoutSeconds: 600 });
       const progressId = randomUUID(); const requestId = randomUUID();
       await f.service.send(f.workerCaller, { id: progressId, recipientRunId: f.p.id, kind: 'progress', text: 'Working mock:hold', timeoutSeconds: 600 });
       capacity.mockRestore(); await semaphore.release();

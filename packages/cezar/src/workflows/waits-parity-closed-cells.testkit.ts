@@ -4,6 +4,7 @@ import { assertPromptResponseCompletion } from '../core/owned-input-delivery.tes
 import { waitPartDescribers, prompted, workerWaits, parkedOn, viaOf, gated, retryAtOnce, parentWithWorker, sessionOf, nudgeNotes, retryClock, silenceRefusals, noReplyNotes, humanOpen, nativeWire, asks, delivered, ASK_CONTEXT, questions, settled } from './waits-parity-fixture.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_SESSION_CLOSED_ERROR, WAKE_DELIVERY_CAP_NOTE, COMPLETION_NUDGE_NOTE, REFUSAL_DISCARDED_NOTE, WORKER_FALLBACK_QUESTION, NO_WAIT_NUDGE_NOTE, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_REPLY_NOTE, MAX_AUTO_CONTINUES } from './run.ts';
+import { questionAnswerInputId } from './run/worker-questions.ts';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -343,26 +344,25 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       await until(() => store.getRun(p.id)?.status === 'waiting');
       const w = await worker(p.id, HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner);
       manager.enqueueOwnedRun(w.id);
-      const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'worker-question-routed');
+      const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'supervisor-question-notified');
       await until(() => routed() !== undefined && store.getRun(w.id)?.status === 'waiting');
       const question = WORKER_FALLBACK_QUESTION(w.id);
+      const askSeq = asks(w.id)[0]!.seq;
       expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE))).toHaveLength(1);
       expect(asks(w.id)).toEqual([expect.objectContaining({ questions: [{ header: WORKER_FALLBACK_HEADER, question }] })]);
-      expect(humanOpen(w.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'], askSeq: asks(w.id)[0]!.seq })]);
-      expect(routed()).toMatchObject({ askSeq: asks(w.id)[0]!.seq, parentRunId: p.id });
-      // The request is in the parent's conversation, and it wakes the parent.
-      const requestId = String(routed()!.messageId);
-      const conversation = store.getRun(p.id)?.delegation?.role === 'root' ? (store.getRun(p.id)!.delegation as { conversation?: { messages: Array<{ id: string; kind: string; senderRunId: string }> } }).conversation : undefined;
-      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-      expect(conversation?.messages.find(message => message.id === requestId)).toMatchObject({ kind: 'request', senderRunId: w.id });
-      await until(() => delivered(p.id, requestId) && prompted(runner, question).length > 0);
+      expect(humanOpen(w.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'], askSeq })]);
+      expect(routed()).toMatchObject({ askSeq, supervisorRunId: p.id });
+      // The lifecycle notice lands in the supervisor's inbox and wakes it (hearsay-tools/squawk#4779).
+      const noticeId = String(routed()!.noticeId);
+      expect(store.getRun(p.id)?.agentInputs?.find(input => input.id === noticeId)).toMatchObject({ source: 'lifecycle' });
+      await until(() => delivered(p.id, noticeId) && prompted(runner, question).length > 0);
       const wakes = store.getRun(w.id)?.automaticWakes ?? 0;
       const parentCaller = callerFor(p.id);
       const fallback = humanOpen(w.id)[0]!.id;
       const commits = recordCommits(join(root, '.ai/cezar'));
-      const replyId = randomUUID();
-      await service.send(parentCaller, { id: replyId, recipientRunId: w.id, kind: 'reply', requestId, text: `${WORKER_FALLBACK_HEADER}: cez-dev`, timeoutSeconds: 600 });
-      await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === asks(w.id)[0]!.seq));
+      const replyId = questionAnswerInputId(w.id, askSeq);
+      await service.answer(parentCaller, { workerId: w.id }, { askSeq, text: `${WORKER_FALLBACK_HEADER}: cez-dev` });
+      await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === askSeq));
       expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'note' && String(event.message).startsWith(WORKER_FALLBACK_REPLY_NOTE)))
         .toEqual([expect.objectContaining({ message: `${WORKER_FALLBACK_REPLY_NOTE} (${wakes + 1}/${MAX_AUTO_CONTINUES})` })]);
       await until(() => prompted(runner, `${WORKER_FALLBACK_HEADER}: cez-dev`).length > 0);
@@ -385,15 +385,16 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       await until(() => store.getRun(p.id)?.status === 'waiting');
       const w = await worker(p.id, toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner);
       manager.enqueueOwnedRun(w.id);
-      const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'worker-question-routed');
+      const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'supervisor-question-notified');
       await until(() => routed() !== undefined && humanOpen(w.id)[0]?.askSeq !== undefined && store.getRun(w.id)?.status === 'waiting');
       const [question] = humanOpen(w.id);
+      const askSeq = Number(routed()!.askSeq);
       sessionOf(w.id).end();
       await until(() => !manager.isActive(w.id) && store.getRun(w.id)?.status === 'waiting');
       expect(humanOpen(w.id).map(wait => wait.id)).toEqual([question!.id]);
       const commits = recordCommits(join(root, '.ai/cezar'));
-      const replyId = randomUUID();
-      await service.send(callerFor(p.id), { id: replyId, recipientRunId: w.id, kind: 'reply', requestId: String(routed()!.messageId), text: 'Choice: Parser', timeoutSeconds: 600 });
+      const replyId = questionAnswerInputId(w.id, askSeq);
+      await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: 'Choice: Parser' });
       await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent'));
       await until(() => !!store.getRun(w.id)?.agentInputs?.find(input => input.id === replyId)?.consumedAt && humanOpen(w.id).every(wait => wait.id !== question!.id));
       expect(settled(w.id, question!.id)?.phase).toBe('delivered');
@@ -415,25 +416,17 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       store.commitDelegation([{ id: p.id, delegation: { ...delegation, permissions: [...delegation.permissions, 'steer'] } }]);
       const w = await worker(p.id, HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner);
       manager.enqueueOwnedRun(w.id);
-      const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'worker-question-routed');
+      const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'supervisor-question-notified');
       await until(() => routed() !== undefined && store.getRun(w.id)?.status === 'waiting');
       const askSeq = asks(w.id)[0]!.seq;
-      const requestId = String(routed()!.messageId);
-      const conversation = () => {
-        const delegation = store.getRun(p.id)!.delegation!;
-        if (delegation.role !== 'root') throw Error('root fixture');
-        return delegation.conversation;
-      };
-      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-      expect(conversation()?.messages.find(message => message.id === requestId)).toMatchObject({ kind: 'request', senderRunId: w.id });
-      expect(conversation()?.outcomes.filter(outcome => outcome.requestId === requestId)).toEqual([]);
+      const noticeId = String(routed()!.noticeId);
+      expect(store.getRun(p.id)?.agentInputs?.find(entry => entry.id === noticeId)).toMatchObject({ source: 'lifecycle' });
       const text = 'automatic steer U25';
       const input = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: p.id, text, createdAt: new Date().toISOString() };
       expect(manager.steerWorker(w.id, input)).toBe('queued');
       await until(() => prompted(runner, text).length > 0);
       expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'human-ask-closed'))
         .toEqual([expect.objectContaining({ askSeq, reason: 'superseded' })]);
-      expect(conversation()?.outcomes.filter(outcome => outcome.requestId === requestId)).toHaveLength(1);
       expect(store.getRun(w.id)?.agentInputs?.find(entry => entry.id === input.id)).toMatchObject(input);
       // The steer's own turn may end without a wait and route a fresh fallback question before
       // these reads: only the superseded question is checked (hearsay-tools/cezarion#1301).

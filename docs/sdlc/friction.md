@@ -53,11 +53,10 @@ First ask whether code, a type, a lint, or a test can eliminate the rule. Write 
 
 | The rule governs | Put it in |
 | --- | --- |
-| One code area | Matching `docs/areas/<area>.md` |
-| Runners, event protocol, parity | `AGENT_PROTOCOL.md` or `docs/areas/runners.md` |
-| Changing working behavior / case tables / reader sweeps | `CODE_REVIEW.md` and `.ai/specs/TEMPLATE.md` |
-| Tests, Squeal, CI, lints | `AGENTS.md § Validation`, `docs/sdlc/ci.md`, `docs/sdlc/lint.md` |
-| Browser E2E | `packages/web/e2e/README.md` |
-| Regression proofs | `docs/sdlc/regression-proof.md` |
-| Labels, claims, QA, merge authority | `SDLC.md` |
+| Code architecture or conventions | Executable lint (`packages/cezar/src/lint/`), type, or test |
+| Runners, event protocol, parity | `AGENT_PROTOCOL.md` |
+| Delivery, PR landing, campaigns, code quality | `.ai/skills/{auto-merge,land-pr,campaign,check-code-quality}/SKILL.md` |
+| Product scope and boundaries | `VISION.md` or `docs/adr/` |
+| Tests, Squeal, CI | `AGENTS.md § Validation` or `docs/sdlc/ci.md` |
+| Spec template | `.ai/specs/TEMPLATE.md` |
 | Work every task does | `AGENTS.md` (and keep within `.github/agents-md.baseline.json`) |

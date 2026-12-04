@@ -10,6 +10,7 @@ import { ArrowUpRightIcon, ChevronRightIcon, EyeIcon, FileTextIcon } from 'lucid
 import { SearchIcon } from '@/components/design-icons'
 import { RelativeTime } from '@/components/data-primitives'
 import { HtmlReportFrame } from '@/components/html-report-frame'
+import { Pill } from '@/components/pill'
 import {
   PageShellEmptyState,
   PageShellSparseFooter,
@@ -94,7 +95,7 @@ function ReportsShelf() {
       pages: result.data?.pages.length ?? 1,
     })
   }
-  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [previewKey, setPreviewKey] = useState<string | null>(null)
   const showPreview = useSplitCapacity(contentRef)
 
   useLayoutEffect(() => {
@@ -123,7 +124,8 @@ function ReportsShelf() {
     return current
   })
 
-  const selected = reports.find(report => report.id === previewId) ?? reports[0] ?? null
+  const reportPreviewKey = (report: Report) => `${report.runId}\0${report.groupKey || report.id}`
+  const selected = (previewKey ? reports.find(report => reportPreviewKey(report) === previewKey) : undefined) ?? reports[0] ?? null
   const density = result.isPending ? 'full' : pageShellDensity(reports.length)
 
   return (
@@ -216,6 +218,11 @@ function ReportsShelf() {
                               <span data-slot="report-title" className="min-w-0 truncate">{reportTitle(report)}</span>
                             </Link>
                           </h2>
+                          {report.versionCount > 1 ? (
+                            <Pill data-slot="report-version-count" className="shrink-0 px-2 py-0.5 leading-4 tabular-nums">
+                              {report.versionCount} versions
+                            </Pill>
+                          ) : null}
                           {/* As tall as the title line, so the trailing control centres on it at any target size. */}
                           <div className="flex h-5 shrink-0 items-center">
                             {showPreview ? (
@@ -225,7 +232,7 @@ function ReportsShelf() {
                                 data-slot="report-preview-select"
                                 aria-label={`Preview ${reportTitle(report)}`}
                                 aria-pressed={isPreviewed}
-                                onClick={() => setPreviewId(report.id)}
+                                onClick={() => setPreviewKey(reportPreviewKey(report))}
                                 className="reports-preview-btn"
                               >
                                 <EyeIcon aria-hidden="true" />
@@ -295,7 +302,14 @@ function ReportPreviewPane({
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold text-foreground">{reportTitle(report)}</h2>
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-sm font-semibold text-foreground">{reportTitle(report)}</h2>
+            {report.versionCount > 1 ? (
+              <Pill data-slot="report-preview-version-count" className="shrink-0 px-2 py-0.5 leading-4 tabular-nums">
+                {report.versionCount} versions
+              </Pill>
+            ) : null}
+          </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {report.taskTitle} · <RelativeTime iso={report.createdAt} prefix="Published · " />
           </p>

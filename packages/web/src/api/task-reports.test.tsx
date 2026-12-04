@@ -16,7 +16,10 @@ vi.mock('@/lib/capabilities', () => ({ useReportsAvailability: () => live.availa
 
 const runId = '93d9b907-7b9c-4cdb-bac4-414f40ab64eb'
 const state = { epoch: 'a38758b1-daa2-48e0-a9ac-021da66a264e', generation: 0, metadataGeneration: 0 }
-const report = (id: string, createdAt: string): Report => ({ id, runId, name: `${id}.html`, title: id, createdAt, size: 1, taskTitle: 'Task', taskStatus: RUN_STATUS.running })
+const report = (id: string, createdAt: string, versionIds: string[] = [id]): Report => ({
+  id, runId, name: `${id}.html`, title: id, createdAt, size: 1, taskTitle: 'Task', taskStatus: RUN_STATUS.running,
+  groupKey: `path:/tmp/${id}.html`, versionCount: versionIds.length, versionIds,
+})
 const A = report('a38758b1-daa2-48e0-a9ac-021da66a2601', '2026-12-03T10:00:03.000Z')
 const B = report('a38758b1-daa2-48e0-a9ac-021da66a2602', '2026-12-03T10:00:02.000Z')
 const C = report('a38758b1-daa2-48e0-a9ac-021da66a2603', '2026-12-03T10:00:01.000Z')
@@ -264,6 +267,21 @@ it('a route that names a report on a first visit answers from the first read, wi
   const { result } = renderHook(() => useTaskReports(runId, C.id), { wrapper })
   // bound: React must deliver the first read to the hook.
   await waitFor(() => expect(result.current).toEqual({ reports: [B], status: 'success', has: false }))
+  expect(fetch).toHaveBeenCalledTimes(1)
+  client.clear()
+})
+
+it('recognizes an older snapshot id belonging to a grouped report versionIds without triggering a missing redirect', async () => {
+  const olderId = 'a38758b1-daa2-48e0-a9ac-021da66a2609'
+  const grouped = report(A.id, A.createdAt, [olderId, A.id])
+  const fetch = vi.fn().mockResolvedValue(body([grouped]))
+  vi.stubGlobal('fetch', fetch)
+  setApiScope('P')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useTaskReports(runId, olderId), { wrapper })
+  // bound: React must deliver the first read to the hook.
+  await waitFor(() => expect(result.current).toEqual({ reports: [grouped], status: 'success', has: true }))
   expect(fetch).toHaveBeenCalledTimes(1)
   client.clear()
 })

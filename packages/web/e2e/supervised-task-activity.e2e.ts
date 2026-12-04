@@ -28,7 +28,7 @@ const now = new Date().toISOString()
 const hourAhead = new Date(Date.now() + 3_600_000).toISOString()
 const LIVE = 'live-tail-marker-4713'
 const VIEW = '[data-slot="activity-task"]'
-const LIST = '[data-slot="run-activity-dock"][data-presentation="panel"]'
+const LIST = '[data-slot="run-activity-dock"][data-presentation="board"]'
 const row = (id: string) => `[aria-label="Task relationships"] a[aria-label="Worker task ${id}"]`
 let root: string, base: string, project: string, server: ChildProcess, browser: AgentBrowser
 let diagnostic = ''
@@ -236,10 +236,11 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
   }, 120_000)
 
   for (const theme of ['light', 'dark'] as const) {
-    it(`${theme}: a routed question of the supervised task shows as the read-only RoutedAsk card; Open task goes to its Question tab`, () => {
+    it(`${theme}: a supervised question shows read-only inside the Activity tab with Supervisor notified; Open task goes to its Question tab`, () => {
       openAt(route(parentId, `/activity/task/${askingId}`), { width: 1440, sidePane: true, theme })
-      const card = `${VIEW} [data-slot="ask-card"][data-routed="parent"]`
+      const card = `${VIEW} [data-slot="ask-card"][data-read-only="true"]`
       browser.waitForFunction(`document.querySelector(${JSON.stringify(card)})?.textContent.includes('Which parser entry point should I keep?')`)
+      expect(browser.text(`${card} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
       expect(browser.count(`${VIEW} [data-slot="ask-card"] button`)).toBe(0)
       expect(browser.count(`${VIEW} textarea`)).toBe(0)
       expect(browser.evaluate(`document.querySelector('${VIEW} [data-slot="activity-open-task"]').getAttribute('href')`)).toBe(route(askingId, '/question'))

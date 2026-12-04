@@ -3,7 +3,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { deliveredBesideWorkerMessages, checkpoint, controlledWire, fixtureUpdateRun, manager, parent, register, root, semaphore, store, terminal, timeline, until, useWorkerWaitFixture, waitOf, worker } from './worker-wait-claude.testkit.ts';
+import { parkNoticeId } from './run/supervisor-notices.ts';
+import { deliveredBesideWorkerMessages, checkpoint, controlledWire, fixtureUpdateRun, manager, parent, register, root, semaphore, spendWorkerBudget, store, terminal, timeline, until, useWorkerWaitFixture, waitOf, worker } from './worker-wait-claude.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 sealTestRunners();
@@ -15,7 +16,8 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
   useWorkerWaitFixture();
   it('releases only on yield and admits a live wake behind already queued work', async () => {
     const p = await parent(); const w = await worker(p.id);
-    register(p.id, [w.id]); manager.enqueueOwnedRun(w.id);
+    // A spent budget parks the idle worker with its park notice instead of asking (hearsay-tools/squawk#4779).
+    spendWorkerBudget(w.id); const registered = register(p.id, [w.id]); manager.enqueueOwnedRun(w.id);
     expect(store.getRun(w.id)?.status).toBe('queued'); expect(semaphore.busy()).toBe(1);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     await until(() => store.getRun(w.id)?.status === 'running');
@@ -40,9 +42,14 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
       manager.reconcileWorkerWaits(); manager.reconcileWorkerWaits();
       expect(deliveredBesideWorkerMessages(store.getRun(p.id))).toBe(false);
       manager.cancel(blocker.id);
-      await until(() => !waitOf(store.getRun(p.id)), explain);
-      // Beside the idle worker's own park notice (hearsay-tools/cezarion#1327), the wake is the one input.
-      const own = store.getRun(p.id)?.agentInputs?.filter(input => input.conversation?.senderRunId !== w.id);
+      // Beside the idle worker's own park notice (hearsay-tools/cezarion#1327, hearsay-tools/squawk#4780), the wake is the one input.
+      let own: NonNullable<ReturnType<typeof store.getRun>>['agentInputs'];
+      await until(() => {
+        const parentRun = store.getRun(p.id);
+        if (waitOf(parentRun)) return false;
+        own = parentRun?.agentInputs?.filter(input => input.id !== parkNoticeId(w.id, registered.id));
+        return true;
+      }, explain);
       expect(own).toHaveLength(1);
       expect(own?.[0]).toMatchObject({ id: wake?.wakeId, source: 'lifecycle', parentRunId: p.id, deliveredAt: expect.any(String) });
       expect(store.eventLog.readEvents(p.id).filter(e => e.type === 'user-message')).toEqual([]);

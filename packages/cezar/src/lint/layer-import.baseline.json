@@ -32,18 +32,6 @@
       "reason": "feature:server-install: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     },
     {
-      "file": "packages/cezar/src/workflows/question-routing.ts",
-      "target": "packages/cezar/src/delegation/conversations.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
-      "file": "packages/cezar/src/workflows/question-routing.ts",
-      "target": "packages/cezar/src/delegation/questions.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
       "file": "packages/cezar/src/workflows/run.ts",
       "target": "packages/cezar/src/activity/tool-activity.ts",
       "count": 1,
@@ -74,12 +62,6 @@
       "reason": "feature:autosave: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
     },
     {
-      "file": "packages/cezar/src/workflows/run/family-reconciler.ts",
-      "target": "packages/cezar/src/delegation/conversations.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
       "file": "packages/cezar/src/workflows/run/launch-read-resolver.ts",
       "target": "packages/cezar/src/agent-config/models.ts",
       "count": 1,
@@ -108,24 +90,6 @@
       "target": "packages/cezar/src/activity/tool-activity.ts",
       "count": 1,
       "reason": "feature:activity: the core calls this feature directly. A later step turns the call into a registration (ADR 0065)"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/worker-questions.ts",
-      "target": "packages/cezar/src/delegation/conversations.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/worker-questions.ts",
-      "target": "packages/cezar/src/delegation/park-notice.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
-    },
-    {
-      "file": "packages/cezar/src/workflows/run/worker-questions.ts",
-      "target": "packages/cezar/src/delegation/questions.ts",
-      "count": 1,
-      "reason": "feature:workers: the run engine calls delegation (workers and messages) directly. A later step puts workers behind the plugin API; no removal is planned yet"
     },
     {
       "file": "packages/cezar/src/workflows/run/worktree-autosave.ts",

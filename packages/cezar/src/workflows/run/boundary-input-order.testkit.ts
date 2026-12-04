@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { InputDelivery } from './input-delivery.ts';
+import { closeAsk } from './pending-question-answer.ts';
 
 export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> & { delivery: InputDelivery; inputHost: ConstructorParameters<typeof InputDelivery>[1] } {
   const f = boundaryOrderFixture(true);
@@ -19,7 +20,8 @@ export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> 
     move: (id, exit) => { f.log.push('resume'); return f.store.move(id, exit); },
     unreadInputGraceMs: () => 0, reconcileWorkerWaits: call('reconcile', undefined),
     workerExecutions: unused<Host['workerExecutions']>('worker executions', { trackDelivery: call('track', undefined) }),
-    workerQuestions: unused<Host['workerQuestions']>('questions', { supersedeWorkerFallback: call('supersede', false), answeredElsewhere: () => false, pendingAnswer: () => undefined, isWorkerFallbackAsk: () => false }),
+    workerQuestions: unused<Host['workerQuestions']>('questions', { supersedeWorkerFallback: call('supersede', false), pendingAnswer: () => undefined, isWorkerFallbackAsk: () => false, retireQuestionNotice: () => {},
+      closeAsk: (id, close) => closeAsk(f.store, () => undefined, id, close) }),
     attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),
     runSkills: unused<Host['runSkills']>('skills', { enabledSkills: () => [] }),
     humanWaits: unused<Host['humanWaits']>('human waits', { holdsAgentWaits: () => true }),
@@ -27,7 +29,7 @@ export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> 
     settleTurn: call('settle', true), endParkHold: () => undefined,
     boundaryTurn: (_id, _state, session, done) => ({ session, done, stepId: 'step', ask: null, nudgedLastTurn: false, humanGate: false, monitoring: false }),
   });
-  const delivery = new InputDelivery(f.context, host, 40, 'routed refusal');
+  const delivery = new InputDelivery(f.context, host, 40);
   vi.spyOn(delivery, 'flushAgentInputs').mockImplementation(() => { f.log.push('input-flush'); return false; });
   return { ...f, delivery, inputHost: host };
 }

@@ -365,7 +365,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         sidebarList={viewSidebar}
         mobileProjects={mobileProjects}
         needsYou={needsYou}
-        toolsMenu={<ToolsMenu health={health.data} runners={runners.data} />}
+        toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={pathname === '/tools'} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
         projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData)}
       >

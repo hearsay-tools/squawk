@@ -220,9 +220,13 @@ describe('the settings shell', () => {
     expect(nav.querySelector('[data-section="skills"]')).toBeNull()
   })
 
-  it('/settings is the project registry as an index — one card per visible section', async () => {
+  it('/settings groups the mobile project sections inside one "Other project settings" card', async () => {
     await renderAt('/settings')
-    const index = document.querySelector('[data-slot="settings-index"]')!
+    const card = document.querySelector('[data-slot="settings-other-card"]')!
+    expect(card).not.toBeNull()
+    expect(card.querySelector('h2')?.textContent).toBe('Other project settings')
+    const index = card.querySelector('[data-slot="settings-index"]')!
+    expect(index).not.toBeNull()
     const ids = [...index.querySelectorAll('[data-section]')].map((el) => el.getAttribute('data-section'))
     expect(ids).toEqual(PROJECT_SECTIONS)
     // Scope-aware links (step 3.2): the flat `to` picks up the active project's prefix.

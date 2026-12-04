@@ -34,4 +34,4 @@ Before pushing to an armed PR, run `gh pr merge --disable-auto` first; re-arm on
 
 ## 3. Merge queue boundaries
 
-Never enqueue or dequeue any PR except arming/dequeuing your own `auto-merge`-labeled PR on its current head (see [references/follow.md](references/follow.md)). If a push fails with `GH006` (`queued for merging cannot be updated`), the owner queued it — do not dequeue or push again; ask the parent/owner or land a follow-up PR.
+Never enqueue or dequeue any PR except arming/dequeuing your own `auto-merge`-labeled PR on its current head. If a push fails with `GH006` (`queued for merging cannot be updated`), the owner queued it — do not dequeue or push again; ask the parent/owner or land a follow-up PR.

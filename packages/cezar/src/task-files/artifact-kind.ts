@@ -87,13 +87,19 @@ export function artifactTitle(name: string, bytes: Buffer): string | undefined {
   return undefined;
 }
 
-export const artifactKind: TaskFileKind<PublishedArtifact> = {
+export interface PublishArtifactOptions {
+  readonly key?: string | undefined;
+}
+
+export const artifactKind: TaskFileKind<PublishedArtifact, PublishArtifactOptions | undefined> = {
   id: 'artifact',
   folderSuffix: 'artifacts',
   limits: ARTIFACT_LIMITS,
   recordSchema: publishedArtifactSchema,
-  buildRecord: ({ id, runId, name, sourcePath, createdAt, size, sha256 }) =>
-    publishedArtifactSchema.parse({ id, runId, name, sourcePath, createdAt, size, sha256 }),
+  buildRecord: ({ id, runId, name, sourcePath, createdAt, size, sha256 }, options) =>
+    publishedArtifactSchema.parse({
+      id, runId, name, ...(options?.key !== undefined ? { key: options.key } : {}), sourcePath, createdAt, size, sha256,
+    }),
   metadataPrefixBytes: (record) => (/\.html?$/i.test(record.name) ? TITLE_PREFIX_BYTES : 0),
   computeOnRead: (record, bytes) => ({ ...record, title: artifactTitle(record.name, bytes) }),
 };
@@ -110,8 +116,13 @@ export function artifactDirectory(runsDataDir: string, runId: string): string {
 
 export const artifactContentPath = taskFileContentPath;
 
-export function publishArtifact(directory: string, runId: string, source: string): Promise<PublishedArtifact> {
-  return publishTaskFile(artifactKind, directory, runId, source);
+export function publishArtifact(
+  directory: string,
+  runId: string,
+  source: string,
+  options?: PublishArtifactOptions,
+): Promise<PublishedArtifact> {
+  return publishTaskFile(artifactKind, directory, runId, source, options);
 }
 
 export function readArtifact(directory: string, runId: string, id: string): Promise<{ metadata: PublishedArtifact; bytes: Buffer } | null> {

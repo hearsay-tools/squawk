@@ -3,7 +3,7 @@ import { it as registerTest, expect } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_VIA, WAIT_SOURCE, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 
-import { parkNoticeId } from '../delegation/park-notice.ts';
+import { parkNoticeId } from './run/supervisor-notices.ts';
 import { fixtureUpdateRun, until, store, manager, worker, timeline, spendWorkerBudget, root, terminal } from './worker-wait-core.testkit.ts';
 import type { TimedWait } from './waits.testkit.ts';
 import { messagesPrompt } from './monitoring-turn.testkit.ts';
@@ -113,7 +113,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       const [timer] = timerOf();
       const [notice, ...more] = parkNotices(p.id, w.id);
       expect(more).toEqual([]);
-      expect(notice).toMatchObject({ id: parkNoticeId(w.id, workers.id), kind: 'progress', senderRunId: w.id, recipientRunId: p.id, state: 'accepted' });
+      expect(notice).toMatchObject({ id: parkNoticeId(w.id, workers.id), source: 'lifecycle', parentRunId: p.id });
       expect(notice!.text).toContain(`It waits on: timer ${timer!.id} at ${timer!.deadline}`);
       expect(notice!.text).toContain('Squeal is still pending u3n.');
       // The notice reaches the parent on its own wire, and the parent's wait stays open.
@@ -151,7 +151,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       const reached = (text: string) => [...ciNativeMessages(runner, root), ...ciNativeSteers(runner, root)].some(input => input.includes(text));
       await until(() => !!notice && delivered(p.id, notice.id) && reached(`Squawk notice: your worker ${w.id}`) && parkedOn(p.id, workerWaits(p.id)[0]), () => timeline(p.id));
       expect(more).toEqual([]);
-      expect(notice).toMatchObject({ id: parkNoticeId(w.id, workers.id), senderRunId: w.id, recipientRunId: p.id });
+      expect(notice).toMatchObject({ id: parkNoticeId(w.id, workers.id), source: 'lifecycle', parentRunId: p.id });
       expect(notice!.text).toContain('It has no open wait: it waits for a message from you.');
       expect(notice!.text).toContain('Its last message:\nWaiting for input u3r.');
       expect(workerWaits(p.id)).toEqual([expect.objectContaining({ id: workers.id, phase: WAIT_PHASE.open, deadline: workers.deadline })]);
@@ -168,6 +168,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       expect(terminal).toContain(store.getRun(w.id)?.status);
       expect(store.eventLog.readEvents(w.id).some(event => event.type === 'turn-end')).toBe(true);
       expect(conversationOf(p.id).filter(message => message.senderRunId === w.id)).toEqual([]);
+      expect(parkNotices(p.id, w.id)).toEqual([]);
       expect(prompted(runner, `Squawk notice:`)).toEqual([]);
     });
 

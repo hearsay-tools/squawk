@@ -51,6 +51,9 @@ export const humanInputDeliveredEventSchema = runEventSchema.extend({
    * owning parent's reply to a routed worker question; `cezar` is Squawk's notice that the question
    * could not reach a live parent (hearsay-tools/cezarion#2410). */
   source: z.enum(['human', 'parent', 'cezar']).optional(),
+  /** A supervisor's answer text (`source: 'parent'`), which no `user-message` records
+   * (hearsay-tools/squawk#4779). */
+  answer: z.string().optional(),
 });
 export type HumanInputDeliveredEvent = z.infer<typeof humanInputDeliveredEventSchema>;
 
@@ -93,6 +96,17 @@ export const workerQuestionUndeliveredEventSchema = runEventSchema.extend({
   reason: z.string().min(1).max(200),
 });
 export type WorkerQuestionUndeliveredEvent = z.infer<typeof workerQuestionUndeliveredEventSchema>;
+
+/** A supervised task sent a message to its supervisor (hearsay-tools/squawk#4780). Core reads
+ *  this event to suppress a duplicate park notice for the same turn without reading the
+ *  conversation ledger, including after ledger compaction. */
+export const supervisorContactEventSchema = runEventSchema.extend({
+  type: z.literal('supervisor-contact'),
+  supervisorRunId: z.uuid(),
+  messageId: z.uuid().optional(),
+  sentAt: z.string().optional(),
+});
+export type SupervisorContactEvent = z.infer<typeof supervisorContactEventSchema>;
 
 /** Linked terminal outcomes, rather than completion inferred from assistant prose. */
 export const workerOutcomeEventSchema = runEventSchema.extend({

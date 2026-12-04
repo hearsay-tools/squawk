@@ -228,10 +228,11 @@ describe('status section folding (#811)', () => {
   })
 
   it('links an automations section to the automations origin, and says 0 of N when the budget is spent', () => {
-    renderList({ runs: [auto({ id: 'd' }), auto({ id: 'w1', status: RUN_STATUS.running }), auto({ id: 'w2', status: RUN_STATUS.running })], view: 'automations', rowLimit: 1 })
-    const link = screen.getByRole('link', { name: 'Working: showing 0 of 2, see all' })
-    expect(link.getAttribute('href')).toBe('/?origin=automations&section=working')
-    expect(screen.queryByRole('link', { name: /^Finished:/ })).toBeNull()
+    // Working comes before Finished, so it spends the one-row budget first (hearsay-tools/squawk#4883).
+    renderList({ runs: [auto({ id: 'w', status: RUN_STATUS.running }), auto({ id: 'd1' }), auto({ id: 'd2' })], view: 'automations', rowLimit: 1 })
+    const link = screen.getByRole('link', { name: 'Finished: showing 0 of 2, see all' })
+    expect(link.getAttribute('href')).toBe('/?origin=automations&section=finished')
+    expect(screen.queryByRole('link', { name: /^Working:/ })).toBeNull()
   })
 
   it('counts pinned rows as shown, and keeps the plain count on a section the budget does not cut', () => {
@@ -288,7 +289,7 @@ describe('status section folding (#811)', () => {
 })
 
 describe('TaskQuickList', () => {
-  it('renders the buckets in the mockup order with their runs', () => {
+  it('renders the buckets in the sidebar order, active work above finished work, with their runs', () => {
     renderList({
       runs: [
         run({ id: 'a', title: 'Structured changes endpoint', status: RUN_STATUS.review, pinned: true }),
@@ -299,10 +300,49 @@ describe('TaskQuickList', () => {
     })
 
     const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-    expect(headers).toEqual(['Needs you 1', 'Finished 2', 'Working 1'])
+    expect(headers).toEqual(['Needs you 1', 'Working 1', 'Finished 2'])
     expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review · 1m'])
     expect(rowsIn('Working')).toEqual(['Normalize agent-event protocol1m'])
     expect(rowsIn('Finished')).toEqual(['Kept1m', 'README parallel-agents tagline1m'])
+  })
+
+  it('spends an overall row budget on Working before Finished', () => {
+    renderList({
+      runs: [
+        run({ id: 'done', title: 'Finished task', status: RUN_STATUS.done }),
+        run({ id: 'work', title: 'Working task', status: RUN_STATUS.running }),
+      ],
+      sidebarLimits: { overall: 1 },
+    })
+
+    const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
+    expect(headers[0]).toBe('Working 1')
+    expect(document.querySelector('[data-run-id="work"]')).not.toBeNull()
+    expect(document.querySelector('[data-run-id="done"]')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
+  })
+
+  it('wraps a title to two lines before the ellipsis, beside a stable trailing column', () => {
+    renderList({ runs: [run({ id: 'long', title: 'Add 5s grace window to refresh rotation for every token family', pinned: true })], onTogglePin: vi.fn() })
+
+    const title = document.querySelector('[data-run-id="long"] [data-slot="task-row-title"]') as HTMLElement
+    expect(title.className).toContain('line-clamp-2')
+    expect(title.className).toContain('break-words')
+    expect(title.className).not.toMatch(/\btruncate\b/)
+    // The link grows with the second line instead of clipping it, and keeps line 1 on the dot.
+    const link = title.closest('a') as HTMLElement
+    expect(link.className).toContain('min-h-[19px]')
+    expect(link.className).toContain('items-start')
+    expect(link.className).not.toMatch(/(^|\s)h-\[19px\]/)
+    // The pin sits in its own trailing slot, a sibling of the title column, so the title never runs under it.
+    const trailing = document.querySelector('[data-run-id="long"] [data-slot="task-row-trailing"]') as HTMLElement
+    expect(trailing.className).toContain('shrink-0')
+    expect(trailing.contains(title)).toBe(false)
+    expect(trailing.querySelector('button')).not.toBeNull()
+    // The meta line stays one truncated line below the title.
+    const meta = document.querySelector('[data-run-id="long"] [data-slot="task-row-meta"]') as HTMLElement
+    expect(meta.className).toContain('truncate')
+    expect(title.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('links every row to its task', () => {

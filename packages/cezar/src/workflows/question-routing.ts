@@ -1,43 +1,34 @@
-import type { ConversationState } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../runs/store.ts';
-import { activeLedgerHasRoom, INBOX_LIMIT, openRequestsFull } from '../delegation/questions.ts';
-import { inboxSlotsUsed } from '../delegation/conversations.ts';
-import { supervisedByFamilyRecord } from '../runs/task-rights.ts';
+import { INBOX_LIMIT } from '../core/uuid-from.ts';
+import { supervisorIdOf } from '../runs/task-rights.ts';
 
-/** Where a worker's question goes (hearsay-tools/cezarion#2410). It has one addressee, its parent:
- *  the conversation that admits it, a close when either end has stopped, or the reason a live parent
- *  cannot take it, which Squawk answers. No case hands it to a human. */
+/** Where a supervised task's question goes (hearsay-tools/squawk#4779): its direct supervisor
+ *  (`supervisorIdOf`), a close when either end has stopped, or the reason a live supervisor cannot
+ *  take the notice, which Squawk answers. */
 export type WorkerQuestionRouting =
-  | { state: ConversationState }
+  | { supervisorId: string }
   | { close: 'worker-stopped' | 'parent-stopped' }
   | { undeliverable: string };
 
 const LIVE = ['queued', 'running', 'waiting'];
-/** Why a question of a worker that another worker started is not delivered. */
-export const SUPERVISOR_IS_WORKER = 'a worker started this task, so no question card reaches it; send the question as a request message instead';
 
-export function workerQuestionRouting(worker: RunRecord, root: RunRecord | undefined, reads: {
-  unreadable(id: string): boolean; parentEnding(root: RunRecord): boolean;
+export function workerQuestionRouting(task: RunRecord, supervisor: RunRecord | undefined, reads: {
+  unreadable(id: string): boolean; supervisorEnding(supervisor: RunRecord): boolean;
 }): WorkerQuestionRouting {
-  // Recovery can find a question that never left a worker which has since stopped.
-  if (!LIVE.includes(worker.status) || worker.stopping) return { close: 'worker-stopped' };
-  const parentId = worker.delegation?.role === 'worker' ? worker.delegation.parentRunId : undefined;
-  // A question card reaches the task that holds the family record. A worker another worker started
-  // has no such line: Squawk answers, and the worker asks its supervisor by message.
-  if (!supervisedByFamilyRecord(worker)) return { undeliverable: SUPERVISOR_IS_WORKER };
-  if (root?.delegation?.role !== 'root') {
-    return parentId !== undefined && reads.unreadable(parentId) ? { undeliverable: 'the parent record cannot be read' } : { close: 'parent-stopped' };
+  // Recovery can find a question that never left a task which has since stopped or was destroyed.
+  if (!LIVE.includes(task.status) || task.stopping || (task.delegation?.role === 'worker' && task.delegation.destroy)) {
+    return { close: 'worker-stopped' };
   }
-  if (!LIVE.includes(root.status) || root.stopping || reads.parentEnding(root)) return { close: 'parent-stopped' };
-  // Answering needs the steer grant (`service.send` refuses a reply without it): a root that may not
-  // message its workers cannot take a question either. Provisioned roots hold every grant.
-  if (!root.delegation.permissions.includes('steer')) return { undeliverable: 'the parent may not message its workers' };
-  const state = root.delegation.conversation ?? { messages: [], outcomes: [] };
-  // Room in the ledger for the question AND its reply, beside the replies other open requests
-  // reserve. The reply itself is always admitted to this worker's inbox (service.send).
-  // The parent's inbox slots count those its open peer requests hold for their replies.
-  if (!activeLedgerHasRoom(state, 2) || inboxSlotsUsed(root) >= INBOX_LIMIT || openRequestsFull(state)) {
-    return { undeliverable: 'the parent conversation is at capacity' };
+  const supervisorId = supervisorIdOf(task);
+  if (supervisorId === undefined) return { close: 'parent-stopped' };
+  if (!supervisor) {
+    return reads.unreadable(supervisorId) ? { undeliverable: 'the parent record cannot be read' } : { close: 'parent-stopped' };
   }
-  return { state };
+  if (supervisor.delegation?.role === 'invalid' || !LIVE.includes(supervisor.status) || supervisor.stopping ||
+    (supervisor.delegation?.role === 'worker' && supervisor.delegation.destroy) || reads.supervisorEnding(supervisor)) {
+    return { close: 'parent-stopped' };
+  }
+  const undelivered = (supervisor.agentInputs ?? []).filter(entry => !entry.deliveredAt).length;
+  if (undelivered >= INBOX_LIMIT) return { undeliverable: 'the supervisor inbox is full' };
+  return { supervisorId };
 }

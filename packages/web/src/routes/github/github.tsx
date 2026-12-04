@@ -230,7 +230,7 @@ export function GithubRoute({
         className="pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-4"
       >
         <div className="flex justify-end [margin-block-end:theme(spacing.2)]">
-          <GithubPageActions automationsAvailable={automationsAvailable} refreshing={refresh.isPending} onRefresh={onRefresh} />
+          <GithubPageActions automationsAvailable={automationsAvailable} refreshing={refresh.isPending} onRefresh={onRefresh} compact={!isDesktop} />
         </div>
         <GithubDetailPane
           view={view}
@@ -506,23 +506,30 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
           className="min-h-tap w-full rounded-md border border-card-edge bg-card shadow-card py-1 pr-2.5 pl-8 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
       </div>
-      <LabelFilter
-        options={labelOptions}
-        colors={labelColors}
-        selected={filters.labelFilter}
-        onChange={filters.setLabelFilter}
-      />
-      {view === 'issues' ? <IssueFilters data={{ ...gh, issues: [...gh.issues, ...(searchPayload?.items ?? [])] }} assignees={filters.effectiveAssignees} projectId={filters.activeProject}
-        onAssigneesChange={filters.changeAssignees} onProjectChange={filters.setProjectFilter} /> : null}
-      <button
-        type="button"
-        disabled={!filters.filtering}
-        data-slot="gh-clear-filters"
-        className="min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-40"
-        onClick={filters.clearFilters}
+      {/* On a phone the narrows are one row that scrolls sideways, so the list starts right under
+          the search box. The padding keeps the focus rings inside the scroller. */}
+      <div
+        data-slot="gh-filter-narrows"
+        className="flex items-center gap-2 max-md:-m-1 max-md:min-w-0 max-md:basis-[calc(100%+0.5rem)] max-md:overflow-x-auto max-md:p-1 max-md:[scrollbar-width:none] md:contents"
       >
-        Clear filters
-      </button>
+        <LabelFilter
+          options={labelOptions}
+          colors={labelColors}
+          selected={filters.labelFilter}
+          onChange={filters.setLabelFilter}
+        />
+        {view === 'issues' ? <IssueFilters data={{ ...gh, issues: [...gh.issues, ...(searchPayload?.items ?? [])] }} assignees={filters.effectiveAssignees} projectId={filters.activeProject}
+          onAssigneesChange={filters.changeAssignees} onProjectChange={filters.setProjectFilter} /> : null}
+        <button
+          type="button"
+          disabled={!filters.filtering}
+          data-slot="gh-clear-filters"
+          className="min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-40 max-md:shrink-0 max-md:disabled:hidden"
+          onClick={filters.clearFilters}
+        >
+          Clear filters
+        </button>
+      </div>
     </div>
   )
 }

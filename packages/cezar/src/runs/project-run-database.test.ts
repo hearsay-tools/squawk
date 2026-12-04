@@ -100,7 +100,7 @@ describe('project database projection', () => {
       expect(readIds(db.listForeignClaimedIds('another'))).toEqual([rootId, workerId].sort());
       expect(db.listConflicts()).toEqual([]);
       expect(db.getMeta('runs')).toBe('runs');
-      db.reports.replace(workerId, [{ id: 'report', runId: workerId, name: 'runs', createdAt: fallback.createdAt, size: 1 }]);
+      db.reports.replace(workerId, [{ id: 'report', runId: workerId, name: 'runs', createdAt: fallback.createdAt, size: 1, groupKey: 'path:/tmp/runs' }]);
       expect(db.reports.count()).toBe(1);
       expect(db.reports.page(undefined, 10)[0]?.summary).toContain(workerId);
       expect(db.reports.page(['9999', ''], 10)).toHaveLength(1);

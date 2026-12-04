@@ -70,9 +70,14 @@ export class FakeRunManager implements ProjectRunManager {
     return this.#skillCatalog.get(query);
   }
   setLaunchSession(): () => void { return () => {}; }
+  setFamilyReconcileParticipant(): () => void { return () => {}; }
   setWorkerWorkspaces(): void {}
   pauseWorkerCleanup(): void {}
   recoverWorkerCleanup(): void {}
+  retirePendingQuestionNotice(): void {}
+  answerPendingQuestion(): ReturnType<RunManager['answerPendingQuestion']> {
+    return { ok: false, code: 'incompatible_state', error: 'fake run manager' };
+  }
 
   // --- Accepting runs -----------------------------------------------------------------------------
 

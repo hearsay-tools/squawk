@@ -8,14 +8,14 @@ import { ProjectStateWords } from '@/components/project-state-words'
 import { DrawerHostsContent, DrawerHostsWarning, type RailHostsData } from '@/components/rail-hosts'
 import { StatusDot } from '@/components/status-dot'
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
-import { SignalPill, signalPillSegments } from '@/components/signal-pill'
+import { AttentionBadge } from '@/components/signal-pill'
 import { useTheme } from '@/components/theme-provider'
 import { NEXT_THEME } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { SheetClose } from '@/components/ui/sheet'
-import { getActiveHostId } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
-import { projectInitials, projectSignalParts, sumSignals, type ProjectSignal } from '@/lib/project-signal'
+import { projectInitials, projectSignalParts, type ProjectSignal } from '@/lib/project-signal'
+import { scopedSignal } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 
 /**
@@ -33,48 +33,16 @@ export type MobileProjectNav = {
   hostsData?: RailHostsData | undefined
 }
 
-/** Every project (local and connected non-stale remote hosts) except the current one, summed. Null while activity is unknown. */
-export function elsewhereSignal(nav: MobileProjectNav | null | undefined, currentProjectId: string | null): ProjectSignal | null {
-  if (!nav?.signals) return null
-  const signals = nav.signals
-  const parts: (ProjectSignal | undefined)[] = nav.projects
-    .filter((project) => project.id !== currentProjectId)
-    .map((project) => signals.get(project.id))
-  const activeHostId = getActiveHostId()
-  const hostSignals = nav.hostsData?.hostSignals
-  if (hostSignals) {
-    if (activeHostId !== null && hostSignals.local?.known) {
-      for (const projectSignal of hostSignals.local.byProject.values()) parts.push(projectSignal)
-    }
-    for (const host of nav.hostsData?.hosts ?? []) {
-      if (host.id === activeHostId) continue
-      if (host.state !== 'connected' || !hostSignals.knownHosts.has(host.id)) continue
-      const byProject = hostSignals.byHost.get(host.id)
-      if (!byProject) continue
-      for (const projectSignal of byProject.values()) parts.push(projectSignal)
-    }
-  }
-  return sumSignals(parts)
-}
-
 /** `Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished`, or plain `Open projects`. */
 export function menuButtonLabel(elsewhere: ProjectSignal | null): string {
   const parts = projectSignalParts(elsewhere ?? undefined).map((part) => part.text)
   return parts.length > 0 ? `Open projects. Elsewhere: ${parts.join(', ')}` : 'Open projects'
 }
 
-/** The menu button's small rail mark: two pills right-aligned 2px from the button's edge. Compact,
- *  so a split pill stays 32px wide and never reaches the 20px menu icon at the left. */
-export function MenuButtonPills({ elsewhere }: { elsewhere: ProjectSignal | null }) {
-  if (!elsewhere) return null
-  const { top, bottom } = signalPillSegments(elsewhere)
-  const placement = 'right-[2px] border-card'
-  return (
-    <>
-      <SignalPill position="top" segments={top} compact className={cn(placement, 'top-[3px]')} />
-      <SignalPill position="bottom" segments={bottom} compact className={cn(placement, 'top-[24px]')} />
-    </>
-  )
+/** The menu button's badge: the other projects' most urgent count at the button's top-right and the
+ *  next state's dot below it, both clear of the 20px menu icon at the left (hearsay-tools/squawk#4882). */
+export function MenuButtonBadge({ elsewhere }: { elsewhere: ProjectSignal | null }) {
+  return <AttentionBadge signal={elsewhere} ring="border-card" countClassName="top-[3px] right-[4px]" dotClassName="right-[8px] bottom-[6px]" />
 }
 
 /** Brand row: app mark, name, version and the close button. The brand lives here and on the rail. */
@@ -110,10 +78,8 @@ function DrawerProjectRow({ project, signal, known, current, onNavigate }: {
   current: boolean
   onNavigate: () => void
 }) {
-  const { top, bottom } = signalPillSegments(signal)
-  // The pills' ring is the surface they sit on, so they still read as cut-outs on the current row.
+  // The badge's ring is the surface it sits on, so it still reads as a cut-out on the current row.
   const ring = current ? 'border-sidebar-row-selected' : 'border-sidebar'
-  const placement = 'right-[-4px]'
   const link = (
     <RouterLink
       to={scopeTo(project.id, '/')}
@@ -136,9 +102,7 @@ function DrawerProjectRow({ project, signal, known, current, onNavigate }: {
         )}
       >
         {projectInitials(project.name)}
-        {/* Top `y = -6px`, bottom `y = 29px` on a 40px mark; the right edge sits at x = 44px. */}
-        <SignalPill position="top" segments={top} className={cn(placement, ring)} />
-        <SignalPill position="bottom" segments={bottom} className={cn(placement, ring, 'top-[29px]')} />
+        <AttentionBadge signal={signal} ring={ring} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
         <span className="truncate text-[14.5px] leading-tight font-semibold">{project.name}</span>
@@ -174,7 +138,7 @@ export function DrawerProjects({ nav, currentProjectId, onNavigate }: {
     <DrawerProjectRow
       key={project.id}
       project={project}
-      signal={nav.signals?.get(project.id)}
+      signal={scopedSignal(nav, { kind: 'project', projectId: project.id }) ?? undefined}
       known={nav.signals !== null}
       current={project.id === currentProjectId}
       onNavigate={onNavigate}

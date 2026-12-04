@@ -534,7 +534,23 @@ toast), `POST /runs/:id/remove-worktree`, and directory-only `reclaimWorktree`, 
 inside core `TaskScopes` (`task-scope/`) with `.execution.json`, `.processes.json`, `.scope.json`,
 and deferred `TaskScratchCleanup` (`runs/scratch-cleanup.ts`). `layer-import.baseline.json` drops
 to **41** entries (**24** in `delegation/`, `worker-scope/` removed from `feature:workers`), and
-`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. Each later part gets its issue when it can start.
+`RUN_DATABASE_SCHEMA_VERSION` stays at **16**. E5 (hearsay-tools/squawk#4774,
+[spec](2026-12-03-task-supervisor.md)) is done on 2026-12-04 across S1–S7 (issues
+hearsay-tools/squawk#4775 to hearsay-tools/squawk#4781; PRs hearsay-tools/squawk#4845,
+hearsay-tools/squawk#4849, hearsay-tools/squawk#4850, hearsay-tools/squawk#4864,
+hearsay-tools/squawk#4880, hearsay-tools/squawk#4901 and hearsay-tools/squawk#4903): `RunRecord` and `RunSummary` carry
+top-level `supervisorRunId`, pinned launch settings (`effort`, `execution-identity`,
+`execution-settings`), session credentials (`core/session-credentials.ts`), and the private
+loopback listener (`core/session-transport.ts`) live in core with `core:session-credential` and
+`delegation:instructions` replacing `setDelegationProvisioner`, core done gate reads
+`supervisorRunId` and the 14th sealed registry `CompletionObligationRegistry`
+(`SquawkPluginApi.registerCompletionObligation`), supervised task questions and park/hold notices
+post directly as schema-16 `source: 'lifecycle'` inbox entries (`hsq worker answer` and
+interactive cockpit `AskCard` with `"Supervisor notified"` badge and `readOnly` mode), and
+conversation reconciliation moves to `delegation/conversation-reconciler.ts` behind a per-project
+core `FamilyReconcileParticipant` (E6 S5 moves its registration onto `SquawkPluginApi`).
+`layer-import.baseline.json` drops to **17** entries (**0** in `delegation/`). E5 adds no
+`RUN_DATABASE_SCHEMA_VERSION` bump; main is at **17** because of hearsay-tools/squawk#4879, not E5. Each later part gets its issue when it can start.
 The spec of each later part confirms its part of the design, and the task supervision spec says
 which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
 
@@ -614,6 +630,45 @@ browser specs vs `0` at the `1b1d18cc3` baseline):
 | `packages/cezar/src/workspaces/task-removal.ts` | — | 715 | 594 | new (S3) | `true` |
 | `packages/cezar/src/runs/task-workspace.ts` | — | 849 | 728 | new (S1) | `true` |
 | `packages/cezar/src/runs/task-executions.ts` | — | 835 | 714 | new (S2) | `true` |
+
+Squeal rule-5 selection counts for E5 (`squeal status <path> --json`, stdout
+`.selection.testFiles | length` and `.selection.complete`; all 30 rows `complete: true`; measured
+on S7 code commit `9d6c17e0d` based on `main` `816a47c54`; each after total includes `121` `/e2e/`
+browser specs vs `118` at the `0f5e58dd5` baseline; S7 alone drops `delegation/conversations.ts` by
+`−51` from `852` / `731` non-e2e on `816a47c54`):
+
+| File (`0f5e58dd5` → `9d6c17e0d`) | Baseline non-e2e (`0f5e58dd5`) | After total (`9d6c17e0d`) | After non-e2e | Non-e2e delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `packages/contract/src/runs.ts` | 1,124 | 1,302 | 1,181 | +57 | `true` |
+| `packages/contract/src/delegation.ts` | 1,287 | 1,498 | 1,377 | +90 | `true` |
+| `packages/contract/src/agent-input.ts` | 1,300 | 1,510 | 1,389 | +89 | `true` |
+| `packages/cezar/src/runs/task-rights.ts` | 784 | 978 | 857 | +73 | `true` |
+| `packages/cezar/src/runs/supervised.ts` | 728 | 939 | 818 | +90 | `true` |
+| `packages/cezar/src/runs/run-decode.ts` | 750 | 892 | 771 | +21 | `true` |
+| `packages/cezar/src/delegation/execution-identity.ts` → `packages/cezar/src/core/execution-identity.ts` (S2) | 757 | 893 | 772 | +15 | `true` |
+| `packages/cezar/src/delegation/execution-settings.ts` → `packages/cezar/src/workflows/run/execution-settings.ts` (S2) | 490 | 623 | 502 | +12 | `true` |
+| `packages/cezar/src/delegation/effort.ts` → `packages/cezar/src/core/effort.ts` (S2) | 640 | 810 | 689 | +49 | `true` |
+| `packages/cezar/src/delegation/provision.ts` | 121 | 565 | 444 | +323 | `true` |
+| `packages/cezar/src/delegation/credentials.ts` → `packages/cezar/src/core/session-credentials.ts` (S3) | 461 | 655 | 534 | +73 | `true` |
+| `packages/cezar/src/delegation/transport.ts` → `packages/cezar/src/core/session-transport.ts` (S3) | 100 | 650 | 529 | +429 | `true` |
+| `packages/cezar/src/delegation/readiness.ts` → `packages/cezar/src/workflows/run/supervisor-readiness.ts` (S4) | 484 | 802 | 681 | +197 | `true` |
+| `packages/cezar/src/delegation/questions.ts` | 635 | 802 | 681 | +46 | `true` |
+| `packages/cezar/src/delegation/park-notice.ts` → `packages/cezar/src/workflows/run/supervisor-notices.ts` (S6) | 435 | 605 | 484 | +49 | `true` |
+| `packages/cezar/src/delegation/conversations.ts` | 633 | 801 | 680 | +47 (S7: −51) | `true` |
+| `packages/cezar/src/workflows/question-routing.ts` | 438 | 611 | 490 | +52 | `true` |
+| `packages/cezar/src/workflows/completion-policy.ts` | 486 | 615 | 494 | +8 | `true` |
+| `packages/cezar/src/workflows/run/worker-questions.ts` | 437 | 610 | 489 | +52 | `true` |
+| `packages/cezar/src/workflows/run/completion-gate.ts` | 481 | 616 | 495 | +14 | `true` |
+| `packages/cezar/src/workflows/run/family-reconciler.ts` | 428 | 562 | 441 | +13 | `true` |
+| `packages/cezar/src/workflows/run/input-delivery.ts` | 475 | 610 | 489 | +14 | `true` |
+| `packages/cezar/src/workflows/run/session-events.ts` | 431 | 565 | 444 | +13 | `true` |
+| `packages/cezar/src/workflows/run/compose.ts` | 425 | 559 | 438 | +13 | `true` |
+| `packages/cezar/src/server/run-relationships.ts` | 179 | 304 | 183 | +4 | `true` |
+| `packages/web/src/routes/task-thread/ask-card.tsx` | 52 | 178 | 57 | +5 | `true` |
+| `packages/web/src/routes/task-thread/run-relationships.tsx` | 48 | 175 | 54 | +6 | `true` |
+| `packages/cezar/src/core/completion-obligation-registry.ts` | — | 872 | 751 | new (S4) | `true` |
+| `packages/cezar/src/delegation/completion-obligations.ts` | — | 777 | 656 | new (S4) | `true` |
+| `packages/cezar/src/delegation/conversation-reconciler.ts` | — | 553 | 432 | new (S7) | `true` |
 
 ## Evidence
 

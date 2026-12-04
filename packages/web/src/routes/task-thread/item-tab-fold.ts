@@ -39,7 +39,7 @@ export type TabRowRoom = {
   available: number
   /** The flex gap between two parts of the row. */
   gap: number
-  /** The parts that never fold: Session, the fixed tabs, Preview, Question and the switch. */
+  /** The parts that never fold: Session, Question, the fixed tabs, Preview and the switch. */
   fixed: readonly number[]
   /** The "+N" trigger. */
   more: number

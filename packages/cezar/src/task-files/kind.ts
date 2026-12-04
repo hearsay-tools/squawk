@@ -37,12 +37,12 @@ export interface TaskFileLimits {
 }
 
 /** Definition of one task-file kind. */
-export interface TaskFileKind<TRecord extends TaskFileRecord = TaskFileRecord> {
+export interface TaskFileKind<TRecord extends TaskFileRecord = TaskFileRecord, TOptions = void> {
   readonly id: string;
   readonly folderSuffix: string;
   readonly limits: TaskFileLimits;
   readonly recordSchema: z.ZodType<TRecord>;
-  buildRecord(input: TaskFileBuildInput): TRecord;
+  buildRecord(input: TaskFileBuildInput, options?: TOptions): TRecord;
   /** Content prefix bytes needed during metadata-only reads for `computeOnRead`. Defaults to 0. */
   metadataPrefixBytes?(record: TRecord): number;
   /** Optional read-time transform that attaches computed fields from the record and read bytes. */
@@ -93,7 +93,7 @@ function checkShape(kind: TaskFileKind): void {
 }
 
 /** Register a task file kind before sealing. Re-registering the same reference is a no-op. */
-export function registerTaskFileKind<TRecord extends TaskFileRecord>(kind: TaskFileKind<TRecord>): void {
+export function registerTaskFileKind<TRecord extends TaskFileRecord, TOptions = void>(kind: TaskFileKind<TRecord, TOptions>): void {
   const entry = kind as unknown as TaskFileKind;
   checkShape(entry);
   const existing = suffixes.get(entry.folderSuffix);

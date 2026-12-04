@@ -1,5 +1,6 @@
 import type { ToolStatus } from '@open-mercato/cezar-api-client'
 import { Link } from '@/lib/project-router'
+import { cn } from '@/lib/utils'
 
 import { subagentActivityText, type SubagentSummary } from './subagent-dock'
 
@@ -21,6 +22,7 @@ export function AgentList({
   agents,
   agentHref,
   onOpen,
+  stacked = false,
 }: {
   agents: SubagentSummary[]
   /** The agent's view inside the Activity tab (hearsay-tools/squawk#4712): each row links to it.
@@ -28,13 +30,15 @@ export function AgentList({
   agentHref?: ((id: string) => string) | undefined
   /** Called when a row's link is followed: the Activity popover closes. */
   onOpen?: (() => void) | undefined
+  /** The activity text takes a line of its own under the title, for a narrow column. */
+  stacked?: boolean
 }) {
   // No fan-out to show — the overwhelming majority of runs never mount this at all.
   if (agents.length === 0) return null
   return (
     <ul data-slot="agents-list" className="flex min-w-0 flex-col gap-[7px]">
       {agents.map((agent) => (
-        <AgentRow key={agent.id} agent={agent} href={agentHref?.(agent.id)} onOpen={onOpen} />
+        <AgentRow key={agent.id} agent={agent} href={agentHref?.(agent.id)} onOpen={onOpen} stacked={stacked} />
       ))}
     </ul>
   )
@@ -42,7 +46,7 @@ export function AgentList({
 
 /** Rows keep stream order and never re-sort on completion — a finishing agent must not make
  *  the row the user is reading jump somewhere else (spec §Edge Cases). */
-function AgentRow({ agent, href, onOpen }: { agent: SubagentSummary; href: string | undefined; onOpen: (() => void) | undefined }) {
+function AgentRow({ agent, href, onOpen, stacked }: { agent: SubagentSummary; href: string | undefined; onOpen: (() => void) | undefined; stacked: boolean }) {
   const body = (
     <>
       <AgentIcon status={agent.status} stalled={agent.stalled === true} />
@@ -55,10 +59,10 @@ function AgentRow({ agent, href, onOpen }: { agent: SubagentSummary; href: strin
           {agent.agentType}
         </span>
       ) : null}
-      <span data-slot="agent-activity" className="min-w-0 flex-1 truncate text-muted-foreground">
+      <span data-slot="agent-activity" className={cn('min-w-0 truncate text-muted-foreground', stacked ? 'order-last basis-full ps-[25px] text-xs' : 'flex-1')}>
         {subagentActivityText(agent)}
       </span>
-      <span data-slot="agent-tools" className="shrink-0 text-muted-foreground tabular-nums">
+      <span data-slot="agent-tools" className={cn('shrink-0 text-muted-foreground tabular-nums', stacked && 'ms-auto')}>
         {agent.toolCalls} {agent.toolCalls === 1 ? 'tool' : 'tools'}
       </span>
     </>
@@ -71,12 +75,12 @@ function AgentRow({ agent, href, onOpen }: { agent: SubagentSummary; href: strin
           to={href}
           data-agent-id={agent.id}
           onClick={onOpen}
-          className="flex min-h-5 w-full min-w-0 items-center gap-2.5 rounded-sm text-left touch:min-h-tap text-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className={cn('flex min-h-5 w-full min-w-0 items-center gap-x-2.5 rounded-sm text-left touch:min-h-tap text-foreground hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', stacked && 'flex-wrap')}
         >
           {body}
         </Link>
       ) : (
-        <div className="flex min-h-5 min-w-0 items-center gap-2.5">{body}</div>
+        <div className={cn('flex min-h-5 min-w-0 items-center gap-x-2.5', stacked && 'flex-wrap')}>{body}</div>
       )}
     </li>
   )

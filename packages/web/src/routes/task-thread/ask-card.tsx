@@ -21,10 +21,11 @@ import {
   PendingAskHeader,
   SingleAskFooterControls,
   SteppedFooterControls,
+  SupervisorNotifiedPill,
   questionAnswered,
   type FreeTextReplyRenderProps,
 } from './ask-card-parts'
-import { ReadOnlyAsk, RoutedAsk } from './ask-card-read-only'
+import { ReadOnlyAsk } from './ask-card-read-only'
 import { Markdown } from './markdown'
 import { ConversationMessage } from './thread-items'
 import type { AskClosedReason, ThreadAsk } from './thread-state'
@@ -87,6 +88,12 @@ export function formatAskPayload(
   return note ? `${answers}\n\nAdditional comments:\n${note}` : answers
 }
 
+function isSupervisorNotified(ask: ThreadAsk, run: ApiRun): boolean {
+  if (ask.routedToParent === true) return true
+  if (ask.routedToParent === false) return false
+  return Boolean(run.supervisorRunId) || run.delegation?.role === 'worker'
+}
+
 /**
  * The AskUser card (#473, unified decision surface in hearsay-tools/squawk#4374):
  * renders structured options (stepped `1 of N` for multi-question asks with an optional
@@ -112,7 +119,7 @@ export function AskCard({
   delivery,
   surface = 'transcript',
   fold,
-  compact = false,
+  compact,
   readOnly = false,
 }: {
   ask: ThreadAsk
@@ -143,15 +150,15 @@ export function AskCard({
    *  tab; `question` leaves the context to the Question view and always offers `Show where it was
    *  asked`. */
   surface?: AskCardSurface | undefined
-  /** Given only for the pinned card: on a phone a one-row header with a fold control; beside the
-   *  side pane's Question view, folded. */
+  /** Given when the card folds to one row: on a phone in Session's dock, beside the side pane's
+   *  Question view, and in the Question view whenever context shows above it. */
   fold?: AskCardFold | undefined
-  /** The phone's one-row header and footer without a fold: the Question view on a phone. The
-   *  pinned card gets them with `fold`. */
+  /** The phone's one-row header and footer. Defaults to true when `fold` is given and `compact`
+   *  is omitted. */
   compact?: boolean | undefined
   /** No answer controls: a supervised task's transcript inside its supervisor's Activity tab
-   *  (hearsay-tools/squawk#4713). A routed ask keeps its read-only `RoutedAsk` body; any other
-   *  pending ask shows its questions and a link to the task's own page, where it is answered. */
+   *  (hearsay-tools/squawk#4713). Any pending ask shows read only with a link to the task's own page,
+   *  where the operator can answer it (hearsay-tools/squawk#4779). */
   readOnly?: boolean | undefined
 }) {
   useDropAnswerDraft(run.id, ask.id, ask.resolved)
@@ -169,20 +176,13 @@ export function AskCard({
       </div>
     )
   }
+  const supervisorNotified = isSupervisorNotified(ask, run)
   const showOrigin = (ask.placement === 'pinned' || surface === 'question') && onShowOrigin ? onShowOrigin : undefined
-  if (ask.routedToParent) {
-    return (
-      <div className="flex flex-col gap-3">
-        {inlineContext}
-        <RoutedAsk ask={ask} runId={run.id} surface={surface} tabShows={questionWaits(run)} onShowOrigin={showOrigin} />
-      </div>
-    )
-  }
   if (readOnly) {
     return (
       <div className="flex flex-col gap-3">
         {inlineContext}
-        <ReadOnlyAsk ask={ask} runId={run.id} />
+        <ReadOnlyAsk ask={ask} runId={run.id} supervisorNotified={supervisorNotified} />
       </div>
     )
   }
@@ -206,7 +206,8 @@ export function AskCard({
         hideReplyBody={hideReplyBody}
         delivery={delivery}
         fold={fold}
-        compact={compact || fold !== undefined}
+        compact={compact ?? fold !== undefined}
+        supervisorNotified={supervisorNotified}
       />
     </div>
   )
@@ -299,7 +300,7 @@ function usePendingAskState(
   const answeredCount = questions.filter((_, index) => questionAnswered(index, selections, otherAnswers)).length
   const allAnswered = answeredCount === questions.length
   const deliver = async (text: string, images?: AttachmentInput[]) => {
-    const error = await delivery.send(text, images)
+    const error = await delivery.send(text, images, ask.askSeq)
     if (error === undefined) {
       clear()
       onAnswered?.()
@@ -429,6 +430,7 @@ interface PendingAskProps {
   delivery: AskAnswerDelivery | undefined
   fold: AskCardFold | undefined
   compact: boolean
+  supervisorNotified: boolean
 }
 
 function PendingAskSecondaryActions({
@@ -516,6 +518,7 @@ function PendingAskContent({
   delivery,
   fold,
   compact,
+  supervisorNotified,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
   const state = usePendingAskState(ask, run.id, delivery, showModeSwitch, replyDraft, onAnswered)
@@ -567,6 +570,7 @@ function PendingAskContent({
           contextRunId={contextRunId}
           onShowOrigin={onShowOrigin}
           compact={compact}
+          supervisorNotified={supervisorNotified}
           onFold={fold ? () => fold.onFoldChange(true) : undefined}
           replyDockedOutside={replyDockedOutside}
           renderFreeTextReply={renderFreeTextReply}
@@ -586,6 +590,7 @@ function OpenPendingAsk({
   contextRunId,
   onShowOrigin,
   compact,
+  supervisorNotified,
   onFold,
   replyDockedOutside,
   renderFreeTextReply,
@@ -598,6 +603,7 @@ function OpenPendingAsk({
   contextRunId: string | undefined
   onShowOrigin: (() => void) | undefined
   compact: boolean
+  supervisorNotified: boolean
   onFold: (() => void) | undefined
   replyDockedOutside: boolean
   renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
@@ -617,6 +623,7 @@ function OpenPendingAsk({
         onShowOrigin={contextRunId === undefined ? onShowOrigin : undefined}
         compact={compact}
         onFold={onFold}
+        supervisorNotified={supervisorNotified}
       />
 
       {state.stepped && state.mode === 'options' ? (
@@ -633,6 +640,11 @@ function OpenPendingAsk({
       {!replyDockedOutside ? (
         <>
           <div data-slot="ask-body" className="flex flex-col gap-2.5 px-3 py-2.5">
+            {compact && supervisorNotified ? (
+              <div className="flex items-center">
+                <SupervisorNotifiedPill />
+              </div>
+            ) : null}
             <PendingAskBody state={state} renderFreeTextReply={renderFreeTextReply} />
           </div>
 

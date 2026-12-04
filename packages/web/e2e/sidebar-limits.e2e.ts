@@ -85,7 +85,7 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
     if (width === 360) browser.click('button[aria-label^="Open projects"]')
     const container = width === 360 ? '[data-slot="drawer-tasks"]' : '[data-slot="sidebar"]'
     const rows = browser.waitForValue(`Array.from(document.querySelectorAll('${container} [data-slot="task-row"]')).map(el => el.dataset.runId)`, value => Array.isArray(value) && value.length === 3)
-    expect(rows).toEqual(['limit-0-0', 'limit-1-0', 'limit-2-0'])
+    expect(rows).toEqual(['limit-0-0', 'limit-2-0', 'limit-1-0'])
     waitForSettledSample(browser, `document.querySelector('${container}').getBoundingClientRect().width`)
     browser.screenshot(join(artifacts, `sidebar-${width}-${theme}.png`), { viewport: true })
     // Each cut section says how much it shows, and its count opens that section alone on the Tasks page.

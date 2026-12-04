@@ -11,13 +11,27 @@ import type { RequestWaitEntry, TaskWaitEntry, TaskWaitOutcome } from '@open-mer
 import type { RequestOutcome, WorkerOutcome } from '@open-mercato/cezar-contract';
 import { historyDeletionPending, executionBlockedByRootFinish, familyOf } from './run-guards.ts';
 import { repairFailedRootFinish } from '../completion-policy.ts';
-import { reconcileConversationState, projectConversationEvents, rootsAwaitingPeer, settledRunFamilies } from '../../delegation/conversations.ts';
 import { workerOutcomeKey } from '../../runs/transcript-facts.ts';
-import { LivenessTimers } from './liveness-timers.ts';
 import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/supervised.ts';
-import { isFamilyRecord } from '../../runs/task-rights.ts';
+import { familyRecordIdOf, isFamilyRecord } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { allSupervisedTargetsDestroyed, reconcileTaskWait } from './task-wait-reconcile.ts';
+
+/** Read-only context supplied to a project's `FamilyReconcileParticipant` on each family pass. */
+export interface FamilyReconcileContext {
+  readonly now: string;
+  isSettled(run: RunRecord): boolean;
+}
+
+/**
+ * Per-project participant invoked by `FamilyReconciler` inside each pass and on peer settlement/deletion.
+ * Core declares this interface with core types only; `delegation/conversation-reconciler.ts` attaches it
+ * per project (`RunManager.setFamilyReconcileParticipant`) until E6 moves it onto `SquawkPluginApi`.
+ */
+export interface FamilyReconcileParticipant {
+  beforeFamilyPass(family: readonly RunRecord[], ctx: FamilyReconcileContext): void;
+  familiesAwaiting(runId: string): string[];
+}
 
 interface FamilyReconcilerHost {
   reapTerminalScratch(id: string): void;
@@ -63,7 +77,7 @@ export class FamilyReconciler {
     // A destroy retry changes nothing the family reconcile reads (#880).
     if (source === 'delegation-destroy-progress') return;
     if (run.delegation && run.delegation.role !== 'invalid' && !['queued', 'running', 'waiting'].includes(run.status)) {
-      for (const id of settledRunFamilies(this.context.store, run)) this.host.reconcileWorkerWaits(id);
+      for (const id of this.settledRunFamilies(run)) this.host.reconcileWorkerWaits(id);
     }
     this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(run, () => this.context.store.queries.listRuns())); // never in recovery: an interrupted peer fails, then continues
   };
@@ -83,7 +97,7 @@ export class FamilyReconciler {
     }
     if (current.delegation && current.delegation.role !== 'invalid') {
       const reconciled = new Set<string>();
-      for (const id of settledRunFamilies(this.context.store, current)) {
+      for (const id of this.settledRunFamilies(current)) {
         reconciled.add(id);
         this.host.reconcileWorkerWaits(id);
       }
@@ -101,7 +115,7 @@ export class FamilyReconciler {
     this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(runId, () => this.context.store.queries.listRuns()));
     // A peer's open requests to the deleted run settle `deleted` (spec 2026-10-27 § 5): each ledger
     // that holds one is reconciled, live or settled.
-    try { for (const id of rootsAwaitingPeer(this.context.store, runId)) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
+    try { for (const id of this.participant?.familiesAwaiting(runId) ?? []) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
   };
 
   readonly onAttentionChanged = ({ run }: RunLifecycleEvents['run.attention-changed']): void => {
@@ -129,50 +143,35 @@ export class FamilyReconciler {
   /** Family roots queued behind the reconcile pass in flight. Kept here: the pass drains it, and
    *  it names families, not one run's memory. */
   private readonly pendingReconciliations = new Set<string | undefined>();
+  private participant: FamilyReconcileParticipant | undefined;
   recoveryFactsPending = false;
-  constructor(private readonly context: RunModuleContext, private readonly host: FamilyReconcilerHost,
-    private readonly timers = new LivenessTimers()) {}
+  constructor(private readonly context: RunModuleContext, private readonly host: FamilyReconcilerHost) {}
   setRecoveryFactsPending(value: boolean): void { this.recoveryFactsPending = value; }
+  /** Attach the single per-project reconcile participant; throws if one is already attached. */
+  setParticipant(participant: FamilyReconcileParticipant): () => void {
+    if (this.participant) throw new Error('Family reconcile participant already attached');
+    this.participant = participant;
+    return () => {
+      if (this.participant === participant) this.participant = undefined;
+    };
+  }
   dispose(): void {
-    this.timers.clearKind('request-deadline');
+    this.participant = undefined;
+  }
+
+  /** The families a settled run's reconcile covers: its own family plus any peer roots awaiting it. */
+  private settledRunFamilies(run: RunRecord): string[] {
+    const family = familyRecordIdOf(run);
+    if (family === undefined) return [];
+    return family === run.id
+      ? [run.id, ...(this.participant?.familiesAwaiting(run.id) ?? [])]
+      : [family];
   }
 
   /** A turn of this run is executing now: a recovered run's is not, whatever it last recorded. */
   private isExecutingWorkerWaitTurn(runId: string): boolean {
     const state = this.host.active(runId);
     return !!state?.liveSession.session?.open && !state.liveSession.cancelled && !this.host.recoveringRun(runId) && state.boundary.atTurnBoundary !== state.liveSession.session;
-  }
-
-  /** Each root's earliest request deadline is one `request-deadline` bound, never a polling loop. */
-  private reconcileConversations(family: readonly RunRecord[]): void {
-    const now = new Date().toISOString();
-    for (const root of family) {
-      if (root.delegation?.role !== 'root' || !root.delegation.conversation) continue;
-      const next = reconcileConversationState(root, (id) => this.context.store.getRun(id), now, run =>
-        isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)), id => this.context.store.isUnreadable(id));
-      if (next && next !== root.delegation.conversation) this.context.store.commitConversation(root.id, next);
-      projectConversationEvents(this.context.store, this.context.store.getRun(root.id)!);
-      this.host.retireSettledQuestions(root.id);
-      this.timers.clear('request-deadline', root.id);
-      // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
-      const deadlines = next?.messages.filter(message => message.kind === 'request' && message.deadline &&
-        !next.outcomes.some(outcome => outcome.requestId === message.id)).map(message => Date.parse(message.deadline!)) ?? [];
-      if (deadlines.length) {
-        const arm = (delay: number) => {
-          this.timers.arm({ kind: 'request-deadline', runId: root.id, delayMs: delay }, () => {
-            // This root's own family by name: it may have no live member left by its deadline
-            // (#779), which the pass over live families would skip.
-            try { this.host.reconcileWorkerWaits(root.id); this.host.reconcileWorkerWaits(); }
-            catch {
-              // A failed disk checkpoint retains the obligation; a bounded retry follows the
-              // same failure policy as worker wait deadlines, never drops an unhandled error.
-              if (!this.context.disposed()) arm(1_000);
-            }
-          });
-        };
-        arm(Math.max(0, Math.min(...deadlines) - Date.now()));
-      }
-    }
   }
 
   /** One delegation family: its root, then every worker whose receipt the root holds (the store's
@@ -253,7 +252,15 @@ export class FamilyReconciler {
       // live has nothing left to settle, and its members are no longer in memory.
       const family = (familyRootId === undefined ? this.liveFamilyMembers() : this.familyMembers(familyRootId))
         .filter(run => !this.recoveryFactsPending || !this.host.recoveringRun(run));
-      this.reconcileConversations(family);
+      this.participant?.beforeFamilyPass(family, {
+        now: new Date().toISOString(),
+        isSettled: (run) => isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)),
+      });
+      for (const root of family) {
+        if (root.delegation?.role === 'root' && root.delegation.conversation) {
+          this.host.retireSettledQuestions(root.id);
+        }
+      }
       for (const parent of family) {
         if (!parent.delegation || parent.delegation.role === 'invalid' || historyDeletionPending(this.context.store, parent.id)) continue;
         repairFailedRootFinish(this.context.store, parent);
@@ -261,6 +268,7 @@ export class FamilyReconciler {
           this.context.store.move(parent.id, 'cancel-root');
         }
         if (this.endStoppedParent(parent)) continue;
+        this.host.retireSettledQuestions(parent.id);
         if (executionBlockedByRootFinish(this.context.store, parent)) continue;
         this.reconcileWorkerEntries(parent);
       }
@@ -279,7 +287,7 @@ export class FamilyReconciler {
    */
   private endStoppedParent(parent: RunRecord): boolean {
     const recovering = this.host.recoveringRun(parent);
-    if (parent.stopping && parent.delegation?.role === 'root' && !recovering) this.host.closeRoutedQuestions(parent.id);
+    if (parent.stopping && !recovering) this.host.closeRoutedQuestions(parent.id);
     if (['queued', 'running', 'waiting'].includes(parent.status)) return false;
     if (recovering) return true;
     const waits = parent.waits ?? [];

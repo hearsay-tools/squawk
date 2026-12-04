@@ -109,7 +109,7 @@ beforeAll(async () => {
   const routed = transcript(WORKER, 'a0000000-0000-4000-8000-000000004712', {
     context: 'The worker found two ways to split the module.',
     questions: [{ header: 'Split', question: 'Which split should the worker take?', options: [{ label: 'By route' }, { label: 'By feature' }] }],
-  }, [{ type: 'worker-question-routed', stepId: 'task', messageId: randomUUID(), parentRunId: PARENT }])
+  }, [{ type: 'supervisor-question-notified', stepId: 'task', supervisorRunId: PARENT, noticeId: randomUUID() }])
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
@@ -178,7 +178,7 @@ function pathname(expected: string) {
 interface ViewSample {
   view: { top: number; bottom: number }
   card: { top: number; bottom: number }
-  context: { scrolls: boolean; scrollTop: number } | null
+  context: { scrolls: boolean; scrollTop: number; height: number } | null
   header: number
   windowScroll: number
   viewport: number
@@ -194,7 +194,7 @@ const viewSample = `(() => {
   const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) } };
   return {
     view: box(view), card: box(card),
-    context: context ? { scrolls: context.scrollHeight > context.clientHeight + 1, scrollTop: Math.round(context.scrollTop) } : null,
+    context: context ? { scrolls: context.scrollHeight > context.clientHeight + 1, scrollTop: Math.round(context.scrollTop), height: Math.round(context.getBoundingClientRect().height) } : null,
     header: header ? Math.round(header.getBoundingClientRect().bottom) : 0,
     windowScroll: Math.round(document.scrollingElement.scrollTop),
     viewport: innerHeight,
@@ -277,7 +277,7 @@ describe('the Question tab', () => {
     // The view takes the page under the header; Session is not mounted.
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
     expect(view.view.bottom).toBeLessThanOrEqual(view.viewport + 1)
-    expect(view.folded).toBeNull()
+    expect(view.folded).toBe(view.context !== null ? 'false' : null)
     expect(browser.count(SESSION)).toBe(0)
     expect(browser.evaluate(`document.querySelector('${questionTab(livePage)}').getAttribute('aria-current')`)).toBe('page')
     shootBothThemes('question-1440-pane-off')
@@ -353,16 +353,26 @@ describe('the Question tab', () => {
   it('walks the tab at 1024 px with no side pane: the context scrolls and the card stays in view', () => {
     open(WAITING, 1024, 768, 'on')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
-    // Below 1280 px Session's card never folds: the side pane cannot show.
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBeNull()
+    // Below 1280 px the side pane cannot show, so Session's card starts open rather than auto-folded.
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBe('false')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
     pathname(path(WAITING, 'question'))
     const before = sampleView((value) => value.context !== null)
-    expect(before.context).toEqual({ scrolls: true, scrollTop: 0 })
+    expect(before.context?.scrolls).toBe(true)
+    expect(before.context?.scrollTop).toBe(0)
+    expect(before.folded).toBe('false')
     expect(before.card.bottom).toBeLessThanOrEqual(before.viewport + 1)
     expect(before.view.top).toBeGreaterThanOrEqual(before.header)
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('Context paragraph 40:')
     shootBothThemes('question-1024')
+    // Folding the Question view card on desktop gives the long context almost the full pane.
+    browser.click(`${VIEW} [data-slot="ask-fold"]`)
+    const foldedDesktop = sampleView((value) => value.folded === 'true')
+    expect(foldedDesktop.card.bottom - foldedDesktop.card.top).toBeLessThanOrEqual(60)
+    expect(foldedDesktop.context!.height).toBeGreaterThan(before.context!.height + 100)
+    shootBothThemes('question-1024-folded')
+    browser.click(`${VIEW} [data-slot="ask-folded-row"]`)
+    sampleView((value) => value.folded === 'false')
     browser.evaluate(`(() => { const context = document.querySelector('${VIEW} [data-slot="question-view-context"]'); context.scrollTop = context.scrollHeight })()`)
     const after = sampleView((value) => (value.context?.scrollTop ?? 0) > 0)
     // The context scrolled inside its own region; the card and the page did not move.
@@ -375,8 +385,34 @@ describe('the Question tab', () => {
       (value): value is true => value === true, { failure: 'Session did not focus the place the question was asked' })
   })
 
-  it('walks the tab at 390 px: Context opens the view under the header, and its card does not fold', () => {
+  it('walks the tab at 390 px: Question tab is reachable without scrolling, Context opens the view, and its card folds to read the context', () => {
     open(WAITING, 390, 844, 'on')
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    // Directly after Session and wholly inside the phone tab row without horizontal scrolling.
+    expect(browser.waitForValue(`(() => {
+      if (document.fonts.status !== 'loaded') return null;
+      const row = document.querySelector('[data-slot="run-tabs"]');
+      const question = row?.querySelector(${JSON.stringify(questionTab(WAITING))});
+      if (!row || !question) return null;
+      const links = [...row.querySelectorAll(':scope > a')];
+      const rowBox = row.getBoundingClientRect();
+      const qBox = question.getBoundingClientRect();
+      return {
+        index: links.indexOf(question),
+        scrollLeft: Math.round(row.scrollLeft),
+        visibleWithoutScroll: qBox.left >= rowBox.left - 1 && qBox.right <= rowBox.right + 1,
+        touchHeight: qBox.height >= 44,
+        touchWidth: qBox.width >= 44,
+      };
+    })()`)).toEqual({ index: 1, scrollLeft: 0, visibleWithoutScroll: true, touchHeight: true, touchWidth: true })
+    shootBothThemes('question-tab-session-390')
+    // Tapping the Question tab directly opens the view without scrolling the tab row.
+    browser.click(questionTab(WAITING))
+    pathname(path(WAITING, 'question'))
+    sampleView((value) => value.context !== null)
+    // Back on Session, Context opens the same Question view under the header.
+    browser.click(`[data-slot="run-tabs"] a[href="${path(WAITING)}"]`)
+    pathname(path(WAITING))
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.text(`${PINNED} [data-slot="ask-show-context"]`)).toBe('Context')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
@@ -384,34 +420,48 @@ describe('the Question tab', () => {
     const view = sampleView((value) => value.context !== null)
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
     expect(view.card.bottom).toBeLessThanOrEqual(view.viewport + 1)
-    expect(view.folded).toBeNull()
-    expect(browser.count(`${VIEW} [data-slot="ask-fold"]`)).toBe(0)
+    expect(view.folded).toBe('false')
+    expect(browser.count(`${VIEW} [data-slot="ask-fold"]`)).toBe(1)
     expect(view.windowScroll).toBe(0)
-    // The phone card's one-row header and footer (spec frame P7).
+    // The phone card's one-row header and footer, with touch-sized controls and no overflow.
     expect(browser.evaluate(`(() => {
       const rows = (selector) => new Set([...document.querySelectorAll(selector)].filter(el => el.checkVisibility() && el.getBoundingClientRect().width > 1)
         .map(el => { const box = el.getBoundingClientRect(); return Math.round((box.top + box.height / 2) / 12) })).size;
-      return { compact: document.querySelector('${VIEW} [data-slot="ask-header"]').dataset.compact ?? null,
-        header: rows('${VIEW} [data-slot="ask-header"] > :is(a, button, div)'), footer: rows('${VIEW} [data-slot="ask-footer"] button') };
-    })()`)).toEqual({ compact: 'true', header: 1, footer: 1 })
+      const card = document.querySelector('${VIEW_CARD}');
+      return { compact: card.querySelector('[data-slot="ask-header"]').dataset.compact ?? null,
+        header: rows('${VIEW} [data-slot="ask-header"] > :is(a, button, div)'), footer: rows('${VIEW} [data-slot="ask-footer"] button'),
+        rowsFit: [...card.querySelectorAll('[data-slot="ask-header"], [data-slot="ask-footer"]')].every(el => el.scrollWidth <= el.clientWidth) };
+    })()`)).toEqual({ compact: 'true', header: 1, footer: 1, rowsFit: true })
     shootBothThemes('question-390')
+    // Fold the card so the reader gets the screen for the context, then reopen it.
+    browser.click(`${VIEW} [data-slot="ask-fold"]`)
+    const folded = sampleView((value) => value.folded === 'true')
+    expect(folded.card.bottom - folded.card.top).toBeLessThanOrEqual(60)
+    expect(folded.card.bottom - folded.card.top).toBeGreaterThanOrEqual(44)
+    expect(folded.context!.height).toBeGreaterThan(844 * 0.6)
+    shootBothThemes('question-390-folded')
+    browser.click(`${VIEW} [data-slot="ask-folded-row"]`)
+    sampleView((value) => value.folded === 'false')
   })
 
-  it('shows a worker\'s routed question in the same tab, with its dot and the read-only card', () => {
+  it('shows a supervised task\'s question in the same tab, interactive with Supervisor notified', () => {
     open(WORKER, 1440, 900, 'off')
-    browser.waitForFunction(`document.querySelector('[data-slot="ask-card"][data-routed="parent"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     expect(browser.count(`${questionTab(WORKER)} [data-slot="question-tab-dot"]`)).toBe(1)
     browser.click(questionTab(WORKER))
     pathname(path(WORKER, 'question'))
-    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"][data-routed="parent"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-card"] [data-slot="ask-supervisor-notified"]') !== null`)
     sampleView()
     expect(browser.text(`${VIEW} [data-slot="ask-context"]`)).toContain('The worker found two ways to split the module.')
-    // Read-only: no answer controls, a hint that names the parent.
-    expect(browser.text(`${VIEW} [data-slot="ask-routed-hint"]`)).toContain('Routed to parent')
-    expect(browser.count(`${VIEW} [data-slot="ask-question"]`)).toBe(0)
-    expect(browser.evaluate(`[...document.querySelectorAll('${VIEW} [data-slot="ask-card"] button')].map(el => el.textContent.trim())`)).toEqual(['Show where it was asked'])
-    expect(browser.count(`${VIEW} textarea`)).toBe(0)
-    expect(browser.count(`${VIEW} [data-slot="ask-mode-reply"]`)).toBe(0)
+    // Interactive on the task's own page with the Supervisor notified badge (hearsay-tools/squawk#4779).
+    expect(browser.text(`${VIEW} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
+    expect(browser.count(`${VIEW} [data-slot="ask-mode-reply"]`)).toBe(1)
+    expect(browser.count(`${VIEW} [data-slot="ask-card"] button`)).toBeGreaterThan(1)
     shootBothThemes('question-routed-1440')
+    // Phone width: pinned card keeps one-row compact header with Supervisor notified pill visible.
+    open(WORKER, 390, 844, 'off')
+    browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-supervisor-notified"]') !== null`)
+    expect(browser.text(`${PINNED} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
+    shootBothThemes('question-supervised-390')
   })
 })

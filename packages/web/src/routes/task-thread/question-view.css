@@ -1,0 +1,52 @@
+/* Question view pinned card layout: matches Session's thread-dock so the context above
+ * keeps reading room while open, header and footer stay pinned while options scroll inside,
+ * and narrow phones (<= 359px) keep compact headers and footers on one row. */
+
+[data-slot='question-view-card'] {
+  container: question-card-dock / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+[data-slot='question-view-card'][data-has-context='true'] {
+  max-block-size: min(100%, max(220px, min(60%, calc(100% - 96px))));
+}
+
+[data-slot='question-view-card'] > div,
+[data-slot='question-view-card'] > div > :has([data-slot='ask-card']) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+[data-slot='question-view-card'] [data-slot='ask-card'] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-block-size: 0;
+  overflow: clip;
+}
+
+[data-slot='question-view-card'] [data-slot='ask-body'] {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior-block: contain;
+}
+
+@media (max-width: 767px) {
+  [data-slot='question-view-card'][data-has-context='true'] {
+    max-block-size: min(100%, max(220px, min(70%, calc(100% - 96px))));
+  }
+
+  @container question-card-dock (max-width: 359px) {
+    [data-slot='ask-header'][data-compact] { gap: 4px; padding-inline: 4px; }
+    [data-slot='ask-header'][data-compact] ~ [data-slot='ask-footer'] { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] [data-slot='ask-mode-switch'] > button { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] [data-slot='ask-show-context'] { padding-inline: 6px; }
+    :is([data-slot='ask-header'][data-compact] [data-slot='ask-show-context'], [data-slot='ask-add-comment']) > svg { display: none; }
+  }
+}

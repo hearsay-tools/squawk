@@ -83,12 +83,19 @@ describe('firstAnswerControl (#1495)', () => {
     expect(firstAnswerControl(card()).tagName).toBe('TEXTAREA')
   })
 
-  it('falls back to a routed card', () => {
+  it('picks the first chip on a supervised card and falls back to the card when readOnly', () => {
     renderCard(ask({ routedToParent: true }))
-    const routed = card()
-    expect(routed.dataset.routed).toBe('parent')
-    expect(firstAnswerControl(routed)).toBe(routed)
-    expect(routed.tabIndex).toBe(-1)
+    expect(firstAnswerControl(card())).toBe(screen.getByRole('button', { name: 'First' }))
+    cleanup()
+    render(withRunners(
+      <MemoryRouter>
+        <AskCard ask={ask({ routedToParent: true })} run={run} readOnly />
+      </MemoryRouter>,
+    ))
+    const readonly = card()
+    expect(readonly.dataset.readOnly).toBe('true')
+    expect(firstAnswerControl(readonly)).toBe(readonly)
+    expect(readonly.tabIndex).toBe(-1)
   })
 
   it('finds only the pinned card under a root', () => {

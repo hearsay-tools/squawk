@@ -13,6 +13,10 @@ import { setRunStatus, hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { uuidFrom } from '../core/uuid-from.ts';
+import { questionAnswerInputId, questionNoticeProjectionId } from './run/worker-questions.ts';
+import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
 
 export const conversationOf = (rootId: string) => { const d = store.getRun(rootId)?.delegation; return d?.role === 'root' ? d.conversation : undefined; };
 
@@ -26,7 +30,8 @@ export const noHumanCard = (runId: string) => {
     expect(eventsOf(runId, 'worker-question-fallback')).toEqual([]);
     if (hasPendingAsk(store, runId)) {
       const ask = store.transcriptFacts.transcriptFacts(runId).pendingAsk!;
-      expect(!ask.fallback && !!ask.routedMessageId || store.getRun(runId)?.agentInputs?.some(input => !input.deliveredAt && input.purpose === 'undelivered-question')).toBe(true);
+      expect(!ask.fallback && (!!ask.routedMessageId || store.eventLog.hasProjection(runId, questionNoticeProjectionId(ask.seq))) ||
+        store.getRun(runId)?.agentInputs?.some(input => !input.deliveredAt && input.purpose === 'undelivered-question')).toBe(true);
     }
   };
 
@@ -57,8 +62,8 @@ export const fillInbox = (parentId: string) => {
 export async function idleWorker() {
     const p = await steeringParent(); await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id); manager.enqueueOwnedRun(w.id);
-    await until(() => eventsOf(w.id, 'worker-question-routed').length === 1 && store.getRun(w.id)?.status === 'waiting');
-    return { p, w, askSeq: eventsOf(w.id, 'ask.requested')[0]!.seq, requestId: String(eventsOf(w.id, 'worker-question-routed')[0]!.messageId) };
+    await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1 && store.getRun(w.id)?.status === 'waiting');
+    return { p, w, askSeq: eventsOf(w.id, 'ask.requested')[0]!.seq, requestId: String(eventsOf(w.id, 'supervisor-question-notified')[0]!.noticeId) };
   }
 
 export const steer = (workerId: string, parentRunId: string, text: string) => {
@@ -66,32 +71,63 @@ export const steer = (workerId: string, parentRunId: string, text: string) => {
     return { id, result: manager.steerWorker(workerId, { id, source: agentInputSchema.shape.source.enum.agent, parentRunId, text, createdAt: new Date().toISOString() }) };
   };
 
-export function expectFallbackIntact(f: Awaited<ReturnType<typeof idleWorker>>, waits: unknown, outcomes: unknown, stopped = false) {
+export function expectFallbackIntact(f: Awaited<ReturnType<typeof idleWorker>>, waits: unknown, stopped = false) {
     expect(eventsOf(f.w.id, 'human-ask-closed').map(event => event.reason)).toEqual(stopped ? ['worker-stopped'] : []);
     expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).toBe(stopped ? undefined : f.askSeq);
     expect(store.getRun(f.w.id)?.waits).toEqual(waits);
-    expect(conversationOf(f.p.id)?.outcomes.filter(outcome => outcome.requestId === f.requestId)).toEqual(outcomes);
   }
 
 export async function askedPair(parentTask = 'mock:hold'): Promise<{
   p: Awaited<ReturnType<typeof parent>>;
   w: Awaited<ReturnType<typeof worker>>;
+  askSeq: number;
   questionId: string;
+  answerInputId: string;
   service: DelegationService;
   parentCaller: Caller;
   workerCaller: Caller;
-  reply: (text: string, id?: string) => ReturnType<DelegationService['send']>;
+  reply: (text: string, id?: string) => ReturnType<DelegationService['answer']>;
   close: () => void;
 }> {
     const { p, service, callerFor, close } = await delegatingParent({ task: parentTask, permissions: ['spawn', 'wait', 'steer'] });
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id, 'mock:cezar-ask'); manager.enqueueOwnedRun(w.id);
-    await until(() => eventsOf(w.id, 'worker-question-routed').length === 1 && store.getRun(w.id)?.status === 'waiting');
-    const questionId = String(eventsOf(w.id, 'worker-question-routed')[0]!.messageId);
+    await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1 && store.getRun(w.id)?.status === 'waiting');
+    const notified = eventsOf(w.id, 'supervisor-question-notified')[0]!;
+    const askSeq = Number(notified.askSeq);
+    const questionId = String(notified.noticeId);
+    const answerInputId = questionAnswerInputId(w.id, askSeq);
     const parentCaller = callerFor(p.id), workerCaller = callerFor(w.id);
-    const reply = (text: string, id: string = randomUUID()) => service.send(parentCaller!, { id, recipientRunId: w.id, kind: 'reply', requestId: questionId, text, timeoutSeconds: 600 });
-    return { p, w, questionId, service, parentCaller: parentCaller!, workerCaller: workerCaller!, reply, close };
+    const reply = (text: string, id?: string) => service.answer(parentCaller!, { workerId: w.id }, { askSeq, text, ...(id ? { id } : {}) });
+    return { p, w, askSeq, questionId, answerInputId, service, parentCaller: parentCaller!, workerCaller: workerCaller!, reply, close };
   }
+
+/** A supervisor answer `answerPendingQuestion` accepted and has not delivered: its ask binding,
+ *  then the queued input, as production writes them (hearsay-tools/squawk#4779). */
+export function queueAcceptedAnswer(f: { w: { id: string }; p: { id: string }; askSeq: number; answerInputId: string }, text: string): void {
+  recordQuestionAnswerBinding(store, f.w.id, f.answerInputId, f.askSeq);
+  store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
+    id: f.answerInputId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text, createdAt: new Date().toISOString(),
+  }]);
+}
+
+/** A pre-E5 queued `message reply` to `askSeq`: its routing event once per ask, a `native-ask`
+ *  human wait when `nativeAsk`, and the reply input. Returns the reply's input ID. */
+export function queueLegacyReply(taskId: string, supervisorId: string, askSeq: number, text: string, nativeAsk = false, id: string = randomUUID()): string {
+  const requestId = uuidFrom(`worker-question:${taskId}:${askSeq}`);
+  const now = new Date().toISOString();
+  if (!eventsOf(taskId, 'worker-question-routed').some(event => event.askSeq === askSeq)) {
+    store.eventLog.appendEvent(taskId, { type: 'worker-question-routed', askSeq, messageId: requestId, parentRunId: supervisorId });
+  }
+  if (nativeAsk) {
+    store.commitWait(taskId, { kind: WAIT_KIND.human, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA['native-ask'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq });
+  }
+  store.commitAgentInputs(taskId, [...(store.getRun(taskId)?.agentInputs ?? []), {
+    id, source: agentInputSchema.shape.source.enum.agent, parentRunId: supervisorId, text, createdAt: now,
+    conversation: { senderRunId: supervisorId, recipientRunId: taskId, kind: 'reply', requestId },
+  }]);
+  return id;
+}
 
 export const answered = (runId: string) => eventsOf(runId, 'human-input-delivered').filter(event => event.source === 'parent');
 
@@ -154,10 +190,11 @@ export async function replyAfterRestart(holdResources = false) {
         return !!proof && delegation?.role === 'worker' &&
           store.workerExecutions.workerResourcesSafe(f.w.id, proof.generation, delegation.workspace.resourceId);
       });
-      await service.send(parentCaller, { id: randomUUID(), recipientRunId: f.w.id, kind: 'reply', requestId: f.questionId, text: 'mock:agent-echo Use the parser', timeoutSeconds: 600 });
+      await service.answer(parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: 'mock:agent-echo Use the parser' });
       await until(() => answered(f.w.id).length === 1);
       await until(() => said(f.w.id, 'Use the parser'));
       expect(eventsOf(f.w.id, 'user-message').some(event => String(event.text).includes('Use the parser'))).toBe(false);
+      expect(answered(f.w.id)[0]).toMatchObject({ answer: 'mock:agent-echo Use the parser' });
     } finally { await releaseHolder?.(); credentials.close(); }
   }
 

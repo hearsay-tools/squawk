@@ -37,6 +37,7 @@ import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import { toolGrantLists } from '../types.ts';
 import { continuationModel, continuationEffort } from './launch-settings.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { retireStaleAnswerContinuation } from './pending-question-answer.ts';
 import { clearAutosaveTimer } from './input-timers.ts';
 import { REPOSITORY_ROOT_LOCK_DISABLED_NOTE } from './run-workspace.ts';
 import type { RepoRootLease } from './repo-root-lease.ts';
@@ -279,7 +280,9 @@ export class ContinuationSession {
     // The human waits this answer answers; one the opening turn opens is its next question.
     const waits = askSeq === undefined ? []
       : openWaits(this.context.store.getRun(runId) ?? {}).filter(wait => waitPolicyForWait(wait).userAnswers).map(wait => wait.id);
-    return { askSeq, waits, ...(opening.answerSource ? { answerSource: opening.answerSource } : {}) };
+    // The opening input closes the ask at turn end; a restart replays it as the closer.
+    const inputId = askSeq === undefined ? undefined : opening.checkpoint?.agentInputId ?? opening.checkpoint?.id;
+    return { askSeq, waits, ...(opening.answerSource ? { answerSource: opening.answerSource } : {}), ...(inputId === undefined ? {} : { inputId }) };
   }
 
   /**
@@ -306,7 +309,7 @@ export class ContinuationSession {
     catch (error) { this.host.latchAgentInputError(runId, state, session!, `agent input delivery checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); return false; }
     if (opening) { state.inputState.selectOpeningInput(undefined); this.host.reconcileWorkerWaits(); }
     if (askSeq !== undefined) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, ...(answer.answerSource ? { source: answer.answerSource } : {}) });
+      this.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source: answer.answerSource, closingInputId: answer.inputId });
       answer.askSeq = undefined;
       state.inputState.clearOpeningAnswer();
     }
@@ -447,6 +450,16 @@ export class ContinuationSession {
     }
   }
 
+  /** Guard queued continuations against stale question answers before spawning a session. */
+  private prepareContinuationRecord(runId: string, stepId: string, state: ActiveRun, record: RunRecord | undefined): RunRecord | undefined | null {
+    const current = this.context.store.getRun(runId) ?? record;
+    if (retireStaleAnswerContinuation(this.context.store, (id, req) => this.workerQuestions.retireUnreadParentQuestion(id, req), runId, current?.continuationMessage)) {
+      this.retireEmptyOpeningWake(runId, stepId, state, false, false);
+      return null;
+    }
+    return this.context.store.getRun(runId) ?? current;
+  }
+
   /** Launch the active Continue after its facade has pinned it and left the starting set. */
   async launchContinuation(
     runId: string,
@@ -480,10 +493,12 @@ export class ContinuationSession {
       message => this.context.store.eventLog.appendEvent(runId, { type: 'note', message }));
     await this.runSkills.loadRunSkills(state, backend, settings.profile);
     if (state.liveSession.cancelled) { this.settleContinuationPrelaunchCancel(runId, stepId, state); return; }
+    const openingRecord = this.prepareContinuationRecord(runId, stepId, state, record);
+    if (openingRecord === null) return;
     const opening = continuationOpening(this.context.store, {
       answerSource: (id, input) => this.workerQuestions.answerSource(id, input),
       readPersistedAttachments: (...args) => this.queuedInput.readPersistedAttachments(...args),
-    }, runId, stepId, state, record, { prompt, images, persistedImages, persistedAttachments });
+    }, runId, stepId, state, openingRecord, { prompt, images, persistedImages, persistedAttachments });
     prompt = opening.prompt;
     const answer = this.openingAnswer(runId, state, opening);
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'restore-question', session: state.liveSession.session, pending: answer.askSeq === undefined && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });

@@ -1,0 +1,22 @@
+/* The Activity tab's status card. Tailwind gates both animations with `motion-safe:` at the call
+ * site, so reduced motion never starts them. */
+
+/* The ring that leaves a live status dot: transform and opacity only. */
+@keyframes activity-halo {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+/* The dashes that move into the running step: one dash period (`6 5`) per loop, the same line
+ * language as the open request lines of the Activity view. */
+@keyframes activity-track-march {
+  to {
+    stroke-dashoffset: -11;
+  }
+}

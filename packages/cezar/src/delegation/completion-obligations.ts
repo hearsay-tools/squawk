@@ -32,7 +32,9 @@ export function openCompletionRequests(store: RunStore, runId: string): {
     const conversation = root?.delegation?.role === 'root' ? root.delegation.conversation : undefined;
     // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     return conversation?.messages.filter(message => message.kind === 'request' && message.state === 'accepted' &&
-      !conversation.outcomes.some(outcome => outcome.requestId === message.id)) ?? [];
+      !conversation.outcomes.some(outcome => outcome.requestId === message.id) &&
+      // Pre-E5 routed questions whose pendingAsk closed (for example via direct operator answer) never block completion.
+      !(message.question && store.transcriptFacts && store.transcriptFacts.transcriptFacts(message.senderRunId).pendingAsk?.routedMessageId !== message.id)) ?? [];
   });
   return {
     sent: requests.filter(request => request.senderRunId === runId),

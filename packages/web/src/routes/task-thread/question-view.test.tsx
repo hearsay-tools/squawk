@@ -61,6 +61,10 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(context.className).toEqual(expect.stringContaining('min-h-0'))
     expect(context.className).toEqual(expect.stringContaining('flex-1'))
     expect(context.textContent).toContain('Finding 80')
+    // hearsay-tools/squawk#4886: the line the scroll edge cuts fades out over one line, and the
+    // bottom padding is as tall as the fade, so the last line is fully readable at the end.
+    expect(context.className).toEqual(expect.stringContaining('pb-7'))
+    expect(context.className).toEqual(expect.stringContaining('[mask-image:linear-gradient(to_bottom,black_calc(100%-1.75rem),transparent_calc(100%-0.5rem))]'))
     // The card sits after the context, outside its scroller, and never shrinks.
     expect(Array.from(view.children)).toEqual([context, card])
     expect(context.contains(card)).toBe(false)
@@ -75,6 +79,34 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(slot('question-view-context')).toBeNull()
     expect(view.firstElementChild).toBe(slot('question-view-card'))
     expect(view.children).toHaveLength(1)
+    expect(slot('question-view-card')?.hasAttribute('data-has-context')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
+  })
+
+  it('folds the card to one row when context is present, keeps drafts and focus, and opens a new question', () => {
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, <QuestionView run={run} ask={{ ...ask, context: longContext }} />))
+    expect(slot('question-view-card')?.getAttribute('data-has-context')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
+
+    const foldButton = screen.getByRole('button', { name: 'Fold the question' })
+    fireEvent.click(foldButton)
+    const foldedRow = screen.getByRole('button', { name: /Which rows should the import keep\?/ })
+    expect(slot('ask-card')?.getAttribute('data-folded')).toBe('true')
+    expect(document.activeElement).toBe(foldedRow)
+    expect(screen.queryByRole('button', { name: /Keep the newest/ })).toBeNull()
+
+    fireEvent.click(foldedRow)
+    expect(slot('ask-card')?.getAttribute('data-folded')).toBe('false')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fold the question' }))
+    expect(screen.getByRole('textbox', { name: 'Additional comments (optional)' })).toHaveProperty('value', 'Keep UTC.')
+
+    // Fold again, then a new question arrives: it opens automatically.
+    fireEvent.click(screen.getByRole('button', { name: 'Fold the question' }))
+    expect(slot('ask-card')?.getAttribute('data-folded')).toBe('true')
+    view.rerender(page(client, <QuestionView run={run} ask={{ ...ask, id: 'ask_next', context: longContext }} />))
+    expect(slot('ask-card')?.getAttribute('data-folded')).toBe('false')
   })
 
   it('has the pinned card\'s controls, with Show where it was asked in place of Show context', () => {

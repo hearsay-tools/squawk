@@ -60,17 +60,17 @@ export interface ThreadDecisionZoneProps {
 export type PendingAskFold = ReturnType<typeof usePendingAskFold>
 
 /**
- * The phone fold of the pinned question (hearsay-tools/squawk#4584). The state belongs to one
- * question id, so a new question arrives open. Desktop folds only beside the side pane's Question
- * view (`askCardFold`), never by this state. `open` opens the card at
- * once, so a focus that follows finds its answer controls: every path that moves to the
+ * Fold state for the pinned question in Session (hearsay-tools/squawk#4584): works on phone and
+ * desktop. The state belongs to one question id, so a new question arrives open. Beside the side
+ * pane's Question view, `askCardFold` overrides it with `BESIDE_QUESTION_FOLD`. `open` opens the
+ * card at once, so a focus that follows finds its answer controls: every path that moves to the
  * pending question ("Go to the question", Jump to latest) calls it first.
  */
 export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
   const askId = ask?.id
   const [foldedAskId, setFoldedAskId] = useState<string | undefined>(undefined)
   const phone = !useIsDesktop()
-  const folded = phone && askId !== undefined && foldedAskId === askId
+  const folded = askId !== undefined && foldedAskId === askId
   const open = useCallback(() => flushSync(() => setFoldedAskId(undefined)), [])
   const setFolded = useCallback((next: boolean) => {
     flushSync(() => setFoldedAskId(next ? askId : undefined))
@@ -78,10 +78,14 @@ export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
   return { phone, folded, open, setFolded }
 }
 
-/** The side pane's Question view: its card's first answer control, in the mode it shows. */
+/** The side pane's Question view: its card's first answer control, in the mode it shows. If the
+ *  view's card is folded to read context, open it synchronously first so focus lands on the form. */
 function questionViewControl(): HTMLElement | null {
   const card = document.querySelector<HTMLElement>('[data-slot="side-pane"][data-tab="question"] [data-slot="ask-card"]')
   if (!card) return null
+  if (card.dataset.folded === 'true') {
+    card.querySelector<HTMLElement>('[data-slot="ask-folded-row"]')?.click()
+  }
   const reply = card.dataset.askMode === 'reply' ? card.querySelector<HTMLElement>('textarea:not(:disabled)') : null
   return reply ?? firstAnswerControl(card)
 }
@@ -93,11 +97,9 @@ const BESIDE_QUESTION_FOLD: AskCardFold = {
   onFoldChange: () => questionViewControl()?.focus(),
 }
 
-/** The card's fold props, with focus moved to the control that took the tapped one's place. A
- *  routed question's card holds no answer form, so it stays open beside the Question view. */
-function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null>, besideQuestion: boolean): AskCardFold | undefined {
+/** The card's fold props, with focus moved to the control that took the tapped one's place. */
+function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null>, besideQuestion: boolean): AskCardFold {
   if (besideQuestion) return BESIDE_QUESTION_FOLD
-  if (!fold.phone) return undefined
   return {
     folded: fold.folded,
     onFoldChange: (next) => {
@@ -167,7 +169,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   // Question tab's rule, so a draft outlives a return from that tab.
   useDropAnsweredDraft(run.id, pinnedAsk !== undefined || questionWaits(run))
   const [composerPending, setComposerPending] = useState(false)
-  const cardFold = askCardFold(fold, dockRef, besideQuestion && pinnedAsk?.routedToParent !== true)
+  const cardFold = askCardFold(fold, dockRef, besideQuestion)
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
 
@@ -245,6 +247,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             onShowOrigin={onShowOrigin}
             {...cardActions}
             fold={cardFold}
+            compact={fold.phone}
           />
         ) : null}
         {besideQuestion && pinnedAsk !== undefined ? (

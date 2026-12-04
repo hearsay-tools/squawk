@@ -563,4 +563,99 @@ describe('project reports', () => {
   it('refuses a malformed task filter', async () => {
     for (const query of ['?runId=', '?runId=not-a-task', '?runId=run-1']) expect((await get(query)).status).toBe(400);
   });
+
+  it('groups republished HTML snapshots by sourcePath and explicit --key, returning the latest version with history', async () => {
+    const run = task('Grouped reports');
+    const source = join(root, 'auto-merge-plan.html');
+    writeFileSync(source, '<!doctype html><title>Plan v1</title><p>v1</p>');
+    const v1 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, source);
+    writeFileSync(source, '<!doctype html><title>Plan v2</title><p>v2</p>');
+    const v2 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, source);
+
+    const altA = join(root, 'plan-a.html');
+    const altB = join(root, 'plan-b.html');
+    writeFileSync(altA, '<!doctype html><title>Keyed v1</title>');
+    const k1 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, altA, { key: 'release-plan' });
+    writeFileSync(altB, '<!doctype html><title>Keyed v2</title>');
+    const k2 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, altB, { key: 'release-plan' });
+
+    const listed = await page(`?runId=${run.id}`);
+    expect(listed.total).toBe(2);
+    expect(listed.reports).toHaveLength(2);
+    const byPath = listed.reports.find(r => r.groupKey === `path:${source}`);
+    const byKey = listed.reports.find(r => r.groupKey === 'key:release-plan');
+    expect(byPath).toMatchObject({ id: v2.id, title: 'Plan v2', versionCount: 2, versionIds: [v1.id, v2.id] });
+    expect(byKey).toMatchObject({ id: k2.id, title: 'Keyed v2', versionCount: 2, versionIds: [k1.id, k2.id] });
+
+    // Deleting the latest version's content on disk promotes the surviving older version.
+    rmSync(join(artifactDirectory(dataDir, run.id), v2.id, 'content'));
+    const afterDelete = await page(`?runId=${run.id}`);
+    expect(afterDelete.total).toBe(2);
+    const promoted = afterDelete.reports.find(r => r.groupKey === `path:${source}`);
+    expect(promoted).toMatchObject({ id: v1.id, title: 'Plan v1', versionCount: 1, versionIds: [v1.id] });
+  });
+
+  it('keeps pagination order when a missing latest snapshot promotes an older version behind another group', async () => {
+    const run = task('Promotion order');
+    const sourceA = join(root, 'a.html');
+    const sourceB = join(root, 'b.html');
+    const stamp = (seconds: number) => new Date(Date.UTC(2026, 10, 1, 0, 0, seconds)).toISOString();
+    const rewriteCreatedAt = (id: string, createdAt: string) => {
+      const metaPath = join(artifactDirectory(dataDir, run.id), id, 'metadata.json');
+      const record = JSON.parse(readFileSync(metaPath, 'utf8')) as Record<string, unknown>;
+      writeFileSync(metaPath, JSON.stringify({ ...record, createdAt }));
+    };
+
+    writeFileSync(sourceA, '<!doctype html><title>A v1</title>');
+    const a10 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, sourceA);
+    rewriteCreatedAt(a10.id, stamp(10));
+
+    writeFileSync(sourceB, '<!doctype html><title>B v1</title>');
+    const b20 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, sourceB);
+    rewriteCreatedAt(b20.id, stamp(20));
+
+    writeFileSync(sourceA, '<!doctype html><title>A v2</title>');
+    const a30 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, sourceA);
+    rewriteCreatedAt(a30.id, stamp(30));
+
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    store.persistence.flush();
+    await page(); // Populate cache with A@30 > B@20 (and A@10 under group A).
+
+    rmSync(join(artifactDirectory(dataDir, run.id), a30.id, 'content'));
+    const first = await page('?limit=1');
+    expect(first.reports.map(r => r.id)).toEqual([b20.id]);
+    expect(first.nextCursor).toBeTruthy();
+
+    const second = await page(`?limit=1&before=${encodeURIComponent(first.nextCursor!)}`);
+    expect(second.reports.map(r => r.id)).toEqual([a10.id]);
+    expect(second.nextCursor).toBeNull();
+
+    // Tied timestamps across pages: with shared (created_at DESC, id DESC) ordering, a promoted older version
+    // always sorts strictly after its missing newest version and after every prior-page cursor.
+    const tied = task('Tied promotion');
+    const tiedStamp = stamp(50);
+    const sourceC = join(root, 'c.html'), sourceD = join(root, 'd.html'), sourceE = join(root, 'e.html');
+    for (const [p, t] of [[sourceC, 'C'], [sourceD, 'D'], [sourceE, 'E']] as const) writeFileSync(p, `<!doctype html><title>${t}</title>`);
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    for (const [targetId, source] of [[id(1), sourceA], [id(2), sourceC], [id(3), sourceB], [id(4), sourceA], [id(5), sourceD], [id(6), sourceE]] as const) {
+      const created = await publishArtifact(artifactDirectory(dataDir, tied.id), tied.id, source);
+      const toDir = join(artifactDirectory(dataDir, tied.id), targetId);
+      renameSync(join(artifactDirectory(dataDir, tied.id), created.id), toDir);
+      const metaPath = join(toDir, 'metadata.json');
+      writeFileSync(metaPath, JSON.stringify({ ...JSON.parse(readFileSync(metaPath, 'utf8')), id: targetId, createdAt: tiedStamp }));
+    }
+    store.persistence.flush();
+    setRunStatus(store, tied.id, RUN_STATUS.done); store.persistence.flush();
+    expect((await page(`?runId=${tied.id}`)).reports.map(r => r.id)).toEqual([id(6), id(5), id(4), id(3), id(2)]);
+    rmSync(join(artifactDirectory(dataDir, tied.id), id(4), 'content'));
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await page(`?runId=${tied.id}&limit=1${cursor ? `&before=${encodeURIComponent(cursor)}` : ''}`);
+      seen.push(...res.reports.map(r => r.id));
+      cursor = res.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual([id(6), id(5), id(3), id(2), id(1)]);
+  });
 });

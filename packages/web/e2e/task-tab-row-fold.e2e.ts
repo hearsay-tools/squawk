@@ -159,8 +159,8 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     const sample = sampleRow(3)
     expect(sample.tops).toBe(1)
     expect(sample.fits).toBe(true)
-    expect(sample.names.slice(0, 7)).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files', sample.names[5], 'Question, waiting for an answer'])
-    expect(sample.names[5]).toMatch(/^Preview/)
+    expect(sample.names.slice(0, 7)).toEqual(['Session', 'Question, waiting for an answer', 'Activity', 'Changes', 'Commits', 'Files', sample.names[6]])
+    expect(sample.names[6]).toMatch(/^Preview/)
     const folded = 3 - linked(sample).length
     expect(folded).toBeGreaterThan(0)
     expect(sample.more).toBe(`+${folded}`)

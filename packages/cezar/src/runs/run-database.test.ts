@@ -613,14 +613,14 @@ describe('RunDatabase', () => {
   it('rolls back artifact removal with a refused history deletion, then commits both together', () => {
     const db = openDb();
     db.transaction({ upserts: [row('report-owner')], deletes: [] });
-    db.replaceArtifacts('report-owner', [{ id: 'report', runId: 'report-owner', name: 'report.html', title: 'Report', createdAt: '2026-11-01T00:00:00Z', size: 12 }]);
+    db.replaceArtifacts('report-owner', [{ id: 'report', runId: 'report-owner', name: 'report.html', title: 'Report', createdAt: '2026-11-01T00:00:00Z', size: 12, groupKey: 'path:/tmp/report.html' }]);
     expect(() => db.transaction({ upserts: [], deletes: ['report-owner'], beforeCommit: () => { throw new Error('refused'); } })).toThrow();
     expect(db.has('report-owner')).toBe(true);
     expect(db.listArtifacts().map(a => a.id)).toEqual(['report']);
     db.transaction({ upserts: [], deletes: ['report-owner'] });
     expect(db.has('report-owner')).toBe(false);
     expect(db.listArtifacts()).toEqual([]);
-    db.replaceArtifacts('report-owner', [{ id: 'report', runId: 'report-owner', name: 'report.html', createdAt: '2026-11-01T00:00:00Z', size: 12 }]);
+    db.replaceArtifacts('report-owner', [{ id: 'report', runId: 'report-owner', name: 'report.html', createdAt: '2026-11-01T00:00:00Z', size: 12, groupKey: 'path:/tmp/report.html' }]);
     expect(db.listArtifacts()).toEqual([]);
   });
 
@@ -656,13 +656,14 @@ describe('RunDatabase', () => {
     // Schema 13: conversation_members indexes who each root's conversation names.
     // Schema 14: automation_runs indexes which automation launched or triggered each run.
     // Schema 16: conversation_archive holds the ledger entries a root's row no longer holds.
-    it('creates a fresh database at schema 16, migrates a v3 one keeping its rows, and refuses version 17', () => {
-      expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+    // Schema 17: artifacts cache adds group_key and clears reports-backfill-complete for re-index.
+    it('creates a fresh database at schema 17, migrates a v3 one keeping its rows, and refuses version 18', () => {
+      expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
       openDb().close();
       open.length = 0;
       const fresh = new DatabaseSync(path, { readOnly: true });
       try {
-        expect(fresh.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+        expect(fresh.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
       } finally {
         fresh.close();
       }
@@ -677,13 +678,34 @@ describe('RunDatabase', () => {
       for (const db of open.splice(0)) db.close();
       const migrated = new DatabaseSync(path);
       try {
-        expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
-        migrated.exec('PRAGMA user_version = 17');
+        expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
+        migrated.exec('PRAGMA user_version = 18');
       } finally {
         migrated.close();
       }
       expect(() => openDb()).toThrow(RunDatabaseUnsupportedSchemaError);
       expect(() => RunDatabase.openReadOnly(path)).toThrow(RunDatabaseUnsupportedSchemaError);
+    });
+
+    it('migrates schema 16 to 17 by adding group_key to artifacts and clearing reports-backfill-complete', () => {
+      const db = openDb();
+      db.transaction({ upserts: [row('kept')], deletes: [], meta: { 'reports-backfill-complete': 'completed' } });
+      db.close(); open.length = 0;
+      const v16 = new DatabaseSync(path);
+      v16.exec('DROP TABLE artifacts; CREATE TABLE artifacts (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, name TEXT NOT NULL, title TEXT, created_at TEXT NOT NULL, size INTEGER NOT NULL) STRICT; PRAGMA user_version = 16');
+      v16.close();
+      const upgraded = openDb();
+      expect(upgraded.get('kept')?.data).toBe(row('kept').data);
+      expect(upgraded.getMeta('reports-backfill-complete')).toBeUndefined();
+      upgraded.close(); open.length = 0;
+      const check = new DatabaseSync(path, { readOnly: true });
+      try {
+        const cols = (check.prepare('PRAGMA table_info(artifacts)').all() as Array<{ name: string }>).map(c => c.name);
+        expect(cols).toContain('group_key');
+        expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
+      } finally {
+        check.close();
+      }
     });
 
     it('migrates schema 10 without rewriting runs and refuses readers without the new wait enums', () => {

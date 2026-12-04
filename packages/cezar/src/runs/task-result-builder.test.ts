@@ -230,8 +230,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         { toQueuedMessage: (_runId: string, content: unknown[]) => ({ id: randomUUID(), text: String((content[0] as { text?: string })?.text ?? ''), createdAt: '2026-12-01T10:00:00.000Z' }) } as never,
         { clearAutoResume: () => undefined } as never,
         unused('autosave'),
-        { pendingWorkerFallback: () => undefined, answeredElsewhere: () => undefined, supersedeWorkerFallback: () => undefined } as never,
-        'routed question refusal',
+        { pendingWorkerFallback: () => undefined, supersedeWorkerFallback: () => undefined, retireQuestionNotice: () => {} } as never,
         'restart prompt',
       );
     };

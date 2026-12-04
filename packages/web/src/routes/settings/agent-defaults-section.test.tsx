@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -983,5 +986,33 @@ describe('Agents conditional controls while repo discovery is pending (#795)', (
     expect(selectedValue(document.querySelector<HTMLElement>(selector)!)).toBe('')
     expect((await optionValues(document.querySelector<HTMLElement>(selector)!))[1]).toBe('main')
     await act(async () => release(new Response(JSON.stringify(REPO))))
+  })
+})
+
+// hearsay-tools/squawk#4886: the Base branch select fits its default label instead of the 16rem
+// option-row width, so "follow checked-out branch (default)" is never cut mid-word.
+describe('Base branch select sizing', () => {
+  it('fits its label up to the row width and ends a longer one in an ellipsis', async () => {
+    serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
+    renderAt('/settings/agent-defaults')
+    const select = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="agents-base-branch"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(select.classList).toContain('settings-select-fit')
+    expect(select.textContent).toContain('follow checked-out branch (default)')
+
+    const css = readFileSync(resolve(import.meta.dirname, 'settings-interiors.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rule = (selector: string) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+    expect(rule('.settings-panel .settings-option-row .settings-select-fit')).toMatch(/width:\s*auto;.*max-width:\s*min\(100%, 28rem\)/)
+    expect(rule('.settings-panel .settings-select-fit > [data-slot=select-value]')).toMatch(/overflow:\s*hidden;.*text-overflow:\s*ellipsis;.*white-space:\s*nowrap/)
+    // The fit rule comes after the 16rem option-row rule and before the phone's full-width rule.
+    const fixed = css.indexOf('.settings-panel .settings-option-row :is(.settings-select, output) { width: 16rem')
+    const fit = css.indexOf('.settings-panel .settings-option-row .settings-select-fit')
+    const phone = css.indexOf('.settings-panel .settings-option-row :is(.settings-select, output) { width: 100%; }')
+    expect(fixed).toBeGreaterThan(-1)
+    expect(fit).toBeGreaterThan(fixed)
+    expect(phone).toBeGreaterThan(fit)
   })
 })

@@ -178,9 +178,11 @@ export const conversationOf = (id: string): ConversationMessage[] => {
   const delegation = store.getRun(id)?.delegation;
   return delegation?.role === 'root' ? delegation.conversation?.messages ?? [] : [];
 };
-/** Squawk's park notices from a worker to its parent (hearsay-tools/cezarion#1327): progress the worker never sent itself. */
-export const parkNotices = (parentId: string, workerId: string) => conversationOf(parentId).filter(message =>
-  message.senderRunId === workerId && message.kind === 'progress' && message.text.startsWith(`Squawk notice: `));
+/** Squawk's park notices from a worker to its supervisor (hearsay-tools/cezarion#1327,
+ *  hearsay-tools/squawk#4780): `source: 'lifecycle'` inbox notices, no conversation ledger rows. */
+export const parkNotices = (parentId: string, workerId: string) => (store.getRun(parentId)?.agentInputs ?? []).filter(input =>
+  input.source === 'lifecycle' && input.purpose === undefined && !input.conversation &&
+  input.text.startsWith(`Squawk notice: your worker ${workerId} `));
 /** A root parent on `runner`'s native wire, parked after its opening turn. */
 export async function parentOn(runner: string) {
   nativeWire(runner);
@@ -199,7 +201,9 @@ export function fixtureWorkerWire(): void {
  *  starts the worker, so a cell that restarts gives it a `task` that settles on its own. */
 export async function parentWithWorker(runner: string, step?: string, task?: string) {
   const p = await workerParent(runner, step);
-  return { p, w: await worker(p.id, task, SCENARIO_RUNNER) };
+  const w = await worker(p.id, task, SCENARIO_RUNNER);
+  spendWorkerBudget(w.id);
+  return { p, w };
 }
 /** `parentWithWorker`'s parent, with no worker yet: a done the tool accepts (`blockedDone`). */
 export async function workerParent(runner: string, step?: string) {

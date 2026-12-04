@@ -33,7 +33,7 @@ const state = vi.hoisted(() => ({
   olderLoads: 0,
   gitMounts: [] as string[],
   reportsAvailability: 'available' as 'available' | 'absent' | 'unknown',
-  reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string }>, status: 'success' as 'pending' | 'success' | 'error' },
+  reports: { reports: [] as Array<{ id: string; runId: string; title: string; createdAt: string; versionIds?: string[] }>, status: 'success' as 'pending' | 'success' | 'error' },
   reportReads: [] as string[],
   reportMounts: [] as string[],
   /** The relationships answer the Activity tab reads its supervised tasks from (hearsay-tools/squawk#4713). */
@@ -62,7 +62,7 @@ vi.mock('@/api/reports', () => ({
     if (state.reportsAvailability !== 'available') return { reports: [], status: state.reportsAvailability === 'absent' ? 'success' : 'pending' }
     state.reportReads.push(runId)
     // The hook's answer for the named report: `task-reports.test.tsx` pins when a miss answers.
-    const has = reportId === undefined ? undefined : state.reports.reports.some(report => report.id === reportId) || (state.reports.status === 'success' ? false : undefined)
+    const has = reportId === undefined ? undefined : state.reports.reports.some(report => report.id === reportId || (report.versionIds?.includes(reportId) ?? false)) || (state.reports.status === 'success' ? false : undefined)
     return { ...state.reports, has }
   },
 }))
@@ -103,6 +103,20 @@ vi.mock('../run-activity-dock', async () => {
         activity for {run.id}
         <Link to={activityAgentPath(run.id, 'agent-1')} onClick={onOpenAgent}>subagent row</Link>
         <Link to={activityTaskPath(run.id, 'w1')} onClick={onOpenAgent}>supervised task row</Link>
+      </section>
+    ),
+  }
+})
+/** The board is its own test's (`activity-board.test.tsx`); here it names its run and offers the
+ *  two links a row of it follows. */
+vi.mock('../activity-board', async () => {
+  const { activityAgentPath, activityTaskPath } = await import('../activity-route')
+  return {
+    ActivityBoard: ({ run }: { run: { id: string } }) => (
+      <section data-slot="run-activity-dock" data-presentation="board">
+        activity for {run.id}
+        <Link to={activityAgentPath(run.id, 'agent-1')}>subagent row</Link>
+        <Link to={activityTaskPath(run.id, 'w1')}>supervised task row</Link>
       </section>
     ),
   }
@@ -253,13 +267,14 @@ import { reportLinkState } from '../report-notice'
 const OLD_SPLIT_KEY = ['cez', 'split', 'workbench'].join('-')
 
 const REPORT_ID = '11111111-1111-4111-8111-111111111111'
+const OLDER_REPORT_VERSION = '11111111-1111-4111-8111-111111111110'
 const OTHER_REPORT = '22222222-2222-4222-8222-222222222222'
 /** A report r1 published and then deleted: the list never has it. */
 const DELETED_REPORT = '33333333-3333-4333-8333-333333333333'
 /** Two reports of r1: the older first, as a page may list them. */
 const TWO_REPORTS = [
-  { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString() },
-  { id: REPORT_ID, runId: 'r1', title: 'Release findings', createdAt: new Date(Date.UTC(2026, 11, 2, 10)).toISOString() },
+  { id: OTHER_REPORT, runId: 'r1', title: 'Older findings', createdAt: new Date(Date.UTC(2026, 11, 1, 10)).toISOString(), groupKey: 'path:/tmp/old.html', versionCount: 1, versionIds: [OTHER_REPORT] },
+  { id: REPORT_ID, runId: 'r1', title: 'Release findings', createdAt: new Date(Date.UTC(2026, 11, 2, 10)).toISOString(), groupKey: 'path:/tmp/release.html', versionCount: 2, versionIds: [OLDER_REPORT_VERSION, REPORT_ID] },
 ]
 const server = { port: 5173, command: 'npm run dev', label: 'web', registeredAt: '2026-10-28T10:00:00.000Z', answeredAtRegistration: true }
 
@@ -776,7 +791,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the inert Activity chip', async () => {
     renderAt('/tasks/r1/activity')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(activityPage()?.querySelector('[data-presentation="panel"]')).not.toBeNull()
+    expect(activityPage()?.querySelector('[data-presentation="board"]')).not.toBeNull()
     expect(header().dataset.tab).toBe('activity')
     expect(header().dataset.beside).toBe('false')
     expect(screen.getByTestId('activity-chip').textContent).toBe('Task activity')
@@ -1510,6 +1525,13 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     state.reports = { reports: [], status: 'success' }
     view.rerenderAt()
     expect(header().dataset.reportTabs).toBe('')
+  })
+
+  it('opening an older version URL keeps the artifact group single report tab active', async () => {
+    renderAt(`/tasks/r1/report/${OLDER_REPORT_VERSION}`)
+    expect((await screen.findByTestId('report')).textContent).toBe(`report ${OLDER_REPORT_VERSION} of r1`)
+    expect(header().dataset.reportTabs).toBe('Release findings|Older findings')
+    expect(header().dataset.tab).toBe(`report:${REPORT_ID}`)
   })
 
   it('a move between reports and Changes keeps Session mounted, and each report opens in its own mount', async () => {

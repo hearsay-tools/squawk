@@ -160,18 +160,15 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     const registered = await ask(w.id, card('Which module?'));
     if (!registered.ok) throw Error('registration refused');
     writeFileSync(gate, '');
-    await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'worker-question-routed') && store.getRun(w.id)?.status === 'waiting');
-    const routed = store.eventLog.readEvents(w.id).find(event => event.type === 'worker-question-routed')!;
-    expect(routed).toMatchObject({ askSeq: asks(w.id)[0]!.seq, parentRunId: p.id });
-    // hearsay-tools/cezarion#1458: the parent reads the worker's context with the question.
-    const parentDelegation = store.getRun(p.id)!.delegation!;
-    if (parentDelegation.role !== 'root') throw Error('missing root');
-    const question = parentDelegation.conversation!.messages.find(message => message.id === routed.messageId)!;
-    expect(question.question).toMatchObject({ context: '## Draft\n\nThe plan.' });
-    expect(question.text).toContain('Context:\n## Draft\n\nThe plan.\n\n1. [Choice] Which module?');
+    await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'supervisor-question-notified') && store.getRun(w.id)?.status === 'waiting');
+    const routed = store.eventLog.readEvents(w.id).find(event => event.type === 'supervisor-question-notified')!;
+    expect(routed).toMatchObject({ askSeq: asks(w.id)[0]!.seq, supervisorRunId: p.id });
+    // hearsay-tools/cezarion#1458, hearsay-tools/squawk#4779: the supervisor reads the worker's context in its lifecycle notice.
+    const notice = store.getRun(p.id)!.agentInputs!.find(input => input.id === routed.noticeId)!;
+    expect(notice.text).toContain('Context:\n## Draft\n\nThe plan.\n\n1. [Choice] Which module?');
     try {
       const caller = callerFor(p.id);
-      await service.send(caller, { id: randomUUID(), recipientRunId: w.id, kind: 'reply', requestId: String(routed.messageId), text: 'Choice: Parser', timeoutSeconds: 600 });
+      await service.answer(caller, { workerId: w.id }, { askSeq: asks(w.id)[0]!.seq, text: 'Choice: Parser' });
       await until(() => settled(w.id, registered.wait_id)?.phase === 'delivered');
       expect(store.eventLog.readEvents(w.id).filter(event => event.type === 'human-input-delivered')).toMatchObject([{ askSeq: asks(w.id)[0]!.seq, source: 'parent' }]);
     } finally { close(); }

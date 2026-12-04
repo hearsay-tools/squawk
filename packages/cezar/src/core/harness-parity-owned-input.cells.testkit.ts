@@ -134,9 +134,8 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const { store, manager } = recovered!;
       expect(store.getRun(runId)?.status).toBe('waiting');
       expect(store.getRun(runId)?.agentInputs).toEqual([input]);
-      // Neither a bare Continue nor a human answer drains it: the question is the parent's.
+      // A bare Continue without text does not drain the pending ask; the parent's answer drains it.
       expect(manager.continueRun(runId).ok).toBe(false);
-      expect(manager.continueRun(runId, { text: 'Vitest' }).ok).toBe(false);
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
       await fixture.answer('Vitest');
       await waitFor(() => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
@@ -153,7 +152,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       manager.enqueueOwnedRun(runId);
       await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
       const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
-      await waitFor(() => store.transcriptFacts.transcriptFacts(runId).pendingAsk?.routedMessageId !== undefined && store.getRun(runId)?.status === 'waiting');
+      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified' && e.askSeq === askSeq) && store.getRun(runId)?.status === 'waiting');
       const session = [...fixtureWork(manager).liveSessions][0]!;
       // The session refuses the parent's answer once: it stays queued, and the ask stays pending.
       const refuse = vi.spyOn(session, 'sendMessage').mockReturnValue(false);
@@ -211,7 +210,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       manager.enqueueOwnedRun(runId);
       // The idle worker parks on Squawk's fallback question, routed to its parent
       // (hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2410).
-      await waitFor(() => store.getRun(runId)?.status === 'waiting' && store.transcriptFacts.transcriptFacts(runId).pendingAsk?.routedMessageId !== undefined);
+      await waitFor(() => store.getRun(runId)?.status === 'waiting' && store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified'));
       store.persistence.flush();
       let unblock: (() => void) | undefined;
       // The input supersedes that question with a write to the parent's conversation first; the
@@ -285,7 +284,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     await withOwnedInputRun(backend, 'ask', async fixture => {
       const { runId, parentRunId } = fixture;
       fixture.manager.enqueueOwnedRun(runId);
-      await waitFor(() => fixture.store.transcriptFacts.transcriptFacts(runId).pendingAsk?.routedMessageId !== undefined);
+      await waitFor(() => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified'));
       const input = agentInput(parentRunId);
       expect(fixture.manager.steerWorker(runId, input)).toBe('queued');
       const { store, manager } = await fixture.restart();

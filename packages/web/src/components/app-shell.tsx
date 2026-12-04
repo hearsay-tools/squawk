@@ -8,13 +8,14 @@ import { useLocation, useNavigationType } from 'react-router'
 import { openCommandPalette } from '@/lib/command-palette-events'
 import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
-import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonPills, elsewhereSignal, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
+import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
 import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import { commandShortcutHint } from '@/lib/use-command-shortcut'
 import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/project-router'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
 import { SidebarViewTabs } from '@/components/sidebar-view-tabs'
+import { SidebarWorkspaceHeader } from '@/components/sidebar-project-header'
 import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-context'
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
@@ -35,6 +36,7 @@ import {
   writeStoredSidebarWidth,
 } from '@/lib/sidebar-width'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { scopedSignal, tasksTabScope } from '@/lib/signal-scope'
 import { cn } from '@/lib/utils'
 /** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
  *  `md:hidden` / `md:flex` classes below — they are the same breakpoint expressed twice, once
@@ -248,6 +250,7 @@ export function AppShell({
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
   const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb)
+  const sidebarWorkspace = desktopWorkspaceScope(pathname, currentProjectId, sidebarProjectId, mobileProjects, repo)
 
   return (
     // The Sheet root renders no DOM of its own — it is the context that lets the top bar's menu
@@ -272,6 +275,7 @@ export function AppShell({
           sidebarProjectId={sidebarProjectId}
           hasProjects={hasProjects}
           needsYou={needsYou}
+          workspace={sidebarWorkspace}
         />
         {/* The drawer leaves a visible dismissal strip beside the shared navigation. */}
         <MobileNavDrawer release={release} taskQuickList={taskQuickList} sidebarProjectId={sidebarProjectId} mobileProjects={mobileProjects} currentProjectId={currentProjectId} toolsStatus={toolsStatus} onNavigate={() => setMenuOpen(false)} onCloseAutoFocus={(event) => {
@@ -284,7 +288,7 @@ export function AppShell({
         }} />
 
         <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
-          <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={elsewhereSignal(mobileProjects, currentProjectId)} onTrigger={(button) => { mobileNavTrigger.current = button }} />
+          <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={scopedSignal(mobileProjects, { kind: 'drawer', except: currentProjectId })} onTrigger={(button) => { mobileNavTrigger.current = button }} />
           <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
 
           {banner ? (
@@ -305,7 +309,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace !== null} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -339,15 +343,19 @@ function DesktopBreadcrumb({ breadcrumb, repo, label }: {
  * inside main; shrinking that viewport keeps it reachable without an overlay. On a list screen
  * below `md` it also carries the tab bar.
  */
-function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, repo }: {
+function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, workspace, repo }: {
   showTabBar: boolean
   items: NavItem[]
   activeTo: string | null
   mobileProjects?: MobileProjectNav | null | undefined
   currentProjectId: string | null
+  /** A global route: Tasks counts and opens the whole workspace. */
+  workspace: boolean
   repo: RepoChip | null
 }) {
-  const signal = currentProjectId !== null ? mobileProjects?.signals?.get(currentProjectId) : undefined
+  // The badge counts exactly the list the tab opens: its project, or All tasks on a global route.
+  const scope = tasksTabScope(currentProjectId, workspace)
+  const signal = scope === null ? undefined : (scopedSignal(mobileProjects, scope) ?? undefined)
   return (
     <div
       data-slot="composer"
@@ -365,6 +373,7 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
             items={items}
             activeTo={activeTo}
             signal={signal}
+            workspace={workspace}
             projectName={mobileProjects?.projects.find((project) => project.id === currentProjectId)?.name ?? repo?.name ?? null}
           />
         </div>
@@ -392,7 +401,27 @@ type NavProps = {
    *  Defaults to true so presentational mounts keep the project chrome. */
   hasProjects?: boolean | undefined
   needsYou?: boolean | undefined
+  /** Non-null on a global route: the sidebar names the workspace and labels its project list. */
+  workspace?: DesktopWorkspaceScope | null | undefined
+}
 
+/** The desktop sidebar on a global route (hearsay-tools/squawk#4881). */
+type DesktopWorkspaceScope = {
+  /** The project whose views and tasks the sidebar still offers as shortcuts; null when unknown. */
+  shortcutProject: string | null
+}
+
+/** Non-null on a global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`). */
+function desktopWorkspaceScope(
+  pathname: string,
+  currentProjectId: string | null,
+  sidebarProjectId: string | undefined,
+  mobileProjects: MobileProjectNav | null | undefined,
+  repo: RepoChip | null,
+): DesktopWorkspaceScope | null {
+  if (currentProjectId !== null || globalRouteFallbackLabel(pathname) === null) return null
+  const listed = mobileProjects?.projects.find((project) => project.id === sidebarProjectId)?.name
+  return { shortcutProject: listed ?? repo?.name ?? null }
 }
 
 /**
@@ -635,6 +664,7 @@ function SidebarContent({
   sidebarProjectId,
   hasProjects = true,
   needsYou,
+  workspace,
   onNavigate,
 }: NavProps & {
   /** Fires on any in-drawer navigation. The route-change effect already closes the drawer for
@@ -652,7 +682,7 @@ function SidebarContent({
       className={'@container/sidebar flex min-h-0 flex-1 flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'}
     >
       <div data-slot="sidebar-header" className="shrink-0">
-        {projectHeader ?? (repo ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-sm font-semibold">{repo.name}</div><div className="truncate font-mono text-xs text-soft-foreground">{repo.branch}</div></div> : !hasProjects ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-[14px] font-semibold text-foreground">Workspace</div><div className="truncate text-xs text-soft-foreground">No projects yet</div></div> : null)}
+        {workspace ? <SidebarWorkspaceHeader /> : projectHeader ?? (repo ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-sm font-semibold">{repo.name}</div><div className="truncate font-mono text-xs text-soft-foreground">{repo.branch}</div></div> : !hasProjects ? <div className="px-[14px] pt-[14px] pb-2.5"><div className="truncate text-[14px] font-semibold text-foreground">Workspace</div><div className="truncate text-xs text-soft-foreground">No projects yet</div></div> : null)}
       </div>
 
       {/* The board's Actions frame: 12px sides, 8px between Search and New task, both 32px. */}
@@ -660,7 +690,10 @@ function SidebarContent({
         <CommandPaletteHint />
         {hasProjects ? (
           /* On /new it wears a selected nav item's fill and ink (#617 01c); its hover is the rows'. */
-          <Button asChild variant="ghost" size="sm" className={cn("relative rounded-[7px] bg-muted w-full min-w-0 justify-start gap-2 px-2.5 text-[12.5px] font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground", activeTo === "/new" && SIDEBAR_SELECTED_CLASS)}>
+          // The selected fill alone is a step from the rest fill, so the current page also takes the
+          // current mark's soft-foreground edge (the rail's and the header's), as an inset ring that
+          // moves nothing (hearsay-tools/squawk#4884).
+          <Button asChild variant="ghost" size="sm" className={cn("relative rounded-[7px] bg-muted w-full min-w-0 justify-start gap-2 px-2.5 text-[12.5px] font-medium text-foreground hover:bg-sidebar-row-hover hover:text-foreground", activeTo === "/new" && cn(SIDEBAR_SELECTED_CLASS, 'inset-ring inset-ring-soft-foreground'))}>
             {/* A Router Link since R4 Step 1.1: the React /new composer is real, so deliberate
                 New task affordances stay inside the SPA. Full document loads of /new land on
                 the shell like any route (static-ui.ts). */}
@@ -684,7 +717,9 @@ function SidebarContent({
       </div>
 
       {sessionScope ? <div className="shrink-0 px-3 pt-2">{sessionScope}</div> : null}
-      {hasProjects ? <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
+      {hasProjects && workspace ? <SidebarProjectShortcuts project={workspace.shortcutProject} /> : null}
+      {/* On a global route the tabs link into the shortcut project, so none of them is the page. */}
+      {hasProjects ? <SidebarViewTabs items={items} activeTo={workspace ? null : activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {sidebarList ?? (hasProjects ? <div data-slot="task-quick-list">{taskQuickList}</div> : (
@@ -697,6 +732,16 @@ function SidebarContent({
 
       <SidebarFooter toolsMenu={toolsMenu} release={release} />
     </div></SidebarNavigationScope>
+  )
+}
+
+/** On a global route, the label that says the views and tasks below belong to one project. */
+function SidebarProjectShortcuts({ project }: { project: string | null }) {
+  return (
+    <div data-slot="sidebar-project-shortcuts" className="flex min-w-0 items-center gap-1.5 px-[15px] pt-3 text-xs text-soft-foreground">
+      <span className="shrink-0 font-medium">Project shortcuts</span>
+      {project ? <><span aria-hidden="true">·</span><span data-slot="sidebar-project-shortcuts-name" className="truncate font-medium text-muted-foreground">{project}</span></> : null}
+    </div>
   )
 }
 
@@ -857,12 +902,12 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
             variant="ghost"
             aria-label={menuButtonLabel(elsewhere)}
             onClick={(event) => onTrigger(event.currentTarget)}
-            // 64×44: the icon at the left, the other projects' two pills stacked on the right like
-            // a small rail mark. 44px tall is the minimum touch target.
+            // 64×44: the icon at the left, the other projects' badge on the right like a small
+            // rail mark. 44px tall is the minimum touch target.
             className="relative w-[64px] shrink-0 justify-start rounded-md p-0 pl-[10px] text-foreground"
           >
             <MenuIcon className="size-[20px]" aria-hidden="true" />
-            <MenuButtonPills elsewhere={elsewhere} />
+            <MenuButtonBadge elsewhere={elsewhere} />
           </Button>
         </SheetTrigger>
         {workspace ? (

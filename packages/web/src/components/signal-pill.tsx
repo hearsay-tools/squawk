@@ -1,13 +1,19 @@
-import type { ProjectSignal, SignalTone } from '@/lib/project-signal'
+import type { ProjectSignal, SignalCategory, SignalTone } from '@/lib/project-signal'
 import { cn } from '@/lib/utils'
 
 /**
- * The rail's pill, shared by every surface that shows a project's signal: the desktop rail (#618)
- * and the mobile menu button and drawer rows (#620). One form and one colour set, so a mark reads
- * the same wherever it appears; only placement and the ring colour change, through `className`.
+ * The attention badge, shared by every surface that shows a project's signal: the desktop rail
+ * (#618) and the mobile menu button and drawer rows (#620), and the phone's Tasks tab. One form
+ * and one colour set, so a mark reads the same wherever it appears; only placement and the ring
+ * colour change, through the class props.
+ *
+ * One numeric counter for the most urgent state that has a count, at the mark's top-right, and
+ * one dot in the tone of the next state, at its bottom-right (hearsay-tools/squawk#4882). Two
+ * stacked multi-segment pills crowded a 36px mark and the menu icon; the full four counts stay
+ * in the mark's accessible name and, where a row has room, in its state words.
  */
 
-/** Fill and ink per segment. The inks are tokens (`--signal-ink*`) because the light theme flips
+/** Fill and ink per tone. The inks are tokens (`--signal-ink*`) because the light theme flips
  *  them: dark ink on amber only, white on the darker red, violet and green. */
 export const SEGMENT_CLASS: Record<SignalTone, string> = {
   amber: 'bg-pending text-signal-ink-amber',
@@ -16,71 +22,89 @@ export const SEGMENT_CLASS: Record<SignalTone, string> = {
   green: 'bg-success text-signal-ink',
 }
 
-/** Segment width in fixed px: 20 alone, 16 each when split, and `9+` widens to 24. */
-function segmentWidth(count: number, segments: number, compact: boolean): number {
-  // `compact` (the mobile menu button, 64px wide): a split pill never widens, so it stays 34px and
-  // clear of the menu icon. `9+` fits cleanly at 12px bold.
-  if (count > 9 && !(compact && segments > 1)) return 24
-  return segments === 1 ? 20 : 16
+/** Urgency order: needs you, failed, working, finished. The counter takes the first with a count. */
+const PRIORITY: readonly { tone: SignalTone; category: SignalCategory }[] = [
+  { tone: 'amber', category: 'needsYou' },
+  { tone: 'red', category: 'failedUnread' },
+  { tone: 'violet', category: 'inMotion' },
+  { tone: 'green', category: 'finishedUnread' },
+]
+
+export type AttentionBadgeParts = {
+  /** The most urgent state with a count, or null when the signal is idle or unknown. */
+  primary: { tone: SignalTone; count: number } | null
+  /** The next state with a count, shown as a dot without a number. */
+  secondary: SignalTone | null
 }
+
+/** What the badge draws for one signal. `categories` limits the states it may show. */
+export function attentionBadgeParts(
+  signal: ProjectSignal | null | undefined,
+  categories: readonly SignalCategory[] = PRIORITY.map((entry) => entry.category),
+): AttentionBadgeParts {
+  const shown = PRIORITY
+    .filter((entry) => categories.includes(entry.category))
+    .map((entry) => ({ tone: entry.tone, count: signal?.[entry.category] ?? 0 }))
+    .filter((entry) => entry.count > 0)
+  return { primary: shown[0] ?? null, secondary: shown[1]?.tone ?? null }
+}
+
+/** The categories the phone's Tasks tab shows: a reason to tap, not status. */
+export const FOR_YOU_CATEGORIES: readonly SignalCategory[] = ['needsYou', 'failedUnread']
 
 /**
- * One pill. Same form top and bottom; only the position and the segment order differ. A 2px
- * border in the surface's own colour reads as a cut-out where it overhangs the mark. Decorative:
- * the mark's accessible name already spells the counts out in words.
+ * The badge. Decorative: the mark's accessible name already spells the counts out in words.
+ * `ring` is the surface colour under the badge: its 2px border reads as a cut-out where the
+ * counter or dot overhangs the mark. `pointer-events-none`: the badge sits over the mark's link
+ * and must not take its click.
  */
-export function SignalPill({
-  position,
-  segments,
-  className,
-  compact = false,
+export function AttentionBadge({
+  signal,
+  categories,
+  ring = 'border-background',
+  countClassName,
+  dotClassName,
 }: {
-  position: 'top' | 'bottom'
-  segments: readonly { tone: SignalTone; count: number }[]
-  /** Placement and ring colour for a mark that is not the rail's: merged over the rail's defaults. */
-  className?: string | undefined
-  compact?: boolean
+  signal: ProjectSignal | null | undefined
+  categories?: readonly SignalCategory[] | undefined
+  /** The border colour class of both parts: the surface they sit on. */
+  ring?: string | undefined
+  /** Placement of the counter, merged over the rail's top-right default. */
+  countClassName?: string | undefined
+  /** Placement of the dot, merged over the rail's bottom-right default. */
+  dotClassName?: string | undefined
 }) {
-  const shown = segments.filter((segment) => segment.count > 0)
-  if (shown.length === 0) return null
+  const { primary, secondary } = attentionBadgeParts(signal, categories)
+  if (primary === null) return null
   return (
-    <span
-      aria-hidden="true"
-      data-slot={`rail-pill-${position}`}
-      // `right: -4px` puts the pill's right edge 4px past the mark's; `y = -6px` at the top and
-      // `markHeight - 11px` (25px) at the bottom. `pointer-events-none`: the pill sits over the
-      // mark's link and must not eat its click.
-      className={cn(
-        'pointer-events-none absolute -right-[4px] box-border flex h-[19px] overflow-hidden rounded-[10px] border-2 border-background',
-        position === 'top' ? '-top-[6px]' : 'top-[25px]',
-        className,
-      )}
-    >
-      {shown.map(({ tone, count }) => (
+    <>
+      <span
+        aria-hidden="true"
+        data-slot="attention-count"
+        data-signal-tone={primary.tone}
+        data-count={primary.count}
+        className={cn(
+          'pointer-events-none absolute -top-[6px] -right-[4px] box-border flex h-[19px] min-w-[19px] items-center justify-center rounded-[10px] border-2 px-[3px] text-xs leading-[14px] font-bold tabular-nums',
+          SEGMENT_CLASS[primary.tone],
+          ring,
+          countClassName,
+        )}
+      >
+        {primary.count > 9 ? '9+' : primary.count}
+      </span>
+      {secondary ? (
         <span
-          key={tone}
-          data-segment={tone}
-          data-count={count}
-          style={{ width: segmentWidth(count, shown.length, compact) }}
-          className={cn('flex items-center justify-center text-xs leading-[14px] font-bold tabular-nums', SEGMENT_CLASS[tone])}
-        >
-          {count > 9 ? '9+' : count}
-        </span>
-      ))}
-    </span>
+          aria-hidden="true"
+          data-slot="attention-dot"
+          data-signal-tone={secondary}
+          className={cn(
+            'pointer-events-none absolute -right-[3px] -bottom-[3px] box-border size-[11px] rounded-full border-2',
+            SEGMENT_CLASS[secondary],
+            ring,
+            dotClassName,
+          )}
+        />
+      ) : null}
+    </>
   )
-}
-
-/** The two pills' segments for one signal: top "for you", bottom "in motion and new". */
-export function signalPillSegments(signal: ProjectSignal | undefined) {
-  return {
-    top: [
-      { tone: 'amber', count: signal?.needsYou ?? 0 },
-      { tone: 'red', count: signal?.failedUnread ?? 0 },
-    ],
-    bottom: [
-      { tone: 'violet', count: signal?.inMotion ?? 0 },
-      { tone: 'green', count: signal?.finishedUnread ?? 0 },
-    ],
-  } as const satisfies Record<'top' | 'bottom', readonly { tone: SignalTone; count: number }[]>
 }

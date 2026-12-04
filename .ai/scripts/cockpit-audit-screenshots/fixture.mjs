@@ -362,6 +362,20 @@ export function createReviewWorktree({ acmeApi, dataDir, env }) {
   return reviewWorktree;
 }
 
+/** Sum `git diff --numstat -M` from `merge-base(baseBranch, HEAD)`: the same anchor and listing
+ *  the Changes API uses for a task worktree. Binary files (`-`) count as zero lines. */
+export function readWorktreeDiffStat(cwd, env, baseBranch) {
+  const base = git(cwd, env, 'merge-base', baseBranch, 'HEAD');
+  const lines = git(cwd, env, 'diff', '--numstat', '-M', base).split('\n').filter(Boolean);
+  const stat = { adds: 0, dels: 0, files: lines.length };
+  for (const line of lines) {
+    const [adds, dels] = line.split('\t');
+    stat.adds += Number(adds) || 0;
+    stat.dels += Number(dels) || 0;
+  }
+  return stat;
+}
+
 async function apiCall(baseUrl, path, { method = 'GET', body } = {}) {
   const init = body === undefined
     ? { method }
@@ -493,7 +507,7 @@ const WEB_WAITING_ASK = Object.freeze({
 export const WAITING_ASK_SEQ = 9;
 export const WEB_WAITING_ASK_SEQ = 2;
 
-export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, now }) {
+export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat, now }) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   const tPlus = (mins) => new Date(now + mins * 60_000).toISOString();
 
@@ -550,7 +564,7 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, now }) {
     branch: 'cez/22222222',
     baseBranch: 'main',
     worktreePath: reviewWorktree,
-    diffStat: { adds: 53, dels: 7, files: 2 },
+    diffStat: reviewDiffStat,
     pullRequests: [{ number: 41, url: `https://github.com/${MOCK_REPO}/pull/41`, source: 'created' }],
     createdAt: tMinus(110),
     startedAt: tMinus(109),
@@ -883,6 +897,7 @@ export async function seedRunsAndReports({ buildDir, repos, work, cli, env }) {
   const apiDataDir = findDataDir(repos.acmeApi);
   const webDataDir = findDataDir(repos.acmeWeb);
   const reviewWorktree = createReviewWorktree({ acmeApi: repos.acmeApi, dataDir: apiDataDir, env });
+  const reviewDiffStat = readWorktreeDiffStat(reviewWorktree, env, 'main');
 
   seedTranscripts(apiDataDir, webDataDir, now);
   publishSampleReports({ work, apiDataDir, cli, env });
@@ -897,7 +912,7 @@ export async function seedRunsAndReports({ buildDir, repos, work, cli, env }) {
 
   const apiDb = RunDatabase.open(join(apiDataDir, 'runs.db'));
   try {
-    const rows = buildApiRuns({ acmeApi: repos.acmeApi, baseSha: repos.baseSha, reviewWorktree, now }).map(validateAndEncode);
+    const rows = buildApiRuns({ acmeApi: repos.acmeApi, baseSha: repos.baseSha, reviewWorktree, reviewDiffStat, now }).map(validateAndEncode);
     apiDb.transaction({ upserts: rows, deletes: [], meta: { 'reports-backfill-complete': null } });
   } finally {
     apiDb.close();

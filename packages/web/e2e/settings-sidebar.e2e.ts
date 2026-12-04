@@ -74,7 +74,34 @@ describe('Settings view sidebar (#622)', () => {
     browser.click('.settings-section-picker summary')
     browser.click('[data-slot="settings-nav-mobile"] [data-slot="settings-nav-index"]')
     browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
-    expect(browser.isVisible('[data-slot="settings-index"]')).toBe(true)
+    const otherCard = waitForSettledSample<{
+      headingInsideCard: boolean
+      firstRowAligned: boolean
+      gapBelowHeading: number
+      minRowHeight: number
+      overflow: boolean
+    }>(browser, `(() => {
+      const card = document.querySelector('[data-slot="settings-other-card"]');
+      const heading = card?.querySelector('h2');
+      const index = card?.querySelector('[data-slot="settings-index"]');
+      if (!card || !heading || !index) return null;
+      const cardRect = card.getBoundingClientRect();
+      const headingRect = heading.getBoundingClientRect();
+      const links = [...index.querySelectorAll('a')].map((a) => a.getBoundingClientRect());
+      if (cardRect.height === 0 || links.length === 0) return null;
+      return {
+        headingInsideCard: headingRect.top >= cardRect.top && headingRect.left >= cardRect.left && headingRect.right <= cardRect.right,
+        firstRowAligned: Math.abs(headingRect.left - links[0].left) <= 1,
+        gapBelowHeading: Math.round(links[0].top - headingRect.bottom),
+        minRowHeight: Math.round(Math.min(...links.map((r) => r.height))),
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`)
+    expect(otherCard.headingInsideCard).toBe(true)
+    expect(otherCard.firstRowAligned).toBe(true)
+    expect(otherCard.gapBelowHeading).toBeLessThanOrEqual(16)
+    expect(otherCard.minRowHeight).toBeGreaterThanOrEqual(44)
+    expect(otherCard.overflow).toBe(false)
     browser.screenshot(`${artifacts}/settings-sidebar-mobile.png`, { viewport: true })
   })
 })

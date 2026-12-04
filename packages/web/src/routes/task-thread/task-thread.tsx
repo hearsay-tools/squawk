@@ -256,8 +256,8 @@ export function ThreadView({
         </div>
       )
     }
-    return <AskCard ask={ask} run={run} onShowOrigin={() => navigationRef.current.reveal()} />
-  }, [run, focusPinnedQuestion])
+    return <AskCard ask={ask} run={run} compact={askFold.phone} onShowOrigin={() => navigationRef.current.reveal()} />
+  }, [run, focusPinnedQuestion, askFold.phone])
 
   useKeyboardInsetVar(scroll.restickIfStuck)
   const currentComplete = history?.currentComplete ?? true

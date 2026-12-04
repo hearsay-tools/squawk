@@ -1,9 +1,13 @@
-import { FileTextIcon, FolderTreeIcon } from 'lucide-react'
+import { ChevronDownIcon, FileTextIcon, FolderTreeIcon } from 'lucide-react'
 import { ChevronRightIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { RelativeTime } from '@/components/data-primitives'
+import { Pill } from '@/components/pill'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
+
+import { groupArtifacts, type ArtifactGroup, type PublishedArtifact } from '@open-mercato/cezar-api-client/contract/artifacts'
 
 import { ApiError } from '@/api/client'
 import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/api/queries'
@@ -121,7 +125,7 @@ function FilesView({ run }: { run: ApiRun }) {
         <PublishedArtifactsSection artifacts={artifacts} artifactId={artifactId} onSelect={id => select('artifact', id)} />
       </MobileDisclosure>}
     >
-      {conflict ? <p role="alert" className="p-4">Invalid file link: choose either a path or a published artifact.</p> : selected !== null || artifactId !== null || root.isSuccess ? <PublicationGate runId={run.id} artifactId={artifactId}><LinkedFilePreview runId={run.id} path={selected} artifactId={artifactId} worktreePath={run.worktreePath} /></PublicationGate> : null}
+      {conflict ? <p role="alert" className="p-4">Invalid file link: choose either a path or a published artifact.</p> : selected !== null || artifactId !== null || root.isSuccess ? <PublicationGate runId={run.id} artifactId={artifactId}><LinkedFilePreview runId={run.id} path={selected} artifactId={artifactId} worktreePath={run.worktreePath} onSelectArtifact={id => select('artifact', id)} /></PublicationGate> : null}
     </CodeWorkbench>
     <p className="px-4 pb-6 text-xs text-muted-foreground md:px-9">Browsing files is read-only. Worktree contents may differ from your main checkout. Published files are snapshots.</p>
   </ReadingPage>
@@ -191,6 +195,81 @@ function filesDensity(isError: boolean) {
   return isError ? 'empty' : 'full'
 }
 
+function PublishedArtifactGroupRow({
+  group,
+  artifactId,
+  onSelect,
+}: {
+  group: ArtifactGroup<PublishedArtifact>
+  artifactId: string | null
+  onSelect: (id: string) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const hasHistory = group.versions.length > 1
+  const selectedInGroup = artifactId !== null && group.versions.some(version => version.id === artifactId)
+  const newestFirst = useMemo(
+    () => group.versions.map((version, index) => ({ version, number: index + 1 })).reverse(),
+    [group.versions],
+  )
+  return (
+    <li data-slot="artifact-group" data-group-key={group.groupKey}>
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          data-slot="artifact-row"
+          aria-current={selectedInGroup ? 'true' : undefined}
+          className="group flex min-h-tap min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-left text-xs text-foreground hover:bg-muted focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium"
+          onClick={() => onSelect(group.latest.id)}
+        >
+          <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 wrap-anywhere underline-offset-2 group-hover:underline">{group.latest.name}</span>
+          {hasHistory ? (
+            <Pill data-slot="artifact-version-badge" className="shrink-0 px-1.5 py-0.5 leading-4 tabular-nums">
+              v{group.versions.length}
+            </Pill>
+          ) : null}
+          <ChevronRightIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
+        </button>
+        {hasHistory ? (
+          <button
+            type="button"
+            data-slot="artifact-versions-toggle"
+            aria-expanded={expanded}
+            aria-label={`Versions of ${group.latest.name}`}
+            className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2"
+            onClick={() => setExpanded(value => !value)}
+          >
+            <ChevronDownIcon aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
+          </button>
+        ) : null}
+      </div>
+      {hasHistory && expanded ? (
+        <ul data-slot="artifact-versions-list" className="ml-5 border-l border-border pl-2">
+          {newestFirst.map(({ version, number }) => {
+            const isLatest = version.id === group.latest.id
+            const active = version.id === artifactId
+            return (
+              <li key={version.id}>
+                <button
+                  type="button"
+                  data-slot="artifact-version-row"
+                  data-version-id={version.id}
+                  aria-current={active ? 'true' : undefined}
+                  className="flex min-h-tap w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium aria-[current=true]:text-foreground"
+                  onClick={() => onSelect(version.id)}
+                >
+                  <span className="tabular-nums">v{number}{isLatest ? ' (Latest)' : ''}</span>{' '}
+                  <RelativeTime iso={version.createdAt} className="shrink-0 text-xs tabular-nums" />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+    </li>
+  )
+}
+
 function PublishedArtifactsSection({
   artifacts,
   artifactId,
@@ -200,10 +279,11 @@ function PublishedArtifactsSection({
   artifactId: string | null
   onSelect: (id: string) => void
 }) {
+  const groups = useMemo(() => (artifacts.data ? groupArtifacts(artifacts.data.artifacts) : []), [artifacts.data])
   return (
     <section className="mt-4 border-t border-border pt-3" aria-label="Published artifacts">
       <h2 className="text-sm font-medium">Published artifacts</h2>
-      {artifacts.isPending ? <p className="py-2 text-xs">Loading published files…</p> : artifacts.isError ? <p role="alert" className="py-2 text-xs">Could not load published files.</p> : artifacts.data.artifacts.length === 0 ? <p className="py-2 text-xs text-muted-foreground">No published files yet.</p> : <ul>{artifacts.data.artifacts.map(artifact => <li key={artifact.id}><button type="button" data-slot="artifact-row" aria-current={artifact.id === artifactId ? 'true' : undefined} className="group flex min-h-tap w-full items-center gap-2 rounded px-2 py-2 text-left text-xs text-foreground hover:bg-muted focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium" onClick={() => onSelect(artifact.id)}><FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 wrap-anywhere underline-offset-2 group-hover:underline">{artifact.name}</span><ChevronRightIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" /></button></li>)}</ul>}
+      {artifacts.isPending ? <p className="py-2 text-xs">Loading published files…</p> : artifacts.isError ? <p role="alert" className="py-2 text-xs">Could not load published files.</p> : groups.length === 0 ? <p className="py-2 text-xs text-muted-foreground">No published files yet.</p> : <ul>{groups.map(group => <PublishedArtifactGroupRow key={group.groupKey} group={group} artifactId={artifactId} onSelect={onSelect} />)}</ul>}
       <Button variant="outline" size="sm" data-action="refresh-artifacts" className="mt-2" onClick={() => void artifacts.refetch()}><RefreshCwIcon aria-hidden="true" />Refresh published files</Button>
     </section>
   )

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MIGRATIONS } from './run-database-migrations.ts';
-import { RUN_DATABASE_READABLE_FROM, RunDatabase } from './run-database.ts';
+import { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION, RunDatabase } from './run-database.ts';
 import { LOAD_REPAIR_SQL } from './store-open.ts';
 
 let dir: string;
@@ -48,7 +48,7 @@ it('migrates the real v14 layout, preserving every named column, row, index and 
   const current = track(new DatabaseSync(path));
   const reordered = current.prepare('PRAGMA table_info(runs)').all().map(row => row.name as string);
   expect(reordered.indexOf('summary') + 1).toBe(reordered.indexOf('data'));
-  expect(current.prepare('PRAGMA user_version').get()).toEqual({ user_version: 16 });
+  expect(current.prepare('PRAGMA user_version').get()).toEqual({ user_version: RUN_DATABASE_SCHEMA_VERSION });
   expect(current.prepare('PRAGMA table_list').all().find(row => row.name === 'runs')?.strict).toBe(1);
   expect(current.prepare(`SELECT ${columns} FROM runs ORDER BY seq`).all()).toEqual(rows);
   expect(current.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'runs' ORDER BY name").all().map(row => ({ ...row, sql: String(row.sql).replace(/\s+/g, ' ') }))).toEqual(

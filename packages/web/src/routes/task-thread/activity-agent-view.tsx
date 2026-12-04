@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { isSessionOpen } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { BotIcon } from '@/components/design-icons'
+import { useIsDesktop } from '@/lib/use-desktop'
 
 import { ActivityBackRow } from './activity-back-row'
 import { AskCard } from './ask-card'
@@ -76,7 +77,8 @@ export function ActivityAgentView({ run, agent, entries }: { run: ApiRun; agent:
   const sections = useMemo(() => agentTranscriptSections(agent.id, entries), [agent.id, entries])
   const { taskTitles, recipientBackends } = useThreadTaskMetadata(run)
   const sessionOpen = hasLiveSession(run)
-  const renderAsk = useCallback((ask: ThreadAsk) => <AskCard ask={ask} run={run} />, [run])
+  const phone = !useIsDesktop()
+  const renderAsk = useCallback((ask: ThreadAsk) => <AskCard ask={ask} run={run} compact={phone} />, [run, phone])
   const renderPermission = useCallback(
     (permission: ThreadPermission) => <PermissionCard permission={permission} runId={run.id} sessionOpen={sessionOpen} />,
     [run.id, sessionOpen],

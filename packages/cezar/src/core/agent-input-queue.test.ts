@@ -220,7 +220,7 @@ it('readiness rejects a replaced state independently of the session identity', (
   const record = store.createRun({ title: 'task', task: 'task', workflow: 'quick-task', steps: [] });
   const host = unused<DeliveryHost>({ active: new Map([[record.id, replacement]]) });
   const owner = new InputDelivery({ createRunner: noRunners, home: testHome(), store, repoRoot: dir, dataDir: dir, semaphore: new WorkspaceSemaphore({ home: testHome() }),
-    work: new TrackedWork(), disposed: () => false }, host, 10, 'unused');
+    work: new TrackedWork(), disposed: () => false }, host, 10);
   try {
     const before = JSON.stringify(store.getRun(record.id));
     owner.handleAgentInputReady(record.id, old, session);
@@ -295,7 +295,7 @@ it.each(['replacement session', 'replacement state'] as const)(
       active, move, owesWake: () => false, endParkHold: vi.fn(), hasUnansweredHumanAsk: () => false,
       line: unused<DeliveryHost['line']>({ isAdmitted: () => false, unpark: vi.fn() }),
       workerExecutions: unused<DeliveryHost['workerExecutions']>({ trackDelivery: vi.fn() }),
-    }), 10, 'unused');
+    }), 10);
     try {
       expect(owner.submitAgentInput(record.id, state, [{ type: 'text', text: input.text }], [input.id])).toBe(true);
       const settled = state.inputState.agentInputFlight?.settled;

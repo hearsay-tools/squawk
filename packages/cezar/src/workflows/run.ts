@@ -29,6 +29,8 @@ import { REPOSITORY_ROOT_LOCK_DISABLED_NOTE, runOwnsDirectory } from './run/run-
 export { AUTO_RESUME_GRACE_MS, MAX_AUTO_RESUMES, AUTO_RESUME_MISSED_WINDOW_MS } from './run/auto-resume.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import type { RunModuleContext } from './run/types.ts';
+import type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult } from './run/input-delivery.ts';
+export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './run/input-delivery.ts';
 import * as launchContext from './run/launch-context.ts';
 import { openingInputs } from './run/opening.ts';
 import { releaseActiveResources } from './run/drop-active.ts';
@@ -49,6 +51,7 @@ import type { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
 import type { WorkerAccountBinding } from '../core/execution-identity.ts';
 import { type LaunchSessionAttachment } from './run/launch-context.ts';
+import type { FamilyReconcileParticipant } from './run/family-reconciler.ts';
 import type { WorkerWorkspacePort } from './run/worker-workspace-port.ts';
 import { onUsage, type ProcessUsage } from '../core/process-usage.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
@@ -287,7 +290,10 @@ export class RunManager {
       this.#store.lifecycle.subscribe({
         'run.created': ({ run }) => this.#onDelegationRun(run),
         'run.updated': ({ run, source }) => this.#onDelegationRun(run, source),
-        'run.deleted': ({ runId }) => this.#modules.wakeAdmission.onRunDeleted(runId),
+        'run.deleted': ({ runId }) => {
+          this.#modules.workerQuestions.onRunDeleted(runId);
+          this.#modules.wakeAdmission.onRunDeleted(runId);
+        },
       }),
       this.#store.lifecycle.subscribe({
         'run.execution-ended': (event) => this.#modules.familyReconciler.onExecutionEnded(event),
@@ -417,6 +423,11 @@ export class RunManager {
 
   #launchSession: LaunchSessionAttachment | undefined;
   setLaunchSession(attachment: LaunchSessionAttachment): () => void { return launchContext.setLaunchSession(this.#modules.launchSettingsHost, attachment); }
+
+  /** Attach the single per-project family reconcile participant; returns an idempotent unregister. */
+  setFamilyReconcileParticipant(participant: FamilyReconcileParticipant): () => void {
+    return this.#modules.familyReconciler.setParticipant(participant);
+  }
 
   #workerWorkspaces: WorkerWorkspacePort | undefined;
   /** Registers what opens a worker's workspace. Without it a worker's launch and Continue fail. */
@@ -641,6 +652,16 @@ export class RunManager {
 
   /** Accepted conversation input uses the existing scheduler admission for idle recipients. */
   deliverConversationInput(runId: string): void { return this.#modules.inputDelivery.deliverConversationInput(runId); }
+
+  /** Shared core answer operation for pending asks (hearsay-tools/squawk#4779). */
+  answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    return this.#modules.inputDelivery.answerPendingQuestion(taskId, opts);
+  }
+
+  /** Retire any unread supervisor question notice for `taskId` before deleting its row. */
+  retirePendingQuestionNotice(taskId: string): void {
+    this.#modules.workerQuestions.retireQuestionNotice(taskId);
+  }
 
   /**
    * `cez worker cancel-wait`: cancels a worker wait in the list, as `cezar_cancel_wait` does, and

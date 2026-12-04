@@ -62,7 +62,7 @@ describe('RunMemory', () => {
 
   it('a released run holds no run-scope liveness bound, and other runs keep theirs', () => {
     const memory = new RunMemory();
-    for (const kind of ['wake-retry', 'wake-backoff', 'auto-resume', 'subagent-retry', 'inbox-claim', 'request-deadline'] as const) {
+    for (const kind of ['wake-retry', 'wake-backoff', 'auto-resume', 'subagent-retry', 'inbox-claim'] as const) {
       memory.liveness.arm({ kind, runId: 'a', delayMs: 60_000 }, () => {});
     }
     memory.liveness.arm({ kind: 'idle-close', runId: 'a', delayMs: 60_000 }, () => {});
@@ -112,18 +112,18 @@ describe('RunMemory', () => {
       const memory = new RunMemory();
       memory.liveness.arm({ kind: 'inbox-claim', runId: 'run', delayMs: 60_000 }, () => {});
       memory.liveness.arm({ kind: 'wake-backoff', runId: 'run', delayMs: 60_000 }, () => {});
-      const deadline = memory.liveness.arm({ kind: 'request-deadline', runId: 'run', delayMs: 60_000 }, () => {});
+      const retry = memory.liveness.arm({ kind: 'subagent-retry', runId: 'run', delayMs: 60_000 }, () => {});
       ended(memory);
       memory.liveness.clear('inbox-claim', 'run');
       memory.liveness.clearKind('wake-backoff');
       expect(memory.holds('run')).toBe(true);
-      cancelLivenessTimer(deadline);
+      cancelLivenessTimer(retry);
       expect(memory.holds('run')).toBe(false);
     });
 
     it('reads the run again when its bound ends, and keeps it when it no longer ended', () => {
       const memory = new RunMemory();
-      memory.liveness.arm({ kind: 'request-deadline', runId: 'run', delayMs: 60_000 }, () => {});
+      memory.liveness.arm({ kind: 'subagent-retry', runId: 'run', delayMs: 60_000 }, () => {});
       const run = ended(memory);
       run.reopen({ status: RUN_STATUS.waiting });
       memory.liveness.clearScope('run', 'run');

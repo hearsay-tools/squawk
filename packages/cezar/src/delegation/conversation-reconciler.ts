@@ -1,0 +1,122 @@
+import type { ConversationState } from '@open-mercato/cezar-contract';
+import type { RunRecord, RunStore } from '../runs/store.ts';
+import type { RunManager } from '../workflows/run.ts';
+import type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
+import {
+  projectConversationEvents,
+  reconcileConversationState,
+  rootsAwaitingPeer,
+} from './conversations.ts';
+
+const RETRY_DELAY_MS = 1_000;
+
+export interface ConversationReconcilerProject {
+  readonly store: RunStore;
+  readonly manager: Pick<RunManager, 'reconcileWorkerWaits' | 'setFamilyReconcileParticipant'>;
+}
+
+/** Earliest open request deadline (epoch ms) in `state`, or `undefined` when none is open. */
+function earliestOpenRequestDeadline(state: ConversationState | undefined): number | undefined {
+  if (!state) return undefined;
+  let earliest: number | undefined;
+  for (const message of state.messages) {
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
+    if (message.kind !== 'request' || !message.deadline) continue;
+    if (state.outcomes.some(outcome => outcome.requestId === message.id)) continue;
+    const at = Date.parse(message.deadline);
+    if (Number.isFinite(at) && (earliest === undefined || at < earliest)) earliest = at;
+  }
+  return earliest;
+}
+
+/**
+ * Attach per-project conversation reconciliation to `project.manager` (`FamilyReconcileParticipant`).
+ * Commits conversation outcomes and projects events during each family reconcile pass before core
+ * request-wait evaluation, discovers peer roots awaiting a settled/deleted run, and owns one
+ * `request-deadline` timer per root (disposed on `detach` and on `store.closed`).
+ */
+export function attachConversationReconciler(project: ConversationReconcilerProject): () => void {
+  const timers = new Map<string, NodeJS.Timeout>();
+  let disposed = false;
+
+  const clearTimer = (rootId: string): void => {
+    const handle = timers.get(rootId);
+    if (!handle) return;
+    timers.delete(rootId);
+    clearTimeout(handle);
+  };
+
+  const clearAllTimers = (): void => {
+    for (const handle of timers.values()) clearTimeout(handle);
+    timers.clear();
+  };
+
+  const armDeadline = (rootId: string, delayMs: number): void => {
+    if (disposed) return;
+    clearTimer(rootId);
+    const handle = setTimeout(() => {
+      if (timers.get(rootId) !== handle) return;
+      timers.delete(rootId);
+      if (disposed) return;
+      // This root's own family by name: it may have no live member left by its deadline
+      // (hearsay-tools/cezarion#779), which the pass over live families would skip.
+      try {
+        project.manager.reconcileWorkerWaits(rootId);
+        project.manager.reconcileWorkerWaits();
+      } catch {
+        // A failed disk checkpoint retains the obligation; retry on a bounded 1 s delay.
+        if (!disposed) armDeadline(rootId, RETRY_DELAY_MS);
+      }
+    }, delayMs);
+    handle.unref?.();
+    timers.set(rootId, handle);
+  };
+
+  const reconcileRoot = (root: RunRecord, ctx: FamilyReconcileContext): void => {
+    if (root.delegation?.role !== 'root' || !root.delegation.conversation) return;
+    const next = reconcileConversationState(
+      root,
+      id => project.store.getRun(id),
+      ctx.now,
+      ctx.isSettled,
+      id => project.store.isUnreadable(id),
+    );
+    if (next && next !== root.delegation.conversation) {
+      project.store.commitConversation(root.id, next);
+    }
+    const latest = project.store.getRun(root.id);
+    if (latest) projectConversationEvents(project.store, latest);
+    clearTimer(root.id);
+    const earliest = earliestOpenRequestDeadline(next);
+    if (earliest !== undefined && !disposed) {
+      armDeadline(root.id, Math.max(0, earliest - Date.now()));
+    }
+  };
+
+  const participant: FamilyReconcileParticipant = {
+    beforeFamilyPass(family, ctx) {
+      for (const root of family) reconcileRoot(root, ctx);
+    },
+    familiesAwaiting(runId) {
+      return rootsAwaitingPeer(project.store, runId);
+    },
+  };
+
+  const unregisterParticipant = project.manager.setFamilyReconcileParticipant(participant);
+  const unsubscribeLifecycle = project.store.lifecycle.subscribe({
+    'run.deleted': ({ runId }) => {
+      clearTimer(runId);
+    },
+    'store.closed': () => {
+      disposed = true;
+      clearAllTimers();
+    },
+  });
+
+  return () => {
+    disposed = true;
+    clearAllTimers();
+    unsubscribeLifecycle();
+    unregisterParticipant();
+  };
+}

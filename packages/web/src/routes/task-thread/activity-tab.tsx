@@ -10,7 +10,7 @@ import { ReadingPage } from '@/components/page-shell'
 import { ActivityAgent, findActivityAgent } from './activity-agent-view'
 import { activityView, type ActivityView } from './activity-route'
 import { ActivityTaskView, useActivityTask } from './activity-task-view'
-import { RunActivityDock } from './run-activity-dock'
+import { ActivityBoard } from './activity-board'
 import { reduceThread, type ThreadState } from './thread-state'
 
 /** The task's transcript, reduced: what Session and the Activity tab read. Each caller reduces it
@@ -30,8 +30,8 @@ export function useTaskThreads(id: string | undefined): {
 }
 
 /**
- * The Activity tab (hearsay-tools/squawk#4726): `RunActivityDock` in its `panel` presentation, the
- * content the status pill's popover shows. `page` is the whole page under the task header (switch
+ * The Activity tab (hearsay-tools/squawk#4726): `ActivityBoard`, the status card over the run's
+ * work and the session's facts. The status pill's popover keeps the compact accordion. `page` is the whole page under the task header (switch
  * off, below 1280 px and on a phone); `side` is the side pane's content beside Session. The route
  * is `/tasks/:id/activity/*`; the sub-path picks the view (`activityView`). At
  * `/tasks/:id/activity/agent/:agentId` the list gives way to that subagent under a back row
@@ -55,7 +55,7 @@ export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) 
     return <AgentPlacement placement={placement}><ActivityTaskView key={task.task.workerId} supervisorId={task.supervisorId} task={task.task} relationships={task.relationships} /></AgentPlacement>
   }
   const content = loaded && agent?.state !== 'loading' && task.state !== 'loading'
-    ? <RunActivityDock presentation="panel" run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
+    ? <ActivityBoard run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
     : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : LOADING[view.kind]}</p>
   return <ListPlacement placement={placement} agentRoute={view.kind !== 'list'}>{content}</ListPlacement>
 }
@@ -100,12 +100,10 @@ function AgentPlacement({ placement, children }: { placement: 'page' | 'side'; c
  *  layout holds to the viewport: there the list scrolls in a scroll root of its own. */
 function ListPlacement({ placement, agentRoute, children }: { placement: 'page' | 'side'; agentRoute: boolean; children: ReactNode }) {
   if (placement === 'side') {
-    return <div data-slot="side-pane" data-tab="activity" data-scroll-root className="h-full overflow-y-auto overscroll-contain">{children}</div>
+    return <div data-slot="side-pane" data-tab="activity" data-scroll-root className="h-full overflow-y-auto overscroll-contain p-3.5">{children}</div>
   }
   const list = (
-    <div data-slot="activity-page" className="mx-auto w-full max-w-[760px] px-4 py-4 md:px-9 md:py-6">
-      <div className="overflow-clip rounded-xl border border-border">{children}</div>
-    </div>
+    <div data-slot="activity-page" className="mx-auto w-full max-w-[73.75rem] px-4 py-4 md:px-9 md:py-6">{children}</div>
   )
   if (!agentRoute) return <ReadingPage route="task-activity" density="full" flushPadding>{list}</ReadingPage>
   return (

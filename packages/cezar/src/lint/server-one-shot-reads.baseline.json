@@ -1030,12 +1030,6 @@
     {
       "file": "workflows/worker-wait-outcomes.test.ts",
       "rule": "one-shot-read",
-      "site": "const own = store.getRun(p.id)?.agentInputs?.filter(input => input.conversation?.senderRunId !== w.id);",
-      "count": 1
-    },
-    {
-      "file": "workflows/worker-wait-outcomes.test.ts",
-      "rule": "one-shot-read",
       "site": "const wake = waitOf(store.getRun(p.id)); expect(wake?.phase).toBe('wake-pending');",
       "count": 1
     },

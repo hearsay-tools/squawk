@@ -20,7 +20,7 @@ import type { OnHover } from './use-wait-highlight'
  *    with unwrapped previews, project identity, and right-hand triage drawer.
  *  - Compact live `Working & active` rows with step, tool/wait summary, heartbeat, elapsed time,
  *    and indented worker tree.
- *  - Collapsible left-margin SVG arcs spanning Attention + Working when open peer requests or
+ *  - Collapsible right-margin SVG arcs spanning Attention + Working when open peer requests or
  *    peer waits connect visible rows.
  *  - Conditional `Open requests` and `Just now` panels (hidden completely when empty).
  *  - Polite non-shifting announcements when new Attention items arrive.
@@ -96,7 +96,7 @@ function stageGutterAttrs(gutterWidth: number): {
   return {
     'data-has-arcs': 'true',
     style: { '--activity-arc-gutter': `${gutterWidth}px` } as React.CSSProperties,
-    className: 'relative flex min-w-0 flex-col gap-6 md:pl-(--activity-arc-gutter)',
+    className: 'relative flex min-w-0 flex-col gap-6 md:pr-(--activity-arc-gutter)',
   }
 }
 

@@ -34,6 +34,7 @@ import {
   loudestMember,
   sectionTasksPath,
   sidebarActiveRunId,
+  SIDEBAR_BUCKET_ORDER,
   type SidebarSection,
   type SidebarView,
   type QuickListBucket,
@@ -46,7 +47,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * The sidebar's task quick-list (spec, "App shell & navigation"): Active/Automations tabs, then the
- * runs grouped Needs you / Finished / Working.
+ * runs grouped Needs you / Working / Finished.
  *
  * Presentational — every decision it paints (which bucket, which order, which dot) is made by
  * `lib/task-groups.ts` and `lib/attention.ts`, which are pure and table-tested. What is left here
@@ -100,7 +101,7 @@ export function TaskQuickList({
   // Both tabs list unarchived tasks in status sections (hearsay-tools/cezarion#1332); archived
   // history and Restore live on the Tasks table.
   const inView = sidebarRuns(runs, view, automations)
-  const allBuckets = groupRuns(inView, 'active')
+  const allBuckets = groupRuns(inView, 'active', undefined, SIDEBAR_BUCKET_ORDER)
   const buckets = capBuckets(allBuckets, sidebarLimits ?? rowLimit ?? { overall: null })
   // From the tab's FULL list, not the capped buckets: "Archive all" sweeps rows the cap hides, so
   // its visibility must not depend on which of them are painted. The container scopes the sweep
@@ -505,6 +506,7 @@ function MetaSeparator() {
  * or reference count:
  *
  *   [dot slot] [title ........................ diff] [trailing slot]
+ *              [title, second line .................] [           ]
  *              [state word · references · age      ]
  *
  * The whole row opens `/tasks/:id` — empty space and the status dot included — but a click that
@@ -522,7 +524,8 @@ function MetaSeparator() {
  *  2. Every other element is metadata and must be DROPPABLE beneath that floor. The mechanism is
  *     the `@container/sidebar` the app shell declares: metadata that does not fit a narrow column
  *     is hidden by a container query and comes back when the user drags the column wider. The
- *     meta line itself truncates rather than wrapping — that is what keeps the row two lines.
+ *     meta line itself truncates rather than wrapping. The title wraps to two lines at most
+ *     (hearsay-tools/squawk#4883), so a row is two or three lines.
  *  3. Anything a dropped element was the only carrier of has to survive somewhere reachable —
  *     the diff numbers keep their `title` tooltip, and the full title is the link's `title`.
  */
@@ -686,14 +689,15 @@ function RunRowTitleLink({
       aria-current={isActive ? 'page' : undefined}
       // A mouse drag on a swipeable row is the swipe, not a native link drag.
       draggable={swipeable ? false : undefined}
-      className="flex h-[19px] min-w-0 items-center gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
+      className="flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
     >
       <span
         data-slot="task-row-title"
         className={cn(
           // `min-w-[7rem]`: the floor of the width-priority rule above. The title never gives
-          // way past ~17 characters; the diff pair drops instead.
-          'min-w-[7rem] flex-1 truncate text-[13px] leading-[1.45] font-medium text-muted-foreground',
+          // way past ~17 characters; the diff pair drops instead. Two lines before the ellipsis
+          // (hearsay-tools/squawk#4883); `break-words` splits a long unbroken word, such as a path.
+          'line-clamp-2 min-w-[7rem] flex-1 text-[13px] leading-[1.45] font-medium break-words text-muted-foreground',
           unread && 'font-semibold text-foreground',
           // A read finished row keeps the muted base colour — the history stays stepped back.
           isActive && 'text-foreground',
@@ -714,7 +718,7 @@ function RunRowTitleLink({
       {run.diffStat ? (
         <DiffStatLabel
           stat={run.diffStat}
-          className="hidden shrink-0 text-[12px] @min-[23rem]/sidebar:inline"
+          className="hidden shrink-0 text-[12px] leading-[19px] @min-[23rem]/sidebar:inline"
         />
       ) : null}
     </Link>
@@ -867,7 +871,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const referenceProjectId = useReferenceProjectId()
   const projectId = explicitProjectId ?? referenceProjectId
   const repoBase = useProjectRepoBase(projectId)
-  const buckets = capBuckets(groupRuns(sidebarRuns(runs.data ?? [], view, automations), 'active'), sidebarLimits)
+  const buckets = capBuckets(groupRuns(sidebarRuns(runs.data ?? [], view, automations), 'active', undefined, SIDEBAR_BUCKET_ORDER), sidebarLimits)
   const referenceRequests = projectId === undefined ? [] : buckets.flatMap(bucket =>
     bucket.rows.flatMap(({ run }) =>
       taskReferences(run, repoBase).filter(ref => isOwnRepoReference(ref, repoBase)).map(

@@ -1,7 +1,7 @@
 import { commandText } from '../home/command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
-import { isRegisteredRunner, knownRunnerIds, runnersSealed } from '../core/runner-registry.ts';
+import { isRegisteredRunner, runnersSealed } from '../core/runner-registry.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '../plugin/index.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { DelegationService, rootDelegation, type DelegationProject, type WorkerC
 import { WORKERS_OFF } from './policy.ts';
 import { workspaceKind } from './workspace-kinds.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
+import { attachConversationReconciler } from './conversation-reconciler.ts';
 import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -43,9 +44,7 @@ function workerSessionInstructions(run: LaunchRunSnapshot, invocation: string, c
     ...(notice ? [notice] : []),
     conversationGuidance,
     `${run.maySpawn ? `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${invocation} spawn --help first.` : `You cannot spawn Squawk workers.`} You cannot control peers, merge automatically, or accept your own review.`,
-    commandText(run.supervisedByFamilyRecord
-      ? `Follow your assigned task and selected input context. Ask your parent with cez message request; any question you raise goes to your parent too, never to a human. Your parent answers or asks the human itself; do not wait for a human.`
-      : `Follow your assigned task and selected input context. Send every question to your parent as a request with cez message request and wait for its reply: no question card reaches your parent or a human. Do not wait for a human.`),
+    commandText(`Follow your assigned task and selected input context. Ask your parent with cez message request, or raise a question with cezar_ask to notify your parent. Do not wait for a human when your parent can decide.`),
     ...(allowNativeSubagents ? [`You may use native subagents for research, code reading and focused analysis.`] : []),
     subagentMessaging,
     `Commit reviewed work before your parent deliberately integrates it; report the summary, commits, tests and remaining concerns.`,
@@ -66,7 +65,7 @@ function conversationGuidanceText(invocation: string, messaging: string): string
     `Wait returns immediately: end your turn to release capacity; Messages wake you and close no wait; end the turn again to keep waiting. A message does not resolve a pending request: only its reply does.`,
     `Acceptance, provider delivery, explicit reply, and task completion are distinct. Only reply resolves a request as replied; a reply after deadline expiry amends timed-out to replied-late without reopening the obligation; other settled outcomes stay unchanged.`,
     `Parents can resume their settled done/review/failed/cancelled or held (usage-limit/provider-error) worker by sending a new instruction with ${invocation} resume <worker-id> '<instruction>' --id <new-message-UUID> [--timeout-seconds <1-86400>] [--model <model>] [--effort <low|medium|high|xhigh|max|auto>]. Optional --model and --effort switch the worker's model or effort on its existing runner (--effort auto clears the effort pin). A resume request stays pending until reply, lifecycle settlement or its deadline (default 600 seconds, maximum 86400 seconds / 24 hours); set e.g. --timeout-seconds 7200 for a two-hour review round. Extended deadlines and model/effort overrides require actually resuming a settled or held worker; active workers accept at most 7200 seconds. A worker wait has its own deadline and never extends the request. Exact retries never create another continuation.`,
-    `Ordinary requests to review/terminal recipients return not-delivered with a reason and next command, and exit 1. Changing a rejected send requires a new message ID. Workers cannot resume parents; stopped/destroyed workers need a new worker. Messages never answer a human's question; a parent's reply answers only its worker's routed question.`,
+    `Ordinary requests to review/terminal recipients return not-delivered with a reason and next command, and exit 1. Changing a rejected send requires a new message ID. Workers cannot resume parents; stopped/destroyed workers need a new worker. Messages never answer a human's question; answer supervised task questions with ${invocation} answer <worker-id> --ask <askSeq> '<answer>' (legacy routed questions still accept ${messaging} reply).`,
     `Pending conversations are submitted together within a 100,000-character batch limit. Each keeps its own ID and request outcome; receipts report queued, delivered and consumed separately. A wait refusal explains why; successful registration parks only when you end your turn.`,
     `At most 100,000 characters per message, 32 undelivered inputs per recipient, 1,024 active family messages, and 32 pending requests. Send results and message tasks report this load as capacity, with a warning at 75 %. Peer messages count toward the ledger and recipient input caps. A peer message that starts a new turn charges the automatic-wake budget (40 turns); when spent, messages stay queued until the human resets it. Steering inside a running turn and family messages do not charge.`,
     `Controller persistence prevents duplicate queue entries; a crash between provider acceptance and its delivery checkpoint can still make delivery ambiguous.`,
@@ -96,7 +95,8 @@ function rootSessionInstructions(
     subagentMessaging,
     `Owned workers are available through the bundled command ${invocation}.`,
     `Commands return JSON.`,
-    `Before choosing a runner, model or effort, use ${bundledWorkerInvocation('discover')} runners, then ${bundledWorkerInvocation('discover')} models --runner=<name>.`,
+    `By default, omit --runner, --model and --effort so the worker inherits your active runner, account, model and effort.`,
+    `Only when a task requires a different runner, model or effort, use ${bundledWorkerInvocation('discover')} runners, then ${bundledWorkerInvocation('discover')} models --runner=<name> before choosing one.`,
     `Discovery lists host default-account runner status, enablement, model IDs and advertised per-model effortLevels; absent effort metadata means unknown. It uses your controller automatically.`,
     `When overrides are allowed and effortLevels is nonempty, choose an explicit --effort level for the task from that list. Do not leave effort on auto by habit.`,
     `A spawn --effort pin applies to every agent step whose effort is unset. Use a shared effort only when every affected step's model advertises that level; otherwise use a workflow with compatible per-step effort settings. A high-only model and a low-only model need separate step settings.`,
@@ -104,13 +104,13 @@ function rootSessionInstructions(
     `A fresh nonempty default-account catalog rejects unknown explicit default-account model pins before creating a worker and reports available models and alternative runners; unavailable, empty or stale discovery does not invent choices. Inherited defaults and accepted retries stay unchanged.`,
     ...messagingOff,
     conversationGuidance,
-    `Worker questions arrive as requests carrying a question; answer with ${messaging} reply <worker-id> '<answer>' --id <new-message-UUID> --request-id <question-id>, one '<header>: <answer>' line per question (an option's label, or your own words for a question without options), which the worker reads verbatim as its answer. If you cannot decide, ask the human with your own question, then reply. Progress and follow-ups never answer it, and you cannot finish while it is unanswered.`,
+    `Supervised task questions arrive as inbox notices naming the task ID and ask sequence; answer with ${invocation} answer <worker-id> --ask <askSeq> '<answer>', one '<header>: <answer>' line per question (an option's label, or your own words for a question without options), which the task reads verbatim as its answer. Legacy routed questions still accept ${messaging} reply. If you cannot decide, ask the human with your own question, then answer with their decision. Progress and follow-ups never answer it, and you cannot finish while it is unanswered.`,
     `Use ${invocation} spawn --baseline parent-head --request-id <UUID> '<task>' (or an explicit committed ref).`,
     `Reuse the request ID only for the exact same task/baseline/context/runner/model/effort/workflow/skill on a retry.`,
-    `Optional spawn flags: --workflow <name> or --skill <name> (mutually exclusive), --context '<selected text>' or --context-file <local-UTF-8-file> (mutually exclusive), --workspace shared (the worker runs in your worktree at your HEAD, with no worktree or branch of its own and no --baseline; see spawn --help), --attach <path> (repeatable; copies a git-ignored file from your worktree into the worker's worktree at the same relative path before it starts; tracked or unignored files and .gitignore are refused, commit those instead), --runner <${knownRunnerIds().join('|')}>, --model <model>, --effort <low|medium|high|xhigh|max|auto>.`,
+    `Optional spawn flags: --workflow <name> or --skill <name> (mutually exclusive), --context '<selected text>' or --context-file <local-UTF-8-file> (mutually exclusive), --workspace shared (the worker runs in your worktree at your HEAD, with no worktree or branch of its own and no --baseline; see spawn --help), --attach <path> (repeatable; copies a git-ignored file from your worktree into the worker's worktree at the same relative path before it starts; tracked or unignored files and .gitignore are refused, commit those instead), --runner <runner>, --model <model>, --effort <low|medium|high|xhigh|max|auto>.`,
     `--workflow runs a catalog workflow (the built-in quick-task or a .ai/cezar/workflows/*.yaml name) inside the worker, agent and check steps alike; --skill runs one discovered skill as the worker task; omitting both means quick-task; a worker inherits your extra system prompt, never your selected skill.`,
     `--runner, --model and --effort fill only the steps that leave those fields unset; an unknown name fails. Agent steps may mix runners: each step is pinned to its own runner, account, model, effort and grants at spawn, and a step's agentProfile names its account explicitly.`,
-    `Example: spawn --baseline parent-head --request-id <UUID> --runner codex --effort high --context 'Inspect only the parser' 'Review parser'. Use high here only when the selected model advertises it and overrides are allowed.`,
+    `Example: spawn --baseline parent-head --request-id <UUID> --runner <runner> --effort <level> --context 'Inspect only the parser' 'Review parser'. Pass --effort only with a level the selected model advertises when overrides are allowed.`,
     `Example: spawn --baseline parent-head --request-id <UUID> --workflow review 'Review the parser change'.`,
     `Task plus context text is limited to 100,000 characters.`,
     `The API also accepts up to 32 baseline-file, parent-attachment or parent-file references, with at most 8 MiB of copied attachments.`,
@@ -118,7 +118,7 @@ function rootSessionInstructions(
     `Omitted --runner inherits the active parent's runner; same-runner workers inherit omitted model/account/effort, while mixed-runner workers use that runner's project/default account and model.`,
     `Omitting --effort or using --effort auto applies the same rules: same-runner workers inherit the parent's effort; workers on another runner leave effort to that runner. Omission and auto do not clear an inherited effort pin.`,
     `Accepted runner, account and grants remain fixed; model and effort may be overridden on the same runner with worker resume.`,
-    `Use list to find every worker you own, including incomplete cleanup with remaining resources. Use inspect <worker-id>, collect <worker-id>, steer <worker-id> '<text>', stop <worker-id>, destroy <worker-id>, diff <worker-id>, or wait <worker-id>... --mode <one|any|all> --timeout-seconds <1-7200>.`,
+    `Use list to find every worker you own, including incomplete cleanup with remaining resources. Use inspect <worker-id>, collect <worker-id>, steer <worker-id> '<text>', answer <worker-id> --ask <askSeq> '<answer>', stop <worker-id>, destroy <worker-id>, diff <worker-id>, or wait <worker-id>... --mode <one|any|all> --timeout-seconds <1-7200>.`,
     `Destroy also accepts a running worker: it requests stop, waits up to 30 seconds for termination, stops the worker scope, then removes the worktree and branch. Without termination proof, cleanup stays incomplete and retains the workspace. On a scoped host, a detached descendant can survive.`,
     `Mode defaults to any; one requires one worker, all requires every selected worker to settle.`,
     `cancel-wait <wait-id> stops one wait, is safe to retry, and never touches workers.`,
@@ -145,7 +145,7 @@ function rootSessionInstructions(
     ...(allowNativeSubagents ? [`Use native subagents for research, code reading and focused analysis.`] : []),
     subagentMessaging,
     WORKERS_OFF,
-    ...(run.hasReceipts ? [`You still manage the workers you own with ${invocation} list, inspect, collect, steer, stop, destroy, diff and wait. ${ownWorkersOnly} Collect the latest settled revision of every worker before completing.`] : []),
+    ...(run.hasReceipts ? [`You still manage the workers you own with ${invocation} list, inspect, collect, steer, answer, stop, destroy, diff and wait. ${ownWorkersOnly} Collect the latest settled revision of every worker before completing.`] : []),
     ...messagingOff,
     conversationGuidance,
   ];
@@ -217,28 +217,38 @@ export class DelegationController {
   private unavailable() {
     if (!this.warned) { this.warned = true; console.warn('Delegation unavailable; ordinary runs remain enabled.'); }
   }
-  attachProject(project: DelegationProject & { manager: Pick<RunManager, 'setLaunchSession'> }): () => void {
+  attachProject(project: DelegationProject & { manager: Pick<RunManager, 'setLaunchSession' | 'setFamilyReconcileParticipant'> }): () => void {
     if (this.closed) return () => {};
     this.projects.get(project.id)?.detach();
-    const unregister = this.service.registerProject(project);
-    const url = this.ensureMounted();
-    const clear = url
-      ? project.manager.setLaunchSession({
-        projectId: project.id,
-        session: {
-          url,
-          issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
-          revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
-          registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
-        },
-        ensureRootDelegation: runId => {
-          if (!project.store.getRun(runId)?.delegation) {
-            project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
-          }
-        },
-      })
-      : () => {};
+    const detachConversationReconciler = attachConversationReconciler(project);
+    let unregister: (() => void) | undefined;
+    let clear: () => void;
+    try {
+      unregister = this.service.registerProject(project);
+      const url = this.ensureMounted();
+      clear = url
+        ? project.manager.setLaunchSession({
+          projectId: project.id,
+          session: {
+            url,
+            issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
+            revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
+            registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
+          },
+          ensureRootDelegation: runId => {
+            if (!project.store.getRun(runId)?.delegation) {
+              project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
+            }
+          },
+        })
+        : () => {};
+    } catch (error) {
+      unregister?.();
+      detachConversationReconciler();
+      throw error;
+    }
     const detach = () => {
+      detachConversationReconciler();
       clear(); unregister();
       // By project, not by run: a credential outlives nothing the store has to list (#779).
       this.credentials.revokeProject(project.id);

@@ -31,7 +31,6 @@
     "packages/cezar/src/delegation/destruction-results-engine.test.ts": 1,
     "packages/cezar/src/delegation/destruction-results.test.ts": 3,
     "packages/cezar/src/delegation/family-end.test.ts": 2,
-    "packages/cezar/src/delegation/park-notice.test.ts": 12,
     "packages/cezar/src/delegation/peer-conversations-engine.test.ts": 1,
     "packages/cezar/src/delegation/peer-conversations.test.ts": 1,
     "packages/cezar/src/delegation/policy.test.ts": 1,

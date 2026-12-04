@@ -9,7 +9,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { LaunchPartContext } from '../core/launch-registry.ts';
 import { coreSessionCredentialLaunchPart } from '../core/session-credential-launch-part.ts';
 import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
-import { delegationInstructionsLaunchPart, DelegationController } from './provision.ts';
+import { bundledWorkerInvocation, delegationInstructionsLaunchPart, DelegationController } from './provision.ts';
 import { rootDelegation } from './service.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
 import * as transport from '../core/session-transport.ts';
@@ -85,13 +85,26 @@ describe('session provisioning', () => {
   });
   it('teaches runner selection and live message delivery in the parent instructions', async () => {
     const { instructions } = (await provision())!;
-    expect(instructions).toContain(`--runner <${BUILT_IN_RUNNER_IDS.join('|')}>`);
-    expect(instructions).toContain('--request-id <UUID> --runner codex');
+    expect(instructions).toContain('--runner <runner>, --model <model>, --effort <low|medium|high|xhigh|max|auto>');
+    expect(instructions).toContain('--request-id <UUID> --runner <runner>');
     expect(instructions).toContain('inbox remains a fallback read during an active turn; it acknowledges only the messages it returns');
     // Messages reach a live session mid-turn; nothing promises turn-boundary delivery.
     expect(instructions).toContain('Messages reach the recipient\'s live session as soon as they are accepted, including mid-turn');
     expect(instructions).toContain('receipts report queued, delivered and consumed separately');
     expect(instructions).toContain('conversation <recipient-run-id> [--before <cursor>] for history or investigation; it does not acknowledge messages');
+  });
+  it('defaults to inheriting runner/model/effort and names no specific provider or model', async () => {
+    const { instructions } = (await provision())!;
+    const inheritIdx = instructions.indexOf('By default, omit --runner, --model and --effort so the worker inherits your active runner, account, model and effort.');
+    const discoverIdx = instructions.search(/Only when a task requires a different runner, model or effort, use .* discover runners, then .* discover models --runner=<name> before choosing one\./);
+    expect(inheritIdx).toBeGreaterThanOrEqual(0);
+    expect(discoverIdx).toBeGreaterThan(inheritIdx);
+    const normalized = (['worker', 'discover', 'message'] as const).reduce(
+      (acc, cmd) => acc.replaceAll(bundledWorkerInvocation(cmd), `<${cmd}>`),
+      instructions,
+    );
+    for (const runner of BUILT_IN_RUNNER_IDS) expect(normalized).not.toMatch(new RegExp(`\\b${runner}\\b`, 'i'));
+    expect(normalized).not.toMatch(/\b(gpt-|sonnet|opus|haiku|gemini)\b/i);
   });
   // hearsay-tools/cezarion#1149: a parent that never reads --help still learns --attach and its ignored-only rule.
   it('teaches --attach and the parent-file reference in the parent instructions', async () => {
@@ -102,7 +115,7 @@ describe('session provisioning', () => {
   // hearsay-tools/cezarion#2440: listing --effort alone leaves the choice to inherited defaults.
   it('teaches deliberate effort selection, supported levels and inheritance in the parent instructions', async () => {
     const { instructions } = (await provision())!;
-    expect(instructions).toMatch(/Before choosing a runner, model or effort, use .* discover runners, then .* discover models --runner=<name>\./);
+    expect(instructions).toMatch(/Only when a task requires a different runner, model or effort, use .* discover runners, then .* discover models --runner=<name> before choosing one\./);
     expect(instructions).toContain('When overrides are allowed and effortLevels is nonempty, choose an explicit --effort level for the task from that list.');
     expect(instructions).toContain('Do not leave effort on auto by habit.');
     expect(instructions).toContain('An empty effortLevels list advertises no levels; absent metadata means support is unknown.');
@@ -110,8 +123,8 @@ describe('session provisioning', () => {
     expect(instructions).toContain('--effort <low|medium|high|xhigh|max|auto>');
     expect(instructions).toContain('Omitting --effort or using --effort auto applies the same rules: same-runner workers inherit the parent\'s effort; workers on another runner leave effort to that runner.');
     expect(instructions).toContain('--runner, --model and --effort fill only the steps that leave those fields unset');
-    expect(instructions).toContain('--runner codex --effort high --context');
-    expect(instructions).toContain('Use high here only when the selected model advertises it and overrides are allowed.');
+    expect(instructions).toContain('--runner <runner> --effort <level> --context');
+    expect(instructions).toContain('Pass --effort only with a level the selected model advertises when overrides are allowed.');
   });
   it('teaches per-step settings when workflow models have no shared effort level', async () => {
     const { instructions } = (await provision())!;
@@ -153,17 +166,17 @@ describe('session provisioning', () => {
     expect(worker.instructions).toMatch(new RegExp(String.raw`You may start one shared-workspace Squawk worker at a time; destroy it before you start the next\. Run .* worker spawn --help first\. You cannot control peers`));
     expect(worker.instructions).not.toContain('You cannot spawn');
     expect(worker.instructions).toContain('wait --request'); expect(worker.instructions).toContain(f.parent.id); expect(worker.instructions).toContain('message reply');
-    // #505: a worker's questions go to its parent, which replies or asks the human.
-    expect(worker.instructions).toContain('Ask your parent with hsq message request; any question you raise goes to your parent too, never to a human.');
-    expect(worker.instructions).not.toContain('cezar_ask');
+    // hearsay-tools/squawk#4779: supervised workers (direct and sub-workers) notify their supervisor via cezar_ask.
+    expect(worker.instructions).toContain('Ask your parent with hsq message request, or raise a question with cezar_ask to notify your parent.');
     // hearsay-tools/cezarion#1327: a park notice quotes the worker's last message to its waiting parent.
     expect(worker.instructions).toContain(`Squawk tells your parent what you wait on and quotes your last message`);
     expect(worker.instructions).not.toContain(`Squawk sends you a notice`);
     const root = (await provision())!;
     expect(root.instructions).toContain(`Squawk sends you a notice from it naming what it waits on, at most one per wait; like any message it wakes you and closes no wait`);
     expect(root.instructions).not.toContain('Cezar tells your parent');
-    expect(root.instructions).toContain('Worker questions arrive as requests carrying a question');
-    expect(root.instructions).toContain('--request-id <question-id>');
+    expect(root.instructions).toContain('Supervised task questions arrive as inbox notices naming the task ID and ask sequence');
+    expect(root.instructions).toContain("answer <worker-id> --ask <askSeq> '<answer>'");
+    expect(root.instructions).toContain('Legacy routed questions still accept');
     // hearsay-tools/cezarion#1234: an open question takes the parent's own words.
     expect(root.instructions).toContain("one '<header>: <answer>' line per question (an option's label, or your own words for a question without options)");
     const granted = f.store.getRun(workerId)!.delegation!;
@@ -173,15 +186,14 @@ describe('session provisioning', () => {
     setRunStatus(f.store, workerId, RUN_STATUS.running);
     await expect(f.service.spawn(f.credentials.authenticate(worker.env.CEZ_DELEGATION_TOKEN!)!, { task: 'no', workspace: 'isolated', baseline: 'HEAD', requestId: randomUUID() }))
       .rejects.toMatchObject({ code: 'denied_scope', message: expect.stringContaining('Allowed: --workspace shared') });
-    // A worker another worker started: its parent is that worker, and its questions go by request message only.
+    // A worker another worker started: its parent is that worker, and its questions notify that worker too.
     const direct = f.store.getRun(workerId)!.delegation!;
     const supervisorRunId = randomUUID();
     f.store.commitDelegation([{ id: workerId, delegation: { ...direct, supervisorRunId } as typeof direct }]);
     f.store.updateRun(workerId, { supervisorRunId });
     const supervised = (await provision(workerId))!.instructions;
     expect(supervised).toContain(`Your parent run ID is ${supervisorRunId}.`);
-    expect(supervised).toContain('Send every question to your parent as a request with hsq message request and wait for its reply: no question card reaches your parent or a human.');
-    expect(supervised).not.toContain('any question you raise goes to your parent too');
+    expect(supervised).toContain('Ask your parent with hsq message request, or raise a question with cezar_ask to notify your parent.');
     f.store.commitDelegation([{ id: workerId, delegation: direct }]);
     f.store.updateRun(workerId, { supervisorRunId: f.parent.id });
     expect(root.instructions).toContain('Message, steer and diff apply to workers you started yourself; a worker that one of your workers started is reached through that worker.');

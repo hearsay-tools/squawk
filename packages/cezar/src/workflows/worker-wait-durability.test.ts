@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { RunStore } from '../runs/store.ts';
-import { controlledWire, fixtureUpdateRun, manager, parent, queuedWake, register, restart, root, semaphore, store, until, useWorkerWaitFixture, waitOf, lastWaitOf, worker } from './worker-wait-claude.testkit.ts';
+import { controlledWire, fixtureUpdateRun, manager, parent, queuedWake, register, restart, root, semaphore, spendWorkerBudget, store, until, useWorkerWaitFixture, waitOf, lastWaitOf, worker } from './worker-wait-claude.testkit.ts';
 import { blockRunWrites, readPersistedRuns, readPersistedText } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, WORKER_OUTCOME_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
@@ -26,6 +26,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     const p = await parent();
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id);
+    spendWorkerBudget(w.id);
     const wait = register(p.id, [w.id]);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
@@ -48,6 +49,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     const p = await parent();
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id);
+    spendWorkerBudget(w.id);
     const wait = register(p.id, [w.id]);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     store.persistence.flush();
