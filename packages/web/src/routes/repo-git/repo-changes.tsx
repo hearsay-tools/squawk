@@ -1,11 +1,13 @@
 import { FileDiffIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { ApiError } from '@/api/client'
 import { getRepoFile } from '@/api/client'
 import { useRepoChanges } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { DisclosureCount, MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { fileTextOf } from '@/components/diff/file-text'
 import { canPreviewMarkdown, Diff, type DiffHandle, type DiffMode } from '@/components/diff'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -22,8 +24,8 @@ import { AnimatedDiffStat } from '../task-git/git-toolbar'
  * toggles. No git action bar here: committing on the main tree is the CLI's business; the
  * cockpit's commit/push flows belong to task worktrees (task-changes.tsx).
  *
- * Below `md` the same rule as the task tab applies: unified forced, wrap still switchable, tree stacked above the diff — the
- * per-file sticky headers carry the names.
+ * Below `md` the same rule as the task tab applies: unified forced, wrap still switchable, and the
+ * tree folds into a closed bar above the diff — the per-file sticky headers carry the names.
  */
 export function RepoChangesSection() {
   const changes = useRepoChanges()
@@ -33,6 +35,8 @@ export function RepoChangesSection() {
   const [wrap, setWrap] = useState(true)
   const [preview, setPreview] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
+  // Below md the tree folds into one bar, closed, so the diff starts high on a phone.
+  const [mobileTreeOpen, setMobileTreeOpen] = useState(false)
   const diffRef = useRef<DiffHandle | null>(null)
 
   // A 409 is the server's answer ("not a git repository"), not an outage.
@@ -46,6 +50,8 @@ export function RepoChangesSection() {
 
   // Through the facade's handle, not the DOM — see the task Changes tab's note.
   const selectFile = (path: string) => {
+    // Fold first, so the scroll targets the layout the reader sees.
+    flushSync(() => setMobileTreeOpen(false))
     setSelected(path)
     diffRef.current?.scrollToPath(path)
   }
@@ -91,12 +97,18 @@ export function RepoChangesSection() {
           <CodeWorkbench
             className="gap-5 [--diff-sticky-top:0px] md:gap-0"
             treeSlot="changes-tree-pane"
-            treeClassName="overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-3.5 md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)]"
+            treeClassName="overflow-y-auto overscroll-contain rounded-xl border border-border bg-card md:sticky md:p-3.5 md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)]"
             tree={
-              <>
-                <h2 data-slot="changes-tree-heading" className="mb-3 border-b border-border pb-3 text-xs font-semibold">Changed files</h2>
+              <MobileDisclosure
+                slot="changes-tree-toggle"
+                open={mobileTreeOpen}
+                onOpenChange={setMobileTreeOpen}
+                title={<>Changed files <DisclosureCount count={files.length} /></>}
+                detail={selected}
+              >
+                <h2 data-slot="changes-tree-heading" className="mb-3 hidden border-b border-border pb-3 text-xs font-semibold md:block">Changed files</h2>
                 <ChangesTree root={tree} selected={selected} onSelect={selectFile} />
-              </>
+              </MobileDisclosure>
             }
           >
             <Diff

@@ -7,6 +7,7 @@ import { queryKeys, useAgentConfig, useAgentConfigFile, useHealth, usePutAgentCo
 import type { AgentConfigFile, AgentConfigListing, HealthResponse, Runner } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeEditor } from '@/components/code-editor'
+import { DisclosureCount, MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { DiscardChangesDialog } from '@/components/discard-changes-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -106,6 +107,7 @@ function AgentConfigView({
   // the discard confirmation (hearsay-tools/squawk#4381).
   const [dirty, setDirty] = useState(false)
   const [pendingPick, setPendingPick] = useState<(() => void) | null>(null)
+  const [navChoice, setNavChoice] = useState<boolean | null>(null)
   // A saved or default agent id that no runner registered falls back to the first pane.
   const agent = descriptors.find((d) => d.id === agentId) ?? descriptors[0]
   if (agent === undefined) return null
@@ -116,6 +118,10 @@ function AgentConfigView({
   const agentFiles = agentFileList(agent, listing)
   const selected = agentFiles.find((f) => f.id === selectedId) ?? defaultFile(agentFiles)
 
+  // Below md the file list folds into one bar while a file is open, so the editor starts high on a
+  // phone. A pick closes it; another agent starts closed again unless it has no file to open.
+  const navOpen = navChoice ?? selected === null
+
   const guarded = (pick: () => void) => {
     if (dirty) setPendingPick(() => pick)
     else pick()
@@ -125,9 +131,11 @@ function AgentConfigView({
     guarded(() => {
       setAgentId(id)
       setSelectedId(null)
+      setNavChoice(null)
     })
   }
   const pickFile = (id: string) => {
+    setNavChoice(false)
     // The open file again keeps its editor and edits; it only re-reads the grant.
     if (id === selected?.id) {
       void onOpenFile()
@@ -188,9 +196,21 @@ function AgentConfigView({
       )}
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
-        <nav data-slot="agent-config-nav" className="flex min-w-0 flex-col gap-5">
-          <AgentPane agent={agent} listing={listing} selectedId={selected?.id ?? null} onSelect={pickFile} />
-        </nav>
+        <div className="min-w-0">
+          <MobileDisclosure
+            slot="agent-config-nav-toggle"
+            open={navOpen}
+            onOpenChange={setNavChoice}
+            title={<>Config files <DisclosureCount count={agentFiles.length} /></>}
+            detail={selected?.label}
+            className="rounded-xl border border-border bg-card"
+            openClassName="mt-3 md:mt-0"
+          >
+            <nav data-slot="agent-config-nav" className="flex min-w-0 flex-col gap-5">
+              <AgentPane agent={agent} listing={listing} selectedId={selected?.id ?? null} onSelect={pickFile} />
+            </nav>
+          </MobileDisclosure>
+        </div>
         <div data-slot="agent-config-editor-pane" className="min-w-0">
           {selected ? (
             <FileEditor key={selected.id} file={selected} onDirtyChange={setDirty} />

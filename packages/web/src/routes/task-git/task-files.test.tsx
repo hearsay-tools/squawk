@@ -346,7 +346,7 @@ describe('the Files tab route', () => {
     stubFetch()
     renderFilesRoute('?path=hello.ts')
     await screen.findByRole('heading', { name: 'Worktree files' })
-    expect(pane().className).toBe('w-full shrink-0 rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto md:overscroll-contain md:w-(--workbench-tree)')
+    expect(pane().className).toBe('w-full shrink-0 rounded-xl border border-border bg-card md:sticky md:top-[var(--diff-sticky-top)] md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)] md:overflow-y-auto md:overscroll-contain md:p-3.5 md:w-(--workbench-tree)')
     expect(pane().style.getPropertyValue('--scroll-root-height')).toBe('')
   })
 
@@ -741,5 +741,53 @@ describe('the task\'s selected file on the Files tab', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain('snapshot'))
 
     expect(selectedFile('r1')).toBe('hello.ts')
+  })
+})
+
+describe('the Files tree on a phone (hearsay-tools/squawk#4852)', () => {
+  /** The disclosure bar and whether the tree it folds shows below md. */
+  function disclosure() {
+    const bar = document.querySelector<HTMLButtonElement>('[data-slot="files-tree-toggle"]')!
+    const body = document.getElementById(bar.getAttribute('aria-controls')!)!
+    return { bar, open: bar.getAttribute('aria-expanded') === 'true' && body.dataset.state === 'open' }
+  }
+  const detail = () => document.querySelector('[data-slot="files-tree-toggle-detail"]')?.textContent
+
+  it('keeps the tree open while no file is open, and folds it into a bar naming the file a pick opens', async () => {
+    stubFetch()
+    renderFilesRoute()
+    await waitFor(() => expect(treeButton('files-file', 'hello.ts')).not.toBeNull())
+    expect(disclosure().open).toBe(true)
+    expect(detail()).toBeUndefined()
+
+    await openFile('hello.ts')
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain("export const hi = 'world'"))
+    expect(disclosure().open).toBe(false)
+    expect(disclosure().bar.textContent).toContain('Worktree files')
+    expect(detail()).toBe('hello.ts')
+
+    fireEvent.click(disclosure().bar)
+    expect(disclosure().open).toBe(true)
+    await openFile('logo.png')
+    expect(disclosure().open).toBe(false)
+    await waitFor(() => expect(detail()).toBe('logo.png'))
+  })
+
+  it('starts closed on a link that names a file', async () => {
+    stubFetch()
+    renderFilesRoute('?path=hello.ts')
+    await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')).not.toBeNull())
+    expect(disclosure().open).toBe(false)
+    expect(detail()).toBe('hello.ts')
+  })
+
+  it('names an open published artifact by its name', async () => {
+    stubFetch({
+      'GET /api/v1/runs/r1/artifacts': () => jsonResponse({ artifacts: [SNAPSHOT] }),
+      'GET /api/v1/runs/r1/artifacts/report': () => jsonResponse({ type: 'file', path: 'decision.txt', source: 'artifact', size: 8, binary: false, tooLarge: false, content: 'snapshot', artifact: SNAPSHOT }),
+    })
+    renderFilesRoute('?artifact=report')
+    await waitFor(() => expect(detail()).toBe('decision.txt'))
+    expect(disclosure().open).toBe(false)
   })
 })
