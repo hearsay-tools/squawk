@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { workerOperationSchema, type WorkerOperation } from '@open-mercato/cezar-contract/delegation';
 import { runRecordSchema, type RunRecord } from '../runs/run-decode.ts';
-import { CredentialRegistry, type Caller } from './credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { authorizeSpawn, authorizeSpawnReplay, authorizeWorker } from './policy.ts';
 
 const projectId = 'project';

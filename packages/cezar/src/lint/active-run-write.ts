@@ -52,7 +52,7 @@ const OWNER_GROUPS: Record<string, OwnerGroup> = {
     types: ["SessionGroup", "ReadonlySetView"],
     getters: ["liveSession"],
     bindings: ["liveSession", "delegationSettings", "pendingPermissions", "accountBinding", "claudeLayout", "allowedTools", "bashAllowlist"],
-    fields: ["liveSession", "delegationSettings", "revokeDelegation", "revokeCiTools", "ciGeneration", "cancelled", "finishRequested", "interrupt", "cwd", "session", "pendingPermissions", "agentSessionError", "currentStepId", "sessionEverOpened", "releaseRepoRoot", "runner", "model", "modelIdentity", "effort", "agentProfile", "accountBinding", "systemPrompt", "allowedTools", "bashAllowlist", "provider", "profileId", "homePath", "claudeLayout", "kind", "statePath", "length", "size"],
+    fields: ["liveSession", "delegationSettings", "revokeLaunch", "revokeCiTools", "ciGeneration", "cancelled", "finishRequested", "interrupt", "cwd", "session", "pendingPermissions", "agentSessionError", "currentStepId", "sessionEverOpened", "releaseRepoRoot", "runner", "model", "modelIdentity", "effort", "agentProfile", "accountBinding", "systemPrompt", "allowedTools", "bashAllowlist", "provider", "profileId", "homePath", "claudeLayout", "kind", "statePath", "length", "size"],
   },
   usage: {
     owner: "usage-accounting.ts",

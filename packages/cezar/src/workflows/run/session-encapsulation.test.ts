@@ -92,12 +92,12 @@ it('owns frozen cloneable settings without freezing shared launch inputs', () =>
 it('starts with the old defaults and changes only the requested handles', () => {
   const group = createSessionGroup('/task');
   expect(group.cancelled).toBe(false);
-  for (const value of [group.delegationSettings, group.revokeDelegation, group.revokeCiTools, group.ciGeneration,
+  for (const value of [group.delegationSettings, group.revokeLaunch, group.revokeCiTools, group.ciGeneration,
     group.finishRequested, group.session, group.agentSessionError, group.currentStepId,
     group.sessionEverOpened, group.releaseRepoRoot]) expect(value).toBeUndefined();
   expect(group.interrupt()).toBeUndefined();
   const revoke = vi.fn();
-  group.installDelegationRevoker(revoke);
+  group.installLaunchRevoker(revoke);
   group.installCiRevoker(revoke);
   group.retainRepoRootRelease(revoke);
   group.beginCiGeneration('generation');
@@ -105,7 +105,7 @@ it('starts with the old defaults and changes only the requested handles', () => 
   group.changeWorkingDirectory('/worktree');
   group.requestFinish();
   group.cancel();
-  expect(group.revokeDelegation).toBe(revoke);
+  expect(group.revokeLaunch).toBe(revoke);
   expect(group.revokeCiTools).toBe(revoke);
   expect(group.releaseRepoRoot).toBe(revoke);
   expect(group.ciGeneration).toBe('generation');
@@ -113,11 +113,11 @@ it('starts with the old defaults and changes only the requested handles', () => 
   expect(group.cwd).toBe('/worktree');
   expect(group.finishRequested).toBe(true);
   expect(group.cancelled).toBe(true);
-  group.clearDelegationRevoker();
+  group.clearLaunchRevoker();
   group.clearCiRevoker();
   group.clearRepoRootRelease();
   expect(revoke).not.toHaveBeenCalled();
-  expect(group.revokeDelegation).toBeUndefined();
+  expect(group.revokeLaunch).toBeUndefined();
   expect(group.revokeCiTools).toBeUndefined();
   expect(group.releaseRepoRoot).toBeUndefined();
 });

@@ -129,7 +129,15 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     const a = project(semaphore);
     const b = project(semaphore);
     const revoke = vi.fn();
-    a.manager.setDelegationProvisioner(() => ({ env: {}, instructions: '', restrictCrossSessionMessaging: true, revoke }));
+    a.manager.setLaunchSession({
+      projectId: 'project',
+      session: {
+        url: 'http://127.0.0.1:12345/api/v1/delegation',
+        issueCredential: () => 'tok',
+        revokeCredential: revoke,
+        registerSessionSecret: () => {},
+      },
+    });
     const provision = vi.spyOn(controller, 'provision');
     const id = start(a, mode);
     await setupEntered;
@@ -196,13 +204,13 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
       steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
     setRunStatus(p.store, record.id, RUN_STATUS.waiting);
     const revokeCiTools = vi.fn();
-    const revokeDelegation = vi.fn();
+    const revokePreviousLaunch = vi.fn();
+    const revokeReplacementLaunch = vi.fn();
     const previous = createActiveRun({ cwd: p.root, pendingHumanAsk: false, autonomous: false });
     previous.liveSession.installCiRevoker(vi.fn());
-    previous.liveSession.installDelegationRevoker(vi.fn());
     const replacement = createActiveRun({ cwd: p.root, pendingHumanAsk: false, autonomous: false });
     replacement.liveSession.installCiRevoker(revokeCiTools);
-    replacement.liveSession.installDelegationRevoker(revokeDelegation);
+    replacement.liveSession.installLaunchRevoker(revokeReplacementLaunch);
     const active = new Map([[record.id, previous]]);
     const context = unused<RunModuleContext>('launch context', { store: p.store });
     const helper = unused<SessionHelperHost>('launch helper', { active,
@@ -211,11 +219,12 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     const toolsGate = new Promise<void>(resolve => { releaseTools = resolve; });
     let toolsEntered!: () => void;
     const entered = new Promise<void>(resolve => { toolsEntered = resolve; });
-    const delegation = unused<NonNullable<Awaited<ReturnType<LaunchPreambleHost['provisionSession']>>>>('delegation', { revoke: previous.liveSession.revokeDelegation! });
     const ciTools = { descriptor: unused<NonNullable<Awaited<ReturnType<LaunchPreambleHost['provisionCiSession']>>>['descriptor']>('CI descriptor'), env: {}, revoke: previous.liveSession.revokeCiTools! };
     const host: LaunchPreambleHost = {
-      provisionSession: () => delegation,
-      launchParts: async () => ({ env: {}, prompts: [] }),
+      launchParts: async (_runId, _env, _runner, cleanup) => {
+        cleanup.add(revokePreviousLaunch);
+        return { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup.revokeAll };
+      },
       provisionCiSession: async () => { toolsEntered(); await toolsGate; return ciTools; },
       launchStale: (...args) => launchStale(context, helper, ...args),
     };
@@ -226,14 +235,14 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     releaseTools();
     expect((await completion).stale).toBe(true);
     expect(previous.liveSession.revokeCiTools).toBeUndefined();
-    expect(previous.liveSession.revokeDelegation).toBeUndefined();
+    expect(previous.liveSession.revokeLaunch).toBeUndefined();
     expect(ciTools.revoke).toHaveBeenCalledTimes(1);
-    expect(delegation.revoke).toHaveBeenCalledTimes(1);
+    expect(revokePreviousLaunch).toHaveBeenCalledTimes(1);
     expect(active.get(record.id)).toBe(replacement);
     expect(replacement.liveSession.revokeCiTools).toBe(revokeCiTools);
-    expect(replacement.liveSession.revokeDelegation).toBe(revokeDelegation);
+    expect(replacement.liveSession.revokeLaunch).toBe(revokeReplacementLaunch);
     expect(revokeCiTools).not.toHaveBeenCalled();
-    expect(revokeDelegation).not.toHaveBeenCalled();
+    expect(revokeReplacementLaunch).not.toHaveBeenCalled();
     expect(p.store.getRun(record.id)).toEqual(before);
     expect(launches).not.toHaveBeenCalled();
   });
@@ -246,17 +255,17 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     const before = structuredClone(p.store.getRun(record.id));
     const state = createActiveRun({ cwd: p.root, pendingHumanAsk: false, autonomous: false });
     const replacement = createActiveRun({ cwd: p.root, pendingHumanAsk: false, autonomous: false });
-    const revokeCiTools = vi.fn(), revokeDelegation = vi.fn();
+    const revokeCiTools = vi.fn(), revokeLaunch = vi.fn();
     replacement.liveSession.installCiRevoker(revokeCiTools);
-    replacement.liveSession.installDelegationRevoker(revokeDelegation);
+    replacement.liveSession.installLaunchRevoker(revokeLaunch);
     const workerStopped = vi.fn(() => { throw new Error('replacement must short-circuit stopped reads'); });
     expect(staleContinuationDisposition(replacement, state, workerStopped)).toBe('replaced');
     expect(workerStopped).not.toHaveBeenCalled();
     expect(replacement.liveSession.revokeCiTools).toBe(revokeCiTools);
-    expect(replacement.liveSession.revokeDelegation).toBe(revokeDelegation);
+    expect(replacement.liveSession.revokeLaunch).toBe(revokeLaunch);
     expect(p.store.getRun(record.id)).toEqual(before);
     expect(revokeCiTools).not.toHaveBeenCalled();
-    expect(revokeDelegation).not.toHaveBeenCalled();
+    expect(revokeLaunch).not.toHaveBeenCalled();
     expect(launches).not.toHaveBeenCalled();
   });
 
@@ -282,8 +291,16 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
   // delegation the launch was given: Stop and `dropActive` do not reach it here.
   it.each(modes)('%s holds the launch when a root Finish arrives during setup, and revokes what it provisioned', async mode => {
     const p = project(new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }));
-    const revokeDelegation = vi.fn();
-    p.manager.setDelegationProvisioner(() => ({ env: {}, instructions: '', restrictCrossSessionMessaging: true, revoke: revokeDelegation }));
+    const revokeLaunch = vi.fn();
+    p.manager.setLaunchSession({
+      projectId: 'project',
+      session: {
+        url: 'http://127.0.0.1:12345/api/v1/delegation',
+        issueCredential: () => 'tok',
+        revokeCredential: revokeLaunch,
+        registerSessionSecret: () => {},
+      },
+    });
     const provision = controller.provision.bind(controller);
     let revokeCiTools: Mock<() => void> | undefined;
     vi.spyOn(controller, 'provision').mockImplementation(register => {
@@ -300,7 +317,7 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     await Promise.race([completion, launchEntered]);
     expect(launches.mock.calls.length).toBe(0);
     expect(revokeCiTools).toHaveBeenCalled();
-    expect(revokeDelegation).toHaveBeenCalledTimes(1);
+    expect(revokeLaunch).toHaveBeenCalledTimes(1);
     expect(p.store.getRun(id)?.status).toBe('queued');
     expect(p.store.getRun(id)?.steps.find(step => step.id === stepId)?.status).toBe('pending');
     // Held in the queue for the Finish, with no live session or active slot left behind.

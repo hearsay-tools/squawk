@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { afterEach, expect, vi } from 'vitest';
-import { CredentialRegistry, type Caller } from '../delegation/credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { bookkeeping, delegatingParent, eventCheckpoint, fixtureUpdateRun, manager, parent, restart, root, store, until, useWorkerWaitFixture, worker } from './worker-wait-claude.testkit.ts';
 import { setRunStatus, hasPendingAsk } from '../runs/run-store.testkit.ts';
@@ -38,7 +38,7 @@ export async function steeringParent(task = 'mock:hold') {
     return p;
   }
 
-export async function parentAtLastSlot(service: DelegationService, callerFor: (id: string) => import('../delegation/credentials.ts').Caller, parentId: string) {
+export async function parentAtLastSlot(service: DelegationService, callerFor: (id: string) => import('../core/session-credentials.ts').Caller, parentId: string) {
     const now = new Date().toISOString();
     fixtureUpdateRun(parentId, { agentInputs: Array.from({ length: 31 }, () => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: parentId, text: 'queued', createdAt: now })) });
     const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner: 'claude', steps: [] });

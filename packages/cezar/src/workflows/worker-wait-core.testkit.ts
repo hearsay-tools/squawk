@@ -30,7 +30,7 @@ import { RunStore } from '../runs/store.ts';
 import { formatTimeline, terminal, until, waitOf, workerEntryOf } from './worker-wait-timeline.testkit.ts';
 export { deliveredBesideWorkerMessages, formatTimeline, lastWaitOf, terminal, until, waitOf, workerEntryOf } from './worker-wait-timeline.testkit.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
-import { CredentialRegistry, type Caller } from '../delegation/credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { collectWorkerEvidence } from '../delegation/results.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';

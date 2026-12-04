@@ -16,8 +16,8 @@ import '../core/created-runners.testkit.ts';
 import { fixture } from '../delegation/service.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { createDelegationRoutes } from '../delegation/routes.ts';
-import { createDelegationApp, startDelegationTransport } from '../delegation/transport.ts';
+import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from '../delegation/routes.ts';
+import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
 import { createApp } from '../server/server.ts';
@@ -27,7 +27,8 @@ sealTestRunners(claudeRunner, codexRunner, piRunner);
 
 describe('cez discover', () => {
   let f: ReturnType<typeof fixture>;
-  let privateTransport: Awaited<ReturnType<typeof startDelegationTransport>>;
+  let privateTransport: SessionTransport;
+  let privateUrl: string;
   let server: ServerType;
   let origin: string;
   let output: string[];
@@ -43,14 +44,15 @@ describe('cez discover', () => {
     server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
     await new Promise<void>(resolve => server.once('listening', resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    privateTransport = await startDelegationTransport(createDelegationApp(createDelegationRoutes(f.service, f.credentials)));
+    privateTransport = await startSessionTransport();
+    privateUrl = privateTransport.mount(DELEGATION_ROUTE_PREFIX, createDelegationRoutes(f.service, f.credentials)).url;
   });
   afterEach(async () => {
     await privateTransport?.close();
     if (server) { if ('closeAllConnections' in server) server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs();
   });
-  const env = () => ({ CEZ_DELEGATION_URL: privateTransport.url, CEZ_DELEGATION_TOKEN: f.token });
+  const env = () => ({ CEZ_DELEGATION_URL: privateUrl, CEZ_DELEGATION_TOKEN: f.token });
   const run = (args: string[], environment: NodeJS.ProcessEnv = {}) => runDiscoverCommand(args, environment, { stdout: line => output.push(line), discover: async () => ({ origin, projectId: 'default', api: `${origin}/api/v1/p/default` }) });
   const last = () => JSON.parse(output.at(-1)!);
   it('gives operators and parents the same model rows, preserving unknown versus empty effort metadata', async () => {
@@ -77,7 +79,7 @@ describe('cez discover', () => {
     expect(last()).toMatchObject({ runner: 'pi', models: [], source: 'unavailable', reason: expect.any(String) });
   });
   it('never falls back to the cockpit on stale or partial delegation credentials', async () => {
-    for (const bad of [{ ...env(), CEZ_DELEGATION_TOKEN: 'x'.repeat(43) }, { CEZ_DELEGATION_URL: privateTransport.url }, { CEZ_DELEGATION_TOKEN: f.token }]) {
+    for (const bad of [{ ...env(), CEZ_DELEGATION_TOKEN: 'x'.repeat(43) }, { CEZ_DELEGATION_URL: privateUrl }, { CEZ_DELEGATION_TOKEN: f.token }]) {
       expect(await run(['runners'], bad)).not.toBe(0);
       expect(last()).not.toHaveProperty('runners');
       expect(output.at(-1)).not.toContain(f.token);
@@ -103,7 +105,7 @@ describe('cez discover', () => {
   // so it refuses; a worktree setup command (task id, no endpoint) still reaches the cockpit.
   it('refuses a task session that holds the endpoint alone, and lets a setup command use the cockpit', async () => {
     const discover = vi.fn(async () => ({ origin, projectId: 'default', api: `${origin}/api/v1` }));
-    expect(await runDiscoverCommand(['runners'], { CEZ_TASK_ID: 'task', CEZ_DELEGATION_URL: privateTransport.url }, { stdout: line => output.push(line), discover })).toBe(2);
+    expect(await runDiscoverCommand(['runners'], { CEZ_TASK_ID: 'task', CEZ_DELEGATION_URL: privateUrl }, { stdout: line => output.push(line), discover })).toBe(2);
     expect(last()).toMatchObject({ code: 'unavailable_transport' });
     expect(discover).not.toHaveBeenCalled();
     expect(await runDiscoverCommand(['runners'], { CEZ_TASK_ID: 'task' }, { stdout: line => output.push(line), discover })).toBe(0);

@@ -14,7 +14,7 @@ describe('createActiveRun', () => {
     expect(state.waitIdentity.ciTurnId).toBeUndefined();
     expect(state.autosave.autosaveTimer).toBeUndefined();
     expect(state.liveSession.delegationSettings).toBeUndefined();
-    expect(state.liveSession.revokeDelegation).toBeUndefined();
+    expect(state.liveSession.revokeLaunch).toBeUndefined();
     expect(state.liveSession.interrupt()).toBeUndefined();
     expect([...state.liveSession.pendingPermissions]).toEqual([]);
     // No native subagent is known before a session reports one (hearsay-tools/cezarion#2431).

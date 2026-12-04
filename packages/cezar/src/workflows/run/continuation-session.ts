@@ -23,7 +23,8 @@ import { clearIdleTimer } from './input-timers.ts';
 import * as inputReceipts from './input-receipts.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { RunSettlement } from './run-settlement.ts';
-import type { SessionTurn, ContinuationSessionLaunch, ContinuationClose, LaunchDelegation, LaunchCiTools } from './types.ts';
+import type { SessionTurn, ContinuationSessionLaunch, ContinuationClose, LaunchCiTools } from './types.ts';
+import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import type { AgentRunner, AgentSession } from '../../core/agent-runner.ts';
 import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import { seedHandoffFile } from '../../handoff.ts';
@@ -507,7 +508,7 @@ export class ContinuationSession {
     state.liveSession.recordSessionError(undefined);
     if (this.sharedHost.workerExecutionStopped(runId)) { state.liveSession.cancel(); throw new Error('Worker stopped before launch'); }
     const launch = await launchPreamble(this.launchPreambleHost, runId, state, settings.profile.env, backend);
-    const { delegation, launchParts, ciTools } = launch;
+    const { launchParts, ciTools } = launch;
     // Stop/Finish can arrive while the local tool controller is starting.
     if (launch.stale) {
       this.settleStaleContinuationLaunch(runId, stepId, state, { stepId, sessionId, backend, prompt, images });
@@ -524,9 +525,9 @@ export class ContinuationSession {
     }
     state.inputState.declareDelivery(inputDeliveryOf(runner)); state.inputState.resetUnreadInputs(); state.inputState.resetEarlyConsumption();
     const session = this.startContinuationSession(runId, state, runner, {
-      stepId, sessionId, prompt, setupNote, opening, skills, settings, delegation, launchParts, ciTools,
+      stepId, sessionId, prompt, setupNote, opening, skills, settings, launchParts, ciTools,
     }, onEvent, turn, sink);
-    return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, delegation, ciTools });
+    return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
   }
 
   /** Resolve the Continue step's fallback skill. When a recorded `skillPath` disappeared from the
@@ -580,7 +581,7 @@ export class ContinuationSession {
     turn: SessionTurn,
     sink: UiEventSink,
   ): AgentSession {
-    const { delegation, ciTools, opening, skills, settings, launchParts } = launch;
+    const { ciTools, opening, skills, settings, launchParts } = launch;
     let session: AgentSession | undefined;
     try {
       const resume = launch.sessionId !== undefined;
@@ -601,7 +602,7 @@ export class ContinuationSession {
           : undefined
       );
       const continuationTail = sessionEvents.launchSystemTail(this.context, this.sharedHost, {
-        extraSystemPrompt: settings.extraSystemPrompt, delegation, launchParts,
+        extraSystemPrompt: settings.extraSystemPrompt, launchParts,
         ciTools, handoffInjected: resumed.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
       });
       session = startManagedSession(runner,
@@ -620,10 +621,10 @@ export class ContinuationSession {
           cwd: state.liveSession.cwd,
           toolGrant: settings.toolGrant,
           ...sessionEvents.launchSessionEnvironment(join(runDataDir(this.context.dataDir, runId), 'runs'), {
-            profileEnv: settings.profile.env, launchParts, delegation, ciTools,
+            profileEnv: settings.profile.env, launchParts, ciTools,
           }),
           ...(ciTools ? { squawkTools: ciTools.descriptor } : {}),
-          ...(delegation ? { restrictCrossSessionMessaging: delegation.restrictCrossSessionMessaging } : {}),
+          ...(launchParts.restrictCrossSessionMessaging ? { restrictCrossSessionMessaging: true } : {}),
           model: settings.backendModel,
           effort: settings.effort,
           sessionId: launch.sessionId,
@@ -634,7 +635,12 @@ export class ContinuationSession {
         event => onEvent(event, session),
         inputReceipts.inputReceiptCallbacks(this.context, this.inputReceiptHost, this.inputReceiptSteps, runId, state, () => session, turn, sink, true),
       );
-    } catch (error) { ciTools?.revoke(); state.liveSession.clearCiRevoker(); delegation?.revoke(); state.liveSession.clearDelegationRevoker(); throw error; }
+    } catch (error) {
+      ciTools?.revoke(); state.liveSession.clearCiRevoker();
+      launchParts.revokeAll();
+      if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
+      throw error;
+    }
     return session;
   }
 
@@ -645,7 +651,7 @@ export class ContinuationSession {
     stepId: string;
     sink: UiEventSink;
     turn: SessionTurn;
-    delegation: LaunchDelegation;
+    launchParts: ResolvedLaunchParts;
     ciTools: LaunchCiTools;
   }): Promise<void> {
     const { stepId, sink, turn } = launch;
@@ -678,7 +684,7 @@ export class ContinuationSession {
       if (preserveRunAfterDisposal(this.context.store, this.context.disposed, runId, state)) return;
       this.runSettlement.settleFailedContinuation(runId, state, stepId, sink, turn, err);
     } finally {
-      await this.releaseContinuationSession(runId, state, launch.delegation, launch.ciTools, close);
+      await this.releaseContinuationSession(runId, state, launch.launchParts, launch.ciTools, close);
     }
   }
 
@@ -687,12 +693,13 @@ export class ContinuationSession {
   private async releaseContinuationSession(
     runId: string,
     state: ActiveRun,
-    delegation: LaunchDelegation,
+    launchParts: ResolvedLaunchParts | undefined,
     ciTools: LaunchCiTools,
     close: ContinuationClose,
   ): Promise<void> {
     ciTools?.revoke(); state.liveSession.clearCiRevoker();
-    delegation?.revoke(); state.liveSession.clearDelegationRevoker();
+    launchParts?.revokeAll();
+    if (launchParts && state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
     this.host.recordUsagePeaks(runId);
     clearIdleTimer(state);
     clearAutosaveTimer(state);

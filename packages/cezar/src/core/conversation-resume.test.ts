@@ -3,7 +3,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from './session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';

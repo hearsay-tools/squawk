@@ -2,7 +2,7 @@ import { hc, type InferResponseType } from 'hono/client';
 import type { ExtractSchema } from 'hono/types';
 import type { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import type { DelegationApp } from '../delegation/transport.ts';
+import type { DelegationApp } from '../delegation/routes.ts';
 import type { AppType } from './app-type.ts';
 import type { workerListPageSchema, workerListQuerySchema, discoveryRequestSchema, discoveryResponseSchema, conversationSendRequestSchema, conversationSendResultSchema, conversationInspectRequestSchema, conversationInspectResultSchema, conversationCancelRequestSchema, inboxReserveResultSchema, inboxReceiptRequestSchema, inboxReceiptResultSchema, requestOutcomeSchema, requestWaitRequestSchema, workerCollectedResultSchema, workerCancelWaitRequestSchema, delegationCancelWaitResultSchema, runRelationshipsSchema, runIdParamSchema, workerSpawnResultSchema, workerInspectionSchema, workerSteerResultSchema, workerStopResultSchema, workerDestroyResultSchema, workerDiffSchema, delegationWaitResultSchema, peerWaitRequestSchema, workerSpawnRequestSchema, workerWaitRequestSchema, workerParamsSchema, workerSteerRequestSchema, workerEmptyRequestSchema, workerDestroyRequestSchema } from '@open-mercato/cezar-contract';
 

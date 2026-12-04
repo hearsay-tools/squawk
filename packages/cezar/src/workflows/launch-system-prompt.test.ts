@@ -26,6 +26,9 @@ import { registryEntry } from '../workspace/registry-entry.ts';
 import { agentWebhooks } from '../workspace/webhooks.ts';
 import type { RunManager } from './run.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
+import { registeredLaunchParts } from '../core/launch-registry.ts';
+import { delegationInstructions } from '../delegation/provision.ts';
+import { launchRunSnapshot } from './run/launch-context.ts';
 import type { WorkflowDef } from './types.ts';
 
 const run = promisify(execFile);
@@ -63,7 +66,6 @@ sealTestRunners();
 const DIVIDER = '\n\n---\n\n';
 const SKILL = { name: 'pin', description: 'Pins the composed system prompt.', body: 'Follow the pinned playbook.' };
 const EXTRA = 'Extra system prompt part.';
-const DELEGATION = 'Delegation instructions part.';
 const WORKFLOW: WorkflowDef = { name: 'pinned', source: 'built-in', steps: [{ id: 'task', skill: SKILL.name, prompt: '{{task}}' }] };
 
 /**
@@ -104,8 +106,17 @@ describe('launch system prompt at both sites (#1632)', () => {
       id: SKILL.name, name: SKILL.name, description: SKILL.description, scope: 'repo',
       path: join(repoRoot, '.ai/skills', SKILL.name, 'SKILL.md'),
     }]) });
+    let issued = 0;
     manager.setCockpitAddress({ origin: 'http://127.0.0.1:5555', projectId });
-    manager.setDelegationProvisioner(() => ({ env: {}, instructions: DELEGATION, restrictCrossSessionMessaging: true, revoke: () => {} }));
+    manager.setLaunchSession({
+      projectId,
+      session: {
+        url: 'http://127.0.0.1:5556/api/v1/delegation',
+        issueCredential: () => `session-token-${++issued}`,
+        revokeCredential: () => {},
+        registerSessionSecret: () => {},
+      },
+    });
   });
 
   afterEach(async () => {
@@ -134,7 +145,7 @@ describe('launch system prompt at both sites (#1632)', () => {
   }
 
   /** A fresh run, then a Continue of its session: the two launch sites, in that order. */
-  async function startAndContinue(): Promise<[AgentRunSpec, AgentRunSpec]> {
+  async function startAndContinue(): Promise<[string, AgentRunSpec, AgentRunSpec]> {
     const record = manager!.startRun(WORKFLOW, { task: 'do it', worktree: false, runner: 'claude', systemPrompt: EXTRA });
     const opening = await specAt(0);
     // bound: the runner has returned; wait for public settlement before Continue.
@@ -150,23 +161,31 @@ describe('launch system prompt at both sites (#1632)', () => {
       expect(manager!.isActive(record.id)).toBe(false);
       expect(store.getRun(record.id)?.status).toBe('done');
     }, { timeout: 15_000 });
-    return [opening, continued];
+    return [record.id, opening, continued];
   }
 
   /** The system parts, as the spec's own environment and tools make them. */
-  async function tail(spec: AgentRunSpec, handoffInjected = true): Promise<string[]> {
+  async function tail(spec: AgentRunSpec, runId: string, handoffInjected = true): Promise<string[]> {
     const webhooks = agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(await registryEntry(projectId, repoRoot, testHome())));
+    const delegation = delegationInstructions(launchRunSnapshot(store, runId)!, 'claude', true);
     return [
-      EXTRA, DELEGATION, automationsPrompt(automationCliCommand()), webhooks!,
+      EXTRA, delegation, automationsPrompt(automationCliCommand()), webhooks!,
       artifactInstructions(spec.env?.CEZ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
     ];
   }
 
   it('a fresh step and a Continue compose every system part in order', async () => {
-    const [opening, continued] = await startAndContinue();
-    for (const part of await tail(opening)) expect(part.trim()).not.toBe('');
-    expect(opening.systemPrompt).toBe((await tail(opening, true)).join(DIVIDER));
-    expect(continued.systemPrompt).toBe((await tail(continued, false)).join(DIVIDER));
+    const partIds = registeredLaunchParts().map(part => part.id);
+    expect(partIds.indexOf('core:session-credential')).toBeGreaterThanOrEqual(0);
+    expect(partIds.indexOf('core:session-credential')).toBeLessThan(partIds.indexOf('delegation:instructions'));
+    const [runId, opening, continued] = await startAndContinue();
+    expect(opening.env?.CEZ_DELEGATION_TOKEN).toBe('session-token-1');
+    expect(continued.env?.CEZ_DELEGATION_TOKEN).toBe('session-token-2');
+    expect(opening.restrictCrossSessionMessaging).toBe(true);
+    expect(continued.restrictCrossSessionMessaging).toBe(true);
+    for (const part of await tail(opening, runId)) expect(part.trim()).not.toBe('');
+    expect(opening.systemPrompt).toBe((await tail(opening, runId, true)).join(DIVIDER));
+    expect(continued.systemPrompt).toBe((await tail(continued, runId, false)).join(DIVIDER));
     expect(opening.skill).toMatchObject({ id: SKILL.name, args: 'do it' });
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
@@ -178,8 +197,8 @@ describe('launch system prompt at both sites (#1632)', () => {
 
   it('an in-thread Continue carries the native trigger and context only as a fresh-session fallback', async () => {
     launched.resume = 'in-thread';
-    const [, continued] = await startAndContinue();
-    expect(continued.systemPrompt).toBe((await tail(continued, false)).join(DIVIDER));
+    const [runId, , continued] = await startAndContinue();
+    expect(continued.systemPrompt).toBe((await tail(continued, runId, false)).join(DIVIDER));
     expect(continued.resumeFallbackSystemPrompt).toBeUndefined();
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });

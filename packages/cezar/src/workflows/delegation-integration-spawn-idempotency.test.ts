@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { testHome } from '../home/test-home.testkit.ts';
 import { runWorkerCommand } from '../delegation/cli.ts';
-import { CredentialRegistry } from '../delegation/credentials.ts';
-import { createDelegationRoutes } from '../delegation/routes.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
+import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from '../delegation/routes.ts';
 import { DelegationService, type DelegationManager } from '../delegation/service.ts';
-import { createDelegationApp, startDelegationTransport } from '../delegation/transport.ts';
+import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
@@ -30,7 +30,7 @@ sealTestRunners(claudeRunner, codexRunner);
 // The manager is a fake: a spawn only selects the worker's settings and enqueues the accepted run.
 
 let root: string, store: RunStore, credentials: CredentialRegistry, unregister: () => void;
-let transport: Awaited<ReturnType<typeof startDelegationTransport>>, env: NodeJS.ProcessEnv;
+let transport: SessionTransport, env: NodeJS.ProcessEnv;
 let selections: Array<{ backend?: string | undefined }>, enqueued: string[];
 
 function fakeManager(): DelegationManager {
@@ -58,8 +58,9 @@ beforeEach(async () => {
   const service = new DelegationService();
   unregister = service.registerProject({ home: testHome(), id: 'integration', root, store, manager: fakeManager() });
   credentials = new CredentialRegistry();
-  transport = await startDelegationTransport(createDelegationApp(createDelegationRoutes(service, credentials)));
-  env = { HSQ_DELEGATION_URL: transport.url, HSQ_DELEGATION_TOKEN: credentials.issue('integration', parent.id, randomUUID()) };
+  transport = await startSessionTransport();
+  const { url } = transport.mount(DELEGATION_ROUTE_PREFIX, createDelegationRoutes(service, credentials));
+  env = { HSQ_DELEGATION_URL: url, HSQ_DELEGATION_TOKEN: credentials.issue('integration', parent.id, randomUUID()) };
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 

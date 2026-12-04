@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parityRunners } from '../core/parity-classes.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { groupHolder, orphanedGroupHolder, nonDumpableHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';

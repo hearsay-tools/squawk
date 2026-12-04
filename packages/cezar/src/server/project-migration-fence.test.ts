@@ -22,7 +22,7 @@ import { AutomationStore } from '../features/automations/store.ts';
 import { AutomationCoordinator } from '../features/automations/coordinator.ts';
 import { rebaselineIdleAutomations } from '../features/automations/task-template.ts';
 import { publishArtifact } from '../task-files/artifact-kind.ts';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { createDelegationRoutes } from '../delegation/routes.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { ProjectAutomationScheduler, WorkspaceAutomationScheduler } from '../features/automations/scheduler.ts';

@@ -16,7 +16,7 @@ import { groupHolder, nonDumpableHolder, readableHolder } from '../delegation/no
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { agentTmpDir } from '../runs/agent-tmpdir.ts';
 import { processStartToken } from '../core/process-stat.ts';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { manager, store, root, worker, until, semaphore, executions, bookkeeping, reopenRuntime, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 import { workerCleanups } from '../delegation/worker-cleanup.ts';

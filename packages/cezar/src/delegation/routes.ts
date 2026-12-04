@@ -8,7 +8,7 @@ import { conversationSendRequestSchema, conversationInspectRequestSchema, conver
 import { workerListQuerySchema, workerCancelWaitRequestSchema, workerSpawnRequestSchema, workerSteerRequestSchema, workerWaitRequestSchema, workerParamsSchema, workerSummaryRequestSchema, workerEmptyRequestSchema, workerDestroyRequestSchema, peerWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../server/validators.ts';
 import { isLoopbackHostHeader } from '../server/capabilities.ts';
-import { CredentialRegistry, type Caller } from './credentials.ts';
+import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import type { DelegationService } from './service.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
@@ -83,3 +83,8 @@ export function createDelegationRoutes(service: DelegationService, credentials: 
     .get('/:workerId/diff', paramZodValidator(workerParamsSchema, invalid), async c => c.json(await service.diff(c.get('caller'), c.req.valid('param')), 200));
 }
 export type DelegationRoutes = ReturnType<typeof createDelegationRoutes>;
+export const DELEGATION_ROUTE_PREFIX = '/api/v1/delegation';
+export function createDelegationApp(routes: DelegationRoutes) {
+  return new Hono().route(DELEGATION_ROUTE_PREFIX, routes);
+}
+export type DelegationApp = ReturnType<typeof createDelegationApp>;

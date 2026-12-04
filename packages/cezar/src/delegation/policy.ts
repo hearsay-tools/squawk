@@ -4,7 +4,7 @@ import type { WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import type { RunRecord } from '../runs/store.ts';
 import { familyRecordOf, finishing, grantsOf, historyDeleting, holdsOperation, mayOperate, maySpawn, receiptsOf, receiptSupervisorId, type Lookup } from '../runs/task-rights.ts';
-import { isAuthenticatedCaller, type Caller } from './credentials.ts';
+import { isAuthenticatedCaller, type Caller } from '../core/session-credentials.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from './capacity.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
 export { NO_SPAWN_GRANT } from './capacity.ts';

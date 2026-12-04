@@ -1,8 +1,9 @@
+import '../built-in-launch-parts.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import type { Caller } from './credentials.ts';
+import type { Caller } from '../core/session-credentials.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';

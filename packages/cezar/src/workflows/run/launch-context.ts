@@ -1,11 +1,22 @@
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
-import { atStepOpen, atContinue } from './launch-read-resolver.ts';
-import type { DelegationProvisioner } from '../../delegation/provision.ts';
+import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { handoffPath, refreshHandoffRecords } from '../../handoff.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
 import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
-import { resolveLaunchParts, type LaunchCockpitAddress, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
+import {
+  resolveLaunchParts,
+  type LaunchCleanup,
+  type LaunchCockpitAddress,
+  type LaunchRunSnapshot,
+  type LaunchSessionHandle,
+  type ResolvedLaunchParts,
+} from '../../core/launch-registry.ts';
+import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
+import { maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
+import { supervisedRunsOf } from '../../runs/supervised.ts';
+import { openCompletionRequests } from '../completion-policy.ts';
+import type { RunStore } from '../../runs/store.ts';
 import { buildSessionContext, formatSessionContextReport, type SessionContext } from '../../session-context.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
@@ -13,11 +24,18 @@ import type { RunModuleContext } from './types.ts';
 type LaunchContext = Pick<RunModuleContext, 'store' | 'repoRoot' | 'dataDir' | 'home'>;
 type CockpitAddress = { origin: string; projectId: string } | undefined;
 
+/** Per-project private session listener handle attached to a RunManager. */
+export interface LaunchSessionAttachment {
+  readonly projectId: string;
+  readonly session: LaunchSessionHandle;
+  ensureRootDelegation?(runId: string): void;
+}
+
 export interface LaunchSettingsHost {
   active: ReadonlyMap<string, ActiveRun>;
   setCockpit(address: CockpitAddress): void;
-  delegationProvisioner(): DelegationProvisioner | undefined;
-  setProvisioner(provisioner: DelegationProvisioner | undefined): void;
+  launchSession(): LaunchSessionAttachment | undefined;
+  setLaunchSession(attachment: LaunchSessionAttachment | undefined): void;
   historyDeletionPending(runId: string): boolean;
 }
 
@@ -47,11 +65,61 @@ export function agentEnvForStep(...args: Parameters<typeof atStepOpen.agentEnvFo
   return reads.agentEnvForStep(...args);
 }
 
-/** The registered launch parts for one launch: their env and system-prompt parts, read when a
- *  session starts. `env` is the step's profile env, which each part can read. */
-export function launchParts({ repoRoot, dataDir, home }: LaunchContext, cockpit: CockpitAddress, runId: string, env: Readonly<Record<string, string>>): Promise<ResolvedLaunchParts> {
+/** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
+export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnapshot | undefined {
+  const run = store.getRun(runId);
+  if (!run) return undefined;
+  const open = openCompletionRequests(store, run.id);
+  const supervisorRunId = supervisorIdOf(run);
+  const recordedRunner = atTaskHead.recordedRunner(run);
+  return Object.freeze({
+    id: run.id,
+    ...(supervisorRunId === undefined ? {} : { supervisorRunId }),
+    ...(recordedRunner === undefined ? {} : { runner: recordedRunner }),
+    allowWorkers: workersAllowed(run),
+    allowMessaging: messagingAllowed(run),
+    hasSupervisedTasks: supervisedRunsOf(store, run.id).length > 0,
+    ...(run.delegation === undefined ? {} : { delegationRole: run.delegation.role }),
+    hasOpenCompletionRequests: open.sent.length + open.incoming.length > 0,
+    hasReceipts: run.delegation?.role === 'root' && run.delegation.receipts.length > 0,
+    ...(run.delegation?.role === 'worker' ? { workspace: run.delegation.workspace } : {}),
+    maySpawn: maySpawn(run),
+    supervisedByFamilyRecord: supervisedByFamilyRecord(run),
+  });
+}
+
+/** The registered launch parts for one launch: their env, system-prompt parts, cross-session
+ *  restriction and cleanup revokers, read when a session starts. `env` is the step's profile env,
+ *  which each part can read. */
+export function launchParts(
+  { store, repoRoot, dataDir, home }: LaunchContext,
+  host: Pick<LaunchSettingsHost, 'launchSession' | 'historyDeletionPending'>,
+  cockpit: CockpitAddress,
+  runId: string,
+  env: Readonly<Record<string, string>>,
+  runner?: string,
+  cleanup?: LaunchCleanup,
+): Promise<ResolvedLaunchParts> {
   const address: LaunchCockpitAddress = cockpit ? { origin: cockpit.origin, projectId: cockpit.projectId } : undefined;
-  return resolveLaunchParts({ runId, dataDir, repoRoot, home, cockpit: address, env });
+  const attachment = host.historyDeletionPending(runId) ? undefined : host.launchSession();
+  const projectId = attachment?.projectId ?? address?.projectId;
+  const run = launchRunSnapshot(store, runId);
+  const ensureRootDelegation = attachment?.ensureRootDelegation
+    ? () => attachment.ensureRootDelegation?.(runId)
+    : undefined;
+  return resolveLaunchParts({
+    runId,
+    dataDir,
+    repoRoot,
+    home,
+    cockpit: address,
+    env,
+    ...(runner === undefined ? {} : { runner }),
+    ...(projectId === undefined ? {} : { projectId }),
+    ...(attachment ? { session: attachment.session } : {}),
+    ...(run ? { run } : {}),
+    ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
+  }, cleanup ? { cleanup } : {});
 }
 
 /**
@@ -109,18 +177,10 @@ export function cockpitAddress(cockpit: CockpitAddress): CockpitAddress {
   return cockpit ? { ...cockpit } : undefined;
 }
 
-export function setDelegationProvisioner(host: LaunchSettingsHost, provisioner: DelegationProvisioner): () => void {
-  host.setProvisioner(provisioner);
+export function setLaunchSession(host: LaunchSettingsHost, attachment: LaunchSessionAttachment): () => void {
+  host.setLaunchSession(attachment);
   return () => {
-    if (host.delegationProvisioner() === provisioner) host.setProvisioner(undefined);
-    for (const state of host.active.values()) { state.liveSession.revokeDelegation?.(); state.liveSession.clearDelegationRevoker(); }
+    if (host.launchSession() === attachment) host.setLaunchSession(undefined);
+    for (const state of host.active.values()) { state.liveSession.revokeLaunch?.(); state.liveSession.clearLaunchRevoker(); }
   };
-}
-
-export function provisionSession(host: LaunchSettingsHost, runId: string, state: ActiveRun, runner?: string) {
-  state.liveSession.revokeDelegation?.(); state.liveSession.clearDelegationRevoker();
-  if (host.historyDeletionPending(runId)) return;
-  const session = host.delegationProvisioner()?.(runId, runner);
-  state.liveSession.installDelegationRevoker(session?.revoke);
-  return session;
 }

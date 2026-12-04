@@ -6,7 +6,7 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-fac
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import type { Caller } from './credentials.ts';
+import type { Caller } from '../core/session-credentials.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { parentReadiness } from './readiness.ts';
 import { collectWorkerEvidence } from './results.ts';

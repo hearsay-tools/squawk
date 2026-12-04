@@ -78,7 +78,9 @@ it('seals all thirteen registries and runs beforeSeal only on the first full boo
   expect(sealed()).toEqual({
     cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
-  expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs']);
+  expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
+    'core:session-credential', 'delegation:instructions', 'automations', 'webhooks', 'artifacts', 'jobs',
+  ]);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
   expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
@@ -274,7 +276,9 @@ it('runs a host plugin launch part without an order after the built-in launch pa
     const boot = await import('./boot.ts');
     await boot.bootRuntime({ pluginsDir: dir });
     const launch = await import('./core/launch-registry.ts');
-    expect(launch.registeredLaunchParts().map(part => part.id)).toEqual(['automations', 'webhooks', 'artifacts', 'jobs', 'greeting']);
+    expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
+      'core:session-credential', 'delegation:instructions', 'automations', 'webhooks', 'artifacts', 'jobs', 'greeting',
+    ]);
     const report = (await import('./plugin/loader.ts')).pluginLoadReport();
     expect(report.loaded.find(plugin => plugin.name === 'greeting')?.contributions.launchParts).toEqual(['greeting']);
     const { Home } = await import('./home/home.ts');
@@ -461,7 +465,9 @@ it('boots without bundled features when the features folder is empty', async () 
     expect(cli.hasCliCommand('automation')).toBe(false);
     expect(cli.hasCliCommand('job')).toBe(false);
     expect(cli.hasCliCommand('webhook')).toBe(false);
-    expect((await import('./core/launch-registry.ts')).registeredLaunchParts().map(part => part.id)).toEqual(['artifacts']);
+    expect((await import('./core/launch-registry.ts')).registeredLaunchParts().map(part => part.id)).toEqual([
+      'core:session-credential', 'delegation:instructions', 'artifacts',
+    ]);
   } finally {
     rmSync(features, { recursive: true, force: true });
   }

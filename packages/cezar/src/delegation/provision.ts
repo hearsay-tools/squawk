@@ -1,24 +1,17 @@
 import { commandText } from '../home/command.ts';
-import { productEnvEntries } from '../core/product-env.ts';
+import { productEnv } from '../core/product-env.ts';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
 import { isRegisteredRunner, knownRunnerIds, runnersSealed } from '../core/runner-registry.ts';
+import type { LaunchPartDefinition, LaunchRunSnapshot } from '../plugin/index.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import type { RunRecord, RunStore } from '../runs/store.ts';
-import { CredentialRegistry } from './credentials.ts';
-import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { DelegationService, rootDelegation, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
 import { WORKERS_OFF } from './policy.ts';
-import { maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../runs/task-rights.ts';
 import { workspaceKind } from './workspace-kinds.ts';
-import { openCompletionRequests } from '../workflows/completion-policy.ts';
-import { createDelegationRoutes } from './routes.ts';
-import { createDelegationApp, startDelegationTransport } from './transport.ts';
-import { delegationEndpoint } from './cli.ts';
+import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
+import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 
-export type DelegationSession = { restrictCrossSessionMessaging: true; env: Record<string, string>; instructions: string; revoke(): void };
-export type DelegationProvisioner = (runId: string, runner?: string) => DelegationSession | undefined;
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 export function bundledWorkerInvocation(command: 'worker' | 'discover' | 'message' = 'worker'): string {
   // Source-mode dev uses this checkout's loader; a published installation needs only Node.
@@ -43,14 +36,14 @@ function nativeSubagentCopy(allow: boolean, messaging: string) {
   return { only, channel };
 }
 
-function workerSessionInstructions(run: RunRecord, invocation: string, conversationGuidance: string, allowNativeSubagents: boolean, subagentMessaging: string): string {
-  const notice = run.delegation?.role === 'worker' ? workspaceKind(run.delegation.workspace).workerNotice : undefined;
+function workerSessionInstructions(run: LaunchRunSnapshot, invocation: string, conversationGuidance: string, allowNativeSubagents: boolean, subagentMessaging: string): string {
+  const notice = run.delegationRole === 'worker' && run.workspace ? workspaceKind(run.workspace).workerNotice : undefined;
   return [
-    `You are an owned Squawk worker. Your parent run ID is ${supervisorIdOf(run)}.`,
+    `You are an owned Squawk worker. Your parent run ID is ${run.supervisorRunId}.`,
     ...(notice ? [notice] : []),
     conversationGuidance,
-    `${maySpawn(run) ? `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${invocation} spawn --help first.` : `You cannot spawn Squawk workers.`} You cannot control peers, merge automatically, or accept your own review.`,
-    commandText(supervisedByFamilyRecord(run)
+    `${run.maySpawn ? `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${invocation} spawn --help first.` : `You cannot spawn Squawk workers.`} You cannot control peers, merge automatically, or accept your own review.`,
+    commandText(run.supervisedByFamilyRecord
       ? `Follow your assigned task and selected input context. Ask your parent with cez message request; any question you raise goes to your parent too, never to a human. Your parent answers or asks the human itself; do not wait for a human.`
       : `Follow your assigned task and selected input context. Send every question to your parent as a request with cez message request and wait for its reply: no question card reaches your parent or a human. Do not wait for a human.`),
     ...(allowNativeSubagents ? [`You may use native subagents for research, code reading and focused analysis.`] : []),
@@ -60,14 +53,8 @@ function workerSessionInstructions(run: RunRecord, invocation: string, conversat
   ].join(' ');
 }
 
-export function provisionDelegationSession(options: { projectId: string; runId: string; store: RunStore; credentials: CredentialRegistry; url: string; runner?: string }): DelegationSession | undefined {
-  delegationEndpoint(options.url);
-  const run = options.store.getRun(options.runId);
-  if (!run || run.delegation?.role === 'invalid') return;
-  const invocation = bundledWorkerInvocation();
-  const messaging = bundledWorkerInvocation('message');
-  const allowNativeSubagents = nativeSubagentsEnabled(options.runner ?? run.runner);
-  const conversationGuidance = [
+function conversationGuidanceText(invocation: string, messaging: string): string {
+  return [
     `For task conversations, use ${messaging}. Root tasks can message peer root tasks in the same project and their owned workers; a worker may address only its parent and a worker it started. Use ${messaging} tasks [--all] [--offset <n>] to discover peers (32 per page); workers cannot list peers. Peer review/terminal tasks need their human to continue them; messages never resume a peer.`,
     `Use ${messaging} request <recipient-run-id> '<text>' --id <message-UUID> to request an explicit reply; use ${messaging} progress <recipient-run-id> '<text>' --id <message-UUID> for an update without an obligation.`,
     `Use ${messaging} follow-up <recipient-run-id> '<text>' --id <message-UUID> --request-id <request-UUID> to clarify your request, or ${messaging} reply <recipient-run-id> '<text>' --id <message-UUID> --request-id <request-UUID> to answer an incoming request.`,
@@ -85,30 +72,20 @@ export function provisionDelegationSession(options: { projectId: string; runId: 
     `Controller persistence prevents duplicate queue entries; a crash between provider acceptance and its delivery checkpoint can still make delivery ambiguous.`,
     `Credentials stay in the environment: never read, echo, forward, or persist them.`,
   ].join(' ');
-  // hearsay-tools/cezarion#2279: native subagents are allowed where the runner supports them; tasks talk only through cez message.
-  const { only: subagentOnly, channel: subagentMessaging } = nativeSubagentCopy(allowNativeSubagents, messaging);
+}
 
+function rootSessionInstructions(
+  run: LaunchRunSnapshot,
+  invocation: string,
+  messaging: string,
+  conversationGuidance: string,
+  allowNativeSubagents: boolean,
+  subagentMessaging: string,
+): string {
   /** What the task may do only to workers it started itself: both the workers-on and the workers-off prompt say it. */
   const ownWorkersOnly = 'Message, steer and diff apply to workers you started yourself; a worker that one of your workers started is reached through that worker.';
-  const worker = run.delegation?.role === 'worker';
-  const owned = run.delegation?.role === 'root' && run.delegation.receipts.length > 0;
-  // Accepted peer requests still allow a reply, a wait or a cancel after messaging goes off.
-  const open = openCompletionRequests(options.store, run.id);
-  const owesRequests = open.sent.length + open.incoming.length > 0;
-  const workersOn = workersAllowed(run);
-  const messagingOn = messagingAllowed(run);
-  // hearsay-tools/cezarion#2784: with both switches off, no worker receipt (a deleted worker's counts) and no open request, the session gets no
-  // credential; it keeps the governed-session cross-session controls (runner-specific, D1). The endpoint
-  // alone marks it as a controller-bound session, so `cez discover` refuses instead of falling
-  // back to the cockpit, as it does for any partial credential.
-  if (!worker && !workersOn && !messagingOn && !owned && !owesRequests) {
-    return { restrictCrossSessionMessaging: true, env: { ...productEnvEntries('DELEGATION_URL', options.url) }, revoke: () => {},
-      instructions: `Squawk workers and task messaging are off for this task; a human can turn them on in the task menu, and they reach you at your next session. ${subagentOnly}` };
-  }
-  // Root authority is durable before a token exists. The switches never edit it: they are read per call.
-  if (!run.delegation) options.store.commitDelegation([{ id: run.id, delegation: rootDelegation() }]);
-  const messagingOff = messagingOn ? [] : [`Task messaging is off for this task: you cannot list, message or wait on peer tasks; a human can turn it on in the task menu. Messages with your own workers, and replies to peer requests accepted earlier, still work.`];
-  const rootInstructions = (): string[] => workersOn ? [
+  const messagingOff = run.allowMessaging ? [] : [`Task messaging is off for this task: you cannot list, message or wait on peer tasks; a human can turn it on in the task menu. Messages with your own workers, and replies to peer requests accepted earlier, still work.`];
+  const lines = run.allowWorkers ? [
     ...(allowNativeSubagents ? [
       `Use native subagents for work that needs no separate worktree: research, code reading and focused analysis.`,
       `For example, a subagent reads the parser and summarizes how it handles errors.`,
@@ -168,53 +145,99 @@ export function provisionDelegationSession(options: { projectId: string; runId: 
     ...(allowNativeSubagents ? [`Use native subagents for research, code reading and focused analysis.`] : []),
     subagentMessaging,
     WORKERS_OFF,
-    ...(owned ? [`You still manage the workers you own with ${invocation} list, inspect, collect, steer, stop, destroy, diff and wait. ${ownWorkersOnly} Collect the latest settled revision of every worker before completing.`] : []),
+    ...(run.hasReceipts ? [`You still manage the workers you own with ${invocation} list, inspect, collect, steer, stop, destroy, diff and wait. ${ownWorkersOnly} Collect the latest settled revision of every worker before completing.`] : []),
     ...messagingOff,
     conversationGuidance,
   ];
-  const generation = randomUUID();
-  const token = options.credentials.issue(options.projectId, run.id, generation);
-  options.store.redaction.registerSessionSecret(token);
-  return {
-    restrictCrossSessionMessaging: true,
-    env: { ...productEnvEntries('DELEGATION_URL', options.url), ...productEnvEntries('DELEGATION_TOKEN', token) },
-    instructions: run.delegation?.role === 'worker'
-      ? workerSessionInstructions(run, invocation, conversationGuidance, allowNativeSubagents, subagentMessaging)
-      : rootInstructions().join(' '),
-    revoke: () => options.credentials.revoke(run.id, generation),
-  };
+  return lines.join(' ');
 }
+
+/** Render worker or root delegation instructions from the run snapshot and credential state. */
+export function delegationInstructions(run: LaunchRunSnapshot, runner: string | undefined, hasToken: boolean): string {
+  const invocation = bundledWorkerInvocation();
+  const messaging = bundledWorkerInvocation('message');
+  const allowNativeSubagents = nativeSubagentsEnabled(runner ?? run.runner);
+  // hearsay-tools/cezarion#2279: native subagents are allowed where the runner supports them; tasks talk only through hsq message.
+  const { only: subagentOnly, channel: subagentMessaging } = nativeSubagentCopy(allowNativeSubagents, messaging);
+  if (!hasToken) {
+    return `Squawk workers and task messaging are off for this task; a human can turn them on in the task menu, and they reach you at your next session. ${subagentOnly}`;
+  }
+  const conversationGuidance = conversationGuidanceText(invocation, messaging);
+  return run.delegationRole === 'worker'
+    ? workerSessionInstructions(run, invocation, conversationGuidance, allowNativeSubagents, subagentMessaging)
+    : rootSessionInstructions(run, invocation, messaging, conversationGuidance, allowNativeSubagents, subagentMessaging);
+}
+
+/**
+ * Delegation prompt launch part (`order: 5`, after `core:session-credential` at `1` and before
+ * ADR 0072 feature parts at `10/20/30/40`, keeping the shipped system prompt byte-for-byte).
+ */
+export const delegationInstructionsLaunchPart: LaunchPartDefinition = {
+  id: 'delegation:instructions',
+  order: 5,
+  contribute(context) {
+    const run = context.run;
+    if (!run || run.delegationRole === 'invalid') return undefined;
+    const url = productEnv('DELEGATION_URL', context.env);
+    if (!url) return undefined;
+    const hasToken = Boolean(productEnv('DELEGATION_TOKEN', context.env));
+    return { prompt: delegationInstructions(run, context.runner ?? run.runner, hasToken) };
+  },
+};
 
 /** Owns one invisible loopback listener in this controller, for cockpit AND headless use. */
 export class DelegationController {
   readonly service: DelegationService;
   readonly credentials = new CredentialRegistry();
-  private transport?: Awaited<ReturnType<typeof startDelegationTransport>> | undefined;
+  private transport?: SessionTransport | undefined;
+  private mountedDelegation?: { url: string; unmount(): void } | undefined;
   private projects = new Map<string, { project: DelegationProject; detach(): void }>();
   private closed = false;
   private warned = false;
   /** `cleanup` lets the service destroy workers; the process entries pass `workerCleanups()`. */
   constructor(cleanup?: WorkerCleanupFactory) { this.service = new DelegationService(cleanup); }
-  get url(): string | undefined { return this.transport?.url; }
+  get url(): string | undefined { return this.mountedDelegation?.url ?? this.transport?.urlFor(DELEGATION_ROUTE_PREFIX); }
   static async start(cleanup?: WorkerCleanupFactory): Promise<DelegationController> {
     const controller = new DelegationController(cleanup);
     // Always on since hearsay-tools/cezarion#2784: each task's switches gate workers and messaging.
-    try { controller.transport = await startDelegationTransport(createDelegationApp(createDelegationRoutes(controller.service, controller.credentials))); }
-    catch { controller.unavailable(); }
+    try {
+      controller.transport = await startSessionTransport();
+      controller.ensureMounted();
+    } catch { controller.unavailable(); }
     return controller;
+  }
+  private ensureMounted(): string | undefined {
+    if (this.closed || !this.transport) return undefined;
+    this.mountedDelegation ??= this.transport.mount(
+      DELEGATION_ROUTE_PREFIX,
+      createDelegationRoutes(this.service, this.credentials),
+    );
+    return this.mountedDelegation.url;
   }
   private unavailable() {
     if (!this.warned) { this.warned = true; console.warn('Delegation unavailable; ordinary runs remain enabled.'); }
   }
-  attachProject(project: DelegationProject & { manager: Pick<RunManager, 'setDelegationProvisioner'> }): () => void {
+  attachProject(project: DelegationProject & { manager: Pick<RunManager, 'setLaunchSession'> }): () => void {
     if (this.closed) return () => {};
     this.projects.get(project.id)?.detach();
     const unregister = this.service.registerProject(project);
-    const clear = project.manager.setDelegationProvisioner((runId, runner) => {
-      if (this.closed || !this.transport) return;
-      try { return provisionDelegationSession({ projectId: project.id, runId, store: project.store, credentials: this.credentials, url: this.transport.url, ...(runner ? { runner } : {}) }); }
-      catch { this.credentials.revoke(runId); this.unavailable(); return; }
-    });
+    const url = this.ensureMounted();
+    const clear = url
+      ? project.manager.setLaunchSession({
+        projectId: project.id,
+        session: {
+          url,
+          issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
+          revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
+          registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
+        },
+        ensureRootDelegation: runId => {
+          if (!project.store.getRun(runId)?.delegation) {
+            project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
+          }
+        },
+      })
+      : () => {};
     const detach = () => {
       clear(); unregister();
       // By project, not by run: a credential outlives nothing the store has to list (#779).
@@ -229,6 +252,8 @@ export class DelegationController {
     this.closed = true;
     for (const { detach } of [...this.projects.values()]) detach();
     this.credentials.close();
+    this.mountedDelegation?.unmount();
+    this.mountedDelegation = undefined;
     const transport = this.transport; this.transport = undefined;
     await transport?.close();
   }

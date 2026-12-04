@@ -11,7 +11,7 @@ import type { TaskWaitEntry, Wait } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { RunRecord } from '../runs/store.ts';
-import { CredentialRegistry } from '../delegation/credentials.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';

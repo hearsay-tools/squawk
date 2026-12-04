@@ -148,6 +148,7 @@ test('installed CLI completes owned-worker lifecycle with lost spawn reply and o
     registerBuiltInTools();
     sealBuiltInTools();
     const { DelegationController, bundledWorkerInvocation } = await load('delegation/provision.js') as typeof import('../../src/delegation/provision.ts');
+    const { productEnvEntries } = await load('core/product-env.js') as typeof import('../../src/core/product-env.ts');
     const { workerCleanups } = await load('delegation/worker-cleanup.js') as typeof import('../../src/delegation/worker-cleanup.ts');
     const { WorkspaceSemaphore } = await load('workspace/semaphore.js') as typeof import('../../src/workspace/semaphore.ts');
     const { QUICK_TASK_WORKFLOW } = await load('workflows/types.js') as typeof import('../../src/workflows/types.ts');
@@ -207,12 +208,23 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
     const semaphore = new WorkspaceSemaphore({ home: selectedHome, initial: { maxParallel: 1 } });
     manager = new RunManager(store, repo, { home: selectedHome, createRunner, semaphore, work, acquireCiResources });
-    // Observe the real provisioner without replacing its identity, environment,
+    // Observe the real launch session without replacing its identity, environment,
     // instructions, credential generation, or revocation behavior.
     const environments = new Map<string, Record<string, string>>();
-    const setProvisioner = manager.setDelegationProvisioner.bind(manager);
-    manager.setDelegationProvisioner = provisioner => setProvisioner(id => {
-      const session = provisioner(id); if (session) environments.set(id, session.env); return session;
+    const setSession = manager.setLaunchSession.bind(manager);
+    manager.setLaunchSession = attachment => setSession({
+      ...attachment,
+      session: {
+        ...attachment.session,
+        issueCredential: (projectId, runId, generation) => {
+          const token = attachment.session.issueCredential(projectId, runId, generation);
+          environments.set(runId, {
+            ...productEnvEntries('DELEGATION_URL', attachment.session.url),
+            ...productEnvEntries('DELEGATION_TOKEN', token),
+          });
+          return token;
+        },
+      },
     });
 
     controller = await DelegationController.start(workerCleanups());
