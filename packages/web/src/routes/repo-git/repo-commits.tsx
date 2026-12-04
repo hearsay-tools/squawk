@@ -28,8 +28,8 @@ import { useGitCheckout } from './use-git-checkout'
  * Recently on main (issue 06 §3, issue 08 §C): the recent-commit log `GET /api/repo` carries,
  * grouped by the commit's own day (`at`), each 52px row (subject, then `sha · author · age`)
  * deep-linking to `/git/commits/:sha`. A row names where the commit came from when the server
- * knows (`source`: the PR and the task, linking to the task) and says "no task found" when it does
- * not. When the base is behind its upstream, an Incoming bar offers the pull first.
+ * knows (`source`: the PR and the task, linking to the task).
+ * When the base is behind its upstream, an Incoming bar offers the pull first.
  *
  * On desktop the log is a code workbench (hearsay-tools/squawk#4378): the list on the left and the
  * selected commit on the right, the URL's commit or else the newest. A phone shows the list alone,
@@ -102,7 +102,7 @@ function CommitRow({ commit, selected, stacked }: { commit: LogEntry; selected: 
         aria-current={selected ? 'true' : undefined}
         className="flex min-h-[52px] min-w-0 flex-1 flex-col justify-center gap-0.5 px-4 py-2 focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <span data-slot="commit-row-subject" className="truncate text-[13px] font-medium text-foreground">{commit.subject}</span>
+        <span data-slot="commit-row-subject" title={commit.subject} className="line-clamp-2 break-words text-[13px] font-medium text-foreground">{commit.subject}</span>
         <span data-slot="commit-row-meta" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <ShaChip sha={commit.hash} />
           <span aria-hidden="true" className="shrink-0">·</span>
@@ -114,7 +114,7 @@ function CommitRow({ commit, selected, stacked }: { commit: LogEntry; selected: 
   )
 }
 
-/** `⑂ PR #698 🤖 Picker pill prefixes`, linking to the task; `no task found` otherwise. An absent
+/** `⑂ PR #698 🤖 Picker pill prefixes`, linking to the task when known. An absent
  *  `source` only means `attributeLog`'s best-effort match found no run (a cherry-pick, a merge
  *  subject it does not recognise), never that a person wrote the commit, so it claims nothing about
  *  authorship. Hidden below `md`, where the row has no room beside its subject. */
@@ -123,13 +123,7 @@ function CommitSource({ source, stacked }: { source: LogEntry['source']; stacked
     'hidden shrink-0 items-center gap-[5px] text-xs text-muted-foreground md:flex',
     stacked ? '-mt-1.5 max-w-full self-start px-4 pb-2.5' : 'max-w-[45%] pr-4',
   )
-  if (!source) {
-    return (
-      <span data-slot="commit-source" data-source="unknown" className={cell}>
-        no task found
-      </span>
-    )
-  }
+  if (!source) return null
   return (
     <Link
       to={`/tasks/${source.runId}`}

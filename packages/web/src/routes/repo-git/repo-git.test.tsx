@@ -345,17 +345,14 @@ describe('the Git view Recently on main section', () => {
     expect(document.querySelector('[data-slot="commit-meta"]')).toBeNull()
   })
 
-  it('names the task and PR a commit came from, linking to the task, and "no task found" otherwise', async () => {
+  it('names the task and PR a commit came from, linking to the task, and omits unmatched sources', async () => {
     stubFetch()
     renderAt('/git')
-    await waitFor(() => expect(document.querySelectorAll('[data-slot="commit-source"]')).toHaveLength(2))
-    const [fromTask, unknown] = [...document.querySelectorAll<HTMLElement>('[data-slot="commit-source"]')]
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="commit-source"]')).toHaveLength(1))
+    const [fromTask] = [...document.querySelectorAll<HTMLElement>('[data-slot="commit-source"]')]
     expect(fromTask?.getAttribute('href')).toBe('/tasks/run-698')
     expect(fromTask?.textContent).toBe('PR #698Picker pill prefixes')
-    // Unmatched is not hand-made: a cherry-picked task commit is unmatched too.
-    expect(unknown?.closest('a')).toBeNull()
-    expect(unknown?.dataset.source).toBe('unknown')
-    expect(unknown?.textContent).toBe('no task found')
+    expect(screen.queryByText('no task found')).toBeNull()
     // The source is a sibling of the commit link, never nested inside it.
     expect(document.querySelector('[data-slot="commit-row"] a')).toBeNull()
   })
@@ -895,19 +892,33 @@ describe('the Git view Not landed section', () => {
       rows: [...group.querySelectorAll('[data-slot="not-landed-row"]')].map((row) => row.getAttribute('data-branch')),
     }))
 
-  it('says why a branch is kept when GitHub did not return its full PR history (hearsay-tools/cezarion#2268)', async () => {
+  it.each(['/git/branches', '/git/not-landed'])('summarizes incomplete PR history and retries on %s', async (route) => {
     const reason = "Kept: GitHub did not return this branch's full pull request history"
+    let requests = 0
     stubFetch({
-      'GET /api/v1/repo/branches': () => jsonResponse({
-        ...BRANCHES,
-        branches: BRANCHES.branches.map((entry) => (entry.name === 'cez/51ab2d7e' ? { ...entry, keptReason: reason } : entry)),
-      }),
+      'GET /api/v1/repo/branches': () => {
+        requests++
+        return jsonResponse({
+          ...BRANCHES,
+          branches: BRANCHES.branches.map((entry) => (
+            ['cez/51ab2d7e', 'cez/7c1e09aa'].includes(entry.name) ? { ...entry, keptReason: reason }
+              : entry.name === 'cez/9d04c1f2' ? { ...entry, keptReason: 'Kept: work is still needed' } : entry
+          )),
+        })
+      },
     })
-    renderAt('/git/not-landed')
-    await waitFor(() => expect(document.querySelectorAll('[data-slot="not-landed-row"]')).toHaveLength(3))
-    const kept = document.querySelector('[data-slot="not-landed-row"][data-branch="cez/51ab2d7e"] [data-slot="branch-kept-reason"]')
-    expect(kept?.textContent).toBe(reason)
-    expect(document.querySelectorAll('[data-slot="branch-kept-reason"]')).toHaveLength(1)
+    renderAt(route)
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="branch-history-notice"]')).toHaveLength(1))
+    const notice = document.querySelector('[data-slot="branch-history-notice"]')!
+    expect(notice.textContent).toContain('2 branches')
+    expect(screen.getAllByText('PR unknown')).toHaveLength(2)
+    for (const chip of screen.getAllByText('PR unknown')) {
+      expect(chip.closest('[title]')?.getAttribute('title')).toBe(reason)
+    }
+    expect(screen.getByText('Kept: work is still needed')).toBeTruthy()
+    const before = requests
+    fireEvent.click(notice.querySelector('button')!)
+    await waitFor(() => expect(requests).toBeGreaterThan(before))
   })
 
   it('groups the finished tasks by what the user can do: no PR, a PR open, or the task deleted', async () => {

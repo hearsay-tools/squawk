@@ -11,6 +11,7 @@ import type { RunRecord } from '../runs/store.ts';
 import { getTracking } from '../core/git.ts';
 import {
   classifyBranches,
+  INCOMPLETE_PR_LOOKUP,
   deleteBranches,
   forgetRepoBranches,
   readRepoBranches,
@@ -124,6 +125,23 @@ describe('the branch classifier (issue 08 §A)', () => {
     });
     // Diff stats are only computed for the rows that show them.
     expect(payload.branches.find((b) => b.name === 'cez/cccccccc')?.diffStat).toBeNull();
+  });
+
+  it('retries incomplete PR history immediately and caches the recovered answer', async () => {
+    await taskBranch(root, 'cez/aaaaaaaa', 1);
+    const incomplete = ['cez/aaaaaaaa'];
+    const { forge, calls } = fakeForge({ incomplete });
+    const request = input({ forge });
+    const first = await readRepoBranches(request);
+    expect(first.branches.find((entry) => entry.name === 'cez/aaaaaaaa')?.keptReason).toBe(INCOMPLETE_PR_LOOKUP);
+    expect(calls.prsForHeads).toBe(1);
+
+    incomplete.length = 0;
+    const recovered = await readRepoBranches(request);
+    expect(recovered.branches.find((entry) => entry.name === 'cez/aaaaaaaa')?.keptReason).toBeUndefined();
+    expect(calls.prsForHeads).toBe(2);
+    expect(await readRepoBranches(request)).toBe(recovered);
+    expect(calls.prsForHeads).toBe(2);
   });
 
   it('classifies a squash-merged orphan through the cached PR list', async () => {

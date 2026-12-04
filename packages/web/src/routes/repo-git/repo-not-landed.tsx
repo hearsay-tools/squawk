@@ -10,7 +10,7 @@ import { Sha } from '@/components/data-primitives'
 import { PageShellEmptyState, PageShellSparseFooter } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { ChangeCounts } from '@/components/diff/change-counts'
-import { BranchKeptReason } from './branch-kept-reason'
+import { BranchHistoryNotice, BranchKeptReason } from './branch-kept-reason'
 import { CheckIcon, CopyIcon, EllipsisIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceStatusProvider, useReferenceStatus } from '@/components/reference-status'
@@ -117,6 +117,7 @@ export function RepoNotLandedSection() {
     <ReferenceStatusProvider projectId={scope} repoBase={repoBase} requests={requests}>
       <div data-slot="repo-not-landed" className="flex flex-col gap-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-0">
         {!branches.data.prStateKnown ? <ForgeNote /> : null}
+        <BranchHistoryNotice entries={groups.flatMap((group) => group.rows)} retry={() => void branches.refetch()} />
         {retainedNote}
         {groups.length === 0 ? (
           <PageShellEmptyState
