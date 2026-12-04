@@ -177,14 +177,14 @@ describe('DeleteBranchDialog', () => {
   })
 })
 
-function showSection(entries: RepoBranchEntry[], reply?: () => Response | Promise<Response>) {
+function showSection(entries: RepoBranchEntry[], reply?: () => Response | Promise<Response>, prStateKnown = true) {
   const client = createQueryClient()
-  client.setQueryData(queryKeys.repoBranches, { base: 'main', prStateKnown: true, branches: entries, counts: { notLanded: entries.length, cleanup: 0 } })
+  client.setQueryData(queryKeys.repoBranches, { base: 'main', prStateKnown, branches: entries, counts: { notLanded: entries.length, cleanup: 0 } })
   client.setQueryData(queryKeys.runs.list(), [])
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (init.method === 'POST') return reply!()
     if (String(input).includes('run-summaries')) return response([])
-    if (String(input).endsWith('/repo/branches')) return response({ base: 'main', prStateKnown: true, branches: entries, counts: { notLanded: entries.length, cleanup: 0 } })
+    if (String(input).endsWith('/repo/branches')) return response({ base: 'main', prStateKnown, branches: entries, counts: { notLanded: entries.length, cleanup: 0 } })
     return response({})
   }))
   render(<QueryClientProvider client={client}><MemoryRouter><RepoNotLandedSection /><Toaster /></MemoryRouter></QueryClientProvider>)
@@ -206,12 +206,56 @@ describe('not-landed branch decisions', () => {
       { ...BRANCH, name: 'active', class: 'active' },
       { ...BRANCH, name: 'merged', class: 'merged' },
     ]
-    expect(notLandedGroups(entries).map((group) => ({ key: group.key, names: group.rows.map((row) => row.name) }))).toEqual([
+    expect(notLandedGroups(entries, true).map((group) => ({ key: group.key, names: group.rows.map((row) => row.name) }))).toEqual([
       { key: 'no-pr', names: [BRANCH.name, 'closed'] },
       { key: 'pr-open', names: ['draft', 'open'] },
       { key: 'deleted', names: ['orphan'] },
     ])
-    expect(notLandedGroups([])).toEqual([])
+    expect(notLandedGroups([], true)).toEqual([])
+  })
+
+  // hearsay-tools/squawk#4885: `No pull request` only when GitHub confirmed there is none.
+  it('groups branches under PR status unknown when the forge could not answer', () => {
+    const entries: RepoBranchEntry[] = [
+      BRANCH,
+      { ...BRANCH, name: 'closed', pr: { number: 3, url: 'https://github.com/acme/repo/pull/3', state: 'closed' } },
+      { ...BRANCH, name: 'open', pr: { number: 2, url: 'https://github.com/acme/repo/pull/2', state: 'open' } },
+      { ...BRANCH, name: 'orphan', class: 'orphan' },
+    ]
+    expect(notLandedGroups(entries, false).map((group) => ({ key: group.key, title: group.title, names: group.rows.map((row) => row.name) }))).toEqual([
+      { key: 'pr-unknown', title: 'PR status unknown', names: [BRANCH.name, 'closed'] },
+      { key: 'pr-open', title: 'Pull request open', names: ['open'] },
+      { key: 'deleted', title: 'Task deleted', names: ['orphan'] },
+    ])
+  })
+
+  it('groups only a branch with incomplete PR history as unknown when the forge answered', () => {
+    const incomplete = { ...BRANCH, name: 'incomplete', keptReason: "Kept: GitHub did not return this branch's full pull request history" }
+    expect(notLandedGroups([BRANCH, incomplete], true).map((group) => ({ key: group.key, names: group.rows.map((row) => row.name) }))).toEqual([
+      { key: 'no-pr', names: [BRANCH.name] },
+      { key: 'pr-unknown', names: ['incomplete'] },
+    ])
+  })
+
+  it('shows the No pull request heading only when PR status was verified absent', () => {
+    showSection([BRANCH])
+    expect(screen.getByRole('region', { name: 'No pull request' }).textContent).toContain('nobody sees this work until you act')
+    expect(screen.queryByRole('region', { name: 'PR status unknown' })).toBeNull()
+    cleanup()
+
+    showSection([BRANCH], undefined, false)
+    expect(screen.queryByRole('region', { name: 'No pull request' })).toBeNull()
+    expect(screen.queryByText('nobody sees this work until you act')).toBeNull()
+    const unknown = screen.getByRole('region', { name: 'PR status unknown' })
+    expect(unknown.textContent).toContain('GitHub could not confirm whether a pull request exists')
+    expect(unknown.querySelector(`[data-branch="${BRANCH.name}"]`)).toBeTruthy()
+  })
+
+  it('keeps Retry and the row PR unknown label for incomplete PR history', () => {
+    showSection([{ ...BRANCH, keptReason: "Kept: GitHub did not return this branch's full pull request history" }])
+    const unknown = screen.getByRole('region', { name: 'PR status unknown' })
+    expect(unknown.querySelector('[data-slot="branch-kept-reason"]')?.textContent).toBe('PR unknown')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
   })
 
   it.each(['done', 'failed', 'cancelled'] as const)('counts only retained %s tasks that have commits', (runStatus) => {

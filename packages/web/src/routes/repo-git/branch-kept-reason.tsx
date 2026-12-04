@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/button'
 
 const INCOMPLETE_PR_HISTORY = "Kept: GitHub did not return this branch's full pull request history"
 
-function hasIncompleteHistory(entry: Pick<RepoBranchEntry, 'keptReason'>) {
+/** GitHub did not return this branch's full PR history, so whether it has a PR is unknown. */
+export function hasIncompleteHistory(entry: Pick<RepoBranchEntry, 'keptReason'>) {
   return entry.keptReason === INCOMPLETE_PR_HISTORY
 }
 
