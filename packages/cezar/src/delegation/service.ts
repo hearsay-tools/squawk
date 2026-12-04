@@ -1,4 +1,4 @@
-import { spawnCapacityRefusal } from './capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { commandText } from '../home/command.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
@@ -13,9 +13,8 @@ export { rootDelegation } from './conversations.ts';
 import { conversationCapacity } from './questions.ts';
 import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResult } from './results.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
-import { summaryPage } from './worker-summary.ts';
+import { summaryPage } from '../runs/task-summary.ts';
 import { workerContextTask } from './context.ts';
-import { workerExecutionsOf } from './worker-executions.ts';
 import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from '../core/execution-identity.ts';
 import { latestSessionStep, workerContinuationStep } from '@open-mercato/cezar-contract/run-predicates';
 import { isUsageLimitHold, usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
@@ -79,7 +78,6 @@ import {
   type WorkerAnswerResult,
   type WorkerSummaryPage,
   type WorkerSummaryRequest,
-  type WorkerDestroyResult,
   type WorkerWait,
   type WorkerWaitRequest,
   type WorkerWorkspace,
@@ -120,20 +118,8 @@ export type DelegationManager = Pick<RunManager,
 
 export type DelegationProject = { home: Home; id: string; root: string; store: RunStore; manager: DelegationManager };
 
-/** An explicit destroy's choices: `discardWork` deletes uncommitted changes and unlanded commits
- *  instead of refusing to (hearsay-tools/squawk#3553). */
-export type DestroyOptions = { discardWork?: boolean | undefined };
-
-/** One registered project's destroy state and retry lifecycle, as `WorkerCleanup` (`worker-cleanup.ts`) implements it. */
-export type WorkerCleanupPort = {
-  request(workerId: string, check: () => RunRecord, options?: DestroyOptions): Promise<WorkerDestroyResult>;
-  armAfterRecovery(): void;
-  detach(): void;
-};
-/** Builds a project's cleanup when it registers. The process entries supply `workerCleanups()`, as they
- *  supply discovery; a service built without one refuses destroys, so it never loads the removal path. */
-export type WorkerCleanupFactory = (project: DelegationProject, isAttached: () => boolean,
-  serialized: <T>(key: string, operation: () => Promise<T>) => Promise<T>) => WorkerCleanupPort;
+import type { DestroyOptions, TaskCleanupFactory as WorkerCleanupFactory, TaskCleanupPort as WorkerCleanupPort } from '../workspaces/task-cleanup.ts';
+export type { DestroyOptions, WorkerCleanupFactory, WorkerCleanupPort };
 
 /**
  * Resolve an explicit workflow or skill. With neither, use the built-in quick-task constant, not
@@ -837,7 +823,7 @@ export class DelegationService {
       ...(worker.delegation.context === undefined ? {} : { inputs: worker.delegation.context.inputs }),
       ...(worker.currentStepId === undefined ? {} : { currentStepId: worker.currentStepId }),
       ...(wait ? { wait } : {}), ...(completionWait ? { completionWait } : {}), ...(worker.delegation.destroy ? { destroy: workerDestroyView(worker) } : {}), ...(outcome ? { outcome } : {}),
-      scope: workerExecutionsOf(project.store).scopes.describe() };
+      scope: project.store.taskExecutions.scopes.describe() };
   }
   /** The wait an inspection shows: the newest open or owed list wait naming the worker, in the
    *  legacy `WorkerWait` shape (hearsay-tools/cezarion#1235). Squawk's completion wait carries no

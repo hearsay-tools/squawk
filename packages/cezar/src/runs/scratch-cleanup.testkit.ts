@@ -1,4 +1,4 @@
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,7 +11,6 @@ import { RunStoreOpenError } from './store-open-error.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
-import '../delegation/worker-executions.testkit.ts';
 
 /** The project root of the current test: a Git repository with one empty commit. */
 export let root: string;

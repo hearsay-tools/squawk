@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DelegationState, RunRecord } from '@open-mercato/cezar-contract';
 import { workerOperationSchema } from '@open-mercato/cezar-contract/delegation';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { openTestRunStore } from './run-store-open.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore } from './store.ts';

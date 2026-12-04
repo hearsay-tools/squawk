@@ -12,8 +12,8 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { createRunner } from '../core/runner-registry.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { DelegationService } from './service.ts';
-import { workerCleanups } from './worker-cleanup.ts';
-import { workerCapacity } from './capacity.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { workerCapacity } from '../runs/task-capacity.ts';
 import { cadence, destroyOf, f, input, linux, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';

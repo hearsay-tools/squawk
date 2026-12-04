@@ -47,7 +47,7 @@ import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { registeredRunnerId, resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
 import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
 import type { DelegationController } from '../delegation/provision.ts';
-import { delegationFailure } from '../delegation/routes.ts';
+import { delegationFailure } from '../core/delegation-error.ts';
 import { DelegationService, type WorkerCleanupFactory } from '../delegation/service.ts';
 import { worktreeDiff } from '../git-worktree.ts';
 import { readHandoff, renderHandoffRecords } from '../handoff.ts';

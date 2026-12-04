@@ -1,5 +1,5 @@
 import { prepareBenchmarkRuntime } from './benchmark-runtime.ts';
-import { spawnCapacityRefusal } from '../src/delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../src/runs/task-capacity.ts';
 import { prepareBenchmarkEnv } from './benchmark-home.ts';
 import { setRunStatus } from '../src/runs/run-store.testkit.ts';
 /**
@@ -28,7 +28,6 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { workerExecutionsOf } from '../src/delegation/worker-executions.ts';
 
 prepareBenchmarkRuntime();
 const { ClaudeCliRunner } = await import('../src/runners/claude/claude-cli-runner.ts');
@@ -98,7 +97,7 @@ try {
 
   // Fixture: the primitive each ref runs.
   const fixture: Record<string, unknown> = {};
-  const liveness = await import('../src/delegation/process-liveness.ts') as Record<string, unknown>;
+  const liveness = await import('../src/core/process-liveness.ts') as Record<string, unknown>;
   if (typeof liveness.inspectGeneration === 'function') {
     const scan = liveness.inspectGeneration as (input: { paths: string[] }) => unknown;
     const times: number[] = [];
@@ -117,14 +116,14 @@ try {
     let stopFailures = 0;
     for (let i = 0; i < 10; i++) {
       const id = randomUUID();
-      const scope = workerExecutionsOf(store).scopes.spawnScope(id);
+      const scope = store.taskExecutions.scopes.spawnScope(id);
       const [file, args] = scope.command('/bin/sh', ['-c', 'setsid sleep 600 & echo $!']);
       const leader = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
       scope.started(leader.pid!);
       const descendant = Number(String(await new Promise(resolve => leader.stdout!.once('data', resolve))).trim());
       const t0 = performance.now();
       try {
-        const stopped = await workerExecutionsOf(store).scopes.stop(id, 10_000);
+        const stopped = await store.taskExecutions.scopes.stop(id, 10_000);
         if (stopped.stopped) stops.push(performance.now() - t0); else stopFailures++;
       } catch { stopFailures++; } finally {
         // Ended whatever the stop did: nothing this fixture started outlives it.

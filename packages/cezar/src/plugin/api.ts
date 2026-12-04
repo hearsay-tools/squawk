@@ -13,6 +13,7 @@ import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type 
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
 import { checkLiveTopicRegistration, registerLiveTopic, type LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import { checkServerHookRegistration, registerServerHook, type ServerHookDefinition } from '../core/server-hook-registry.ts';
+import { checkTaskSpawnGateRegistration, registerTaskSpawnGate, type TaskSpawnGateDefinition } from '../core/task-spawn-registry.ts';
 import type { RunnerDefinition } from '../core/runner-definition.ts';
 import { checkRunnerRegistration, registerRunner } from '../core/runner-registry.ts';
 import type { RunLifecycleHandlers } from '../runs/lifecycle.ts';
@@ -39,6 +40,8 @@ export interface SquawkPluginApi {
   registerLaunchPart(part: LaunchPartDefinition): void;
   /** Add a completion obligation checked by `cezar_done` and human Finish. */
   registerCompletionObligation(obligation: CompletionObligationDefinition): void;
+  /** Add a task-spawn gate checked when a task actor calls `POST /runs`. */
+  registerTaskSpawnGate(gate: TaskSpawnGateDefinition): void;
   onRunLifecycle(handlers: RunLifecycleHandlers): void;
 }
 
@@ -96,6 +99,9 @@ const launchParts: KeyedTable<LaunchPartDefinition> = {
 const completionObligations: KeyedTable<CompletionObligationDefinition> = {
   name: 'Completion obligations', key: value => value.id, check: checkCompletionObligationRegistration, commit: registerCompletionObligation,
 };
+const taskSpawnGates: KeyedTable<TaskSpawnGateDefinition> = {
+  name: 'Task spawn gates', key: value => value.id, check: checkTaskSpawnGateRegistration, commit: registerTaskSpawnGate,
+};
 
 /** What one plugin's setup staged, in call order per registry. */
 interface StagedPlugin {
@@ -111,6 +117,7 @@ interface StagedPlugin {
   forges: ForgeDefinition[];
   launchParts: LaunchPartDefinition[];
   completionObligations: CompletionObligationDefinition[];
+  taskSpawnGates: TaskSpawnGateDefinition[];
   removalSlots: Array<Partial<RunSlots>>;
   lifecycle: RunLifecycleHandlers[];
 }
@@ -173,6 +180,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(forges, staged.forges);
   checkKeyed(launchParts, staged.launchParts);
   checkKeyed(completionObligations, staged.completionObligations);
+  checkKeyed(taskSpawnGates, staged.taskSpawnGates);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
     if (typeof handlers !== 'object' || handlers === null) throw new Error('Run lifecycle listeners: handlers must be an object.');
@@ -193,6 +201,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.forges) forges.commit(value);
   for (const value of staged.launchParts) launchParts.commit(value);
   for (const value of staged.completionObligations) completionObligations.commit(value);
+  for (const value of staged.taskSpawnGates) taskSpawnGates.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
 }
@@ -216,6 +225,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerRemovalSlots: stage(staged.removalSlots),
     registerLaunchPart: stage(staged.launchParts),
     registerCompletionObligation: stage(staged.completionObligations),
+    registerTaskSpawnGate: stage(staged.taskSpawnGates),
     onRunLifecycle: stage(staged.lifecycle),
   };
 }
@@ -236,6 +246,7 @@ export interface PluginContributions {
   runLifecycleListeners: number;
   launchParts: string[];
   completionObligations: string[];
+  taskSpawnGates: string[];
 }
 
 function contributions(staged: StagedPlugin): PluginContributions {
@@ -254,6 +265,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     runLifecycleListeners: staged.lifecycle.length,
     launchParts: staged.launchParts.map(value => value.id),
     completionObligations: staged.completionObligations.map(value => value.id),
+    taskSpawnGates: staged.taskSpawnGates.map(value => value.id),
   };
 }
 
@@ -264,7 +276,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

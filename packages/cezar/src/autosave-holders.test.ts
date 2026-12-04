@@ -4,7 +4,7 @@ import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as processStat from './core/process-stat.ts';
-import * as liveness from './delegation/process-liveness.ts';
+import * as liveness from './core/process-liveness.ts';
 import { AUTOSAVE_OWNER_ENV, watchAutosaveHolders, type OwnerProbe } from './autosave-holders.ts';
 import { autosaveGit } from './autosave-git.ts';
 

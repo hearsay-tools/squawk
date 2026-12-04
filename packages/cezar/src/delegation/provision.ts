@@ -1,7 +1,9 @@
+import { workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import { commandText } from '../home/command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../core/runner-registry.ts';
+import { registerTaskSpawnGate, type TaskSpawnGateDefinition } from '../core/task-spawn-registry.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '../plugin/index.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { fileURLToPath } from 'node:url';
@@ -184,6 +186,21 @@ export const delegationInstructionsLaunchPart: LaunchPartDefinition = {
     return { prompt: delegationInstructions(run, context.runner ?? run.runner, hasToken) };
   },
 };
+
+/**
+ * Interim task-spawn gate registered by `delegation/` during S1–S4 (moved into `features/workers/`
+ * in S5). Applies the same `allowWorkers` family switch that `hsq worker spawn` checks today.
+ */
+export const delegationTaskSpawnGate: TaskSpawnGateDefinition = {
+  id: 'workers:spawn',
+  authorize: ({ family }) => (workersAllowed(family)
+    ? undefined
+    : { code: 'incompatible_state', message: WORKERS_OFF }),
+};
+
+export function registerDelegationTaskSpawnGate(): void {
+  registerTaskSpawnGate(delegationTaskSpawnGate);
+}
 
 /** Owns one invisible loopback listener in this controller, for cockpit AND headless use. */
 export class DelegationController {

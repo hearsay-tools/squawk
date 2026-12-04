@@ -8,7 +8,7 @@ import { runRelationshipsSchema, type WorkerSpawnResult } from '@open-mercato/ce
 import { createApp } from './server.ts';
 import { runRelationships } from './run-relationships.ts';
 import { fixture } from '../delegation/service.testkit.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 let f: ReturnType<typeof fixture>;

@@ -21,7 +21,6 @@ import { RunStore } from '../runs/store.ts';
 import { RunDatabase, RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY } from '../runs/run-database.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { DelegationManager } from '../delegation/service.ts';
 import type { ToolActivityTracker } from '../activity/tool-activity.ts';
 import { getRepoInfo } from '../core/git.ts';
 import { assertProjectAdmitted, ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission, CockpitOwnership } from './cockpit-ownership.ts';
@@ -52,11 +51,18 @@ export interface ProjectContext {
 
 /** What a project's routes, delegation and automations call on its run engine: the port a test fake implements
  *  without loading the engine (hearsay-tools/squawk#3937). */
-export type ProjectRunManager = DelegationManager & Pick<RunManager,
-  | 'adoptOrphanedRun' | 'cancel' | 'cancelAutoResume' | 'ciProgress' | 'claimForBranchCleanup' | 'claimForPublish' | 'claimWorktreeReclaim'
-  | 'cockpitAddress' | 'continueRun' | 'createRunner' | 'deferMessage' | 'dispose' | 'editQueuedMessage' | 'editTask' | 'enqueueMessage'
-  | 'finish' | 'finishBlockedReason' | 'isActive' | 'recover' | 'removeQueuedMessage' | 'respondPermission' | 'retirePendingQuestionNotice' | 'sendMessage'
-  | 'setToolService' | 'setCockpitAddress' | 'setFamilyReconcileParticipant' | 'setLaunchSession' | 'setSkillCatalog' | 'startRun' | 'startRunIdempotent'>;
+export type ProjectRunManager = Pick<RunManager,
+  | 'acknowledgeInbox' | 'adoptOrphanedRun' | 'answerPendingQuestion' | 'awaitRunTermination' | 'canClaimInboxInput'
+  | 'cancel' | 'cancelAutoResume' | 'cancelPeerWait' | 'cancelWorkerWait' | 'ciProgress' | 'claimForBranchCleanup'
+  | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
+  | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dispose' | 'editQueuedMessage' | 'editTask'
+  | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
+  | 'previewHost' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
+  | 'registerRequestWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
+  | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
+  | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
+  | 'setLaunchSession' | 'setSkillCatalog' | 'setToolService' | 'setWorkerWorkspaces'
+  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'takeWorkerTerminationBlocker'>;
 
 /** Minimal registry shape the context map needs — matches
  *  `workspace/projects.ts` `ProjectListEntry` structurally, but injected so

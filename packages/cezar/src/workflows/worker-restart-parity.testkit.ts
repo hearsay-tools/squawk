@@ -22,9 +22,8 @@ import { historyPaths } from '../runs/history-file.ts';
 import { TranscriptFactsQueue } from '../runs/transcript-facts-queue.ts';
 import { agentTmpDir } from '../runs/agent-tmpdir.ts';
 import { manager, store, root, worker, until, executions, bookkeeping, reopenRuntime, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { RESTART_GROUPS } from './worker-restart-rows.testkit.ts';
-import { workerExecutionsOf } from '../delegation/worker-executions.ts';
 
 // Native wires, tokens, process groups, cancellation, persistence, Git locking, collection and
 // parent Finish are real. Worker ownership comes from the scope and the process ledger (ADR 0032).
@@ -150,7 +149,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       // The crash left a service the worker's setup started, in its scope only; its sessions are gone.
       const service = await orphanedGroupHolder(root);
-      workerExecutionsOf(store).scopes.spawnScope(w.id).started(service.pid);
+      store.taskExecutions.scopes.spawnScope(w.id).started(service.pid);
       const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
       writeFileSync(join(files, `${w.id}.processes.json`), JSON.stringify({ ...recorded,
         controller: { pid: ABSENT_PROCESS_PID, startToken: `${boot}:100` } }));
@@ -205,7 +204,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       const readable = await readableHolder(workspace.path);
       const unreadable = await nonDumpableHolder(scratch);
       setRunStatus(store, w.id, RUN_STATUS.waiting); store.persistence.flush(); reopenRuntime();
-      workerExecutionsOf(store).scopes.spawnScope(w.id).started(owned.pid);
+      store.taskExecutions.scopes.spawnScope(w.id).started(owned.pid);
       const service = new DelegationService(workerCleanups({ terminationTimeoutMs: 4_000 })); const detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       try {
         expect(store.workerExecutions.scopes.empty(w.id)).toBe(false);

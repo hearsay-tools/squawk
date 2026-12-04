@@ -9,7 +9,7 @@ import { fixture } from './service-engine.testkit.ts';
 import { seedWorkerWait } from './service.testkit.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
 import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);

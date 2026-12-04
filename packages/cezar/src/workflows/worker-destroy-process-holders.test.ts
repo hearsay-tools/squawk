@@ -23,16 +23,15 @@ import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
 import { DelegationService } from '../delegation/service.ts';
-import { processesWithCwdUnder } from '../delegation/process-liveness.ts';
+import { processesWithCwdUnder } from '../core/process-liveness.ts';
 import { signalSession, spawnSessionLeader } from '../core/session-process.ts';
 import { until, root, store, manager, releases, worker, workspace, useWorkerDestroyFixture } from './worker-destroy.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import { workerExecutionsOf } from '../delegation/worker-executions.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -181,7 +180,7 @@ console.log(String(m.pid)); ${opts.leader === 'exit' ? "m.unref(); process.stdin
       expect(manager.isActive(w.id)).toBe(true);
       const stop = vi.spyOn(manager, 'requestWorkerStop');
       const termination = vi.spyOn(manager, 'awaitRunTermination');
-      const scopes = workerExecutionsOf(store).scopes;
+      const scopes = store.taskExecutions.scopes;
       const stopScope = scopes.stop.bind(scopes);
       const scope = vi.spyOn(scopes, 'stop').mockImplementation(async (...args) => {
         expect(store.workerExecutions.readWorkerExecution(w.id)?.phase).toBe('complete');

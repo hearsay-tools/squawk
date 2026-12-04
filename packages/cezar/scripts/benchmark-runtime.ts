@@ -6,7 +6,9 @@ import { installPluginResolveHook } from '../src/plugin/resolve-hook.ts';
 import { registerBuiltInRunSlots, sealBuiltInRunSlots } from '../src/built-in-run-slots.ts';
 import { registerBuiltInLaunchParts, sealBuiltInLaunchParts } from '../src/built-in-launch-parts.ts';
 import { registerDelegationCompletionObligations } from '../src/delegation/completion-obligations.ts';
+import { registerDelegationTaskSpawnGate } from '../src/delegation/provision.ts';
 import { sealCompletionObligations } from '../src/core/completion-obligation-registry.ts';
+import { sealTaskSpawnGates } from '../src/core/task-spawn-registry.ts';
 
 installPluginResolveHook();
 const { loadBundledRunners } = await import('../src/plugin/loader.ts');
@@ -31,4 +33,6 @@ export function prepareBenchmarkRuntime(): void {
   sealBuiltInTools();
   registerDelegationCompletionObligations();
   sealCompletionObligations();
+  registerDelegationTaskSpawnGate();
+  sealTaskSpawnGates();
 }

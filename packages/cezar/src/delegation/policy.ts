@@ -5,9 +5,9 @@ import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/t
 import type { RunRecord } from '../runs/store.ts';
 import { familyRecordOf, finishing, grantsOf, historyDeleting, holdsOperation, mayOperate, maySpawn, receiptsOf, receiptSupervisorId, supervisorIdOf, type Lookup } from '../runs/task-rights.ts';
 import { isAuthenticatedCaller, type Caller } from '../core/session-credentials.ts';
-import { NO_SPAWN_GRANT, spawnCapacityRefusal } from './capacity.ts';
+import { NO_SPAWN_GRANT, spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { DelegationPolicyError, MessagingOffError } from '../core/delegation-error.ts';
-export { NO_SPAWN_GRANT } from './capacity.ts';
+export { NO_SPAWN_GRANT } from '../runs/task-capacity.ts';
 
 export type { WorkerOperation } from '@open-mercato/cezar-contract';
 

@@ -1,7 +1,6 @@
 import type { RunStorePersistence } from './run-persistence.ts';
 import { RunStore } from './store.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
-import '../delegation/worker-executions.testkit.ts';
 
 /**
  * The test stores whose persistence a test can observe or fail. Kept apart from

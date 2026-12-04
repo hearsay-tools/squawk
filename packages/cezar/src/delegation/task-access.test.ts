@@ -10,7 +10,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { fixture } from './service.testkit.ts';
 import { WORKERS_OFF } from './policy.ts';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 
