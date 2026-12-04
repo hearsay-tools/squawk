@@ -70,6 +70,7 @@ export class FakeRunManager implements ProjectRunManager {
     return this.#skillCatalog.get(query);
   }
   setLaunchSession(): () => void { return () => {}; }
+  setFamilyReconcileParticipant(): () => void { return () => {}; }
   setWorkerWorkspaces(): void {}
   pauseWorkerCleanup(): void {}
   recoverWorkerCleanup(): void {}

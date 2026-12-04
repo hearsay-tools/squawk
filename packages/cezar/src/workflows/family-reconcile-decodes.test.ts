@@ -13,6 +13,7 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { seedSettledFamily } from './delegation-reconcile.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -32,6 +33,7 @@ describe('family reconcile decodes each cold run once per pass', () => {
   let root: string;
   let store: RunStore;
   let manager: RunManager;
+  let detachReconciler: (() => void) | undefined;
   let family: ReturnType<typeof seedSettledFamily>;
 
   beforeEach(() => {
@@ -52,9 +54,11 @@ describe('family reconcile decodes each cold run once per pass', () => {
     // Reopened, nothing is held: every member of the settled family is a cold row.
     store = RunStore.open(join(root, '.ai/cezar'));
     manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    detachReconciler = attachConversationReconciler({ store, manager });
     decodes.clear();
   });
   afterEach(() => {
+    detachReconciler?.(); detachReconciler = undefined;
     manager.dispose(); store.close(); vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });

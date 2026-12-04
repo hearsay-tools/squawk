@@ -35,8 +35,6 @@ export const LIVENESS_BOUNDS = {
   'subagent-retry': { scope: 'run' },
   /** The earliest inbox claim expiry (`InboxClaims.armInboxClaimExpiry`). */
   'inbox-claim': { scope: 'run' },
-  /** The earliest unanswered request deadline of a root's conversation (`FamilyReconciler`). */
-  'request-deadline': { scope: 'run' },
   /** Retry of a failed non-worker `executionEnded` checkpoint write (`RunManager.#finishNonWorkerExecution`). */
   'execution-ended-retry': { scope: 'run' },
 } as const satisfies Readonly<Record<string, { readonly scope: LivenessScope }>>;

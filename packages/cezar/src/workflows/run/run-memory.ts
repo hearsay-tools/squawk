@@ -55,7 +55,7 @@ export function runMemoryReleases(run: Pick<RunRecord, 'status' | 'waits'> | und
  *
  * It also holds the manager's liveness bounds (hearsay-tools/squawk#3662). A released run holds no
  * run-scope bound: `release` clears them. An ended run is released once none is armed, so an
- * expiry that still has work for it (a transcript retry, a claim expiry, a request deadline) runs
+ * expiry that still has work for it (a transcript retry, a claim expiry) runs
  * first; the last one to end, by expiry, clear or cancel, runs the held release again.
  */
 export class RunMemory {

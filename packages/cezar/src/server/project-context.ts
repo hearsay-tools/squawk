@@ -56,7 +56,7 @@ export type ProjectRunManager = DelegationManager & Pick<RunManager,
   | 'adoptOrphanedRun' | 'cancel' | 'cancelAutoResume' | 'ciProgress' | 'claimForBranchCleanup' | 'claimForPublish' | 'claimWorktreeReclaim'
   | 'cockpitAddress' | 'continueRun' | 'createRunner' | 'deferMessage' | 'dispose' | 'editQueuedMessage' | 'editTask' | 'enqueueMessage'
   | 'finish' | 'finishBlockedReason' | 'isActive' | 'recover' | 'removeQueuedMessage' | 'respondPermission' | 'retirePendingQuestionNotice' | 'sendMessage'
-  | 'setToolService' | 'setCockpitAddress' | 'setLaunchSession' | 'setSkillCatalog' | 'startRun' | 'startRunIdempotent'>;
+  | 'setToolService' | 'setCockpitAddress' | 'setFamilyReconcileParticipant' | 'setLaunchSession' | 'setSkillCatalog' | 'startRun' | 'startRunIdempotent'>;
 
 /** Minimal registry shape the context map needs — matches
  *  `workspace/projects.ts` `ProjectListEntry` structurally, but injected so
