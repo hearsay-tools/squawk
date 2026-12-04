@@ -43,9 +43,10 @@ export function newestFirst(a: ListOrder, b: ListOrder): number {
 }
 
 /** The family a run belongs to, by its root's id. A worker a worker started is filed under the root too. */
-export function familyRootOf(run: Pick<RunRecord, 'id' | 'delegation' | 'supervisorRunId'>): string | undefined {
+export function familyRootOf(run: Pick<RunRecord, 'id' | 'delegation'>): string | undefined {
   if (run.delegation?.role === 'root') return run.id;
-  return rowParentRunId(run) ?? undefined;
+  if (run.delegation?.role === 'worker') return run.delegation.parentRunId;
+  return undefined;
 }
 
 /** A worker family's root once the family may end (hearsay-tools/squawk#911): archived, settled
@@ -77,13 +78,6 @@ export function automationRunsOf(run: RunRecord): Array<[string, string | null]>
   return rows.length > 0 ? rows : null;
 }
 
-/** The `parent_run_id` column value for a run: a worker's family root, else its top-level supervisor
- *  (null for quarantined delegation records, matching `supervisorIdOf`). */
-export function rowParentRunId(run: Pick<RunRecord, 'delegation' | 'supervisorRunId'>): string | null {
-  if (run.delegation?.role === 'invalid') return null;
-  return run.delegation?.role === 'worker' ? run.delegation.parentRunId : (run.supervisorRunId ?? null);
-}
-
 /**
  * Encode a record, its summary and all query columns for one upsert. data may include preserved
  * raw fields. Live process usage is attached by readers and is never persisted here.
@@ -97,7 +91,7 @@ export function encodeRunRow(run: RunRecord, data: string = JSON.stringify(encod
     status: run.status,
     archived: run.archived,
     live: isLiveRecord(run),
-    parentRunId: rowParentRunId(run),
+    parentRunId: worker ? worker.parentRunId : null,
     clientRequestId: run.clientRequestId ?? null,
     groupId: run.groupId ?? null,
     worktreePath: materializedWorktreePath(run) ?? null,

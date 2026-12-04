@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import { isCurrentProcess, processStartToken, recordedProcessLive } from '../core/process-stat.ts';
 import type { RunDatabase, RunRow } from './run-database.ts';
-import { rowParentRunId } from './run-row.ts';
 import type { RunRecord } from './store.ts';
 
 /**
@@ -61,9 +60,9 @@ export function liveForeignClaimedRunIds(db: RunDatabase | null, owner: ClaimOwn
   return [...live].flatMap((family) => [family, ...db.listIdsByParent(family)]);
 }
 
-/** The `run_claims` family of a run: its `parent_run_id` column value, else the run itself (`parent_run_id ?? id`). */
-export function familyKey(run: Pick<RunRecord, 'id' | 'delegation' | 'supervisorRunId'>): string {
-  return rowParentRunId(run) ?? run.id;
+/** The `run_claims` family of a run: a worker's parent, else the run itself (`parent_run_id ?? id`). */
+export function familyKey(run: Pick<RunRecord, 'id' | 'delegation'>): string {
+  return run.delegation?.role === 'worker' ? run.delegation.parentRunId : run.id;
 }
 
 /** The same family, off a stored row's columns. */

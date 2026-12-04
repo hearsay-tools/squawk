@@ -17,7 +17,7 @@ import type { RunColdReadsTopic } from './run-cold-reads.ts';
 import { ARCHIVED_ROOT, type RunDatabase, type RunRow } from './run-database.ts';
 import type { RunPinHolder } from './run-pins.ts';
 import { ISSUE_URL_RE } from './run-references.ts';
-import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, rowParentRunId, type ListOrder } from './run-row.ts';
+import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, type ListOrder } from './run-row.ts';
 import { listPeerTaskSummaries, parseStoredSummary, type PeerTaskPageOptions } from './run-summary-page.ts';
 import type { RunRecord } from './store.ts';
 
@@ -182,7 +182,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (summary) summaries.set(row.id, [summary, row]);
     }
     for (const [id, run] of this.held) {
-      if (archivedWindow !== undefined && (run.archived || roots) && rowParentRunId(run) !== null) continue;
+      if (archivedWindow !== undefined && (run.archived || roots) && run.delegation?.role === 'worker') continue;
       summaries.set(id, [toRunSummary(run), this.listOrder(run)]);
     }
     const runs = sortNewestFirst(summaries.values());
@@ -239,7 +239,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    *  (already left out of `ranked`), and with `q` it must match. A held worker never lists. */
   private overlayHeldArchived(ranked: Map<string, ArchivedKey>, q: string, automationNames: AutomationNames | undefined): void {
     for (const [id, run] of this.held) {
-      if (!run.archived || rowParentRunId(run) !== null) continue;
+      if (!run.archived || run.delegation?.role === 'worker') continue;
       const summary = toRunSummary(run);
       if (q === '' || matchesRunSearch(summary, q, { automationNames })) ranked.set(id, { ...this.listOrder(run), summary });
     }
@@ -287,7 +287,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       return matched.size <= limit;
     });
     for (const [id, run] of this.held) {
-      if (rowParentRunId(run) !== null) continue;
+      if (run.delegation?.role === 'worker') continue;
       const summary = toRunSummary(run);
       if (matchesRunSearch(summary, query)) matched.set(id, [summary, this.listOrder(run)]);
     }
@@ -332,27 +332,17 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   /** Every worker filed under `parentId` (the `parent_run_id` index plus memory), newest first:
    *  receipts or not, which is what the reconcile and deletion checks ask. */
   listWorkersOf(parentId: string): RunRecord[] {
-    return this.runsByParent(parentId, (run) => run.delegation?.role === 'worker' && run.delegation.parentRunId === parentId);
-  }
-
-  /** Every run filed under `parentId` (`parent_run_id` index plus memory), including non-`delegation`
-   *  supervised rows, newest first. */
-  listRunsByParent(parentId: string): RunRecord[] {
-    return this.runsByParent(parentId, (run) => rowParentRunId(run) === parentId);
-  }
-
-  private runsByParent(parentId: string, matches: (run: RunRecord) => boolean): RunRecord[] {
-    const matched = new Map<string, readonly [RunRecord, ListOrder]>();
+    const workers = new Map<string, readonly [RunRecord, ListOrder]>();
     for (const run of this.held.values()) {
-      if (matches(run)) matched.set(run.id, [run, this.listOrder(run)]);
+      if (run.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(run.id, [run, this.listOrder(run)]);
     }
     // Ids first: a live family's workers are usually all held, and then no record is read at all.
     const cold = (this.db?.listIdsByParent(parentId) ?? []).filter((id) => !this.held.has(id) && !this.deleted.has(id));
     for (const row of cold.length > 0 ? this.db!.getMany(cold) : []) {
       const run = this.fromRow(row);
-      if (run && matches(run)) matched.set(row.id, [run, row]);
+      if (run?.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(row.id, [run, row]);
     }
-    return sortNewestFirst(matched.values());
+    return sortNewestFirst(workers.values());
   }
 
   /** The id of every worker, held or stored, without decoding any (recovery's worker passes). */

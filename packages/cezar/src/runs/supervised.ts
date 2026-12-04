@@ -9,7 +9,7 @@ import { familyRecordIdOf, inspectableReceipts, supervisedReceipts, supervisorId
  */
 type Reads = Pick<RunFamilyReads, 'listWorkersOf'>;
 export type SupervisedRunsStore = RunLookup & {
-  readonly queries: Pick<RunFamilyReads, 'listWorkersOf' | 'listRunsByParent'>;
+  readonly queries: Pick<RunFamilyReads, 'listWorkersOf'>;
 };
 const LIVE = ['queued', 'running', 'waiting'];
 
@@ -25,22 +25,15 @@ export function supervisedWorkers(store: Reads, run: RunRecord | undefined): Run
 }
 
 /**
- * Every run `supervisorId` supervises: flat-family workers of its family root (for sub-workers
- * filed under the family root) plus every row filed under `supervisorId` (including non-`delegation`
- * supervised rows), filtered by `supervisorIdOf(candidate) === supervisorId`.
+ * Every run `supervisorId` supervises under the flat family: flat-family workers of its family root
+ * filtered by `supervisorIdOf(candidate) === supervisorId` (covering both root and worker supervisors).
+ * Non-`delegation` supervised rows are added in E6.
  */
 export function supervisedRunsOf(store: SupervisedRunsStore, supervisorId: string): RunRecord[] {
   const family = familyRecordIdOf(store.getRun(supervisorId));
-  const candidates = new Map<string, RunRecord>();
-  for (const run of store.queries.listRunsByParent(supervisorId)) candidates.set(run.id, run);
-  if (family !== undefined) {
-    for (const worker of store.queries.listWorkersOf(family)) {
-      if (!candidates.has(worker.id)) candidates.set(worker.id, worker);
-    }
-  }
-  return [...candidates.values()]
-    .filter((candidate) => candidate.id !== supervisorId && supervisorIdOf(candidate) === supervisorId)
-    .sort((a, b) => (a.createdAt !== b.createdAt ? (a.createdAt < b.createdAt ? 1 : -1) : 0));
+  if (family === undefined) return [];
+  return store.queries.listWorkersOf(family)
+    .filter((candidate) => candidate.id !== supervisorId && supervisorIdOf(candidate) === supervisorId);
 }
 
 /**

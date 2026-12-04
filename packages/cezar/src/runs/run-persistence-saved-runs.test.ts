@@ -222,21 +222,8 @@ describe('saved runs with optional E4 workspace fields', () => {
         workspace: { ownerRunId: SUB_WORKER_ID, resourceId: RES_SHARED, kind: 'shared', path: '/wt/w1', hostRunId: WORKER_OWNED_ID, baselineSha: SHA },
       },
     }));
-    // E5 non-delegation supervised task (top-level supervisorRunId, indexed on parent_run_id).
-    const db = new DatabaseSync(join(dataDir, RUNS_DB_FILE));
-    try {
-      const nonDelegation = rawRecord(E5_SUPERVISED_ID, { supervisorRunId: PLAIN_SUPERVISOR_ID });
-      db.prepare(`INSERT INTO runs (
-        seq, id, created_at, finished_at, status, archived, live,
-        parent_run_id, client_request_id, group_id, worktree_path, branch, base_branch, revision, summary, data
-      ) VALUES (?, ?, ?, NULL, ?, 0, 0, ?, NULL, NULL, NULL, NULL, NULL, 1, ?, ?)`).run(
-        204, E5_SUPERVISED_ID, String(nonDelegation.createdAt), String(nonDelegation.status), PLAIN_SUPERVISOR_ID,
-        JSON.stringify({ id: E5_SUPERVISED_ID, title: nonDelegation.title, status: nonDelegation.status, createdAt: nonDelegation.createdAt, archived: false, workflow: 'quick-task', workflowLabel: 'quick-task', tokensUsed: 0, supervisorRunId: PLAIN_SUPERVISOR_ID }),
-        JSON.stringify(nonDelegation),
-      );
-    } finally {
-      db.close();
-    }
+    // E5 non-delegation supervised task (top-level supervisorRunId; parent_run_id remains NULL in E5).
+    insertRawRun(204, rawRecord(E5_SUPERVISED_ID, { supervisorRunId: PLAIN_SUPERVISOR_ID }));
     // Quarantined delegation with top-level supervisorRunId still reports undefined supervisor.
     insertRawRun(205, rawRecord(INVALID_DELEGATION_ID, {
       delegation: { role: 'invalid' },
@@ -260,14 +247,11 @@ describe('saved runs with optional E4 workspace fields', () => {
       expect(store.getRun(MALFORMED_SUPERVISOR_ID)?.supervisorRunId).toBeUndefined();
       expect(supervisorIdOf(store.getRun(MALFORMED_SUPERVISOR_ID))).toBeUndefined();
 
-      // supervisedRunsOf finds pre-E5 family workers, sub-workers, and cold non-delegation rows.
+      // supervisedRunsOf finds pre-E5 flat-family workers and sub-workers.
       expect(supervisedRunsOf(store, ROOT_ID).map((r) => r.id)).toEqual([WORKER_OWNED_ID]);
       expect(supervisedRunsOf(store, WORKER_OWNED_ID).map((r) => r.id)).toEqual([SUB_WORKER_ID]);
-      expect(supervisedRunsOf(store, PLAIN_SUPERVISOR_ID).map((r) => r.id)).toEqual([E5_SUPERVISED_ID]);
-      // listWorkersOf stays delegation-worker-only.
-      expect(store.queries.listWorkersOf(PLAIN_SUPERVISOR_ID)).toEqual([]);
 
-      // Rewriting the non-delegation supervised row preserves supervisorRunId and parent_run_id across reopen.
+      // Rewriting a run with top-level supervisorRunId preserves the field across reopen on schema 16.
       store.updateRun(E5_SUPERVISED_ID, { title: 'round-tripped' });
       store.persistence.flush();
     } finally {
@@ -277,7 +261,6 @@ describe('saved runs with optional E4 workspace fields', () => {
     const reopened = RunStore.open(dataDir);
     try {
       expect(reopened.getRun(E5_SUPERVISED_ID)?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
-      expect(supervisedRunsOf(reopened, PLAIN_SUPERVISOR_ID).map((r) => r.id)).toEqual([E5_SUPERVISED_ID]);
       const summary = reopened.queries.listRunSummaries().runs.find((r) => r.id === E5_SUPERVISED_ID);
       expect(summary?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
     } finally {

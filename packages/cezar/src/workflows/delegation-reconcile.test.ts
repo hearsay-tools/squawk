@@ -142,30 +142,6 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     expect(readFileSync(history)).toEqual(historyBytes);
   });
 
-  it('adopts and finalizes a dead-owner starting proof on a plain supervised task', async () => {
-    const dataDir = join(root, '.ai/cezar');
-    const sup = store.createRun({ title: 'sup', task: 'sup', workflow: 'quick-task', steps: [] });
-    setRunStatus(store, sup.id, RUN_STATUS.done);
-    const child = store.createRun({ title: 'child', task: 'child', workflow: 'quick-task', steps: [] });
-    setRunStatus(store, child.id, RUN_STATUS.running, { supervisorRunId: sup.id });
-    store.taskExecutions.commitTaskExecutionStart(child.id, { subject: 'task' });
-    store.persistence.flush();
-    const otherStore = RunStore.open(dataDir, { keepLive: true });
-    const otherManager = new RunManager(otherStore, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
-    try {
-      expect(otherStore.claims.runOwnership(child.id)).toBe('foreign');
-      manager.dispose(); store.close();
-      expect(otherStore.claims.runOwnership(child.id)).toBe('orphaned');
-      expect(await otherManager.adoptOrphanedRun(child.id, { stop: true })).toBe(true);
-      expect(otherStore.getRun(child.id)?.status).toBe(RUN_STATUS.cancelled);
-      expect(otherStore.taskExecutions.readTaskExecution(child.id)?.phase).toBe('complete');
-      expect(otherStore.getRun(child.id)?.executionEnded?.revision).toBe(0);
-    } finally {
-      otherManager.dispose();
-      otherStore.close();
-    }
-  });
-
   it.each(['boot', 'adopt'] as const)('%s recovery awaits cold family facts before projections', async mode => {
     manager.dispose(); store.close();
     const dataDir = join(root, '.ai/cezar');

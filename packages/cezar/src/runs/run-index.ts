@@ -8,7 +8,6 @@ import { runSummarySchema, toRunSummary, type RunSummary } from '@open-mercato/c
 import { RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY, RunDatabase, type RunSummaryRow } from './run-database.ts';
 import { LEGACY_INDEX_FILE } from './legacy-index.ts';
 import { decodeRunRecord, parseRunRecords, type RunRecord } from './run-decode.ts';
-import { rowParentRunId } from './run-row.ts';
 import type { RepoHandle } from './store.ts';
 import { LOAD_REPAIR_SQL, repoScopeStamp } from './store-open.ts';
 import { reconcileLoadedRun } from './loaded-run-exits.ts';
@@ -72,11 +71,7 @@ export function searchRunIndexFromDisk(
 ): ColdRunIndex {
   return readCold(dataDir, EMPTY, (db) => searchDatabase(db, dataDir, query, options), () => {
     const { runs } = readLegacyIndex(dataDir, options);
-    return firstMatches(
-      runs.filter((run) => run.delegation?.role === 'invalid' || (run.delegation?.role !== 'worker' && run.supervisorRunId === undefined)),
-      query,
-      options.limit,
-    );
+    return firstMatches(runs.filter((run) => run.delegation?.role !== 'worker'), query, options.limit);
   });
 }
 
@@ -216,7 +211,7 @@ function readLegacyIndex(dataDir: string, { handle, archivedWindow, roots }: { h
     // with `roots` every worker.
     const listed = archivedWindow === undefined
       ? records
-      : records.filter((run) => rowParentRunId(run) === null || (!run.archived && !roots));
+      : records.filter((run) => run.delegation?.role !== 'worker' || (!run.archived && !roots));
     // Reconciling never moves `createdAt` or `archived`, so the window is cut before projecting.
     const newest = listed.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const { runs: kept, truncated } = applyWindow(newest, archivedWindow);
