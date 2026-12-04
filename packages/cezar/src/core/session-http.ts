@@ -6,6 +6,20 @@ export const SESSION_RESPONSE_BYTES = 3_145_728;
 /** 43-character base64url bearer token minted by `CredentialRegistry.issue`. */
 export const SESSION_BEARER_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
+const LOOPBACK_V4 = /^127(?:\.\d{1,3}){3}$/;
+const LOOPBACK_V6 = '::1';
+
+/** True for an untrusted HTTP `Host` header that names loopback only (ADR 0046). */
+export function isLoopbackSessionHost(host: string | null | undefined): boolean {
+  if (!host) return false;
+  const trimmed = host.trim();
+  const bracketed = trimmed.match(/^\[([^\]]+)\](?::\d+)?$/);
+  const hostname = bracketed
+    ? bracketed[1]!.toLowerCase().replace(/%[a-z0-9._~-]+$/, '')
+    : trimmed.match(/^([^:[\]]*)(?::\d+)?$/)?.[1]?.toLowerCase().replace(/\.$/, '') ?? '';
+  return hostname === 'localhost' || LOOPBACK_V4.test(hostname) || hostname === LOOPBACK_V6;
+}
+
 /** Validate the 43-char session bearer token from env or headers. */
 export function sessionBearerToken(value: string | undefined): string {
   if (!value || !SESSION_BEARER_TOKEN_RE.test(value)) {
