@@ -1,5 +1,5 @@
 import { FileCodeIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import { useParams } from 'react-router'
 import { useQueries } from '@tanstack/react-query'
 
@@ -11,6 +11,7 @@ import { queryKeys, useRun, useRunCommit, useRunCommits } from '@/api/queries'
 import type { ApiRun, ChangedFile, DiffStat, RunCommit } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { DisclosureCount, MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { CommitDetail } from '@/components/diff/commit-detail'
 import { fileTextOf } from '@/components/diff/file-text'
 import { pageShellDensity, ReadingPage } from '@/components/page-shell'
@@ -101,13 +102,26 @@ function CommitsWorkspace({
   // Each commit opens at the task's selected file when it touches that file.
   const diffRef = useRevealSelectedFile(run.id, `commit:${selectedSha ?? ''}`, activeCommit.data?.files)
   const selectedPath = useSelectedFile(run.id)
+  // Below md the list folds into one bar, so the commit's diff starts high on a phone. It opens for
+  // the commit it was opened on; another commit, or a file pick, closes it.
+  const [openFor, setOpenFor] = useState<string | null>(null)
+  const listOpen = selectedSha !== undefined && openFor === selectedSha
+  const activeSubject = commits.find((commit) => commit.sha === selectedSha)?.subject
 
   return (
     <CodeWorkbench
       className="px-4 py-5 md:px-9"
       treeSlot="task-commits-pane"
       tree={
-        <>
+        <MobileDisclosure
+          slot="task-commits-toggle"
+          open={listOpen}
+          onOpenChange={(open) => setOpenFor(open ? selectedSha ?? null : null)}
+          title={<>{commits.length === 1 ? 'Commit' : 'Commits'} <DisclosureCount count={commits.length} /></>}
+          detail={activeSubject}
+          className="rounded-xl border border-border bg-card"
+          openClassName="mt-3 md:mt-0"
+        >
           <CommitList
             slot="task-commits"
             selectedSha={selectedSha}
@@ -130,12 +144,13 @@ function CommitsWorkspace({
               files={activeCommit.data.files}
               selected={selectedPath}
               onPick={(path) => {
+                setOpenFor(null)
                 setSelectedFile(run.id, path)
                 diffRef.reveal(path)
               }}
             />
           ) : null}
-        </>
+        </MobileDisclosure>
       }
     >
       {selectedSha ? (

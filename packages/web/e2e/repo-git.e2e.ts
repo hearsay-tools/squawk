@@ -160,7 +160,15 @@ describe('the repo view against the live dry-run server', () => {
               && [...document.querySelectorAll('[data-slot="diff-file-body"]')].every((body) => body.dataset.wrap === 'true')
           })()`, (value) => value !== null),
         ).toBe(true)
-        // The integrated mobile design stacks the selectable file tree above the diff.
+        // The file tree folds into a 44px disclosure bar above the diff, closed until tapped
+        // (hearsay-tools/squawk#4852), as on the task Changes tab.
+        expect(
+          waitForSettledSample(browser,
+            `(() => { const bar = document.querySelector('[data-slot="changes-tree-toggle"]'); const tree = document.querySelector('[data-slot="changes-tree"]'); const diff = document.querySelector('[data-slot="diff"]'); if (!bar || !tree || !diff) return false; const box = bar.getBoundingClientRect(); return bar.checkVisibility() && box.height >= 44 && box.right <= innerWidth && box.bottom <= diff.getBoundingClientRect().top && bar.getAttribute('aria-expanded') === 'false' && !tree.checkVisibility() })()`,
+          ),
+        ).toBe(true)
+        browser.click('[data-slot="changes-tree-toggle"]')
+        browser.waitForFunction(`document.querySelector('[data-slot="changes-tree-toggle"]').getAttribute('aria-expanded') === 'true'`)
         expect(
           waitForSettledSample(browser,
             `(() => { const el = document.querySelector('[data-slot="changes-tree"]'); return el !== null && el.checkVisibility() && el.getBoundingClientRect().width <= innerWidth })()`,

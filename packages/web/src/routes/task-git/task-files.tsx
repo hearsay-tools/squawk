@@ -10,6 +10,7 @@ import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/ap
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
+import { MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { ReadingPage } from '@/components/page-shell'
 import { ownScrollRootOf } from '@/lib/scroll-root'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
@@ -83,12 +84,16 @@ function FilesView({ run }: { run: ApiRun }) {
   useSharedFileSelection(run, selected, artifactId, conflict)
   const [filePath, setFilePath] = useState(selected ?? '')
   useEffect(() => setFilePath(selected ?? ''), [selected])
+  // Below md the tree folds into one bar while a file is open, so the file starts high on a phone.
+  // With nothing open the tree stays open: it is the only way to pick a file.
+  const [treeChoice, setTreeChoice] = useState<boolean | null>(null)
+  const treeOpen = treeChoice ?? (selected === null && artifactId === null)
   const select = (key: 'path' | 'artifact', value: string) => {
+    setTreeChoice(false)
     const next = new URLSearchParams(query)
     next.delete('path'); next.delete('artifact'); next.set(key, value)
     setQuery(next)
   }
-  const refused = root.isError && root.error instanceof ApiError && root.error.status === 409
   const previewSettled = usePreviewSettled(run.id, selected, artifactId, conflict)
   const memory = useFilesViewMemory(run.id, !root.isPending && previewSettled)
   const fitsOwnRoot = useOwnScrollRootFit(memory.tree)
@@ -105,16 +110,36 @@ function FilesView({ run }: { run: ApiRun }) {
       treeRef={memory.tree}
       treeSlot="files-tree-pane"
       treeClassName={fitsOwnRoot ? TREE_CHROME_IN_OWN_ROOT : TREE_CHROME}
-      tree={<>
-        <h2 className="sr-only">Worktree files</h2>
-        {root.isPending ? <p data-slot="files-loading" className="py-4 text-xs">Loading files…</p> : root.isError ? <CenteredState icon={refused ? <FolderTreeIcon /> : <TriangleAlertIcon size={16} />} tone={refused ? 'neutral' : 'danger'} heading="h2" title={refused ? 'No files to browse' : 'Could not load the files'} subtitle={root.error.message} /> : <FolderMemoryContext.Provider value={memory.folders}><FilesTree runId={run.id} selected={selected} onSelect={path => select('path', path)} /></FolderMemoryContext.Provider>}
+      tree={<MobileDisclosure
+        slot="files-tree-toggle"
+        open={treeOpen}
+        onOpenChange={setTreeChoice}
+        title="Worktree files"
+        detail={selected ?? artifacts.data?.artifacts.find(artifact => artifact.id === artifactId)?.name}
+      >
+        <FilesTreeBody runId={run.id} root={root} folders={memory.folders} selected={selected} onSelect={path => select('path', path)} />
         <PublishedArtifactsSection artifacts={artifacts} artifactId={artifactId} onSelect={id => select('artifact', id)} />
-      </>}
+      </MobileDisclosure>}
     >
       {conflict ? <p role="alert" className="p-4">Invalid file link: choose either a path or a published artifact.</p> : selected !== null || artifactId !== null || root.isSuccess ? <PublicationGate runId={run.id} artifactId={artifactId}><LinkedFilePreview runId={run.id} path={selected} artifactId={artifactId} worktreePath={run.worktreePath} /></PublicationGate> : null}
     </CodeWorkbench>
     <p className="px-4 pb-6 text-xs text-muted-foreground md:px-9">Browsing files is read-only. Worktree contents may differ from your main checkout. Published files are snapshots.</p>
   </ReadingPage>
+}
+
+/** The worktree tree, or why it cannot show. */
+function FilesTreeBody({ runId, root, folders, selected, onSelect }: {
+  runId: string
+  root: ReturnType<typeof useRunFile>
+  folders: ReturnType<typeof useFilesViewMemory>['folders']
+  selected: string | null
+  onSelect: (path: string) => void
+}) {
+  const refused = root.isError && root.error instanceof ApiError && root.error.status === 409
+  return <>
+    <h2 className="sr-only">Worktree files</h2>
+    {root.isPending ? <p data-slot="files-loading" className="py-4 text-xs">Loading files…</p> : root.isError ? <CenteredState icon={refused ? <FolderTreeIcon /> : <TriangleAlertIcon size={16} />} tone={refused ? 'neutral' : 'danger'} heading="h2" title={refused ? 'No files to browse' : 'Could not load the files'} subtitle={root.error.message} /> : <FolderMemoryContext.Provider value={folders}><FilesTree runId={runId} selected={selected} onSelect={onSelect} /></FolderMemoryContext.Provider>}
+  </>
 }
 
 /**
@@ -135,7 +160,7 @@ function PublicationGate({ runId, artifactId, children }: { runId: string; artif
 
 /** The tree sticks beside the preview and scrolls on its own, sized to the viewport under the
  *  shell's header. Under a pane that scrolls on its own it fits that pane's measured height. */
-const treeChrome = (maxHeight: string) => `rounded-xl border border-border bg-card p-3.5 md:sticky md:top-[var(--diff-sticky-top)] ${maxHeight} md:overflow-y-auto md:overscroll-contain`
+const treeChrome = (maxHeight: string) => `rounded-xl border border-border bg-card md:sticky md:top-[var(--diff-sticky-top)] ${maxHeight} md:overflow-y-auto md:overscroll-contain md:p-3.5`
 const TREE_CHROME = treeChrome('md:max-h-[calc(100dvh_-_64px_-_var(--diff-sticky-top)_-_1rem)]')
 const TREE_CHROME_IN_OWN_ROOT = treeChrome('md:max-h-[calc(var(--scroll-root-height)_-_var(--diff-sticky-top)_-_1rem)]')
 

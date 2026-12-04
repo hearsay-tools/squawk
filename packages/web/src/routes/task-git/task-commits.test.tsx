@@ -2,7 +2,7 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-clie
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ChangesPayload, RunCommitsResponse } from '@open-mercato/cezar-api-client'
@@ -218,5 +218,47 @@ describe('the task\'s selected file on the Commits tab', () => {
 
     expect(selectedFile('r1')).toBe('src/x.ts')
     expect(scrolled()).toEqual(['src/x.ts'])
+  })
+})
+
+describe('the Commits tab on a phone (hearsay-tools/squawk#4852)', () => {
+  const realScrollIntoView = HTMLElement.prototype.scrollIntoView
+  beforeEach(() => {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+  })
+  afterEach(() => {
+    HTMLElement.prototype.scrollIntoView = realScrollIntoView
+  })
+
+  /** The disclosure bar and the list it folds, which shows below md only while it is open. */
+  function disclosure() {
+    const bar = document.querySelector<HTMLButtonElement>('[data-slot="task-commits-toggle"]')!
+    const body = document.getElementById(bar.getAttribute('aria-controls')!)!
+    return { bar, open: bar.getAttribute('aria-expanded') === 'true' && body.dataset.state === 'open' }
+  }
+
+  it('folds the list into a closed bar that names the open commit, opens on tap and closes on another commit', async () => {
+    renderCommits(RUN, COMMITS)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit-preview"] [data-slot="diff-file"]')).not.toBeNull())
+    expect(disclosure().open).toBe(false)
+    expect(disclosure().bar.textContent).toContain('Commits (2)')
+    expect(document.querySelector('[data-slot="task-commits-toggle-detail"]')?.textContent).toBe('Add the notes')
+
+    fireEvent.click(disclosure().bar)
+    expect(disclosure().open).toBe(true)
+
+    fireEvent.click(document.querySelector(`[data-slot="task-commits"] a[href="/tasks/r1/commits/${'b'.repeat(40)}"]`)!)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commits-toggle-detail"]')?.textContent).toBe('Start the task'))
+    expect(disclosure().open).toBe(false)
+  })
+
+  it('closes the list when a file of the commit is picked', async () => {
+    renderCommits(RUN, COMMITS)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit-file"]')).not.toBeNull())
+    fireEvent.click(disclosure().bar)
+    expect(disclosure().open).toBe(true)
+
+    fireEvent.click(document.querySelector('[data-slot="task-commit-file"]')!)
+    expect(disclosure().open).toBe(false)
   })
 })
