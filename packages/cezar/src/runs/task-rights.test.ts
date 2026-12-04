@@ -72,6 +72,20 @@ describe('task relations', () => {
     expect(familyRecordOf(get(PLAIN), get)).toBeUndefined();
   });
 
+  it('prefers top-level supervisorRunId over delegation, ignores quarantined runs, and falls back for pre-E5 workers', () => {
+    const nonDelegation: RunRecord = { ...run(PLAIN), supervisorRunId: ROOT };
+    const topLevelOverride: RunRecord = { ...worker(WORKER, ROOT), supervisorRunId: SIBLING };
+    const quarantinedWithTopLevel: RunRecord = { ...run(OTHER, { role: 'invalid' }), supervisorRunId: ROOT };
+    expect(supervisorIdOf(nonDelegation)).toBe(ROOT);
+    expect(supervisorIdOf(topLevelOverride)).toBe(SIBLING);
+    expect(supervisorIdOf(quarantinedWithTopLevel)).toBeUndefined();
+    expect(supervisorIdOf(worker(WORKER, ROOT))).toBe(ROOT);
+    expect(supervisorIdOf(worker(CHILD, ROOT, { supervisorRunId: WORKER }))).toBe(WORKER);
+    expect(supervisorIdOf(R)).toBeUndefined();
+    expect(supervisorIdOf(run(PLAIN))).toBeUndefined();
+    expect(supervisorIdOf(undefined)).toBeUndefined();
+  });
+
   it('lists the receipts of one supervisor, and for the record holder every receipt it may inspect', () => {
     expect(supervisedReceipts(R, ROOT).map(entry => entry.workerId)).toEqual([WORKER, SIBLING]);
     expect(supervisedReceipts(R, WORKER).map(entry => entry.workerId)).toEqual([CHILD]);

@@ -1,5 +1,5 @@
 import type { RunRecord } from './store.ts';
-import type { RunFamilyReads } from './ports.ts';
+import type { RunFamilyReads, RunLookup } from './ports.ts';
 import { familyRecordIdOf, inspectableReceipts, supervisedReceipts, supervisorIdOf } from './task-rights.ts';
 
 /**
@@ -8,6 +8,9 @@ import { familyRecordIdOf, inspectableReceipts, supervisedReceipts, supervisorId
  * workers one task started. For the task that holds the record the family is the larger set.
  */
 type Reads = Pick<RunFamilyReads, 'listWorkersOf'>;
+export type SupervisedRunsStore = RunLookup & {
+  readonly queries: Pick<RunFamilyReads, 'listWorkersOf'>;
+};
 const LIVE = ['queued', 'running', 'waiting'];
 
 /** Every worker record of the family `run` belongs to. */
@@ -19,6 +22,18 @@ export function familyWorkers(store: Reads, run: RunRecord | undefined): RunReco
 /** The worker records `run` supervises: the ones it started. */
 export function supervisedWorkers(store: Reads, run: RunRecord | undefined): RunRecord[] {
   return run ? familyWorkers(store, run).filter(worker => supervisorIdOf(worker) === run.id) : [];
+}
+
+/**
+ * Every run `supervisorId` supervises under the flat family: flat-family workers of its family root
+ * filtered by `supervisorIdOf(candidate) === supervisorId` (covering both root and worker supervisors).
+ * Non-`delegation` supervised rows are added in E6.
+ */
+export function supervisedRunsOf(store: SupervisedRunsStore, supervisorId: string): RunRecord[] {
+  const family = familyRecordIdOf(store.getRun(supervisorId));
+  if (family === undefined) return [];
+  return store.queries.listWorkersOf(family)
+    .filter((candidate) => candidate.id !== supervisorId && supervisorIdOf(candidate) === supervisorId);
 }
 
 /**

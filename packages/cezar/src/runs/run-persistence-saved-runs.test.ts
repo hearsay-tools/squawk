@@ -8,6 +8,8 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 
 import { RUN_DATABASE_SCHEMA_VERSION, RUNS_DB_FILE } from './run-database.ts';
 import { RunStore } from './store.ts';
+import { supervisedRunsOf } from './supervised.ts';
+import { supervisorIdOf } from './task-rights.ts';
 import { taskWorkspaceOf } from './task-workspace.ts';
 
 /**
@@ -186,6 +188,83 @@ describe('saved runs with optional E4 workspace fields', () => {
       expect(createdProject.workspace).toEqual({ kind: 'project' });
     } finally {
       store.close();
+    }
+  });
+
+  it('decodes saved pre-E5 and E5 supervisor shapes on schema 16, salvages malformed supervisorRunId, and round-trips', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+    const SUB_WORKER_ID = '66666666-6666-4666-8666-666666666666';
+    const E5_SUPERVISED_ID = '77777777-7777-4777-8777-777777777777';
+    const INVALID_DELEGATION_ID = '88888888-8888-4888-8888-888888888888';
+    const MALFORMED_SUPERVISOR_ID = '99999999-9999-4999-8999-999999999999';
+    const PLAIN_SUPERVISOR_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    insertRawRun(200, rawRecord(ROOT_ID, {
+      delegation: { role: 'root', permissions: ['spawn', 'inspect', 'wait'], receipts: [] },
+    }));
+    insertRawRun(201, rawRecord(PLAIN_SUPERVISOR_ID));
+    // Pre-E5 direct worker (no top-level supervisorRunId).
+    insertRawRun(202, rawRecord(WORKER_OWNED_ID, {
+      delegation: {
+        role: 'worker',
+        parentRunId: ROOT_ID,
+        permissions: [],
+        workspace: { ownerRunId: WORKER_OWNED_ID, resourceId: RES_OWNED, kind: 'owned-isolated', path: '/wt/w1', branch: 'cez/22222222', baselineSha: SHA },
+      },
+    }));
+    // Pre-E5 sub-worker (delegation.supervisorRunId only, no top-level supervisorRunId).
+    insertRawRun(203, rawRecord(SUB_WORKER_ID, {
+      delegation: {
+        role: 'worker',
+        parentRunId: ROOT_ID,
+        supervisorRunId: WORKER_OWNED_ID,
+        permissions: [],
+        workspace: { ownerRunId: SUB_WORKER_ID, resourceId: RES_SHARED, kind: 'shared', path: '/wt/w1', hostRunId: WORKER_OWNED_ID, baselineSha: SHA },
+      },
+    }));
+    // E5 non-delegation supervised task (top-level supervisorRunId; parent_run_id remains NULL in E5).
+    insertRawRun(204, rawRecord(E5_SUPERVISED_ID, { supervisorRunId: PLAIN_SUPERVISOR_ID }));
+    // Quarantined delegation with top-level supervisorRunId still reports undefined supervisor.
+    insertRawRun(205, rawRecord(INVALID_DELEGATION_ID, {
+      delegation: { role: 'invalid' },
+      supervisorRunId: ROOT_ID,
+    }));
+    // Malformed top-level supervisorRunId is salvaged to undefined without evicting the row.
+    insertRawRun(206, rawRecord(MALFORMED_SUPERVISOR_ID, {
+      supervisorRunId: 'not-a-uuid',
+    }));
+
+    const store = RunStore.open(dataDir);
+    try {
+      expect(supervisorIdOf(store.getRun(ROOT_ID))).toBeUndefined();
+      expect(supervisorIdOf(store.getRun(PLAIN_SUPERVISOR_ID))).toBeUndefined();
+      expect(supervisorIdOf(store.getRun(WORKER_OWNED_ID))).toBe(ROOT_ID);
+      expect(supervisorIdOf(store.getRun(SUB_WORKER_ID))).toBe(WORKER_OWNED_ID);
+      expect(supervisorIdOf(store.getRun(E5_SUPERVISED_ID))).toBe(PLAIN_SUPERVISOR_ID);
+      expect(store.getRun(E5_SUPERVISED_ID)?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
+      expect(supervisorIdOf(store.getRun(INVALID_DELEGATION_ID))).toBeUndefined();
+      expect(store.getRun(MALFORMED_SUPERVISOR_ID)).toBeDefined();
+      expect(store.getRun(MALFORMED_SUPERVISOR_ID)?.supervisorRunId).toBeUndefined();
+      expect(supervisorIdOf(store.getRun(MALFORMED_SUPERVISOR_ID))).toBeUndefined();
+
+      // supervisedRunsOf finds pre-E5 flat-family workers and sub-workers.
+      expect(supervisedRunsOf(store, ROOT_ID).map((r) => r.id)).toEqual([WORKER_OWNED_ID]);
+      expect(supervisedRunsOf(store, WORKER_OWNED_ID).map((r) => r.id)).toEqual([SUB_WORKER_ID]);
+
+      // Rewriting a run with top-level supervisorRunId preserves the field across reopen on schema 16.
+      store.updateRun(E5_SUPERVISED_ID, { title: 'round-tripped' });
+      store.persistence.flush();
+    } finally {
+      store.close();
+    }
+
+    const reopened = RunStore.open(dataDir);
+    try {
+      expect(reopened.getRun(E5_SUPERVISED_ID)?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
+      const summary = reopened.queries.listRunSummaries().runs.find((r) => r.id === E5_SUPERVISED_ID);
+      expect(summary?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
+    } finally {
+      reopened.close();
     }
   });
 });

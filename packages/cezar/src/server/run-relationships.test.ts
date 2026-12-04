@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runRelationshipsSchema, type WorkerSpawnResult } from '@open-mercato/cezar-contract/delegation';
 import { createApp } from './server.ts';
+import { runRelationships } from './run-relationships.ts';
 import { fixture } from '../delegation/service.testkit.ts';
 import { workerCleanups } from '../delegation/worker-cleanup.ts';
 
@@ -98,4 +99,45 @@ it('carries the titles of the parent and of every worker, archived ones included
   const read = async (id: string) => runRelationshipsSchema.parse(await (await app.request(`http://127.0.0.1/api/v1/runs/${id}/relationships`, { headers: { host: '127.0.0.1' } })).json());
   expect((await read(f.parent.id)).titles).toEqual([{ id: workerId, title: 'Child task', titleSummary: 'Fix the child' }]);
   expect((await read(workerId)).titles).toEqual([{ id: f.parent.id, title: 'Parent task' }]);
+});
+
+it('keeps supervisorRunId distinct from parentRunId on new E5 workers and deduplicates titles', async () => {
+  const { workerId } = await f.service.spawn(f.caller, { task: 'direct child', baseline: 'HEAD', requestId: randomUUID() });
+  const workerRun = f.store.getRun(workerId)!;
+  expect(workerRun.supervisorRunId).toBe(f.parent.id);
+  const directRel = runRelationships(f.store, workerRun);
+  expect(directRel.parentRunId).toBe(f.parent.id);
+  expect(directRel.supervisorRunId).toBeUndefined();
+  expect(directRel.titles?.map(entry => entry.id)).toEqual([f.parent.id]);
+
+  // Worker-supervised sub-worker keeps supervisorRunId distinct from parentRunId and carries both titles once.
+  setRunStatus(f.store, workerId, RUN_STATUS.running);
+  const workerCaller = f.credentials.authenticate(f.credentials.issue('project', workerId, randomUUID()))!;
+  const { workerId: subWorkerId } = await f.service.spawn(workerCaller, { task: 'sub child', workspace: 'shared', requestId: randomUUID() });
+  const subRun = f.store.getRun(subWorkerId)!;
+  expect(subRun.supervisorRunId).toBe(workerId);
+  const subRel = runRelationships(f.store, subRun);
+  expect(subRel.parentRunId).toBe(f.parent.id);
+  expect(subRel.supervisorRunId).toBe(workerId);
+  expect(subRel.titles?.map(entry => entry.id)).toEqual([f.parent.id, workerId]);
+  const rootRel = runRelationships(f.store, f.store.getRun(f.parent.id)!);
+  expect(rootRel.workers.find(entry => entry.workerId === workerId)?.supervisorRunId).toBeUndefined();
+  expect(rootRel.workers.find(entry => entry.workerId === subWorkerId)?.supervisorRunId).toBe(workerId);
+
+  // Non-delegation run with top-level supervisorRunId resolves its supervisor and title without parentRunId.
+  const plain = f.store.createRun({ title: 'plain supervised', task: 'plain', workflow: 'quick-task', steps: [] });
+  f.store.updateRun(plain.id, { supervisorRunId: f.parent.id });
+  const plainRel = runRelationships(f.store, f.store.getRun(plain.id)!);
+  expect(plainRel.parentRunId).toBeUndefined();
+  expect(plainRel.supervisorRunId).toBe(f.parent.id);
+  expect(plainRel.titles?.map(entry => entry.id)).toEqual([f.parent.id]);
+
+  // Explicit title deduplication when listed workers repeat a parent/supervisor entry.
+  const duplicateStore = {
+    getRun: (id: string) => f.store.getRun(id),
+    queries: { listOwnedWorkers: () => [f.store.getRun(workerId)!, f.store.getRun(workerId)!] },
+    workerExecutions: { readWorkerExecution: () => undefined },
+  };
+  const deduped = runRelationships(duplicateStore, f.store.getRun(f.parent.id)!);
+  expect(deduped.titles?.map(entry => entry.id)).toEqual([workerId]);
 });

@@ -16,10 +16,31 @@ type Reads = RunLookup & { readonly queries: Pick<RunFamilyReads, 'listOwnedWork
  * credentials or private evidence. Every worker is listed, bounded by the 1,024 creation ceiling
  * (#816); the titles name the runs the answer names (#864).
  */
+function distinctSupervisorId(run: RunRecord, parentRunId: string | undefined): string | undefined {
+  const supervisorId = supervisorIdOf(run);
+  return supervisorId !== undefined && supervisorId !== parentRunId ? supervisorId : undefined;
+}
+
+function uniqueRelatedTitles(relatedRuns: readonly RunRecord[]): NonNullable<RunRelationships['titles']> {
+  const seen = new Set<string>();
+  const titles: NonNullable<RunRelationships['titles']> = [];
+  for (const related of relatedRuns) {
+    if (seen.has(related.id)) continue;
+    seen.add(related.id);
+    titles.push({
+      id: related.id, title: related.title,
+      ...(related.titleSummary === undefined ? {} : { titleSummary: related.titleSummary }),
+      ...(related.titleOrigin === undefined ? {} : { titleOrigin: related.titleOrigin }),
+    });
+  }
+  return titles;
+}
+
 export function runRelationships(store: Reads, run: RunRecord): RunRelationships {
   const getRun = (id: string) => store.getRun(id);
-  const parent = run.delegation?.role === 'worker' ? getRun(run.delegation.parentRunId) : undefined;
-  const supervisorId = run.delegation?.role === 'worker' ? run.delegation.supervisorRunId : undefined;
+  const parentRunId = run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined;
+  const parent = parentRunId === undefined ? undefined : getRun(parentRunId);
+  const supervisorId = distinctSupervisorId(run, parentRunId);
   const listed = isFamilyRecord(run) ? store.queries.listOwnedWorkers(run.id)
     : supervisedReceipts(familyRecordOf(run, getRun), run.id).flatMap(receipt => {
       const worker = getRun(receipt.workerId);
@@ -28,8 +49,9 @@ export function runRelationships(store: Reads, run: RunRecord): RunRelationships
   const workers = listed.flatMap(worker => {
     const owned = worker.delegation;
     if (owned?.role !== 'worker') return [];
+    const workerSupervisorId = distinctSupervisorId(worker, owned.parentRunId);
     return [{ workerId: worker.id, parentRunId: owned.parentRunId,
-      ...(owned.supervisorRunId === undefined ? {} : { supervisorRunId: owned.supervisorRunId }),
+      ...(workerSupervisorId === undefined ? {} : { supervisorRunId: workerSupervisorId }),
       status: worker.status, workspace: owned.workspace,
       settled: workerObservation(worker, store.workerExecutions.readWorkerExecution(worker.id)).settled,
       ...(worker.currentStepId === undefined ? {} : { currentStepId: worker.currentStepId }),
@@ -37,13 +59,9 @@ export function runRelationships(store: Reads, run: RunRecord): RunRelationships
     }];
   });
   const supervisor = supervisorId === undefined ? undefined : getRun(supervisorId);
-  const titles = [...(parent ? [parent] : []), ...(supervisor ? [supervisor] : []), ...listed].map(related => ({
-    id: related.id, title: related.title,
-    ...(related.titleSummary === undefined ? {} : { titleSummary: related.titleSummary }),
-    ...(related.titleOrigin === undefined ? {} : { titleOrigin: related.titleOrigin }),
-  }));
+  const titles = uniqueRelatedTitles([...(parent ? [parent] : []), ...(supervisor ? [supervisor] : []), ...listed]);
   return {
-    ...(run.delegation?.role === 'worker' ? { parentRunId: run.delegation.parentRunId } : {}),
+    ...(parentRunId === undefined ? {} : { parentRunId }),
     ...(supervisorId === undefined ? {} : { supervisorRunId: supervisorId }), workers,
     ...(titles.length > 0 ? { titles } : {}),
     ...(isFamilyRecord(run) ? { capacity: workerCapacity(run, getRun) } : {}),

@@ -105,6 +105,14 @@ describe('toRunSummary', () => {
     expect(isAutomationTask(manual)).toBe(false);
   });
 
+  it('carries top-level supervisorRunId when present and omits it when absent', () => {
+    const withSupervisor = toRunSummary(record({ supervisorRunId: PARENT }));
+    expect(withSupervisor).toHaveProperty('supervisorRunId', PARENT);
+    expect(runSummarySchema.parse(withSupervisor)).toHaveProperty('supervisorRunId', PARENT);
+    expect(runIndexEntrySchema.parse({ projectId: 'p1', ...withSupervisor })).toHaveProperty('supervisorRunId', PARENT);
+    expect('supervisorRunId' in toRunSummary(record())).toBe(false);
+  });
+
   it('omits detail-only fields', () => {
     const summary = toRunSummary(record({
       systemPrompt: 'be brief',
