@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRightIcon, GitBranchIcon, Trash2Icon, TriangleAlertIcon } from '@/components/design-icons'
-import type { ApiRun, WorkerInspection } from '@open-mercato/cezar-api-client'
+import type { ApiRun, RunRelationships, WorkerInspection } from '@open-mercato/cezar-api-client'
 import { completionWaitView, workerWaitView } from '@open-mercato/cezar-api-client/contract/waits'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { ApiError } from '@/api/client'
 import { useDestroyWorker, useRunRelationships } from '@/api/queries'
+import { queryKeys } from '@/api/query-keys'
 import { Count } from '@/components/data-primitives'
 import { Pill } from '@/components/pill'
 import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
@@ -263,7 +265,7 @@ type BulkResult = { cleaned: number; held: number; failed: number; changed: numb
  * branch reaches is refused by the server and stays; its own row still offers "Discard work and
  * clean up". Nothing here discards work.
  *
- * The batch runs for a while, so it checks before each worker: a worker that left the offer since
+ * The batch runs for a while, so it reads the relationships cache before each worker: a worker that left the offer since
  * the confirmation (its parent resumed it, or it reached its review gate) stays, because the
  * destroy call would stop a running worker. A project switch or an unmount ends the batch: the
  * destroy call reads the API scope at call time, and the next one would leave under the new project.
@@ -273,9 +275,7 @@ function BulkCleanUp({ parentRunId, workers }: { parentRunId: string; workers: W
   const [confirming, setConfirming] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | undefined>(undefined)
   const [result, setResult] = useState<BulkResult | undefined>(undefined)
-  // The offer as the latest relationships answer has it, for the batch that is already running.
-  const offered = useRef(workers)
-  offered.current = workers
+  const queryClient = useQueryClient()
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -290,7 +290,10 @@ function BulkCleanUp({ parentRunId, workers }: { parentRunId: string; workers: W
     const scope = queryScope()
     for (const [index, workerId] of batch.entries()) {
       if (!mounted.current || queryScope() !== scope) return
-      if (!offered.current.some(worker => worker.workerId === workerId)) {
+      // The cache, not a rendered value: the refetch after the previous cleanup writes the cache
+      // before React renders it, and that answer may be the first to show a resumed worker.
+      const current = queryClient.getQueryData<RunRelationships>(queryKeys.runs.relationships(parentRunId))?.workers.find(worker => worker.workerId === workerId)
+      if (!bulkCleanable({ id: workerId, worker: current })) {
         outcome.changed += 1
         continue
       }

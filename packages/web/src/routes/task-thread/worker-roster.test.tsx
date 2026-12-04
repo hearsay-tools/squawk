@@ -193,19 +193,19 @@ it('offers the single clean up as an icon button at the row end, with its confir
 
 it('leaves a worker that was resumed while the batch ran', async () => {
   // The destroy call stops a running worker, so the batch asks again before each worker's turn.
+  // Only the refetch that follows the first cleanup shows the resumed worker: the batch must read
+  // that answer from the cache, because React has not rendered it when the next turn starts.
   const first = idOf(1), second = idOf(0)
   let release!: (response: Response) => void
   const family = [worker(0, STATUS.done, { owesCleanUp: true }), worker(1, STATUS.done, { owesCleanUp: true })]
-  const { destroyed, client, relist } = setup(family, workerId => workerId === first
+  const { destroyed, relist } = setup(family, workerId => workerId === first
     ? new Promise<Response>(resolve => { release = resolve })
     : json({ workerId, state: 'complete', remaining: [] }))
   fireEvent.click(await screen.findByRole('button', { name: 'Clean up 2 finished' }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirm clean up of 2 finished workers' }))
   await waitFor(() => expect(destroyed).toEqual([first]))
-  // The parent resumes the second worker while the first cleanup is in flight.
+  // The parent resumes the second worker while the first cleanup is in flight; no refetch yet.
   relist([worker(0, STATUS.running), { ...family[1]!, destroy: cleaned }])
-  await client.refetchQueries()
-  await waitFor(() => expect(document.querySelector(`[data-slot="worker-item"][data-status="running"]`)).not.toBeNull())
   release(json({ workerId: first, state: 'complete', remaining: [] }))
   await waitFor(() => expect(document.querySelector('[data-slot="worker-bulk-result"]')?.textContent).toBe(bulkResultText({ cleaned: 1, held: 0, failed: 0, changed: 1 })))
   expect(destroyed).toEqual([first])
