@@ -107,7 +107,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
 
-  browser.click('[data-slot="sidebar"] button[aria-label="More views"]')
+  browser.click('[data-slot="sidebar"] button[aria-label^="More views"]')
   browser.waitForFunction(`document.querySelector('[role="menu"] a[href$="/workflows"]') !== null`)
   expect(browser.count('[role="menu"] a[href$="/reports"]')).toBe(0)
   browser.press('Escape')

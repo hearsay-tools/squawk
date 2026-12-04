@@ -128,14 +128,14 @@ function assertProject(projectId: string, path: string): void {
   expect(browser.waitForValue(`Array.from(document.querySelectorAll('${nav} a[aria-current="page"]')).map(a => new URL(a.href).pathname)`,
     value => JSON.stringify(value) === JSON.stringify(lit))).toEqual(lit)
   if (inMore) {
-    expect(browser.waitForValue(`document.querySelector('${nav} [aria-label="More views"]')?.getAttribute('data-active') ?? null`,
+    expect(browser.waitForValue(`document.querySelector('${nav} [aria-label^="More views"]')?.getAttribute('data-active') ?? null`,
       value => value === 'true')).toBe('true')
   }
   // Health can settle after the primary links, which are unchanged by optional views on a bare repo.
-  expect(browser.waitForValue(`document.querySelectorAll('${nav} [aria-label="More views"]').length`,
+  expect(browser.waitForValue(`document.querySelectorAll('${nav} [aria-label^="More views"]').length`,
     value => value === (overflow.length ? 1 : 0))).toBe(overflow.length ? 1 : 0)
   if (overflow.length) {
-    browser.click(`${nav} [aria-label="More views"]`)
+    browser.click(`${nav} [aria-label^="More views"]`)
     expect(browser.waitForValue(`Array.from(document.querySelectorAll('[role="menu"] a[role="menuitem"]')).map(a => new URL(a.href).pathname)`,
       value => JSON.stringify(value) === JSON.stringify(overflow))).toEqual(overflow)
     browser.press('Escape')
@@ -165,7 +165,7 @@ describe('the project sidebar', () => {
     assertProject(ALPHA.id, '/')
     expect(browser.waitForValue(`document.querySelector('${header} [data-slot="project-header-name"]')?.textContent`, value => value === ALPHA.name)).toBe(ALPHA.name)
     // Git lives in the More menu.
-    browser.click(`${nav} [aria-label="More views"]`)
+    browser.click(`${nav} [aria-label^="More views"]`)
     browser.waitForFunction(`document.querySelector('[role="menu"] a[href="${scoped(ALPHA.id, '/git')}"]') !== null`)
     browser.click(`[role="menu"] a[href="${scoped(ALPHA.id, '/git')}"]`)
     // A More click while this menu still closes would toggle it shut again.

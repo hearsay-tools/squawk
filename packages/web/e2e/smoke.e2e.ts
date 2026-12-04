@@ -145,7 +145,8 @@ describe('cockpit app shell', () => {
     expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === true)).toBe(true)
     expect(browser.isVisible('[data-slot="project-header-name"]')).toBe(true)
     browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]') !== null`)
-    expect(browser.evaluate(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]').textContent`)).toContain('Tasks')
+    // The tabs are icon-only: the accessible name, not text, says which view each one is.
+    expect(browser.waitForValue(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"] a[aria-current="page"]')?.getAttribute('aria-label') ?? null`, value => value === 'Tasks')).toBe('Tasks')
 
     // The GitHub item waits on the health answer — settle it before sampling the nav.
     if (forgeAvailable) {
@@ -180,7 +181,7 @@ describe('cockpit app shell', () => {
     const nav = '[data-slot="sidebar"] [data-slot="view-tabs"]'
     browser.waitForFunction(`document.querySelector('${nav} a[aria-current="page"]') !== null`)
     const expected = expectedOverflowLabels()
-    const trigger = `${nav} [aria-label="More views"]`
+    const trigger = `${nav} [aria-label^="More views"]`
     const facts = waitForSettledSample(browser, `(() => {
       const nav = document.querySelector('${nav}')
       if (!nav || !window.__cezIdle) return null
@@ -189,9 +190,10 @@ describe('cockpit app shell', () => {
         visible: links.filter(a => a.textContent.trim()).map(a => a.getAttribute('aria-label')),
         rows: new Set(links.map(a => Math.round(a.getBoundingClientRect().top))).size,
         overflow: nav.scrollWidth > nav.clientWidth,
-        more: !!nav.querySelector('[aria-label="More views"]') }
+        more: !!nav.querySelector('[aria-label^="More views"]') }
     })()`)
-    expect(facts).toEqual({ labels: expectedNavLabels(), visible: ['Tasks'], rows: 1, overflow: false, more: expected.length > 0 })
+    // Every tab is icon-only, the active one too: none wears a visible label.
+    expect(facts).toEqual({ labels: expectedNavLabels(), visible: [], rows: 1, overflow: false, more: expected.length > 0 })
     if (expected.length === 0) return
     browser.evaluate(`document.querySelector('${trigger}').focus()`)
     browser.press('ArrowDown')
@@ -206,8 +208,9 @@ describe('cockpit app shell', () => {
     browser.waitForFunction(`location.pathname === '${scoped('')}' + '${path}' && document.querySelector('[role="menu"]') === null`)
     expect(browser.count(`${nav} a[aria-current="page"]`)).toBe(0)
     expect(browser.count(`${trigger}`)).toBe(1)
-    // An overflow route lights More itself, and the menu item announces the current page.
+    // An overflow route lights More itself, names the page in its label, and the menu item announces the current page.
     browser.waitForFunction(`document.querySelector('${trigger}').getAttribute('data-active') === 'true'`)
+    expect(browser.waitForValue(`document.querySelector('${trigger}').getAttribute('aria-label')`, value => value === `More views: ${expected[0]}`)).toBe(`More views: ${expected[0]}`)
 
     // Keyboard walk to the LAST overflow item (Reports) and activate it.
     const last = expected[expected.length - 1]!

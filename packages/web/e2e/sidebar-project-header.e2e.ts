@@ -57,16 +57,17 @@ function settleMenu() {
 }
 
 describe('project header actions', () => {
-  it('clears both finished signal segments through Mark all read without a reload', async () => {
+  it('clears both finished signal states through Mark all read without a reload', async () => {
     const fixture = fixtures[0]!
     browser.setViewport(1440, 900)
     browser.goto(`${fixture.url}/p/${fixture.project}/`)
     const rail = `[data-slot="rail-project"][data-project-id="${fixture.project}"]`
-    browser.waitForFunction(`document.querySelector('${rail} [data-slot="rail-pill-bottom"]') !== null`)
+    // The unread failure is the counter, the unread finished run its dot.
+    browser.waitForFunction(`document.querySelector('${rail} [data-slot="attention-count"][data-signal-tone="red"]') !== null && document.querySelector('${rail} [data-slot="attention-dot"][data-signal-tone="green"]') !== null`)
     browser.click('[data-slot="sidebar"] [data-slot="project-menu-trigger"]')
     browser.waitForFunction(`document.querySelector('[role="menu"]')?.textContent.includes('2 unread')`)
     browser.click('[role="menu"] [role="menuitem"]:first-child')
-    browser.waitForFunction(`document.querySelector('${rail} [data-slot="rail-pill-bottom"]') === null`)
+    browser.waitForFunction(`document.querySelector('${rail} [data-slot="attention-count"]') === null && document.querySelector('${rail} [data-slot="attention-dot"]') === null`)
     const records = await fetch(`${fixture.url}/api/v1/runs`).then(response => response.json()) as Array<{ seenAt?: string | undefined }>
     expect(records).toHaveLength(2)
     expect(records.every(run => typeof run.seenAt === 'string')).toBe(true)

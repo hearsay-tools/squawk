@@ -379,27 +379,41 @@ describe('GitHub desktop sidebar (#622)', () => {
     }
   }, 90_000)
 
-  it('keeps every view tab and More inside the narrowest sidebar, the widest active label unclipped', () => {
+  it('keeps every view tab and More inside the narrowest sidebar, the active tab icon-only', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    browser.goto(`${base}/settings`)
-    // GitHub mounts only after health or the project registry confirms forge availability.
-    browser.waitForFunction(`document.querySelector('[data-slot="view-tabs"] a[aria-label="GitHub"]') !== null && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"][aria-label="Settings"]') !== null && document.querySelector('[data-slot="view-tabs"] button[aria-label="More views"]') !== null`)
-    const fit = waitForSettledSample(browser, `(() => {
-      const nav = document.querySelector('[data-slot="view-tabs"]');
-      const inner = nav.getBoundingClientRect().right - parseFloat(getComputedStyle(nav).paddingRight);
-      const tabs = [...nav.querySelectorAll('[data-view-tab]')];
-      return {
-        tabs: tabs.length,
-        sidebar: Math.round(nav.getBoundingClientRect().width),
-        overflow: tabs.map((tab) => Math.round(tab.getBoundingClientRect().right - inner)).filter((over) => over > 0),
-      };
-    })()`) as { tabs: number; sidebar: number; overflow: number[] }
-    // Tasks, Activity, GitHub, Skills, Settings and More: Git, Workflows and Reports join Automations in the menu.
-    expect(fit.tabs).toBe(6)
-    const label = waitForSettledSample(browser, `(() => { const span = document.querySelector('[data-slot="view-tabs"] a[aria-current="page"] span.truncate'); return span.scrollWidth - span.clientWidth })()`)
-    expect(label).toBe(0)
-    expect(fit.sidebar).toBeLessThanOrEqual(264) // the default, narrowest column (its 1px border sits outside the nav)
-    expect(fit.overflow).toEqual([])
+    // A primary page (Settings) and an overflow page (Git), whose icon and name More takes on.
+    for (const { path, active } of [
+      { path: '/settings', active: 'a[aria-current="page"][aria-label="Settings"]' },
+      { path: scoped('/git'), active: 'button[aria-current="page"][aria-label="More views: Git"]' },
+    ]) {
+      browser.goto(`${base}${path}`)
+      // GitHub mounts only after health or the project registry confirms forge availability.
+      browser.waitForFunction(`document.querySelector('[data-slot="view-tabs"] a[aria-label="GitHub"]') !== null && document.querySelector('[data-slot="view-tabs"] ${active}') !== null`)
+      const fit = waitForSettledSample(browser, `(() => {
+        const nav = document.querySelector('[data-slot="view-tabs"]');
+        const inner = nav.getBoundingClientRect().right - parseFloat(getComputedStyle(nav).paddingRight);
+        const tabs = [...nav.querySelectorAll('[data-view-tab]')];
+        const current = nav.querySelector('[data-view-tab][aria-current="page"]');
+        const label = current.querySelector('[data-slot="view-tab-overflow-label"]');
+        return {
+          tabs: tabs.length,
+          sidebar: Math.round(nav.getBoundingClientRect().width),
+          overflow: tabs.map((tab) => Math.round(tab.getBoundingClientRect().right - inner)).filter((over) => over > 0),
+          widths: [...new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().width)))],
+          currentText: current.innerText.trim(),
+          overflowLabelShown: label ? getComputedStyle(label).display !== 'none' : false,
+        };
+      })()`) as { tabs: number; sidebar: number; overflow: number[]; widths: number[]; currentText: string; overflowLabelShown: boolean }
+      // Tasks, Activity, GitHub, Skills, Settings and More: Git, Workflows and Reports join Automations in the menu.
+      expect(fit.tabs, path).toBe(6)
+      expect(fit.sidebar, path).toBeLessThanOrEqual(264) // the default, narrowest column (its 1px border sits outside the nav)
+      expect(fit.overflow, path).toEqual([])
+      // Icon-only: the active tab, and More on an overflow page in a column under 340px, wear no
+      // label, so every tab keeps the one fixed slot and none moves when the page changes.
+      expect(fit.currentText, path).toBe('')
+      expect(fit.overflowLabelShown, path).toBe(false)
+      expect(fit.widths, path).toEqual([28])
+    }
   })
 
   it('shows the task sidebar on other views and the settings sidebar in Settings, never the GitHub one', async () => {
