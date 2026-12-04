@@ -252,6 +252,15 @@ describe('the Commits tab on a phone (hearsay-tools/squawk#4852)', () => {
     expect(disclosure().open).toBe(false)
   })
 
+  it('starts closed in phone mode on the bare Commits route', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    renderCommits(RUN, COMMITS)
+    await waitFor(() => expect(document.querySelector('[data-slot="task-commit-preview"]')).not.toBeNull())
+    expect(disclosure().open).toBe(false)
+    expect(document.querySelector('[data-slot="task-commits-toggle-detail"]')?.textContent).toBe('Add the notes')
+  })
+
   it('closes the list when a file of the commit is picked', async () => {
     renderCommits(RUN, COMMITS)
     await waitFor(() => expect(document.querySelector('[data-slot="task-commit-file"]')).not.toBeNull())

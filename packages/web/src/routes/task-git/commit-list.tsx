@@ -93,7 +93,14 @@ export function CommitList({
     }
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    // A list that mounts hidden (the phone's folded commit bar) has no offset until it shows: its
+    // rows' box changing size from zero measures it again.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    if (rowsRef.current) observer?.observe(rowsRef.current)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
   }, [virtual])
 
   const rows = filtered.map((commit) => (
