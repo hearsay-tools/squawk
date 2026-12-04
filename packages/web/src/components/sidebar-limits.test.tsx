@@ -43,14 +43,14 @@ it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', fal
     return new Response(JSON.stringify(body), { status: 200 })
   }))
   const visible = renderSidebar(client, surface, projectId, boot)
-  await waitFor(() => expect(visible()).toEqual(['r1', 'r11', 'r21']))
+  await waitFor(() => expect(visible()).toEqual(['r1', 'r21', 'r11']))
   await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
   const numbers = () => [...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()
   expect(numbers()).toEqual(['1', '11', '21'])
   expect(requested.some(url => url.includes('/p/other/ui-state'))).toBe(false)
   // A save through the boot/default cache updates every shell consumer immediately.
   client.setQueryData([cacheScope, 'ui-state'], { sidebarLimits: { overall: null, needsYou: 1, finished: 1, working: 2 } satisfies SidebarLimits })
-  await waitFor(() => expect(visible()).toEqual(['r1', 'r11', 'r21', 'r22']))
+  await waitFor(() => expect(visible()).toEqual(['r1', 'r21', 'r22', 'r11']))
   await waitFor(() => expect(numbers()).toEqual(['1', '11', '21', '22']))
 })
 
@@ -64,8 +64,8 @@ it.each((['desktop', 'mobile'] as const).flatMap(surface => [null, [], 3, 'bad',
   }))
   const visible = renderSidebar(client, surface, 'boot', true)
   const expected = sidebarLimits && typeof sidebarLimits === 'object' && !Array.isArray(sidebarLimits)
-    ? ['r1', 'r11', 'r12', 'r13', 'r14', 'r21', 'r22', 'r23', 'r24']
-    : ['r1', 'r2', 'r3', 'r4', 'r11', 'r12', 'r13', 'r14', 'r21', 'r22']
+    ? ['r1', 'r21', 'r22', 'r23', 'r24', 'r11', 'r12', 'r13', 'r14']
+    : ['r1', 'r2', 'r3', 'r4', 'r21', 'r22', 'r23', 'r24', 'r11', 'r12']
   await waitFor(() => expect(visible()).toEqual(expected))
   await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
   expect([...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()).toEqual(expected.map(id => id.slice(1)).sort())

@@ -1592,7 +1592,7 @@ describe('archive from the sidebar (#780)', () => {
     const desktop = '[data-slot="sidebar"]'
     const finished = `${desktop} [data-bucket="Finished"] [data-slot="section-toggle"]`
     // Reject the empty loading sample; keep the exact bucket order in the assertion (hearsay-tools/cezarion#1981).
-    expect(browser.waitForValue<string[]>(`Array.from(document.querySelectorAll('${desktop} [data-bucket]')).map(el => el.dataset.bucket)`, value => value.length > 0)).toEqual(['Needs you', 'Finished', 'Working'])
+    expect(browser.waitForValue<string[]>(`Array.from(document.querySelectorAll('${desktop} [data-bucket]')).map(el => el.dataset.bucket)`, value => value.length > 0)).toEqual(['Needs you', 'Working', 'Finished'])
     focusWithKeyboard(browser, finished)
     browser.press('Enter')
     expect(browser.waitForValue(`document.querySelector('${finished}').getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')

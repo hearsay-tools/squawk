@@ -24,8 +24,13 @@ export type SidebarView = 'active' | 'automations'
 
 export type BucketLabel = 'Needs you' | 'Working' | 'Finished' | 'Archived'
 
-/** Rendering order. Also the exhaustive set — `groupRuns` emits a subset of these, in this order. */
+/** The Tasks pages' rendering order. Also the exhaustive set — `groupRuns` emits a subset of
+ *  these, in this order, unless the caller passes another order. */
 export const BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Finished', 'Working', 'Archived']
+
+/** The sidebar quick-list's order (hearsay-tools/squawk#4883): active work above finished work.
+ *  `capBuckets` spends the row budget in this order too. */
+export const SIDEBAR_BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished']
 
 /**
  * Sort weight per status: needs-you first, then the pipeline in the order it will actually
@@ -264,6 +269,8 @@ export function groupRuns(
    *  positions of its unfiltered list, so a search or an origin filter never renumbers the queue
    *  (hearsay-tools/cezarion#1616). The sidebar groups the whole list and takes the default. */
   positions: ReadonlyMap<string, number> = queuePositions(runs),
+  /** The section order; the sidebar passes `SIDEBAR_BUCKET_ORDER`. */
+  order: readonly BucketLabel[] = BUCKET_ORDER,
 ): QuickListBucket[] {
   const sorted = sortRuns(runs, view).filter((run) => !isOwnedWorker(run))
   const byBucket = new Map<BucketLabel, QuickListRow[]>()
@@ -277,7 +284,7 @@ export function groupRuns(
     push(bucketOf(run, view), { kind: 'run', run, queuePosition: positions.get(run.id) ?? null })
   }
 
-  return BUCKET_ORDER.filter((label) => byBucket.has(label)).map((label) => ({
+  return order.filter((label) => byBucket.has(label)).map((label) => ({
     label,
     rows: byBucket.get(label) as QuickListRow[],
   }))
