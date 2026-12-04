@@ -76,7 +76,23 @@ export function resetActivityDisclosureForTests(): void {
   openSections.clear()
 }
 
-type SectionKey = 'status' | 'workflow' | 'subagents' | 'workers' | 'plan' | 'usage' | 'workspace'
+export type SectionKey = 'status' | 'workflow' | 'subagents' | 'workers' | 'plan' | 'usage' | 'workspace'
+
+/** One run's section choices: the popover and the Activity tab read and write the same memory, so
+ *  a section folded in one stays folded in the other. `fallback` is what shows before a choice. */
+export function useSectionDisclosure(runId: string, fallback: (key: SectionKey) => boolean): (key: SectionKey) => SectionDisclosure {
+  const [sections, setSections] = useState<Record<string, boolean>>({})
+  return (key) => {
+    const open = sections[key] ?? openSections.get(`${runId}:${key}`) ?? fallback(key)
+    return {
+      open,
+      onToggle: () => {
+        openSections.set(`${runId}:${key}`, !open)
+        setSections((state) => ({ ...state, [key]: !open }))
+      },
+    }
+  }
+}
 
 interface RunActivityDockProps {
   run: ApiRun
@@ -98,17 +114,28 @@ interface RunActivityDockProps {
 }
 
 export function RunActivityDock(props: RunActivityDockProps) {
-  // Own provider for the Workspace chips and the conflict roll-up. The app root's registry unions
-  // its requests with the header's, so it costs no extra request.
-  const { referenceProjectId, repoBase, references, requests } = useRunReferenceRequests(props.run)
+  return <RunReferenceScope run={props.run}>{(scope) => <SessionActivityCard {...props} {...scope} />}</RunReferenceScope>
+}
+
+/** What the run links, for the sections that show it. */
+export interface RunReferenceFacts {
+  references: TaskReference[]
+  prNumbers: number[]
+  hasReferences: boolean
+}
+
+/** Own provider for the Workspace chips and the conflict roll-up of the accordion and of the
+ *  Activity board. The app root's registry unions its requests with the header's, so it costs no
+ *  extra request. */
+export function RunReferenceScope({ run, children }: { run: ApiRun; children: (facts: RunReferenceFacts) => ReactNode }) {
+  const { referenceProjectId, repoBase, references, requests } = useRunReferenceRequests(run)
   return (
     <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={requests}>
-      <SessionActivityCard
-        {...props}
-        references={references}
-        prNumbers={requests.filter((request) => request.kind === 'PR').map((request) => request.number)}
-        hasReferences={references.length > 0 || Boolean(taskPrUrl(props.run)) || Boolean(taskIssueUrl(props.run, repoBase))}
-      />
+      {children({
+        references,
+        prNumbers: requests.filter((request) => request.kind === 'PR').map((request) => request.number),
+        hasReferences: references.length > 0 || Boolean(taskPrUrl(run)) || Boolean(taskIssueUrl(run, repoBase)),
+      })}
     </ReferenceStatusProvider>
   )
 }
@@ -125,11 +152,7 @@ function SessionActivityCard({
   prNumbers,
   hasReferences,
   references,
-}: RunActivityDockProps & {
-  prNumbers: number[]
-  hasReferences: boolean
-  references: TaskReference[]
-}) {
+}: RunActivityDockProps & RunReferenceFacts) {
   const desktop = useIsDesktop()
   const identity = useAgentIdentity(run)
   // `chosen` is the reader's choice; `open` is what shows, after a temporary fold for reading.
@@ -139,17 +162,9 @@ function SessionActivityCard({
   // Nested rows start closed on every viewport — the expanded card is a list of section heads,
   // and a reader opens the one they came for. Workers are the exception, open by default so
   // their task links stay directly reachable: they are navigation, not detail.
-  const [sections, setSections] = useState<Record<string, boolean>>({})
+  const disclosure = useSectionDisclosure(run.id, (key) => key === 'workers')
   const activity = useSessionActivity(run, thread ?? currentThread, currentThread, currentComplete, prNumbers)
   const resume = useResumeInTerminal(run)
-
-  const isOpen = (key: SectionKey) => sections[key] ?? openSections.get(`${run.id}:${key}`) ?? key === 'workers'
-  const toggle = (key: SectionKey) => {
-    const next = !isOpen(key)
-    openSections.set(`${run.id}:${key}`, next)
-    setSections((state) => ({ ...state, [key]: next }))
-  }
-  const disclosure = (key: SectionKey): SectionDisclosure => ({ open: isOpen(key), onToggle: () => toggle(key) })
 
   const body = (
     <div className="flex min-w-0 flex-col border-t border-border">
@@ -218,12 +233,12 @@ function SessionActivityCard({
 }
 
 /** One section row's open state and toggle, owned by the card so its memory survives a fold. */
-interface SectionDisclosure {
+export interface SectionDisclosure {
   open: boolean
   onToggle: () => void
 }
 
-type SessionActivity = ReturnType<typeof useSessionActivity>
+export type SessionActivity = ReturnType<typeof useSessionActivity>
 
 /** Shared live status, agent, plan, worker and usage facts read by both the Activity panel and header trigger. */
 export function useActivityStatusFacts(
@@ -262,7 +277,7 @@ export function useActivityStatusFacts(
 }
 
 /** Everything the header and more than one section read, derived once per render. */
-function useSessionActivity(run: ApiRun, thread: ThreadState, currentThread: ThreadState, currentComplete: boolean, prNumbers: number[]) {
+export function useSessionActivity(run: ApiRun, thread: ThreadState, currentThread: ThreadState, currentComplete: boolean, prNumbers: number[]) {
   const facts = useActivityStatusFacts(run, thread, currentThread, currentComplete)
   const conflicts = useConflictingPullRequests(prNumbers)
   return {
@@ -328,13 +343,13 @@ function usageValues(run: ApiRun, metrics: ReturnType<typeof usageMetricVisibili
 }
 
 /** The status colour both the folded summary and the status row use. */
-function statusTone(activity: SessionActivity) {
+export function statusTone(activity: SessionActivity) {
   return activity.allComplete ? 'text-semantic-green' : activity.failed && 'text-semantic-red'
 }
 
 /** The workflow step the folded header and the Workflow row name, through the same steps, index
  *  and glyph, so the two can never disagree (hearsay-tools/cezarion#1478). */
-function activeWorkflowStep(run: ApiRun) {
+export function activeWorkflowStep(run: ApiRun) {
   const steps = railSteps(run)
   const index = activeStepIndex(run.currentStepId, steps)
   return steps.length > 0 ? { steps, index, step: steps[index]! } : undefined
@@ -492,14 +507,16 @@ function WorkflowSection({ run, desktop, automations, open, onToggle }: { run: A
   )
 }
 
-function SubagentsSection({
+/** `card`: the Activity board's form, a card of its own with each agent's activity on a second line. */
+export function SubagentsSection({
   runId,
   activity,
   desktop,
   onOpenAgent,
+  card,
   open,
   onToggle,
-}: { runId: string; activity: SessionActivity; desktop: boolean; onOpenAgent?: (() => void) | undefined } & SectionDisclosure) {
+}: { runId: string; activity: SessionActivity; desktop: boolean; onOpenAgent?: (() => void) | undefined; card?: string | undefined } & SectionDisclosure) {
   const { agents, agentCounts } = activity
   if (agents.length === 0) return null
   return (
@@ -508,10 +525,11 @@ function SubagentsSection({
       icon={<BotIcon className="size-4" />}
       title="Subagents"
       meta={meterText(agentCounts.done, agentCounts.total, desktop)}
+      className={card}
       open={open}
       onToggle={onToggle}
     >
-      <AgentList agents={agents} agentHref={(agentId) => activityAgentPath(runId, agentId)} onOpen={onOpenAgent} />
+      <AgentList agents={agents} agentHref={(agentId) => activityAgentPath(runId, agentId)} onOpen={onOpenAgent} stacked={card !== undefined} />
     </ActivityRow>
   )
 }
@@ -523,7 +541,8 @@ function WorkersSection({ run, onOpenTask, open, onToggle }: { run: ApiRun; onOp
   return <WorkerActivitySection run={run} open={open} onToggle={onToggle} onOpenTask={onOpenTask} />
 }
 
-function PlanSection({ activity, desktop, open, onToggle }: { activity: SessionActivity; desktop: boolean } & SectionDisclosure) {
+/** `card`: the Activity board's form, a card of its own with the plan's progress as a bar in its head. */
+export function PlanSection({ activity, desktop, card, open, onToggle }: { activity: SessionActivity; desktop: boolean; card?: string | undefined } & SectionDisclosure) {
   const { planEntries, planCounts: counts } = activity
   if (planEntries.length === 0) return null
   return (
@@ -532,6 +551,12 @@ function PlanSection({ activity, desktop, open, onToggle }: { activity: SessionA
       icon={<ListTodoIcon className="size-4" />}
       title="Plan"
       meta={meterText(counts.done, counts.total, desktop)}
+      aside={card !== undefined && counts.total > 0 ? (
+        <span aria-hidden data-slot="plan-progress" className="ms-auto h-1 w-14 shrink-0 overflow-hidden rounded-full bg-muted">
+          <span className="block h-full rounded-full bg-success" style={{ width: `${(counts.done / counts.total) * 100}%` }} />
+        </span>
+      ) : undefined}
+      className={card}
       open={open}
       onToggle={onToggle}
     >
@@ -587,9 +612,8 @@ function WorkspaceSection({
   hasReferences: boolean
   onResume: () => void
 } & SectionDisclosure) {
-  const cleanup = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined
-  if (!(run.branch || run.worktreePath || hasReferences || resumeHint(run) || hasCleanupDetails(cleanup))) return null
-  const conflictText = conflicts.length === 1 ? `PR #${conflicts[0]} conflicts` : `${conflicts.length} PRs conflict`
+  if (!showsWorkspace(run, hasReferences)) return null
+  const conflictText = workspaceConflictText(conflicts)
   return (
     <ActivityRow
       slot="workspace"
@@ -600,22 +624,43 @@ function WorkspaceSection({
         { id: 'chips', priority: 1, content: <ActivityReferences run={run} references={references} /> },
         ...(conflicts.length > 0 ? [{ id: 'conflicts', priority: 2, content: <span className="font-medium text-conflict">{conflictText}</span> }] : []),
       ]} /></span> : undefined}
-      meta={conflicts.length > 0
-        ? <span className="inline-flex items-center gap-1 font-medium text-conflict"><TriangleAlertIcon aria-hidden className="size-3.5" />{conflictText}</span>
-        : run.branch ? <span className="font-mono text-[12px]">{run.branch}</span> : undefined}
+      meta={conflicts.length > 0 ? <WorkspaceConflicts conflicts={conflicts} /> : run.branch ? <span className="font-mono text-[12px]">{run.branch}</span> : undefined}
       open={open}
       onToggle={onToggle}
     >
-      <div className="flex min-w-0 flex-col gap-3 text-[13px] text-muted-foreground">
-        {cleanup ? <Cleanup state={cleanup} /> : null}
-        <LinkedReferences run={run} />
-        {run.branch ? <DetailLine label="Branch"><BranchCopy branch={run.branch} /></DetailLine> : null}
-        {run.worktreePath ? (
-          <DetailLine label="Worktree"><span className="min-w-0 break-all font-mono text-[12px] text-foreground">{run.worktreePath}</span></DetailLine>
-        ) : null}
-        <WorkspaceTools run={run} canResume={runActionFlags(run).terminal} onResume={onResume} />
-      </div>
+      <WorkspaceDetails run={run} onResume={onResume} />
     </ActivityRow>
+  )
+}
+
+/** Whether the run has anything a Workspace section shows. */
+export function showsWorkspace(run: ApiRun, hasReferences: boolean): boolean {
+  const cleanup = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined
+  return Boolean(run.branch || run.worktreePath || hasReferences || resumeHint(run) || hasCleanupDetails(cleanup))
+}
+
+function workspaceConflictText(conflicts: number[]): string {
+  return conflicts.length === 1 ? `PR #${conflicts[0]} conflicts` : `${conflicts.length} PRs conflict`
+}
+
+/** The conflict roll-up of the Workspace head. */
+export function WorkspaceConflicts({ conflicts }: { conflicts: number[] }) {
+  return <span className="inline-flex items-center gap-1 font-medium text-conflict"><TriangleAlertIcon aria-hidden className="size-3.5" />{workspaceConflictText(conflicts)}</span>
+}
+
+/** The Workspace section's body: cleanup state, linked references, branch, worktree and tools. */
+export function WorkspaceDetails({ run, onResume }: { run: ApiRun; onResume: () => void }) {
+  const cleanup = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined
+  return (
+    <div className="flex min-w-0 flex-col gap-3 text-[13px] text-muted-foreground">
+      {cleanup ? <Cleanup state={cleanup} /> : null}
+      <LinkedReferences run={run} />
+      {run.branch ? <DetailLine label="Branch"><BranchCopy branch={run.branch} /></DetailLine> : null}
+      {run.worktreePath ? (
+        <DetailLine label="Worktree"><span className="min-w-0 break-all font-mono text-[12px] text-foreground">{run.worktreePath}</span></DetailLine>
+      ) : null}
+      <WorkspaceTools run={run} canResume={runActionFlags(run).terminal} onResume={onResume} />
+    </div>
   )
 }
 
@@ -672,7 +717,7 @@ function DetailLine({ label, children }: { label: string; children: ReactNode })
 
 /** Runner, account, model, effort and identity (#416, #546), as labelled lines rather than the
  *  header badge's hover menu. Same `data-slot`s as that menu, so readers keep their anchors. */
-function AgentDetails({ run, tokens, cost }: { run: ApiRun; tokens: ReactNode; cost?: string | undefined }) {
+export function AgentDetails({ run, tokens, cost }: { run: ApiRun; tokens: ReactNode; cost?: string | undefined }) {
   const { runner, account, model, effort, identity } = useAgentIdentity(run)
   return (
     <dl data-slot="agent-details" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px]">
@@ -689,7 +734,7 @@ function AgentDetails({ run, tokens, cost }: { run: ApiRun; tokens: ReactNode; c
 
 /** Automation provenance (#801): history, so always shown; only the LINK is gated, because with
  *  the capability off it would land on the disabled `/automations` state. */
-function AutomationOrigin({ run, available }: { run: ApiRun; available: boolean }) {
+export function AutomationOrigin({ run, available }: { run: ApiRun; available: boolean }) {
   if (!run.automation) return null
   const className = 'inline-flex min-h-tap items-center rounded-sm text-[13px] font-medium md:min-h-8'
   return (
@@ -713,7 +758,7 @@ function AutomationOrigin({ run, available }: { run: ApiRun; available: boolean 
  *  still amber dot while the run waits, a danger X for a failed or cancelled one, a faint circle
  *  for one that has not started. All of them, not just the spinner: falling through to the check
  *  mark told a reader that a step which failed, or never ran, had gone fine. */
-function WorkflowGlyph({ step, runStatus, decorative = false }: { step: StepState; runStatus: ApiRun['status']; decorative?: boolean }) {
+export function WorkflowGlyph({ step, runStatus, decorative = false }: { step: StepState; runStatus: ApiRun['status']; decorative?: boolean }) {
   const visual = stepGlyph(step.status, runStatus)
   const base = 'size-4 shrink-0'
   switch (visual) {

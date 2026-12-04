@@ -232,8 +232,10 @@ A report is not ephemeral. The user comes back to it, so each report is a tab li
 
 ### Activity
 
-- The Activity tab shows `RunActivityDock` in its `panel` presentation: as a reading column
-  on the whole page, and as the side pane's content.
+- The Activity tab shows `ActivityBoard` on the whole page and as the side pane's content: a
+  status card over the run's work and the session's facts, in two columns where the tab is at
+  least `56rem` wide and in one column below (docs/areas/web-ui.md, Task Activity tab). The
+  status popover keeps `RunActivityDock` in its `panel` presentation.
 - Where Session is on screen (the Session tab, or any tab with the side pane on), the status
   pill opens the same popover at every desktop width. The sidebar that showed from 1600 px
   and its rule (`ULTRAWIDE_ACTIVITY_QUERY`) are removed.
