@@ -630,5 +630,26 @@ describe('project reports', () => {
     const second = await page(`?limit=1&before=${encodeURIComponent(first.nextCursor!)}`);
     expect(second.reports.map(r => r.id)).toEqual([a10.id]);
     expect(second.nextCursor).toBeNull();
+
+    // Tied timestamps: emitting B:2 before dropping A:3 must rebuild the page so promoted A:1 is not hidden.
+    const tied = task('Tied promotion');
+    const tiedStamp = stamp(50);
+    const id1 = '00000000-0000-4000-8000-000000000001', id2 = '00000000-0000-4000-8000-000000000002', id3 = '00000000-0000-4000-8000-000000000003';
+    for (const [targetId, source] of [[id1, sourceA], [id2, sourceB], [id3, sourceA]] as const) {
+      const created = await publishArtifact(artifactDirectory(dataDir, tied.id), tied.id, source);
+      const fromDir = join(artifactDirectory(dataDir, tied.id), created.id);
+      const toDir = join(artifactDirectory(dataDir, tied.id), targetId);
+      renameSync(fromDir, toDir);
+      const metaPath = join(toDir, 'metadata.json');
+      writeFileSync(metaPath, JSON.stringify({ ...JSON.parse(readFileSync(metaPath, 'utf8')), id: targetId, createdAt: tiedStamp }));
+    }
+    await page(`?runId=${tied.id}`);
+    setRunStatus(store, tied.id, RUN_STATUS.done); store.persistence.flush();
+    rmSync(join(artifactDirectory(dataDir, tied.id), id3, 'content'));
+    const t1 = await page(`?runId=${tied.id}&limit=1`);
+    expect(t1.reports.map(r => r.id)).toEqual([id1]);
+    const t2 = await page(`?runId=${tied.id}&limit=1&before=${encodeURIComponent(t1.nextCursor!)}`);
+    expect(t2.reports.map(r => r.id)).toEqual([id2]);
+    expect(t2.nextCursor).toBeNull();
   });
 });
