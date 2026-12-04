@@ -131,8 +131,11 @@ card per registered runner: install state and version from health checks, manage
 sign-in and the defaults for new projects. Each card has the id `agent-<runner>`; link to it with
 `agentCardPath` (`packages/web/src/lib/agents-settings-path.ts`) and the plain react-router `Link`.
 The project page Settings → Agent defaults (`/p/<id>/settings/agent-defaults`) holds the repo's
-runner, models, system prompt and providers. A model selector disabled because its runner is not
-installed or not connected says so beside it and links to that runner's card. The provider-status row describes the DEFAULT account
+runner, models, system prompt and providers. Its Default runner picker and model selects fill the
+same control column. A runner that is not installed, not connected or disabled, with no saved model,
+gets no select: all such runners share one "Not set up" row that names each state and has one
+"Set up in Global → Agents" link (to the card when only one runner needs it). A saved model on such a
+runner keeps its disabled select, which says why beside it and links to that runner's card. The provider-status row describes the DEFAULT account
 only, so a start picker reads `useRunnerAvailability` (`packages/web/src/api/agent-accounts.ts`): a
 runner is a choice when it is enabled, installed and at least one of its accounts (default or named)
 is connected. A signed-out account is never a row, and when the account a start would use is signed
