@@ -90,6 +90,24 @@ describe('Reports shelf', () => {
     expect(JSON.parse(screen.getAllByTestId('location')[0]!.getAttribute('data-navigation-state')!)).toEqual({ reportTitle: 'Income' })
   })
 
+  it('shows a version count pill on multi-version grouped reports without altering the report link accessible name', () => {
+    mocks.useReports.mockReturnValue(result({
+      data: {
+        pages: [{
+          reports: [
+            { id: 'v2', runId: 'source', title: 'Auto-merge plan', name: 'plan.html', taskTitle: 'Plan task', createdAt: SAMPLE_CREATED_AT, groupKey: 'path:/tmp/plan.html', versionCount: 3, versionIds: ['v0', 'v1', 'v2'] },
+            { id: 's1', runId: 'source', title: 'Single report', name: 'single.html', taskTitle: 'Plan task', createdAt: SAMPLE_CREATED_AT, groupKey: 'path:/tmp/single.html', versionCount: 1, versionIds: ['s1'] },
+          ],
+        }],
+      },
+    }))
+    mount('/p/shop/reports')
+    expect(screen.getByRole('link', { name: 'Auto-merge plan' }).getAttribute('href')).toBe('/p/shop/tasks/source/report/v2')
+    const pills = document.querySelectorAll('[data-slot="report-version-count"]')
+    expect(pills).toHaveLength(1)
+    expect(pills[0]!.textContent).toBe('3 versions')
+  })
+
   it('declares SplitPage template and sparse/empty/full density on the reports route', () => {
     mocks.useReports.mockReturnValue(result())
     const view = mount('/p/shop/reports')
@@ -210,9 +228,21 @@ describe('Reports shelf', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/cannot reach/i))
     expect(mocks.useReports).not.toHaveBeenCalled()
 
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(screen.getByText('No published reports yet')).toBeTruthy())
     expect(attempts).toBe(2)
     expect(mocks.useReports).toHaveBeenCalled()
+  })
+
+  it('keeps preview selection on the chosen group across republishes and new rows', () => {
+    const rowA = { id: 'a1', runId: 's1', groupKey: 'path:/a.html', title: 'Alpha', name: 'a.html', taskTitle: 'T1', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['a1'] }
+    const rowB = { id: 'b1', runId: 's2', groupKey: 'path:/b.html', title: 'Beta', name: 'b.html', taskTitle: 'T2', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['b1'] }
+    mocks.useReports.mockReturnValue(result({ data: { pages: [{ reports: [rowA, rowB], total: 2, nextCursor: null }] } }))
+    const view = mount('/p/shop/reports')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Beta' }))
+    mocks.useReports.mockReturnValue(result({ data: { pages: [{ reports: [{ ...rowA, id: 'a2', versionCount: 2, versionIds: ['a1', 'a2'] }, { ...rowB, id: 'b2', versionCount: 2, versionIds: ['b1', 'b2'] }], total: 2, nextCursor: null }] } }))
+    view.rerender(<MemoryRouter initialEntries={['/p/shop/reports']}><Location /><Routes><Route path="/p/:projectId/reports" element={<ReportsRoute />} /></Routes></MemoryRouter>)
+    expect(document.querySelector<HTMLAnchorElement>('[data-slot="reports-preview-open"]')?.getAttribute('href')).toBe('/p/shop/tasks/s2/report/b2')
   })
 })

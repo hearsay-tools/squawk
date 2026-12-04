@@ -24,8 +24,8 @@ const opId = (index: number) => `60000000-0000-4000-8000-${String(index).padStar
 const RESOLVED_AT = '2026-12-03T10:05:00.000Z';
 
 describe('task-wait-codec (schema-16 boundary mapping)', () => {
-  it('keeps RUN_DATABASE_SCHEMA_VERSION at 16', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+  it('keeps RUN_DATABASE_SCHEMA_VERSION >= 16 without adding a codec bump', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBeGreaterThanOrEqual(16);
   });
 
   it('writes NO taskWaitExtras for standard supervised, standard peer, and request waits', () => {

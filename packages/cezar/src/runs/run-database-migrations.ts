@@ -1,7 +1,7 @@
 import { AUTOMATION_RUNS_MIGRATION } from './automation-runs.ts';
 import { CONVERSATION_ARCHIVE_MIGRATION } from './conversation-archive.ts';
 import { CONVERSATION_MEMBERS_MIGRATION } from './conversation-members.ts';
-import { REPORTS_MIGRATION } from './report-rows.ts';
+import { REPORTS_GROUPING_MIGRATION, REPORTS_MIGRATION } from './report-rows.ts';
 import { DESTROYED_WORKTREE_MIGRATION, MERGE_WAIT_MIGRATION } from './run-database-version.ts';
 
 /**
@@ -233,4 +233,5 @@ export const MIGRATIONS: readonly string[] = [
       AND status IN ('review', 'done', 'failed', 'cancelled');
   `,
   CONVERSATION_ARCHIVE_MIGRATION,
+  REPORTS_GROUPING_MIGRATION,
 ];

@@ -2,7 +2,7 @@ import { useReportsLive } from './reports-live'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { hashKey, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { reportsResponseSchema, REPORTS_QUERY_MAX, type Report } from '@open-mercato/cezar-api-client/contract/reports'
+import { findReportById, reportsResponseSchema, REPORTS_QUERY_MAX, type Report } from '@open-mercato/cezar-api-client/contract/reports'
 import { useReportsAvailability } from '@/lib/capabilities'
 import { cez, unwrap, init } from './client'
 
@@ -69,7 +69,7 @@ export function useTaskReports(runId: string, reportId?: string): TaskReports {
     if (enabled && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage({ cancelRefetch: false })
   }, [enabled, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage])
   const reports = useMemo(() => data?.pages.flatMap(page => page.reports) ?? NO_REPORTS, [data])
-  const missing = enabled && reportId !== undefined && !reports.some(report => report.id === reportId)
+  const missing = enabled && reportId !== undefined && findReportById(reports, reportId) === undefined
   useEffect(() => {
     // A miss asks the server once: a read from before the route named the report cannot know it.
     if (missing && !isFetching && reads.started.current.count <= named) void refetch()

@@ -10,13 +10,17 @@ export function createReportFixture({ stores, projects, root, publishArtifact, a
   const stop = () => { clearInterval(timer) }
   const setup = async () => {
       const settled = [], live = [], artifacts = []
-      const source = join(root, 'fixture-report.html'); writeFileSync(source, '<title>Fixture report</title><p>Snapshot</p>')
+      const sources = [0, 1].map(n => {
+        const path = join(root, `fixture-report-${n}.html`)
+        writeFileSync(path, '<title>Fixture report</title><p>Snapshot</p>')
+        return path
+      })
       for (const [projectId, target] of stores) {
         for (let i = 0; i < (projectId === 'boot' ? 65 : 5); i++) {
           const run = target.createRun({ title: `Report source ${projectId} ${i}`, task: 'Reports workload', workflow: 'quick-task', steps: [] })
           target.updateRun(run.id, { status: 'running' })
           if (projectId === 'boot' && i < 60) {
-            for (let n = 0; n < 2; n++) {
+            for (const source of sources) {
               const artifact = await publishArtifact(artifactDirectory(dataDir(projects.find(p => p.id === projectId).root), run.id), run.id, source)
               artifacts.push({ id: artifact.id, runId: run.id, taskTitle: run.title })
             }

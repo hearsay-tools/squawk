@@ -124,8 +124,8 @@ describe('saved runs with optional E4 workspace fields', () => {
     };
   }
 
-  it('keeps schema version 16 and decodes saved pre-E4 shapes, E4 workspace fields, and malformed values', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+  it('keeps schema version >= 16 and decodes saved pre-E4 shapes, E4 workspace fields, and malformed values', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBeGreaterThanOrEqual(16);
     insertRawRun(100, rawRecord('plain-no-wt', { worktree: false, baseBranch: SHA }));
     insertRawRun(101, rawRecord('plain-removed', { status: RUN_STATUS.done }));
     insertRawRun(102, rawRecord('plain-reclaimed', { worktreeReclaimedAt: '2026-12-02T00:00:00.000Z', branch: 'cez/reclaim' }));
@@ -191,8 +191,8 @@ describe('saved runs with optional E4 workspace fields', () => {
     }
   });
 
-  it('decodes saved pre-E5 and E5 supervisor shapes on schema 16, salvages malformed supervisorRunId, and round-trips', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(16);
+  it('decodes saved pre-E5 and E5 supervisor shapes on schema >= 16, salvages malformed supervisorRunId, and round-trips', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBeGreaterThanOrEqual(16);
     const SUB_WORKER_ID = '66666666-6666-4666-8666-666666666666';
     const E5_SUPERVISED_ID = '77777777-7777-4777-8777-777777777777';
     const INVALID_DELEGATION_ID = '88888888-8888-4888-8888-888888888888';

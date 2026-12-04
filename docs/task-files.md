@@ -8,6 +8,7 @@ For a deliverable outside the project, an agent must explicitly publish a snapsh
 
 ```sh
 hsq artifact publish /tmp/decision.md
+hsq artifact publish --key release-checklist /tmp/release-v2.html
 ```
 
 An agent starts a long command, such as a benchmark or a full test run, with `hsq job start`:
@@ -42,7 +43,7 @@ Back returns to the source card. Unopened cards fetch metadata only.
 Report scripts never execute, and embedded images in Markdown documents do not load
 automatically.
 
-Snapshots do not change when the original file changes. They survive worktree
+Snapshots do not change when the original file changes. Publishing the same resolved path again—or passing the same `--key <key>` across different paths—creates a new immutable snapshot under one artifact group. HTML report groups share one task report tab (opening the latest version) and one Reports shelf row with a version count; older snapshot links stay viewable inside that tab with a version switcher and a one-click jump to the latest version. The Files tab groups both HTML and non-HTML artifacts with expandable version history and a version switcher for non-HTML previews. Snapshots survive worktree
 removal and are removed with task history, including normal history retention.
 Publication is limited to 10 MiB per file, 64 snapshots and 64 MiB per task; reaching
 a limit refuses the new publication without evicting earlier files. There is no
