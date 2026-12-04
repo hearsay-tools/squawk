@@ -151,21 +151,21 @@ export class TaskScopes {
   /** Whether no process the worker owns still runs: its cgroups are unpopulated and none of its
    * recorded groups has a member. An unreadable scope or execution record is not empty. */
   empty(workerId: string): boolean {
-    let record: ScopeRecord;
-    try { record = this.read(workerId); } catch { return false; }
-    const groups = this.groups(workerId, record);
-    return groups !== 'unknown' && record.jobs.every(job => jobEmpty(job, this.jobs)) &&
-      !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) && !liveGroups(groups).length;
+    return this.holdsNothing(workerId, liveGroups);
   }
 
   /** After `kill`: whether nothing the worker owned still runs. A cgroup drops a task when it exits,
    * zombie or not; a group counts while its recorded leader runs (see `groupsStillStopping`). */
   stopped(workerId: string): boolean {
+    return this.holdsNothing(workerId, groupsStillStopping);
+  }
+
+  private holdsNothing(workerId: string, running: (groups: RecordedProcess[]) => RecordedProcess[]): boolean {
     let record: ScopeRecord;
     try { record = this.read(workerId); } catch { return false; }
     const groups = this.groups(workerId, record);
     return groups !== 'unknown' && record.jobs.every(job => jobEmpty(job, this.jobs)) &&
-      !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) && !groupsStillStopping(groups).length;
+      !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) && !running(groups).length;
   }
 
   /** Called once a task's execution settles: release this controller's Windows Job Object keeper
