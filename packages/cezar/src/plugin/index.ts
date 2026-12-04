@@ -74,5 +74,10 @@ export type {
   LaunchSessionHandle,
   ResolvedLaunchParts,
 } from '../core/launch-registry.ts';
+export type {
+  CompletionObligationBlocker,
+  CompletionObligationContext,
+  CompletionObligationDefinition,
+} from '../core/completion-obligation-registry.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';

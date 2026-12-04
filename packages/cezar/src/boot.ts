@@ -55,7 +55,7 @@ let hostPluginsLoaded = false;
 /**
  * Register every built-in extension table, load the bundled runners and then the host plugins
  * through the plugin loader, run the optional hook, then seal
- * all thirteen registries in this one place. A second call returns the same boot and does not load
+ * all fourteen registries in this one place. A second call returns the same boot and does not load
  * plugins or run the hook again.
  */
 export function bootRuntime(options?: BootRuntimeOptions): Promise<void> {
@@ -84,6 +84,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealServerHooks } = await import('./core/server-hook-registry.ts');
   const { sealCapabilities } = await import('./core/capability-registry.ts');
   const { sealForges } = await import('./core/forge-registry.ts');
+  const { sealCompletionObligations } = await import('./core/completion-obligation-registry.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
   registerBuiltInLaunchParts();
@@ -112,4 +113,5 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealBuiltInTools();
   sealBuiltInWaitKinds();
   sealRunLifecycleListeners();
+  sealCompletionObligations();
 }
