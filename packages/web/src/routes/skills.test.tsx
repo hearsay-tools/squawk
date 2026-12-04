@@ -124,3 +124,20 @@ it('folds a group and keeps the count', async () => {
   await waitFor(() => expect(document.querySelectorAll('[data-slot="skill-row"]')).toHaveLength(1))
   expect(screen.getByRole('button', { name: /Your skills/ }).getAttribute('aria-expanded')).toBe('false')
 })
+
+it('wraps every runner button instead of scrolling, and keeps the count on its own line on a phone', async () => {
+  mount('cache')
+  const group = await screen.findByRole('group', { name: 'Runner' })
+  expect(group.className).toContain('flex-wrap')
+  expect(group.className).not.toContain('overflow-x-auto')
+  const buttons = [...group.querySelectorAll('button')]
+  expect(buttons.length).toBe(RUNNERS_RESPONSE.runners.length)
+  for (const button of buttons) {
+    expect(button.className).toContain('max-md:min-w-tap')
+    expect(button.className).not.toContain('shrink-0')
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Pi' }))
+  expect(screen.getByRole('button', { name: 'Pi' }).getAttribute('aria-pressed')).toBe('true')
+  await waitFor(() => expect(document.querySelector('[data-slot="skills-count"]')?.textContent).toBe('2 skills · from cache'))
+  expect(document.querySelector('[data-slot="skills-count"]')?.className).toContain('max-md:basis-full')
+})
