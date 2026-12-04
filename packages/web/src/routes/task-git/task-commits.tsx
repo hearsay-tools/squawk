@@ -119,6 +119,7 @@ function CommitsWorkspace({
           onOpenChange={(open) => setOpenFor(open ? selectedSha ?? null : null)}
           title={<>{commits.length === 1 ? 'Commit' : 'Commits'} <DisclosureCount count={commits.length} /></>}
           detail={activeSubject}
+          mono={false}
           className="rounded-xl border border-border bg-card"
           openClassName="mt-3 md:mt-0"
         >

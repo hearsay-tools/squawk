@@ -15,6 +15,7 @@ export function MobileDisclosure({
   onOpenChange,
   title,
   detail,
+  mono = true,
   className,
   openClassName = 'border-t border-border px-3.5 py-3 md:border-t-0 md:p-0',
   children,
@@ -27,6 +28,8 @@ export function MobileDisclosure({
   title: ReactNode
   /** The open item, shown under the title. */
   detail?: ReactNode
+  /** Set the detail in the code font, for a path or file name. */
+  mono?: boolean
   /** Extra classes for the bar. */
   className?: string
   /** Classes for the body while it is open below `md`. */
@@ -50,7 +53,7 @@ export function MobileDisclosure({
         <span className="flex min-w-0 flex-col">
           <span>{title}</span>
           {detail ? (
-            <span data-slot={`${slot}-detail`} className="truncate font-mono font-normal text-muted-foreground">
+            <span data-slot={`${slot}-detail`} className={cn('truncate font-normal text-muted-foreground', mono && 'font-mono')}>
               {detail}
             </span>
           ) : null}
