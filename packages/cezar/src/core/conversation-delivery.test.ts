@@ -24,8 +24,8 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
       const ask = store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!;
       const requestId = randomUUID();
-      // The worker's question is routed to the parent first: its message stays in the ledger.
-      await waitFor(() => store.transcriptFacts.transcriptFacts(runId).pendingAsk?.routedMessageId !== undefined);
+      // The worker's question notifies its supervisor first (no conversation ledger entry).
+      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified' && event.askSeq === ask.seq));
       const existing = (() => { const d = store.getRun(parentRunId)!.delegation!; return d.role === 'root' ? d.conversation ?? { messages: [], outcomes: [] } : { messages: [], outcomes: [] }; })();
       const messages: ConversationMessage[] = [...existing.messages];
       const inputs: AgentInput[] = [];
@@ -72,8 +72,7 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'ask.requested')).toEqual([ask]);
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([]);
 
-      // The worker's own question is its parent's to answer (hearsay-tools/cezarion#2410).
-      expect(manager.continueRun(runId, { text: 'Vitest' }).ok).toBe(false);
+      // Supervisor answers the worker's pending ask through the shared answer seam.
       await fixture.answer('Vitest');
       await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
@@ -99,11 +98,9 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       }
       const projections = store.eventLog.readEvents(runId).filter(event => event.type === 'conversation-message' &&
         inputs.some(input => input.id === (event.message as ConversationMessage).id));
-      // The worker's own ask is routed to its parent (hearsay-tools/cezarion#505); a routed
-      // question projects here too, so only the parent's two messages are counted. The echo turns
-      // end with no wait or done, so after their nudge Squawk asks the parent too: every other
-      // routed question is that fallback (hearsay-tools/cezarion#1301, § A worker's no-wait fallback).
-      const routing = store.eventLog.readEvents(runId).filter(event => event.type === 'worker-question-routed');
+      // The worker's own ask notified its supervisor (hearsay-tools/squawk#4779); every other
+      // notification is Squawk's idle fallback ask (hearsay-tools/cezarion#1301).
+      const routing = store.eventLog.readEvents(runId).filter(event => event.type === 'supervisor-question-notified');
       const fallbackAsks = new Set(store.eventLog.readEvents(runId).filter(event => event.type === 'ask.requested' &&
         (event.questions as { header?: string }[])[0]?.header === WORKER_FALLBACK_HEADER).map(event => event.seq));
       expect(routing.filter(event => event.askSeq === ask.seq)).toHaveLength(1);

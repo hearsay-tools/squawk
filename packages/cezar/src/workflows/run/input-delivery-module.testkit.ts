@@ -92,7 +92,7 @@ export function inputDeliveryModule(policy: InputDeliveryPolicy): InputDeliveryM
     reconcileWorkerWaits: () => undefined, isCurrentState: (id, current) => active.get(id) === current,
     openDeliveryScope: (...args) => delivery.openDeliveryScope(...args), flushAgentInputs: id => { delivery.flushAgentInputs(id); },
   };
-  const delivery: InputDelivery = new InputDelivery(context, deliveryHost(context, active, () => delivery, receiptHost), MAX_AUTO_CONTINUES, 'routed refusal');
+  const delivery: InputDelivery = new InputDelivery(context, deliveryHost(context, active, () => delivery, receiptHost), MAX_AUTO_CONTINUES);
   const steps = unused<inputReceipts.InputReceiptSteps>('receipt steps', {
     clearUnread: clearUnreadInputTimer, clearHeld: clearHeldHumanInputTimer, noteActivity: () => undefined });
   const turn: SessionTurn = { text: '', scheduleWakeup: undefined, sessionError: undefined };

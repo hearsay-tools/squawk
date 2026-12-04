@@ -37,6 +37,7 @@ interface RunFinishHost {
   countAutomaticWakes(id: string): number;
   cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;
   retireEmptyWake(id: string): void;
+  retireQuestionNotice?(id: string, askSeq?: number): void;
 }
 
 export class RunFinish {
@@ -327,7 +328,10 @@ export class RunFinish {
    * answer to reopen the run (open-mercato/cezar#505). */
   private closeQuestionOnFinish(runId: string): void {
     const askSeq = this.completionGateHost.pendingHumanAskSeq(runId);
-    if (askSeq !== undefined) this.context.store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'finish' });
+    if (askSeq !== undefined) {
+      this.host.retireQuestionNotice?.(runId, askSeq);
+      this.context.store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'finish' });
+    }
   }
 }
 

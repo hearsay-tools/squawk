@@ -287,8 +287,17 @@ export class RunRecovery {
     // A worker another worker started works in that worker's directory: it ends with it, whatever
     // way that worker settled, and a supervisor whose record is gone supervises nothing.
     if (!supervisedByFamilyRecord(run)) {
-      const supervisor = this.context.store.getRun(supervisorIdOf(run)!);
-      if (!supervisor || !['queued', 'running', 'waiting'].includes(supervisor.status)) { this.host.cancel(run.id); return true; }
+      const supervisorId = supervisorIdOf(run)!;
+      const supervisor = this.context.store.getRun(supervisorId);
+      if (!supervisor || !['queued', 'running', 'waiting'].includes(supervisor.status)) {
+        if (supervisor) this.workerQuestions.closeRoutedQuestions(supervisor.id);
+        else {
+          const ask = this.context.store.transcriptFacts.transcriptFacts(run.id).pendingAsk;
+          if (ask) this.workerQuestions.closeQuestion(run.id, ask.seq, 'parent-stopped');
+        }
+        this.host.cancel(run.id);
+        return true;
+      }
     }
     const parent = this.context.store.getRun(run.delegation.parentRunId);
     if (parent?.delegation?.role !== 'root') return false;
@@ -345,7 +354,7 @@ export class RunRecovery {
     let run = found;
     // A worker no process survived for is a closed session: Squawk's fallback question goes as at an
     // idle close, and the worker recovers as its plain park did (hearsay-tools/cezarion#1301).
-    if (run.delegation?.role === 'worker' && run.status === 'waiting' && this.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
+    if (supervisorIdOf(run) !== undefined && run.status === 'waiting' && this.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
     // Phase 4b (hearsay-tools/cezarion#1236): attention reads the human wait, so an unanswered ask
     // an older Squawk left without one gets one now, attached to that ask.
     if (this.adoptTranscriptAsk(run.id)) run = this.context.store.getRun(run.id)!;
@@ -459,9 +468,9 @@ export class RunRecovery {
     });
   }
 
-  /** Delivers the parent replies routed to each worker in scope. */
+  /** Delivers the supervisor answers queued for each supervised task in scope. */
   private answerRecoveredRoutedQuestions(inScope: (run: RunRecord) => boolean): void {
-    for (const run of this.context.store.queries.listRuns().filter(inScope)) if (run.delegation?.role === 'worker') this.host.answerRoutedQuestion(run.id);
+    for (const run of this.context.store.queries.listRuns().filter(inScope)) if (supervisorIdOf(run) !== undefined) this.host.answerRoutedQuestion(run.id);
   }
 
   /** Re-arms each live run's waits, or queues the wake it owes. */

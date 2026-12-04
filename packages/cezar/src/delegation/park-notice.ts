@@ -1,13 +1,19 @@
 import { commandText } from '../home/command.ts';
 import { WAIT_KINDS, waitPolicyForWait } from '../workflows/run/wait-kinds.ts';
 import { createHash } from 'node:crypto';
-import type { ConversationMessage, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
+import type { ConversationMessage, ConversationState, RequestWaitEntry, TaskWaitEntry, Wait } from '@open-mercato/cezar-contract';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import type { ConversationLedger, RunEventLog } from '../runs/ports.ts';
 import { describeWait, isSquawkHumanWait } from '../workflows/waits.ts';
 import { uuidFrom } from '../core/uuid-from.ts';
 import { topLevelAssistantText } from './results.ts';
+import { activeLedgerHasRoom } from './questions.ts';
+
+/** Whether the family ledger still has room for one park/hold progress notice (removed in E5 S6). */
+export function parkNoticeHasLedgerRoom(state: ConversationState): boolean {
+  return activeLedgerHasRoom(state, 1);
+}
 
 /** How much of the worker's last message a park notice quotes. */
 export const PARK_NOTICE_EXCERPT_MAX = 1000;

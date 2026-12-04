@@ -3,7 +3,7 @@ import { transitionTurnBoundary } from './turn-boundary.ts';
 import { MemoryGuard } from './memory-guard.ts';
 import type { RunMemory } from './run-memory.ts';
 import { RunCancel } from './run-cancel.ts';
-import { IDLE_TIMEOUT_MS, ROUTED_QUESTION_REFUSAL, NO_WAIT_NUDGE_REPLY_MS, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES, SCHEDULE_WAKEUP_MAX_SECONDS, MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, WAKE_SESSION_CLOSED_ERROR, RESTART_CONTINUATION_PROMPT } from './constants.ts';
+import { IDLE_TIMEOUT_MS, NO_WAIT_NUDGE_REPLY_MS, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES, SCHEDULE_WAKEUP_MAX_SECONDS, MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, WAKE_SESSION_CLOSED_ERROR, RESTART_CONTINUATION_PROMPT } from './constants.ts';
 import { isSyntheticContinuation } from './workflow-position.ts';
 import { repositoryRootLockDisabled } from './repo-root-lease.ts';
 import { isUntouchedCancelledRun } from './run-guards.ts';
@@ -480,7 +480,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     isUntouchedCancelledRun: run => isUntouchedCancelledRun(run),
     isSyntheticContinuation: (run, step) => isSyntheticContinuation(run, step),
   }, modules.claims, modules.line, modules.workerExecutions, modules.queuedInput, modules.autoResumeScheduler,
-  modules.worktreeAutosave, modules.workerQuestions, ROUTED_QUESTION_REFUSAL, RESTART_CONTINUATION_PROMPT);
+  modules.worktreeAutosave, modules.workerQuestions, RESTART_CONTINUATION_PROMPT);
   modules.runSettlement = new RunSettlement(context, modules.humanWaits, modules.workerQuestions,
     modules.worktreeAutosave, modules.line, modules.autoResumeScheduler, modules.workerExecutions,
     modules.completionGateHost, {
@@ -562,6 +562,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     countAutomaticWakes: id => modules.wakeAdmission.automaticWakes(id),
     cancelAutomaticAtCap: (id, waits) => modules.wakeAdmission.cancelAutomaticAtCap(id, waits),
     retireEmptyWake: id => modules.wakeAdmission.retireEmptyWake(id),
+    retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
   }, MAX_AUTO_CONTINUES);
   modules.runCancel = new RunCancel(context, modules.line, modules.workerExecutions, modules.waitEngine, modules.turnNudges, {
     active: host.active, cancel: id => host.cancel(id), isActive: id => host.isActive(id),
@@ -592,7 +593,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reparkWithoutWaits: (id, state) => modules.wakeAdmission.reparkWithoutWaits(id, state), holdPeerWakesAtCap: id => modules.wakeAdmission.holdPeerWakesAtCap(id),
     reconcileWorkerWaits: () => host.reconcileWorkerWaits(), unreadInputGraceMs: () => host.unreadInputGraceMs(),
     submitAgentInput: (id, state, content, inputs, budget) => modules.inputDelivery.submitAgentInput(id, state, content, inputs, budget),
-  }, MAX_AUTO_CONTINUES, ROUTED_QUESTION_REFUSAL, modules.liveness, modules.memory);
+  }, MAX_AUTO_CONTINUES, modules.liveness, modules.memory);
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),
     cancelWait: (...args) => host.cancelWait(...args), acceptDone: (...args) => host.acceptDone(...args),

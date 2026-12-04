@@ -44,7 +44,6 @@ let host: Host;
 let parked: boolean;
 const active = new Map<string, ActiveRun>();
 const nativeInput = vi.fn<Host['runSkills']['nativeInput']>();
-const answeredElsewhere = vi.fn(() => false);
 const parkForUser = vi.fn<Host['parkForUser']>();
 
 beforeEach(() => {
@@ -62,7 +61,6 @@ beforeEach(() => {
   work = new TrackedWork();
   parked = false;
   nativeInput.mockReset().mockImplementation(async (_id, _state, blocks) => blocks);
-  answeredElsewhere.mockReset().mockReturnValue(false);
   parkForUser.mockReset().mockImplementation(() => { parked = true; });
   const context: RunModuleContext = { home: testHome(), createRunner: noRunners, store,
     repoRoot: root, dataDir: root, work, disposed: () => false,
@@ -76,12 +74,12 @@ beforeEach(() => {
       unpark: () => { parked = false; } }),
     attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),
     workerQuestions: unused<Host['workerQuestions']>('worker questions', {
-      supersedeWorkerFallback: () => false, answeredElsewhere, retireQuestionNotice: () => {} }),
+      supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
     runSkills: unused<Host['runSkills']>('skills', { nativeInput, enabledSkills: () => [] }),
     humanWaits: unused<Host['humanWaits']>('human waits', { holdsAgentWaits: () => false }),
   });
   memory = new RunMemory();
-  delivery = new InputDelivery(context, host, 40, 'Answer this worker through its parent.', memory.liveness, memory);
+  delivery = new InputDelivery(context, host, 40, memory.liveness, memory);
   vi.spyOn(delivery, 'flushAgentInputs').mockReturnValue(false);
 });
 afterEach(async () => {
@@ -154,16 +152,6 @@ it.each(['session', 'state'] as const)('an old %s read cannot send or clear its 
   await drain();
   expect(wire.sendMessage).toHaveBeenCalledExactlyOnceWith(text('/demo new'));
   expect(queued()).toEqual([]);
-});
-
-it('refuses a routed worker answer before accepting it into the durable queue', () => {
-  answeredElsewhere.mockReturnValue(true);
-  expect(delivery.sendMessage(id, text('/demo answer'), 'refused')).toBe(false);
-  expect(queued()).toEqual([]);
-  expect(nativeInput).not.toHaveBeenCalled();
-  expect(wire.sendMessage).not.toHaveBeenCalled();
-  expect(store.eventLog.readEvents(id)).toContainEqual(expect.objectContaining({
-    type: 'note', message: 'Answer this worker through its parent.' }));
 });
 
 it('keeps FIFO and accepted content while synchronous transport readiness drains the next message', async () => {

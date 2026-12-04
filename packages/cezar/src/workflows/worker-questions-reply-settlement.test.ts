@@ -7,7 +7,7 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, until, waitOf } from './worker-wait-claude.testkit.ts';
-import { conversationOf, eventsOf, closedAs, noHumanCard, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, closedAs, noHumanCard, askedPair, answered, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -22,7 +22,6 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     manager.cancel(f.w.id);
     await until(() => closedAs(f.w.id).length === 1);
     expect(closedAs(f.w.id)).toEqual(['worker-stopped']);
-    expect(conversationOf(f.p.id)?.outcomes).toEqual([expect.objectContaining({ requestId: f.questionId, status: 'sender-closed' })]);
     noHumanCard(f.w.id);
     await until(() => !manager.isActive(f.w.id));
     expect(manager.continueRun(f.w.id, { text: 'mock:agent-echo plain continue' })).toEqual({ ok: true });
@@ -70,7 +69,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
       const service = new DelegationService();
       service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       await until(() => ['running', 'waiting'].includes(store.getRun(f.p.id)?.status ?? '') && store.getRun(f.w.id)?.status === 'waiting' && !manager.isActive(f.w.id));
-      await service.send(parentCaller, { id: randomUUID(), recipientRunId: f.w.id, kind: 'reply', requestId: f.questionId, text: 'mock:agent-echo Use the parser', timeoutSeconds: 600 });
+      await service.answer(parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: 'mock:agent-echo Use the parser' });
       await until(() => answered(f.w.id).length === 1);
       expect(waitOf(store.getRun(f.w.id))?.requestIds).toEqual([request]);
     } finally { credentials2.close(); }
@@ -92,12 +91,12 @@ it('closes the question when the worker stops before an accepted reply lands', a
     try {
       const blocker = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:slow', runner: 'claude' });
       await until(() => store.getRun(blocker.id)?.status === 'running' && semaphore.busy() === 1);
-      const reply = await f.reply('mock:agent-echo Use the parser');
+      await f.reply('mock:agent-echo Use the parser');
       manager.cancel(f.w.id);
       await until(() => closedAs(f.w.id).length === 1);
       expect(closedAs(f.w.id)).toEqual(['worker-stopped']);
-      // The accepted reply closes with its question: no later turn reads it as a message.
-      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === reply.message.id) ?? false).toBe(false);
+      // The accepted answer closes with its question: no later turn reads it as a message.
+      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === f.answerInputId) ?? false).toBe(false);
       manager.cancel(blocker.id);
       await until(() => !manager.isActive(f.w.id) && !manager.isActive(blocker.id));
       expect(answered(f.w.id)).toEqual([]);
@@ -106,8 +105,8 @@ it('closes the question when the worker stops before an accepted reply lands', a
       await until(() => said(f.w.id, 'plain continue') && store.getRun(f.w.id)?.status === 'waiting');
       expect(eventsOf(f.w.id, 'human-input-delivered')).toEqual([]);
       expect(said(f.w.id, 'Use the parser')).toBe(false);
-      // A restart replays only unread input, and the reply is gone from the worker's queue.
-      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === reply.message.id) ?? false).toBe(false);
+      // A restart replays only unread input, and the answer is gone from the worker's queue.
+      expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === f.answerInputId) ?? false).toBe(false);
     } finally { f.close(); }
   });
 });

@@ -3,14 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { workerOperationSchema } from '@open-mercato/cezar-contract/delegation';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { askErrorMessage } from '../ci-wait/errors.ts';
 import { recordedDirectory } from '../runs/shared-hosts.ts';
 import { completionWorkerIds, familyWorkers, holdsCompletionGate, supervisedWorkers } from '../runs/supervised.ts';
 import { runRelationships } from '../server/run-relationships.ts';
 import { reconcileConversationState } from '../delegation/conversations.ts';
 import { openCompletionRequests } from '../delegation/completion-obligations.ts';
 import { settledParentRefusalError } from './continuation-admission.ts';
-import { SUPERVISOR_IS_WORKER, workerQuestionRouting } from './question-routing.ts';
+import { workerQuestionRouting } from './question-routing.ts';
 import { assertOwnedWorkerWaitScope, assertRequestWaitScope } from './wait-scope.ts';
 import { StoredConversationLedger } from '../runs/conversation-ledger.ts';
 
@@ -70,13 +69,14 @@ describe('a family where a worker supervises a worker', () => {
     expect(waits(makeRunRecord({ id: W, status: RUN_STATUS.running, delegation: { role: 'invalid' } }), ASKED_BY_W)).toBe('denied_scope');
   });
 
-  it('routes a direct worker\'s question to the root and answers a child\'s itself, with the text that names the message', () => {
-    const reads = { unreadable: () => false, parentEnding: () => false };
-    expect(workerQuestionRouting(isolated(W), root(), reads)).toHaveProperty('state');
-    expect(workerQuestionRouting(child(), root(), reads)).toEqual({ undeliverable: SUPERVISOR_IS_WORKER });
-    expect(workerQuestionRouting(child({ status: RUN_STATUS.cancelled }), root(), reads)).toEqual({ close: 'worker-stopped' });
-    expect(SUPERVISOR_IS_WORKER).toContain('send the question as a request message');
-    expect(askErrorMessage('supervisor_is_worker')).toMatch(/A worker started this task, so no question card reaches it\. Send your question to that worker with \w+ message request/);
+  it('routes both direct worker and sub-worker questions to their direct supervisor', () => {
+    const reads = { unreadable: () => false, supervisorEnding: () => false };
+    expect(workerQuestionRouting(isolated(W), root(), reads)).toEqual({ supervisorId: R });
+    expect(workerQuestionRouting(child(), isolated(W), reads)).toEqual({ supervisorId: W });
+    expect(workerQuestionRouting(child({ status: RUN_STATUS.cancelled }), isolated(W), reads)).toEqual({ close: 'worker-stopped' });
+    expect(workerQuestionRouting(child(), isolated(W, { status: RUN_STATUS.done }), reads)).toEqual({ close: 'parent-stopped' });
+    expect(workerQuestionRouting(child(), undefined, { unreadable: id => id === W, supervisorEnding: () => false }))
+      .toEqual({ undeliverable: 'the parent record cannot be read' });
   });
 
   it('reads a run\'s directory from its record: a shared worker\'s host path, else the worktree, else the repository root', () => {

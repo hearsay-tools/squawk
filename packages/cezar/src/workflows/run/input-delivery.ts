@@ -330,7 +330,7 @@ function unreadInputUnconfirmedNote(count: number): string {
 export class InputDelivery {
   private readonly nativeInputs: NativeSkillInputQueue;
 
-  constructor(private readonly context: RunModuleContext, private readonly host: InputDeliveryHost, private readonly maxAutoContinues: number, private readonly routedQuestionRefusal: string,
+  constructor(private readonly context: RunModuleContext, private readonly host: InputDeliveryHost, private readonly maxAutoContinues: number,
     private readonly timers = new LivenessTimers(), memory = new RunMemory()) {
     this.nativeInputs = new NativeSkillInputQueue(context, {
       get active() { return host.active; }, get attachments() { return host.attachments; },
@@ -393,7 +393,7 @@ export class InputDelivery {
   deliverConversationInput(runId: string): void {
     if (this.context.disposed()) return;
     const run = this.context.store.getRun(runId);
-    if (!run?.delegation || run.delegation.role === 'invalid' || historyDeletionPending(this.context.store, runId) ||
+    if (!run || run.delegation?.role === 'invalid' || historyDeletionPending(this.context.store, runId) ||
       this.host.executionBlockedByRootFinish(run) || !['queued', 'running', 'waiting'].includes(run.status) ||
       this.host.workerExecutionStopped(runId)) return;
     // Only the parent's reply to a routed question answers it (#505), through the answer seam.
@@ -494,8 +494,8 @@ export class InputDelivery {
   private pendingRoutedAnswer(runId: string) {
     const answer = this.host.workerQuestions.pendingAnswer(runId);
     const run = this.context.store.getRun(runId);
-    // A stopped worker is the human's to continue; a parent answer never revives it.
-    if (!answer || run?.delegation?.role !== 'worker' || !['queued', 'running', 'waiting'].includes(run.status)) return undefined;
+    // A stopped task is the human's to continue; a supervisor answer never revives it.
+    if (!answer || !run || supervisorIdOf(run) === undefined || !['queued', 'running', 'waiting'].includes(run.status)) return undefined;
     // Verbatim: a native answer seam parses `Header: label` lines, exactly as a human's.
     const reply = answer.input;
     const text = reply.text;
@@ -1023,12 +1023,10 @@ export class InputDelivery {
   }
 
   private authorizeHumanMessage(runId: string): boolean {
-    // A human may supersede Squawk's fallback question. The worker's own question belongs to
-    // its parent, so refuse it before accepting a held message as well as before delivery.
+    // Operators can answer any pending ask directly (hearsay-tools/squawk#4779, P2 Option 1);
+    // Squawk's fallback question is superseded first so it closes cleanly.
     this.host.workerQuestions.supersedeWorkerFallback(runId);
-    if (!this.host.workerQuestions.answeredElsewhere(runId)) return true;
-    this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: this.routedQuestionRefusal });
-    return false;
+    return true;
   }
 
   private prepareMessageContent(runId: string, state: ActiveRun, content: PastedContent[], nativeBlocks?: ContentBlock[], saved?: PersistedAttachment[]) {

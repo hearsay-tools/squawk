@@ -562,9 +562,6 @@ export class DelegationService {
     // An answer the worker can no longer receive (stopping, stopped, destroyed) would record
     // the question as replied while nothing delivers it; the human answers it instead.
     if (answering && !enqueue) throw new DelegationPolicyError('incompatible_state', 'The worker can no longer receive this answer; its question goes back to the human');
-    if (answering && project.store.transcriptFacts.transcriptFacts(recipient.id).pendingAsk?.routedMessageId !== original.id) {
-      throw new DelegationPolicyError('stale_question', 'Question is no longer open');
-    }
     assertConversationCapacity(state, pair, request.kind, enqueue, request.kind === 'reply' && !settled, answering);
     const replied = withReplyOutcome(ledger, root.id, state, request, settled, now);
     const input = sendInput(pair, root, message, requestHash, now);

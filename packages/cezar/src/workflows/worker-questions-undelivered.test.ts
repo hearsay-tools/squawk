@@ -19,14 +19,14 @@ it('answers the worker for the parent when the parent cannot take another messag
     await until(() => squawkAnswered(w.id).length === 1);
     const askSeq = eventsOf(w.id, 'ask.requested')[0]!.seq;
     const answer = store.getRun(w.id)?.agentInputs?.filter(input => input.purpose === 'undelivered-question');
-    expect(answer).toEqual([expect.objectContaining({ source: 'lifecycle', deliveredAt: expect.any(String), text: expect.stringContaining(`Not delivered to your parent task ${p.id}: the parent conversation is at capacity.`) })]);
+    expect(answer).toEqual([expect.objectContaining({ source: 'lifecycle', deliveredAt: expect.any(String), text: expect.stringContaining(`Not delivered to your parent task ${p.id}: the supervisor inbox is full.`) })]);
     // The answer carries its automatic-wake charge, so asking again cannot loop past the budget.
     expect(store.getRun(w.id)?.automaticWakes).toBeGreaterThanOrEqual(1);
     // Routing again finds the queued answer: no second answer and no second event.
     await manager.recover(p.id);
     expect(store.getRun(w.id)?.agentInputs?.filter(input => input.purpose === 'undelivered-question')).toHaveLength(1);
     expect(eventsOf(w.id, 'worker-question-undelivered')).toEqual([expect.objectContaining({ askSeq })]);
-    expect(eventsOf(w.id, 'worker-question-routed')).toEqual([]);
+    expect(eventsOf(w.id, 'supervisor-question-notified')).toEqual([]);
     expect(conversationOf(p.id)?.messages.some(m => m.question) ?? false).toBe(false);
     noHumanCard(w.id);
   });
@@ -107,7 +107,7 @@ it('closes the question without an answer when the worker spent its automatic-wa
     expect(ask).toEqual([expect.objectContaining({ questions: [{ header: WORKER_FALLBACK_HEADER, question: WORKER_FALLBACK_QUESTION(w.id) }] })]);
     expect(eventsOf(w.id, 'human-ask-closed')).toEqual([expect.objectContaining({ askSeq: ask[0]!.seq, reason: 'undeliverable' })]);
     expect(squawkAnswered(w.id)).toEqual([]);
-    expect(eventsOf(w.id, 'worker-question-routed')).toEqual([]);
+    expect(eventsOf(w.id, 'supervisor-question-notified')).toEqual([]);
     expect(conversationOf(p.id)?.messages.some(m => m.question) ?? false).toBe(false);
     noHumanCard(w.id);
   });
@@ -117,7 +117,7 @@ it('a budget-spent worker plain-parks without routing', async () => {
     const w = await worker(p.id); spendWorkerBudget(w.id); manager.enqueueOwnedRun(w.id);
     await until(() => eventsOf(w.id, 'turn-end').length > 0 && store.getRun(w.id)?.status === 'waiting');
     expect(eventsOf(w.id, 'ask.requested')).toEqual([]);
-    expect(eventsOf(w.id, 'worker-question-routed')).toEqual([]);
+    expect(eventsOf(w.id, 'supervisor-question-notified')).toEqual([]);
     expect(conversationOf(p.id)?.messages ?? []).toEqual([]);
     expect(store.getRun(w.id)?.waits ?? []).toEqual([]);
   });

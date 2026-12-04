@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { eventCheckpoint, manager, restart, root, store, until } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { conversationOf, eventsOf, squawkAnswered, noHumanCard, askedPair, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, squawkAnswered, noHumanCard, askedPair, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -34,15 +34,13 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
 
 // A reply the parent sent before its record became unreadable is retired before Squawk answers, so
   // the worker takes one answer: neither bundled with Squawk's nor replayed after it.
-  it('retires an accepted parent reply before answering for a parent whose record cannot be read', async () => {
+  it('retires an accepted supervisor answer before answering for a parent whose record cannot be read', async () => {
     const f = await askedPair();
     f.close();
-    const id = randomUUID(); const now = new Date().toISOString();
-    const attribution = { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply' as const, requestId: f.questionId };
-    const state = conversationOf(f.p.id)!;
-    store.commitConversation(f.p.id, { messages: [...state.messages, { id, ...attribution, text: 'mock:agent-echo Use the parser', createdAt: now, requestHash: 'c'.repeat(64), state: 'accepted' }],
-      outcomes: [...state.outcomes, { requestId: f.questionId, status: 'replied', observedAt: now, replyId: id }] },
-    { recipientRunId: f.w.id, input: { id, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text: 'mock:agent-echo Use the parser', createdAt: now, conversation: attribution } });
+    const id = f.answerInputId; const now = new Date().toISOString();
+    store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
+      id, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text: 'mock:agent-echo Use the parser', createdAt: now,
+    }]);
     const events = eventCheckpoint();
     const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'unknown-status';
@@ -54,31 +52,36 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     noHumanCard(f.w.id);
   });
 
-// A reply a live inbox claim holds cannot be retired; Squawk does not answer beside it.
-  it('does not answer for an unreadable parent while a claimed parent reply stays queued', async () => {
+// A legacy reply a live inbox claim holds cannot be retired; Squawk does not answer beside it.
+  it('does not answer for an unreadable parent while a claimed legacy reply stays queued', async () => {
     const f = await askedPair();
     try {
-      const deliver = vi.spyOn(manager, 'deliverConversationInput').mockImplementation(() => {});
-      const reply = await f.reply('mock:hold');
-      store.claimInboxInputs(f.w.id, [reply.message.id], { receiptId: randomUUID(), generation: randomUUID(), expiresAt: new Date(Date.now() + 120_000).toISOString() });
-      deliver.mockRestore();
+      const legacyQuestionId = uuidFrom(`worker-question:${f.w.id}:${f.askSeq}`);
+      const replyId = randomUUID();
+      const now = new Date().toISOString();
+      store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: legacyQuestionId, parentRunId: f.p.id });
+      store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
+        id: replyId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text: 'mock:hold', createdAt: now,
+        conversation: { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply', requestId: legacyQuestionId },
+      }]);
+      store.claimInboxInputs(f.w.id, [replyId], { receiptId: randomUUID(), generation: randomUUID(), expiresAt: new Date(Date.now() + 120_000).toISOString() });
       vi.spyOn(store, 'isUnreadable').mockImplementation(id => id === f.p.id);
       await manager.recover(f.p.id);
-      expect(store.getRun(f.w.id)?.agentInputs?.find(input => input.id === reply.message.id)?.inboxClaim).toBeDefined();
+      expect(store.getRun(f.w.id)?.agentInputs?.find(input => input.id === replyId)?.inboxClaim).toBeDefined();
       expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.purpose === 'undelivered-question') ?? false).toBe(false);
       expect(eventsOf(f.w.id, 'worker-question-undelivered')).toEqual([]);
     } finally { vi.restoreAllMocks(); f.close(); }
   });
 
-it('refuses human input on a routed question whose parent record cannot be read', async () => {
+it('allows direct operator input on a supervised question even when the parent record cannot be read (P2 Option 1)', async () => {
     const f = await askedPair();
     try {
       const getRun = store.getRun.bind(store);
       vi.spyOn(store, 'getRun').mockImplementation(id => id === f.p.id ? undefined : getRun(id));
       vi.spyOn(store, 'isUnreadable').mockImplementation(id => id === f.p.id);
-      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'human answer' }])).toBe(false);
-      expect(eventsOf(f.w.id, 'human-input-delivered')).toEqual([]);
-      expect(eventsOf(f.w.id, 'note')).toContainEqual(expect.objectContaining({ message: expect.stringContaining('parent') }));
+      expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo human answer' }])).toBe(true);
+      await until(() => eventsOf(f.w.id, 'human-input-delivered').length === 1);
+      expect(eventsOf(f.w.id, 'human-input-delivered')[0]!.source).toBeUndefined();
     } finally { vi.restoreAllMocks(); f.close(); }
   });
 

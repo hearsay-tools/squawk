@@ -202,7 +202,7 @@ describe('turn settler entry orders', () => {
     vi.mocked(f.session.holdsHumanInput!).mockReturnValue(true);
     type InputArgs = ConstructorParameters<typeof InputDelivery>;
     const input = new InputDelivery(unused<InputArgs[0]>('input context'),
-      unused<InputArgs[1]>('input host'), 10, 'workers');
+      unused<InputArgs[1]>('input host'), 10);
     input.armHeldHumanInputTimer('run', f.state);
     const held = f.state.inputState.heldHumanInputTimer;
     expect(held).toBeDefined();

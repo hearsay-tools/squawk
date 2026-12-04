@@ -56,7 +56,7 @@ export class ContinuationAcceptance {
     private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: TaskExecutions,
     private readonly queuedInput: QueuedInput, private readonly autoResumeScheduler: AutoResumeScheduler,
     private readonly worktreeAutosave: WorktreeAutosave, private readonly workerQuestions: WorkerQuestions,
-    private readonly routedQuestionRefusal: string, private readonly restartContinuationPrompt: string) {}
+    private readonly restartContinuationPrompt: string) {}
   /** Accepted Continues supersede in-flight settlement even before launch or after
    * idle close. Retain these across dropActive/dispose so absence cannot look like
    * the earlier execution again; disposal alone never revokes terminal intent.
@@ -95,11 +95,10 @@ export class ContinuationAcceptance {
       pendingFallback: () => this.workerQuestions.pendingWorkerFallback(runId),
       pendingAsk: () => hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)),
       rootFinishing: run => this.host.executionBlockedByRootFinish(run),
-      answeredElsewhere: () => this.workerQuestions.answeredElsewhere(runId),
       ciStepIndex: run => workflowPosition.ciWorkflowResumeStepIndex(run),
       untouched: run => this.host.isUntouchedCancelledRun(run),
       sessionId: step => workflowPosition.resumableSessionId(this.context.store, runId, step),
-    }, this.routedQuestionRefusal, this.context.home).prepare();
+    }, this.context.home).prepare();
     if (!admitted.ok) return admitted;
     return this.acceptContinuation(runId, opts, deferForCapacity, conversation, admitted);
   }
@@ -276,12 +275,22 @@ export class ContinuationAcceptance {
     };
     const refusal = this.checkpointContinuation(runId, run, toLine ? 'continue-line' : 'continue-now', acceptedPatch, continuationStep, conversation, workerOverride);
     if (refusal) return refusal;
-    if (supersedes) this.workerQuestions.supersedeWorkerFallback(runId);
+    this.settlePendingQuestionOnContinue(runId, supersedes, deferForCapacity);
     // Resolve waits/restart budgets only with or after the dependent answer (hearsay-tools/cezarion#1805).
     this.commitContinuation(runId, !deferForCapacity);
     this.continuationGenerations.set(runId, Symbol());
     const images = contentBlocksOf(opts.images ?? []).filter(block => block.type === 'image');
     return this.dispatchAcceptedContinuation(runId, toLine, stepId, admitted.resumeSessionId, admitted.targetRunner, prompt, images);
+  }
+
+  private settlePendingQuestionOnContinue(runId: string, supersedes: boolean, deferForCapacity: boolean): void {
+    if (supersedes) {
+      this.workerQuestions.supersedeWorkerFallback(runId);
+      return;
+    }
+    if (!deferForCapacity && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id))) {
+      this.workerQuestions.retireQuestionNotice(runId);
+    }
   }
 
   private checkpointContinuation(runId: string, run: RunRecord, exit: 'continue-line' | 'continue-now',

@@ -1,45 +1,38 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
-import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
+import { questionAnswerInputId, questionNoticeId } from '../workflows/run/worker-questions.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
 
-// #505 on every real runner wire: the worker's ask (native or cezar_ask) travels to its
-// parent as a routed request, and the parent's reply answers it through the same seam a
-// human answer uses. The root here is a parked record, so the reply is committed directly.
+// E5 S5 on every real runner wire: the supervised task's ask (native or cezar_ask) sends a
+// schema-16 `source: 'lifecycle'` inbox notice to its supervisor with no conversation ledger write,
+// and the supervisor's answer through `answerPendingQuestion` answers it through the answer seam.
 for (const backend of BUILT_IN_RUNNER_IDS) {
-  it(`${backend} worker question reaches the parent and the parent's reply answers it`, async () => {
+  it(`${backend} worker question notifies the supervisor and answerPendingQuestion answers it`, async () => {
     await withOwnedInputRun(backend, 'ask', async ({ runId, parentRunId, store, manager }) => {
-      // The fixture's parent holds the steer grant, as provisioned roots do.
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'worker-question-routed'));
+      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
       const ask = store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!;
-      const routed = store.eventLog.readEvents(runId).find(event => event.type === 'worker-question-routed')!;
-      expect(routed).toMatchObject({ askSeq: ask.seq, parentRunId });
-      const conversation = () => { const d = store.getRun(parentRunId)!.delegation!; return d.role === 'root' ? d.conversation! : undefined; };
-      const question = conversation()!.messages.find(message => message.id === routed.messageId)!;
-      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-      expect(question).toMatchObject({ kind: 'request', senderRunId: runId, recipientRunId: parentRunId, question: { questions: ask.questions } });
-      expect(store.getRun(parentRunId)?.agentInputs?.some(input => input.id === question.id)).toBe(true);
+      const notified = store.eventLog.readEvents(runId).find(event => event.type === 'supervisor-question-notified')!;
+      const noticeId = questionNoticeId(runId, ask.seq);
+      expect(notified).toMatchObject({ askSeq: ask.seq, supervisorRunId: parentRunId, noticeId });
+      const parentDelegation = store.getRun(parentRunId)!.delegation!;
+      const ledgerMessages = parentDelegation.role === 'root' ? parentDelegation.conversation?.messages ?? [] : [];
+      expect(ledgerMessages).toEqual([]);
+      expect(store.getRun(parentRunId)?.agentInputs?.some(input => input.id === noticeId && input.source === 'lifecycle' && !input.conversation)).toBe(true);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
 
-      const now = new Date().toISOString();
-      const id = randomUUID();
-      const attribution = { senderRunId: parentRunId, recipientRunId: runId, kind: 'reply' as const, requestId: question.id };
-      const input: AgentInput = { id, source: agentInputSchema.shape.source.enum.agent, parentRunId, text: 'Vitest', createdAt: now, conversation: attribution };
-      const reply: ConversationMessage = { id, ...attribution, text: input.text, createdAt: now, requestHash: 'b'.repeat(64), state: 'accepted' };
-      const state = conversation()!;
-      store.commitConversation(parentRunId, { messages: [...state.messages, reply],
-        outcomes: [...state.outcomes, { requestId: question.id, status: 'replied', observedAt: now, replyId: id }] }, { recipientRunId: runId, input });
-      manager.deliverConversationInput(runId);
+      const result = manager.answerPendingQuestion(runId, { text: 'Vitest', source: 'parent', askSeq: ask.seq });
+      expect(result).toMatchObject({ ok: true, askSeq: ask.seq });
+      const answerId = questionAnswerInputId(runId, ask.seq);
 
       await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'human-input-delivered'));
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: ask.seq, source: 'parent' })]);
-      await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(entry => entry.id === id)?.deliveredAt);
-      // The parent's answer is its conversation reply, never a human message.
+      await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(entry => entry.id === answerId)?.deliveredAt);
+      // The supervisor's answer is never recorded as a human message.
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'user-message')).toEqual([]);
+      // Unread supervisor notice was retired on answer.
+      expect(store.getRun(parentRunId)?.agentInputs?.some(input => input.id === noticeId) ?? false).toBe(false);
       await waitFor(() => store.getRun(runId)?.status === 'waiting');
     });
   }, 60_000);

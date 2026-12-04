@@ -214,7 +214,6 @@ export interface AdmissionReads {
   pendingFallback(): boolean;
   pendingAsk(): boolean;
   rootFinishing(run: RunRecord): boolean;
-  answeredElsewhere(): boolean;
   ciStepIndex(run: RunRecord): number;
   untouched(run: RunRecord): boolean;
   sessionId(step: StepState | undefined): string | undefined;
@@ -225,7 +224,7 @@ export class ContinuationChecks {
   constructor(private readonly runId: string, private readonly repoRoot: string,
     private readonly opts: ContinueRunOptions, private readonly defer: boolean,
     private readonly conversation: ContinuationConversation, private readonly reads: AdmissionReads,
-    private readonly routedQuestionRefusal: string, private readonly home: Home) {}
+    private readonly home: Home) {}
 
   prepare() {
     const unavailable = this.availabilityRefusal();
@@ -329,7 +328,7 @@ export class ContinuationChecks {
 
   private questionRefusal(run: RunRecord, pending: boolean): ContinuationRefusal | undefined {
     return this.waitingProcessRefusal(run) || workerRefusal(run) || this.rootFinishRefusal(run) ||
-      this.routedAskRefusal(pending) || answerRefusal(run, this.opts, this.defer, this.conversation, pending);
+      answerRefusal(run, this.opts, this.defer, this.conversation, pending);
   }
 
   private waitingProcessRefusal(run: RunRecord): ContinuationRefusal | undefined {
@@ -338,12 +337,6 @@ export class ContinuationChecks {
 
   private rootFinishRefusal(run: RunRecord): ContinuationRefusal | undefined {
     if (this.reads.rootFinishing(run)) return { ok: false, error: 'parent finish is pending' };
-  }
-
-  private routedAskRefusal(pending: boolean): ContinuationRefusal | undefined {
-    if (pending && !this.defer && !this.opts.answerInputId && this.reads.answeredElsewhere()) {
-      return { ok: false, error: this.routedQuestionRefusal };
-    }
   }
 
   private statusRefusal(run: RunRecord, pending: boolean): ContinuationRefusal | undefined {
