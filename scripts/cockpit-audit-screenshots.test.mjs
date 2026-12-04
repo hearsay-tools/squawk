@@ -6,7 +6,16 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { hasBuiltMirror, parseOptions, readinessExpression, USAGE } from '../.ai/scripts/cockpit-audit-screenshots/capture.mjs';
-import { createAuditRepos, createReviewWorktree } from '../.ai/scripts/cockpit-audit-screenshots/fixture.mjs';
+import {
+  buildApiRuns,
+  buildWaitingTranscript,
+  buildWebRuns,
+  buildWebWaitingTranscript,
+  createAuditRepos,
+  createReviewWorktree,
+  WAITING_ASK_SEQ,
+  WEB_WAITING_ASK_SEQ,
+} from '../.ai/scripts/cockpit-audit-screenshots/fixture.mjs';
 import { buildManifest, filterShots, PAGE_GROUPS, RUN_IDS, SHOTS, VIEWPORTS } from '../.ai/scripts/cockpit-audit-screenshots/manifest.mjs';
 import { MOCK_ISSUES, MOCK_PRS, MOCK_REPO, writeMockBins } from '../.ai/scripts/cockpit-audit-screenshots/mock-bins.mjs';
 
@@ -88,6 +97,10 @@ test('readinessExpression adds route-specific guards and blocks all Loading plac
   assert.match(readinessExpression(changesShot), /token-rotation\.ts/);
   const commitsShot = SHOTS.find((s) => s.id === '08-task-commits-dark');
   assert.match(readinessExpression(commitsShot), /grace window/);
+  const questionShot = SHOTS.find((s) => s.id === '46-task-question-mobile');
+  assert.match(readinessExpression(questionShot), /pathname\.endsWith\("\/question"\)/);
+  const taskActivityShot = SHOTS.find((s) => s.id === '47-task-activity-mobile');
+  assert.match(readinessExpression(taskActivityShot), /Webhook drift/);
   const loadingGuard = /\bLoading(?:\s+[a-z][a-z\s]{0,30})?(?:\u2026|\.\.\.)/i;
   assert.equal(loadingGuard.test('Loading changes\u2026'), true);
   assert.equal(loadingGuard.test('Loading commits\u2026'), true);
@@ -156,4 +169,35 @@ test('createAuditRepos builds acme-api with branches, worktree commits, and unco
 
   const worktreeCommits = git(reviewWorktree, 'rev-list', '--count', 'main..HEAD');
   assert.equal(worktreeCommits, '2');
+});
+
+test('seeded runs carry aligned askSeq events and valid root/worker delegation shapes', () => {
+  const now = Date.parse('2026-12-04T09:00:00Z');
+  const baseSha = 'a'.repeat(40);
+  const apiRuns = buildApiRuns({ acmeApi: '/tmp/acme-api', baseSha, reviewWorktree: '/tmp/wt', now });
+  const webRuns = buildWebRuns(now);
+
+  const waiting = apiRuns.find((r) => r.id === RUN_IDS.waiting);
+  const waitingTranscript = buildWaitingTranscript(now);
+  assert.equal(waiting.waits[0].askSeq, WAITING_ASK_SEQ);
+  assert.equal(waitingTranscript[WAITING_ASK_SEQ].type, 'ask.requested');
+
+  const webWaiting = webRuns.find((r) => r.id === RUN_IDS.webWaiting);
+  const webTranscript = buildWebWaitingTranscript(now);
+  assert.equal(webWaiting.waits[0].askSeq, WEB_WAITING_ASK_SEQ);
+  assert.equal(webTranscript[WEB_WAITING_ASK_SEQ].type, 'ask.requested');
+
+  const parent = apiRuns.find((r) => r.id === RUN_IDS.parent);
+  assert.equal(parent.delegation.role, 'root');
+  assert.ok(Array.isArray(parent.delegation.permissions));
+  assert.equal(parent.delegation.receipts[0].workerId, RUN_IDS.worker);
+  assert.deepEqual(parent.delegation.conversation.outcomes, []);
+  assert.equal('workerIds' in parent.delegation, false);
+
+  const worker = apiRuns.find((r) => r.id === RUN_IDS.worker);
+  assert.equal(worker.delegation.role, 'worker');
+  assert.equal(worker.delegation.workspace.kind, 'shared');
+  assert.equal(worker.delegation.workspace.ownerRunId, RUN_IDS.worker);
+  assert.equal(worker.delegation.workspace.hostRunId, RUN_IDS.parent);
+  assert.equal(worker.delegation.workspace.baselineSha, baseSha);
 });

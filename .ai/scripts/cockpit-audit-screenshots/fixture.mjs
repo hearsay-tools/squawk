@@ -457,7 +457,43 @@ function findDataDir(repoRoot) {
   return squawkDir;
 }
 
-function buildApiRuns({ reviewWorktree, now }) {
+const WAITING_ASK = Object.freeze({
+  requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  context: 'Both in-memory and Redis-backed limiters are wired in `src/rate-limit/sliding-window.ts`. Choose how burst traffic should behave when Redis is temporarily unreachable.',
+  questions: [
+    {
+      id: 'fallback-policy',
+      header: 'Fallback',
+      question: 'How should the API handle requests if the rate-limit store is unreachable?',
+      options: [
+        { label: 'Fail open with warning (Recommended)', description: 'Allow requests through and emit a structured degraded-mode metric.' },
+        { label: 'Local in-memory fallback', description: 'Apply conservative per-instance limits until Redis recovers.' },
+        { label: 'Fail closed with 503', description: 'Reject public traffic when quota state cannot be verified.' },
+        { label: 'Bypass authenticated callers only', description: 'Fail open for signed-in accounts and limit anonymous IPs locally.' },
+      ],
+    },
+  ],
+});
+
+const WEB_WAITING_ASK = Object.freeze({
+  requestId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+  questions: [
+    {
+      id: 'tier-order',
+      header: 'Tier order',
+      question: 'Should the Pro tier appear first on narrow phone viewports?',
+      options: [
+        { label: 'Keep Starter first (Recommended)', description: 'Matches desktop left-to-right order.' },
+        { label: 'Pin Pro first', description: 'Highlights the recommended plan above the fold.' },
+      ],
+    },
+  ],
+});
+
+export const WAITING_ASK_SEQ = 9;
+export const WEB_WAITING_ASK_SEQ = 2;
+
+export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, now }) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   const tPlus = (mins) => new Date(now + mins * 60_000).toISOString();
 
@@ -486,27 +522,16 @@ function buildApiRuns({ reviewWorktree, now }) {
     ],
     waits: [
       {
-        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        id: WAITING_ASK.requestId,
         kind: 'human',
         source: 'agent',
         via: 'cezar_ask',
         registeredAt: tMinus(12),
         phase: 'open',
         turnId: 'turn-1111-2',
-        context: 'Both in-memory and Redis-backed limiters are wired in `src/rate-limit/sliding-window.ts`. Choose how burst traffic should behave when Redis is temporarily unreachable.',
-        questions: [
-          {
-            id: 'fallback-policy',
-            header: 'Fallback',
-            question: 'How should the API handle requests if the rate-limit store is unreachable?',
-            options: [
-              { label: 'Fail open with warning (Recommended)', description: 'Allow requests through and emit a structured degraded-mode metric.' },
-              { label: 'Local in-memory fallback', description: 'Apply conservative per-instance limits until Redis recovers.' },
-              { label: 'Fail closed with 503', description: 'Reject public traffic when quota state cannot be verified.' },
-              { label: 'Bypass authenticated callers only', description: 'Fail open for signed-in accounts and limit anonymous IPs locally.' },
-            ],
-          },
-        ],
+        context: WAITING_ASK.context,
+        questions: WAITING_ASK.questions,
+        askSeq: WAITING_ASK_SEQ,
       },
     ],
   };
@@ -563,7 +588,14 @@ function buildApiRuns({ reviewWorktree, now }) {
     ],
     delegation: {
       role: 'root',
-      workerIds: [RUN_IDS.worker],
+      permissions: ['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'wait'],
+      receipts: [
+        {
+          requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          workerId: RUN_IDS.worker,
+          requestHash: 'a'.repeat(64),
+        },
+      ],
       conversation: {
         messages: [
           {
@@ -573,9 +605,9 @@ function buildApiRuns({ reviewWorktree, now }) {
             recipientRunId: RUN_IDS.worker,
             text: 'Write regression tests covering expired webhook timestamps (>5m) and invalid HMAC lengths.',
             createdAt: tMinus(18),
-            deliveredAt: tMinus(18),
-            consumedAt: tMinus(17),
-            requestOutcome: 'pending',
+            deadline: tPlus(120),
+            requestHash: 'b'.repeat(64),
+            state: 'accepted',
           },
           {
             id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
@@ -584,16 +616,17 @@ function buildApiRuns({ reviewWorktree, now }) {
             recipientRunId: RUN_IDS.parent,
             text: 'Added drift boundary tests in webhook-handler.test.ts; validating constant-time length mismatch cases next.',
             createdAt: tMinus(6),
-            deliveredAt: tMinus(6),
-            consumedAt: tMinus(5),
+            requestHash: 'c'.repeat(64),
+            state: 'accepted',
           },
         ],
+        outcomes: [],
       },
     },
     waits: [
       {
         id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        kind: 'worker',
+        kind: 'task',
         source: 'agent',
         via: 'cez-worker-wait',
         registeredAt: tMinus(16),
@@ -601,8 +634,12 @@ function buildApiRuns({ reviewWorktree, now }) {
         timeoutSeconds: 7200,
         phase: 'open',
         turnId: 'turn-3333-1',
-        workerIds: [RUN_IDS.worker],
+        ids: [RUN_IDS.worker],
         mode: 'all',
+        for: ['settled'],
+        relation: 'supervised',
+        revisions: [{ taskId: RUN_IDS.worker, revision: 0 }],
+        outcomes: [],
       },
     ],
   };
@@ -630,9 +667,16 @@ function buildApiRuns({ reviewWorktree, now }) {
     ],
     delegation: {
       role: 'worker',
+      permissions: [],
       parentRunId: RUN_IDS.parent,
-      requestId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-      workspace: { mode: 'shared' },
+      workspace: {
+        ownerRunId: RUN_IDS.worker,
+        resourceId: '99999999-9999-4999-8999-999999999999',
+        kind: 'shared',
+        path: acmeApi,
+        hostRunId: RUN_IDS.parent,
+        baselineSha: baseSha,
+      },
     },
     waits: [
       {
@@ -678,7 +722,7 @@ function buildApiRuns({ reviewWorktree, now }) {
   return [waiting, review, parent, worker, done];
 }
 
-function buildWebRuns(now) {
+export function buildWebRuns(now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   return [
     {
@@ -726,24 +770,15 @@ function buildWebRuns(now) {
       ],
       waits: [
         {
-          id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+          id: WEB_WAITING_ASK.requestId,
           kind: 'human',
           source: 'agent',
           via: 'cezar_ask',
           registeredAt: tMinus(8),
           phase: 'open',
           turnId: 'turn-7777-1',
-          questions: [
-            {
-              id: 'tier-order',
-              header: 'Tier order',
-              question: 'Should the Pro tier appear first on narrow phone viewports?',
-              options: [
-                { label: 'Keep Starter first (Recommended)', description: 'Matches desktop left-to-right order.' },
-                { label: 'Pin Pro first', description: 'Highlights the recommended plan above the fold.' },
-              ],
-            },
-          ],
+          questions: WEB_WAITING_ASK.questions,
+          askSeq: WEB_WAITING_ASK_SEQ,
         },
       ],
     },
@@ -757,9 +792,9 @@ function writeTranscript(dataDir, runId, events) {
   writeFileSync(join(runsDir, `${runId}.ndjson`), `${lines.join('\n')}\n`, 'utf8');
 }
 
-function seedTranscripts(dataDir, now) {
+export function buildWaitingTranscript(now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
-  writeTranscript(dataDir, RUN_IDS.waiting, [
+  return [
     { type: 'step-start', stepId: 'plan', name: 'Plan', kind: 'agent', iteration: 1, ts: tMinus(47) },
     { type: 'text', stepId: 'plan', text: 'Reviewed `src/rate-limit/sliding-window.ts`. I will attach `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers via shared response middleware and add unit tests for burst clamping.', ts: tMinus(43) },
     { type: 'step-end', stepId: 'plan', status: 'done', ts: tMinus(41) },
@@ -769,9 +804,25 @@ function seedTranscripts(dataDir, now) {
     { type: 'tool-call', stepId: 'implement', id: 'toolu_wait_2', tool: 'Bash', input: { command: 'npm test -- src/rate-limit/sliding-window.test.ts', description: 'Run rate limiter unit tests' }, ts: tMinus(20) },
     { type: 'tool-result', stepId: 'implement', toolCallId: 'toolu_wait_2', result: 'Test Files  1 passed (1)\n     Tests  6 passed (6)', ts: tMinus(19) },
     { type: 'text', stepId: 'implement', text: 'The header formatter and middleware are ready. Before finalizing the degraded-store branch, I need one product decision on Redis outage handling.', ts: tMinus(13) },
-  ]);
+    { type: 'ask.requested', stepId: 'implement', requestId: WAITING_ASK.requestId, context: WAITING_ASK.context, questions: WAITING_ASK.questions, ts: tMinus(12) },
+  ];
+}
 
-  writeTranscript(dataDir, RUN_IDS.review, [
+export function buildWebWaitingTranscript(now) {
+  const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
+  return [
+    { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(21) },
+    { type: 'text', stepId: 'task', text: 'Refactored the pricing cards to container queries. Confirm mobile tier order before finalizing.', ts: tMinus(9) },
+    { type: 'ask.requested', stepId: 'task', requestId: WEB_WAITING_ASK.requestId, questions: WEB_WAITING_ASK.questions, ts: tMinus(8) },
+  ];
+}
+
+function seedTranscripts(apiDataDir, webDataDir, now) {
+  const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
+  writeTranscript(apiDataDir, RUN_IDS.waiting, buildWaitingTranscript(now));
+  writeTranscript(webDataDir, RUN_IDS.webWaiting, buildWebWaitingTranscript(now));
+
+  writeTranscript(apiDataDir, RUN_IDS.review, [
     { type: 'step-start', stepId: 'plan', name: 'Plan', kind: 'agent', iteration: 1, ts: tMinus(109) },
     { type: 'text', stepId: 'plan', text: 'Plan: persist `previousTokenHash` and `graceExpiresAtMs` (`now + 5_000`), accept the previous hash inside the window, and flag `replay_detected` outside it.', ts: tMinus(100) },
     { type: 'step-end', stepId: 'plan', status: 'done', ts: tMinus(98) },
@@ -786,7 +837,7 @@ function seedTranscripts(dataDir, now) {
     { type: 'step-end', stepId: 'verify', status: 'done', ts: tMinus(22) },
   ]);
 
-  writeTranscript(dataDir, RUN_IDS.parent, [
+  writeTranscript(apiDataDir, RUN_IDS.parent, [
     { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(29) },
     { type: 'text', stepId: 'task', text: 'Delegated regression test authoring for Stripe webhook drift boundaries to a focused worker and opened a worker wait until it settles.', ts: tMinus(16) },
   ]);
@@ -826,18 +877,27 @@ function publishSampleReports({ work, apiDataDir, cli, env }) {
 export async function seedRunsAndReports({ buildDir, repos, work, cli, env }) {
   const { RunDatabase } = await import(pathToFileURL(join(buildDir, 'dist/runs/run-database.js')).href);
   const { encodeRunRow } = await import(pathToFileURL(join(buildDir, 'dist/runs/run-row.js')).href);
+  const { runRecordSchema } = await import(pathToFileURL(join(buildDir, 'dist/runs/run-decode.js')).href);
 
   const now = Date.now();
   const apiDataDir = findDataDir(repos.acmeApi);
   const webDataDir = findDataDir(repos.acmeWeb);
   const reviewWorktree = createReviewWorktree({ acmeApi: repos.acmeApi, dataDir: apiDataDir, env });
 
-  seedTranscripts(apiDataDir, now);
+  seedTranscripts(apiDataDir, webDataDir, now);
   publishSampleReports({ work, apiDataDir, cli, env });
+
+  const validateAndEncode = (run) => {
+    const parsed = runRecordSchema.parse(run);
+    if (parsed.delegation?.role === 'invalid') {
+      throw new Error(`seeded run ${run.id} delegation was quarantined as invalid`);
+    }
+    return encodeRunRow(parsed);
+  };
 
   const apiDb = RunDatabase.open(join(apiDataDir, 'runs.db'));
   try {
-    const rows = buildApiRuns({ reviewWorktree, now }).map((run) => encodeRunRow(run));
+    const rows = buildApiRuns({ acmeApi: repos.acmeApi, baseSha: repos.baseSha, reviewWorktree, now }).map(validateAndEncode);
     apiDb.transaction({ upserts: rows, deletes: [], meta: { 'reports-backfill-complete': null } });
   } finally {
     apiDb.close();
@@ -845,7 +905,7 @@ export async function seedRunsAndReports({ buildDir, repos, work, cli, env }) {
 
   const webDb = RunDatabase.open(join(webDataDir, 'runs.db'));
   try {
-    const rows = buildWebRuns(now).map((run) => encodeRunRow(run));
+    const rows = buildWebRuns(now).map(validateAndEncode);
     webDb.transaction({ upserts: rows, deletes: [] });
   } finally {
     webDb.close();

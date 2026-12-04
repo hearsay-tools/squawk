@@ -204,6 +204,8 @@ const ROUTE_TEXT_EXPECTATIONS = Object.freeze([
   { match: (route) => route.includes('/files?path='), text: 'DEFAULT_GRACE_WINDOW_MS' },
   { match: (route) => route.endsWith('/changes') && route.includes('/tasks/'), text: 'token-rotation.ts' },
   { match: (route) => route.endsWith('/commits'), text: 'grace window' },
+  { match: (route) => route.endsWith('/tasks/11111111-1111-4111-8111-111111111111/question'), text: 'Fail open with warning', pathSuffix: '/question' },
+  { match: (route) => route.endsWith('/tasks/33333333-3333-4333-8333-333333333333/activity'), text: 'Webhook drift', pathSuffix: '/activity' },
   { match: (route) => route.endsWith('/tasks/11111111-1111-4111-8111-111111111111'), text: 'The header formatter and middleware are ready' },
   { match: (route) => route.endsWith('/tasks/22222222-2222-4222-8222-222222222222'), text: 'graceExpiresAtMs' },
   { match: (route) => route.endsWith('/git/branches'), text: 'feat/oauth-pkce' },
@@ -226,7 +228,10 @@ export function readinessExpression(shot) {
   }
   const expected = ROUTE_TEXT_EXPECTATIONS.find((rule) => rule.match(shot.route));
   if (expected) {
-    return `${notLoading} && (document.querySelector("main")?.innerText ?? "").includes(${JSON.stringify(expected.text)})`;
+    const pathGuard = expected.pathSuffix
+      ? ` && window.location.pathname.endsWith(${JSON.stringify(expected.pathSuffix)})`
+      : '';
+    return `${notLoading}${pathGuard} && (document.querySelector("main")?.innerText ?? "").includes(${JSON.stringify(expected.text)})`;
   }
   return `${notLoading} && (document.querySelector("main")?.innerText ?? "").trim().length > 20`;
 }
