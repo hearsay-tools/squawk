@@ -66,7 +66,7 @@ it('renders assigned task flows at 1440 Wide, 402 and 360 in both themes without
     const visualTarget = name === 'project' ? '[data-route="tasks"]' : selector
     settleVisual(browser, visualTarget, { theme, width: 'wide', idle: true })
     if (width === 1440 && (name === 'project' || name === 'global')) {
-      const heights = browser.evaluate<number[]>(`['fixture-A', 'fixture-B'].map(id => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]').getBoundingClientRect().height)`)
+      const heights = browser.evaluate(`['fixture-A', 'fixture-B'].map(id => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]').getBoundingClientRect().height)`) as number[]
       if (name === 'project') projectHeights.set(theme, heights)
       else expect(heights).toEqual(projectHeights.get(theme))
     }
