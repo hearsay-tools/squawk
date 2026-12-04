@@ -1,5 +1,6 @@
 import { FileCodeIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { Fragment, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useParams } from 'react-router'
 import { useQueries } from '@tanstack/react-query'
 
@@ -145,7 +146,8 @@ function CommitsWorkspace({
               files={activeCommit.data.files}
               selected={selectedPath}
               onPick={(path) => {
-                setOpenFor(null)
+                // Fold first, so the scroll targets the layout the reader sees.
+                flushSync(() => setOpenFor(null))
                 setSelectedFile(run.id, path)
                 diffRef.reveal(path)
               }}

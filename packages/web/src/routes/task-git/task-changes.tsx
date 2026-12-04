@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDiffIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { useParams } from 'react-router'
 
 import { ApiError, createRunPr, getRunFile, openRunFileInApp, openRunInCli, pushRun, runFileRawUrl } from '@/api/client'
@@ -394,8 +395,9 @@ function ChangesLayout({
         root={tree}
         selected={selected}
         onSelect={(path) => {
+          // Fold first, so the scroll targets the layout the reader sees.
+          flushSync(() => setMobileTreeOpen(false))
           selectFile(path)
-          setMobileTreeOpen(false)
         }}
       />
     </MobileDisclosure>

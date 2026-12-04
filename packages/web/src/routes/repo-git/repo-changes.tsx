@@ -1,5 +1,6 @@
 import { FileDiffIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { ApiError } from '@/api/client'
 import { getRepoFile } from '@/api/client'
@@ -49,8 +50,9 @@ export function RepoChangesSection() {
 
   // Through the facade's handle, not the DOM — see the task Changes tab's note.
   const selectFile = (path: string) => {
+    // Fold first, so the scroll targets the layout the reader sees.
+    flushSync(() => setMobileTreeOpen(false))
     setSelected(path)
-    setMobileTreeOpen(false)
     diffRef.current?.scrollToPath(path)
   }
 

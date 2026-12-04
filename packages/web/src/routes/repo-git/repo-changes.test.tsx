@@ -75,3 +75,17 @@ describe('the Git view changed-files tree on a phone (hearsay-tools/squawk#4852)
     expect(document.querySelector('[data-slot="changes-tree-toggle-detail"]')?.textContent).toBe('notes.md')
   })
 })
+
+it('folds the tree before it scrolls to the picked file, so the scroll targets the folded layout', async () => {
+  renderSection()
+  await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
+  const states: Array<string | undefined> = []
+  HTMLElement.prototype.scrollIntoView = vi.fn(() => {
+    const bar = document.querySelector('[data-slot="changes-tree-toggle"]')!
+    states.push(document.getElementById(bar.getAttribute('aria-controls')!)!.dataset.state)
+  })
+  fireEvent.click(disclosure().bar)
+  fireEvent.click([...document.querySelectorAll('[data-slot="changes-tree"] button')].find((row) => row.textContent?.includes('notes.md'))!)
+
+  expect(states).toEqual(['closed'])
+})
