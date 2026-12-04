@@ -192,10 +192,15 @@ it.each(['project', 'global'] as const)('restores ordinary %s virtual-row focus 
   } finally { await large.stop() }
 })
 
+/** Finish `runs` in batches: the fixture's control listener refuses a body over 16 KiB. */
+async function finishRuns(large: { control: (command: unknown) => Promise<unknown> }, runs: ReadonlyArray<{ projectId: string; runId: string }>) {
+  for (let at = 0; at < runs.length; at += 100) await large.control({ update: runs.slice(at, at + 100).map(run => ({ ...run, patch: { status: RUN_STATUS.done } })) })
+}
+
 it.each([['project', 1440, 900], ['project', 360, 640], ['global', 1440, 900], ['global', 360, 640]] as const)('anchors %s at %s px after a run moves into an earlier group', async (scope, width, height) => {
   const large = await createTabFixture(process.cwd(), { taskList: scope, taskListSizes: { active: scope === 'global' ? 1000 : 310, archived: 0, projects: scope === 'global' ? 2 : 1 } })
   try {
-    await large.control({ update: large.runs.slice(120).map(run => ({ ...run, patch: { status: RUN_STATUS.done } })) })
+    await finishRuns(large, large.runs.slice(120))
     browser.setViewport(width, height)
     browser.goto(`${large.origin}${scope === 'project' ? '/p/boot/' : '/tasks'}?tasks=virtual`)
     browser.waitForFunction(`document.querySelector('[data-virtualized="true"] [data-run-id]') !== null && window.__cezIdle`)
@@ -226,7 +231,7 @@ it.each([
   const change = kind.replace('flat ', '') as 'fold' | 'storage'
   const large = await createTabFixture(process.cwd(), { taskList: scope, taskListSizes: { active: 310, archived: 0, projects: scope === 'global' ? 3 : 1 } })
   try {
-    await large.control({ update: large.runs.slice(scope === 'global' ? 1 : kind.startsWith('flat') ? 80 : 120).map(run => ({ ...run, patch: { status: RUN_STATUS.done } })) })
+    await finishRuns(large, large.runs.slice(scope === 'global' ? 1 : kind.startsWith('flat') ? 80 : 120))
     browser.setViewport(width, height)
     // The flat cases keep the default tiers: 80 Working rows render flat, 230 Finished rows virtual.
     browser.goto(`${large.origin}${scope === 'project' ? '/p/boot/' : '/tasks'}${kind.startsWith('flat') ? '' : '?tasks=virtual'}`)
