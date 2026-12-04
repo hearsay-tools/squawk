@@ -129,6 +129,19 @@ describe('TaskScopes', () => {
     expect(record.groups).toEqual([]);
   });
 
+  it('an unreadable execution proof is never empty or stopped, and stop reports it (pre-PR review round 9, Codex 4793666041 class)', async () => {
+    const workerId = randomUUID(), { store } = memoryStore({ record: { workerId, cgroups: [], groups: [], jobs: [] } });
+    let unreadable = true;
+    // A worker from before scopes lists its session groups only in the execution record.
+    store.readWorkerExecution = () => unreadable ? 'unknown' : { generation: 'g' };
+    const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
+    expect(scopes.empty(workerId)).toBe(false);
+    expect(scopes.stopped(workerId)).toBe(false);
+    expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: false, error: expect.stringMatching(/execution record is unreadable/) });
+    unreadable = false;
+    expect(scopes.empty(workerId)).toBe(true);
+  });
+
   it.runIf(posix)('groups: refuses to record a process whose identity cannot be read', async () => {
     const child = spawn('true', [], { detached: true, stdio: 'ignore' });
     await new Promise(resolve => child.once('exit', resolve));

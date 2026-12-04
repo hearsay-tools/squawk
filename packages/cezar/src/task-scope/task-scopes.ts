@@ -42,7 +42,7 @@ export interface ScopeStore {
   readWorkerScope(id: string): ScopeRecord | 'absent' | 'unknown';
   writeWorkerScope(id: string, record: ScopeRecord): void;
   getRun(id: string): RunRecord | undefined;
-  readWorkerExecution(id: string): { generation: string } | undefined;
+  readWorkerExecution(id: string): { generation: string } | undefined | 'unknown';
   readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
 }
 
@@ -149,12 +149,13 @@ export class TaskScopes {
   }
 
   /** Whether no process the worker owns still runs: its cgroups are unpopulated and none of its
-   * recorded groups has a member. An unreadable record is not empty. */
+   * recorded groups has a member. An unreadable scope or execution record is not empty. */
   empty(workerId: string): boolean {
     let record: ScopeRecord;
     try { record = this.read(workerId); } catch { return false; }
-    return record.jobs.every(job => jobEmpty(job, this.jobs)) && !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) &&
-      !liveGroups(this.groups(workerId, record)).length;
+    const groups = this.groups(workerId, record);
+    return groups !== 'unknown' && record.jobs.every(job => jobEmpty(job, this.jobs)) &&
+      !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) && !liveGroups(groups).length;
   }
 
   /** After `kill`: whether nothing the worker owned still runs. A cgroup drops a task when it exits,
@@ -162,8 +163,9 @@ export class TaskScopes {
   stopped(workerId: string): boolean {
     let record: ScopeRecord;
     try { record = this.read(workerId); } catch { return false; }
-    return record.jobs.every(job => jobEmpty(job, this.jobs)) && !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) &&
-      !groupsStillStopping(this.groups(workerId, record)).length;
+    const groups = this.groups(workerId, record);
+    return groups !== 'unknown' && record.jobs.every(job => jobEmpty(job, this.jobs)) &&
+      !record.cgroups.some(path => cgroupPopulated(path, this.cgroupFs)) && !groupsStillStopping(groups).length;
   }
 
   /** Called once a task's execution settles: release this controller's Windows Job Object keeper
@@ -193,7 +195,8 @@ export class TaskScopes {
     const record = this.read(workerId);
     for (const job of record.jobs) terminateJob(job, 0, this.jobs);
     for (const path of record.cgroups) killCgroup(path);
-    killGroups(this.groups(workerId, record));
+    const groups = this.groups(workerId, record);
+    killGroups(groups === 'unknown' ? record.groups : groups);
   }
 
   /** End everything the worker owns and remove its cgroups, within `timeoutMs`. What could not be
@@ -212,7 +215,8 @@ export class TaskScopes {
   private async stopRound(workerId: string, deadline: number, timeoutMs: number): Promise<ScopeStop | 'late'> {
     let record: ScopeRecord;
     try { record = this.read(workerId); } catch (error) { return { stopped: false, error: (error as Error).message }; }
-    killGroups(this.groups(workerId, record));
+    const listed = this.groups(workerId, record), known = listed === 'unknown' ? record.groups : listed;
+    killGroups(known);
     const jobs: string[] = [];
     for (const job of record.jobs) {
       if (terminateJob(job, Math.max(0, deadline - Date.now()), this.jobs)) await this.release(workerId, deadline);
@@ -220,7 +224,7 @@ export class TaskScopes {
     }
     const cgroups: string[] = [];
     for (const path of record.cgroups) if (!await removeCgroup(path, deadline)) cgroups.push(path);
-    let groups = groupsStillStopping(this.groups(workerId, record));
+    let groups = groupsStillStopping(known);
     while (groups.length && Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, STOP_POLL_MS));
       groups = groupsStillStopping(groups);
@@ -245,6 +249,7 @@ export class TaskScopes {
       });
     }
     if (late) return 'late';
+    if (listed === 'unknown') return { stopped: false, error: "the worker's execution record is unreadable; its process groups cannot be found" };
     if (!jobs.length && !cgroups.length && !groups.length) return { stopped: true };
     return { stopped: false, error: `worker processes did not stop within ${Math.round(timeoutMs / 1000)}s: ${
       [...jobs.map(job => `job ${job}`), ...cgroups.map(path => `cgroup ${path}`), ...groups.map(group => `process group ${group.pgid}`)].join(', ')}` };
@@ -289,10 +294,12 @@ export class TaskScopes {
   }
 
   /** The record's groups and the current execution's recorded processes, without duplicates. A
-   * worker created before scopes has its session groups only in its execution record. */
-  private groups(workerId: string, record: ScopeRecord): RecordedProcess[] {
-    const generation = this.store.readWorkerExecution(workerId)?.generation;
-    const execution = generation ? this.store.readWorkerProcesses(workerId, generation) : 'absent';
+   * worker created before scopes has its session groups only in its execution record, so an
+   * unreadable execution proof leaves them `unknown`. */
+  private groups(workerId: string, record: ScopeRecord): RecordedProcess[] | 'unknown' {
+    const proof = this.store.readWorkerExecution(workerId);
+    if (proof === 'unknown') return 'unknown';
+    const execution = proof ? this.store.readWorkerProcesses(workerId, proof.generation) : 'absent';
     const seen = new Set(record.groups.map(key));
     const recorded = typeof execution === 'string' ? [] : execution.processes;
     return [...record.groups, ...recorded.filter(entry => !seen.has(key(entry)))];

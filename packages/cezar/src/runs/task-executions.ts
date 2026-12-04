@@ -84,7 +84,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
   /** Every task's process scope (ADR 0032): spawn sites, Continue and removal reach it here. */
   readonly scopes: TaskScopes = new TaskScopes({
     readWorkerScope: (id) => this.readTaskScope(id), writeWorkerScope: (id, record) => this.writeTaskScope(id, record),
-    getRun: (id) => this.state.getRun(id), readWorkerExecution: (id) => this.readTaskExecution(id),
+    getRun: (id) => this.state.getRun(id), readWorkerExecution: (id) => { const proof = this.readTaskExecutionState(id); return proof === 'absent' ? undefined : proof; },
     readWorkerProcesses: (id, generation) => this.readTaskProcesses(id, generation),
   });
 
