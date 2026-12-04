@@ -12,6 +12,20 @@ const REVIEW_PHONE = { width: 360, height: 640 }
 // may scroll that row, so the picker's place is measured in the row's content, not on the screen.
 const NARROWS_SCROLL = `(document.querySelector('[data-slot="gh-filter-narrows"]')?.scrollLeft ?? 0)`
 
+/** Click a narrow as a user does on a phone: swipe the row sideways until the control shows, then
+ *  tap. A click on a control outside the viewport would make the browser centre it and scroll the
+ *  page too, which the geometry samples would read as a layout move. */
+function clickInNarrows(selector: string): void {
+  waitForSettledSample<boolean>(browser, `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth;
+  })()`, inView => inView)
+  browser.click(selector)
+}
+
 let browser: GitHubFixture['browser']
 let baseUrl: GitHubFixture['baseUrl']
 let forgeAvailable: GitHubFixture['forgeAvailable']
@@ -494,7 +508,7 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
   browser.click('[data-slot="gh-refresh"]')
   browser.waitForFunction(`(${status}).includes('Refreshing project boards')`)
   // The full text is one tap away and wraps instead of truncating; opening it must not move anything either.
-  browser.click('[aria-label="Project board status"]')
+  clickInNarrows('[aria-label="Project board status"]')
   const readPopover = `(() => {
     const el = document.querySelector('[data-slot="gh-issue-status"]');
     if (!el) return null;
@@ -617,7 +631,7 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
       return { toolbar: box('[data-slot="gh-filter-toolbar"]'), picker: box('${BOARD_PICKER}', ${NARROWS_SCROLL}), search: box('[data-slot="gh-search"]') };
     })()`
     const before = browser.evaluate(boxes) as { toolbar: string; picker: string; search: string }
-    browser.click(BOARD_PICKER)
+    clickInNarrows(BOARD_PICKER)
     const open = browser.waitForStable<Record<string, unknown> | null>(`(() => {
       if (!document.querySelector('[data-slot="select-item"][data-board="P1"]')?.textContent.includes('Delivery roadmap')) return null;
       return { ...${boxes}, pageOverflow: document.documentElement.scrollWidth > innerWidth };
