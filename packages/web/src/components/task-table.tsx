@@ -524,11 +524,9 @@ function RowTelemetryControl({
 
 function TableCell({
   column,
-  hasUsageColumn,
   ...ctx
 }: TaskRowRenderContext & {
   column: TaskColumnDefinition
-  hasUsageColumn: boolean
 }) {
   const { model, now, scoped, showProject, allowRename, compact, onTogglePin } = ctx
   switch (column.id) {
@@ -545,11 +543,6 @@ function TableCell({
             showProject={showProject}
             showAutomationOnMeta={false}
             singleLine
-            trailing={
-              !hasUsageColumn ? (
-                <RowTelemetryControl {...ctx} className="ml-auto h-6 px-1.5 text-xs" />
-              ) : null
-            }
           />
           <TaskStatePreview preview={model.statePreview} />
         </div>
@@ -674,7 +667,6 @@ export const TaskTableRow = React.memo(function TaskTableRow({
 }) {
   const { model, scoped } = ctx
   const navigateTo = useTaskRowNavigation(scoped)
-  const hasUsageColumn = columns.some((column) => column.id === 'usage')
 
   return (
     <div
@@ -694,7 +686,7 @@ export const TaskTableRow = React.memo(function TaskTableRow({
       )}
     >
       {columns.map((column) => (
-        <TableCell key={column.id} column={column} hasUsageColumn={hasUsageColumn} {...ctx} />
+        <TableCell key={column.id} column={column} {...ctx} />
       ))}
     </div>
   )

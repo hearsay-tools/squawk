@@ -130,21 +130,18 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
     writeFileSync(downFile, 'down', 'utf8')
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]')?.getAttribute('data-host-stale') === 'true'`)
-    // Keep remote links and folded Usage reachable at the narrowest desktop Task track.
+    // Keep remote links reachable at the narrowest desktop Task track.
     browser.setViewport(1024, 900)
     browser.click('[data-slot="task-columns-trigger"]')
     browser.waitForFunction(`document.querySelector('[data-slot="popover-content"]') !== null`)
-    for (const column of ['runner', 'branch', 'usage']) browser.click(`[data-column-toggle="${column}"]`)
+    for (const column of ['runner', 'branch']) browser.click(`[data-column-toggle="${column}"]`)
     dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
     const staleRow = `[data-slot="global-task-row"][data-run-id="${liveRemoteId}"]`
     browser.waitForFunction(`document.querySelector('${staleRow} [data-slot="task-meta-line"]').scrollWidth > document.querySelector('${staleRow} [data-slot="task-meta-line"]').clientWidth`)
-    for (const control of ['[data-slot="task-project"]', '[data-task-control="usage"]']) {
+    for (const control of ['[data-slot="task-project"]']) {
       browser.evaluate(`document.querySelector('${staleRow} ${control}').focus()`)
       expect(browser.waitForValue(`(() => { const control = document.querySelector('${staleRow} ${control}'); const line = control.closest('[data-slot="task-meta-line"]'); const r = control.getBoundingClientRect(); const bounds = line.getBoundingClientRect(); return document.activeElement === control && r.left >= bounds.left - 1 && r.right <= bounds.right + 1 })()`)).toBe(true)
     }
-    browser.click(`${staleRow} [data-task-control="usage"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="task-telemetry-popover"]') !== null`)
-    dismissWithEscape(browser, { content: '[data-slot="task-telemetry-popover"]', focus: `${staleRow} [data-task-control="usage"]` })
     rmSync(downFile, { force: true })
     browser.waitForFunction(`(() => { const el = document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]'); return el !== null && el.getAttribute('data-host-stale') === null; })()`)
   }, 120_000)
