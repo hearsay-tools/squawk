@@ -236,13 +236,12 @@ export class ReportsIndex {
     const filtered = q !== '' || query.runId !== undefined;
     const limit = query.limit ?? 50;
     const reports: Report[] = [];
-    const emitted = new Set<string>();
     while (reports.length <= limit) {
       const count = limit + 1 - reports.length;
       const rows = filtered ? matches.filter(row => !before || after(row, before)).slice(0, count) : this.db.reports.page(before, count);
       if (!rows.length) break;
-      const refresh = await this.collectPageRows(rows, q, filtered, emitted, reports, value => { before = value; });
-      if (refresh) matches = this.matchingRows(q, query.runId);
+      const promoted = await this.collectPageRows(rows, reports, value => { before = value; });
+      if (promoted && filtered) matches = this.matchingRows(q, query.runId);
     }
     const more = reports.length > limit;
     if (more) reports.pop();
@@ -252,44 +251,21 @@ export class ReportsIndex {
   }
   private async collectPageRows(
     rows: readonly ReportRow[],
-    q: string,
-    filtered: boolean,
-    emitted: Set<string>,
     reports: Report[],
     advance: (next: ReportCursor) => void,
   ): Promise<boolean> {
     for (const row of rows) {
-      advance(cursor(row));
-      const key = `${row.runId}\0${row.groupKey}`;
-      if (emitted.has(key)) continue;
       const entry = report(row);
-      const alive = entry ? await this.present(row) : false;
-      if (entry && alive !== false) {
-        emitted.add(key);
+      if (!entry) { advance(cursor(row)); continue; }
+      const alive = await this.present(row);
+      if (alive !== false) {
+        advance(cursor(row));
         reports.push(entry);
         continue;
       }
-      if (alive === false && row.versionCount > 1) {
-        const fallback = await this.promoteSurvivingVersion(row.runId, row.groupKey, q);
-        if (fallback) { emitted.add(key); reports.push(fallback); }
-        if (filtered) return true;
-      }
+      if (row.versionCount > 1) return true;
+      advance(cursor(row));
     }
     return false;
-  }
-  private matchesQueryRow(row: ReportRow, q: string): boolean {
-    if (!q) return true;
-    const summary = parseStoredSummary(row.summary);
-    return Boolean(summary && (reportTitle(row).toLowerCase().includes(q) || row.name.toLowerCase().includes(q) || matchesRunSearch(summary, q, { scope: 'stored' })));
-  }
-  private async promoteSurvivingVersion(runId: string, groupKey: string, q: string): Promise<Report | null> {
-    for (;;) {
-      const candidate = this.db.reports.latestForGroup(runId, groupKey);
-      if (!candidate) return null;
-      const entry = report(candidate);
-      if (!entry) return null;
-      if (await this.present(candidate) === false) continue;
-      return this.matchesQueryRow(candidate, q) ? entry : null;
-    }
   }
 }

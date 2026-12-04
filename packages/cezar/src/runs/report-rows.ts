@@ -110,8 +110,6 @@ export class ReportRows {
       page: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT}
         WHERE g.rn = 1 AND (g.created_at < ? OR (g.created_at = ? AND g.id > ?))
         ORDER BY g.created_at DESC, g.id LIMIT ?`),
-      latestForGroup: db.prepare(`${GROUPED_CTE} ${GROUPED_SELECT}
-        WHERE g.rn = 1 AND g.run_id = ? AND g.eff_group = ? LIMIT 1`),
       perRun: db.prepare('SELECT * FROM artifacts WHERE run_id = ?'),
     };
   }
@@ -127,12 +125,6 @@ export class ReportRows {
     return this.execute(() => {
       const rows = before ? this.statements.page.all(before[0], before[0], before[1], limit) : this.statements.first.all(limit);
       return rows.map(groupedReportRow);
-    });
-  }
-  latestForGroup(runId: string, groupKey: string): ReportRow | undefined {
-    return this.execute(() => {
-      const row = this.statements.latestForGroup.get(runId, groupKey);
-      return row ? groupedReportRow(row) : undefined;
     });
   }
   /** Every grouped latest cached row with its task summary, newest first; only one task's rows when `runId` is given. */

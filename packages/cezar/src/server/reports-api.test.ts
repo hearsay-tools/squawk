@@ -594,4 +594,41 @@ describe('project reports', () => {
     const promoted = afterDelete.reports.find(r => r.groupKey === `path:${source}`);
     expect(promoted).toMatchObject({ id: v1.id, title: 'Plan v1', versionCount: 1, versionIds: [v1.id] });
   });
+
+  it('keeps pagination order when a missing latest snapshot promotes an older version behind another group', async () => {
+    const run = task('Promotion order');
+    const sourceA = join(root, 'a.html');
+    const sourceB = join(root, 'b.html');
+    const stamp = (seconds: number) => new Date(Date.UTC(2026, 10, 1, 0, 0, seconds)).toISOString();
+    const rewriteCreatedAt = (id: string, createdAt: string) => {
+      const metaPath = join(artifactDirectory(dataDir, run.id), id, 'metadata.json');
+      const record = JSON.parse(readFileSync(metaPath, 'utf8')) as Record<string, unknown>;
+      writeFileSync(metaPath, JSON.stringify({ ...record, createdAt }));
+    };
+
+    writeFileSync(sourceA, '<!doctype html><title>A v1</title>');
+    const a10 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, sourceA);
+    rewriteCreatedAt(a10.id, stamp(10));
+
+    writeFileSync(sourceB, '<!doctype html><title>B v1</title>');
+    const b20 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, sourceB);
+    rewriteCreatedAt(b20.id, stamp(20));
+
+    writeFileSync(sourceA, '<!doctype html><title>A v2</title>');
+    const a30 = await publishArtifact(artifactDirectory(dataDir, run.id), run.id, sourceA);
+    rewriteCreatedAt(a30.id, stamp(30));
+
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    store.persistence.flush();
+    await page(); // Populate cache with A@30 > B@20 (and A@10 under group A).
+
+    rmSync(join(artifactDirectory(dataDir, run.id), a30.id, 'content'));
+    const first = await page('?limit=1');
+    expect(first.reports.map(r => r.id)).toEqual([b20.id]);
+    expect(first.nextCursor).toBeTruthy();
+
+    const second = await page(`?limit=1&before=${encodeURIComponent(first.nextCursor!)}`);
+    expect(second.reports.map(r => r.id)).toEqual([a10.id]);
+    expect(second.nextCursor).toBeNull();
+  });
 });
