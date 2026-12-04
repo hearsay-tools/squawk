@@ -332,32 +332,27 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   /** Every worker filed under `parentId` (the `parent_run_id` index plus memory), newest first:
    *  receipts or not, which is what the reconcile and deletion checks ask. */
   listWorkersOf(parentId: string): RunRecord[] {
-    const workers = new Map<string, readonly [RunRecord, ListOrder]>();
-    for (const run of this.held.values()) {
-      if (run.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(run.id, [run, this.listOrder(run)]);
-    }
-    // Ids first: a live family's workers are usually all held, and then no record is read at all.
-    const cold = (this.db?.listIdsByParent(parentId) ?? []).filter((id) => !this.held.has(id) && !this.deleted.has(id));
-    for (const row of cold.length > 0 ? this.db!.getMany(cold) : []) {
-      const run = this.fromRow(row);
-      if (run?.delegation?.role === 'worker' && run.delegation.parentRunId === parentId) workers.set(row.id, [run, row]);
-    }
-    return sortNewestFirst(workers.values());
+    return this.runsByParent(parentId, (run) => run.delegation?.role === 'worker' && run.delegation.parentRunId === parentId);
   }
 
   /** Every run filed under `parentId` (`parent_run_id` index plus memory), including non-`delegation`
    *  supervised rows, newest first. */
   listRunsByParent(parentId: string): RunRecord[] {
-    const runs = new Map<string, readonly [RunRecord, ListOrder]>();
+    return this.runsByParent(parentId, (run) => rowParentRunId(run) === parentId);
+  }
+
+  private runsByParent(parentId: string, matches: (run: RunRecord) => boolean): RunRecord[] {
+    const matched = new Map<string, readonly [RunRecord, ListOrder]>();
     for (const run of this.held.values()) {
-      if (rowParentRunId(run) === parentId) runs.set(run.id, [run, this.listOrder(run)]);
+      if (matches(run)) matched.set(run.id, [run, this.listOrder(run)]);
     }
+    // Ids first: a live family's workers are usually all held, and then no record is read at all.
     const cold = (this.db?.listIdsByParent(parentId) ?? []).filter((id) => !this.held.has(id) && !this.deleted.has(id));
     for (const row of cold.length > 0 ? this.db!.getMany(cold) : []) {
       const run = this.fromRow(row);
-      if (run && rowParentRunId(run) === parentId) runs.set(row.id, [run, row]);
+      if (run && matches(run)) matched.set(row.id, [run, row]);
     }
-    return sortNewestFirst(runs.values());
+    return sortNewestFirst(matched.values());
   }
 
   /** The id of every worker, held or stored, without decoding any (recovery's worker passes). */
