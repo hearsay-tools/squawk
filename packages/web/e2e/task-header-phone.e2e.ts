@@ -317,25 +317,39 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
     })()`, value => value !== null)!
     expect(page.path).toBe(`/p/${project}/tasks/served/preview`)
     expect(page.current).toBe('page')
-    // The header stays: the top bar and the tab row on screen, the static pill (Session is not
-    // mounted), and Preview below them.
+    // The header stays: the top bar and the tab row on screen, the Activity trigger pill, and Preview below them.
     expect(page.bar.top).toBeGreaterThanOrEqual(-0.5)
     expect(page.tabs.top).toBeGreaterThanOrEqual(page.bar.bottom - 0.5)
     expect(page.preview.top).toBeGreaterThanOrEqual(page.tabs.bottom - 0.5)
     expect(page.preview.height).toBeGreaterThan(0)
-    expect({ pill: page.pill, trigger: page.trigger }).toEqual({ pill: true, trigger: false })
+    expect({ pill: page.pill, trigger: page.trigger }).toEqual({ pill: true, trigger: true })
     expect(browser.count('[data-slot="side-pane-switch"]')).toBe(0)
     browser.screenshot(join(artifacts, 'preview-tab-390.png'))
   })
 
-  it('keeps the static status pill on the other tabs', () => {
+  it('keeps the Activity trigger on Changes and uses the inert Activity chip on the Activity tab', () => {
     browser.setViewport(390, 844)
     browser.goto(`${baseUrl}/p/${project}/tasks/served/changes`)
-    const state = waitForSettledSample<{ pill: string; trigger: boolean } | null>(browser, `(() => {
+    const changesState = waitForSettledSample<{ pill: string; trigger: boolean } | null>(browser, `(() => {
       const pill = document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-run-status"]');
       return pill ? { pill: pill.textContent, trigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
-    expect(state).toEqual({ pill: 'Needs review', trigger: false })
+    expect(changesState).toEqual({ pill: 'Needs review', trigger: true })
+    browser.click(TRIGGER)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') !== null`)
+    browser.click(TRIGGER)
+    browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') === null`)
+
+    browser.goto(`${baseUrl}/p/${project}/tasks/served/activity`)
+    const activityState = waitForSettledSample<{ pill: string; trigger: boolean; chip: boolean } | null>(browser, `(() => {
+      const pill = document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-run-status"]');
+      return pill ? {
+        pill: pill.textContent,
+        trigger: !!document.querySelector('${TRIGGER}'),
+        chip: !!document.querySelector('[data-slot="run-activity-chip-mobile"]'),
+      } : null;
+    })()`, value => value !== null)!
+    expect(activityState).toEqual({ pill: 'Needs review', trigger: false, chip: true })
   })
 })
 

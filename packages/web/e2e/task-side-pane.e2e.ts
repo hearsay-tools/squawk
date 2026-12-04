@@ -333,12 +333,12 @@ describe('below the side pane', () => {
   })
 })
 
-/** Wait for the status to be `expected`: the Activity trigger (Session mounted, the pill opens the
- *  popover) or the static chip. A timeout names the last one seen. */
+/** Wait for the status to be `expected`: the Activity trigger (opens the popover) or the inert
+ *  Activity chip (same status and facts while Activity is open). A timeout names the last one seen. */
 const pill = (expected: 'trigger' | 'chip') => browser.waitForValue<'trigger' | 'chip' | null>(`(() => {
   const slot = document.querySelector('[data-slot="run-title-row"] [data-slot="run-status-slot"]');
   if (!slot) return null;
-  return slot.querySelector('[data-slot="run-activity-trigger"]') ? 'trigger' : slot.querySelector('[data-slot="run-status-chevron-room"]') ? 'chip' : null;
+  return slot.querySelector('[data-slot="run-activity-trigger"]') ? 'trigger' : slot.querySelector('[data-slot="run-activity-chip"]') ? 'chip' : null;
 })()`, value => value === expected)
 
 /** The pill opens the Activity popover, and Escape closes it again. */
@@ -400,6 +400,11 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
       value => value?.length === 7)
     expect(names).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173', expect.stringMatching(/^Report/)])
     // On Session the pill opens the popover.
+    expect(pill('trigger')).toBe('trigger')
+    popoverOpens()
+    // On Changes with the side pane off, the header keeps the exact same Activity trigger and popover.
+    browser.click(tab(WALK, 'changes'))
+    expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'changes', side: null, switch: 'false', saved: { pane: null, tab: null } })
     expect(pill('trigger')).toBe('trigger')
     popoverOpens()
     browser.click(tab(WALK, 'activity'))
@@ -519,7 +524,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
       return { tabs: tabs.getBoundingClientRect().bottom, page: page.getBoundingClientRect().top };
     })()`, value => value !== null)!
     expect(layout.page).toBeGreaterThanOrEqual(layout.tabs - 0.5)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="run-activity-trigger-mobile"]') === null`)).toBe(true)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="run-activity-trigger-mobile"]') === null && document.querySelector('[data-slot="run-activity-chip-mobile"]') !== null`)).toBe(true)
     shoot('activity-page-390')
   })
 
