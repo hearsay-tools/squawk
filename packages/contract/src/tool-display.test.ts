@@ -40,7 +40,7 @@ describe('tool display input boundaries', () => {
     },
     {
       name: 'Skill', input: { skill: ' ', name: 'review', command: 'ignored', args: ' ', description: 'details' },
-      expected: { toolKind: 'task', title: 'Skill: review', subtitle: 'details' },
+      expected: { toolKind: 'other', title: 'Skill: review', subtitle: 'details' },
     },
     {
       name: 'MCP__Server__Tool__Extra', input: { description: 'ignored' },
@@ -115,8 +115,8 @@ describe('tool display malformed inputs', () => {
   it('uses agent type only when no description or prompt is present', () => {
     expect(toolDisplay('Agent', { subagent_type: 'Explore' })).toEqual({ toolKind: 'task', title: 'Agent: Explore', subtitle: undefined });
     expect(toolDisplay('Task', { prompt: 'inspect', subagentType: 'Explore' })).toEqual({ toolKind: 'task', title: 'Task: inspect', subtitle: 'Explore' });
-    expect(toolDisplay('Skill', { command: 'review' })).toEqual({ toolKind: 'task', title: 'Skill: review', subtitle: undefined });
-    expect(toolDisplay('Skill')).toEqual({ toolKind: 'task', title: 'Skill', subtitle: undefined });
+    expect(toolDisplay('Skill', { command: 'review' })).toEqual({ toolKind: 'other', title: 'Skill: review', subtitle: undefined });
+    expect(toolDisplay('Skill')).toEqual({ toolKind: 'other', title: 'Skill', subtitle: undefined });
     expect(toolDisplay('Agent')).toEqual({ toolKind: 'task', title: 'Agent', subtitle: undefined });
   });
 });
