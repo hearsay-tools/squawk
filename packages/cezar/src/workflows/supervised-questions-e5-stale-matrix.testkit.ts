@@ -152,11 +152,12 @@ export function describeStaleAnswerMatrix(closePaths: readonly ClosePath[]): voi
     // queued-input kinds wait on the same ask together and must all lose to its close; Continue
     // needs a sessionless task, so it keeps a cell of its own; deletion deletes one child per kind.
     const inputKinds = answerKinds.filter((kind): kind is Exclude<AnswerKind, 'operator-queued'> => kind !== 'operator-queued');
-    const cells = closePaths.flatMap(closePath => closePath === 'deletion'
-      ? [{ closePath, answerKinds: [...answerKinds] as AnswerKind[] }]
-      : [{ closePath, answerKinds: [...inputKinds] as AnswerKind[] }, { closePath, answerKinds: ['operator-queued'] as AnswerKind[] }]);
+    type Cell = { closePath: ClosePath; answerKinds: AnswerKind[] };
+    const cells = closePaths.flatMap((closePath): Cell[] => closePath === 'deletion'
+      ? [{ closePath, answerKinds: [...answerKinds] }]
+      : [{ closePath, answerKinds: [...inputKinds] }, { closePath, answerKinds: ['operator-queued'] }]);
 
-    it.each(cells)('retires $answerKinds without delivering on $closePath', async ({ closePath, answerKinds: kinds }: { closePath: ClosePath; answerKinds: AnswerKind[] }) => {
+    it.each(cells)('retires $answerKinds without delivering on $closePath', async ({ closePath, answerKinds: kinds }: Cell) => {
       const f = await askedPair();
       try {
         await until(() => store.getRun(f.p.id)?.status === 'waiting');
