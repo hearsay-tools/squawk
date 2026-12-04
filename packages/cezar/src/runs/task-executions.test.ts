@@ -426,6 +426,21 @@ describe('RunStore.taskExecutions core topic', () => {
     expect(g2).not.toBe(g1);
   });
 
+  it('keeps the new .processes.json when the start checkpoint committed but reads back unreadable (Codex 4793666041)', () => {
+    const run = store.createRun({ title: 'committed start', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const write = store.taskExecutions.writeTaskExecution.bind(store.taskExecutions);
+    // The checkpoint reaches disk, then the write reports a failure and the check read fails once.
+    vi.spyOn(store.taskExecutions, 'writeTaskExecution').mockImplementationOnce((id, proof) => {
+      write(id, proof);
+      vi.spyOn(store.taskExecutions, 'readTaskExecutionState').mockReturnValueOnce('unknown');
+      throw new Error('EIO after commit');
+    });
+    expect(() => store.taskExecutions.commitTaskExecutionStart(run.id)).toThrow('EIO after commit');
+    const committed = store.taskExecutions.readTaskExecution(run.id)!;
+    expect(committed).toMatchObject({ phase: 'starting' });
+    expect(store.taskExecutions.readTaskProcesses(run.id, committed.generation)).toMatchObject({ generation: committed.generation });
+  });
+
   it.runIf(process.platform !== 'win32')('fails closed at spawn on groups hosts when appendTaskProcess fails (tasks & workers) and keeps warning on contained hosts (CodeRabbit 4793717954)', async () => {
     setHostScope({ backend: 'groups', reason: 'test' });
     const run = store.createRun({ title: 'append fail task', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });

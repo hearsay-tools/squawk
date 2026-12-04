@@ -154,8 +154,11 @@ export class TaskExecutionsTopic implements TaskExecutions {
     this.failedStartGenerations.add(generation);
     try {
       // Only roll back after confirming the new execution checkpoint did not commit and the
-      // process record still belongs to this failed attempt with no launched children.
-      if (this.readTaskExecution(id)?.generation === generation) {
+      // process record still belongs to this failed attempt with no launched children. An
+      // unreadable checkpoint may have committed: the new record and `failedStartGenerations` stay.
+      const checkpoint = this.readTaskExecutionState(id);
+      if (checkpoint === 'unknown') return;
+      if (checkpoint !== 'absent' && checkpoint.generation === generation) {
         this.failedStartGenerations.delete(generation);
         return;
       }
