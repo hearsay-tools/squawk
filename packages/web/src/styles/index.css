@@ -645,10 +645,7 @@
 .thread-markdown ul {
   list-style: disc;
 }
-.thread-markdown ul.contains-task-list {
-  list-style: none;
-  padding-inline-start: 0;
-}
+/* A mixed list still needs its ordinary bullets and nested indentation. */
 .thread-markdown li.task-list-item {
   list-style: none;
 }
