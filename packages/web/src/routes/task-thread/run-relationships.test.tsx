@@ -17,6 +17,7 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
+import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
 import { WorkerActivitySection, WorkerWaitDetails, hasWorkerWaitDetails, useWorkersVerdict } from './run-relationships'
 
 const parentId = '10000000-0000-4000-8000-000000000001'
@@ -176,18 +177,61 @@ it('shows a supervising worker parked on the completion wait', () => {
 
 // hearsay-tools/cezarion#2588: waits [A, B] and [A] are two pending workers, as the Activity row says.
 it('counts each pending worker once across overlapping open waits', () => {
-  const otherWorker = '10000000-0000-4000-8000-000000000009'
-  const wait = (id: string, ids: string[], deadline: string) => ({
-    kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: at,
-    deadline, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids, mode: 'any' as const, for: ['settled' as const], relation: 'supervised' as const, revisions: [], outcomes: [],
-  })
-  setup({ ...root, status: RUN_STATUS.waiting, waits: [
-    wait('10000000-0000-4000-8000-000000000003', [workerId, otherWorker], '2026-09-06T00:10:00.000Z'),
-    wait('10000000-0000-4000-8000-000000000004', [workerId], '2026-09-06T00:20:00.000Z'),
-  ] })
-  // The newest wait's deadline stays the one the note names.
-  expect(screen.getByText(/^Waiting for 2 workers\. Deadline:/)).toBeTruthy()
-  expect(screen.getByText('2026-09-06T00:20:00.000Z')).toBeTruthy()
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: Date.parse(at) })
+  try {
+    const otherWorker = '10000000-0000-4000-8000-000000000009'
+    const newestDeadline = '2026-09-06T00:20:00.000Z'
+    const wait = (id: string, ids: string[], deadline: string) => ({
+      kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: at,
+      deadline, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids, mode: 'any' as const, for: ['settled' as const], relation: 'supervised' as const, revisions: [], outcomes: [],
+    })
+    setup({ ...root, status: RUN_STATUS.waiting, waits: [
+      wait('10000000-0000-4000-8000-000000000003', [workerId, otherWorker], '2026-09-06T00:10:00.000Z'),
+      wait('10000000-0000-4000-8000-000000000004', [workerId], newestDeadline),
+    ] })
+    // The newest wait's deadline stays the one the note names, formatted for humans with ISO preserved in dateTime.
+    const note = screen.getByText(/^Waiting for 2 workers\. Deadline:/)
+    const time = note.querySelector('time')
+    expect(time?.textContent).toBe(`${clockOf(newestDeadline)} (in 20m)`)
+    expect(time?.getAttribute('datetime')).toBe(newestDeadline)
+    expect(time?.getAttribute('title')).toBe(fullTimeOf(newestDeadline))
+    expect(note.textContent).not.toContain(newestDeadline)
+  } finally { vi.useRealTimers() }
+})
+
+it('formats wait deadlines as local time + countdown, marks overdue deadlines, and falls back on invalid timestamps (hearsay-tools/squawk#4854)', () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: Date.parse(at) })
+  try {
+    const futureDeadline = '2026-09-06T00:15:00.000Z'
+    const view = setup({ ...root, status: RUN_STATUS.waiting, waits: [waitEntry({ deadline: futureDeadline })] })
+    const futureNote = screen.getByText(/^Waiting for 1 worker\. Deadline:/)
+    const futureTime = futureNote.querySelector('time')
+    expect(futureTime?.textContent).toBe(`${clockOf(futureDeadline)} (in 15m)`)
+    expect(futureTime?.getAttribute('datetime')).toBe(futureDeadline)
+    expect(futureTime?.getAttribute('title')).toBe(fullTimeOf(futureDeadline))
+    // Advancing past the deadline flips the countdown to overdue on the slow clock.
+    act(() => { vi.advanceTimersByTime(16 * 60_000) })
+    expect(futureTime?.textContent).toBe(`${clockOf(futureDeadline)} (overdue)`)
+    view.unmount()
+
+    const pastDeadline = '2026-09-05T23:55:00.000Z'
+    const pastView = setup({ ...root, status: RUN_STATUS.waiting, waits: [requestWaitEntry({ deadline: pastDeadline })] })
+    const pastNote = screen.getByText(/^Waiting for worker replies\. Deadline:/)
+    const pastTime = pastNote.querySelector('time')
+    expect(pastTime?.textContent).toBe(`${clockOf(pastDeadline)} (overdue)`)
+    expect(pastTime?.getAttribute('datetime')).toBe(pastDeadline)
+    expect(pastTime?.getAttribute('title')).toBe(fullTimeOf(pastDeadline))
+    pastView.unmount()
+
+    const invalidDeadline = 'not-a-timestamp'
+    setup({ ...root, status: RUN_STATUS.waiting, waits: [waitEntry({ deadline: invalidDeadline })] })
+    const invalidNote = screen.getByText(/^Waiting for 1 worker\. Deadline:/)
+    const invalidTime = invalidNote.querySelector('time')
+    expect(invalidTime?.textContent).toBe(invalidDeadline)
+    expect(invalidTime?.getAttribute('datetime')).toBe(invalidDeadline)
+    expect(invalidTime?.getAttribute('title')).toBe(invalidDeadline)
+    expect(invalidTime?.textContent).not.toContain('Invalid Date')
+  } finally { vi.useRealTimers() }
 })
 
 it('collapses worker navigation on phones and preserves its scoped links when reopened', async () => {
@@ -501,18 +545,26 @@ it.each([
   ['running', 'open', true, 'Request wait registered — the agent is finishing its turn'],
   ['running', 'resolved', true, 'Conversation update queued for this task'],
 ] as const)('shows the %s %s wait note (requests: %s)', (status, phase, requests, text) => {
-  setup({ ...root, status, waits: [requests ? requestWaitEntry({ phase }) : waitEntry({ phase })] })
-  const note = screen.getByText(new RegExp(text))
-  expect(note.textContent).toBe(text + '. Deadline: ' + at)
-  expect(note.querySelector('time')?.getAttribute('datetime')).toBe(at)
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: Date.parse(at) - 10 * 60_000 })
+  try {
+    setup({ ...root, status, waits: [requests ? requestWaitEntry({ phase }) : waitEntry({ phase })] })
+    const note = screen.getByText(new RegExp(text))
+    expect(note.textContent).toBe(`${text}. Deadline: ${clockOf(at)} (in 10m)`)
+    const time = note.querySelector('time')
+    expect(time?.getAttribute('datetime')).toBe(at)
+    expect(time?.getAttribute('title')).toBe(fullTimeOf(at))
+  } finally { vi.useRealTimers() }
 })
 
 it.each([
   [child, 'resolved', true], [child, 'open', false], [child, undefined, false],
   [root, 'resolved', false], [ordinary, 'resolved', false],
 ] as const)('shows worker wake details only for a worker with an owed update ($0.id, %s)', (record, phase, visible) => {
-  const run = { ...record, waits: phase ? [waitEntry({ phase })] : [] }
-  expect(hasWorkerWaitDetails(run)).toBe(visible)
-  const { container } = render(<WorkerWaitDetails run={run} />)
-  expect(container.textContent).toBe(visible ? 'Worker update queued for the parent. Deadline: ' + at : '')
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], now: Date.parse(at) - 10 * 60_000 })
+  try {
+    const run = { ...record, waits: phase ? [waitEntry({ phase })] : [] }
+    expect(hasWorkerWaitDetails(run)).toBe(visible)
+    const { container } = render(<WorkerWaitDetails run={run} />)
+    expect(container.textContent).toBe(visible ? `Worker update queued for the parent. Deadline: ${clockOf(at)} (in 10m)` : '')
+  } finally { vi.useRealTimers() }
 })

@@ -16,6 +16,7 @@ import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 import { relativeIn } from '@/lib/automation-format'
 import { useNow } from '@/lib/use-now'
+import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
 
 import { activityTaskPath } from './activity-route'
 import { ActivityRow } from './run-activity-row'
@@ -263,6 +264,30 @@ function statusTone(status?: WorkerInspection['status']): string {
   return 'text-muted-foreground'
 }
 
+/** Format a wait deadline as local wall-clock time plus a relative countdown, or overdue once past.
+ *  Invalid timestamps fall back to the raw string (hearsay-tools/squawk#4854). */
+function formatWaitDeadline(deadline: string, now: number): string {
+  const at = Date.parse(deadline)
+  if (Number.isNaN(at)) return deadline
+  return `${clockOf(deadline)} (${at > now ? relativeIn(now, at) : 'overdue'})`
+}
+
+/** A wait's deadline, rendered with a machine-readable `dateTime` and full local tooltip, ticking
+ *  on the slow clock so the countdown stays true while the task sits open. */
+function WaitDeadline({ deadline }: { deadline: string }) {
+  const now = useNow(30_000)
+  const valid = !Number.isNaN(Date.parse(deadline))
+  return (
+    <time
+      dateTime={deadline}
+      title={fullTimeOf(deadline)}
+      className={cn('tabular-nums', valid && 'whitespace-nowrap')}
+    >
+      {formatWaitDeadline(deadline, now)}
+    </time>
+  )
+}
+
 function WaitNote({ wait, dependencyLabel }: { wait: DelegationWait; dependencyLabel: string | undefined }) {
   return <p className="px-2 break-words">
     {wait.phase === 'parked' && dependencyLabel ? canonicalRungLabel('waiting-on-workers', dependencyLabel)
@@ -270,7 +295,7 @@ function WaitNote({ wait, dependencyLabel }: { wait: DelegationWait; dependencyL
       ? 'Conversation update queued for this task' : 'Request wait registered — the agent is finishing its turn')
       : wait.phase === 'parked' ? 'Waiting for workers' : wait.phase === 'wake-pending'
       ? 'Worker update queued for the parent' : 'Worker wait registered — the agent is finishing its turn'}.
-    {'deadline' in wait ? <>{' '}Deadline: <time dateTime={wait.deadline}>{wait.deadline}</time></>
+    {'deadline' in wait ? <>{' '}Deadline: <WaitDeadline deadline={wait.deadline} /></>
       : ` No deadline: Squawk wakes this task when they have all settled.`}
   </p>
 }
