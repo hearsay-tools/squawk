@@ -113,6 +113,21 @@ describe('ActivityWaits', () => {
     expect(lines(groups()[0]!)[0]!.querySelector('svg')!.getAttribute('class')).toContain('text-danger')
   })
 
+  it('a cancelled last result keeps the kind icon, whatever it observed before', () => {
+    render(<ActivityWaits run={run({
+      status: RUN_STATUS.running,
+      lastWaits: [ci(474, { phase: WAIT_PHASE.cancelled, cancelledAt: minute(3), result: observed(OUTCOME.passed) })],
+    })} />)
+    const [line] = lines(groups()[0]!)
+    expect(line!.textContent).toContain('CI wait cancelled')
+    expect(line!.querySelector('svg')!.getAttribute('class')).toContain('text-soft-foreground')
+  })
+
+  it('gives the pull request link a touch target on a touch screen', () => {
+    render(<ActivityWaits run={run({ waits: [ci(474)] })} />)
+    expect(document.querySelector('[data-slot="ci-wait-status"] a')!.className).toContain('touch:min-h-tap')
+  })
+
   it('shows the lead and the children in the same box, with or without waits', () => {
     render(<ActivityWaits run={run({ waits: [] })} lead={<p>failed step</p>}><p>worker note</p></ActivityWaits>)
     const box = document.querySelector('[data-slot="activity-hero-note"]')!

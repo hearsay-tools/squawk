@@ -102,7 +102,7 @@ function WaitLine({ row, settled = false }: { row: WaitRow; settled?: boolean })
 function PrLink({ pr }: { pr: NonNullable<WaitRow['pr']> }) {
   return isHttpUrl(pr.url) ? (
     <a href={pr.url} target="_blank" rel="noopener noreferrer"
-      className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      className="rounded-sm underline underline-offset-2 hover:text-foreground touch:inline-flex touch:min-h-tap touch:min-w-tap touch:items-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {pr.label}
     </a>
   ) : <span>{pr.label}</span>

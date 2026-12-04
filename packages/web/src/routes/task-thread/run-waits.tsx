@@ -310,7 +310,7 @@ export interface WaitRow {
   at?: string | undefined
   /** A resolved wait whose result the agent has not read yet. */
   owed: boolean
-  /** A settled CI wait's outcome, for its glyph. */
+  /** A settled CI wait's outcome, for its glyph. A cancelled wait has none: its label says cancelled. */
   outcome?: NonNullable<CiWait['result']>['outcome'] | undefined
 }
 
@@ -337,7 +337,7 @@ function waitRow(run: ApiRun, wait: ListedWait, settled: boolean): WaitRow {
   const row = { id: wait.id, kind: wait.kind, slot: WAIT_SLOT[wait.kind], owed, at: owed ? undefined : wait.deadline }
   switch (wait.kind) {
     case 'pr': return {
-      ...row, label: ciWaitLabel(run, wait, settled), at: ciWaitInstant(wait, settled), outcome: settled ? wait.result?.outcome : undefined,
+      ...row, label: ciWaitLabel(run, wait, settled), at: ciWaitInstant(wait, settled), outcome: settled && wait.phase !== 'cancelled' ? wait.result?.outcome : undefined,
       pr: { label: `${wait.repository}#${wait.prNumber}`, url: wait.prUrl },
     }
     case 'task': return wait.relation === 'peer' ? { ...row, slot: 'peer-wait-status', label: peerWaitText(wait) } : { ...row, label: workerWaitText(wait) }
