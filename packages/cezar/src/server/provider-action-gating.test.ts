@@ -393,4 +393,103 @@ describe('the gate verifies before it refuses', () => {
     expect((await start(app, 'claude')).status).toBe(201);
     expect(state.probes).toBe(warmed);
   });
+
+  it('revalidates askSeq after provider awaits in /messages and /continue so a supervisor answer during the await refuses with stale_question (hearsay-tools/squawk#4779)', async () => {
+    let releaseProbe!: () => void;
+    const gate1 = new Promise<void>(resolve => { releaseProbe = resolve; });
+    let probeEntered: (() => void) | undefined;
+    const heldProviderAuth = new ProviderAuthService({
+      platform: 'linux',
+      runCommand: async (executable) => {
+        probeEntered?.();
+        await gate1;
+        if (executable === 'claude') return { stdout: '{"loggedIn":true}', stderr: '', exitCode: 0 };
+        if (executable === 'codex') return { stdout: 'Logged in using ChatGPT', stderr: '', exitCode: 0 };
+        return { stdout: '└  1 credential', stderr: '', exitCode: 0 };
+      },
+    });
+    const sendMessageSpy = vi.fn(() => true);
+    const continueRunSpy = vi.fn(() => ({ ok: true }));
+    const gatedApp = createApp({
+      home: testHome(), repoRoot, store, version: 'test',
+      manager: { startRun, sendMessage: sendMessageSpy, continueRun: continueRunSpy } as unknown as RunManager,
+      providerAuth: heldProviderAuth,
+      workspaceConfig: memoryWorkspaceConfig([]),
+    });
+
+    // Live waiting run with open ask N: during /messages provider await, ask N closes and ask N+1 opens.
+    const liveRun = store.createRun({
+      title: 'Live', workflow: 'quick-task', task: 'Live', runner: 'claude',
+      steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+    });
+    setRunStatus(store, liveRun.id, RUN_STATUS.waiting, { currentStepId: 'task' });
+    const ask1 = store.eventLog.appendEvent(liveRun.id, {
+      type: 'ask.requested', requestId: 'req-1', questions: [{ header: 'Pick', question: 'Q1?' }],
+    });
+    const entered1 = new Promise<void>(resolve => { probeEntered = resolve; });
+    const msgPromise = apiRequest(gatedApp, `/api/v1/runs/${liveRun.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Operator answer for Q1', askSeq: ask1.seq }),
+    });
+    await entered1;
+    // Supervisor answers Q1 and worker opens Q2 while providerActionError is still awaiting.
+    store.eventLog.appendEvent(liveRun.id, { type: 'human-input-delivered', askSeq: ask1.seq, source: 'parent' });
+    const ask2 = store.eventLog.appendEvent(liveRun.id, {
+      type: 'ask.requested', requestId: 'req-2', questions: [{ header: 'Pick', question: 'Q2?' }],
+    });
+    expect(ask2.seq).toBeGreaterThan(ask1.seq);
+    releaseProbe!();
+    const msgRes = await msgPromise;
+    expect(msgRes.status).toBe(409);
+    expect(await msgRes.json()).toMatchObject({ code: 'stale_question' });
+    expect(sendMessageSpy).not.toHaveBeenCalled();
+
+    // Closed run with open ask N: during /continue provider await, ask N closes and ask N+1 opens.
+    const closedRun = store.createRun({
+      title: 'Closed', workflow: 'quick-task', task: 'Closed', runner: 'claude',
+      steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+    });
+    setRunStatus(store, closedRun.id, RUN_STATUS.done, { currentStepId: 'task' });
+    store.updateStep(closedRun.id, 'task', { status: STEP_STATUS.done, sessionId: 'sess-1' });
+    const ask3 = store.eventLog.appendEvent(closedRun.id, {
+      type: 'ask.requested', requestId: 'req-3', questions: [{ header: 'Pick', question: 'Q3?' }],
+    });
+    // Use a fresh held providerAuth so the probe awaits again for /continue.
+    let releaseContinueProbe!: () => void;
+    const gate2 = new Promise<void>(resolve => { releaseContinueProbe = resolve; });
+    let continueProbeEntered: (() => void) | undefined;
+    const heldContinueAuth = new ProviderAuthService({
+      platform: 'linux',
+      runCommand: async (executable) => {
+        continueProbeEntered?.();
+        await gate2;
+        if (executable === 'claude') return { stdout: '{"loggedIn":true}', stderr: '', exitCode: 0 };
+        if (executable === 'codex') return { stdout: 'Logged in using ChatGPT', stderr: '', exitCode: 0 };
+        return { stdout: '└  1 credential', stderr: '', exitCode: 0 };
+      },
+    });
+    const gatedContinueApp = createApp({
+      home: testHome(), repoRoot, store, version: 'test',
+      manager: { startRun, sendMessage: sendMessageSpy, continueRun: continueRunSpy } as unknown as RunManager,
+      providerAuth: heldContinueAuth,
+      workspaceConfig: memoryWorkspaceConfig([]),
+    });
+    const entered2 = new Promise<void>(resolve => { continueProbeEntered = resolve; });
+    const contPromise = apiRequest(gatedContinueApp, `/api/v1/runs/${closedRun.id}/continue`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Operator answer for Q3', askSeq: ask3.seq }),
+    });
+    await entered2;
+    store.eventLog.appendEvent(closedRun.id, { type: 'human-input-delivered', askSeq: ask3.seq, source: 'parent' });
+    store.eventLog.appendEvent(closedRun.id, {
+      type: 'ask.requested', requestId: 'req-4', questions: [{ header: 'Pick', question: 'Q4?' }],
+    });
+    releaseContinueProbe!();
+    const contRes = await contPromise;
+    expect(contRes.status).toBe(409);
+    expect(await contRes.json()).toMatchObject({ code: 'stale_question' });
+    expect(continueRunSpy).not.toHaveBeenCalled();
+  });
 });

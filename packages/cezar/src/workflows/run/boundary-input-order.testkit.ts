@@ -19,7 +19,7 @@ export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> 
     move: (id, exit) => { f.log.push('resume'); return f.store.move(id, exit); },
     unreadInputGraceMs: () => 0, reconcileWorkerWaits: call('reconcile', undefined),
     workerExecutions: unused<Host['workerExecutions']>('worker executions', { trackDelivery: call('track', undefined) }),
-    workerQuestions: unused<Host['workerQuestions']>('questions', { supersedeWorkerFallback: call('supersede', false), pendingAnswer: () => undefined, isWorkerFallbackAsk: () => false, retireQuestionNotice: () => {} }),
+    workerQuestions: unused<Host['workerQuestions']>('questions', { supersedeWorkerFallback: call('supersede', false), pendingAnswer: () => undefined, isWorkerFallbackAsk: () => false, retireQuestionNotice: () => {}, retireQueuedAnswers: () => {} }),
     attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),
     runSkills: unused<Host['runSkills']>('skills', { enabledSkills: () => [] }),
     humanWaits: unused<Host['humanWaits']>('human waits', { holdsAgentWaits: () => true }),

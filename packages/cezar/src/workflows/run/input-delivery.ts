@@ -983,6 +983,7 @@ export class InputDelivery {
     if (answeringAskSeq !== undefined) {
       this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq });
       this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
+      this.host.workerQuestions.retireQueuedAnswers(runId, answeringAskSeq);
     }
     inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });

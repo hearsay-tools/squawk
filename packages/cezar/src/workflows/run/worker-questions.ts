@@ -144,6 +144,21 @@ export class WorkerQuestions {
     this.memory?.write(taskId, 'questionNotice', undefined);
   }
 
+  /** Retire any unread queued answers for `taskId`'s pending ask (direct supervisor answer,
+   *  Squawk undelivered answer, or legacy `message reply`) so an operator answer or Finish never
+   *  flushes a conflicting supervisor answer behind it (hearsay-tools/squawk#4779). */
+  retireQueuedAnswers(taskId: string, askSeq?: number): void {
+    const ids = new Set(this.queuedAnswerIds(taskId));
+    if (askSeq !== undefined) {
+      ids.add(questionAnswerInputId(taskId, askSeq));
+      ids.add(this.undeliveredAnswerId(taskId, askSeq));
+    }
+    for (const id of ids) {
+      try { this.host.retireUnreadParentQuestion(taskId, id); }
+      catch (error) { console.warn(`[hsq] queued question answer not retired: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+  }
+
   /** Retire any unread supervisor notice left behind when an asking task row is deleted. */
   onRunDeleted(runId: string): void {
     const tracked = this.memory?.read(runId, 'questionNotice');

@@ -275,7 +275,7 @@ export class ContinuationAcceptance {
     };
     const refusal = this.checkpointContinuation(runId, run, toLine ? 'continue-line' : 'continue-now', acceptedPatch, continuationStep, conversation, workerOverride);
     if (refusal) return refusal;
-    this.settlePendingQuestionOnContinue(runId, supersedes, deferForCapacity);
+    this.settlePendingQuestionOnContinue(runId, supersedes, deferForCapacity, !opts.answerInputId);
     // Resolve waits/restart budgets only with or after the dependent answer (hearsay-tools/cezarion#1805).
     this.commitContinuation(runId, !deferForCapacity);
     this.continuationGenerations.set(runId, Symbol());
@@ -283,13 +283,15 @@ export class ContinuationAcceptance {
     return this.dispatchAcceptedContinuation(runId, toLine, stepId, admitted.resumeSessionId, admitted.targetRunner, prompt, images);
   }
 
-  private settlePendingQuestionOnContinue(runId: string, supersedes: boolean, deferForCapacity: boolean): void {
+  private settlePendingQuestionOnContinue(runId: string, supersedes: boolean, deferForCapacity: boolean, operatorAnswer: boolean): void {
     if (supersedes) {
       this.workerQuestions.supersedeWorkerFallback(runId);
       return;
     }
-    if (!deferForCapacity && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id))) {
-      this.workerQuestions.retireQuestionNotice(runId);
+    const askSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
+    if (!deferForCapacity && askSeq !== undefined) {
+      this.workerQuestions.retireQuestionNotice(runId, askSeq);
+      if (operatorAnswer) this.workerQuestions.retireQueuedAnswers(runId, askSeq);
     }
   }
 

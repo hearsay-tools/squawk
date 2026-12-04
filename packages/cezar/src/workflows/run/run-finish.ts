@@ -38,6 +38,7 @@ interface RunFinishHost {
   cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;
   retireEmptyWake(id: string): void;
   retireQuestionNotice?(id: string, askSeq?: number): void;
+  retireQueuedAnswers?(id: string, askSeq?: number): void;
 }
 
 export class RunFinish {
@@ -330,6 +331,7 @@ export class RunFinish {
     const askSeq = this.completionGateHost.pendingHumanAskSeq(runId);
     if (askSeq !== undefined) {
       this.host.retireQuestionNotice?.(runId, askSeq);
+      this.host.retireQueuedAnswers?.(runId, askSeq);
       this.context.store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: 'finish' });
     }
   }

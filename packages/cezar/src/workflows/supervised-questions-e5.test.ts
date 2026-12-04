@@ -8,7 +8,7 @@ import { uuidFrom } from '../core/uuid-from.ts';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { questionAnswerInputId, questionNoticeId } from './run/worker-questions.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { delegatingParent, eventCheckpoint, manager, restart, store, toolGenerationOf, until, work, worker } from './worker-wait-claude.testkit.ts';
+import { delegatingParent, eventCheckpoint, manager, restart, semaphore, store, toolGenerationOf, until, work, worker } from './worker-wait-claude.testkit.ts';
 import { answered, askedPair, conversationOf, eventsOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
@@ -201,5 +201,63 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     await until(() => answered(f.w.id).length === 1);
     await until(() => said(f.w.id, 'Pre-upgrade queued reply'));
     expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).not.toBe(askSeq);
+  });
+
+  it('retires a capacity-queued supervisor answer when the operator answers first so no conflicting second answer flushes', async () => {
+    const f = await askedPair();
+    try {
+      await until(() => store.getRun(f.p.id)?.status === 'waiting');
+      // Hold capacity so the supervisor's answer stays queued unread in w.agentInputs.
+      const cap = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+      try {
+        const queued = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: 'mock:agent-echo Conflicting Supervisor Answer A' });
+        expect(queued).toMatchObject({ workerId: f.w.id, askSeq: f.askSeq, state: 'queued' });
+        const supAnswerId = questionAnswerInputId(f.w.id, f.askSeq);
+        expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === supAnswerId && !input.deliveredAt)).toBe(true);
+
+        // Operator answers directly before capacity releases.
+        expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo Operator Answer B' }])).toBe(true);
+        // The queued supervisor answer must be retired immediately so flushAgentInputs never sends it.
+        expect(store.getRun(f.w.id)?.agentInputs?.some(input => input.id === supAnswerId) ?? false).toBe(false);
+      } finally {
+        cap.mockRestore();
+      }
+      await until(() => said(f.w.id, 'Operator Answer B'));
+      await until(() => store.getRun(f.w.id)?.status === 'waiting');
+      expect(said(f.w.id, 'Conflicting Supervisor Answer A')).toBe(false);
+    } finally { f.close(); }
+  });
+
+  it('binds a supplied answerInputId to its original askSeq and refuses replaying it on a later question', async () => {
+    const f = await askedPair();
+    try {
+      const firstAskSeq = f.askSeq;
+      const answerId = randomUUID();
+      // Hold capacity briefly to verify an idempotent retry with the same answerId on ask N stays valid.
+      const cap = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
+      try {
+        const first = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, id: answerId, text: 'mock:cezar-ask' });
+        const retry = await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: firstAskSeq, id: answerId, text: 'mock:cezar-ask' });
+        expect(first).toMatchObject({ workerId: f.w.id, askSeq: firstAskSeq });
+        expect(retry).toMatchObject({ workerId: f.w.id, askSeq: firstAskSeq });
+        const answerEntries = (store.getRun(f.w.id)?.agentInputs ?? []).filter(input => input.id === questionAnswerInputId(f.w.id, firstAskSeq));
+        expect(answerEntries).toHaveLength(1);
+      } finally {
+        cap.mockRestore();
+      }
+      // Deliver ask N's answer so ask N+1 opens.
+      manager.deliverConversationInput(f.w.id);
+      await until(() => eventsOf(f.w.id, 'ask.requested').length >= 2 && eventsOf(f.w.id, 'supervisor-question-notified').length >= 2);
+      const secondAskSeq = eventsOf(f.w.id, 'ask.requested')[1]!.seq;
+      expect(secondAskSeq).toBeGreaterThan(firstAskSeq);
+      await until(() => store.getRun(f.w.id)?.status === 'waiting');
+
+      // Replaying the same answerId against ask N+1 must be refused with stale_question and deliver nothing.
+      await expect(
+        f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq: secondAskSeq, id: answerId, text: 'mock:agent-echo Replayed ID' }),
+      ).rejects.toSatisfy(error => error instanceof DelegationPolicyError && error.code === 'stale_question');
+      expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).toBe(secondAskSeq);
+      expect(said(f.w.id, 'Replayed ID')).toBe(false);
+    } finally { f.close(); }
   });
 });
