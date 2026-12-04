@@ -448,12 +448,20 @@ describe('the phone pending question', () => {
     expect(sample().folded).toBe('false')
   })
 
-  it('keeps the desktop card, pill and Thinking row at 1280 px', () => {
+  it('keeps the desktop card, pill and Thinking row at 1280 px, and allows folding the card', () => {
     openTask(FOUR_ID, 1280, 900)
-    expect(browser.count(`${PINNED} [data-slot="ask-fold"]`)).toBe(0)
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBeNull()
+    expect(browser.count(`${PINNED} [data-slot="ask-fold"]`)).toBe(1)
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.folded ?? null`)).toBe('false')
     expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-hint"]')?.checkVisibility() ?? false`)).toBe(true)
     expect(browser.text('[data-slot="ask-show-context"]')).toBe('Show context')
     browser.screenshot(join(artifacts, 'desktop-1280.png'), { viewport: true })
+    browser.click(`${PINNED} [data-slot="ask-fold"]`)
+    const folded = sample((value) => value.folded === 'true')
+    expect(folded.card).toBeLessThanOrEqual(60)
+    expect(folded.card).toBeGreaterThanOrEqual(44)
+    browser.screenshot(join(artifacts, 'desktop-1280-folded.png'), { viewport: true })
+    browser.click(`${PINNED} [data-slot="ask-folded-row"]`)
+    sample((value) => value.folded === 'false')
+    expect(activeSlot()).toBe('ask-fold')
   })
 })
