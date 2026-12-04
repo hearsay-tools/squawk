@@ -545,32 +545,21 @@ export class RunManager {
     this.#finishNonWorkerExecution(run.id);
   }
 
-  #executionProofPending(runId: string): 'none' | 'starting' | 'unknown' {
-    if (!uuidSchema.safeParse(runId).success) return 'none';
-    const proof = this.#store.taskExecutions.readTaskExecutionState(runId);
-    if (proof === 'unknown') return 'unknown';
-    return proof !== 'absent' && proof.phase !== 'complete' ? 'starting' : 'none';
-  }
-
-  #canPublishNonWorkerExecution(runId: string, unknownAttempts: number): RunRecord | undefined {
+  #canPublishNonWorkerExecution(runId: string): RunRecord | undefined {
     if (this.#disposed || this.isActive(runId) || this.#modules.recovery.recoveringRun(runId)) return undefined;
     const run = this.#store.getRun(runId);
     if (!run || run.delegation?.role === 'worker') return undefined;
     if (run.status === 'queued' || run.status === 'running' || run.stopping || this.#store.claims.writeRefusal(runId)) return undefined;
-    const pendingProof = this.#executionProofPending(runId);
-    if (pendingProof === 'starting') return undefined;
-    if (pendingProof === 'unknown') {
-      if (unknownAttempts < 10) {
-        this.#modules.liveness.arm({ kind: 'execution-ended-retry', runId, delayMs: 1_000 }, () => this.#finishNonWorkerExecution(runId, unknownAttempts + 1));
-      }
-      return undefined;
-    }
-    return run;
+    const proof = uuidSchema.safeParse(runId).success ? this.#store.taskExecutions.readTaskExecutionState(runId) : 'absent';
+    // An unreadable proof stays pending with the orphan reprobe, which publishes once it is decided;
+    // a `starting` one publishes when its generation completes.
+    if (proof === 'unknown') this.#modules.orphans.armOrphanReprobe(runId);
+    return proof === 'absent' || (proof !== 'unknown' && proof.phase === 'complete') ? run : undefined;
   }
 
   /** Durably commit the non-worker `executionEnded` marker after final autosave and publish `run.execution-ended` once. */
-  #finishNonWorkerExecution(runId: string, unknownAttempts = 0): void {
-    const run = this.#canPublishNonWorkerExecution(runId, unknownAttempts);
+  #finishNonWorkerExecution(runId: string): void {
+    const run = this.#canPublishNonWorkerExecution(runId);
     if (!run) return;
     const revision = run.executionRevision ?? 0;
     const settled = isTerminalStatus(run.status);

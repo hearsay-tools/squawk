@@ -34,11 +34,14 @@ before scopes has its session groups only in its execution record (`<run>.proces
 scope reads them from there, so destroy has no separate path for it.
 
 Recording an execution-bound child into `<run>.processes.json` at spawn is required on
-non-contained (`scoped`) hosts for every task kind (workers and plain tasks): if recording throws
-or returns `false`, `spawnScope.started` stops that newly spawned child/group and fails the spawn
-so recovery cannot settle an interrupted generation while an unrecorded child still runs. On
-`contained` hosts (`cgroup`, `job`), a recording failure logs a warning because the task container
-itself proves whether any process remains alive.
+non-contained (`scoped`) hosts for every task kind (workers and plain tasks). If recording throws
+or returns `false` while the controller runs, `spawnScope.started` stops that newly spawned
+child/group and fails the spawn: the record never omits a child the controller let run. A
+controller crash after `spawn()` returns and before `started` records the child is not covered:
+on a `scoped` host recovery can then settle while that child runs. This is part of the accepted
+`scoped` limit (a process the record does not name can outlive its task). On `contained` hosts
+(`cgroup`, `job`), the task container proves whether any process remains alive, so a recording
+failure only logs a warning and marks the record `overflow` when the record is full.
 
 A recorded group is signalled while its leader is alive and is the recorded incarnation. A group
 whose leader is gone keeps its number while it has members, and the kernel does not reuse a pid

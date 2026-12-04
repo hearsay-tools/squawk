@@ -264,7 +264,8 @@ describe('RunStore.taskExecutions core topic', () => {
       expect(typeof afterSpawn === 'object' && afterSpawn.processes.some(p => p.pid === child.pid)).toBe(true);
 
       // Seed 32 non-prunable entries referencing the controlled live child (no dependence on host PIDs):
-      // hitting WORKER_PROCESS_CAP sets overflow: true without dropping entries.
+      // on a contained host, which keeps the unrecorded child, hitting WORKER_PROCESS_CAP sets
+      // overflow: true without dropping entries.
       const procPath = store.taskExecutions.processesPath(run.id);
       const raw = JSON.parse(readFileSync(procPath, 'utf8')) as { generation: string; controller: { pid: number; startToken?: string }; processes: unknown[] };
       writeFileSync(procPath, JSON.stringify({
@@ -272,7 +273,9 @@ describe('RunStore.taskExecutions core topic', () => {
         processes: Array.from({ length: 32 }, () => ({ pid: child.pid! })),
       }), { mode: 0o600 });
 
+      const contained = vi.spyOn(store.taskExecutions.scopes, 'describe').mockReturnValue({ backend: 'cgroup', guarantee: 'contained' });
       expect(store.taskExecutions.appendTaskProcess(run.id, generation, process.pid)).toBe(false);
+      contained.mockRestore();
       const overflowedLive = store.taskExecutions.readTaskProcesses(run.id, generation);
       expect(typeof overflowedLive).toBe('object');
       if (typeof overflowedLive === 'object') {
@@ -383,6 +386,24 @@ describe('RunStore.taskExecutions core topic', () => {
     empty = true;
     expect(store.retention.canDeleteRun(run2.id)).toBe(true);
     expect(store.taskExecutions.commitTaskExecutionStart(run2.id)).not.toBe(g2);
+  });
+
+  it.runIf(process.platform !== 'win32')('retires tokenless entries only on ESRCH and never wedges a scoped host with overflow (CodeRabbit 4794214986)', async () => {
+    setHostScope({ backend: 'groups', reason: 'test' });
+    const run = store.createRun({ title: 'tokenless', workflow: 'quick-task', task: 'work', worktree: false, steps: [] });
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id);
+    const procPath = store.taskExecutions.processesPath(run.id);
+    const raw = JSON.parse(readFileSync(procPath, 'utf8')) as Record<string, unknown>;
+    const dead = spawn(process.execPath, ['-e', '']);
+    await new Promise<void>(resolve => dead.once('exit', () => resolve()));
+    // The Windows groups fallback records no start token: dead entries retire, live ones stay.
+    writeFileSync(procPath, JSON.stringify({ ...raw, processes: Array.from({ length: 32 }, () => ({ pid: dead.pid! })) }), { mode: 0o600 });
+    expect(store.taskExecutions.appendTaskProcess(run.id, generation, process.pid)).toBe(true);
+    expect(store.taskExecutions.readTaskProcesses(run.id, generation)).toMatchObject({ processes: [{ pid: process.pid }] });
+    // A scoped host stops the child it cannot record, so a full record of live entries refuses without `overflow`.
+    writeFileSync(procPath, JSON.stringify({ ...raw, processes: Array.from({ length: 32 }, () => ({ pid: process.pid })) }), { mode: 0o600 });
+    expect(store.taskExecutions.appendTaskProcess(run.id, generation, dead.pid!)).toBe(false);
+    expect(store.taskExecutions.readTaskProcesses(run.id, generation)).not.toHaveProperty('overflow');
   });
 
   it('rolls back empty .processes.json when writeTaskExecution throws so retry succeeds in the same process (Codex 4793666041)', () => {

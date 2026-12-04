@@ -3,13 +3,15 @@ import type { RunModuleContext, WorkerTerminationBlocker } from './types.ts';
 import { noJitter, ORPHAN_BACKOFF, retryDelayMs, type Backoff } from '../../core/retry-backoff.ts';
 import { isCurrentProcess, recordedProcessLive, type WorkerProcessRecord } from '../../core/process-stat.ts';
 import { controllerRefusal, WorkerAdmissionRefusal } from '../../runs/worker-execution.ts';
-import { clearDisposedGeneration, isDisposedGeneration } from './task-executions.ts';
+import { isGenerationRunning } from './task-executions.ts';
 
 type OrphanOptions = { admitting?: boolean; fresh?: boolean };
 interface WorkerOrphansHost {
   holds(runId: string, admitting: boolean): boolean;
   reapTerminalScratch(runId: string): void;
   settleOrphanedWorkerExecution(runId: string, opts?: OrphanOptions): boolean;
+  /** A reprobed run's execution proof is decided: a terminal plain task publishes its end now. */
+  executionProofDecided?(runId: string): void;
 }
 
 /** What still runs of a crashed generation: its live recorded controller, else its live recorded
@@ -26,19 +28,13 @@ function probeOrphan(record: WorkerProcessRecord | undefined): OrphanProbe {
 const uuidSchema = z.uuid();
 function isUuid(id: string): boolean { return uuidSchema.safeParse(id).success; }
 
-function isDisposedWithoutProcesses(
-  orphan: { generation: string; record?: WorkerProcessRecord; isWorker: boolean } | undefined,
-): boolean {
-  return Boolean(orphan && !orphan.isWorker && isDisposedGeneration(orphan.generation) &&
-    (!orphan.record || orphan.record.processes.length === 0));
-}
-
-function ownedByCurrentProcess(
-  record: WorkerProcessRecord | 'absent',
-  generation: string,
-  isWorker: boolean,
-): boolean {
-  return record !== 'absent' && isCurrentProcess(record.controller) && (isWorker || !isDisposedGeneration(generation));
+/** A plain task's generation this process controlled. Running in a manager here (live or
+ * disposed), it is `busy`; once that execution ended without a committed proof it is an orphan
+ * whose execution `ended` normally. A worker's stays its live manager's (pre-S5). */
+function ownedHere(record: WorkerProcessRecord | 'absent', generation: string, isWorker: boolean): 'busy' | 'ended' | 'none' | undefined {
+  if (record === 'absent' || !isCurrentProcess(record.controller)) return undefined;
+  if (isWorker) return 'none';
+  return isGenerationRunning(generation) ? 'busy' : 'ended';
 }
 
 export class TaskOrphans {
@@ -67,12 +63,12 @@ export class TaskOrphans {
   }
 
   /** #469: the generation a dead controller left `starting`, if this manager may judge it. A
-   * generation this process controls is never judged here: the in-memory execution map owns it,
-   * and a disposed manager's still-running sessions look like orphans. `busy` is transient (this
-   * manager holds the run); `unknown` is a present record that proves nothing. */
+   * generation an execution in this process still runs is never judged here: its sessions would look
+   * like orphans. `busy` is transient (this process runs it); `unknown` is a present record that
+   * proves nothing. `ended`: this process ran it to its end and nobody recorded that (E4 D1). */
   private orphanState(runId: string, admitting = false):
     | { state: 'none' | 'busy' | 'unknown' }
-    | { state: 'orphan'; generation: string; record?: WorkerProcessRecord; isWorker: boolean } {
+    | { state: 'orphan'; generation: string; record?: WorkerProcessRecord; isWorker: boolean; ended: boolean } {
     if (this.context.disposed() || !isUuid(runId)) return { state: 'none' };
     const run = this.context.store.getRun(runId);
     if (!run || run.delegation?.role === 'invalid') return { state: 'none' };
@@ -85,8 +81,9 @@ export class TaskOrphans {
     if (!proofState || proofState === 'absent' || proofState.phase !== 'starting') return { state: 'none' };
     const record = this.readProcessEvidence(runId, proofState.generation, isWorker);
     if (record === 'unknown') return { state: 'unknown' };
-    if (ownedByCurrentProcess(record, proofState.generation, isWorker)) return { state: 'none' };
-    return { state: 'orphan', generation: proofState.generation, isWorker, ...(record === 'absent' ? {} : { record }) };
+    const owned = ownedHere(record, proofState.generation, isWorker);
+    if (owned === 'none' || owned === 'busy') return { state: owned };
+    return { state: 'orphan', generation: proofState.generation, isWorker, ended: owned === 'ended', ...(record === 'absent' ? {} : { record }) };
   }
 
   private containedScopeLive(runId: string, isWorker: boolean): boolean {
@@ -106,21 +103,19 @@ export class TaskOrphans {
     if (!orphan) return false;
     const probe = probeOrphan(orphan.record);
     if (probe.liveness !== 'gone') { this.orphanProbes.set(runId, { generation: orphan.generation, probe }); return false; }
-    // On contained hosts (cgroup/job), a non-empty task container proves work still runs (E4 B4).
-    const disposedWithoutProcess = isDisposedWithoutProcesses(orphan);
-    if (!disposedWithoutProcess && this.containedScopeLive(runId, orphan.isWorker)) return false;
+    // On contained hosts (cgroup/job), a non-empty task container proves a crashed generation's work
+    // still runs (E4 B4); after an execution that ended, it holds only the task's services.
+    if (!orphan.ended && this.containedScopeLive(runId, orphan.isWorker)) return false;
     this.orphanProbes.delete(runId);
-    const interrupted = !disposedWithoutProcess;
+    const interrupted = !orphan.ended;
     try {
       const committed = orphan.isWorker
         ? this.context.store.workerExecutions.commitWorkerExecutionComplete(runId, orphan.generation, { interrupted: true })
         : this.context.store.taskExecutions.commitTaskExecutionComplete(runId, orphan.generation, { interrupted, publish: !opts.admitting });
       if (!committed) return false;
     } catch { return false; }
-    clearDisposedGeneration(orphan.generation);
     this.orphanBlockers.delete(runId); this.reportedOrphanBlockers.delete(runId); this.orphanDue.delete(runId);
-    const scopes = orphan.isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-    if (scopes.hasKeeper(runId)) void scopes.releaseKeeperIfIdle(runId);
+    void (orphan.isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes).releaseKeeperIfIdle(runId);
     const label = orphan.isWorker ? 'worker' : 'task';
     if (interrupted) {
       this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `the interrupted ${label}'s processes are gone; its execution was finalized` });
@@ -133,22 +128,22 @@ export class TaskOrphans {
   // goes when that generation settles or a new one starts (ADR 0064).
   private readonly orphanProbes = new Map<string, { generation: string; probe: OrphanProbe }>();
   /** Pending orphan reprobes by run id. One timer serves them all (hearsay-tools/cezarion#879). */
-  readonly orphanDue = new Map<string, { generation: string; at: number; attempts: number }>();
+  readonly orphanDue = new Map<string, { at: number; attempts: number }>();
   private orphanTimer?: NodeJS.Timeout | undefined;
   /** The `at` the timer was armed for; with the clock, it decides what a tick takes. */
   private orphanArmedFor = 0;
   private readonly orphanBlockers = new Map<string, WorkerTerminationBlocker>();
   private readonly reportedOrphanBlockers = new Map<string, string>();
 
-  /** #469: a survivor that dies after recovery has no other wake source (no exit callback for a
-   * process another Squawk spawned). Unref'd; finalization's `run` event then lets worker waits and
-   * outcomes observe it. Every 15 s for the first 15 minutes, then backing off to hourly
-   * (hearsay-tools/cezarion#879). A tick while this manager holds the run is skipped; only terminal
-   * reasons (proof settled, generation changed, run gone, unknown record, dispose) stop it. */
+  /** #469: the one owner of every undecided execution proof: a survivor that dies after recovery
+   * (no exit callback for a process another Squawk spawned), a generation a disposed manager here
+   * still drains, an unreadable proof, a completion whose write failed. Unref'd; finalization's `run`
+   * event then lets waits and outcomes observe it. Every 15 s for the first 15 minutes, then backing
+   * off to hourly (hearsay-tools/cezarion#879). It never gives up: only a decided proof, a missing
+   * run or dispose stops it. */
   armOrphanReprobe(runId: string): void {
-    const armed = this.orphanedWorkerGeneration(runId);
-    if (this.context.disposed() || this.orphanDue.has(runId) || !armed) return;
-    this.orphanDue.set(runId, { generation: armed.generation, at: Date.now() + retryDelayMs(0, this.orphanBackoff, noJitter), attempts: 0 });
+    if (this.context.disposed() || this.orphanDue.has(runId) || this.orphanState(runId).state === 'none') return;
+    this.orphanDue.set(runId, { at: Date.now() + retryDelayMs(0, this.orphanBackoff, noJitter), attempts: 0 });
     this.wakeOrphanReprobes();
   }
 
@@ -172,16 +167,24 @@ export class TaskOrphans {
     for (const [runId, pending] of [...this.orphanDue]) {
       if (pending.at > dueBy) continue;
       this.orphanDue.delete(runId);
-      const orphan = this.orphanState(runId);
-      let attempts = pending.attempts;
-      if (orphan.state !== 'busy') {
-        if (orphan.state !== 'orphan' || orphan.generation !== pending.generation ||
-          this.host.settleOrphanedWorkerExecution(runId, { fresh: true })) continue;
-        attempts++;
-      }
-      this.orphanDue.set(runId, { ...pending, attempts, at: now + retryDelayMs(attempts, this.orphanBackoff, noJitter) });
+      const outcome = this.reprobe(runId);
+      if (outcome === 'decided') continue;
+      const attempts = outcome === 'busy' ? pending.attempts : pending.attempts + 1;
+      this.orphanDue.set(runId, { attempts, at: now + retryDelayMs(attempts, this.orphanBackoff, noJitter) });
     }
     this.wakeOrphanReprobes();
+  }
+
+  /** One reprobe: settle an orphan, or report a decided proof so a terminal task publishes its end.
+   * A store that fails mid-check (closed under this manager) proves nothing; the reprobe goes on. */
+  private reprobe(runId: string): 'decided' | 'busy' | 'pending' {
+    try {
+      const orphan = this.orphanState(runId);
+      if (orphan.state === 'busy') return 'busy';
+      if (orphan.state !== 'none' && (orphan.state !== 'orphan' || !this.host.settleOrphanedWorkerExecution(runId, { fresh: true }))) return 'pending';
+      this.host.executionProofDecided?.(runId);
+      return 'decided';
+    } catch { return 'pending'; }
   }
 
   /** Why the last destroy could not prove termination (#469), and whether that differs from the
@@ -211,7 +214,7 @@ export class TaskOrphans {
    * controller owns the generation. */
   private crashedGenerationContext(runId: string) {
     const orphan = this.orphanedWorkerGeneration(runId, true);
-    if (isDisposedWithoutProcesses(orphan)) return undefined;
+    if (orphan?.ended) return undefined;
     const probe = orphan ? probeOrphan(orphan.record) : undefined;
     if (probe?.liveness === 'alive' && probe.controller !== undefined) return undefined;
     const isWorker = orphan ? orphan.isWorker : this.context.store.getRun(runId)?.delegation?.role === 'worker';

@@ -154,7 +154,6 @@ export interface WorkerScopeControl {
   empty(workerId: string): boolean;
   stopped(workerId: string): boolean;
   kill(workerId: string): void;
-  hasKeeper(workerId: string): boolean;
   releaseKeeperIfIdle(workerId: string, timeoutMs?: number): Promise<void>;
 }
 

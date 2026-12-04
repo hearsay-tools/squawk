@@ -93,6 +93,13 @@ export function recordedProcessLive(entry: RecordedProcess): boolean {
   return current === undefined || sameIncarnation(entry.startToken, current);
 }
 
+/** Whether a recorded process is proven gone: a start token that no longer matches, or, without
+ * one, a signal-0 probe answering `ESRCH` (any other error proves nothing). */
+export function recordedProcessGone(entry: RecordedProcess): boolean {
+  if (entry.startToken !== undefined) return !recordedProcessLive(entry);
+  try { process.kill(entry.pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+}
+
 export function isCurrentProcess(entry: RecordedProcess): boolean {
   if (entry.pid !== process.pid) return false;
   const own = processStartToken(process.pid);

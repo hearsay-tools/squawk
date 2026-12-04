@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { isCurrentProcess, pidExists, processStartToken, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
+import { isCurrentProcess, pidExists, processStartToken, recordedProcessGone, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import { sessionGroupOf } from '../core/session-process.ts';
 import { type SpawnScope } from '../core/spawn-scope.ts';
 import { groupEntry, killGroups } from '../task-scope/groups.ts';
@@ -387,9 +387,10 @@ export class TaskExecutionsTopic implements TaskExecutions {
     };
   }
 
-  /** Bound to the current generation. At the cap, prunes entries provably dead by startToken so
-   *  long sequential workflows never wedge; if still at cap with live/unproven entries, keeps all
-   *  entries and marks `overflow: true` so orphan/holder checks fail closed until proven empty (E4 B2/B4). */
+  /** Bound to the current generation. At the cap, prunes entries proven gone so long sequential
+   *  workflows never wedge. Still full: a contained host keeps the unrecorded child in its container,
+   *  so the record marks `overflow: true` and orphan/holder checks fail closed until the scope is
+   *  empty; a scoped host stops that child instead, so nothing ran that the record omits (E4 B2/B4). */
   appendTaskProcess(id: string, generation: string, pid: number, pgid?: number): boolean {
     const record = this.readTaskProcesses(id, generation);
     if (typeof record === 'string' || this.readTaskExecution(id)?.generation !== generation) return false;
@@ -397,9 +398,9 @@ export class TaskExecutionsTopic implements TaskExecutions {
     if (record.processes.some(known => known.pid === entry.pid && known.startToken === entry.startToken)) return true;
     let processes = record.processes;
     if (processes.length >= WORKER_PROCESS_CAP) {
-      processes = processes.filter(known => known.startToken === undefined || recordedProcessLive(known));
+      processes = processes.filter(known => !recordedProcessGone(known));
       if (processes.length >= WORKER_PROCESS_CAP) {
-        if (!record.overflow) this.writeTaskProcesses(id, { ...record, overflow: true });
+        if (!record.overflow && this.scopes.describe().guarantee === 'contained') this.writeTaskProcesses(id, { ...record, overflow: true });
         return false;
       }
     }
@@ -412,7 +413,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
     if (typeof record !== 'object' || !record.overflow) return;
     // Only clear overflow when the scope authoritatively proves omitted children also ended.
     if (this.scopes.describe().guarantee !== 'contained' || !this.scopes.empty(id)) return;
-    const kept = record.processes.filter(known => known.startToken === undefined || recordedProcessLive(known));
+    const kept = record.processes.filter(known => !recordedProcessGone(known));
     if (kept.some(recordedProcessLive)) return;
     const { overflow: _overflow, ...rest } = record;
     this.writeTaskProcesses(id, { ...rest, processes: kept });

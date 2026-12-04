@@ -20,7 +20,7 @@ export interface ScratchCleanupStore extends RunLookup, Pick<StoreHandle, 'unava
   readonly queries: Pick<RunQueries, 'listRuns' | 'listWorkerIds' | 'listQuarantinedRunIds'>;
   readonly claims: Pick<RunAccess, 'writeRefusal'> & Pick<RunClaims, 'listForeignClaimedRunIds'>;
   readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'readTaskExecutionState' | 'retainTaskScratchCleanup' | 'taskScratchResourcesSafe' | 'plainScopeOnlyScratchSafe'> & {
-    readonly scopes?: Pick<TaskScopeControl, 'hasKeeper' | 'releaseKeeperIfIdle'> | undefined;
+    readonly scopes?: Pick<TaskScopeControl, 'releaseKeeperIfIdle'> | undefined;
   };
 }
 
@@ -158,7 +158,7 @@ export class TaskScratchCleanup {
     // No await between ownership/generation + holder proof and rm. Admission is synchronous
     // too, so a queued stale callback can never touch the next generation's scratch.
     try {
-      if (this.store.taskExecutions.scopes?.hasKeeper(id)) void this.store.taskExecutions.scopes.releaseKeeperIfIdle(id);
+      void this.store.taskExecutions.scopes?.releaseKeeperIfIdle(id);
       const run = this.store.getRun(id);
       // Plain-task end reaps pass `{ finishedAt, archived }` BEFORE checking `safe` so a contained
       // running `hsq job` (which makes `scopes.empty` false) still stamps `.hsq-job-kept` before exit (E4 C1).

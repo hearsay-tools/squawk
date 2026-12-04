@@ -12,6 +12,7 @@ import { acquireInertCiResources } from '../../ci-wait/inert-ci-resources.testki
 import { createRunner } from '../../core/runner-registry.ts';
 import * as runners from '../../core/runner-registry.ts';
 import { processStartToken } from '../../core/process-stat.ts';
+import { ORPHAN_BACKOFF } from '../../core/retry-backoff.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
@@ -398,13 +399,16 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     store.lifecycle.subscribe({ 'run.execution-ended': event => { if (event.runId === run.id) ended.push(event); } });
 
     const manager = makeManager(store, root);
-    expect(manager.continueRun(run.id, { text: 'run transient' })).toMatchObject({ ok: true });
-    // bound: 1 s execution-ended-retry timer fires after transient identity lookup error clears.
-    await vi.waitFor(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      expect(manager.continueRun(run.id, { text: 'run transient' })).toMatchObject({ ok: true });
+      // bound: hang guard until the completion write met the injected identity error.
+      await vi.waitFor(() => expect(failOnce).toBe(false), { timeout: 10_000, interval: 25 });
+      // The orphan reprobe owns the failed completion and settles it on its next tick.
+      await vi.advanceTimersByTimeAsync(ORPHAN_BACKOFF.fastMs);
       expect(store.taskExecutions.readTaskExecution(run.id)?.phase).toBe('complete');
       expect(ended).toHaveLength(1);
-    }, { timeout: 10_000, interval: 25 });
-    expect(failOnce).toBe(false);
+    } finally { vi.useRealTimers(); }
     expect(store.getRun(run.id)?.executionEnded?.revision).toBe(1);
   });
 
@@ -533,32 +537,59 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(isPidAlive(daemon.pid)).toBe(true);
   });
 
-  it('retains disposal evidence beyond 256 unsettled plain-task generations until each settles (Codex 4793666035)', async () => {
+  it('settles a plain generation that a disposed manager still drained when its replacement recovered (CodeRabbit 4794215019)', async () => {
     const { root, store } = makeRepo();
+    const run = store.createRun({
+      title: 'drain after reattach',
+      workflow: WORKFLOW.name,
+      task: 'drain after reattach',
+      runner: 'claude',
+      worktree: false,
+      steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
+    });
+    store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: 'sess-drain', backend: 'claude' });
+    setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+    const sessionEnds: Array<() => void> = [];
+    vi.spyOn(runners, 'createRunner').mockResolvedValue({
+      backend: 'claude',
+      specSupport: CLAUDE_SPEC_SUPPORT,
+      systemPromptOnResume: 'resent',
+      interrupt: async () => undefined,
+      run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
+      startSession: () => {
+        let end!: () => void;
+        const result = new Promise<import('../../core/agent-runner.ts').AgentRunResult>(resolve => {
+          end = () => resolve({ text: 'ok', toolCalls: [], tokensUsed: 0 });
+        });
+        sessionEnds.push(end);
+        return {
+          open: true, result, sendMessage: () => true, sendAgentMessage: () => false, discardQueuedMessages: () => undefined,
+          holdsHumanInput: () => false, interrupt: () => end(), end: () => end(),
+        };
+      },
+    });
     const manager1 = makeManager(store, root);
-    const ids: string[] = [];
-    for (let i = 0; i < 260; i++) {
-      const run = store.createRun({
-        title: `batch-${i}`,
-        workflow: WORKFLOW.name,
-        task: `batch-${i}`,
-        runner: 'claude',
-        worktree: false,
-        steps: [{ id: 'work', name: 'Work', kind: STEP_KIND.agent }],
-      });
-      store.updateStep(run.id, 'work', { status: STEP_STATUS.done, sessionId: `sess-${i}`, backend: 'claude' });
-      setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
-      expect(manager1.continueRun(run.id, { text: 'deferred' }, true)).toMatchObject({ ok: true });
-      ids.push(run.id);
-    }
+    expect(manager1.continueRun(run.id, { text: 'drain' })).toEqual({ ok: true });
+    let generation = '';
+    // bound: hang guard until the session has started and written `.execution.json`.
+    await vi.waitFor(() => {
+      expect(sessionEnds).toHaveLength(1);
+      const proof = store.taskExecutions.readTaskExecution(run.id);
+      expect(proof?.phase).toBe('starting');
+      generation = proof!.generation;
+    }, { timeout: 5_000, interval: 10 });
+    // Project detach: the old manager keeps draining its session after dispose.
     manager1.dispose();
-
-    // Even the very first disposed generation (index 0, past the 256 threshold) settles cleanly in a replacement manager.
-    const manager2 = makeManager(store, root);
-    expect(manager2.settleOrphanedWorkerExecution(ids[0]!, { fresh: true })).toBe(true);
-    expect(store.taskExecutions.readTaskExecution(ids[0]!)?.phase).toBe('complete');
-    expect(manager2.settleOrphanedWorkerExecution(ids[259]!, { fresh: true })).toBe(true);
-    expect(store.taskExecutions.readTaskExecution(ids[259]!)?.phase).toBe('complete');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const manager2 = makeManager(store, root);
+      await manager2.recover();
+      expect(store.taskExecutions.readTaskExecution(run.id)).toMatchObject({ generation, phase: 'starting' });
+      sessionEnds[0]!();
+      await vi.advanceTimersByTimeAsync(ORPHAN_BACKOFF.fastMs);
+      expect(store.taskExecutions.readTaskExecution(run.id)).toMatchObject({ generation, phase: 'complete' });
+      expect(store.taskExecutions.readTaskExecution(run.id)?.interrupted).toBeUndefined();
+    } finally { vi.useRealTimers(); }
   });
 
   it('recovers plain-task execution left in finalizedWorkers when store closes before manager dispose (R50 / CodeRabbit 4793717989)', async () => {
@@ -640,7 +671,7 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     expect(manager2.continueRun(run.id, { text: 'after restart' }, true)).toMatchObject({ ok: true });
   });
 
-  it('retries run.execution-ended via execution-ended-retry when .execution.json is transiently unreadable (CodeRabbit 4793717984)', async () => {
+  it('keeps a sessionless Finish publication pending while .execution.json stays unreadable, then publishes (CodeRabbit 4793717984, 4794215011)', async () => {
     const { root, store } = makeRepo();
     const run = store.createRun({
       title: 'unknown proof retry',
@@ -654,14 +685,15 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
     const events: string[] = [];
     store.lifecycle.subscribe({ 'run.execution-ended': ({ runId }) => { events.push(runId); } });
 
-    const readSpy = vi.spyOn(store.taskExecutions, 'readTaskExecutionState');
-    readSpy.mockReturnValueOnce('unknown');
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const readSpy = vi.spyOn(store.taskExecutions, 'readTaskExecutionState').mockReturnValue('unknown');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       setRunStatus(store, run.id, RUN_STATUS.done, { workflowDef: WORKFLOW });
+      // Unreadable for longer than any short retry budget: nothing publishes and nothing gives up.
+      await vi.advanceTimersByTimeAsync(5 * ORPHAN_BACKOFF.fastMs);
       expect(events).toEqual([]);
-      // Once the transient read clears, the armed retry publishes run.execution-ended without restart.
-      await vi.advanceTimersByTimeAsync(1_100);
+      readSpy.mockRestore();
+      await vi.advanceTimersByTimeAsync(ORPHAN_BACKOFF.fastMs);
       expect(events).toEqual([run.id]);
     } finally {
       vi.useRealTimers();

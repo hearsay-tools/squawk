@@ -549,7 +549,6 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
       name: 'contained', pid: process.pid, ...(start === undefined ? {} : { start }),
       command: ['x'], startedAt: new Date().toISOString(), log: join(scratch, 'contained.1.log'), exitFile,
     });
-    vi.spyOn(store.taskExecutions.scopes, 'hasKeeper').mockReturnValue(true);
     const releaseKeeper = vi.spyOn(store.taskExecutions.scopes, 'releaseKeeperIfIdle').mockResolvedValue();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const cleanup = new TaskScratchCleanup(store, dataDir, () => false, () => []);

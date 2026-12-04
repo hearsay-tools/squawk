@@ -85,11 +85,19 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       return { w, child: first!, prior, reopened, other, service, launches: () => launches };
     }
 
-    it('the process record is generation-bound and never drops an entry past its cap', async () => {
+    it('the process record is generation-bound and never drops a live entry past its cap', async () => {
       const w = await worker(); const generation = store.workerExecutions.commitWorkerExecutionStart(w.id);
-      expect(store.workerExecutions.appendWorkerProcess(w.id, randomUUID(), 100)).toBe(false);
-      for (let pid = 100; pid < 132; pid++) expect(store.workerExecutions.appendWorkerProcess(w.id, generation, pid)).toBe(true);
-      expect(store.workerExecutions.appendWorkerProcess(w.id, generation, 132)).toBe(false);
+      // These made-up pids stand for live processes: the record drops only an entry proven gone (ESRCH).
+      const kill = process.kill.bind(process);
+      const probe = vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+        if (pid >= 100 && pid <= 132 && signal === 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+        return kill(pid, signal);
+      }) as typeof process.kill);
+      try {
+        expect(store.workerExecutions.appendWorkerProcess(w.id, randomUUID(), 100)).toBe(false);
+        for (let pid = 100; pid < 132; pid++) expect(store.workerExecutions.appendWorkerProcess(w.id, generation, pid)).toBe(true);
+        expect(store.workerExecutions.appendWorkerProcess(w.id, generation, 132)).toBe(false);
+      } finally { probe.mockRestore(); }
       const record = store.workerExecutions.readWorkerProcesses(w.id, generation);
       expect(typeof record === 'string' ? record : record.processes.map(entry => entry.pid)).toEqual(Array.from({ length: 32 }, (_, index) => 100 + index));
       expect(store.workerExecutions.readWorkerProcesses(w.id, randomUUID())).toBe('unknown');
