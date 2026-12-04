@@ -69,23 +69,24 @@ export function CommitList({
   const normalizedQuery = query.trim().toLowerCase()
   const filtered = normalizedQuery ? commits.filter(commit => commit.subject.toLowerCase().includes(normalizedQuery)) : commits
   const virtual = filtered.length > COMMIT_VIRTUALIZE_THRESHOLD
-  const containerRef = useRef<HTMLDivElement | null>(null)
+  const rowsRef = useRef<HTMLDivElement | null>(null)
   const scrollElRef = useRef<HTMLElement | null>(null)
 
   // Same measured `startMargin` as the thread and the diff: the distance from the
-  // scroller's content start down to this list (headers, toolbars). See diff-view.tsx.
+  // scroller's content start down to the virtualizer itself, below the card's border, padding
+  // and heading. See diff-view.tsx.
   const [startMargin, setStartMargin] = useState(0)
   useLayoutEffect(() => {
     if (!virtual) return
     const measure = () => {
-      const container = containerRef.current
+      const list = rowsRef.current
       const scroller = scrollElRef.current
-      if (!container || !scroller) return
+      if (!list || !scroller) return
       setStartMargin(
         Math.max(
           0,
           Math.round(
-            container.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop,
+            list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop,
           ),
         ),
       )
@@ -107,7 +108,6 @@ export function CommitList({
       </label>
       <div
         ref={(el) => {
-          containerRef.current = el
           if (el) scrollElRef.current = scrollRootOf(el)
         }}
         data-slot={slot}
@@ -119,9 +119,11 @@ export function CommitList({
         {virtual ? (
           // No `shift`: commit logs are newest-first and only ever grow at the start on a
           // refetch that REPLACES the list, so there is no prepend to anchor against.
-          <Virtualizer scrollRef={scrollElRef} startMargin={startMargin} itemSize={ROW_HEIGHT_PX}>
-            {rows}
-          </Virtualizer>
+          <div ref={rowsRef}>
+            <Virtualizer scrollRef={scrollElRef} startMargin={startMargin} itemSize={ROW_HEIGHT_PX}>
+              {rows}
+            </Virtualizer>
+          </div>
         ) : (
           rows
         )}
