@@ -287,7 +287,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cancel: id => host.cancel(id),
     retireSettledQuestions: id => modules.workerQuestions.retireSettledQuestions(id), closeRoutedQuestions: id => modules.workerQuestions.closeRoutedQuestions(id),
     reconcileWorkerWaits: id => host.reconcileWorkerWaits(id),
-  }, modules.liveness);
+  });
   modules.waitEngine = new WaitEngine(context, {
     active: id => host.active.get(id), isActive: id => host.isActive(id), canProceedWithRun: (id, run) => host.canProceedWithRun(id, run), ciSupervisor: () => host.ciSupervisor,
     reconcileWorkerWaits: family => host.reconcileWorkerWaits(family),

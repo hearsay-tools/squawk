@@ -10,6 +10,7 @@ import { DelegationService, rootDelegation, type DelegationProject, type WorkerC
 import { WORKERS_OFF } from './policy.ts';
 import { workspaceKind } from './workspace-kinds.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
+import { attachConversationReconciler } from './conversation-reconciler.ts';
 import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -216,28 +217,38 @@ export class DelegationController {
   private unavailable() {
     if (!this.warned) { this.warned = true; console.warn('Delegation unavailable; ordinary runs remain enabled.'); }
   }
-  attachProject(project: DelegationProject & { manager: Pick<RunManager, 'setLaunchSession'> }): () => void {
+  attachProject(project: DelegationProject & { manager: Pick<RunManager, 'setLaunchSession' | 'setFamilyReconcileParticipant'> }): () => void {
     if (this.closed) return () => {};
     this.projects.get(project.id)?.detach();
-    const unregister = this.service.registerProject(project);
-    const url = this.ensureMounted();
-    const clear = url
-      ? project.manager.setLaunchSession({
-        projectId: project.id,
-        session: {
-          url,
-          issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
-          revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
-          registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
-        },
-        ensureRootDelegation: runId => {
-          if (!project.store.getRun(runId)?.delegation) {
-            project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
-          }
-        },
-      })
-      : () => {};
+    const detachConversationReconciler = attachConversationReconciler(project);
+    let unregister: (() => void) | undefined;
+    let clear: () => void;
+    try {
+      unregister = this.service.registerProject(project);
+      const url = this.ensureMounted();
+      clear = url
+        ? project.manager.setLaunchSession({
+          projectId: project.id,
+          session: {
+            url,
+            issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
+            revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
+            registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
+          },
+          ensureRootDelegation: runId => {
+            if (!project.store.getRun(runId)?.delegation) {
+              project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
+            }
+          },
+        })
+        : () => {};
+    } catch (error) {
+      unregister?.();
+      detachConversationReconciler();
+      throw error;
+    }
     const detach = () => {
+      detachConversationReconciler();
       clear(); unregister();
       // By project, not by run: a credential outlives nothing the store has to list (#779).
       this.credentials.revokeProject(project.id);

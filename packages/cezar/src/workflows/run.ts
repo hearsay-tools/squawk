@@ -51,6 +51,7 @@ import type { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
 import type { WorkerAccountBinding } from '../core/execution-identity.ts';
 import { type LaunchSessionAttachment } from './run/launch-context.ts';
+import type { FamilyReconcileParticipant } from './run/family-reconciler.ts';
 import type { WorkerWorkspacePort } from './run/worker-workspace-port.ts';
 import { onUsage, type ProcessUsage } from '../core/process-usage.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
@@ -422,6 +423,11 @@ export class RunManager {
 
   #launchSession: LaunchSessionAttachment | undefined;
   setLaunchSession(attachment: LaunchSessionAttachment): () => void { return launchContext.setLaunchSession(this.#modules.launchSettingsHost, attachment); }
+
+  /** Attach the single per-project family reconcile participant; returns an idempotent unregister. */
+  setFamilyReconcileParticipant(participant: FamilyReconcileParticipant): () => void {
+    return this.#modules.familyReconciler.setParticipant(participant);
+  }
 
   #workerWorkspaces: WorkerWorkspacePort | undefined;
   /** Registers what opens a worker's workspace. Without it a worker's launch and Continue fail. */

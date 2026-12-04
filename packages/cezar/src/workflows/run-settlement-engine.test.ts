@@ -16,6 +16,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import { worktreeDiff } from '../git-worktree.ts';
 import { TaskScratchCleanup } from '../runs/scratch-cleanup.ts';
+import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 
 sealTestRunners();
 
@@ -517,6 +518,7 @@ describe('successful run settlement on the engine', () => {
           discardQueuedMessages: () => {}, holdsHumanInput: () => false,
         }),
       };
+      const detachReconciler = attachConversationReconciler({ store, manager });
       const { events, stop } = collectEnded(targetId);
       try {
         await settle(targetId, false);
@@ -530,6 +532,7 @@ describe('successful run settlement on the engine', () => {
         });
         expect(warn).toHaveBeenCalled();
       } finally {
+        detachReconciler();
         scheduleSpy.mockRestore();
         warn.mockRestore();
         stop();

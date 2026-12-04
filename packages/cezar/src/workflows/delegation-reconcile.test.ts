@@ -31,6 +31,7 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { cleanupCheckpoint, seedSettledFamily } from './delegation-reconcile.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 
@@ -40,17 +41,25 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
   let root: string;
   let store: RunStore;
   let manager: RunManager;
+  let detachReconciler: (() => void) | undefined;
   let a: ReturnType<typeof seedSettledFamily>;
   let b: ReturnType<typeof seedSettledFamily>;
+  const openManager = (options: Partial<ConstructorParameters<typeof RunManager>[2]> = {}) => {
+    detachReconciler?.();
+    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), ...options });
+    detachReconciler = attachConversationReconciler({ store, manager });
+    return manager;
+  };
   beforeEach(() => {
 
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     root = mkdtempSync(join(tmpdir(), 'cez-reconcile-'));
     store = RunStore.open(join(root, '.ai/cezar'));
     a = seedSettledFamily(store, root); b = seedSettledFamily(store, root);
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    openManager();
   });
   afterEach(() => {
+    detachReconciler?.(); detachReconciler = undefined;
     manager.dispose(); store.persistence.flush(); vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });
   });
@@ -78,7 +87,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     renameSync(join(root, '.ai/cezar'), join(root, '.ai/squawk'));
     mkdirSync(join(root, '.ai/cezar'), { recursive: true }); // Keep Squawk as fallback.
     store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    openManager();
     const writes = vi.spyOn(store, 'commitConversation');
     const prepare = vi.spyOn(store.transcriptFacts, 'prepareRecoveryFacts');
     const before = store.eventLog.readEvents(a.parentId);
@@ -116,7 +125,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     };
     const rootBefore = rootRow();
     store = RunStore.open(primary, { keepLive: true });
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    openManager();
     vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: false, error: 'fixture stops agent launch' });
     expect(store.queries.listWorkersOf(a.parentId).map(run => run.id)).toContain(a.workerId);
     await manager.recover();
@@ -149,7 +158,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
       rmSync(historyPaths(dataDir, id).facts, { force: true });
     }
     store = RunStore.open(dataDir, { keepLive: true });
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    openManager();
     const joins = vi.spyOn(TranscriptFactsQueue.prototype, 'join');
     if (mode === 'boot') await manager.recover();
     else expect(await manager.adoptOrphanedRun(a.parentId)).toBe(true);
@@ -163,7 +172,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
   it('does not let the queue watchdog revive a family awaiting recovery facts', async () => {
     manager.dispose();
     const work = new TrackedWork();
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), work });
+    openManager({ work });
     const tracked = vi.spyOn(work, 'track');
     setRunStatus(store, a.parentId, RUN_STATUS.queued);
     let release!: () => void;
@@ -190,7 +199,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     manager.dispose(); store.close();
     const dataDir = join(root, '.ai/cezar');
     store = RunStore.open(dataDir, { keepLive: true });
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    openManager();
     let release!: () => void;
     let reject!: (reason: Error) => void;
     const gate = new Promise<void>((yes, no) => { release = yes; reject = no; });
@@ -227,7 +236,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     }));
     store = RunStore.open(dataDir, { keepLive: true });
     const work = new TrackedWork();
-    manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), work });
+    openManager({ work });
     const tracked = vi.spyOn(work, 'track');
     let entered!: () => void; let release!: () => void;
     const ready = new Promise<void>(resolve => { entered = resolve; });

@@ -6,6 +6,7 @@ import type { ConversationSendRequest } from '@open-mercato/cezar-contract/conve
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { RunRecord } from '../runs/store.ts';
+import { attachConversationReconciler } from './conversation-reconciler.ts';
 import { fixture } from './service-engine.testkit.ts';
 
 sealTestRunners();
@@ -15,8 +16,14 @@ sealTestRunners();
 // hooks settle requests with no read, and a message to a parked peer opens a scheduler continuation.
 describe('peer conversations', () => {
   let f: ReturnType<typeof fixture>;
-  beforeEach(() => { f = fixture(); });
+  let detachReconciler: (() => void) | undefined;
+  beforeEach(() => {
+    f = fixture();
+    detachReconciler = attachConversationReconciler({ store: f.store, manager: f.manager });
+  });
   afterEach(async () => {
+    detachReconciler?.();
+    detachReconciler = undefined;
     for (const run of f.store.queries.listRuns()) if (f.manager.isActive(run.id)) f.manager.cancel(run.id);
     await f.close(); vi.restoreAllMocks(); vi.unstubAllEnvs();
   });

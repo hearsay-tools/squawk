@@ -1,5 +1,5 @@
 # E5 — The supervisor relation on the record
-Status: active
+Status: done
 
 - **Epic:** E5 (hearsay-tools/squawk#4774), part of hearsay-tools/squawk#4589 (part E5 of [the task supervision primitives spec](2026-11-30-task-supervision-primitives.md)). Approved by the owner on 2026-12-03.
 - **Builds on:** E2 ([task results](2026-12-01-task-results.md), done); E3 ([task waits](2026-12-02-task-waits.md), S1–S3 merged, S4 hearsay-tools/squawk#4706 open in PR hearsay-tools/squawk#4769); E4 ([task workspaces](2026-12-03-task-workspaces.md), S1 hearsay-tools/squawk#4761 merged as `72b9d909a` / PR hearsay-tools/squawk#4771, S2–S6 hearsay-tools/squawk#4762 to hearsay-tools/squawk#4766 open). **E5 implementation starts after E4 S5 (hearsay-tools/squawk#4765) merges.**
@@ -28,7 +28,7 @@ Every task records its supervisor in a top-level `supervisorRunId` field (absent
   - A supervised task's question stays an ordinary pending ask on the asking task. Core sends an existing schema-16 `source: 'lifecycle'` inbox notice to `supervisorRunId` without writing to the conversation ledger. The supervisor answers via `POST /:workerId/answer` (`hsq worker answer`) through the shared core answer operation. The operator answers directly on the standard cockpit `AskCard` (with a `"Supervisor notified"` badge), while `AskCard` keeps a `readOnly` mode for embedded Activity views (hearsay-tools/squawk#4713). Pre-E5 saved routed asks keep working via `message reply` and direct operator answers.
   - The done gate reads `supervisorRunId`, E3 `isTaskExecutionEnded`, E2 `workerAcknowledgements`, and a sealed `CompletionObligationRegistry` (`SquawkPluginApi.registerCompletionObligation`).
   - Park and hold notices post directly to `supervisorRunId`'s inbox as `source: 'lifecycle'` inputs without writing to the conversation ledger.
-  - Conversation reconciliation runs as a per-project `delegation/` subscriber on `store.lifecycle`, leaving `0` `delegation/` entries in `layer-import.baseline.json`.
+  - Conversation reconciliation runs in `delegation/conversation-reconciler.ts` behind a per-project core `FamilyReconcileParticipant` registered from `DelegationController.attachProject` (with `store.lifecycle` clearing timers on `store.closed`), leaving `0` `delegation/` entries in `layer-import.baseline.json`.
 - **Proof:**
   - `layer-import.baseline.json` holds `0` entries targeting `packages/cezar/src/delegation/` (`41 -> 17` total, `24 -> 0` `delegation/`, after E4 S2 removes `3` `scratch-cleanup.ts` entries).
   - Focused tests cover saved-run decode (worker, sub-worker, root, plain, invalid), pinned launch settings, credential revocation, question routing (root and sub-worker supervisors), fallback asks, pre-E5 routed asks, completion obligations + human Finish bypass, park/hold notices (task and request waits), cockpit `AskCard` (interactive + `readOnly`), and all three case tables.
@@ -89,7 +89,7 @@ Verified on `origin/main` at `72b9d909a` (after E4 S1 merged; Squeal Rule-5 coun
 | Master spec assumption | Actual code at `72b9d909a` | Impact on E5 |
 | --- | --- | --- |
 | 70 total / 53 `delegation/`+`worker-scope/` baseline entries | `44` total (`27` `delegation/`, `0` `worker-scope/`). E4 S2 removes `3` (`scratch-cleanup.ts`), leaving `41` total and `24` `delegation/`. | E5 removes all `24` remaining `delegation/` entries (`41 -> 17` total, `24 -> 0` `delegation/`). |
-| "the rest of `conversations.ts`" (unspecified count) | `4` entries: `completion-policy.ts`, `question-routing.ts`, `worker-questions.ts`, `family-reconciler.ts`. | S4–S7 remove all `4`; S7 moves conversation reconciliation to a per-project `store.lifecycle` subscriber (P6). |
+| "the rest of `conversations.ts`" (unspecified count) | `4` entries: `completion-policy.ts`, `question-routing.ts`, `worker-questions.ts`, `family-reconciler.ts`. | S4–S7 remove all `4`; S7 moves conversation reconciliation behind a per-project core `FamilyReconcileParticipant` (P6, amended 2026-12-04). |
 | Questions reach every supervisor today | `question-routing.ts:27` refuses worker-supervised tasks (`SUPERVISOR_IS_WORKER`). | Relation-based routing removes the root-ledger requirement and enables sub-worker questions (P1). |
 | `execution-settings.ts` moves straight to core | `delegation/execution-settings.ts:7` imports `../agent-config/models.ts` (`feature:agent-config`). | S2 injects `readAgentModelSettings` from `launch-read-resolver.ts` and `delegation/service.ts` so core adds no feature import. |
 | Session credential becomes an ADR 0072 launch part directly | `LaunchPartContext` lacks `runner`, per-project session handle, and run snapshot; `LaunchPartContribution` lacks `revoke()` and `restrictCrossSessionMessaging`. | S3 extends the launch-part contract and passes a per-project session handle (P5). |
@@ -128,6 +128,43 @@ Measured at `0f5e58dd5` via `squeal status <path> --json` (`.selection.testFiles
 | `packages/cezar/src/server/run-relationships.ts` | 297 | 179 | 118 | true |
 | `packages/web/src/routes/task-thread/ask-card.tsx` | 170 | 52 | 118 | true |
 | `packages/web/src/routes/task-thread/run-relationships.tsx` | 166 | 48 | 118 | true |
+
+### 6. After Squeal Rule-5 selection counts (E5 close-out)
+
+Measured on S7 code commit `9d6c17e0d` (based on `main` `816a47c54`, after S1–S6 merged; S7 close-out adds only docs and comments) via `squeal status <path> --json` (`.selection.testFiles.length`, split by `project === 'e2e'` vs non-e2e, and `.selection.complete`; all 30 rows `complete: true`; each after total includes `121` browser E2E specs vs `118` at `0f5e58dd5`). S7 itself drops `delegation/conversations.ts` by `−51` (`852 -> 801` total, `731 -> 680` non-e2e, measured on `816a47c54` vs `9d6c17e0d`). Across E5 as a whole, non-e2e counts grew mainly because new tests landed across E4/E5 and core launch/credential/readiness modules moved from `delegation/` into the core runtime graph.
+
+| File (`0f5e58dd5` -> `9d6c17e0d`) | Baseline total (`0f5e58dd5`) | Baseline non-e2e | After total (`9d6c17e0d`) | After non-e2e | Non-e2e delta | Complete |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `packages/contract/src/runs.ts` | 1242 | 1124 | 1302 | 1181 | +57 | true |
+| `packages/contract/src/delegation.ts` | 1335 | 1287 | 1498 | 1377 | +90 | true |
+| `packages/contract/src/agent-input.ts` | 1348 | 1300 | 1510 | 1389 | +89 | true |
+| `packages/cezar/src/runs/task-rights.ts` | 784 | 784 | 978 | 857 | +73 | true |
+| `packages/cezar/src/runs/supervised.ts` | 846 | 728 | 939 | 818 | +90 | true |
+| `packages/cezar/src/runs/run-decode.ts` | 868 | 750 | 892 | 771 | +21 | true |
+| `packages/cezar/src/delegation/execution-identity.ts` -> `packages/cezar/src/core/execution-identity.ts` (S2) | 875 | 757 | 893 | 772 | +15 | true |
+| `packages/cezar/src/delegation/execution-settings.ts` -> `packages/cezar/src/workflows/run/execution-settings.ts` (S2) | 608 | 490 | 623 | 502 | +12 | true |
+| `packages/cezar/src/delegation/effort.ts` -> `packages/cezar/src/core/effort.ts` (S2) | 758 | 640 | 810 | 689 | +49 | true |
+| `packages/cezar/src/delegation/provision.ts` | 239 | 121 | 565 | 444 | +323 | true |
+| `packages/cezar/src/delegation/credentials.ts` -> `packages/cezar/src/core/session-credentials.ts` (S3) | 579 | 461 | 655 | 534 | +73 | true |
+| `packages/cezar/src/delegation/transport.ts` -> `packages/cezar/src/core/session-transport.ts` (S3) | 100 | 100 | 650 | 529 | +429 | true |
+| `packages/cezar/src/delegation/readiness.ts` -> `packages/cezar/src/workflows/run/supervisor-readiness.ts` (S4) | 602 | 484 | 802 | 681 | +197 | true |
+| `packages/cezar/src/delegation/questions.ts` | 753 | 635 | 802 | 681 | +46 | true |
+| `packages/cezar/src/delegation/park-notice.ts` -> `packages/cezar/src/workflows/run/supervisor-notices.ts` (S6) | 553 | 435 | 605 | 484 | +49 | true |
+| `packages/cezar/src/delegation/conversations.ts` | 751 | 633 | 801 | 680 | +47 (S7: −51) | true |
+| `packages/cezar/src/workflows/question-routing.ts` | 556 | 438 | 611 | 490 | +52 | true |
+| `packages/cezar/src/workflows/completion-policy.ts` | 604 | 486 | 615 | 494 | +8 | true |
+| `packages/cezar/src/workflows/run/worker-questions.ts` | 555 | 437 | 610 | 489 | +52 | true |
+| `packages/cezar/src/workflows/run/completion-gate.ts` | 599 | 481 | 616 | 495 | +14 | true |
+| `packages/cezar/src/workflows/run/family-reconciler.ts` | 546 | 428 | 562 | 441 | +13 | true |
+| `packages/cezar/src/workflows/run/input-delivery.ts` | 593 | 475 | 610 | 489 | +14 | true |
+| `packages/cezar/src/workflows/run/session-events.ts` | 549 | 431 | 565 | 444 | +13 | true |
+| `packages/cezar/src/workflows/run/compose.ts` | 543 | 425 | 559 | 438 | +13 | true |
+| `packages/cezar/src/server/run-relationships.ts` | 297 | 179 | 304 | 183 | +4 | true |
+| `packages/web/src/routes/task-thread/ask-card.tsx` | 170 | 52 | 178 | 57 | +5 | true |
+| `packages/web/src/routes/task-thread/run-relationships.tsx` | 166 | 48 | 175 | 54 | +6 | true |
+| `packages/cezar/src/core/completion-obligation-registry.ts` | — | — | 872 | 751 | new (S4) | true |
+| `packages/cezar/src/delegation/completion-obligations.ts` | — | — | 777 | 656 | new (S4) | true |
+| `packages/cezar/src/delegation/conversation-reconciler.ts` | — | — | 553 | 432 | new (S7) | true |
 
 ---
 
@@ -251,7 +288,9 @@ At `72b9d909a` (after E4 S1 merged), `layer-import.baseline.json` has `44` entri
 | `conversations.ts` | 4 | `completion-policy.ts` (S4), `question-routing.ts` (S5), `worker-questions.ts` (S6), `family-reconciler.ts` (S7) | S4–S7 |
 | **Total E5 removals** | **24** | `41 -> 17` total; `24 -> 0` `delegation/` | **S2–S7** |
 
-In S7 (P6), `delegation/conversation-reconciler.ts` attaches per project via `project.store.lifecycle.subscribe(...)` from `DelegationController.attachProject` (not process-global `registerRunLifecycleListener`, which carries no `store` or `RunManager` reference). It owns `reconcileConversations` and `request-deadline` `LivenessTimers`, disposes timers on `store.closed` and project `detach`, and commits updated conversation outcomes before triggering `request`-wait evaluation (`reconcileWorkerWaits`), preserving the synchronous ordering of `family-reconciler.ts:256` while removing the final `delegation/` baseline entry.
+In S7 (P6, amended 2026-12-04), core defines one per-project `FamilyReconcileParticipant` on `RunManager` / `FamilyReconciler` (core types only, zero `delegation/` imports; a second attach throws; `unregister` is idempotent) with two methods: `beforeFamilyPass(family, ctx)` — invoked inside `reconcileFamilyPass` inside `withReadCache` after the recovery filter and before `retireSettledQuestions` and `reconcileWorkerEntries` — and `familiesAwaiting(runId)` — invoked by `FamilyReconciler`'s existing `onDelegationRun`, `onExecutionEnded`, and `onRunDeleted` paths with every guard (`recoveringRun`, `delegation-destroy-progress` skip, and `onExecutionEnded` `reconciled` dedupe) intact. With no participant attached, `beforeFamilyPass` is a no-op and `familiesAwaiting` returns `[]`. `delegation/conversation-reconciler.ts` implements the participant (`reconcileConversationState`, `commitConversation`, `projectConversationEvents`, per-root request-deadline timers with `.unref?.()` and bounded 1 s checkpoint retry, and `familiesAwaiting = rootsAwaitingPeer`), attaches from `DelegationController.attachProject`, removes `'request-deadline'` from core `LIVENESS_BOUNDS`, and subscribes to `store.lifecycle` only to clear timers on `store.closed` (in addition to `detach`). This removes the final `delegation/` baseline entry (`18 -> 17` total, `1 -> 0` `delegation/`). E6 S5 moves `conversation-reconciler.ts` into `features/conversations/` and registers it through a `SquawkPluginApi` seam.
+
+*Amendment (2026-12-04, planner-approved):* Replaced the pure `store.lifecycle` subscriber design with one core `FamilyReconcileParticipant` (Amended Option 1) because: (1) conversation reconciliation must run synchronously inside `reconcileFamilyPass`'s `withReadCache` boundary before `retireSettledQuestions` and `reconcileWorkerEntries` so conversation outcomes commit before `request`-wait evaluation; (2) a pure `store.lifecycle` subscriber cannot see `recoveringRun`, would bypass the `delegation-destroy-progress` skip, and would break the `onExecutionEnded` `reconciled` dedupe (reconciling a live peer root twice instead of letting failed checkpoints retry on their timer); and (3) `onRunDeleted` and restart recovery of unprojected messages and overdue deadlines need the participant wired directly into `FamilyReconciler` while degrading to a no-op when detached.
 
 ### 7. Reversibility and Squeal Rule-5 reporting
 
@@ -265,7 +304,7 @@ Every E5 slice is **Internal** or **Extends** (`RUN_DATABASE_SCHEMA_VERSION` sta
 | S4 (Done gate + obligation registry) | Medium | **Extends** | No | `git revert`; additive 14th sealed registry, no disk format change. |
 | S5 (Relation question routing + card) | Large | **Extends** | **Yes** (`!`) | `git revert`; in-flight `source: 'lifecycle'` notices remain valid schema-16 inputs (P4). |
 | S6 (Relation park/hold notices) | Small-medium | **Extends** | No | `git revert`; uses existing schema-16 `source: 'lifecycle'` fields (P4). |
-| S7 (Conversation reconciler subscriber) | Small-medium | **Internal** | No | `git revert`; removes final `delegation/` baseline entry. |
+| S7 (Conversation reconciler participant & close-out) | Small-medium | **Internal** | No | `git revert`; removes final `delegation/` baseline entry. |
 
 Each slice PR reports before/after Squeal Rule-5 selection counts against Evidence §5, and S7 records the final delta table here and in [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md):
 
@@ -302,9 +341,9 @@ Recorded on 2026-12-03:
 - **P5 — Extending `LaunchPartContribution` vs a separate core credential helper (2026-12-03): Option 1.** Extend `LaunchPartContext` and `LaunchPartContribution` (`revoke`, `restrictCrossSessionMessaging`) so `core:session-credential` runs as a launch part (`order: 10`).
   *Reason:* Matches master Decision 3 (session credential as an ADR 0072 launch part) and unifies session setup and revocation in one mechanism.
   *Why not Option 2 (keep `LaunchPartContribution` to `{ env?, prompt? }` and issue credentials directly in `session-events.ts`):* Leaves a parallel core credential path outside ADR 0072 and splits launch revocation across two mechanisms.
-- **P6 — Decoupling `family-reconciler.ts -> delegation/conversations.ts` in E5 vs E6 (2026-12-03): Option 1.** Move conversation reconciliation and `request-deadline` timers to a per-project `delegation/conversation-reconciler.ts` subscriber on `store.lifecycle` in S7, leaving `0` `delegation/` baseline entries.
-  *Reason:* Completes the master plan's removal of `conversations.ts` from core in E5 and hands E6 a zero-`delegation/` core.
-  *Why not Option 2 (leave that one baseline entry for E6):* Leaves E5 short of zero `delegation/` core imports and defers lifecycle-subscriber ordering work into E6.
+- **P6 — Decoupling `family-reconciler.ts -> delegation/conversations.ts` in E5 vs E6 (2026-12-03, amended 2026-12-04): Option 1 (amended).** Move conversation reconciliation and per-root request-deadline timers into `delegation/conversation-reconciler.ts` behind a per-project core `FamilyReconcileParticipant` on `RunManager` / `FamilyReconciler` (attached in `DelegationController.attachProject`, with `store.lifecycle` clearing timers on `store.closed`) in S7, leaving `0` `delegation/` baseline entries. E6 S5 owns moving `conversation-reconciler.ts` into `features/conversations/` and registering it through a `SquawkPluginApi` seam.
+  *Reason:* Completes the master plan's removal of `conversations.ts` from core in E5 and hands E6 a zero-`delegation/` core while preserving `reconcileFamilyPass` ordering, `recoveringRun` / `delegation-destroy-progress` guards, and `onExecutionEnded` dedupe (see Decisions §6 amendment, 2026-12-04).
+  *Why not Option 2 (leave that one baseline entry for E6):* Leaves E5 short of zero `delegation/` core imports and defers reconciliation decoupling work into E6.
 
 ---
 
@@ -521,15 +560,15 @@ if (left.length !== 0) process.exit(1);
 '
 ```
 
-### S7 (hearsay-tools/squawk#4781) — Conversation reconciler lifecycle subscriber and E5 close-out (zero `delegation/` baseline)
+### S7 (hearsay-tools/squawk#4781) — Conversation reconciler participant and E5 close-out (zero `delegation/` baseline)
 
 - **Size:** Small-medium.
 - **Reversibility tier:** **Internal**.
 - **Breaking:** No.
 - **Baseline removals:** `1` (`family-reconciler.ts -> conversations.ts`; `18 -> 17` total, `1 -> 0` `delegation/`).
-- **What:** Implement Decisions §6. Add `delegation/conversation-reconciler.ts` attached per project via `project.store.lifecycle.subscribe(...)` from `DelegationController.attachProject`, disposing `request-deadline` `LivenessTimers` on `store.closed` and `detach`, and committing conversation outcomes before triggering `request`-wait evaluation (`reconcileWorkerWaits`). Remove `reconcileConversations`, `request-deadline` timers, and `delegation/conversations.ts` from `family-reconciler.ts`. Remove the final `delegation/` baseline entry. Update `2026-11-30-task-supervision-primitives.md`, record the after Squeal Rule-5 counts here and in `2026-11-18-plugin-core-roadmap.md`, update `CHANGELOG.md`, and set this spec's `Status: done`.
-- **Files:** `delegation/{conversation-reconciler.ts,provision.ts}`; `workflows/run/family-reconciler.ts`; `lint/layer-import.baseline.json`; `.ai/specs/{2026-12-03-task-supervisor.md,2026-11-30-task-supervision-primitives.md,2026-11-18-plugin-core-roadmap.md}`; `CHANGELOG.md`.
-- **Tests:** `delegation-reconcile.test.ts`, peer-request deadline expiry and deleted-peer reconciliation tests, `request`-wait ordering tests, restart recovery.
+- **What:** Implement Decisions §6 (amended 2026-12-04). Add a per-project `FamilyReconcileParticipant` (core types only, zero `delegation/` imports; throws on duplicate attach; idempotent unregister) on `RunManager` (`setFamilyReconcileParticipant`), `ProjectRunManager`, `FakeRunManager`, and `FamilyReconciler` (`beforeFamilyPass` inside `withReadCache` before `retireSettledQuestions` and `reconcileWorkerEntries`, plus `familiesAwaiting` across `onDelegationRun`, `onExecutionEnded`, and `onRunDeleted` with all existing guards intact). Add `delegation/conversation-reconciler.ts` implementing the participant (`reconcileConversationState`, `commitConversation`, `projectConversationEvents`, per-root request-deadline timers with `.unref?.()` and bounded 1 s retry, `familiesAwaiting = rootsAwaitingPeer`, and `store.lifecycle` timer cleanup on `store.closed`), attached from `DelegationController.attachProject` and detached on project teardown. Remove `'request-deadline'` from core `LIVENESS_BOUNDS` (`workflows/run/liveness-timers.ts` and `workflows/run/run-memory.ts`), remove `liveness` from `FamilyReconciler` construction in `workflows/run/compose.ts`, and remove the final `delegation/` baseline entry. E6 S5 owns moving `conversation-reconciler.ts` into `features/conversations/` and registering it through a `SquawkPluginApi` seam. Update `2026-11-30-task-supervision-primitives.md`, record the after Squeal Rule-5 counts here and in `2026-11-18-plugin-core-roadmap.md`, update `CHANGELOG.md`, and set this spec's `Status: done`.
+- **Files:** `delegation/{conversation-reconciler.ts,conversation-reconciler.test.ts,provision.ts}`; `workflows/run/{family-reconciler.ts,compose.ts,liveness-timers.ts,run-memory.ts}`; `workflows/run.ts`; `server/{project-context.ts,fake-run-manager.testkit.ts}`; `lint/layer-import.baseline.json`; `.ai/specs/{2026-12-03-task-supervisor.md,2026-11-30-task-supervision-primitives.md,2026-11-18-plugin-core-roadmap.md}`; `CHANGELOG.md`.
+- **Tests:** `conversation-reconciler.test.ts` (participant registration/idempotent unregister, conversation outcomes committed before `request`-wait evaluation, restart recovery with unprojected messages and overdue/future deadlines, `onExecutionEnded` dedupe for live peer roots, `delegation-destroy-progress` skip, deleted-peer reconciliation, `store.closed` and `detach` timer disposal, and no-participant no-op), `delegation-reconcile.test.ts`, `family-reconcile-decodes.test.ts`, `delegation-transcript-reads.test.ts`, `run-memory.test.ts`.
 - **Acceptance check:**
 
 ```bash
@@ -555,9 +594,11 @@ E5 starts after **E4 S5** (hearsay-tools/squawk#4765) merges, so all E4 S1–S5 
 | --- | --- | --- |
 | `packages/cezar/src/lint/layer-import.baseline.json` | S2–S7 | Each slice removes only its own entries (`41 -> 29 -> 25 -> 23 -> 20 -> 18 -> 17`). |
 | `packages/cezar/src/runs/supervised.ts` | S1, S4 | S1 adds `supervisedRunsOf`; S4 generalizes `holdsCompletionGate`. |
-| `packages/cezar/src/workflows/run.ts` | S2, S3, S5 | S2 imports; S3 removes `setDelegationProvisioner`; S5 adds `answerPendingQuestion`. |
-| `packages/cezar/src/workflows/run/compose.ts` | S2, S3 | S2 imports; S3 removes `delegationProvisioner`. |
-| `packages/cezar/src/workflows/run/family-reconciler.ts` | S5, S7 | S5 generalizes `closeRoutedQuestions`; S7 removes `reconcileConversations`. |
+| `packages/cezar/src/workflows/run.ts` | S2, S3, S5, S7 | S2 imports; S3 removes `setDelegationProvisioner`; S5 adds `answerPendingQuestion`; S7 adds `setFamilyReconcileParticipant`. |
+| `packages/cezar/src/workflows/run/compose.ts` | S2, S3, S7 | S2 imports; S3 removes `delegationProvisioner`; S7 drops `liveness` arg to `FamilyReconciler`. |
+| `packages/cezar/src/workflows/run/family-reconciler.ts` | S5, S7 | S5 generalizes `closeRoutedQuestions`; S7 replaces `reconcileConversations` with `FamilyReconcileParticipant`. |
+| `packages/cezar/src/workflows/run/liveness-timers.ts` | S7 | S7 removes `'request-deadline'` from `LIVENESS_BOUNDS` (matching `workflows/run/run-memory.ts`). |
+| `packages/cezar/src/server/project-context.ts`, `server/fake-run-manager.testkit.ts` | S7 | S7 exposes `setFamilyReconcileParticipant` on `ProjectRunManager` and stubs it on `FakeRunManager`. |
 | `packages/cezar/src/workflows/run/worker-questions.ts` | S5, S6 | S5 question notices + zero `projectConversationEvents`; S6 park/hold notices. Land S5 before S6. |
 | `packages/cezar/src/delegation/service.ts` | S2, S5, S6 | S2 imports; S5 `answer` + legacy reply shim; S6 `supervisor-contact`. |
 | `packages/cezar/src/delegation/provision.ts` | S3, S4, S5, S7 | S3 launch part; S4 `openCompletionRequests` import; S5 `worker answer` prompt; S7 `conversation-reconciler` attach. |

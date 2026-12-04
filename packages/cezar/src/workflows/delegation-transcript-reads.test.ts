@@ -8,6 +8,7 @@ import { brotliCompressSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collectWorkerEvidence } from '../delegation/results.ts';
 import { projectConversationEvents } from '../delegation/conversations.ts';
+import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 import { historyPaths } from '../runs/history-file.ts';
 import { RunStore } from '../runs/store.ts';
 import { countTranscriptReads, restoreTranscriptReads } from '../runs/transcript-reads.testkit.ts';
@@ -28,6 +29,7 @@ describe('delegation paths read no transcript (#880)', () => {
   let root: string;
   let store: RunStore;
   let manager: RunManager;
+  let detachReconciler: (() => void) | undefined;
   let family: ReturnType<typeof seedSettledFamily>;
   let familyPaths: (path: string) => boolean;
   beforeEach(() => {
@@ -41,11 +43,13 @@ describe('delegation paths read no transcript (#880)', () => {
     store.eventLog.appendEvent(family.workerId, { type: 'worker-question-routed', askSeq: ask.seq, messageId: randomUUID(), parentRunId: family.parentId });
     for (let i = 0; i < 50; i++) store.eventLog.appendEvent(family.parentId, { type: 'text', text: `parent token ${i}` });
     manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    detachReconciler = attachConversationReconciler({ store, manager });
     const ids = [family.parentId, family.workerId];
     familyPaths = (path) => ids.some((id) => path.includes(id));
   });
   afterEach(() => {
     restoreTranscriptReads();
+    detachReconciler?.(); detachReconciler = undefined;
     manager.dispose(); store.close(); vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
