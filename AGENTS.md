@@ -1,13 +1,22 @@
 # AGENTS.md
 
+### Issue and PR citations
+
 Repository: `hearsay-tools/squawk` (upstream `open-mercato/cezar`). Always pass `hearsay-tools/squawk` in `gh` and API calls; never write bare `#N` citations (`hearsay-tools/squawk#N`).
 
-## Rules automated checks cannot enforce
+### Zero config
 
-- **Zero config & graceful degradation:** Require no config file, wizard, external DB, or cloud service; degrade quietly on missing tools or read-only home. `.env` is never auto-loaded. Opt-in `HSQ_*` for exposure/cost; automations and workers are opt-out.
-- **No compatibility promise:** Change or remove commands, flags, routes, env vars, URLs, or internal formats without aliases or deprecation windows (mark breaks with `!` in PR title). Exception: upgrades must still open or migrate saved runs, transcripts, and home config.
-- **Validation:** Use `npm run lint`, `npm run typecheck`, Squeal verdicts (`squeal status --wait 60000 <paths>`; fall back to focused Vitest when Squeal's daemon is unavailable or leaves a result unknown), and `npm run prepr` before opening a PR. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
-- **Architecture:** Enforced by 73 `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, `kebab-filenames`, strict TS7, and Vitest guards.
+Require no config file, wizard, external DB, or cloud service; degrade quietly on missing tools or read-only home. `.env` is never auto-loaded. Opt-in `HSQ_*` for exposure/cost; automations and workers are opt-out.
+
+**No compatibility promise:** Change or remove commands, flags, routes, env vars, URLs, or internal formats without aliases or deprecation windows (mark breaks with `!` in PR title). Exception: upgrades must still open or migrate saved runs, transcripts, and home config.
+
+### Validation
+
+Use `npm run lint`, `npm run typecheck`, Squeal verdicts (`squeal start` if dormant, then `squeal status --wait 60000 <paths>`; fall back to focused Vitest only when Squeal is not installed or unavailable), and `npm run prepr` before opening a PR. Document any bounded sleep in wait-discipline tests with `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
+
+### Architecture
+
+Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, `kebab-filenames`, strict TS7, and Vitest guards.
 
 ### Dev flow bindings
 

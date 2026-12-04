@@ -20,7 +20,7 @@ import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
  * `harness-parity.test.ts` asks what a runner DOES — session lifecycle,
  * provider-failure surfacing, `sendMessage`, ask routing, park declarations —
  * by driving the real runner classes. A new backend must pass both
- * (`AGENT_PROTOCOL.md` §6 and §7).
+ * (`packages/cezar/src/core/ui-parity-rows.testkit.ts`).
  */
 import './register-all-runners.testkit.ts';
 import { readdirSync, readFileSync } from 'node:fs';

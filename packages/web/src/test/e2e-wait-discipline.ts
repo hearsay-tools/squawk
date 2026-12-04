@@ -6,8 +6,7 @@ import { type BaselineEntry as Entry, waitBaseline } from './wait-baseline'
  * A source scan of the cockpit e2e specs for the ways a spec fakes a state or samples instead of
  * waiting (#409, #416). It is a heuristic over lines and call spans, not a parser: the specs are
  * regular enough that a rule fits in a regex, and a false positive costs one wait or one fixture
- * record — the thing the rule asks for anyway. The rules are spelled out for authors in
- * `packages/web/e2e/README.md`.
+ * record — the thing the rule asks for anyway.
  *
  * `e2e-wait-discipline.test.ts` runs it against every spec and compares the tally with a
  * checked-in baseline that can only shrink, so today's sites stay where they are and no new

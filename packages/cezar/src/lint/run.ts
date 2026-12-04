@@ -30,7 +30,7 @@ import { repoRoot } from './source-rule.ts';
  * fails closed. It runs oxlint with the `cez` plugin, then the checks that need the whole
  * repository: an exemption, a reader-list entry or
  * a baseline entry that no longer names a match is stale and must go. Any tool, plugin or parse
- * error is a failure, never a pass. `docs/sdlc/lint.md` describes each rule.
+ * error is a failure, never a pass. `plugin.ts` registers each oxlint rule.
  */
 
 /** The directories oxlint reads. Each rule narrows them to its own scope (`applies`). */
