@@ -174,3 +174,29 @@ it('treats a task shelf as unsearched: metadata patches it in place and content 
   expect(client.getQueryState(task)?.isInvalidated).toBe(true)
   client.clear()
 })
+
+it('schedules a trailing artifact-list refetch when a content frame arrives during an in-flight read', async () => {
+  const client = new QueryClient(), fence = new ReportsFence(client, 'P')
+  fence.receive(snapshot)
+  const started = deferred<void>(), first = deferred<{ artifacts: string[] }>(), complete = deferred<void>()
+  let calls = 0
+  const observer = new QueryObserver<{ artifacts: string[] }>(client, {
+    queryKey: ['P', 'runs', 'artifacts', epoch],
+    staleTime: Infinity,
+    queryFn: async () => {
+      calls++
+      if (calls === 1) { started.resolve(); return first.promise }
+      return { artifacts: ['v1', 'v2'] }
+    },
+  })
+  const off = observer.subscribe(result => {
+    if (result.data?.artifacts.length === 2) complete.resolve()
+  })
+  await started.promise
+  fence.receive({ ...snapshot, type: 'content', generation: 1 })
+  first.resolve({ artifacts: ['v1'] })
+  await complete.promise
+  expect(calls).toBe(2)
+  expect(observer.getCurrentResult().data?.artifacts).toEqual(['v1', 'v2'])
+  off(); client.clear()
+})

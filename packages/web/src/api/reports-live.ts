@@ -33,15 +33,19 @@ export class ReportsFence {
   constructor(private client: QueryClient, private project: string) {
     client.getQueryCache().subscribe(event => {
       if (event.type === 'removed') { this.trailing.delete(event.query); this.flights.delete(event.query); return }
-      if (event.query.queryKey[0] !== project || event.query.queryKey[1] !== 'reports') return
-      if (event.type === 'updated' && event.action.type === 'fetch') this.flights.set(event.query, this.metadata)
-      if (event.query.state.fetchStatus === 'idle' && this.flights.has(event.query)) {
-        const since = this.flights.get(event.query)!
-        this.flights.delete(event.query)
-        // A later page can settle after metadata patched an already-completed earlier page.
-        // Replay only patches received during this entire fetch, keeping later reads authoritative.
-        if (since !== this.metadata && String(event.query.queryKey[2] ?? '').trim() === '') {
-          this.client.setQueryData<Shelf>(event.query.queryKey, cached => cached && ({ ...cached, pages: cached.pages.map(page => this.patch(page, since)) }))
+      const isReports = event.query.queryKey[0] === project && event.query.queryKey[1] === 'reports'
+      const isArtifacts = event.query.queryKey[0] === project && event.query.queryKey[1] === 'runs' && event.query.queryKey[2] === 'artifacts'
+      if (!isReports && !isArtifacts) return
+      if (isReports) {
+        if (event.type === 'updated' && event.action.type === 'fetch') this.flights.set(event.query, this.metadata)
+        if (event.query.state.fetchStatus === 'idle' && this.flights.has(event.query)) {
+          const since = this.flights.get(event.query)!
+          this.flights.delete(event.query)
+          // A later page can settle after metadata patched an already-completed earlier page.
+          // Replay only patches received during this entire fetch, keeping later reads authoritative.
+          if (since !== this.metadata && String(event.query.queryKey[2] ?? '').trim() === '') {
+            this.client.setQueryData<Shelf>(event.query.queryKey, cached => cached && ({ ...cached, pages: cached.pages.map(page => this.patch(page, since)) }))
+          }
         }
       }
       if (!this.trailing.has(event.query) || event.query.state.fetchStatus !== 'idle') return
@@ -71,7 +75,9 @@ export class ReportsFence {
     if (!old && frame.type === 'snapshot') {
       this.state = frame
       this.content++ // Fence a mount read started before the first subscription snapshot.
-      if (this.client.getQueryCache().findAll({ queryKey: [this.project, 'reports'] }).some(query => query.state.data !== undefined)) this.invalidate(true)
+      const hasReports = this.client.getQueryCache().findAll({ queryKey: [this.project, 'reports'] }).some(query => query.state.data !== undefined)
+      const hasArtifacts = this.client.getQueryCache().findAll({ queryKey: [this.project, 'runs', 'artifacts'] }).some(query => query.state.data !== undefined || query.state.fetchStatus === 'fetching')
+      if (hasReports || hasArtifacts) this.invalidate(true)
       return
     }
     const change = compareState(old, frame)
@@ -97,13 +103,14 @@ export class ReportsFence {
     const filters = { queryKey: [this.project, 'reports'], refetchType: 'active' as const,
       ...(all ? {} : { predicate: (query: Query) => String(query.queryKey[2] ?? '').trim() !== '' }),
     }
+    this.invalidateWithTrailing(filters)
+    if (all) this.invalidateWithTrailing({ queryKey: [this.project, 'runs', 'artifacts'], refetchType: 'active' as const })
+  }
+  private invalidateWithTrailing(filters: { queryKey: readonly unknown[]; refetchType: 'active'; predicate?: (query: Query) => boolean }): void {
     for (const query of this.client.getQueryCache().findAll(filters)) {
       if (query.state.fetchStatus === 'fetching') this.trailing.add(query)
     }
     void this.client.invalidateQueries(filters, { cancelRefetch: false })
-    if (all) {
-      void this.client.invalidateQueries({ queryKey: [this.project, 'runs', 'artifacts'], refetchType: 'active' }, { cancelRefetch: false })
-    }
   }
 }
 
