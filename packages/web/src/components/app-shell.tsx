@@ -15,6 +15,7 @@ import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
 import { SidebarViewTabs } from '@/components/sidebar-view-tabs'
+import { SidebarWorkspaceNav } from '@/components/sidebar-workspace-nav'
 import { SidebarWorkspaceHeader } from '@/components/sidebar-project-header'
 import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-context'
@@ -722,7 +723,8 @@ function SidebarContent({
       {hasProjects ? <SidebarViewTabs items={items} activeTo={workspace ? null : activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
-          {sidebarList ?? (hasProjects ? <div data-slot="task-quick-list">{taskQuickList}</div> : (
+          {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
+          {sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>
