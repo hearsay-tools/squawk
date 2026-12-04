@@ -249,7 +249,7 @@ export class TaskScopes {
       });
     }
     if (late) return 'late';
-    if (listed === 'unknown') return { stopped: false, error: "the worker's execution record is unreadable; its process groups cannot be found" };
+    if (listed === 'unknown') return { stopped: false, error: "the worker's execution or process record is unreadable; its process groups cannot be found" };
     if (!jobs.length && !cgroups.length && !groups.length) return { stopped: true };
     return { stopped: false, error: `worker processes did not stop within ${Math.round(timeoutMs / 1000)}s: ${
       [...jobs.map(job => `job ${job}`), ...cgroups.map(path => `cgroup ${path}`), ...groups.map(group => `process group ${group.pgid}`)].join(', ')}` };
@@ -295,13 +295,14 @@ export class TaskScopes {
 
   /** The record's groups and the current execution's recorded processes, without duplicates. A
    * worker created before scopes has its session groups only in its execution record, so an
-   * unreadable execution proof leaves them `unknown`. */
+   * unreadable execution proof or process record leaves them `unknown`. */
   private groups(workerId: string, record: ScopeRecord): RecordedProcess[] | 'unknown' {
     const proof = this.store.readWorkerExecution(workerId);
     if (proof === 'unknown') return 'unknown';
     const execution = proof ? this.store.readWorkerProcesses(workerId, proof.generation) : 'absent';
+    if (execution === 'unknown') return 'unknown';
     const seen = new Set(record.groups.map(key));
-    const recorded = typeof execution === 'string' ? [] : execution.processes;
+    const recorded = execution === 'absent' ? [] : execution.processes;
     return [...record.groups, ...recorded.filter(entry => !seen.has(key(entry)))];
   }
 

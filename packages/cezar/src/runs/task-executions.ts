@@ -85,7 +85,11 @@ export class TaskExecutionsTopic implements TaskExecutions {
   readonly scopes: TaskScopes = new TaskScopes({
     readWorkerScope: (id) => this.readTaskScope(id), writeWorkerScope: (id, record) => this.writeTaskScope(id, record),
     getRun: (id) => this.state.getRun(id), readWorkerExecution: (id) => { const proof = this.readTaskExecutionState(id); return proof === 'absent' ? undefined : proof; },
-    readWorkerProcesses: (id, generation) => this.readTaskProcesses(id, generation),
+    // A record of another generation is a torn start, which lists no processes of this one.
+    readWorkerProcesses: (id, generation) => {
+      const record = this.readRawTaskProcesses(id);
+      return typeof record === 'string' || record.generation === generation ? record : 'absent';
+    },
   });
 
   /** Generations whose `.processes.json` was written by this process just before `.execution.json`

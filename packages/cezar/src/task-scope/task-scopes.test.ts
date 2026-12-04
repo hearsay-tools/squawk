@@ -129,16 +129,21 @@ describe('TaskScopes', () => {
     expect(record.groups).toEqual([]);
   });
 
-  it('an unreadable execution proof is never empty or stopped, and stop reports it (pre-PR review round 9, Codex 4793666041 class)', async () => {
+  it('an unreadable execution proof or process record is never empty or stopped, and stop reports it (pre-PR review rounds 9-10, Codex 4793666041 class)', async () => {
     const workerId = randomUUID(), { store } = memoryStore({ record: { workerId, cgroups: [], groups: [], jobs: [] } });
-    let unreadable = true;
-    // A worker from before scopes lists its session groups only in the execution record.
-    store.readWorkerExecution = () => unreadable ? 'unknown' : { generation: 'g' };
+    const processes = store.readWorkerProcesses;
+    let unreadable: 'proof' | 'processes' | undefined = 'proof';
+    // A worker from before scopes lists its session groups only in its execution and process records.
+    store.readWorkerExecution = () => unreadable === 'proof' ? 'unknown' : { generation: 'g' };
+    store.readWorkerProcesses = (id, generation) => unreadable === 'processes' ? 'unknown' : processes(id, generation);
     const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
-    expect(scopes.empty(workerId)).toBe(false);
-    expect(scopes.stopped(workerId)).toBe(false);
-    expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: false, error: expect.stringMatching(/execution record is unreadable/) });
-    unreadable = false;
+    for (const which of ['proof', 'processes'] as const) {
+      unreadable = which;
+      expect(scopes.empty(workerId)).toBe(false);
+      expect(scopes.stopped(workerId)).toBe(false);
+      expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: false, error: expect.stringMatching(/record is unreadable/) });
+    }
+    unreadable = undefined;
     expect(scopes.empty(workerId)).toBe(true);
   });
 
