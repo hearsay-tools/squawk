@@ -25,7 +25,8 @@ const NEUTRAL = new Set<WaitRow['outcome']>([undefined, 'cancelled', 'head_chang
  * Every wait of the run, one line each: what the task waits for, the pull request it concerns and
  * when the wait ends. Owed results come first, then the nearest deadline; more than `WAIT_FOLD`
  * fold behind one button. The last settled result is a line of its own under "Last result", so it
- * never reads as part of an open wait. `children` (the failed step, a worker's own wait note) share
+ * never reads as part of an open wait. The list is one polite live region, so a screen reader hears
+ * a line that changes, as it does in the popover. `children` (the failed step, a worker's own wait note) share
  * the box.
  */
 export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: ReactNode; children?: ReactNode }) {
@@ -39,7 +40,7 @@ export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: Rea
     <div data-slot="activity-hero-note" className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/60 px-3 py-2.5 text-[13px] text-muted-foreground">
       {lead}
       {rows ? (
-        <div data-slot="open-waits" className="flex min-w-0 flex-col gap-2">
+        <div data-slot="open-waits" role="status" aria-live="polite" className="flex min-w-0 flex-col gap-2">
           {open.length > 0 ? (
             <WaitGroup label="Waiting on" count={open.length}>
               {shown.map(row => <WaitLine key={row.id} row={row} />)}

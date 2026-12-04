@@ -265,9 +265,16 @@ describe('workflowStages — a Continue is a turn of the step it continues', () 
     ])
   })
 
-  it('a Continue that names no step, or a step that is gone, joins the stage before it', () => {
-    expect(shape([step('plan', STEP_STATUS.done), step('task', STEP_STATUS.done), turn('c1', STEP_STATUS.done), turn('c2', STEP_STATUS.running, 'gone')])).toEqual([
-      ['plan', STEP_STATUS.done, ['plan']], ['task', STEP_STATUS.running, ['task', 'c1', 'c2']],
+  it('a Continue that names no step, or a step that is gone, joins the last agent step before it', () => {
+    const check = step('verify', STEP_STATUS.done, { kind: STEP_KIND.check })
+    expect(shape([step('plan', STEP_STATUS.done), step('task', STEP_STATUS.done), check, turn('c1', STEP_STATUS.done), turn('c2', STEP_STATUS.running, 'gone')])).toEqual([
+      ['plan', STEP_STATUS.done, ['plan']], ['task', STEP_STATUS.running, ['task', 'c1', 'c2']], ['verify', STEP_STATUS.done, ['verify']],
+    ])
+  })
+
+  it('with no agent step before it, such a Continue joins the stage before it', () => {
+    expect(shape([step('verify', STEP_STATUS.done, { kind: STEP_KIND.check }), turn('c1', STEP_STATUS.running)])).toEqual([
+      ['verify', STEP_STATUS.running, ['verify', 'c1']],
     ])
   })
 

@@ -178,13 +178,14 @@ export interface WorkflowStage {
 
 /** The steps grouped by workflow step, in workflow order. A Continue is recorded as a step of its
  *  own (`synthetic: 'continuation'`), but it is another turn of the step it continues, not a step
- *  of the workflow. A Continue that names no step, or a step that is gone, joins the stage before
- *  it. Pass the steps as `railSteps` returns them. */
+ *  of the workflow. A Continue that names no step (an older record), or a step that is gone, joins
+ *  the last agent step before it, the step the server continues; with no agent step, the stage
+ *  before it. Pass the steps as `railSteps` returns them. */
 export function workflowStages(steps: readonly StepState[]): WorkflowStage[] {
   const stages: WorkflowStage[] = []
   for (const step of steps) {
     const home = step.synthetic === 'continuation'
-      ? stages.find(stage => stage.turns[0]!.id === step.continuesStepId) ?? stages.at(-1)
+      ? stages.find(stage => stage.turns[0]!.id === step.continuesStepId) ?? [...stages].reverse().find(stage => stage.turns[0]!.kind === 'agent') ?? stages.at(-1)
       : undefined
     if (home) home.turns.push(step)
     else stages.push({ step, turns: [step] })

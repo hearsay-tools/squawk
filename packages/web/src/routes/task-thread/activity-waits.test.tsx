@@ -58,6 +58,7 @@ describe('ActivityWaits', () => {
     render(<ActivityWaits run={run({ waits: [ci(474), workers(61), timer(5, { note: 'Re-check the threads' })] })} />)
     const [open] = groups()
     expect(groups()).toHaveLength(1)
+    expect(open!.closest('[role="status"]')!.getAttribute('aria-live')).toBe('polite')
     expect(open!.querySelector('h4')!.textContent).toBe('Waiting on3')
     expect(lines(open!).map(line => line.dataset.waitKind)).toEqual([WAIT_KIND.timer, WAIT_KIND.task, WAIT_KIND.pr])
     expect(lines(open!).map(line => line.dataset.slot)).toEqual(['monitoring-schedule', 'worker-wait-status', 'ci-wait-status'])
