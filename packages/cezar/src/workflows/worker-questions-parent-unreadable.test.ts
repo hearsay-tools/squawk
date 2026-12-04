@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { eventCheckpoint, manager, restart, root, store, until } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { eventsOf, squawkAnswered, noHumanCard, askedPair, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
+import { eventsOf, squawkAnswered, noHumanCard, askedPair, said, queueAcceptedAnswer, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
 
@@ -37,10 +37,8 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
   it('retires an accepted supervisor answer before answering for a parent whose record cannot be read', async () => {
     const f = await askedPair();
     f.close();
-    const id = f.answerInputId; const now = new Date().toISOString();
-    store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
-      id, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text: 'mock:agent-echo Use the parser', createdAt: now,
-    }]);
+    const id = f.answerInputId;
+    queueAcceptedAnswer(f, 'mock:agent-echo Use the parser');
     const events = eventCheckpoint();
     const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'unknown-status';

@@ -14,6 +14,7 @@ import { monitoringWakeOf } from './waits.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { questionAnswerInputId, questionNoticeProjectionId } from './run/worker-questions.ts';
+import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
 
 export const conversationOf = (rootId: string) => { const d = store.getRun(rootId)?.delegation; return d?.role === 'root' ? d.conversation : undefined; };
 
@@ -98,6 +99,15 @@ export async function askedPair(parentTask = 'mock:hold'): Promise<{
     const reply = (text: string, id?: string) => service.answer(parentCaller!, { workerId: w.id }, { askSeq, text, ...(id ? { id } : {}) });
     return { p, w, askSeq, questionId, answerInputId, service, parentCaller: parentCaller!, workerCaller: workerCaller!, reply, close };
   }
+
+/** A supervisor answer `answerPendingQuestion` accepted and has not delivered: its ask binding,
+ *  then the queued input, as production writes them (hearsay-tools/squawk#4779). */
+export function queueAcceptedAnswer(f: { w: { id: string }; p: { id: string }; askSeq: number; answerInputId: string }, text: string): void {
+  recordQuestionAnswerBinding(store, f.w.id, f.answerInputId, f.askSeq);
+  store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), {
+    id: f.answerInputId, source: agentInputSchema.shape.source.enum.agent, parentRunId: f.p.id, text, createdAt: new Date().toISOString(),
+  }]);
+}
 
 export const answered = (runId: string) => eventsOf(runId, 'human-input-delivered').filter(event => event.source === 'parent');
 
