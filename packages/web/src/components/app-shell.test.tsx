@@ -907,3 +907,35 @@ it('opens project navigation from the mobile project control and restores its fo
   fireEvent.click(within(document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement).getByRole('link', { name: 'Tools' }))
   await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tools'))
 })
+
+it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])(
+  'opens the mobile navigation drawer from both triggers on global route %s and restores focus',
+  async (entry) => {
+    renderShell(entry, {
+      repo: { name: 'demo', branch: 'main' },
+      toolsStatus: { blocked: false, note: null },
+    })
+    const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
+    expect(bar.querySelector('[data-slot="mobile-project-picker"]')).toBeNull()
+
+    const menuButton = within(bar).getByRole('button', { name: /^Open projects/ })
+    menuButton.focus()
+    fireEvent.click(menuButton)
+    const openedFromMenu = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
+    expect(openedFromMenu).not.toBeNull()
+    expect(within(openedFromMenu).getByRole('link', { name: 'Tools' })).toBeTruthy()
+    fireEvent.keyDown(openedFromMenu, { key: 'Escape' })
+    await waitFor(() => expect(document.querySelector('[data-slot="mobile-nav-drawer"]')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(menuButton))
+
+    const scopeButton = bar.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLButtonElement
+    expect(scopeButton).not.toBeNull()
+    scopeButton.focus()
+    fireEvent.click(scopeButton)
+    const openedFromScope = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
+    expect(openedFromScope).not.toBeNull()
+    fireEvent.keyDown(openedFromScope, { key: 'Escape' })
+    await waitFor(() => expect(document.querySelector('[data-slot="mobile-nav-drawer"]')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(scopeButton))
+  },
+)

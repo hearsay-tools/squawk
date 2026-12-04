@@ -1,4 +1,4 @@
-import { ChevronDownIcon, FolderIcon, MenuIcon, PlusIcon, SearchIcon, ShieldCheckIcon } from '@/components/design-icons'
+import { ChevronDownIcon, FolderIcon, LayersIcon, MenuIcon, PlusIcon, SearchIcon, ShieldCheckIcon } from '@/components/design-icons'
 
 import { ChevronLeftIcon } from 'lucide-react'
 import * as React from 'react'
@@ -246,6 +246,8 @@ export function AppShell({
   const activeItem = current?.to === '/reports' && !reportsAvailable ? null : current
   // The running and newest versions, as the footer chip and the drawer identity row show them.
   const release: ReleaseInfo = { version, latestVersion }
+  const scopedRepo = currentProjectId === null ? null : repo
+  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb)
 
   return (
     // The Sheet root renders no DOM of its own — it is the context that lets the top bar's menu
@@ -282,8 +284,8 @@ export function AppShell({
         }} />
 
         <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
-          <MobileTopBar title={activeItem?.label ?? 'Squawk'} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={repo} elsewhere={elsewhereSignal(mobileProjects, currentProjectId)} onTrigger={(button) => { mobileNavTrigger.current = button }} />
-          <DesktopBreadcrumb breadcrumb={breadcrumb} repo={currentProjectId === null ? null : repo} label={activeItem?.label} />
+          <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={elsewhereSignal(mobileProjects, currentProjectId)} onTrigger={(button) => { mobileNavTrigger.current = button }} />
+          <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
 
           {banner ? (
             <div data-slot="banner-slot" className="row-start-2">
@@ -769,18 +771,75 @@ function VersionChip({ version, latestVersion }: { version: string; latestVersio
   )
 }
 
-/** Mobile chrome (<md): the sidebar's replacement. Its menu button and project button open `MobileNavDrawer`. */
-function MobileTopBar({ title, pushed, repo, elsewhere, onTrigger }: {
-  title: string
+type MobileWorkspaceScopeInfo = {
+  scope: string
+  page: string
+}
+
+/** Fallback page labels for direct `<AppShell>` mounts on global routes without `breadcrumb`. */
+function globalRouteFallbackLabel(pathname: string): string | null {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (clean === '/tasks') return 'All tasks'
+  if (clean === '/activity') return 'Activity'
+  if (clean === '/tools') return 'Tools'
+  if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
+  return null
+}
+
+/** Resolve the mobile top bar's workspace scope on global routes (`currentProjectId === null`). */
+function mobileWorkspaceScope(
+  pathname: string,
+  currentProjectId: string | null,
+  breadcrumb: AppShellProps['breadcrumb'],
+): MobileWorkspaceScopeInfo | null {
+  if (currentProjectId !== null) return null
+  if (breadcrumb?.project) return { scope: breadcrumb.project, page: breadcrumb.page }
+  const fallback = globalRouteFallbackLabel(pathname)
+  return fallback ? { scope: 'Workspace', page: fallback } : null
+}
+
+/** Workspace scope trigger for global routes in `MobileTopBar`: opens `MobileNavDrawer` like the project picker. */
+function MobileWorkspaceScopeButton({ workspace, onTrigger }: {
+  workspace: MobileWorkspaceScopeInfo
+  onTrigger: (button: HTMLButtonElement) => void
+}) {
+  return (
+    <SheetTrigger asChild>
+      <button
+        type="button"
+        data-slot="mobile-workspace-scope"
+        aria-label={`Switch project: ${workspace.scope} · ${workspace.page}`}
+        onClick={(event) => onTrigger(event.currentTarget)}
+        className="flex h-tap min-w-0 flex-1 items-center justify-start gap-[10px] rounded-md text-start focus-visible:outline-2 focus-visible:outline-ring active:bg-muted/60"
+      >
+        <span aria-hidden="true" className="flex size-[28px] shrink-0 items-center justify-center rounded-[8px] border border-border bg-muted text-foreground">
+          <LayersIcon className="size-[15px]" />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[15px] leading-tight font-semibold text-foreground">{workspace.scope}</span>
+          <span data-slot="mobile-route-title" className="truncate text-xs leading-tight text-soft-foreground">{workspace.page}</span>
+        </span>
+        <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-soft-foreground" />
+      </button>
+    </SheetTrigger>
+  )
+}
+
+/** Mobile chrome (<md): the sidebar's replacement. Its menu button and scope control open `MobileNavDrawer`. */
+function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: {
+  label: string | undefined
   /** Non-null on a pushed screen (a task): the bar swaps its project chrome for back / title /
    *  actions. `onSlot` receives the element the routed view portals its content into. */
   pushed: { onSlot: (slot: HTMLElement | null) => void } | null
   repo: RepoChip | null
+  /** Global workspace scope on unscoped routes (`/tasks`, `/activity`, `/tools`, `/settings/global/*`). */
+  workspace: MobileWorkspaceScopeInfo | null
   /** The other projects' four counts summed; null while activity is unknown. */
   elsewhere: ProjectSignal | null
   onTrigger: (button: HTMLButtonElement) => void
 }) {
   if (pushed) return <PushedTopBar onSlot={pushed.onSlot} />
+  const routeTitle = label && label !== 'Squawk' ? label : null
   return (
     <header
       data-slot="mobile-top-bar"
@@ -806,7 +865,9 @@ function MobileTopBar({ title, pushed, repo, elsewhere, onTrigger }: {
             <MenuButtonPills elsewhere={elsewhere} />
           </Button>
         </SheetTrigger>
-        {repo ? (
+        {workspace ? (
+          <MobileWorkspaceScopeButton workspace={workspace} onTrigger={onTrigger} />
+        ) : repo ? (
           <SheetTrigger asChild>
             {/* No count, ever: a signal beside the project name would read as that project's. */}
             <button type="button" data-slot="mobile-project-picker" aria-label={`Switch project: ${repo.name}`}
@@ -823,11 +884,11 @@ function MobileTopBar({ title, pushed, repo, elsewhere, onTrigger }: {
             </button>
           </SheetTrigger>
         ) : null}
-        {title !== 'Squawk' ? (
+        {workspace ? null : routeTitle ? (
           // Beside a project the page title is redundant with the view itself, so it stays for
-          // screen readers only; with no project (global routes) it is the bar's label.
+          // screen readers only; with no project it is the bar's label.
           <span data-slot="mobile-route-title" className={cn('truncate text-[15px] font-semibold text-foreground', repo ? 'sr-only' : 'min-w-0 flex-1 pl-[8px]')}>
-            {title}
+            {routeTitle}
           </span>
         ) : repo ? null : <span className="flex-1" />}
         <Button

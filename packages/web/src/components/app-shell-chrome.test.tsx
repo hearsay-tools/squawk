@@ -91,16 +91,52 @@ describe('desktop breadcrumb', () => {
 })
 
 describe('mobile top bar title', () => {
-  it('keeps the route title beside a repo', () => {
+  it('keeps the route title beside a repo on project routes', () => {
     renderShell('/p/demo/skills', { repo: { name: 'demo', branch: 'main' } })
-    const title = slot('mobile-route-title', slot('mobile-top-bar') as HTMLElement)
+    const bar = slot('mobile-top-bar') as HTMLElement
+    expect(slot('mobile-project-picker', bar)?.textContent).toContain('demo')
+    expect(slot('mobile-project-picker', bar)?.textContent).toContain('main')
+    expect(slot('mobile-workspace-scope', bar)).toBeNull()
+    const title = slot('mobile-route-title', bar)
     expect(title?.textContent).toBe('Skills')
+    expect(title?.className).toContain('sr-only')
   })
 
-  it('renders no title beside a repo where no view is active', () => {
-    renderShell('/tools', { repo: { name: 'demo', branch: 'main' } })
+  it('renders no title beside a repo on a project route where no view is active', () => {
+    renderShell('/p/demo/new', { repo: { name: 'demo', branch: 'main' } })
     const bar = slot('mobile-top-bar') as HTMLElement
+    expect(slot('mobile-project-picker', bar)?.textContent).toContain('demo')
     expect(slot('mobile-route-title', bar)).toBeNull()
+  })
+
+  it.each([
+    ['/tasks', 'All tasks'],
+    ['/activity', 'Activity'],
+    ['/tools', 'Tools'],
+    ['/settings/global/projects', 'Settings'],
+  ])('shows workspace scope instead of repo and branch on global route %s', (entry, expectedTitle) => {
+    renderShell(entry, { repo: { name: 'demo', branch: 'main' } })
+    const bar = slot('mobile-top-bar') as HTMLElement
+    expect(slot('mobile-project-picker', bar)).toBeNull()
+    expect(bar.textContent).not.toContain('demo')
+    expect(bar.textContent).not.toContain('main')
+    const scope = slot('mobile-workspace-scope', bar)
+    expect(scope?.textContent).toContain('Workspace')
+    const title = slot('mobile-route-title', bar)
+    expect(title?.textContent).toBe(expectedTitle)
+    expect(title?.className).not.toContain('sr-only')
+    expect(sidebar().textContent).toContain('demo')
+  })
+
+  it('uses breadcrumb scope and page label on global routes when supplied', () => {
+    renderShell('/settings/global/projects', {
+      repo: { name: 'demo', branch: 'main' },
+      breadcrumb: { project: 'Workspace', page: 'Settings / Projects' },
+    })
+    const bar = slot('mobile-top-bar') as HTMLElement
+    expect(slot('mobile-project-picker', bar)).toBeNull()
+    expect(slot('mobile-workspace-scope', bar)?.textContent).toContain('Workspace')
+    expect(slot('mobile-route-title', bar)?.textContent).toBe('Settings / Projects')
   })
 })
 

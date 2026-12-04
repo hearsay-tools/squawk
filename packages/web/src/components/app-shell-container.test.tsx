@@ -1222,3 +1222,74 @@ describe('AppShellContainer with no boot project and zero projects (hearsay-tool
     })
   })
 })
+
+describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
+  const REGISTRY = {
+    projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop' }],
+    bootProject: 'cezar',
+    projectsDir: '/home/me/cezar/projects',
+  }
+  const HEALTH_WITH_BOOT = { ...HEALTH, bootProject: 'cezar' }
+
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  })
+
+  it.each([
+    ['/tasks', 'All tasks'],
+    ['/activity', 'Activity'],
+    ['/tools', 'Tools'],
+    ['/settings/global/projects', 'Settings / Projects'],
+  ])('shows workspace scope and opens the navigation drawer on global route %s', async (entry, expectedTitle) => {
+    serve({
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
+      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/run-summaries': [],
+      '/api/v1/p/cezar/run-summaries': [],
+      '/api/v1/p/shop/run-summaries': [],
+    })
+    renderShell(entry)
+
+    await waitFor(() => expect(versionChip()).not.toBeNull())
+    const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
+    expect(bar.querySelector('[data-slot="mobile-project-picker"]')).toBeNull()
+    expect(bar.textContent).not.toContain('cezar')
+    expect(bar.textContent).not.toContain('feat/cockpit')
+    const scope = bar.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLElement
+    expect(scope).not.toBeNull()
+    expect(scope.textContent).toContain('Workspace')
+    const title = bar.querySelector('[data-slot="mobile-route-title"]') as HTMLElement
+    expect(title.textContent).toBe(expectedTitle)
+    expect(title.className).not.toContain('sr-only')
+
+    // Desktop sidebar still carries the boot project.
+    expect(repoChip()?.textContent).toBe('cezar')
+
+    // Hamburger trigger still opens the project and global navigation drawer.
+    fireEvent.click(within(bar).getByRole('button', { name: /^Open projects/ }))
+    const drawer = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
+    expect(drawer).not.toBeNull()
+    expect(within(drawer).getByRole('link', { name: /cezar/ })).toBeTruthy()
+    expect(within(drawer).getByRole('link', { name: 'Global settings' })).toBeTruthy()
+  })
+
+  it('preserves the active project picker and branch on project-scoped routes', async () => {
+    serve({
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
+      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/run-summaries': [],
+      '/api/v1/p/cezar/run-summaries': [],
+      '/api/v1/p/shop/run-summaries': [],
+    })
+    renderShell('/p/cezar/')
+
+    await waitFor(() => expect(document.querySelector('[data-slot="mobile-project-picker"]')).not.toBeNull())
+    const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
+    expect(bar.querySelector('[data-slot="mobile-workspace-scope"]')).toBeNull()
+    const picker = bar.querySelector('[data-slot="mobile-project-picker"]') as HTMLElement
+    expect(picker.textContent).toContain('cezar')
+    expect(picker.textContent).toContain('feat/cockpit')
+  })
+})
