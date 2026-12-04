@@ -35,10 +35,11 @@ import { atContinue } from './launch-read-resolver.ts';
 import { pendingHumanAskSeq, hasPendingHumanAsk } from './pending-ask-facts.ts';
 import {
   boundAskSeqOfInput,
+  closeAsk,
   questionAnswerInputId,
   recordQuestionAnswerBinding,
-  retireQueuedAnswersForAsk,
   undeliveredQuestionAnswerId,
+  type AskCloseEvent,
 } from './pending-question-answer.ts';
 export { questionAnswerInputId };
 import type { RunMemory } from './run-memory.ts';
@@ -294,8 +295,8 @@ export class WorkerQuestions {
     const input: AgentInput = { id: this.undeliveredAnswerId(workerId, askSeq), parentRunId: workerId, source: 'lifecycle', purpose: 'undelivered-question', text, createdAt: new Date().toISOString() };
     try {
       enqueueAgentInput(run, input);
-      this.context.store.commitOutcome(workerId, { kind: 'charged', automaticWakes: spent }, { enqueue: [input] });
       recordQuestionAnswerBinding(this.context.store, workerId, input.id, askSeq);
+      this.context.store.commitOutcome(workerId, { kind: 'charged', automaticWakes: spent }, { enqueue: [input] });
     } catch (error) {
       console.warn(`[hsq] undelivered question answer not queued: ${error instanceof Error ? error.message : String(error)}`);
       this.closeQuestion(workerId, askSeq, 'undeliverable', reason);
@@ -325,16 +326,14 @@ export class WorkerQuestions {
    *  unread supervisor notices, the agent's wait shown for it and Squawk's human wait all go. */
   closeQuestion(workerId: string, askSeq: number, reason: QuestionCloseReason, detail?: string): void {
     if (this.context.store.transcriptFacts.transcriptFacts(workerId).pendingAsk?.seq !== askSeq) return;
-    // An answer accepted for it and not yet taken goes first, so no later turn reads it as an
-    // unrelated message, and the wait shown for it goes before the close (hearsay-tools/squawk#4797).
-    // A failed write leaves the question pending for the next sweep.
+    // The wait shown for it goes before the close (hearsay-tools/squawk#4797). A failed write
+    // leaves the question pending for the next sweep. The close retires every queued answer.
     try {
-      retireQueuedAnswersForAsk(this.context.store, (id, req) => this.host.retireUnreadParentQuestion(id, req), workerId, askSeq);
       this.retireQuestionNotice(workerId, askSeq);
       this.host.withdrawQuestionWaits(workerId, askSeq);
     } catch (error) { console.warn(`[hsq] worker question not closed: ${error instanceof Error ? error.message : String(error)}`); return; }
     if (detail) this.context.store.eventLog.appendEvent(workerId, { type: 'note', tone: 'warning', message: `Question not delivered to the parent: ${detail}.` });
-    this.context.store.eventLog.appendEvent(workerId, { type: 'human-ask-closed', askSeq, reason });
+    this.closeAsk(workerId, { type: 'human-ask-closed', askSeq, reason });
     this.host.withdrawSquawkHumanWaits(workerId);
     this.host.updatePendingHumanAsk(workerId, hasPendingHumanAsk(workerId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)));
   }
@@ -585,10 +584,16 @@ export class WorkerQuestions {
       console.warn(`[hsq] fallback question not superseded: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
-    this.context.store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq: ask.seq, reason: 'superseded' });
+    this.closeAsk(runId, { type: 'human-ask-closed', askSeq: ask.seq, reason: 'superseded' });
     this.host.withdrawSquawkHumanWaits(runId);
     this.host.updatePendingHumanAsk(runId, hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)));
     return true;
+  }
+
+  /** Close the task's ask, record which input closed it, and retire every other queued answer
+   *  to it (`closeAsk`, hearsay-tools/squawk#4779). */
+  closeAsk(taskId: string, close: AskCloseEvent): void {
+    closeAsk(this.context.store, (id, input) => this.retireUnreadParentQuestion(id, input), taskId, close);
   }
 
   /** An input its run no longer owes: the supervisor's unread copy of a question notice, or a

@@ -7,11 +7,15 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { uuidFrom } from '../core/uuid-from.ts';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { questionAnswerInputId, questionNoticeId } from './run/worker-questions.ts';
+import { askClosedEvent, recordQuestionAnswerBinding, type AskCloseEvent } from './run/pending-question-answer.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { delegatingParent, eventCheckpoint, manager, restart, semaphore, store, toolGenerationOf, until, work, worker } from './worker-wait-claude.testkit.ts';
 import { answered, askedPair, conversationOf, eventsOf, said, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';
 
 sealTestRunners();
+
+const saidCount = (runId: string, text: string) =>
+  eventsOf(runId, 'text').filter(event => String(event.text).includes(text)).length;
 
 describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-tools/squawk#4779)', { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
@@ -214,14 +218,17 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     const retiredFor = (runId: string, inputId: string) =>
       eventsOf(runId, 'question-answer-retired').filter(event => event.inputId === inputId);
 
-    const closeEventByPath: Record<Exclude<ClosePath, 'deletion'>, (askSeq: number) => { type: string; [key: string]: unknown }> = {
+    // The close each path's site writes, with its closing-input record; the queued answer under
+    // test never closed it. Written directly, it stands for a close whose cleanup has not run yet.
+    const closeByPath: Record<Exclude<ClosePath, 'deletion'>, (askSeq: number) => AskCloseEvent> = {
       'operator-answer': askSeq => ({ type: 'human-input-delivered', askSeq }),
-      'supervisor-answer': askSeq => ({ type: 'human-input-delivered', askSeq, source: 'parent' }),
+      'supervisor-answer': askSeq => ({ type: 'human-input-delivered', askSeq, source: 'parent', closingInputId: randomUUID() }),
       finish: askSeq => ({ type: 'human-ask-closed', askSeq, reason: 'finish' }),
       supersession: askSeq => ({ type: 'human-ask-closed', askSeq, reason: 'superseded' }),
       stop: askSeq => ({ type: 'human-ask-closed', askSeq, reason: 'worker-stopped' }),
       'restart-recovery': askSeq => ({ type: 'human-ask-closed', askSeq, reason: 'finish' }),
     };
+    const closeEventByPath = (path: Exclude<ClosePath, 'deletion'>, askSeq: number) => askClosedEvent(closeByPath[path](askSeq));
 
     const queueAnswerInput = async (f: Pair, answerKind: Exclude<AnswerKind, 'operator-queued'>): Promise<string> => {
       const now = new Date().toISOString();
@@ -259,7 +266,7 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
         store.updateRun(f.w.id, { autoResumeReason: 'usage-limit', autoResumeAt: f.w.createdAt });
         expect(manager.continueRun(f.w.id, { text: STALE_TEXT })).toEqual({ ok: true });
         const queuedId = store.getRun(f.w.id)!.continuationMessage!.id;
-        store.eventLog.appendEvent(f.w.id, closeEventByPath[closePath](askSeq));
+        store.eventLog.appendEvent(f.w.id, closeEventByPath(closePath, askSeq));
         manager.cancel(blocker.id);
         await until(() => !manager.isActive(blocker.id));
         if (closePath === 'restart-recovery') await restart(false, undefined, eventCheckpoint());
@@ -276,6 +283,7 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
         expect(manager.sendMessage(f.w.id, [{ type: 'text', text: 'mock:agent-echo Operator Answer B' }])).toBe(true);
         restoreCap();
         await until(() => said(f.w.id, 'Operator Answer B') && store.getRun(f.w.id)?.status === 'waiting');
+        expect(saidCount(f.w.id, 'Operator Answer B')).toBe(1);
         return;
       }
       if (closePath === 'stop') {
@@ -286,7 +294,7 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
         await until(() => said(f.w.id, 'After Stop') && store.getRun(f.w.id)?.status === 'waiting');
         return;
       }
-      store.eventLog.appendEvent(f.w.id, closeEventByPath[closePath](f.askSeq));
+      store.eventLog.appendEvent(f.w.id, closeEventByPath(closePath, f.askSeq));
       restoreCap();
       if (closePath === 'restart-recovery') { f.close(); await restart(false, undefined, eventCheckpoint()); }
       else manager.deliverConversationInput(f.w.id);
@@ -350,6 +358,57 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
       } finally {
         f.close();
       }
+    });
+  });
+
+  describe('restart before the agent reads the answer that closed the ask (hearsay-tools/squawk#4779)', () => {
+    const AGENT = agentInputSchema.shape.source.enum.agent;
+    const retiredFor = (runId: string, inputId: string) => eventsOf(runId, 'question-answer-retired').filter(event => event.inputId === inputId);
+
+    const legacyReply = (f: Awaited<ReturnType<typeof askedPair>>, id: string, text: string) => {
+      const requestId = uuidFrom(`worker-question:${f.w.id}:${f.askSeq}`);
+      if (!eventsOf(f.w.id, 'worker-question-routed').length) {
+        store.eventLog.appendEvent(f.w.id, { type: 'worker-question-routed', askSeq: f.askSeq, messageId: requestId, parentRunId: f.p.id });
+      }
+      return { id, source: AGENT, parentRunId: f.p.id, text, createdAt: new Date().toISOString(),
+        conversation: { senderRunId: f.p.id, recipientRunId: f.w.id, kind: 'reply' as const, requestId } };
+    };
+
+    it('replays the winning answer exactly once and retires the losing reply', async () => {
+      const f = await askedPair();
+      f.close();
+      // The state a live `hsq worker answer` delivery leaves when the session dies before the read:
+      // the winner delivered and awaiting its read, the ask closed with it as the closing input,
+      // and a losing legacy reply still queued for the same ask.
+      const winnerId = questionAnswerInputId(f.w.id, f.askSeq);
+      const loserId = randomUUID();
+      recordQuestionAnswerBinding(store, f.w.id, winnerId, f.askSeq);
+      store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []),
+        { id: winnerId, source: AGENT, parentRunId: f.p.id, text: 'mock:agent-echo Winning Answer', createdAt: new Date().toISOString() },
+        legacyReply(f, loserId, 'mock:agent-echo Losing Reply'),
+      ]);
+      store.commitOutcome(f.w.id, { kind: 'delivered', inputIds: [winnerId], at: new Date().toISOString(), awaitingRead: true });
+      store.eventLog.appendEvent(f.w.id, askClosedEvent({ type: 'human-input-delivered', askSeq: f.askSeq, source: 'parent', closingInputId: winnerId }));
+      await restart(false, undefined, eventCheckpoint());
+      await until(() => said(f.w.id, 'Winning Answer') && retiredFor(f.w.id, loserId).length === 1 && store.getRun(f.w.id)?.status === 'waiting');
+      expect(saidCount(f.w.id, 'Winning Answer')).toBe(1);
+      expect(retiredFor(f.w.id, winnerId)).toEqual([]);
+      expect(retiredFor(f.w.id, loserId)).toEqual([expect.objectContaining({ askSeq: f.askSeq, reason: 'stale_question' })]);
+      expect(said(f.w.id, 'Losing Reply')).toBe(false);
+    });
+
+    it('delivers a saved pre-E5 answer once when its closed ask has no closing-input record', async () => {
+      const f = await askedPair();
+      f.close();
+      // A pre-E5 `message reply` delivered and unread, its ask closed by a receipt with no record.
+      const winnerId = randomUUID();
+      store.commitAgentInputs(f.w.id, [...(store.getRun(f.w.id)?.agentInputs ?? []), legacyReply(f, winnerId, 'mock:agent-echo Winning Answer')]);
+      store.commitOutcome(f.w.id, { kind: 'delivered', inputIds: [winnerId], at: new Date().toISOString(), awaitingRead: true });
+      store.eventLog.appendEvent(f.w.id, { type: 'human-input-delivered', askSeq: f.askSeq, source: 'parent' });
+      await restart(false, undefined, eventCheckpoint());
+      await until(() => said(f.w.id, 'Winning Answer') && store.getRun(f.w.id)?.status === 'waiting');
+      expect(saidCount(f.w.id, 'Winning Answer')).toBe(1);
+      expect(retiredFor(f.w.id, winnerId)).toEqual([]);
     });
   });
 

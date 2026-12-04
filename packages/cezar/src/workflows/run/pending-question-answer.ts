@@ -69,10 +69,10 @@ export function boundAskSeqOfInput(store: RunStore, taskId: string, input: Agent
   const facts = store.transcriptFacts.transcriptFacts(taskId);
   const projected = boundAskSeqOfId(facts.projectionIds, input.id);
   if (projected !== undefined) return projected;
+  // A direct `hsq worker answer` input always has its binding: it is recorded before the input.
   const isLegacyReply = input.conversation?.kind === 'reply' && typeof input.conversation.requestId === 'string';
   const isUndelivered = input.purpose === 'undelivered-question';
-  const isDirectCandidate = input.source === 'agent' && !input.conversation;
-  if (!isLegacyReply && !isUndelivered && !isDirectCandidate) return undefined;
+  if (!isLegacyReply && !isUndelivered) return undefined;
   const events = store.eventLog.readEvents(taskId);
   if (isLegacyReply) {
     const requestId = input.conversation!.requestId!;
@@ -84,27 +84,76 @@ export function boundAskSeqOfInput(store: RunStore, taskId: string, input: Agent
     }
     return undefined;
   }
-  if (isUndelivered) {
-    for (const event of events) {
-      const ask = askOf(event);
-      if (ask && input.id === undeliveredQuestionAnswerId(taskId, ask.seq)) return ask.seq;
-    }
-    return -1;
-  }
   for (const event of events) {
     const ask = askOf(event);
-    if (ask && input.id === questionAnswerInputId(taskId, ask.seq)) return ask.seq;
+    if (ask && input.id === undeliveredQuestionAnswerId(taskId, ask.seq)) return ask.seq;
   }
   return undefined;
 }
 
-export function isBoundQuestionAnswer(store: RunStore, taskId: string, input: AgentInput): boolean {
-  return boundAskSeqOfInput(store, taskId, input) !== undefined;
+/** Which ask `input` answers: `open` goes through the answer seam only, never as an ordinary
+ *  message, wake or inbox claim. `closed` is the input that closed it, or one saved before closes
+ *  recorded their input, replayed as an ordinary message; a stale one the guard retires first. */
+export function questionAnswerState(store: RunStore, taskId: string, input: AgentInput): 'open' | 'closed' | undefined {
+  const boundAskSeq = boundAskSeqOfInput(store, taskId, input);
+  if (boundAskSeq === undefined) return undefined;
+  return boundAskSeq === pendingHumanAskSeq(store.transcriptFacts, taskId) ? 'open' : 'closed';
 }
 
-/** Delivery-time guard (hearsay-tools/squawk#4779): retire any undelivered queued question answer
- *  whose bound ask is no longer the task's open `pendingAsk`, recording one `question-answer-retired`
- *  outcome per retired input instead of delivering or folding it. */
+export function isOpenQuestionAnswer(store: RunStore, taskId: string, input: AgentInput): boolean {
+  const openAskSeq = pendingHumanAskSeq(store.transcriptFacts, taskId);
+  return openAskSeq !== undefined && boundAskSeqOfInput(store, taskId, input) === openAskSeq;
+}
+
+function askClosedPrefix(askSeq: number): string {
+  return `ask-closed:${askSeq}:`;
+}
+
+/** The input that closed `askSeq`, read from the close event's projection: an input ID, `null`
+ *  when the ask closed unanswered or by an input with no ID, or `undefined` when no close was
+ *  recorded (the ask is open, or it closed before closes recorded their input). */
+function closingInputOf(projectionIds: readonly string[], askSeq: number): string | null | undefined {
+  const prefix = askClosedPrefix(askSeq);
+  const match = projectionIds.find(id => id.startsWith(prefix));
+  return match === undefined ? undefined : match.slice(prefix.length) || null;
+}
+
+/** A queued answer to `askSeq` is stale when the ask closed and another input closed it
+ *  (hearsay-tools/squawk#4779). An open ask is never stale, nor is the input that closed it,
+ *  delivered, unread or replayed after a restart. An ask closed with no recorded closing input
+ *  (saved before the record existed) keeps its answer, which is delivered once as before. */
+function isStaleAnswer(projectionIds: readonly string[], openAskSeq: number | undefined, inputId: string, askSeq: number): boolean {
+  if (askSeq === openAskSeq) return false;
+  const closer = closingInputOf(projectionIds, askSeq);
+  return closer !== undefined && closer !== inputId;
+}
+
+export type AskCloseEvent =
+  | { type: 'human-input-delivered'; askSeq: number; source?: 'human' | 'parent' | 'cezar' | undefined; closingInputId?: string | undefined }
+  | { type: 'human-ask-closed'; askSeq: number; reason: 'finish' | 'superseded' | 'parent-stopped' | 'worker-stopped' | 'undeliverable' };
+
+/** The one on-close cleanup (hearsay-tools/squawk#4779): close the ask and record which input
+ *  closed it in the same transcript event, then retire every other queued answer to it. A crash
+ *  between the two leaves the record, so the guard on recovery or the next delivery retires them. */
+export function closeAsk(
+  store: RunStore,
+  retireInput: (taskId: string, inputId: string) => void,
+  taskId: string,
+  close: AskCloseEvent,
+): void {
+  store.eventLog.appendEvent(taskId, askClosedEvent(close));
+  retireStaleQueuedAnswers(store, retireInput, taskId);
+}
+
+/** The transcript event that closes the ask and carries its closing-input record. */
+export function askClosedEvent(close: AskCloseEvent): { type: string; askSeq: number; projectionId: string; [key: string]: unknown } {
+  const { closingInputId, ...event } = close.type === 'human-input-delivered' ? close : { ...close, closingInputId: undefined };
+  return { ...event, projectionId: `${askClosedPrefix(close.askSeq)}${closingInputId ?? ''}` };
+}
+
+/** The one stale-answer guard (hearsay-tools/squawk#4779): retire every unconsumed queued answer
+ *  that `isStaleAnswer` names, with one `question-answer-retired` outcome each, instead of
+ *  delivering or folding it. */
 export function retireStaleQueuedAnswers(
   store: RunStore,
   retireInput: (taskId: string, inputId: string) => void,
@@ -112,14 +161,17 @@ export function retireStaleQueuedAnswers(
 ): { retiredIds: string[]; run: RunRecord | undefined } {
   const run = store.getRun(taskId);
   if (!run?.agentInputs?.length) return { retiredIds: [], run };
+  const { projectionIds } = store.transcriptFacts.transcriptFacts(taskId);
   const openAskSeq = pendingHumanAskSeq(store.transcriptFacts, taskId);
   const retiredIds: string[] = [];
   for (const input of run.agentInputs) {
-    if (input.deliveredAt || input.consumedAt) continue;
+    // Delivered and not awaiting its read: the task holds it, and no replay follows.
+    if (input.consumedAt || (input.deliveredAt && !input.awaitingRead)) continue;
     const boundAskSeq = boundAskSeqOfInput(store, taskId, input);
-    if (boundAskSeq === undefined || boundAskSeq === openAskSeq) continue;
+    if (boundAskSeq === undefined || !isStaleAnswer(projectionIds, openAskSeq, input.id, boundAskSeq)) continue;
     retireInput(taskId, input.id);
-    if (!store.getRun(taskId)?.agentInputs?.some(entry => entry.id === input.id)) {
+    const after = store.getRun(taskId)?.agentInputs?.find(entry => entry.id === input.id);
+    if (!after || (input.awaitingRead && !after.awaitingRead)) {
       recordQuestionAnswerRetired(store, taskId, input.id, boundAskSeq);
       retiredIds.push(input.id);
     }
@@ -127,55 +179,39 @@ export function retireStaleQueuedAnswers(
   return { retiredIds, run: store.getRun(taskId) };
 }
 
-/** Eager cleanup used when `closeQuestion` closes an ask unanswered (hearsay-tools/cezarion#2410,
- *  hearsay-tools/squawk#4779): retires every unconsumed queued answer for `askSeq` and records one
- *  `question-answer-retired` outcome per retired input. */
-export function retireQueuedAnswersForAsk(
-  store: RunStore,
-  retireInput: (taskId: string, inputId: string) => void,
-  taskId: string,
-  askSeq: number,
-): void {
-  const run = store.getRun(taskId);
-  if (!run?.agentInputs?.length) return;
-  for (const input of run.agentInputs) {
-    if (input.consumedAt) continue;
-    if (boundAskSeqOfInput(store, taskId, input) !== askSeq) continue;
-    retireInput(taskId, input.id);
-    const after = store.getRun(taskId)?.agentInputs?.find(entry => entry.id === input.id);
-    if (!after || (Boolean(input.awaitingRead) && !after.awaitingRead)) {
-      recordQuestionAnswerRetired(store, taskId, input.id, askSeq);
-    }
-  }
-}
-
-/** Delivery-time guard for queued continuations (hearsay-tools/squawk#4779): returns true when
- *  `checkpoint` carries a queued answer (worker answer, legacy reply, or queued operator Continue)
- *  for an ask that is no longer open, retiring it with one recorded outcome before any session starts. */
+/** The same guard for a queued continuation: true when `checkpoint` opens with a stale answer
+ *  (or one already retired); it clears the checkpoint and records the outcome before any session
+ *  starts. Always runs the queued-input guard. */
 export function retireStaleAnswerContinuation(
   store: RunStore,
   retireInput: (taskId: string, inputId: string) => void,
   taskId: string,
   checkpoint: RunRecord['continuationMessage'],
 ): boolean {
-  const openAskSeq = pendingHumanAskSeq(store.transcriptFacts, taskId);
-  if (checkpoint) {
-    const answerId = checkpoint.agentInputId ?? checkpoint.id;
-    const input = checkpoint.agentInputId ? store.getRun(taskId)?.agentInputs?.find(entry => entry.id === checkpoint.agentInputId) : undefined;
-    const boundAskSeq = input
-      ? boundAskSeqOfInput(store, taskId, input)
-      : boundAskSeqOfId(store.transcriptFacts.transcriptFacts(taskId).projectionIds, answerId);
-    const alreadyRetired = checkpoint.agentInputId !== undefined && store.eventLog.hasProjection(taskId, questionAnswerRetiredProjectionId(checkpoint.agentInputId));
-    if (alreadyRetired || (boundAskSeq !== undefined && boundAskSeq !== openAskSeq)) {
-      // Clear continuationMessage before retiring so providerOwnsInboxInput releases checkpoint.agentInputId.
-      store.updateRun(taskId, { continuationMessage: undefined });
-      retireStaleQueuedAnswers(store, retireInput, taskId);
-      if (boundAskSeq !== undefined) recordQuestionAnswerRetired(store, taskId, answerId, boundAskSeq);
-      return true;
-    }
+  const stale = checkpoint !== undefined && staleContinuationAnswer(store, taskId, checkpoint);
+  if (stale) {
+    // Clear continuationMessage before retiring so providerOwnsInboxInput releases checkpoint.agentInputId.
+    store.updateRun(taskId, { continuationMessage: undefined });
+    if (stale.askSeq !== undefined) recordQuestionAnswerRetired(store, taskId, stale.answerId, stale.askSeq);
   }
   retireStaleQueuedAnswers(store, retireInput, taskId);
-  return false;
+  return Boolean(stale);
+}
+
+function staleContinuationAnswer(
+  store: RunStore,
+  taskId: string,
+  checkpoint: NonNullable<RunRecord['continuationMessage']>,
+): { answerId: string; askSeq: number | undefined } | false {
+  const answerId = checkpoint.agentInputId ?? checkpoint.id;
+  const { projectionIds } = store.transcriptFacts.transcriptFacts(taskId);
+  if (checkpoint.agentInputId !== undefined && store.eventLog.hasProjection(taskId, questionAnswerRetiredProjectionId(answerId))) {
+    return { answerId, askSeq: undefined };
+  }
+  const input = checkpoint.agentInputId ? store.getRun(taskId)?.agentInputs?.find(entry => entry.id === answerId) : undefined;
+  const askSeq = input ? boundAskSeqOfInput(store, taskId, input) : boundAskSeqOfId(projectionIds, answerId);
+  if (askSeq === undefined) return false;
+  return isStaleAnswer(projectionIds, pendingHumanAskSeq(store.transcriptFacts, taskId), answerId, askSeq) ? { answerId, askSeq } : false;
 }
 
 export type RoutedAnswer = { askSeq: number; source: QuestionAnswerSource; reply: AgentInput; text: string; state: ActiveRun | undefined; fallback: boolean };
@@ -286,13 +322,14 @@ function deliverSupervisorAnswer(
   const supervisorId = supervisorIdOf(run) ?? taskId;
   const isCezar = opts.source === 'cezar';
   const storedId = isCezar ? host.workerQuestions.undeliveredAnswerId(taskId, pendingSeq) : questionAnswerInputId(taskId, pendingSeq);
+  // The binding goes first: an answer input is never on the queue without the ask it answers.
+  recordQuestionAnswerBinding(context.store, taskId, storedId, pendingSeq);
   if (!run.agentInputs?.some(entry => entry.id === storedId)) {
     const input: AgentInput = isCezar
       ? { id: storedId, parentRunId: taskId, source: 'lifecycle', purpose: 'undelivered-question', text: opts.text, createdAt: new Date().toISOString() }
       : { id: storedId, source: 'agent', parentRunId: supervisorId, text: opts.text, createdAt: new Date().toISOString() };
     context.store.commitAgentInputs(taskId, [...(run.agentInputs ?? []), input]);
   }
-  recordQuestionAnswerBinding(context.store, taskId, storedId, pendingSeq);
   if (opts.answerInputId !== undefined) {
     const projectionId = `${answerInputBindingPrefix(opts.answerInputId)}${pendingSeq}`;
     if (!context.store.eventLog.hasProjection(taskId, projectionId)) {

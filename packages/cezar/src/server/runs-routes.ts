@@ -480,10 +480,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         ...(parsed.data.text.trim() ? [{ type: 'text', text: parsed.data.text } satisfies ContentBlock] : []),
       ];
       if (manager.sendMessage(id, content)) return c.json({ delivered: true });
+      // An answer bound to an ask is never stacked or deferred behind other input: the client
+      // answers through Continue with the same askSeq (hearsay-tools/squawk#4779).
+      if (parsed.data.askSeq !== undefined) return c.json({ error: 'session closed' }, 409);
 
       const currentRun = store.getRun(id);
       const stack = currentRun?.queuedMessages ?? [];
-      if (currentRun?.status === 'queued' && parsed.data.askSeq === undefined) {
+      if (currentRun?.status === 'queued') {
         if (stack.length >= MAX_QUEUED_MESSAGES) {
           return c.json({ error: `too many queued messages — ${MAX_QUEUED_MESSAGES} message limit` }, 400);
         }

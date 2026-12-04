@@ -563,6 +563,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cancelAutomaticAtCap: (id, waits) => modules.wakeAdmission.cancelAutomaticAtCap(id, waits),
     retireEmptyWake: id => modules.wakeAdmission.retireEmptyWake(id),
     retireQuestionNotice: (id, askSeq) => modules.workerQuestions.retireQuestionNotice(id, askSeq),
+    closeAsk: (id, close) => modules.workerQuestions.closeAsk(id, close),
   }, MAX_AUTO_CONTINUES);
   modules.runCancel = new RunCancel(context, modules.line, modules.workerExecutions, modules.waitEngine, modules.turnNudges, {
     active: host.active, cancel: id => host.cancel(id), isActive: id => host.isActive(id),

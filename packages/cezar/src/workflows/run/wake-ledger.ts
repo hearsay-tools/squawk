@@ -11,7 +11,7 @@ interface ConversationWakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
   countAutomaticWakes(runId: string, beforeHumanReset?: { spent: number }): number;
   providerOwnsInboxInput(runId: string, inputId: string): boolean;
-  isQuestionAnswer?: (runId: string, input: AgentInput) => boolean;
+  questionAnswerState?: (runId: string, input: AgentInput) => 'open' | 'closed' | undefined;
 }
 
 interface WakeReads {
@@ -75,9 +75,14 @@ export function pendingConversationWakes(run: RunRecord, reads: ConversationWake
   // Past the automatic-wake budget a peer message wakes nothing: it stays queued for the next
   // turn (spec 2026-10-27-task-communication-protocol § 8, `holdPeerWakesAtCap`).
   const spent = reads.countAutomaticWakes(run.id, beforeHumanReset) >= MAX_AUTO_CONTINUES;
-  return (run.agentInputs ?? []).filter(input => { return (!!input.conversation || (input.source === 'lifecycle' && !named.has(input.id))) &&
-    !input.deliveredAt && !hasLiveInboxClaim(input) && !(spent && chargesBudgetMessage(input)) &&
-    !owed.has(input.id) && input.id !== answer?.id && !reads.isQuestionAnswer?.(run.id, input) && !reads.providerOwnsInboxInput(run.id, input.id); });
+  return (run.agentInputs ?? []).filter(input => {
+    if (input.deliveredAt || owed.has(input.id) || input.id === answer?.id || hasLiveInboxClaim(input) || (spent && chargesBudgetMessage(input))) return false;
+    // An answer to the open ask goes through the answer seam; one to a closed ask (replayed after
+    // a restart before its read) is an ordinary message (hearsay-tools/squawk#4779).
+    const answerState = reads.questionAnswerState?.(run.id, input);
+    return answerState !== 'open' && (!!input.conversation || answerState === 'closed' || (input.source === 'lifecycle' && !named.has(input.id))) &&
+      !reads.providerOwnsInboxInput(run.id, input.id);
+  });
 }
 
 /** The sources of an owed wake, in delivery order, each read only when called: each resolved

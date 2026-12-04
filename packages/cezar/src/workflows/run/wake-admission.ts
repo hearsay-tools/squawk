@@ -25,7 +25,7 @@ import type { WakeRetries } from './wake-retries.ts';
 import type { RunLine } from './run-line.ts';
 import type { InboxClaims } from './inbox-claims.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { isBoundQuestionAnswer } from './pending-question-answer.ts';
+import { questionAnswerState } from './pending-question-answer.ts';
 import type { HumanWaits } from './human-waits.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 
@@ -327,7 +327,7 @@ export class WakeAdmission {
       routedAnswer: id => this.routedAnswer(id),
       countAutomaticWakes: (id, budget) => this.host.countAutomaticWakes(id, budget),
       providerOwnsInboxInput: (id, inputId) => this.host.inboxClaims.providerOwnsInboxInput(id, inputId),
-      isQuestionAnswer: (id, input) => isBoundQuestionAnswer(this.context.store, id, input),
+      questionAnswerState: (id, input) => questionAnswerState(this.context.store, id, input),
     }, this.maxAutoContinues, beforeHumanReset);
   }
 

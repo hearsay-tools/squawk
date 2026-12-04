@@ -492,4 +492,37 @@ describe('the gate verifies before it refuses', () => {
     expect(await contRes.json()).toMatchObject({ code: 'stale_question' });
     expect(continueRunSpy).not.toHaveBeenCalled();
   });
+
+  it('never queues or defers an ask-bound message the session did not take; an unbound one still queues (hearsay-tools/squawk#4779)', async () => {
+    const enqueueMessage = vi.fn(() => ({ id: 'queued-1', text: 'queued' }));
+    const deferMessage = vi.fn(() => true);
+    const app = createApp({
+      home: testHome(), repoRoot, store, version: 'test',
+      manager: { startRun, sendMessage: vi.fn(() => false), enqueueMessage, deferMessage } as unknown as RunManager,
+      providerAuth: providerAuth(),
+      workspaceConfig: memoryWorkspaceConfig([]),
+    });
+    const run = store.createRun({
+      title: 'Queued', workflow: 'quick-task', task: 'Queued', runner: 'claude',
+      steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+    });
+    setRunStatus(store, run.id, RUN_STATUS.queued, { currentStepId: 'task' });
+    const ask = store.eventLog.appendEvent(run.id, {
+      type: 'ask.requested', requestId: 'req-q', questions: [{ header: 'Pick', question: 'Which?' }],
+    });
+    const post = (body: object) => apiRequest(app, `/api/v1/runs/${run.id}/messages`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    const bound = await post({ text: 'Operator answer', askSeq: ask.seq });
+    expect(bound.status).toBe(409);
+    expect(await bound.json()).toEqual({ error: 'session closed' });
+    expect(enqueueMessage).not.toHaveBeenCalled();
+    expect(deferMessage).not.toHaveBeenCalled();
+
+    const unbound = await post({ text: 'Ordinary steering' });
+    expect(unbound.status).toBe(200);
+    expect(await unbound.json()).toMatchObject({ queued: true });
+    expect(enqueueMessage).toHaveBeenCalledTimes(1);
+  });
 });

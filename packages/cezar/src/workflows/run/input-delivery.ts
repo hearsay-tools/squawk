@@ -36,7 +36,7 @@ import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { executeAnswerPendingQuestion, isBoundQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
+import { executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
@@ -433,14 +433,14 @@ export class InputDelivery {
       this.host.queueWaitWake(runId);
       return;
     }
-    const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id, input => isBoundQuestionAnswer(this.context.store, runId, input)) : undefined;
+    const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
     const session = state.liveSession.session;
     const content = [{ type: 'text' as const, text }, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : [])];
     const delivered = [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])];
     const opensTurn = state.boundary.atTurnBoundary === session;
     if (!handToTransport(state, session, delivered, wire => wire.sendMessage(content))) return;
     state.inputState.markTurnOpeners(delivered, opensTurn);
-    this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq, source });
+    this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source, closingInputId: reply.id });
     this.host.workerQuestions.retireQuestionNotice(runId, askSeq);
     inputReceipts.commitRoutedAnswer(this.context, runId, state, { askSeq, delivered: [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])] }, fallback, this.maxAutoContinues);
     // Spend the answer's admission now so later messages can steer before its turn ends.
@@ -802,7 +802,6 @@ export class InputDelivery {
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
     run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
-    run = this.retireStaleAnswers(runId) ?? run;
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
     // and messages; one pending mid-turn (a native ask) takes nothing until its turn ends.
     const askPending = this.questionPending(runId, state, run);
@@ -950,10 +949,9 @@ export class InputDelivery {
       ? [...expanded, pastedAttachmentsNote(persisted)]
       : expanded.length ? expanded : [{ type: 'text', text: 'The user attached a document, but it could not be saved. Ask them to attach it again before discussing its contents.' }];
     const answeringAskSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
-    const current = this.retireStaleAnswers(runId);
     // An answer opening a turn carries held conversation messages after the answer (never queued question answers).
     const bundle = answeringAskSeq !== undefined && state.boundary.atTurnBoundary === state.liveSession.session
-      ? pendingConversationBatch(current, state, input => formatAgentInput(input, this.context.store.conversations), undefined, input => isBoundQuestionAnswer(this.context.store, runId, input)) : undefined;
+      ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), undefined, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
     // Human input answers all human waits. Agent input gets its footer in submitAgentInput.
     const footer = openWaitsFooter((this.context.store.getRun(runId)?.waits ?? []).filter(wait => !waitPolicyForWait(wait).userAnswers));
     const deliverable = [...attached, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : []),
@@ -978,7 +976,7 @@ export class InputDelivery {
     // A human message starts a fresh completion cycle (hearsay-tools/cezarion#1301).
     startCompletionCycle(state);
     if (answeringAskSeq !== undefined) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq });
+      this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId });
       this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
     }
     inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
