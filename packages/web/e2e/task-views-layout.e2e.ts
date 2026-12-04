@@ -58,12 +58,18 @@ it('renders assigned task flows at 1440 Wide, 402 and 360 in both themes without
     ['automations', scoped('/automations'), '[data-route="automations"] [data-slot="automation-card"]'],
     ['editor', scoped(`/automations/${automationId}`), '#automation-name'],
   ]
+  const projectHeights = new Map<string, number[]>()
   for (const width of [1440, 402, 360]) for (const theme of ['light', 'dark']) for (const [name, path, selector] of pages) {
     browser.goto(base + path)
     browser.waitForFunction(`document.querySelector('${selector}') !== null`)
     prepare(width, theme)
     const visualTarget = name === 'project' ? '[data-route="tasks"]' : selector
     settleVisual(browser, visualTarget, { theme, width: 'wide', idle: true })
+    if (width === 1440 && (name === 'project' || name === 'global')) {
+      const heights = browser.evaluate<number[]>(`['fixture-A', 'fixture-B'].map(id => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]').getBoundingClientRect().height)`)
+      if (name === 'project') projectHeights.set(theme, heights)
+      else expect(heights).toEqual(projectHeights.get(theme))
+    }
     expect(browser.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
     if (name === 'editor') expect(browser.evaluate(`document.querySelector('.automation-editor [data-slot="switch"]').getBoundingClientRect().right <= innerWidth`)).toBe(true)
     browser.screenshot(join(artifacts, `${name}-${width}-${theme}.png`))

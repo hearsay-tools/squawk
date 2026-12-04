@@ -129,6 +129,29 @@ describe('TaskTable', () => {
     expect(Number.parseFloat(table.style.minWidth)).toBeGreaterThanOrEqual(900)
   })
 
+  it('keeps global project and tags on the desktop metadata line, below the title', () => {
+    const item = globalTaskToTaskModel({
+      task: {
+        run: { ...makeRun(), projectId: 'squawk' },
+        project: undefined,
+        projectName: 'squawk',
+        tags: ['frontend', 'a-long-secondary-label'],
+      },
+      runners: RUNNERS_RESPONSE,
+      now,
+    })
+    const { container } = renderWithRouter(
+      <TaskTable items={[item]} density="table" now={now} scopedLinks={false} showProject liveUsageSource="snapshot" />,
+    )
+    const meta = container.querySelector('[data-slot="task-meta-line"]')!
+    const project = container.querySelector('[data-slot="task-project"]')!
+    expect(meta.contains(project)).toBe(true)
+    expect(meta.querySelectorAll('[data-slot="task-tag"]')).toHaveLength(2)
+    expect(meta.className).toContain('flex-nowrap')
+    expect(meta.className).toContain('whitespace-nowrap')
+    expect(container.querySelector('[data-task-control="title"]')!.parentElement!.contains(project)).toBe(false)
+  })
+
   it('renders card density with project badge and pinning for Global Tasks', () => {
     const onTogglePin = vi.fn()
     const globalItem = globalTaskToTaskModel({
