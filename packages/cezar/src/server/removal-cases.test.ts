@@ -90,7 +90,7 @@ describe('removal cases on a real repository', () => {
 
     failing.cleanup = false;
     const retried = await request(`/runs/${id}`, 'DELETE');
-    expect([retried.status, await retried.json()]).toEqual([200, { deleted: true }]);
+    expect([retried.status, await retried.json()]).toEqual([200, { id, state: 'complete', removedWorktree: true, removedHistory: true }]);
     expect(store.getRun(id)).toBeUndefined();
   });
 

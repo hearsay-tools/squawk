@@ -10,7 +10,6 @@ import {
   TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS,
   TASK_WAIT_HTTP_MAX_IDS,
   TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
-  taskWaitHttpForSchema,
   taskWaitHttpModeSchema,
 } from '@open-mercato/cezar-contract/task-wait';
 import { z } from 'zod';
@@ -117,7 +116,7 @@ const taskWaitInputSchema = z.object({
   project: nonEmptyString,
   ids: z.array(nonEmptyString).min(1).max(TASK_WAIT_HTTP_MAX_IDS),
   mode: taskWaitHttpModeSchema.optional(),
-  for: z.array(taskWaitHttpForSchema).min(1).max(2).optional(),
+  for: z.array(z.enum(['attention', 'settled'])).min(1).max(2).optional(),
   timeoutSeconds: z.number().int().min(1).max(MAX_WAIT_TIMEOUT_SECONDS).optional(),
 }).strict().superRefine((args, ctx) => {
   if (args.mode === 'one' && args.ids.length !== 1) {

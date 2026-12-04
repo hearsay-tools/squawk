@@ -58,7 +58,7 @@ export type ProjectRunManager = Pick<RunManager,
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
   | 'previewHost' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
-  | 'registerRequestWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
+  | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
   | 'setLaunchSession' | 'setSkillCatalog' | 'setToolService' | 'setWorkerWorkspaces'

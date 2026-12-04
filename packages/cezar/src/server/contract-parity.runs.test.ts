@@ -28,7 +28,9 @@ import type {
   runCommitsResponseSchema,
   runRecordSchema,
   runSummarySchema,
+  taskResultAcknowledgeResponseSchema,
   taskResultSchema,
+  taskSummaryPageSchema,
   taskWaitHttpResponseSchema,
 } from '@open-mercato/cezar-contract';
 import type { AppType } from './app-type.ts';
@@ -88,6 +90,8 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
   type CreatePr201 = InferResponseType<Run['pr']['$post'], 201>;
   type RemoveWorktree200 = InferResponseType<Run['remove-worktree']['$post'], 200>;
   type RunResult200 = InferResponseType<Run['result']['$get'], 200>;
+  type RunResultAck200 = InferResponseType<Run['result']['acknowledge']['$post'], 200>;
+  type RunSummary200 = InferResponseType<Run['summary']['$get'], 200>;
   type RunsWait200 = InferResponseType<Runs['wait']['$post'], 200>;
   type DeleteRun200 = InferResponseType<Run['$delete'], 200>;
 
@@ -145,6 +149,8 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
     Assert<Exact<z.infer<typeof gitPushResponseSchema>, GitPush200>>,
     Assert<Exact<z.infer<typeof removeWorktreeResponseSchema>, RemoveWorktree200>>,
     Assert<Exact<z.infer<typeof taskResultSchema>, RunResult200>>,
+    Assert<Exact<z.infer<typeof taskResultAcknowledgeResponseSchema>, RunResultAck200>>,
+    Assert<Exact<z.infer<typeof taskSummaryPageSchema>, RunSummary200>>,
     Assert<Exact<z.infer<typeof taskWaitHttpResponseSchema>, RunsWait200>>,
   ];
 
