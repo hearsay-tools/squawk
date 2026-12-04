@@ -1,0 +1,24 @@
+---
+name: campaign
+description: Orchestrate a batch or epic of parallel worker PRs with hot-file collision checks, review rounds, landing gates, and safe teardown checkpoints.
+---
+
+# Campaign orchestration
+
+## Core loop
+Admit scoped items -> Schedule (default max 4 concurrent workers, 1-min stagger) -> Dispatch isolated workers -> Review -> Land via `land-pr` -> Release/Refill -> Close. Coordinator owns tracker claims (`in-progress` + assignee).
+
+## Hot-file collision & scheduling
+- Two queued items touching the same file may run/release together only after checking: (1) path collision, (2) disposable-clone trial rebase onto base, (3) `git diff --unified=0` hunk interval intersection, and (4) semantic dependency check.
+- Priority / predecessor order when two items touch the same file: an existing open PR takes predecessor priority over a later schedule slot.
+- **Never rebase a live worker's branch.** Wait for it to settle or schedule the successor after it lands.
+
+## Teardown & checkpoints
+- Order: settle -> collect -> checkpoint (if unmerged/dirty) -> destroy.
+- Before running `hsq worker destroy` on any worker with unmerged local commits or dirty files, create and verify a checkpoint: save a git ref (`git update-ref`), `git bundle create`, `git diff --binary`, and `tar` of untracked files, then verify restore in a temporary clone. Retain checkpoints until owner disposition.
+- Delete remote branches only for merged PRs. Confirm process cwd and argv before killing any suspected orphan process.
+
+## Epic mode & review rules
+- Separate planner from phase coordinator; `cezar_ask` is non-relayable, so only the root actor asks the owner.
+- Cleanup PRs are behavior-neutral (verbatim moves; never drop doc comments or pad lines; boundary mutants are never equivalent).
+- Feature PRs require preserved guarantees, shipped-default safety per slice, and required case tables.
