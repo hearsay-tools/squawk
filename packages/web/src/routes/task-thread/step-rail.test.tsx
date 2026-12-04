@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import type { RunStatus, StepState, StepStatus } from '@open-mercato/cezar-api-client'
 
-import { activeStepIndex, railProgress, railSteps, railVisual, StepRail, type RailRun, type RailVisual } from './step-rail'
+import { activeStepIndex, railProgress, railSteps, railVisual, StepRail, workflowStages, type RailRun, type RailVisual } from './step-rail'
 
 afterEach(cleanup)
 
@@ -242,5 +242,43 @@ describe('railSteps — a live run draws only its current turn as running', () =
   it('a later workflow step still to run stays pending', () => {
     const steps = [step('task', 'waiting'), step('continue-1', 'running'), step('verify', 'pending')]
     expect(statuses({ status: RUN_STATUS.running, currentStepId: 'continue-1', steps })).toEqual(['done', 'running', 'pending'])
+  })
+})
+
+describe('workflowStages — a Continue is a turn of the step it continues', () => {
+  const turn = (id: string, status: StepStatus, continues?: string) =>
+    step(id, status, { synthetic: 'continuation', ...(continues ? { continuesStepId: continues } : {}) })
+  const shape = (steps: StepState[]) => workflowStages(steps).map(stage => [stage.step.id, stage.step.status, stage.turns.map(item => item.id)])
+
+  it('leaves a workflow with no Continue as it is', () => {
+    expect(shape([step('plan', STEP_STATUS.done), step('task', STEP_STATUS.running)])).toEqual([
+      ['plan', STEP_STATUS.done, ['plan']], ['task', STEP_STATUS.running, ['task']],
+    ])
+  })
+
+  it('groups each Continue under its step, which takes the status of its latest turn', () => {
+    expect(shape([
+      step('plan', STEP_STATUS.done), step('task', STEP_STATUS.done),
+      turn('c1', STEP_STATUS.done, 'plan'), turn('c2', STEP_STATUS.failed, 'task'), turn('c3', STEP_STATUS.running, 'plan'),
+    ])).toEqual([
+      ['plan', STEP_STATUS.running, ['plan', 'c1', 'c3']], ['task', STEP_STATUS.failed, ['task', 'c2']],
+    ])
+  })
+
+  it('a Continue that names no step, or a step that is gone, joins the last agent step before it', () => {
+    const check = step('verify', STEP_STATUS.done, { kind: STEP_KIND.check })
+    expect(shape([step('plan', STEP_STATUS.done), step('task', STEP_STATUS.done), check, turn('c1', STEP_STATUS.done), turn('c2', STEP_STATUS.running, 'gone')])).toEqual([
+      ['plan', STEP_STATUS.done, ['plan']], ['task', STEP_STATUS.running, ['task', 'c1', 'c2']], ['verify', STEP_STATUS.done, ['verify']],
+    ])
+  })
+
+  it('with no agent step before it, such a Continue joins the stage before it', () => {
+    expect(shape([step('verify', STEP_STATUS.done, { kind: STEP_KIND.check }), turn('c1', STEP_STATUS.running)])).toEqual([
+      ['verify', STEP_STATUS.running, ['verify', 'c1']],
+    ])
+  })
+
+  it('a Continue with no step before it stands alone', () => {
+    expect(shape([turn('c1', STEP_STATUS.running)])).toEqual([['c1', STEP_STATUS.running, ['c1']]])
   })
 })

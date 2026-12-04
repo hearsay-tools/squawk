@@ -222,12 +222,46 @@ describe('ActivityBoard — workflow track', () => {
     expect(rows().map(row => row.querySelector('[data-slot="step-meta"]')!.textContent)).toEqual(['agent · 5m', 'agent · ×2', 'check'])
   })
 
-  it.each([
-    ['one step', [step('only', STEP_STATUS.running)]],
-    ['seven steps', Array.from({ length: 7 }, (_, index) => step(`s${index}`, STEP_STATUS.pending))],
-  ])('lists %s downward, with no line', (_name, list) => {
-    renderBoard(run({ steps: list }))
+  it('lists seven steps downward, with no line', () => {
+    renderBoard(run({ steps: Array.from({ length: 7 }, (_, index) => step(`s${index}`, STEP_STATUS.pending)) }))
     expect(slot('step-rail')!.dataset.layout).toBe('list')
     expect(lines()).toHaveLength(0)
+  })
+
+  it('draws no track for a workflow of one step: the status line names it', () => {
+    renderBoard(run({ steps: [step('only', STEP_STATUS.running)] }))
+    expect(slot('step-rail')).toBeNull()
+    expect(slot('run-activity-step')!.textContent).toBe('Step only')
+  })
+
+  describe('a Continue is a turn of its step, not a step', () => {
+    const turn = (id: string, status: StepState['status'], continues: string, extra: Partial<StepState> = {}) =>
+      step(id, status, { name: 'Continue', synthetic: 'continuation', continuesStepId: continues, ...extra })
+
+    it('a one-step workflow counts turns, with no track', () => {
+      renderBoard(run({
+        currentStepId: 'c2',
+        steps: [step('only', STEP_STATUS.done), turn('c1', STEP_STATUS.done, 'only'), turn('c2', STEP_STATUS.running, 'only')],
+      }))
+      expect(slot('step-rail')).toBeNull()
+      expect(slot('run-activity-step')!.textContent).toBe('Step only · turn 3')
+      expect(hero().getByText('3 turns')).toBeTruthy()
+    })
+
+    it('a longer workflow keeps its steps, and the continued step is the active one', () => {
+      renderBoard(run({
+        currentStepId: 'c1',
+        steps: [
+          step('plan', STEP_STATUS.done, { startedAt: at, finishedAt: '2026-09-06T10:05:00.000Z' }),
+          step('task', STEP_STATUS.done),
+          turn('c1', STEP_STATUS.running, 'plan', { startedAt: '2026-09-06T10:10:00.000Z', finishedAt: '2026-09-06T10:12:00.000Z' }),
+        ],
+      }))
+      expect(rows().map(row => row.querySelector('[data-slot="step-name"]')!.textContent)).toEqual(['Step plan', 'Step task'])
+      expect(rows().map(row => row.dataset.visual)).toEqual(['active', 'done'])
+      expect(rows()[0]!.querySelector('[data-slot="step-meta"]')!.textContent).toBe('agent · 7m · 2 turns')
+      expect(slot('run-activity-step')!.textContent).toBe('Step 1 of 2 · Step plan · turn 2')
+      expect(hero().getByText('1 of 2 steps done')).toBeTruthy()
+    })
   })
 })

@@ -13,8 +13,8 @@ import { clockOf, fullTimeOf, span } from '@/routes/activity/activity-format'
 
 import { AutomationOrigin, WorkflowGlyph, activeWorkflowStep, statusTone, type SessionActivity } from './run-activity-dock'
 import { WorkerWaitDetails, hasWorkerWaitDetails } from './run-relationships'
-import { RunWaitDetails, hasWaitDetails } from './run-waits'
-import { stepGlyph, type StepGlyph } from './step-rail'
+import { ActivityWaits } from './activity-waits'
+import { stepGlyph, workflowStages, type StepGlyph, type WorkflowStage } from './step-rail'
 
 import './activity-board.css'
 
@@ -46,8 +46,11 @@ export function ActivityHero({ run, activity, className }: { run: ApiRun; activi
   // so the first error in the list can be an old one.
   const failedStep = run.status === 'failed' ? (active?.step.error ? active.step : [...(active?.steps ?? [])].reverse().find(step => step.error)) : undefined
   const workerWait = hasWorkerWaitDetails(run)
+  // A Continue is a turn of the step it continues, so the card counts workflow steps and turns.
+  const stages = workflowStages(active?.steps ?? [])
+  const stageIndex = active ? stages.findIndex(stage => stage.turns.includes(active.step)) : -1
   // A finished run has no current step; the Workflow tile counts its steps.
-  const step = run.status === 'done' ? undefined : active
+  const stage = run.status === 'done' ? undefined : stages[stageIndex]
   return (
     <section
       data-slot="run-activity-status-row"
@@ -60,29 +63,28 @@ export function ActivityHero({ run, activity, className }: { run: ApiRun; activi
           <div className="min-w-0 flex-[1_1_14rem]">
             <p data-slot="run-activity-status" className={cn('text-[20px] leading-7 font-semibold break-words', statusTone(activity))}>{activity.statusText}</p>
             <p className="text-[13px] text-muted-foreground">
-              {step ? <span data-slot="run-activity-step">Step {step.index + 1} of {step.steps.length} · {step.step.name}</span> : null}
-              {step && line.nextCheck ? ' · ' : null}
+              {stage ? <span data-slot="run-activity-step">{stepSentence(stages, stageIndex)}</span> : null}
+              {stage && line.nextCheck ? ' · ' : null}
               {line.nextCheck ? <span data-slot="run-activity-next-check">Next check <time dateTime={line.nextCheck.at}>{line.nextCheck.text}</time></span> : null}
             </p>
           </div>
           <Elapsed run={run} now={now} />
         </div>
-        {hasWaitDetails(run) || workerWait || failedStep ? (
-          <div data-slot="activity-hero-note" className="flex min-w-0 flex-col gap-2.5 rounded-lg bg-muted/60 px-3 py-2.5 text-[13px] text-muted-foreground [&_[data-slot=open-waits]]:gap-2.5">
-            {failedStep ? (
-              <p data-slot="activity-step-error" className="flex min-w-0 items-start gap-2 [overflow-wrap:anywhere]">
-                <CircleXIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-danger" />
-                <span className="line-clamp-4 min-w-0" title={failedStep.error}><span className="font-medium text-foreground">{failedStep.name}:</span> {failedStep.error}</span>
-              </p>
-            ) : null}
-            <RunWaitDetails run={run} />
-            {workerWait ? <WorkerWaitDetails run={run} /> : null}
-          </div>
-        ) : null}
-        {active ? <WorkflowTrack steps={active.steps} runStatus={run.status} now={now} /> : null}
+        <ActivityWaits
+          run={run}
+          lead={failedStep ? (
+            <p data-slot="activity-step-error" className="flex min-w-0 items-start gap-2 [overflow-wrap:anywhere]">
+              <CircleXIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-danger" />
+              <span className="line-clamp-4 min-w-0" title={failedStep.error}><span className="font-medium text-foreground">{failedStep.name}:</span> {failedStep.error}</span>
+            </p>
+          ) : undefined}
+        >
+          {workerWait ? <WorkerWaitDetails run={run} /> : null}
+        </ActivityWaits>
+        {stages.length > 1 ? <WorkflowTrack stages={stages} runStatus={run.status} now={now} /> : null}
         <AutomationOrigin run={run} available={activity.automations} />
       </div>
-      <HeroTiles run={run} activity={activity} steps={active?.steps ?? []} />
+      <HeroTiles run={run} activity={activity} stages={stages} />
     </section>
   )
 }
@@ -122,17 +124,30 @@ function Elapsed({ run, now }: { run: ApiRun; now: number }) {
   )
 }
 
+/** `Step 2 of 4 · Implement · turn 3`. A workflow of one step has no position to name; a step that
+ *  ran once has no turn to count. */
+function stepSentence(stages: WorkflowStage[], index: number): string {
+  const { step, turns } = stages[index]!
+  return [
+    ...(stages.length > 1 ? [`Step ${index + 1} of ${stages.length}`] : []),
+    step.name,
+    ...(turns.length > 1 ? [`turn ${turns.length}`] : []),
+  ].join(' · ')
+}
+
 /**
  * The workflow as a track: each step's glyph in the `StepRail` state language, joined by a line
  * that is solid behind a finished step and marches into the running one. In a card narrower than
- * `42rem`, with one step, or with more than `TRACK_MAX_STEPS` steps, the steps list downward.
+ * `42rem`, or with more than `TRACK_MAX_STEPS` steps, the steps list downward. A workflow of one
+ * step draws no track: the status line already names the step. A Continue is a turn of its step,
+ * never a step of the track.
  */
-function WorkflowTrack({ steps, runStatus, now }: { steps: StepState[]; runStatus: ApiRun['status']; now: number }) {
-  const wide = steps.length > 1 && steps.length <= TRACK_MAX_STEPS
-  const glyphs = steps.map(step => stepGlyph(step.status, runStatus))
+function WorkflowTrack({ stages, runStatus, now }: { stages: WorkflowStage[]; runStatus: ApiRun['status']; now: number }) {
+  const wide = stages.length <= TRACK_MAX_STEPS
+  const glyphs = stages.map(stage => stepGlyph(stage.step.status, runStatus))
   return (
     <ol data-slot="step-rail" data-layout={wide ? 'track' : 'list'} aria-label="Workflow steps" className={cn('flex min-w-0 flex-col gap-1.5', wide && '@2xl:flex-row @2xl:gap-0')}>
-      {steps.map((step, index) => {
+      {stages.map(({ step, turns }, index) => {
         const next = glyphs[index + 1]
         return (
           <li
@@ -153,7 +168,7 @@ function WorkflowTrack({ steps, runStatus, now }: { steps: StepState[]; runStatu
               >
                 {step.name}
               </span>
-              <span data-slot="step-meta" className="min-w-0 shrink-0 truncate text-xs text-soft-foreground tabular-nums">{stepMeta(step, glyphs[index]!, now)}</span>
+              <span data-slot="step-meta" className="min-w-0 shrink-0 truncate text-xs text-soft-foreground tabular-nums">{stepMeta(turns, glyphs[index]!, now)}</span>
             </span>
           </li>
         )
@@ -162,14 +177,20 @@ function WorkflowTrack({ steps, runStatus, now }: { steps: StepState[]; runStatu
   )
 }
 
-/** `agent · 41m · ×2`: the step's kind, how long it ran (or has run), and its iterations. */
-function stepMeta(step: StepState, glyph: StepGlyph, now: number): string {
-  const start = step.startedAt ? Date.parse(step.startedAt) : Number.NaN
-  const end = step.finishedAt ? Date.parse(step.finishedAt) : glyph === 'active' ? now : Number.NaN
+/** `agent · 41m · ×2 · 3 turns`: the step's kind, how long its turns ran (or have run), its
+ *  iterations and its turns. */
+function stepMeta(turns: StepState[], glyph: StepGlyph, now: number): string {
+  const step = turns[0]!
+  const ran = turns.reduce((total, turn) => {
+    const start = turn.startedAt ? Date.parse(turn.startedAt) : Number.NaN
+    const end = turn.finishedAt ? Date.parse(turn.finishedAt) : glyph === 'active' && turn === turns.at(-1) ? now : Number.NaN
+    return Number.isNaN(start) || Number.isNaN(end) ? total : total + (end - start)
+  }, 0)
   return [
     step.pluginKind ?? step.kind,
-    ...(Number.isNaN(start) || Number.isNaN(end) ? [] : [span(end - start)]),
+    ...(ran > 0 ? [span(ran)] : []),
     ...(step.iterations > 1 ? [`×${step.iterations}`] : []),
+    ...(turns.length > 1 ? [`${turns.length} turns`] : []),
   ].join(' · ')
 }
 
@@ -194,16 +215,18 @@ function TrackLine({ from, to }: { from: StepGlyph; to: StepGlyph }) {
 
 /** The run's numbers. A tile with no value does not render, so a server that hides cost or tokens
  *  leaves no empty cell; the tiles that remain share the row. */
-function HeroTiles({ run, activity, steps }: { run: ApiRun; activity: SessionActivity; steps: StepState[] }) {
+function HeroTiles({ run, activity, stages }: { run: ApiRun; activity: SessionActivity; stages: WorkflowStage[] }) {
   const name = workflowLabel(run)
-  // The rail's steps, so the count agrees with the track's glyphs.
-  const done = steps.filter(step => step.status === 'done').length
+  // The track's steps, so the count agrees with its glyphs. One step has turns to count instead.
+  const done = stages.filter(stage => stage.step.status === 'done').length
+  const turns = stages[0]?.turns.length ?? 0
+  const progress = stages.length > 1 ? `${done} of ${stages.length} steps done` : turns > 1 ? `${turns} turns` : undefined
   const stat = run.diffStat
   return (
     <div className="overflow-hidden border-t border-border">
       <div data-slot="activity-tiles" className="-ms-px -mt-px flex flex-wrap">
         {name ? (
-          <Tile icon={<LayersIcon aria-hidden className="size-3.5" />} label="Workflow" note={steps.length > 0 ? `${done} of ${steps.length} steps done` : undefined}>{name}</Tile>
+          <Tile icon={<LayersIcon aria-hidden className="size-3.5" />} label="Workflow" note={progress}>{name}</Tile>
         ) : null}
         {activity.cost ? (
           <Tile icon={<CircleDollarSignIcon aria-hidden className="size-3.5" />} label="Cost"><span data-slot="run-activity-cost" className="tabular-nums">{activity.cost}</span></Tile>
