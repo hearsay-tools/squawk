@@ -13,6 +13,7 @@ import {
   buildWebWaitingTranscript,
   createAuditRepos,
   createReviewWorktree,
+  readWorktreeDiffStat,
   WAITING_ASK_SEQ,
   WEB_WAITING_ASK_SEQ,
 } from '../.ai/scripts/cockpit-audit-screenshots/fixture.mjs';
@@ -169,12 +170,27 @@ test('createAuditRepos builds acme-api with branches, worktree commits, and unco
 
   const worktreeCommits = git(reviewWorktree, 'rev-list', '--count', 'main..HEAD');
   assert.equal(worktreeCommits, '2');
+
+  // The review footer diffStat must equal the Changes API totals: numstat from merge-base(main, HEAD).
+  const numstat = git(reviewWorktree, 'diff', '--numstat', '-M', repos.baseSha).split('\n').filter(Boolean);
+  const expected = { adds: 0, dels: 0, files: numstat.length };
+  for (const row of numstat) {
+    const [adds, dels] = row.split('\t');
+    expected.adds += Number(adds);
+    expected.dels += Number(dels);
+  }
+  assert.equal(expected.files, 2);
+  const reviewDiffStat = readWorktreeDiffStat(reviewWorktree, env, 'main');
+  assert.deepEqual(reviewDiffStat, expected);
+  const review = buildApiRuns({ acmeApi: repos.acmeApi, baseSha: repos.baseSha, reviewWorktree, reviewDiffStat, now: Date.now() })
+    .find((r) => r.id === RUN_IDS.review);
+  assert.deepEqual(review.diffStat, expected);
 });
 
 test('seeded runs carry aligned askSeq events and valid root/worker delegation shapes', () => {
   const now = Date.parse('2026-12-04T09:00:00Z');
   const baseSha = 'a'.repeat(40);
-  const apiRuns = buildApiRuns({ acmeApi: '/tmp/acme-api', baseSha, reviewWorktree: '/tmp/wt', now });
+  const apiRuns = buildApiRuns({ acmeApi: '/tmp/acme-api', baseSha, reviewWorktree: '/tmp/wt', reviewDiffStat: { adds: 1, dels: 0, files: 1 }, now });
   const webRuns = buildWebRuns(now);
 
   const waiting = apiRuns.find((r) => r.id === RUN_IDS.waiting);
