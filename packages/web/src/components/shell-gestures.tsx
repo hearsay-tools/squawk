@@ -20,9 +20,10 @@ import { cn } from '@/lib/utils'
  * The indicators sit in `<main>`'s grid row, over it, and take no pointer input. Under
  * `prefers-reduced-motion` they jump instead of easing; every action still works.
  */
-export function ShellGestures({ mainRef, columnRef, pushed, menuOpen, onOpenMenu, onBack }: {
+export function ShellGestures({ mainRef, shellRef, pushed, menuOpen, onOpenMenu, onBack }: {
   mainRef: React.RefObject<HTMLElement | null>
-  columnRef: React.RefObject<HTMLElement | null>
+  /** The whole shell, safe-area padding included: an edge swipe may start in the inset. */
+  shellRef: React.RefObject<HTMLElement | null>
   pushed: boolean
   menuOpen: boolean
   onOpenMenu: () => void
@@ -32,7 +33,7 @@ export function ShellGestures({ mainRef, columnRef, pushed, menuOpen, onOpenMenu
   const standalone = useStandalone()
   const pull = usePullToRefresh({ scrollerRef: mainRef, enabled: phone && !pushed, onRefresh: resyncLive })
   const edge = useEdgeSwipe({
-    rootRef: columnRef,
+    rootRef: shellRef,
     enabled: phone && !menuOpen && (!pushed || standalone),
     onSwipe: pushed ? onBack : onOpenMenu,
   })

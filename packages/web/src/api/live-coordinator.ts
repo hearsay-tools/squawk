@@ -25,9 +25,10 @@ export function onLiveReconcile(listener: ReconcileListener): () => void {
   reconciliations.add(listener)
   return () => { reconciliations.delete(listener) }
 }
-/** Listeners that reopen a stream the browser gave up on: the global event stream registers one. */
-const resyncListeners = new Set<() => void>()
-export function onLiveResync(listener: () => void): () => void {
+/** Listeners that reopen a stream the browser gave up on: the global event stream registers one.
+ *  A listener returns true when it reopened its stream: the stream's own `open` then reconciles. */
+const resyncListeners = new Set<() => boolean>()
+export function onLiveResync(listener: () => boolean): () => void {
   resyncListeners.add(listener)
   return () => { resyncListeners.delete(listener) }
 }
@@ -275,6 +276,11 @@ export function createLiveCoordinator() {
     }
   }
   const onOnline = () => { if (pageIsActive()) { stop(); onActivity(true) } }
+  const invalidateReads = () => {
+    if (hostOffline()) return
+    for (const entry of available()) if (entry.demand.kind === 'read') post({ type: 'refresh', id: entry.id })
+    fallback.refresh()
+  }
   const watch = () => {
     if (releaseActivity || typeof window === 'undefined') return
     wasHostOffline = hostOffline()
@@ -348,17 +354,17 @@ export function createLiveCoordinator() {
         stop(); unwatch()
       }
     },
-    /** A user asked for fresh data (pull to refresh): reopen a closed event stream and run the
-     *  non-periodic reconcile. Settles when the reconcile ends, fails or hits its deadline. */
+    /** A user asked for fresh data (pull to refresh): refresh the live reads (a GitHub list, for
+     *  one), then reopen a closed event stream, or else run the non-periodic reconcile. A reopened
+     *  stream reconciles on its own `open`, so one pull starts one invalidation wave. Settles when
+     *  the reconcile ends, fails or hits its deadline. */
     resync(): Promise<void> {
-      for (const listener of [...resyncListeners]) listener()
-      return reconcile()
+      invalidateReads()
+      let reopened = false
+      for (const listener of [...resyncListeners]) reopened = listener() || reopened
+      return reopened ? Promise.resolve() : reconcile()
     },
-    invalidateReads() {
-      if (hostOffline()) return
-      for (const entry of available()) if (entry.demand.kind === 'read') post({ type: 'refresh', id: entry.id })
-      fallback.refresh()
-    },
+    invalidateReads,
     dispose() {
       disposed = true; stop(); subscriptions.clear(); unwatch()
     },

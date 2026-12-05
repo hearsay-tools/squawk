@@ -878,8 +878,9 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       catchUp()
     }
 
-    /** Flush local queued patches, and reopen a stream the browser gave up on. */
-    const catchUp = (): void => {
+    /** Flush local queued patches, and reopen a stream the browser gave up on. True when it
+     *  reopened one: that stream's `open` reconciles. */
+    const catchUp = (): boolean => {
       runListBatcher.flush()
       indexSync.flush()
       hostsSync?.flush()
@@ -888,7 +889,9 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         clearTimeout(reopenTimer)
         reopenTimer = undefined
         connect()
+        return true
       }
+      return false
     }
 
     const onPageHide = (): void => {

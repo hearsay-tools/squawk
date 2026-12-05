@@ -196,7 +196,7 @@ export function AppShell({
   const [runBarSlot, setRunBarSlot] = React.useState<HTMLElement | null>(null)
   const mobileNavTrigger = React.useRef<HTMLButtonElement | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
-  const columnRef = React.useRef<HTMLDivElement>(null)
+  const shellRef = React.useRef<HTMLDivElement>(null)
   const goBack = useShellBack()
   const routeOwnsArrival = routeOwnsScrollArrival(pathname)
   const scrollKey = scrollArrivalKey(pathname, useIsDesktop())
@@ -261,6 +261,7 @@ export function AppShell({
     // button be a real SheetTrigger while the open state stays ours to close on navigation.
     <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
       <div
+        ref={shellRef}
         data-slot="app-shell"
         data-host-live={hostLive}
         className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
@@ -291,7 +292,7 @@ export function AppShell({
           }
         }} />
 
-        <div ref={columnRef} className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
+        <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
           <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={scopedSignal(mobileProjects, { kind: 'drawer', except: currentProjectId })} onTrigger={(button) => { mobileNavTrigger.current = button }} />
           <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
 
@@ -313,7 +314,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
           {/* Phone only: pull to refresh, and the left-edge swipe (back or the drawer). */}
-          <ShellGestures mainRef={mainRef} columnRef={columnRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
+          <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
 
           <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
         </div>

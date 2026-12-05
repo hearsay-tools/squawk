@@ -44,7 +44,8 @@ export const SUPPRESS_CLICK_MS = 300
 
 /**
  * Swallow the click a gesture ends with, in the capture phase on `root`, for SUPPRESS_CLICK_MS.
- * Returns the release.
+ * A new touch or a key press ends it at once: a gesture the browser cancelled brings no click, and
+ * the next tap is not part of it. Returns the release.
  */
 export function swallowNextClick(root: Element): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -56,8 +57,12 @@ export function swallowNextClick(root: Element): () => void {
   const release = () => {
     clearTimeout(timer)
     root.removeEventListener('click', onClick, true)
+    root.removeEventListener('touchstart', release, true)
+    document.removeEventListener('keydown', release, true)
   }
   root.addEventListener('click', onClick, true)
+  root.addEventListener('touchstart', release, { capture: true, passive: true })
+  document.addEventListener('keydown', release, true)
   timer = setTimeout(release, SUPPRESS_CLICK_MS)
   return release
 }

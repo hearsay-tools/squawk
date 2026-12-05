@@ -50,7 +50,11 @@ describe('useEdgeSwipe', () => {
     const moves = drag(root(), [{ x: 20, y: 302, ms: 100 }, { x: 60, y: 304, ms: 100 }], { release: false })
     expect(state()).toEqual({ offset: 56, dragging: true, past: false })
     expect(moves.every((event) => event.defaultPrevented)).toBe(true)
-    drag(root(), [{ x: 4 + COMMIT_PX + 10, y: 304, ms: 100 }], { release: true, from: { x: 4, y: 300 } })
+    act(() => {
+      advance(100)
+      touch(root(), 'touchmove', [{ x: 4 + COMMIT_PX + 10, y: 304 }])
+      touch(root(), 'touchend', [])
+    })
     expect(onSwipe).toHaveBeenCalledTimes(1)
     expect(state()).toEqual({ offset: 0, dragging: false, past: false })
   })
@@ -108,6 +112,17 @@ describe('useEdgeSwipe', () => {
     expect(onClick).toHaveBeenCalledTimes(2)
   })
 
+  it('ends the click swallow at the next touch: a cancelled drag brings no click', () => {
+    const onClick = vi.fn()
+    render(<Shell onSwipe={vi.fn()} />)
+    root().addEventListener('click', onClick)
+    const link = screen.getByTestId('link')
+    drag(link, [{ x: 30, y: 300 }, { x: 40, y: 300 }])
+    act(() => void touch(link, 'touchstart', [{ x: 200, y: 300 }]))
+    act(() => link.click())
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['field', 'editable', 'in-scroller'])('ignores a touch that starts in %s', (id) => {
     const onSwipe = vi.fn()
     render(<Shell onSwipe={onSwipe} />)
@@ -139,5 +154,16 @@ describe('useEdgeSwipe', () => {
     expect(state().dragging).toBe(false)
     act(() => void touch(root(), 'touchend', []))
     expect(onSwipe).not.toHaveBeenCalled()
+  })
+})
+
+describe('useEdgeSwipe at a notched edge', () => {
+  it('counts a touch in the root\'s left padding (the safe-area inset) as at the edge', () => {
+    const onSwipe = vi.fn()
+    render(<Shell onSwipe={onSwipe} />)
+    root().style.paddingLeft = '47px'
+    drag(root(), [{ x: 40 + 30, y: 300 }, { x: 40 + COMMIT_PX + 20, y: 300 }], { from: { x: 47 + EDGE_PX, y: 300 } })
+    drag(root(), [{ x: 40 + 30, y: 300 }, { x: 40 + COMMIT_PX + 20, y: 300 }], { from: { x: 47 + EDGE_PX + 1, y: 300 } })
+    expect(onSwipe).toHaveBeenCalledTimes(1)
   })
 })

@@ -7,9 +7,10 @@ import { bindTouchGesture, releaseVelocity, startsInIgnoredTarget, swallowNextCl
  * pushed screen it goes back, on a list screen it opens the nav drawer. Touch events only, no
  * dependency; the pattern of `use-swipe-to-archive.ts`.
  *
- *  - Only a touch that starts within EDGE_PX of the root's left edge is a candidate. The gesture
- *    stays still until the finger has travelled AXIS_LOCK_PX; a mostly vertical or a leftward
- *    first move drops it for good, so a scroll that starts at the edge is a scroll.
+ *  - Only a touch that starts within EDGE_PX of the root's content edge, or in its left padding,
+ *    is a candidate. The gesture stays still until the finger has travelled AXIS_LOCK_PX; a
+ *    mostly vertical or a leftward first move drops it for good, so a scroll that starts at the
+ *    edge is a scroll.
  *  - Once locked horizontal, the touch moves are `preventDefault`ed (the listener is not passive),
  *    so the browser does not also pan the page.
  *  - Released past COMMIT_PX, or flung right after FLING_MIN_PX, it fires `onSwipe`. Anything
@@ -30,6 +31,12 @@ export type EdgeSwipeState = { offset: number; dragging: boolean; past: boolean 
 const IDLE: EdgeSwipeState = { offset: 0, dragging: false, past: false }
 
 type Gesture = { axis: 'x' | null; offset: number; samples: Array<{ at: number; t: number }> }
+
+/** The root's content-box left edge. A touch in its left padding (the shell's safe-area inset, on
+ *  a notched phone in landscape) is at the edge too. */
+function contentLeft(root: HTMLElement): number {
+  return root.getBoundingClientRect().left + (Number.parseFloat(getComputedStyle(root).paddingLeft) || 0)
+}
 
 export function useEdgeSwipe({ rootRef, enabled, onSwipe }: {
   rootRef: React.RefObject<HTMLElement | null>
@@ -57,7 +64,7 @@ export function useEdgeSwipe({ rootRef, enabled, onSwipe }: {
     const release = bindTouchGesture(root, {
       start: (touch, event) => {
         gesture = null
-        if (touch.clientX - root.getBoundingClientRect().left > EDGE_PX) return false
+        if (touch.clientX > contentLeft(root) + EDGE_PX) return false
         if (startsInIgnoredTarget(event.target, root)) return false
         gesture = { axis: null, offset: 0, samples: [{ at: touch.clientX, t: Date.now() }] }
         return true
