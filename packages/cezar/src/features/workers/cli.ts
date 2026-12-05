@@ -19,10 +19,22 @@ import { apiRunSchema, taskRemoveResultSchema } from '@open-mercato/cezar-contra
 import { taskResultAcknowledgeResponseSchema, taskSummaryPageSchema } from '@open-mercato/cezar-contract/task-result';
 import { taskWaitHttpResponseSchema } from '@open-mercato/cezar-contract/task-wait';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
-import { productEnv } from '../../core/product-env.ts';
 import { runnerFieldIssues } from '../../core/runner-fields.ts';
 import { knownRunnerIds } from '../../core/runner-registry.ts';
-import { boundedJson, boundedText, sessionBearerToken, sessionEndpoint } from '../../core/session-http.ts';
+import {
+  cliUsageFailure,
+  expectPositionals,
+  formatSessionCliError,
+  optionArguments,
+  parseCliInteger,
+  repeatedFlag,
+  resolveSessionOriginAndToken,
+  runSessionCliOperation,
+  SessionCliError,
+  stringFlag,
+  type SessionCliValues,
+} from '../../core/session-cli.ts';
+import { boundedJson, boundedText } from '../../core/session-http.ts';
 import { gitSync } from '../../git-command.ts';
 import { commandText } from '../../home/command.ts';
 import { productIdentity } from '../../home/identity.ts';
@@ -105,8 +117,6 @@ function workerHelp(operation?: string): string {
   ].join('\n');
 }
 
-class WorkerCliError extends Error {}
-
 const CLI_FLAG: Record<string, string> = {
   requestId: '--request-id', baseline: '--baseline', workspace: '--workspace', backend: '--runner', model: '--model', effort: '--effort', workflow: '--workflow', skill: '--skill',
   timeoutSeconds: '--timeout-seconds', offset: '--offset', limit: '--limit', mode: '--mode', id: '--id', context: '--context', askSeq: '--ask',
@@ -127,18 +137,18 @@ async function attachPaths(values: string[]): Promise<string[]> {
   const cwd = process.cwd();
   let top: string;
   try { top = await realpath(gitSync(['rev-parse', '--show-toplevel'], { cwd, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()); }
-  catch { throw new WorkerCliError('spawn --attach needs a git worktree; run it from your worktree'); }
+  catch { throw new SessionCliError('spawn --attach needs a git worktree; run it from your worktree'); }
   const root = await realpath(cwd);
   const paths: string[] = [];
   for (const value of values) {
     const abs = resolve(root, value);
     const info = await lstat(abs).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') throw new WorkerCliError(`spawn --attach path not found: ${value}`);
-      throw new WorkerCliError(`spawn --attach path cannot be read: ${value}`);
+      if (error.code === 'ENOENT') throw new SessionCliError(`spawn --attach path not found: ${value}`);
+      throw new SessionCliError(`spawn --attach path cannot be read: ${value}`);
     });
-    if (!info.isFile()) throw new WorkerCliError(`spawn --attach path is not a regular file: ${value}`);
+    if (!info.isFile()) throw new SessionCliError(`spawn --attach path is not a regular file: ${value}`);
     const rel = relative(top, abs);
-    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new WorkerCliError(`spawn --attach path is outside your worktree: ${value}`);
+    if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new SessionCliError(`spawn --attach path is outside your worktree: ${value}`);
     paths.push(rel.split(sep).join('/'));
   }
   return paths;
@@ -149,32 +159,9 @@ function cliName(path: PropertyKey[], argv: string[]): string {
   return CLI_FLAG[String(path[0] ?? '')] ?? String(path[0] ?? 'argument');
 }
 
-function expectCount(operation: string, positionals: string[], count: number): void {
-  if (positionals.length === count) return;
-  throw new WorkerCliError(positionals.length > count ? `${operation} has extra argument` : `${operation} is missing a positional`);
-}
-
 function formatWorkerCliError(error: unknown, argv: string[]): string {
-  const argv0 = argv[0];
-  if (error instanceof WorkerCliError) return error.message;
-  if (error instanceof z.ZodError) {
-    const operation = argv0 ?? 'worker';
-    const missing = error.issues.filter(issue => issue.code === 'invalid_type' && issue.message.includes('undefined'));
-    if (missing.length) return `${operation} is missing ${missing.map(issue => cliName(issue.path, argv)).join(' and ')}`;
-    const first = error.issues[0];
-    if (first?.path[0] === 'timeoutSeconds') return `${operation} --timeout-seconds must be an integer between 1 and 7200`;
-    return first ? `${operation} has invalid ${cliName(first.path, argv)}` : 'Invalid worker command arguments';
-  }
-  if (error instanceof Error && 'code' in error && error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
-    const unknown = error.message.match(/Unknown option ['"]([^'"]+)['"]/);
-    return `${argv0 ?? 'worker'} has extra argument ${unknown?.[1] ?? 'flag'}`;
-  }
-  return 'Invalid worker command arguments';
+  return formatSessionCliError(error, argv[0] ?? 'worker', path => cliName(path, argv), 'Invalid worker command arguments');
 }
-
-type CliValues = Record<string, string | boolean | string[] | undefined>;
-const stringFlag = { type: 'string' } as const;
-const repeatedFlag = { type: 'string', multiple: true } as const;
 
 const COMMAND_OPTIONS: Record<string, NonNullable<Parameters<typeof parseArgs>[0]>['options']> = {
   spawn: { baseline: stringFlag, workspace: stringFlag, 'request-id': stringFlag, workflow: stringFlag, skill: stringFlag, runner: stringFlag, backend: stringFlag, model: stringFlag, effort: stringFlag, context: stringFlag, 'context-file': stringFlag, attach: repeatedFlag },
@@ -186,24 +173,6 @@ const COMMAND_OPTIONS: Record<string, NonNullable<Parameters<typeof parseArgs>[0
   list: {}, inspect: {}, steer: {}, stop: {}, diff: {}, collect: {}, 'cancel-wait': {},
 };
 
-function cliInteger(operation: string, flag: string, value: CliValues[string]): number | undefined {
-  if (value === undefined) return;
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) {
-    throw new WorkerCliError(flag === 'timeout-seconds' ? `${operation} --${flag} must be an integer between 1 and 7200` : `${operation} has invalid --${flag}`);
-  }
-  return Number(value);
-}
-
-function optionArguments(argv: string[]): string[] {
-  const end = argv.indexOf('--');
-  return argv.slice(1, end < 0 ? undefined : end);
-}
-
-function usageFailure(error: string): number {
-  console.log(JSON.stringify({ code: 'invalid_input', error }));
-  return 64;
-}
-
 type ApiSpec = {
   method: 'GET' | 'POST' | 'DELETE';
   path: string;
@@ -213,12 +182,12 @@ type ApiSpec = {
   transform(data: unknown, status: number): { output: unknown; exitCode: number };
 };
 
-async function buildSpawnContext(values: CliValues): Promise<{
+async function buildSpawnContext(values: SessionCliValues): Promise<{
   typed: string[];
   context: { text?: string; artifacts?: Array<{ kind: 'parent-file'; path: string }> } | undefined;
 }> {
   if (values.context !== undefined && values['context-file'] !== undefined) {
-    throw new WorkerCliError('spawn has extra argument --context-file');
+    throw new SessionCliError('spawn has extra argument --context-file');
   }
   const text = values['context-file'] === undefined
     ? (values.context as string | undefined)
@@ -229,7 +198,7 @@ async function buildSpawnContext(values: CliValues): Promise<{
     baseline: values.baseline as string | undefined,
     context: { artifacts: typed.map(() => ({ kind: 'parent-file' })) },
   });
-  if (refusal) throw new WorkerCliError(`spawn refused: ${refusal}`);
+  if (refusal) throw new SessionCliError(`spawn refused: ${refusal}`);
   const attached = await attachPaths(typed);
   const context = text === undefined && !attached.length
     ? undefined
@@ -254,20 +223,20 @@ function buildSpawnBody(req: z.infer<typeof workerSpawnRequestSchema>): Record<s
   return { task: req.task, ...optional, clientRequestId: req.requestId };
 }
 
-async function buildSpawnSpec(values: CliValues, positionals: string[], argv: string[]): Promise<ApiSpec> {
-  expectCount('spawn', positionals, 1);
+async function buildSpawnSpec(values: SessionCliValues, positionals: string[], argv: string[]): Promise<ApiSpec> {
+  expectPositionals('spawn', positionals, 1);
   const skillIssue = skillFlagIssue({ skill: values.skill as string | undefined, workflow: values.workflow as string | undefined });
-  if (skillIssue) throw new WorkerCliError(skillIssue);
+  if (skillIssue) throw new SessionCliError(skillIssue);
   const { runner, issue } = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
-  if (issue) throw new WorkerCliError(issue);
+  if (issue) throw new SessionCliError(issue);
   const { typed, context } = await buildSpawnContext(values);
   const parsed = workerSpawnRequestSchema.safeParse({
     task: positionals[0], baseline: values.baseline, workspace: values.workspace, requestId: values['request-id'],
     backend: runner, model: values.model, effort: values.effort, workflow: values.workflow, skill: values.skill, context,
   });
-  if (!parsed.success) throw new WorkerCliError(attachIssue(parsed.error, 'spawn', typed) ?? formatWorkerCliError(parsed.error, argv));
+  if (!parsed.success) throw new SessionCliError(attachIssue(parsed.error, 'spawn', typed) ?? formatWorkerCliError(parsed.error, argv));
   const unknownRunner = runnerFieldIssues(parsed.data, { ids: ['backend'] }, knownRunnerIds);
-  if (unknownRunner.length > 0) throw new WorkerCliError(formatWorkerCliError(new z.ZodError(unknownRunner), argv));
+  if (unknownRunner.length > 0) throw new SessionCliError(formatWorkerCliError(new z.ZodError(unknownRunner), argv));
   const req = parsed.data;
   return {
     method: 'POST',
@@ -283,7 +252,7 @@ async function buildSpawnSpec(values: CliValues, positionals: string[], argv: st
 }
 
 function buildListSpec(positionals: string[]): ApiSpec {
-  expectCount('list', positionals, 0);
+  expectPositionals('list', positionals, 0);
   return {
     method: 'GET',
     path: '/runs',
@@ -306,11 +275,11 @@ function buildListSpec(positionals: string[]): ApiSpec {
   };
 }
 
-function buildWaitSpec(values: CliValues, positionals: string[]): ApiSpec {
+function buildWaitSpec(values: SessionCliValues, positionals: string[]): ApiSpec {
   const req = workerWaitRequestSchema.parse({
     workerIds: positionals,
     mode: values.mode,
-    timeoutSeconds: cliInteger('wait', 'timeout-seconds', values['timeout-seconds']),
+    timeoutSeconds: parseCliInteger('wait', 'timeout-seconds', values['timeout-seconds']),
   });
   return {
     method: 'POST',
@@ -327,7 +296,7 @@ function buildWaitSpec(values: CliValues, positionals: string[]): ApiSpec {
 }
 
 function buildCancelWaitSpec(positionals: string[]): ApiSpec {
-  expectCount('cancel-wait', positionals, 1);
+  expectPositionals('cancel-wait', positionals, 1);
   const { waitId } = workerCancelWaitRequestSchema.parse({ waitId: positionals[0] });
   return {
     method: 'POST',
@@ -337,10 +306,10 @@ function buildCancelWaitSpec(positionals: string[]): ApiSpec {
   };
 }
 
-function buildSummarySpec(encoded: string, values: CliValues): ApiSpec {
+function buildSummarySpec(encoded: string, values: SessionCliValues): ApiSpec {
   const req = workerSummaryRequestSchema.parse({
-    offset: cliInteger('summary', 'offset', values.offset),
-    limit: cliInteger('summary', 'limit', values.limit),
+    offset: parseCliInteger('summary', 'offset', values.offset),
+    limit: parseCliInteger('summary', 'limit', values.limit),
   });
   const qs = new URLSearchParams();
   if (req.offset !== undefined) qs.set('offset', String(req.offset));
@@ -355,7 +324,7 @@ function buildSummarySpec(encoded: string, values: CliValues): ApiSpec {
   };
 }
 
-function buildDestroySpec(workerId: string, encoded: string, values: CliValues): ApiSpec {
+function buildDestroySpec(workerId: string, encoded: string, values: SessionCliValues): ApiSpec {
   const opts = workerDestroyRequestSchema.parse(values['discard-work'] ? { discardWork: true } : {});
   return {
     method: 'DELETE',
@@ -370,7 +339,7 @@ function buildDestroySpec(workerId: string, encoded: string, values: CliValues):
   };
 }
 
-function buildWorkerTargetSpec(operation: string, workerId: string, values: CliValues, positionals: string[]): ApiSpec {
+function buildWorkerTargetSpec(operation: string, workerId: string, values: SessionCliValues, positionals: string[]): ApiSpec {
   const encoded = encodeURIComponent(workerId);
   const builders: Record<string, () => ApiSpec> = {
     inspect: () => ({
@@ -426,15 +395,15 @@ function buildWorkerTargetSpec(operation: string, workerId: string, values: CliV
       };
     },
     answer: () => {
-      const parsed = workerAnswerRequestSchema.parse({ askSeq: cliInteger('answer', 'ask', values.ask), text: positionals[1] });
+      const parsed = workerAnswerRequestSchema.parse({ askSeq: parseCliInteger('answer', 'ask', values.ask), text: positionals[1] });
       return {
         method: 'POST',
         path: `/runs/${encoded}/messages`,
         body: { text: parsed.text, askSeq: parsed.askSeq },
         transform: (data) => {
-          const res = data as { delivered?: boolean; queued?: boolean };
+          const res = data as { delivered?: boolean };
           return {
-            output: { workerId, askSeq: parsed.askSeq, state: res.delivered ? 'delivered' : res.queued ? 'queued' : 'deferred' },
+            output: { workerId, askSeq: parsed.askSeq, state: res.delivered ? 'delivered' : 'queued' },
             exitCode: 0,
           };
         },
@@ -466,16 +435,16 @@ function buildWorkerTargetSpec(operation: string, workerId: string, values: CliV
     destroy: () => buildDestroySpec(workerId, encoded, values),
   };
   const build = builders[operation];
-  if (!build) throw new WorkerCliError(`unknown operation '${operation}'`);
+  if (!build) throw new SessionCliError(`unknown operation '${operation}'`);
   return build();
 }
 
-function buildWorkerApiSpec(operation: string, values: CliValues, positionals: string[], argv: string[]): Promise<ApiSpec> | ApiSpec {
+function buildWorkerApiSpec(operation: string, values: SessionCliValues, positionals: string[], argv: string[]): Promise<ApiSpec> | ApiSpec {
   if (operation === 'spawn') return buildSpawnSpec(values, positionals, argv);
   if (operation === 'list') return buildListSpec(positionals);
   if (operation === 'wait') return buildWaitSpec(values, positionals);
   if (operation === 'cancel-wait') return buildCancelWaitSpec(positionals);
-  expectCount(operation, positionals, ['steer', 'answer', 'resume'].includes(operation) ? 2 : 1);
+  expectPositionals(operation, positionals, ['steer', 'answer', 'resume'].includes(operation) ? 2 : 1);
   const { workerId } = workerParamsSchema.parse({ workerId: positionals[0] });
   return buildWorkerTargetSpec(operation, workerId, values, positionals);
 }
@@ -547,10 +516,10 @@ function checkWorkerPreconditions(argv: string[]): { earlyExit?: number; operati
   }
   const flags = optionArguments(argv);
   if (argv[0] === 'wait' && flags.some(arg => arg === '--request' || arg.startsWith('--request='))) {
-    return { earlyExit: usageFailure(commandText('Use cez message wait --request <UUID>.')) };
+    return { earlyExit: cliUsageFailure(commandText('Use cez message wait --request <UUID>.')) };
   }
   if (argv[0] === 'wait' && flags.some(arg => arg === '--peer' || arg.startsWith('--peer='))) {
-    return { earlyExit: usageFailure(commandText('Use cez message wait --peer <task-id>.')) };
+    return { earlyExit: cliUsageFailure(commandText('Use cez message wait --peer <task-id>.')) };
   }
   const operation = argv[0]!;
   if (!WORKER_OPERATIONS.includes(operation)) {
@@ -564,35 +533,16 @@ export async function runWorkerCommand(argv: string[], env: NodeJS.ProcessEnv): 
   const pre = checkWorkerPreconditions(argv);
   if (pre.earlyExit !== undefined) return pre.earlyExit;
   const operation = pre.operation!;
-  let token: string | undefined;
-  const print = (value: unknown) => {
-    const json = JSON.stringify(value);
-    console.log(token ? json.replaceAll(token, '[REDACTED]') : json);
-  };
-  try {
-    const { values, positionals } = parseArgs({
-      args: argv.slice(1),
-      allowPositionals: true,
-      strict: true,
-      options: { help: { type: 'boolean', short: 'h' }, ...COMMAND_OPTIONS[operation] },
-    });
-    if (values.help) {
-      console.log(workerHelp(operation));
-      return 0;
-    }
-    const spec = await buildWorkerApiSpec(operation, values as CliValues, positionals, argv);
-    let origin: string;
-    try {
-      origin = sessionEndpoint(productEnv('DELEGATION_URL', env)).origin;
-      token = sessionBearerToken(productEnv('DELEGATION_TOKEN', env));
-    } catch {
-      throw new DelegationPolicyError('unavailable_transport', 'Delegation session is unavailable');
-    }
-    return await executeWorkerRequest(operation, spec, origin, token, argv, print);
-  } catch (error) {
-    print(error instanceof DelegationPolicyError
-      ? { code: error.code, error: error.message }
-      : { code: 'invalid_input', error: formatWorkerCliError(error, argv) });
-    return 1;
-  }
+  return runSessionCliOperation({
+    argv,
+    options: COMMAND_OPTIONS[operation],
+    help: () => workerHelp(operation),
+    formatError: error => formatWorkerCliError(error, argv),
+    async execute({ values, positionals, setToken, print }) {
+      const spec = await buildWorkerApiSpec(operation, values, positionals, argv);
+      const session = resolveSessionOriginAndToken(env);
+      setToken(session.token);
+      return await executeWorkerRequest(operation, spec, session.origin, session.token, argv, print);
+    },
+  });
 }

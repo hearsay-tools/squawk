@@ -372,7 +372,7 @@ export class TaskSessionClient {
       ...(req.id === undefined ? {} : { answerInputId: req.id }),
     });
     if (result.status !== 200) throw new DelegationPolicyError(result.body.code, result.body.error);
-    return { workerId, askSeq: req.askSeq, state: 'delivered' in result.body ? 'delivered' as const : 'deferred' as const };
+    return { workerId, askSeq: req.askSeq, state: 'delivered' in result.body ? 'delivered' as const : 'queued' as const };
   }
 
   async stop(caller: Caller, { workerId }: { workerId: string }) {

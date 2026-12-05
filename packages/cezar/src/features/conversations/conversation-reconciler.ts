@@ -12,6 +12,7 @@ import {
   reconcileConversationState,
   rootsAwaitingPeer,
 } from './conversations.ts';
+import { closeLegacyRoutedQuestionOutcome } from './legacy-routed-question.ts';
 
 const RETRY_DELAY_MS = 1_000;
 
@@ -108,6 +109,16 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
   };
 
   const unsubscribeLifecycle = project.store.lifecycle.subscribe({
+    // Close any legacy pre-E5 `worker-question-routed` RequestOutcome when the asking task's
+    // pending ask is answered by anything but its legacy reply, or closed unanswered. A legacy
+    // reply has already written its `replied` outcome, which the close keeps.
+    'run.event': ({ runId, event }) => {
+      if (event.type === 'human-input-delivered' && typeof event.askSeq === 'number') {
+        closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, 'completed-without-reply');
+      } else if (event.type === 'human-ask-closed' && typeof event.askSeq === 'number') {
+        closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, event.reason === 'parent-stopped' ? 'parent-stopped' : 'completed-without-reply');
+      }
+    },
     'run.deleted': ({ runId }) => {
       clearTimer(runId);
     },

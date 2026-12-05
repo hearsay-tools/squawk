@@ -48,7 +48,6 @@ import type { SessionProject } from '../../core/session-controller.ts';
 import type { SessionRouteHost } from '../../core/session-route-registry.ts';
 import { authorizeTaskCancelWait, requireWorkersAllowed } from '../../core/task-actor-policy.ts';
 import { missingModelChoices } from '../../discovery/choices.ts';
-import { runGit } from '../../git-command.ts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../../runs/conversation-identity.ts';
@@ -60,7 +59,7 @@ import type { RunManager } from '../../workflows/run.ts';
 import { isUntouchedCancelledRun } from '../../workflows/run/run-guards.ts';
 import { WAIT_KINDS } from '../../workflows/run/wait-kinds.ts';
 import { verifySharedWorkspace } from '../../workspaces/shared-workspace-core.ts';
-import { verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { verifyResumableOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { assertReplyDirection, recordSupervisorContact, sendAdmission, sendInput, sendMessage, sendRequestContext, type ConversationPair } from './conversation-send.ts';
 import {
   assertConversationCapacity,
@@ -103,9 +102,7 @@ async function assertResumableCoreWorkspace(repoRoot: string, run: RunRecord): P
     await verifySharedWorkspace(repoRoot, run);
     return;
   }
-  const workspace = await verifyOwnedWorkspace(repoRoot, run);
-  await runGit(['rev-parse', '--verify', '--quiet', `refs/heads/${workspace.branch}^{commit}`], { cwd: repoRoot, timeout: 30_000 })
-    .catch(() => { throw new Error(`branch ${workspace.branch} is missing`); });
+  await verifyResumableOwnedWorkspace(repoRoot, run);
 }
 
 function defaultHost(projects: Map<string, ConversationProject>): SessionRouteHost {

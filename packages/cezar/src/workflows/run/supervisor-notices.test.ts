@@ -1,4 +1,5 @@
 // real-clock: pure formatting and timestamp comparison tests; code under test never reads the system clock
+import '../../features/conversations/request-wait-kind.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';

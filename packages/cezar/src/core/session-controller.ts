@@ -118,6 +118,12 @@ function normalizePrefix(prefix: string): string {
   return trimmed.length > 1 && trimmed.endsWith('/') ? trimmed.slice(0, -1) : trimmed;
 }
 
+interface AttachedProject {
+  project: SessionProject;
+  cleanup?: TaskCleanupPort | undefined;
+  detach(): void;
+}
+
 /**
  * Core loopback session controller (spec 2026-12-03-task-actors Decision 1, ADR 0046).
  *
@@ -133,11 +139,7 @@ export class CoreSessionController {
   private readonly cleanupFactory?: TaskCleanupFactory | undefined;
   private readonly withAdmission?: SessionAdmissionFn | undefined;
   private readonly discovery?: ReturnType<NonNullable<SessionRouteHost['discovery']>> | undefined;
-  private readonly projects = new Map<string, {
-    project: SessionProject;
-    cleanup?: TaskCleanupPort | undefined;
-    detach(): void;
-  }>();
+  private readonly projects = new Map<string, AttachedProject>();
   private readonly serialQueues = new Map<string, Promise<unknown>>();
   private readonly externalPrefixes = new Set<string>();
   private readonly mountedSessionRoutes: Array<{ url: string; unmount(): void }> = [];
@@ -242,28 +244,47 @@ export class CoreSessionController {
     }
   }
 
+  private resolveSessionContext(
+    c: Parameters<MiddlewareHandler>[0],
+    extraCheck?: (caller: Caller) => Response | undefined,
+  ): { caller: Caller; entry: AttachedProject } | { response: Response } {
+    if (!hasLoopbackSessionHeaders(c.req.header('host'), c.req.header('origin'), c.req.url, c.req.header('sec-fetch-site'))) {
+      return { response: c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403) };
+    }
+    const token = bearerTokenFromHeader(c.req.header('authorization'));
+    const caller = token ? this.credentials.authenticate(token) : undefined;
+    if (!caller) {
+      return { response: c.json({ code: 'unauthenticated' as const, error: 'Delegation authentication required' }, 401) };
+    }
+    const denied = extraCheck?.(caller);
+    if (denied) return { response: denied };
+    const entry = this.projects.get(caller.projectId);
+    if (!entry) {
+      return { response: c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403) };
+    }
+    return { caller, entry };
+  }
+
+  private runWithAdmission(
+    c: Parameters<MiddlewareHandler>[0],
+    dataDir: string,
+    next: () => Promise<void>,
+  ): Promise<Response | void> {
+    if (!this.withAdmission) return next();
+    return this.withAdmission(
+      dataDir,
+      next,
+      error => c.json({ code: 'incompatible_state' as const, error: error.message }, 409),
+    );
+  }
+
   private authenticateFeatureSession(): MiddlewareHandler<SessionRouteEnv> {
     return async (c, next) => {
-      if (!hasLoopbackSessionHeaders(c.req.header('host'), c.req.header('origin'), c.req.url, c.req.header('sec-fetch-site'))) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      const token = bearerTokenFromHeader(c.req.header('authorization'));
-      const caller = token ? this.credentials.authenticate(token) : undefined;
-      if (!caller) {
-        return c.json({ code: 'unauthenticated' as const, error: 'Delegation authentication required' }, 401);
-      }
-      const entry = this.projects.get(caller.projectId);
-      if (!entry) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      c.set('caller', caller);
-      c.set('sessionProject', entry.project);
-      if (!this.withAdmission) return next();
-      return this.withAdmission(
-        entry.project.dataDir,
-        next,
-        error => c.json({ code: 'incompatible_state' as const, error: error.message }, 409),
-      );
+      const auth = this.resolveSessionContext(c);
+      if ('response' in auth) return auth.response;
+      c.set('caller', auth.caller);
+      c.set('sessionProject', auth.entry.project);
+      return this.runWithAdmission(c, auth.entry.project.dataDir, next);
     };
   }
 
@@ -304,34 +325,21 @@ export class CoreSessionController {
       // Unmatched paths under an external feature prefix (e.g. `/api/v1/delegation/*`) must not
       // fall through into `/api/v1`'s task-actor catch-all 403.
       if (!scoped && this.matchesExternalPrefix(c.req.path)) return c.notFound();
-      if (!hasLoopbackSessionHeaders(c.req.header('host'), c.req.header('origin'), c.req.url, c.req.header('sec-fetch-site'))) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      const token = bearerTokenFromHeader(c.req.header('authorization'));
-      const caller = token ? this.credentials.authenticate(token) : undefined;
-      if (!caller) {
-        return c.json({ code: 'unauthenticated' as const, error: 'Delegation authentication required' }, 401);
-      }
-      if (scoped && c.req.param('projectId') !== caller.projectId) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      if (!isTaskActorRouteAllowed(c.req.method, c.req.path)) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      const entry = this.projects.get(caller.projectId);
-      if (!entry) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      c.set('caller', caller);
-      c.set('actor', taskActorFromCaller(caller));
-      c.set('sessionProject', entry.project);
-      c.set('sessionCleanup', entry.cleanup);
-      if (!this.withAdmission) return next();
-      return this.withAdmission(
-        entry.project.dataDir,
-        next,
-        error => c.json({ code: 'incompatible_state' as const, error: error.message }, 409),
-      );
+      const auth = this.resolveSessionContext(c, caller => {
+        if (scoped && c.req.param('projectId') !== caller.projectId) {
+          return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+        }
+        if (!isTaskActorRouteAllowed(c.req.method, c.req.path)) {
+          return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+        }
+        return undefined;
+      });
+      if ('response' in auth) return auth.response;
+      c.set('caller', auth.caller);
+      c.set('actor', taskActorFromCaller(auth.caller));
+      c.set('sessionProject', auth.entry.project);
+      c.set('sessionCleanup', auth.entry.cleanup);
+      return this.runWithAdmission(c, auth.entry.project.dataDir, next);
     };
   }
 

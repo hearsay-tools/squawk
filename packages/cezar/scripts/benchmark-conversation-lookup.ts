@@ -26,17 +26,8 @@ import { parseArgs } from 'node:util';
 import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
 import { benchAt as at, median, runSizes, withSeededStore } from './benchmark-store-fixture.ts';
-import type { RunRecord, RunStore } from '../src/runs/store.ts';
-import { conversationOf } from '../src/runs/task-rights.ts';
-
-function rootsAwaitingPeer(store: RunStore, runId: string): string[] {
-  return store.queries.listConversationRootIds(runId).filter(id => {
-    const root = store.claims.writeRefusal(id) ? undefined : store.getRun(id);
-    const state = conversationOf(root);
-    return !!state?.messages.some(message => message.relationship === 'peer' && message.kind === 'request' && message.state === 'accepted' &&
-      message.recipientRunId === runId && !state.outcomes.some(outcome => outcome.requestId === message.id));
-  });
-}
+import type { RunRecord } from '../src/runs/store.ts';
+import { rootsAwaitingPeer } from '../src/runs/conversation-ledger.ts';
 
 export interface ConversationBenchOptions { roots: number; conversationShare: number; messages: number; rootKb: number; passes: number }
 export interface ConversationBenchRow { roots: number; conversations: number; awaiting: number; lookupMs: number; listMs: number }

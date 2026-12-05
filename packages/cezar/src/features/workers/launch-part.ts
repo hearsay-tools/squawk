@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { productEnv } from '../../core/product-env.ts';
+import { sessionPromptLaunchPart } from '../../core/launch-registry.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts';
 import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
@@ -46,7 +46,7 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
     return [
       ...(allowNativeSubagents ? [`Use native subagents for research, code reading and focused analysis.`] : []),
       WORKERS_OFF,
-      ...(run.hasReceipts ? [`You still manage the workers you own with task_list, task_get, task_result, task_send, task_stop, task_remove, task_diff and task_wait (or ${taskCmd} / ${workerCmd}). ${ownWorkersOnly} Collect the latest settled revision of every supervised task before completing.`] : []),
+      ...(run.hasReceipts ? [`You still manage the workers you own with task_list, task_status, task_result, task_send, task_stop, task_remove, task_diff and task_wait (or ${taskCmd} / ${workerCmd}). ${ownWorkersOnly} Collect the latest settled revision of every supervised task before completing.`] : []),
     ].join(' ');
   }
   return [
@@ -57,7 +57,7 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
     `Use Squawk workers for work that needs its own worktree, its own commits or a lifecycle Squawk tracks.`,
     `Also use a Squawk worker when the task needs a model available only through another runner, even if the work is research or analysis.`,
     ...(allowNativeSubagents ? [`Native subagents need no Squawk worker, worktree, collection or destruction.`] : []),
-    `Prefer the session task_* tools (task_start, task_list, task_get, task_wait, task_send, task_result, task_log, task_diff, task_stop, task_remove) or ${taskCmd}; the thin ${workerCmd} CLI over the same task API is also available (commands return JSON).`,
+    `Prefer the session task_* tools (task_start, task_list, task_status, task_wait, task_send, task_result, task_log, task_diff, task_stop, task_remove) or ${taskCmd}; the thin ${workerCmd} CLI over the same task API is also available (commands return JSON).`,
     `By default, omit --runner, --model and --effort so the worker inherits your active runner, account, model and effort.`,
     `Only when a task requires a different runner, model or effort, use ${discoverCmd} runners, then ${discoverCmd} models --runner=<name> before choosing one.`,
     `Discovery lists host default-account runner status, enablement, model IDs and advertised per-model effortLevels. An empty effortLevels list advertises no levels; absent metadata means support is unknown. When overrides are allowed and effortLevels is nonempty, choose an explicit --effort level for the task from that list. Do not leave effort on auto by habit. Do not guess supported levels or override locked native settings.`,
@@ -66,7 +66,7 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
     `A fresh nonempty default-account catalog rejects unknown explicit default-account model pins before creating a worker; unavailable, empty or stale discovery does not invent choices.`,
     `Supervised task questions arrive as inbox notices naming the task ID and ask sequence; answer with task_send (askSeq) or ${workerCmd} answer <worker-id> --ask <askSeq> '<answer>', one '<header>: <answer>' line per question (an option's label, or your own words for a question without options). If you cannot decide, ask the human with squawk_ask, then answer with their decision. You cannot finish while a supervised task question is unanswered.`,
     `Start a supervised task with task_start or ${workerCmd} spawn --baseline parent-head --request-id <UUID> [--runner <runner>, --model <model>, --effort <low|medium|high|xhigh|max|auto>] [--workflow <name> | --skill <name>] [--attach <path> (repeatable; copies a git-ignored file from your worktree into the worker worktree; tracked or unignored files are refused — commit those instead)] '<task>', or ${workerCmd} spawn --baseline parent-head --request-id <UUID> --runner <runner> --effort <level> --context '<text>' '<task>', or --workspace shared (the worker runs in your worktree at your HEAD, with no worktree or branch of its own and no --baseline; see spawn --help). Reuse clientRequestId / --request-id only for an exact retry.`,
-    `Task plus context text is limited to 100,000 characters, with up to 32 baseline-file, parent-attachment or parent-file references (at most 8 MiB of copied attachments). Accepted runner, account and grants stay fixed; same-runner model and effort may be overridden when resuming a settled or held worker (task_send with resume: true, ${taskCmd} continue, or ${workerCmd} resume <worker-id> '<instruction>' --model <model> --effort <level>).`,
+    `Task plus context text is limited to 100,000 characters, with up to 32 baseline-file, parent-attachment or parent-file references (at most 8 MiB of copied attachments). Accepted runner, account and grants stay fixed; same-runner model and effort may be overridden when resuming a settled or held worker (task_send with resume: true, ${taskCmd} send --resume, or ${workerCmd} resume <worker-id> '<instruction>' --model <model> --effort <level>).`,
     `Use task_wait (or ${taskCmd} wait) to wait on supervised tasks: it holds up to 25 seconds and returns inline on a match (done: true — keep working) or parks with parked: true (end your turn so Squawk can wake you). ${workerCmd} wait registers a wait and returns immediately; ${workerCmd} cancel-wait <wait-id> stops one wait without touching workers.`,
     `When a supervised task you wait on parks before finishing, Squawk sends you a notice from it naming what it waits on, at most one per wait; like any message it wakes you and closes no wait.`,
     `Use task_result (or ${workerCmd} collect <worker-id>) to collect and acknowledge the latest settled revision before completing; Continue invalidates older readiness. A truncated summary names the summary endpoint / ${workerCmd} summary for line-range reads. Running output is partial.`,
@@ -96,15 +96,8 @@ export function workersInstructions(run: LaunchRunSnapshot, runner: string | und
 }
 
 /** Bundled workers prompt launch part (`order: 20`, teaching `task_*` / `hsq task` first). */
-export const workersLaunchPart: LaunchPartDefinition = {
-  id: 'workers',
-  order: 20,
-  contribute(context) {
-    const run = context.run;
-    if (!run || run.delegationRole === 'invalid') return undefined;
-    const url = productEnv('DELEGATION_URL', context.env);
-    if (!url) return undefined;
-    const hasToken = Boolean(productEnv('DELEGATION_TOKEN', context.env));
-    return { prompt: workersInstructions(run, context.runner ?? run.runner, hasToken) };
-  },
-};
+export const workersLaunchPart: LaunchPartDefinition = sessionPromptLaunchPart(
+  'workers',
+  20,
+  workersInstructions,
+);

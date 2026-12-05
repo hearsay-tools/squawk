@@ -41,7 +41,7 @@ it.each(commands)('%s %j initializes process services before its handler', async
       'migrate-project': ['./project-migration/cli.ts', 'migrateProjectRunner'],
       discover: ['./discovery/cli.ts', 'runDiscoverCommand'], task: ['./task-cli/cli.ts', 'runTaskCommand'],
       'remote-settings': ['./remote-settings-cli.ts', 'runRemoteSettingsCommand'],
-      worker: ['./delegation/cli.ts', 'runWorkerCommand'], backup: ['./workspace/backup-cli.ts', 'runBackupCommand'],
+      worker: ['./features/workers/cli.ts', 'runWorkerCommand'], backup: ['./workspace/backup-cli.ts', 'runBackupCommand'],
     };
     const [path, name] = modules[command]!;
     const handler = async () => { check(); return 0; };

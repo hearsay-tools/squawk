@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { productEnv } from '../../core/product-env.ts';
+import { sessionPromptLaunchPart } from '../../core/launch-registry.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '../../plugin/index.ts';
@@ -48,15 +48,8 @@ export function conversationsInstructions(run: LaunchRunSnapshot, runner: string
 }
 
 /** Bundled conversations prompt launch part (`order: 25`, right after `workers` at `20`). */
-export const conversationsLaunchPart: LaunchPartDefinition = {
-  id: 'conversations',
-  order: 25,
-  contribute(context) {
-    const run = context.run;
-    if (!run || run.delegationRole === 'invalid') return undefined;
-    const url = productEnv('DELEGATION_URL', context.env);
-    if (!url) return undefined;
-    const hasToken = Boolean(productEnv('DELEGATION_TOKEN', context.env));
-    return { prompt: conversationsInstructions(run, context.runner ?? run.runner, hasToken) };
-  },
-};
+export const conversationsLaunchPart: LaunchPartDefinition = sessionPromptLaunchPart(
+  'conversations',
+  25,
+  conversationsInstructions,
+);

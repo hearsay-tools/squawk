@@ -1,4 +1,4 @@
-import './boot.testkit.ts';
+import './request-wait-kind.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import '../../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';

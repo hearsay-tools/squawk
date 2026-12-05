@@ -11,10 +11,12 @@ const context = { inputs: [] };
 const run = { id: workspace.ownerRunId, delegation: { role: 'worker', permissions: [], parentRunId: 'parent', workspace, context } } as unknown as RunRecord;
 const request = { repoRoot: '/repo', dataDir: '/repo/.ai/squawk', run, parentCwd: '/parent' };
 
+const verifyResumableOwnedWorkspace = vi.hoisted(() => vi.fn());
 vi.mock('../../workspaces/workspace.ts', () => ({
   planOwnedWorkspace: vi.fn(async (...args: unknown[]) => { calls.push(`plan ${JSON.stringify(args)}`); return workspace; }),
   ensureOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`ensure ${repoRoot} ${record.id}`); return workspace; }),
   verifyOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`verify ${repoRoot} ${record.id}`); return workspace; }),
+  verifyResumableOwnedWorkspace,
   readOwnedHead: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`head ${repoRoot} ${record.id}`); return 'b'.repeat(40); }),
   readOwnedDiff: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`diff ${repoRoot} ${record.id}`); return { workerId: record.id, baselineSha: workspace.baselineSha, diff: 'patch', truncated: false }; }),
 }));
@@ -29,13 +31,10 @@ vi.mock('../../workspaces/owned-workspace-release.ts', () => ({
 vi.mock('../../workspaces/worktree-teardown.ts', () => ({
   runWorktreeTeardown: vi.fn(async (...args: unknown[]) => { calls.push(`teardown ${JSON.stringify(args)}`); return 'teardown failed'; }),
 }));
-const runGit = vi.hoisted(() => vi.fn());
-vi.mock('../../git-command.ts', () => ({ runGit }));
-
 const { workerWorkspacePort, workspaceKind, workspaceKindOf, workspaceKinds } = await import('./workspace-kinds.ts');
 const isolated = workspaceKinds['owned-isolated'];
 
-beforeEach(() => { calls.length = 0; runGit.mockReset(); });
+beforeEach(() => { calls.length = 0; verifyResumableOwnedWorkspace.mockReset(); });
 
 describe('the workspace kind table', () => {
   it('has one definition for each kind a workspace record can name', () => {
@@ -90,10 +89,10 @@ describe('the isolated workspace kind', () => {
   });
 
   it('is resumable while the verified workspace still has its branch', async () => {
-    runGit.mockResolvedValue({ stdout: '' });
+    verifyResumableOwnedWorkspace.mockResolvedValue(workspace);
     await isolated.assertResumable('/repo', run);
-    expect(runGit).toHaveBeenCalledWith(['rev-parse', '--verify', '--quiet', 'refs/heads/cez/worker^{commit}'], { cwd: '/repo', timeout: 30_000 });
-    runGit.mockRejectedValue(new Error('exit 1'));
+    expect(verifyResumableOwnedWorkspace).toHaveBeenCalledWith('/repo', run);
+    verifyResumableOwnedWorkspace.mockRejectedValue(new Error('branch cez/worker is missing'));
     await expect(isolated.assertResumable('/repo', run)).rejects.toThrow('branch cez/worker is missing');
   });
 

@@ -288,7 +288,7 @@ describe('core:session-credential launch part lifecycle', () => {
       const token = spec.env?.HSQ_DELEGATION_TOKEN;
       expect(token).toBeTypeOf('string');
       expect(spec.restrictCrossSessionMessaging).toBe(true);
-      expect(spec.systemPrompt).toContain('Use Squawk supervised tasks (workers)');
+      expect(spec.systemPrompt).toContain('Use Squawk workers for work that needs its own worktree');
 
       // Real HTTP request to the private loopback listener authenticates while the session is open.
       const live = await fetch(`${controller.url}/runs`, { headers: { Authorization: `Bearer ${token}` } });

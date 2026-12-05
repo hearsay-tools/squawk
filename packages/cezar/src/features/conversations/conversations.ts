@@ -6,7 +6,9 @@ import { ConversationIdInUseError } from '../../runs/conversation-identity.ts';
 import type { RunRecord } from '../../runs/run-decode.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
+import { rootsAwaitingPeer } from '../../runs/conversation-ledger.ts';
 import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup } from '../../runs/ports.ts';
+export { rootsAwaitingPeer };
 import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../../runs/task-rights.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { INBOX_LIMIT } from '../../core/uuid-from.ts';
@@ -258,20 +260,6 @@ export function commitNewMessage(store: RunStore,
 export function takesPart(ledger: ConversationLedger, self: RunRecord, otherId: string): boolean {
   return ledger.peerExchanged(self.id, otherId) ||
     !!self.agentInputs?.some(input => input.conversation?.relationship === 'peer' && input.conversation.senderRunId === otherId);
-}
-
-/** Every conversation root, live or settled, with an open peer request to `runId`: the peer's
- *  settlement or deletion settles each at once (spec § 5, R17). Roots another process owns are its
- *  own to settle. */
-export function rootsAwaitingPeer(store: { readonly queries: RunQueries } & RunLookup & { readonly claims: RunAccess }, runId: string): string[] {
-  // Only ledgers that name the run are read: the store narrows the candidates before decoding any.
-  return store.queries.listConversationRootIds(runId).filter(id => {
-    const root = store.claims.writeRefusal(id) ? undefined : store.getRun(id);
-    const state = conversationOf(root);
-    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
-    return !!state?.messages.some(message => message.relationship === 'peer' && message.kind === 'request' && message.state === 'accepted' &&
-      message.recipientRunId === runId && !state.outcomes.some(outcome => outcome.requestId === message.id));
-  });
 }
 
 /** The families a settled run's reconcile covers: a worker's parent, or a root's own family and

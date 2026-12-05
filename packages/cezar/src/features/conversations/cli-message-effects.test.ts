@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { runMessageCommand } from './cli.ts';
 import { runWorkerCommand } from '../workers/cli.ts';
 
@@ -71,15 +72,15 @@ describe('worker CLI transport effects', () => {
   it('names the same --request-id when a spawn response is lost, and the retry returns the existing worker', async () => {
     const requestId = randomUUID(); const workerId = randomUUID();
     const args = ['spawn', '--baseline', 'HEAD', '--request-id', requestId, 'Review the parser'];
-    const fetch = lostAfterEffect({ workerId, baselineSha: 'a'.repeat(40) });
+    const fetch = lostAfterEffect(makeRunRecord({ id: workerId, baseBranch: 'a'.repeat(40) }));
     expect(await runWorkerCommand(args, env)).toBe(1);
     expect(json()).toMatchObject({ code: 'unavailable_transport', effect: 'unknown', requestId });
     expect(json().instruction).toContain(`--request-id ${requestId}`);
     expect(json().instruction).toMatch(/may have been created/i);
     expect(json().instruction).toMatch(/unchanged/i);
     expect(await runWorkerCommand(args, env)).toBe(0);
-    expect(json()).toMatchObject({ workerId });
-    expect(fetch.mock.calls.map(call => JSON.parse(String(call[1]?.body)).requestId)).toEqual([requestId, requestId]);
+    expect(json()).toMatchObject({ workerId, baselineSha: 'a'.repeat(40) });
+    expect(fetch.mock.calls.map(call => JSON.parse(String(call[1]?.body)).clientRequestId)).toEqual([requestId, requestId]);
   });
 
   it.each([[[]], [['--discard-work']]])('tells the caller to repeat destroy %j when its response is lost, and the retry returns the cleanup state', async flags => {

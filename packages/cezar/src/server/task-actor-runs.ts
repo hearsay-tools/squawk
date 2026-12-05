@@ -325,33 +325,33 @@ export async function readTaskSummaryPage(
   };
 }
 
-export async function getTaskActorDiff(project: ProjectContext, caller: Caller, id: string): Promise<string> {
+function authorizeOwnedWorkerDiff(project: ProjectContext, caller: Caller, id: string): RunRecord {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
   if (target!.delegation?.role !== 'worker' || !ownsDirectory(target!.delegation.workspace)) {
     throw new DelegationPolicyError('unavailable_diff', SHARED_NO_DIFF);
   }
-  const diff = await readOwnedDiff(project.root, target!);
+  return target!;
+}
+
+export async function getTaskActorDiff(project: ProjectContext, caller: Caller, id: string): Promise<string> {
+  const target = authorizeOwnedWorkerDiff(project, caller, id);
+  const diff = await readOwnedDiff(project.root, target);
   return diff.diff;
 }
 
 export async function getTaskActorChanges(project: ProjectContext, caller: Caller, id: string): Promise<ChangesPayload> {
-  const actorRun = project.store.getRun(caller.runId);
-  const target = project.store.getRun(id);
-  authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
-  if (target!.delegation?.role !== 'worker' || !ownsDirectory(target!.delegation.workspace)) {
-    throw new DelegationPolicyError('unavailable_diff', SHARED_NO_DIFF);
-  }
+  const target = authorizeOwnedWorkerDiff(project, caller, id);
   let workspace;
   try {
-    workspace = await verifyOwnedWorkspace(project.root, target!);
+    workspace = await verifyOwnedWorkspace(project.root, target);
   } catch {
     throw new DelegationPolicyError('unavailable_diff', 'Owned worker diff unavailable: resource missing, unverified or unreadable');
   }
   const result = await collectChanges(workspace.path, workspace.baselineSha, {
     taskBranch: workspace.branch,
-    runStartedAt: target!.startedAt,
+    runStartedAt: target.startedAt,
     beforeLiveIndex: () => 'private diff index unavailable',
   });
   if (!result.ok) {
