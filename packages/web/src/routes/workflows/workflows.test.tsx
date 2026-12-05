@@ -165,14 +165,14 @@ describe('canvas seeding', () => {
     expect(nameInput().value).toBe('crowded')
   })
 
-  it('keeps the page description on desktop and hides it below md (hearsay-tools/squawk#4946)', async () => {
+  it('keeps the page description on desktop and hides it visually below md for screen readers only (hearsay-tools/squawk#4946)', async () => {
     stubFetch({}, [QUICK, SHIP, FULL])
     renderAt('/workflows/crowded')
 
     await waitFor(() => expect(stepCards()).toHaveLength(8))
     const subtitle = document.querySelector('[data-slot="page-header-subtitle"]')!
     expect(subtitle.textContent).toBe('Portable skill chains. Steps run from top to bottom.')
-    expect(subtitle.className).toContain('max-md:hidden')
+    expect(subtitle.className).toContain('max-md:sr-only')
   })
 
   it('no saved workflows → an empty canvas with the drop hint', async () => {
