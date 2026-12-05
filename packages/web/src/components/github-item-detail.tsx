@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toaster'
 import { cn, isHttpUrl } from '@/lib/utils'
 
+import { MetaLine } from '@/components/meta-line'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { labelChipStyle } from '@/routes/github/github-filter'
 import { githubFilterPath, type GithubFilter } from '@/routes/github/github-sidebar-model'
@@ -56,18 +57,27 @@ function itemHasDiffStat(kind: GithubItem['kind'], additions: number | undefined
   return kind === 'pr' && Boolean(additions || deletions)
 }
 
-/** The detail page's way back to its list; `null` renders nothing. */
-export function GithubItemBackLink({ backLink }: { backLink: { to: string } | null }) {
+/** The detail page's way back to its list; `null` renders nothing. The page's own actions (Set up
+ *  automations, Refresh) share its line at the right end, so the page has no empty band above the
+ *  pane (hearsay-tools/squawk#4915). */
+export function GithubItemBackLink({ backLink, actions }: { backLink: { to: string } | null; actions?: ReactNode }) {
   if (!backLink) return null
-  return (
+  const link = (
     <Link
       to={backLink.to}
       data-slot="gh-back"
-      className="mb-3 inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+      className={cn('inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground', !actions && 'mb-3')}
     >
       <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
       Back to the list
     </Link>
+  )
+  if (!actions) return link
+  return (
+    <div data-slot="gh-back-row" className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      {link}
+      {actions}
+    </div>
   )
 }
 
@@ -109,22 +119,15 @@ function GithubItemMeta({
   deletions: number | undefined
 }) {
   return (
-    // One metadata voice with the list rows: sans at text-xs; only SHAs and code stay mono.
-    <p data-slot="gh-meta" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-      <span className="tabular-nums">#{item.number}</span>·<span>{kindWord}</span>·<span>opened by {item.author}</span>·
+    // One metadata voice with the list rows: sans at text-xs; only SHAs and code stay mono. The
+    // facts wrap on a phone, so the dots come from MetaLine, which never strands one at a line end.
+    <MetaLine data-slot="gh-meta" className="text-xs text-muted-foreground">
+      <span className="tabular-nums">#{item.number}</span>
+      <span>{kindWord}</span>
+      <span>opened by {item.author}</span>
       <RelativeTime iso={item.createdAt} title={fullDateTime(item.createdAt)} />
-      {commentCount ? (
-        <>
-          ·<CommentCount count={commentCount} />
-        </>
-      ) : null}
-      {hasDiffStat ? (
-        <>
-          ·
-          <span data-slot="gh-diffstat"><ChangeCounts adds={additions ?? 0} dels={deletions ?? 0} /></span>
-        </>
-      ) : null}
-      ·
+      {commentCount ? <CommentCount count={commentCount} /> : null}
+      {hasDiffStat ? <span data-slot="gh-diffstat"><ChangeCounts adds={additions ?? 0} dels={deletions ?? 0} /></span> : null}
       {/* href protocol guard (#431): link only for http(s) URLs. */}
       {isHttpUrl(item.url) ? (
         <a
@@ -142,7 +145,7 @@ function GithubItemMeta({
           open on GitHub
         </span>
       )}
-    </p>
+    </MetaLine>
   )
 }
 
@@ -235,6 +238,7 @@ export function GithubItemDetail({
   onRunAgent,
   afterHeading,
   headerAction,
+  pageActions,
   children,
 }: {
   item: GithubItem
@@ -259,6 +263,8 @@ export function GithubItemDetail({
   /** The primary action, at the right end of the pane's first line (the PR title, the issue's
    *  `#142 · issue …` line), so it is in view without scrolling. */
   headerAction?: ReactNode
+  /** The owning page's actions, on the Back to the list line; drawn only with a back link. */
+  pageActions?: ReactNode
   children?: ReactNode
 }) {
   const changes = subNav?.changes ?? false
@@ -274,7 +280,7 @@ export function GithubItemDetail({
   const commentCount = comments ?? item.comments
   return (
     <article data-slot="gh-detail-inner" className="min-w-0 px-4 py-4 md:px-7 md:py-5">
-      <GithubItemBackLink backLink={backLink} />
+      <GithubItemBackLink backLink={backLink} actions={pageActions} />
 
       <div data-slot="gh-description-card" className={item.kind === 'pr' ? 'rounded-xl border border-border bg-card p-6' : undefined}>
       {item.kind === 'pr' ? (
