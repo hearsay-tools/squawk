@@ -223,6 +223,22 @@ describe('SheetContent side="bottom"', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('keeps the cleanup a callback ref returns', () => {
+    const cleanupRef = vi.fn()
+    const refCallback = vi.fn((_node: HTMLDivElement | null) => cleanupRef)
+    const view = render(
+      <Sheet open onOpenChange={vi.fn()}>
+        <SheetContent side="bottom" aria-describedby={undefined} ref={refCallback}>
+          <SheetTitle>Bottom</SheetTitle>
+        </SheetContent>
+      </Sheet>,
+    )
+    expect(refCallback).toHaveBeenCalledWith(expect.any(HTMLElement))
+    view.unmount()
+    expect(cleanupRef).toHaveBeenCalledTimes(1)
+    expect(refCallback).not.toHaveBeenCalledWith(null)
+  })
+
   it('does not swipe on the wider layout', () => {
     stubMedia({ phone: false })
     const onOpenChange = vi.fn()

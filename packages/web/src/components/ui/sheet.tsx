@@ -76,11 +76,22 @@ function composeHandlers<E extends React.SyntheticEvent>(theirs: ((event: E) => 
   }
 }
 
+/** One callback ref for several. It returns a cleanup, so React 19 calls it on detach instead
+ *  of passing null: each callback ref's own cleanup runs, or it gets null when it returned none. */
 function composeRefs<T>(...refs: Array<React.Ref<T> | undefined>) {
   return (node: T | null) => {
-    for (const ref of refs) {
-      if (typeof ref === "function") ref(node)
-      else if (ref) ref.current = node
+    const cleanups = refs.map((ref) => {
+      if (typeof ref === "function") return ref(node)
+      if (ref) ref.current = node
+      return undefined
+    })
+    return () => {
+      refs.forEach((ref, index) => {
+        const cleanup = cleanups[index]
+        if (typeof cleanup === "function") cleanup()
+        else if (typeof ref === "function") ref(null)
+        else if (ref) ref.current = null
+      })
     }
   }
 }
