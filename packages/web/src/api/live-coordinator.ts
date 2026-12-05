@@ -25,6 +25,13 @@ export function onLiveReconcile(listener: ReconcileListener): () => void {
   reconciliations.add(listener)
   return () => { reconciliations.delete(listener) }
 }
+/** Listeners that reopen a stream the browser gave up on: the global event stream registers one.
+ *  A listener returns true when it reopened its stream: the stream's own `open` then reconciles. */
+const resyncListeners = new Set<() => boolean>()
+export function onLiveResync(listener: () => boolean): () => void {
+  resyncListeners.add(listener)
+  return () => { resyncListeners.delete(listener) }
+}
 async function reconcileLive(signal: AbortSignal, periodic = false) {
   signal.throwIfAborted()
   await untilAborted(Promise.all([...reconciliations].map(async listener => listener(signal, periodic))), signal)
@@ -101,11 +108,11 @@ export function createLiveCoordinator() {
   }
   const available = () => [...subscriptions.values()].filter(entry => !entry.recovering && !entry.released)
   let reconciliation: AbortController | undefined
-  const reconcile = () => {
+  const reconcile = (): Promise<void> => {
     reconciliation?.abort()
     const current = reconciliation = new AbortController()
     const deadline = setTimeout(() => current.abort(), 10_000)
-    void reconcileLive(current.signal).catch(() => {}).finally(() => clearTimeout(deadline))
+    return reconcileLive(current.signal).catch(() => {}).finally(() => clearTimeout(deadline))
   }
   const fallback = createLiveFallback(available, signal => reconcileLive(signal, true), (path, init) => observeLiveFetch(`${session?.apiBase ?? ''}${String(path)}`, init))
   const canonical = (demand: LiveDemand): LiveDemand => demand.kind === 'run' && demand.projectId === 'default' && session?.bootProject
@@ -269,6 +276,15 @@ export function createLiveCoordinator() {
     }
   }
   const onOnline = () => { if (pageIsActive()) { stop(); onActivity(true) } }
+  /** Refresh every live read now. `workspaceCovered`: the caller runs the workspace reconcile
+   *  itself, so finite HTTP must not start its periodic one too. */
+  const refreshReads = (workspaceCovered: boolean) => {
+    if (hostOffline()) return
+    for (const entry of available()) if (entry.demand.kind === 'read') post({ type: 'refresh', id: entry.id })
+    if (workspaceCovered) fallback.refreshReads()
+    else fallback.refresh()
+  }
+  const invalidateReads = () => refreshReads(false)
   const watch = () => {
     if (releaseActivity || typeof window === 'undefined') return
     wasHostOffline = hostOffline()
@@ -342,11 +358,17 @@ export function createLiveCoordinator() {
         stop(); unwatch()
       }
     },
-    invalidateReads() {
-      if (hostOffline()) return
-      for (const entry of available()) if (entry.demand.kind === 'read') post({ type: 'refresh', id: entry.id })
-      fallback.refresh()
+    /** A user asked for fresh data (pull to refresh): refresh the live reads (a GitHub list, for
+     *  one), then reopen a closed event stream, or else run the non-periodic reconcile. A reopened
+     *  stream reconciles on its own `open`, so one pull starts one invalidation wave. Settles when
+     *  the reconcile ends, fails or hits its deadline. */
+    resync(): Promise<void> {
+      refreshReads(true)
+      let reopened = false
+      for (const listener of [...resyncListeners]) reopened = listener() || reopened
+      return reopened ? Promise.resolve() : reconcile()
     },
+    invalidateReads,
     dispose() {
       disposed = true; stop(); subscriptions.clear(); unwatch()
     },
@@ -356,6 +378,7 @@ const coordinator = createLiveCoordinator()
 export const configureLiveSession = coordinator.configure
 export const subscribeLive = coordinator.subscribe
 export const invalidateLiveReads = coordinator.invalidateReads
+export const resyncLive = coordinator.resync
 export const liveBootProject = coordinator.bootProject
 export const liveTransport = coordinator.transport
 export const onLiveTransport = coordinator.onTransport

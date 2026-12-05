@@ -401,7 +401,7 @@ describe('the cockpit suite', () => {
     const visited: string[] = []
     scanSuite(undefined, undefined, (path) => visited.push(path))
     // Infrastructure primitives are deliberately excluded; real specs and all other helpers are scanned.
-    const primitives = new Set(['agent-browser.ts', 'fixture-server.ts', 'poll.ts', 'vitest.config.ts'])
+    const primitives = new Set(['agent-browser.ts', 'get-json.ts', 'fixture-server.ts', 'poll.ts', 'vitest.config.ts'])
     const expected = readdirSync(e2eDir).filter((name) => name.endsWith('.ts') && !primitives.has(name))
       .map((name) => join(e2eDir, name)).sort()
     expect(visited.filter((path) => path.startsWith(e2eDir + '/')).sort()).toEqual(expected)

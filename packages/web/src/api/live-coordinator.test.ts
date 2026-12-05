@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createLiveCoordinator, onLiveReconcile } from './live-coordinator'
+import { createLiveCoordinator, onLiveReconcile, onLiveResync } from './live-coordinator'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
 
 class Worker {
@@ -245,6 +245,68 @@ describe('authoritative restoration barriers', () => {
     expect(resetA).toHaveBeenCalledTimes(1)
     expect(resetB).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(0)
+  })
+  it('resync reopens streams, then runs the non-periodic reconcile and settles when it ends (pull to refresh)', async () => {
+    const order: string[] = []
+    let finish!: () => void
+    const offResync = onLiveResync(() => { order.push('reopen'); return false })
+    const offReconcile = onLiveReconcile((_signal, periodic) => {
+      order.push(`reconcile periodic=${periodic}`)
+      return new Promise<void>(resolve => { finish = resolve })
+    })
+    try {
+      let settled = false
+      void coordinator.resync().then(() => { settled = true })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(order).toEqual(['reopen', 'reconcile periodic=false'])
+      expect(settled).toBe(false)
+      finish(); await vi.advanceTimersByTimeAsync(0)
+      expect(settled).toBe(true)
+    } finally { offResync(); offReconcile(); finish?.() }
+  })
+  it('resync leaves the reconcile to a stream it reopened: one pull, one invalidation wave', async () => {
+    const reconciled = vi.fn()
+    const offResync = onLiveResync(() => true)
+    const offReconcile = onLiveReconcile(reconciled)
+    try {
+      await coordinator.resync()
+      expect(reconciled).not.toHaveBeenCalled()
+    } finally { offResync(); offReconcile() }
+  })
+  it('resync refreshes the live reads too: a GitHub list is one, and no reconcile covers it', async () => {
+    coordinator.configure(local)
+    const off = coordinator.subscribe({ kind: 'read', path: '/api/v1/p/P/reports/state', intervalMs: 5_000 }, {})
+    const worker = Worker.all[0]!
+    worker.port.postMessage.mockClear()
+    void coordinator.resync()
+    expect(worker.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'refresh' }))
+    off()
+  })
+  it('resync on finite HTTP starts one non-periodic wave, not the fallback\'s periodic one too', async () => {
+    vi.stubGlobal('SharedWorker', undefined)
+    const waves: boolean[] = []
+    const offReconcile = onLiveReconcile((_signal, periodic) => { waves.push(periodic) })
+    coordinator.configure(local)
+    const off = coordinator.subscribe({ kind: 'workspace' }, {})
+    try {
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(coordinator.transport()).toBe('finite')
+      waves.length = 0
+      await coordinator.resync()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(waves).toEqual([false])
+    } finally { off(); offReconcile() }
+  })
+  it('resync settles at the reconcile deadline when a reader never answers', async () => {
+    const off = onLiveReconcile(() => new Promise<void>(() => {}))
+    try {
+      let settled = false
+      void coordinator.resync().then(() => { settled = true })
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toBe(true)
+    } finally { off() }
   })
   it('authenticates and reconciles before a restored document rejoins shared traffic', async () => {
     coordinator.configure(local)

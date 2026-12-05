@@ -11,6 +11,7 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from './query-client'
+import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { queryKeys, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
@@ -2076,6 +2077,21 @@ describe('useGlobalEvents — recovery', () => {
     expect(FakeEventSource.last.readyState).toBe(0)
 
     // The pending backoff must not then build a third one on top.
+    act(() => void vi.advanceTimersByTime(30_000))
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
+
+  it('reopens a dead stream at once on a live resync (pull to refresh), and leaves a live one alone', () => {
+    vi.useFakeTimers()
+    const { source } = mount()
+    source.open()
+    act(() => { void resyncLive() })
+    expect(FakeEventSource.instances).toHaveLength(1)
+
+    source.fail()
+    act(() => { void resyncLive() })
+    expect(FakeEventSource.instances).toHaveLength(2)
+    expect(FakeEventSource.last.readyState).toBe(0)
     act(() => void vi.advanceTimersByTime(30_000))
     expect(FakeEventSource.instances).toHaveLength(2)
   })

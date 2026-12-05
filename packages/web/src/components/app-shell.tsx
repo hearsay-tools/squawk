@@ -25,6 +25,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { visibleNavItems, type NavItem } from '@/components/nav-items'
 import { isTaskPathname, isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
+import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
 import { SIDEBAR_SELECTED_CLASS } from '@/components/nav-row-styles'
 import {
@@ -121,8 +122,8 @@ function mainRegionProps(taskRoute: boolean, sessionLayoutOwned: boolean) {
   return {
     'data-session-layout': locked ? '' : undefined,
     className: locked
-      ? 'row-start-3 min-h-0 min-w-0 overflow-hidden'
-      : 'row-start-3 min-h-0 overflow-y-auto overscroll-contain',
+      ? 'col-start-1 row-start-3 min-h-0 min-w-0 overflow-hidden'
+      : 'col-start-1 row-start-3 min-h-0 overflow-y-auto overscroll-contain',
   }
 }
 
@@ -195,6 +196,8 @@ export function AppShell({
   const [runBarSlot, setRunBarSlot] = React.useState<HTMLElement | null>(null)
   const mobileNavTrigger = React.useRef<HTMLButtonElement | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
+  const shellRef = React.useRef<HTMLDivElement>(null)
+  const goBack = useShellBack()
   const routeOwnsArrival = routeOwnsScrollArrival(pathname)
   const scrollKey = scrollArrivalKey(pathname, useIsDesktop())
 
@@ -258,6 +261,7 @@ export function AppShell({
     // button be a real SheetTrigger while the open state stays ours to close on navigation.
     <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
       <div
+        ref={shellRef}
         data-slot="app-shell"
         data-host-live={hostLive}
         className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
@@ -298,6 +302,9 @@ export function AppShell({
             </div>
           ) : null}
 
+          {/* Phone only: pull to refresh, and the left-edge swipe (back or the drawer). Before
+              `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
+          <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
           <main
             ref={mainRef}
             data-slot="main"
@@ -935,20 +942,25 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
 }
 
 /**
- * The pushed screen's bar: back, then whatever the routed view publishes into the slot (a task's
- * title, state line and run actions — see `mobile-run-bar.tsx`).
+ * Back from a pushed screen, for its Back button and its edge swipe.
  *
  * Back returns to where the user came from when the app has in-app history (react-router's
  * `history.state.idx` counts entries pushed by this session), and falls to the Tasks list when the
  * screen was opened cold — a deep link or a reload — where `navigate(-1)` would leave the app.
  */
-function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }) {
+function useShellBack(): () => void {
   const navigate = useNavigate()
-  const goBack = () => {
+  return () => {
     const idx = (window.history.state as { idx?: unknown } | null)?.idx
     if (typeof idx === 'number' && idx > 0) navigate(-1)
     else navigate('/')
   }
+}
+
+/** The pushed screen's bar: back, then whatever the routed view publishes into the slot (a task's
+ *  title, state line and run actions — see `mobile-run-bar.tsx`). */
+function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }) {
+  const goBack = useShellBack()
   return (
     <header
       data-slot="mobile-top-bar"
