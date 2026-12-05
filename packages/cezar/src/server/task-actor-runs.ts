@@ -174,12 +174,15 @@ function commitRetainedAckResponse(
     diffSnapshot,
     options.retainOnParent ? { retainOnParent: true } : undefined,
   );
+  const committedDiff = diffSnapshot === undefined
+    ? undefined
+    : project.store.workerResults.readWorkerResultDiff(familyId, id) ?? project.store.redaction.redactText(diffSnapshot);
   const includeDiff = options.includeDiff === true;
   const publicResult = toPublicTaskResult(
-    workerResultToStoredTaskResult(committed, diffSnapshot),
+    workerResultToStoredTaskResult(committed, committedDiff),
     {
       source: 'stored',
-      ...(diffSnapshot === undefined ? {} : { diffSnapshot }),
+      ...(committedDiff === undefined ? {} : { diffSnapshot: committedDiff }),
       includeDiff,
       ...(includeDiff ? { maxChars: options.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS } : {}),
     },
@@ -256,9 +259,12 @@ export async function acknowledgeTaskActorResult(
     built.diffSnapshot,
     { acknowledge },
   );
-  const publicResult = toPublicTaskResult(workerResultToStoredTaskResult(committed, built.diffSnapshot), {
+  const committedDiff = built.diffSnapshot === undefined
+    ? undefined
+    : project.store.workerResults.readWorkerResultDiff(family.id, id) ?? project.store.redaction.redactText(built.diffSnapshot);
+  const publicResult = toPublicTaskResult(workerResultToStoredTaskResult(committed, committedDiff), {
     source: built.source,
-    ...(built.diffSnapshot === undefined ? {} : { diffSnapshot: built.diffSnapshot }),
+    ...(committedDiff === undefined ? {} : { diffSnapshot: committedDiff }),
     includeDiff,
     ...(includeDiff ? { maxChars } : {}),
   });

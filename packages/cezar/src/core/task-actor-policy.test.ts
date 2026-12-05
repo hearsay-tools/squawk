@@ -408,7 +408,9 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
 
     // Own child reads succeed and never trigger orphaned execution settlement; active child acknowledge does.
     const ws = ownedWorkspace(child.delegation!.role === 'worker' ? child.delegation!.workspace : (() => { throw new Error('worker'); })());
-    writeFileSync(join(ws.path, 'diff-check.txt'), 'hello\nworld\n');
+    const diffSecret = 'sqk_secret_ack_diff_token_1234567890abcdef1234';
+    harness.store.redaction.registerSessionSecret(diffSecret);
+    writeFileSync(join(ws.path, 'diff-check.txt'), `hello\n${diffSecret}\n`);
     const settleSpy = vi.spyOn(harness.manager, 'settleOrphanedWorkerExecution');
     expect((await harness.request('GET', `/api/v1/runs/${child.id}`)).status).toBe(200);
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/history-context`)).status).toBe(200);
@@ -475,12 +477,17 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(taskResultAcknowledgeResponseSchema.parse(await ack1.json())).toMatchObject({ acknowledged: true, result: { settled: true } });
     expect(harness.store.getRun(harness.parent.id)?.workerAcknowledgements?.some(a => a.workerId === child.id)).toBe(true);
 
-    const ack2 = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge?includeDiff=1&maxChars=200`);
+    const ack2 = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge?includeDiff=1&maxChars=500`);
     expect(ack2.status).toBe(200);
-    expect(taskResultAcknowledgeResponseSchema.parse(await ack2.json())).toMatchObject({
+    const ack2Body = taskResultAcknowledgeResponseSchema.parse(await ack2.json());
+    expect(ack2Body).toMatchObject({
       acknowledged: true,
       result: { settled: true, diff: { state: 'available', patch: expect.stringContaining('diff-check.txt') } },
     });
+    const ack2Patch = ack2Body.result.diff.state === 'available' ? ack2Body.result.diff.patch : undefined;
+    expect(ack2Patch).toBeDefined();
+    expect(ack2Patch).not.toContain(diffSecret);
+    expect(ack2Patch).toBe(harness.store.workerResults.readWorkerResultDiff(harness.parent.id, child.id));
 
     // Operator caller on cockpit app is denied POST /result/acknowledge (403).
     const cockpit = createApp({
