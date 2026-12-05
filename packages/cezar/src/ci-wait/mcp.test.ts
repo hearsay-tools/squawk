@@ -1,3 +1,4 @@
+import '../delegation/task-spawn.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
@@ -115,6 +116,56 @@ describe('squawk-session MCP server instructions', () => {
     const preview = squawkTools({ CEZ_PREVIEW: '1' }).find(tool => tool.definition.name === 'squawk_preview_serve')!;
     expect(preview.definition.description).toContain('pin the port (`vite --strictPort`, `next dev -p`)');
     expect(preview.definition.description).toContain(`Squawk starts the command itself when the user opens the preview`);
+  });
+
+  it('lists session task_* tools with project omitted only when task credentials are present', async () => {
+    const credEnv = {
+      CEZ_AUTOMATIONS: '0',
+      HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+      HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
+    };
+    const on = await connect(credEnv);
+    try {
+      const { tools } = await on.client.listTools();
+      const names = tools.map(tool => tool.name);
+      expect(names).toEqual([
+        'squawk_wait',
+        'squawk_ask',
+        'squawk_cancel_wait',
+        'squawk_done',
+        'task_wait',
+        'task_status',
+        'task_log',
+        'task_diff',
+        'task_result',
+        'task_send',
+        'task_stop',
+        'task_remove',
+        'task_list',
+        'task_start',
+      ]);
+      for (const name of ['project_list', 'task_finish', 'task_archive']) {
+        expect(names).not.toContain(name);
+      }
+      for (const tool of tools.filter(entry => entry.name.startsWith('task_'))) {
+        expect((tool.inputSchema.properties as Record<string, unknown>).project).toBeUndefined();
+      }
+      const instructions = on.client.getInstructions()!;
+      for (const tool of tools.filter(entry => entry.name.startsWith('task_'))) {
+        const line = instructions.split('\n').find(entry => entry.startsWith(`- ${tool.name}:`));
+        expect(line, tool.name).toBeDefined();
+        for (const key of Object.keys((tool.inputSchema.properties ?? {}) as Record<string, unknown>)) {
+          if (key === 'task' || key === 'for') continue;
+          expect(line, `${tool.name} trigger must not name schema key ${key}`).not.toMatch(new RegExp(`\\b${key}\\b`));
+        }
+      }
+    } finally { await on.close(); }
+
+    const off = await connect({ CEZ_AUTOMATIONS: '0' });
+    try {
+      const names = (await off.client.listTools()).tools.map(tool => tool.name);
+      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
+    } finally { await off.close(); }
   });
 
   it('returns Unknown tool with isError: true for every removed cezar_* tool name', async () => {

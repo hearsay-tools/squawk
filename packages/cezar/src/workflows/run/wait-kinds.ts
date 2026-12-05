@@ -118,7 +118,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   task: {
     completionEntry: (turnId: string, ids: string[], revisions: { taskId: string; revision: number }[]) => TaskWaitEntry;
     duplicateTask: typeof identicalTaskWait;
-    /** `squawk_wait` kind `task`, `hsq worker wait`, and `hsq message wait --peer`. */
+    /** `task_wait` (parked task wait), `hsq worker wait`, and `hsq message wait --peer`. */
     registerTask: (port: WaitRegistryPort, runId: string, request: TaskListRequest, via: TaskListVia, registration?: RegistrationIdentity, expectedRelation?: TaskWaitRelation) => DeadlinedTaskWaitEntry;
     /** Squawk's own wait on the live supervised workers that block a done. */
     registerCompletion: (port: WaitRegistryPort, runId: string, workerIds: string[]) => TaskWaitEntry | undefined;
