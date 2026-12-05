@@ -100,7 +100,7 @@ export function CommitDetail({
               subtitle="This commit carries no diff of its own — a merge commit's changes live on the commits it merged."
             />
           ) : (
-            <div className="p-4 [--diff-sticky-top:0px]">
+            <div className="p-4 [--diff-sticky-top:var(--run-header-h,0px)]">
               <Diff
                 // A new commit starts with its own expansions and collapses.
                 key={sha}
