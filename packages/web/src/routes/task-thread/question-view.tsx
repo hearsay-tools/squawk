@@ -21,7 +21,8 @@ export const CONTEXT_EDGE = 'pb-7 [mask-image:linear-gradient(to_bottom,black_ca
 /**
  * The Question view's two parts (spec 2026-12-02 "Question"): the context scrolls, and the card
  * slot stays pinned under it. With no context the card shows alone, at the top. The view owns
- * no scroll root of its host: it fills the height it is given.
+ * no scroll root of its host: it fills the height it is given. Below 768 px `question-view.css`
+ * makes the view one scroller instead, card included (hearsay-tools/squawk#4933).
  */
 export function QuestionViewLayout({
   runId,
