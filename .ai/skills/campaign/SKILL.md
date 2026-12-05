@@ -17,7 +17,7 @@ Admit scoped items -> Schedule (default max 4 concurrent workers, 1-min stagger)
 ## Teardown & checkpoints
 - Order: settle -> collect -> copy required ignored artifacts (e.g. `.ai/qa/` reports/proof) -> checkpoint (if unmerged/dirty) -> destroy.
 - Before every `hsq worker destroy` — including clean, merged workers — copy any required reports or proof from ignored paths (such as `.ai/qa/`), because `hsq worker destroy` excludes ignored files from its work check and deletes them with the worktree.
-- Before running `hsq worker destroy` on any worker with unmerged local commits or dirty files, create and verify a checkpoint: save a git ref (`git update-ref`), `git bundle create`, `git diff --binary`, and `tar` of untracked files, then verify restore in a temporary clone. Retain checkpoints until owner disposition.
+- Before running `hsq worker destroy` on any worker with unmerged local commits or dirty files, create and verify a checkpoint: save a git ref (`git update-ref`), `git bundle create`, separate staged (`git diff --cached --binary`) and unstaged (`git diff --binary`) patches, and a `tar` of untracked files, then verify restore in a temporary clone and confirm the restored state matches the worker. Retain checkpoints until owner disposition.
 - Delete remote branches only for merged PRs. Confirm process cwd and argv before killing any suspected orphan process.
 
 ## Epic mode & review rules
