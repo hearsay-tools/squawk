@@ -952,6 +952,26 @@ describe('provider authentication gate', () => {
     expect(slots()).toEqual(settled)
   })
 
+  it('keeps the remembered runner slot until the account list answers too', async () => {
+    // Settled once with two logins for the one runner: the pill shows, and that is remembered.
+    serve({ agentProfiles: ACCOUNTS })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(runnerPill()).not.toBeNull())
+    cleanup()
+
+    // Providers answer before the accounts: without the logins there is no choice yet, but the
+    // slot must not leave and come back.
+    const accounts = deferredJson<typeof ACCOUNTS>()
+    serve({ agentProfiles: accounts.fetch })
+    renderNewTask()
+    await pillReady()
+    expect(runnerPill()).not.toBeNull()
+    act(() => accounts.release(ACCOUNTS))
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Agent settings' }).getAttribute('aria-busy')).toBeNull())
+    expect(runnerPill()).not.toBeNull()
+  })
+
   it('disables Start and Plan and links to project-aware provider settings when none connect', async () => {
     serve({ providerStatus: PROVIDERS_NONE })
     renderNewTask('/p/acme/new')

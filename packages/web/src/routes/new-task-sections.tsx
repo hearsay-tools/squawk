@@ -107,10 +107,10 @@ export function AgentOptions({
     || engine.uninstalled.length > 0
     || engine.signedOut.length > 0
     || engine.runners.some((id) => hasAccountChoice(accounts.accountChoices, id))
-  // While providers load, the pill shows (disabled) only where it showed when they last settled
-  // on this host, so Model and Effort do not move when the answer arrives
-  // (hearsay-tools/squawk#4944).
-  const pending = engine.providers.isPending
+  // While providers or accounts load, the pill shows only where it showed when both last settled
+  // on this host, so Model and Effort do not move when the answers arrive
+  // (hearsay-tools/squawk#4944). Accounts count because a second login is a choice too.
+  const pending = engine.providers.isPending || !accounts.accountsSettled
   const settled = !pending && !engine.providers.isError
   const [lastShown] = useState(readStoredRunnerPillShown)
   useEffect(() => {
