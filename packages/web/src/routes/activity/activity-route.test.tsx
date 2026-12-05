@@ -134,6 +134,8 @@ describe('ProjectActivityRoute', () => {
     renderRoute()
     expect((await screen.findByText(notice)).getAttribute('data-slot')).toBe('activity-project-notice')
     expect(screen.queryByText('No active work in this project.')).toBeNull()
+    // Its zero counts are unknown, so the summary never calls it idle (hearsay-tools/squawk#4585).
+    expect(screen.getByRole('list', { name: 'Summary' }).textContent).toBe('No activity could be read')
   })
 
   it('shows an empty project with its review chip and no cards', async () => {

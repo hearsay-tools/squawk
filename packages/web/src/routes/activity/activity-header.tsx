@@ -12,7 +12,7 @@ import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
 import { agoOf, fullTimeOf, since } from './activity-format'
-import type { ActivitySummary } from './activity-model'
+import type { ActivitySummary, Readability } from './activity-model'
 import type { MotionState } from './activity-motion'
 import { Heartbeat } from './now-box-view'
 
@@ -214,13 +214,20 @@ function Chip({ icon, count, label, bump }: { icon: ReactNode; count: number; la
 
 const SUMMARY_KEYS = ['needsYou', 'working', 'waiting', 'queued', 'activeWorkers', 'openRequests', 'inReview'] as const
 
-/** The counters leave out every zero; with nothing to count, one line says so (hearsay-tools/squawk#4585). */
-export function SummaryChips({ summary, tasksTo, bumps = {} }: { summary: ActivitySummary; tasksTo: string; bumps?: MotionState['bumps'] }) {
+const IDLE_TEXT: Record<Readability, string> = {
+  all: 'Nothing active',
+  some: 'Nothing active in the projects that could be read',
+  none: 'No activity could be read',
+}
+
+/** The counters leave out every zero; with nothing to count, one line says so, and says when a
+ *  project could not be read, because its zero counts are unknown (hearsay-tools/squawk#4585). */
+export function SummaryChips({ summary, tasksTo, bumps = {}, readable = 'all' }: { summary: ActivitySummary; tasksTo: string; bumps?: MotionState['bumps']; readable?: Readability }) {
   const bump = (chip: keyof ActivitySummary) => bumps[chip]?.key
   const idle = SUMMARY_KEYS.every((key) => summary[key] === 0)
   return (
     <ul data-slot="activity-summary" aria-live="polite" aria-label="Summary" className="flex flex-wrap gap-x-2 gap-y-1">
-      {idle ? <li data-slot="activity-summary-idle" className="px-2 py-1 text-xs text-muted-foreground">Nothing active</li> : null}
+      {idle ? <li data-slot="activity-summary-idle" className="px-2 py-1 text-xs text-muted-foreground">{IDLE_TEXT[readable]}</li> : null}
       <Chip icon={<StatusDot tone="pending" aria-hidden="true" />} count={summary.needsYou} label="Needs you" bump={bump('needsYou')} />
       <Chip icon={<StatusDot tone="running" aria-hidden="true" />} count={summary.working} label="Working" bump={bump('working')} />
       <Chip icon={<StatusDot tone="running" shape="ring" aria-hidden="true" />} count={summary.waiting} label="Waiting" bump={bump('waiting')} />

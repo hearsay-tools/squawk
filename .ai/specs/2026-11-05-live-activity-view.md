@@ -38,7 +38,9 @@ registered project, the same list and place on the project view and the global o
 
 **Summary chips.** Needs you, Working, Waiting, Queued, Active workers, Open requests
 and In review (a link to Tasks). A chip whose count is zero does not show; with every
-count at zero the line says "Nothing active" (hearsay-tools/squawk#4585). A count bumps
+count at zero the line says "Nothing active"; an unread project's zeros are unknown, so
+then it says "No activity could be read", or "Nothing active in the projects that could be
+read" when some were read (hearsay-tools/squawk#4585). A count bumps
 (a short scale animation) when it changes.
 
 **Task cards.** One card for each active root task. A card shows:

@@ -183,6 +183,16 @@ export function summarize(projects: readonly ActivityProject[]): ActivitySummary
   return summary
 }
 
+/** How many of the projects the server could read: an unloaded or unavailable project sends
+ *  empty lists and zero counts, which say nothing about its work. */
+export type Readability = 'all' | 'some' | 'none'
+
+export function readability(projects: readonly Pick<ActivityProject, 'loaded' | 'unavailable'>[]): Readability {
+  const unread = projects.filter((project) => projectNotice(project) !== undefined).length
+  if (unread === 0) return 'all'
+  return unread === projects.length ? 'none' : 'some'
+}
+
 /** Workers that settled and leave their row: `done`, `failed` and `cancelled`. A `review` worker
  *  stays a row, because the parent still owes it a decision. A worker that just settled (`held`)
  *  stays a row for a moment before it folds. */

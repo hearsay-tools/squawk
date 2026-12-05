@@ -18,7 +18,7 @@ import {
   SummaryChips,
   activityHeaderProps,
 } from './activity-header'
-import { projectNotice, summarize } from './activity-model'
+import { projectNotice, readability, summarize } from './activity-model'
 import { ActivitySupervisionView } from './activity-supervision-view'
 import { groupProjects, inRailOrder } from './global-model'
 import { IdleLine, ProjectPanel } from './global-panel'
@@ -98,7 +98,7 @@ export function GlobalActivityRoute() {
         ) : undefined
       }
     >
-      {snapshot ? <SummaryChips summary={summarize(snapshot)} tasksTo="/tasks" bumps={motion.bumps} /> : null}
+      {snapshot ? <SummaryChips summary={summarize(snapshot)} tasksTo="/tasks" bumps={motion.bumps} readable={readability(snapshot)} /> : null}
       {/* The header and the scope switch stay while the snapshot loads: the user can switch away. */}
       {activity.isPending ? <p data-slot="activity-loading" role="status" className="text-xs text-muted-foreground">Loading activity…</p> : null}
       {activity.isError && !snapshot ? (

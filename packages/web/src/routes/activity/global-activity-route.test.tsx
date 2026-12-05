@@ -221,6 +221,17 @@ describe('GlobalActivityRoute', () => {
     await waitFor(async () => expect(await optionValues(SCOPE)).toContain('alpha'))
   })
 
+  // Rule: hearsay-tools/squawk#4585 — an unread project's zero counts are unknown, never "Nothing active".
+  it.each([
+    ['every project was read', [project({ projectId: 'alpha', name: 'alpha' })], 'Nothing active'],
+    ['one project could not be read', [project({ projectId: 'alpha', name: 'alpha' }), project({ projectId: 'beta', name: 'beta', loaded: false })], 'Nothing active in the projects that could be read'],
+    ['no project could be read', [project({ projectId: 'beta', name: 'beta', loaded: false })], 'No activity could be read'],
+  ])('with zero counts, says so when %s', async (_name, projects, text) => {
+    serve({ body: snapshot(...projects) })
+    renderRoute()
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Summary' }).textContent).toBe(text))
+  })
+
   it('says when there is no project to show', async () => {
     serve({ body: snapshot() })
     renderRoute()
