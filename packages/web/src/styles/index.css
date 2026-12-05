@@ -578,6 +578,18 @@
   box-shadow: var(--shadow-card);
 }
 
+/* ---------- sr-only pinned to its containing block ----------
+ * Tailwind's `sr-only` is absolute with no offsets, so it sits at its static position. Inside a
+ * sideways scroller that is not positioned, that position can lie past the viewport, and the
+ * span widens the nearest positioned ancestor's scroller: a phone page then pans sideways
+ * (the task tabs' "Issue" label made <main> 428px wide in a 390px viewport). Pinning it to the
+ * containing block's start keeps the 1px box inside every scroll area. `not-sr-only` resets
+ * `position` to static, so these offsets do nothing there. */
+@utility sr-only {
+  inset-inline-start: 0;
+  inset-block-start: 0;
+}
+
 /* ---------- project rail unfolding (#711) ----------
  * The expanded rail's names and state words fade in only once the 160ms width transition has
  * settled, so a name never shows mid-animation. A utility so it takes variants: it is applied

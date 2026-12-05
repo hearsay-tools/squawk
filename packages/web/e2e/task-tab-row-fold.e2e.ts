@@ -248,6 +248,24 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     browser.screenshot(join(evidence, 'tab-row-390-dark.png'))
   })
 
+  it.each([{ tab: 'Session', rest: '' }, { tab: 'Activity', rest: '/activity' }])('keeps the phone $tab page from panning sideways at 390 px', ({ rest }) => {
+    browser.setViewport(390, 844)
+    open(THREE, rest)
+    sampleRow(3)
+    // The linked tabs carry a hidden "Pull request" / "Issue" label (`sr-only`, absolute). Past the
+    // viewport it used to widen <main> by ~38px, so the page panned sideways on a phone.
+    const page = browser.evaluate(`(() => {
+      const main = document.querySelector('main');
+      const width = document.documentElement.clientWidth;
+      return {
+        main: main.scrollWidth - main.clientWidth,
+        hidden: [...document.querySelectorAll('.sr-only')].filter((el) => el.getBoundingClientRect().right > width + 1).map((el) => el.textContent),
+      };
+    })()`) as { main: number, hidden: string[] }
+    expect(page.main).toBeLessThanOrEqual(1)
+    expect(page.hidden).toEqual([])
+  })
+
   it('keeps at most three linked items inline at 1440 px', () => {
     browser.setViewport(1440, 900)
     open(FIVE, '')
