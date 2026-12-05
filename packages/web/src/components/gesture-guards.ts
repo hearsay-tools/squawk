@@ -72,3 +72,54 @@ export function vibrate(): void {
     // A haptic is decoration.
   }
 }
+
+/** One finger's gesture on `root`. `start` decides whether a fresh single-finger touch is a
+ *  candidate; `move` gets the travel from where it started; `end` runs when the last finger lifts;
+ *  `cancel` runs on a second finger or a browser cancel. */
+export type TouchGesture = {
+  start: (touch: { clientX: number; clientY: number }, event: TouchEvent) => boolean
+  move: (dx: number, dy: number, touch: { clientX: number; clientY: number }, event: TouchEvent) => void
+  end: () => void
+  cancel: () => void
+}
+
+/**
+ * Listen for `gesture` on `root`: passive start, end and cancel, and a NON-passive move, so the
+ * gesture may `preventDefault` a pan the browser would claim. Returns the release.
+ */
+export function bindTouchGesture(root: HTMLElement, gesture: TouchGesture): () => void {
+  let origin: { x: number; y: number } | null = null
+  const onStart = (event: TouchEvent) => {
+    const touch = event.touches[0]
+    if (event.touches.length !== 1 || !touch) {
+      if (origin) gesture.cancel()
+      origin = null
+      return
+    }
+    origin = gesture.start(touch, event) ? { x: touch.clientX, y: touch.clientY } : null
+  }
+  const onMove = (event: TouchEvent) => {
+    const touch = event.touches[0]
+    if (!origin || !touch) return
+    gesture.move(touch.clientX - origin.x, touch.clientY - origin.y, touch, event)
+  }
+  const onEnd = (event: TouchEvent) => {
+    if (!origin || event.touches.length > 0) return
+    origin = null
+    gesture.end()
+  }
+  const onCancel = () => {
+    if (origin) gesture.cancel()
+    origin = null
+  }
+  root.addEventListener('touchstart', onStart, { passive: true })
+  root.addEventListener('touchmove', onMove, { passive: false })
+  root.addEventListener('touchend', onEnd, { passive: true })
+  root.addEventListener('touchcancel', onCancel, { passive: true })
+  return () => {
+    root.removeEventListener('touchstart', onStart)
+    root.removeEventListener('touchmove', onMove)
+    root.removeEventListener('touchend', onEnd)
+    root.removeEventListener('touchcancel', onCancel)
+  }
+}
