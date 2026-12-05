@@ -155,10 +155,16 @@ function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<str
   for (const task of project.tasks) if (isAttentionTask(task)) record(task)
   for (const holder of holders) record(holder)
   // A cycle of waiting tasks has no holder: its first task becomes the row, the rest wait behind it.
+  const cycleRows: ActivityRun[] = []
   for (const task of idle) {
     if (holders.includes(task) || listed.has(task.runId)) continue
-    holders.push(task)
+    cycleRows.push(task)
     record(task)
+  }
+  // A task that became a row before the cycle it waits for did is behind that cycle's row now.
+  for (const task of cycleRows) {
+    if (listed.has(task.runId)) behind.delete(task.runId)
+    else holders.push(task)
   }
   return holders
 }

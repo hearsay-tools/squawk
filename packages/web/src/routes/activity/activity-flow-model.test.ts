@@ -81,6 +81,13 @@ describe('buildFlow', () => {
     expect(flow.behind.get('a')?.map((entry) => entry.task.runId)).toEqual(['b'])
   })
 
+  it('shows a task that waits for a waiting cycle once, behind the cycle row', () => {
+    const flow = flowOf(waitsFor('upstream', 'a'), waitsFor('a', 'b'), waitsFor('b', 'a'))
+    expect(flow.outside.map((row) => row.runId)).toEqual(['a'])
+    expect([...flow.behind.keys()]).toEqual(['a'])
+    expect(flow.behind.get('a')?.map((entry) => entry.task.runId)).toEqual(['upstream', 'b'])
+  })
+
   it('keeps a task whose awaited task left the view as its own outside row', () => {
     const flow = flowOf(waitsFor('alone', 'gone'))
     expect(flow.outside.map((row) => row.runId)).toEqual(['alone'])

@@ -109,7 +109,8 @@ function needsSub(needs: number, behind: number): string | undefined {
 
 export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {}, readable = 'all' }: ActivityPulseProps) {
   const needs = flow.attention.length
-  const behind = flow.attention.reduce((sum, item) => sum + (flow.behind.get(item.runId)?.length ?? 0), 0)
+  // A task that waits for two decisions is behind both rows and counts once.
+  const behind = new Set(flow.attention.flatMap((item) => (flow.behind.get(item.runId) ?? []).map((entry) => entry.task.runId))).size
   const idle = needs + flow.outside.length + flow.cards.length + openRequests + inReview === 0
   if (idle) {
     return (
