@@ -679,6 +679,19 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
       workspace: undefined,
     });
 
+    // discardWork: false preserves a legacy worktree with untracked files or unlanded commits.
+    const dirtyRefused = await call('task_remove', { project, id: rec.id, discardWork: false });
+    expect(dirtyRefused.isError).toBe(true);
+    expect(existsSync(wt.path)).toBe(true);
+    expect(harness.store.getRun(rec.id)).toBeDefined();
+
+    execFileSync('git', ['-C', wt.path, 'add', 'dirty.txt']);
+    execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'unlanded']);
+    const unlandedCommitRefused = await call('task_remove', { project, id: rec.id, discardWork: false });
+    expect(unlandedCommitRefused.isError).toBe(true);
+    expect(existsSync(wt.path)).toBe(true);
+    expect(harness.store.getRun(rec.id)).toBeDefined();
+
     const removed = await call('task_remove', { project, id: rec.id });
     expect(removed.isError).toBe(false);
     expect(removed.data.project).toBe(project);

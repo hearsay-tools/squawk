@@ -350,13 +350,13 @@ export async function waitForRuns(
   options: WaitForRunsOptions,
 ): Promise<WaitResult> {
   const isTask = cockpit.actor === 'task';
-  const fallbackFor: WaitFor[] = options.for !== undefined ? [...options.for] : [...DEFAULT_WAIT_FOR];
+  let effectiveFor: WaitFor[] = options.for !== undefined ? [...options.for] : [...DEFAULT_WAIT_FOR];
   const maxTimeoutSeconds = isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
   const waitStartedAt = Date.now();
   const deadline = waitStartedAt + options.timeoutMs;
   const chunkSeconds = Math.min(options.holdSeconds ?? (options.onHeartbeat ? HEARTBEAT_WAIT_CHUNK_SECONDS : CLI_WAIT_CHUNK_SECONDS), CLI_WAIT_CHUNK_SECONDS);
   let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown', matched: false }));
-  const timedOut = (): WaitResult => ({ exitCode: 3, for: fallbackFor, runs: entries, timedOut: true });
+  const timedOut = (): WaitResult => ({ exitCode: 3, for: effectiveFor, runs: entries, timedOut: true });
   const heartbeat = startWaitHeartbeat(options, waitStartedAt, () => entries);
   let consecutiveFailures = 0;
   try {
@@ -378,6 +378,7 @@ export async function waitForRuns(
       if (attempt.kind === 'retry') { consecutiveFailures = attempt.consecutiveFailures; continue; }
       const { chunk } = attempt;
       consecutiveFailures = 0;
+      effectiveFor = [...chunk.for];
       entries = chunk.runs;
       if (chunk.parked) return parkedWaitResult(chunk);
       if (chunk.timedOut || Date.now() >= deadline) return timedOut();

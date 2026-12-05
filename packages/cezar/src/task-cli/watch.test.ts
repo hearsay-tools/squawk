@@ -958,6 +958,20 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       deduplicated: true,
       message: expect.stringContaining('End your turn'),
     });
+
+    // When a task actor omits `for` and a timeout snapshot returns the server's effective conditions, preserve them.
+    const timeoutCockpit: Cockpit = {
+      ...sessionCockpit,
+      fetch: async () => jsonResponse({
+        done: false,
+        timedOut: true,
+        for: ['settled'],
+        mode: 'any',
+        runs: [runningRun()],
+      }),
+    };
+    const timed = await waitForRuns(timeoutCockpit, ['r1'], { mode: 'any', timeoutMs: 5_000, holdSeconds: 5 });
+    expect(timed).toEqual({ exitCode: 3, for: ['settled'], runs: [runningRun()], timedOut: true });
   });
 
   it('paginates GET /runs/:id/history backward for a task actor and keeps tool calls and assistant messages within maxChars', async () => {

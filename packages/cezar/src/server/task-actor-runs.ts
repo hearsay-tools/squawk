@@ -247,18 +247,21 @@ export async function acknowledgeTaskActorResult(
     return commitRetainedAckResponse(project, family.id, id, evidence, { retainOnParent: true, includeDiff, maxChars });
   }
   const snapshot = structuredClone(target);
+  const executionBefore = project.store.taskExecutions.readTaskExecution(id);
   const built = await buildWorkerTaskResult(project.root, project.store, snapshot);
   const currentActor = project.store.getRun(caller.runId);
   const currentTarget = project.store.getRun(id);
   authorizeTaskOperation(caller, currentActor, currentTarget, project.id, 'inspect');
+  const executionAfter = project.store.taskExecutions.readTaskExecution(id);
   if (
     workerRevision(currentTarget!) !== workerRevision(snapshot)
     || currentTarget!.status !== snapshot.status
     || JSON.stringify(currentTarget!.delegation) !== JSON.stringify(snapshot.delegation)
+    || JSON.stringify(executionAfter) !== JSON.stringify(executionBefore)
   ) {
     throw new DelegationPolicyError('incompatible_state', 'Worker changed during collection; acknowledge the current execution again');
   }
-  const observation = workerObservation(currentTarget!, project.store.taskExecutions.readTaskExecution(id));
+  const observation = workerObservation(currentTarget!, executionAfter);
   const acknowledge = caller.runId === supervisorIdOf(currentTarget!) && observation.settled;
   const committed = project.store.workerResults.commitWorkerResult(
     family.id,

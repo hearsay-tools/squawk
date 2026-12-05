@@ -338,10 +338,13 @@ export async function sendTaskMessage(
   const path = `/runs/${encodeURIComponent(input.id)}`;
   // For task actors, `--resume` targets settled or usage-limit-held workers directly on /continue
   // so model/effort pins and held-worker resumes work without routing through live steering first.
+  // When no model/effort override was requested and the worker is still live, fall through to /messages.
   if (cockpit.actor === 'task' && input.resume && input.askSeq === undefined) {
     const resumed = await request(cockpit, `${path}/continue`, { signal: input.signal, body: continueBody(input) });
-    if (resumed.status !== 200) refuse(resumed);
-    return { id: input.id, delivery: 'resumed' };
+    if (resumed.status === 200) return { id: input.id, delivery: 'resumed' };
+    const errorText = (resumed.data as { error?: unknown } | undefined)?.error;
+    const liveWorker = resumed.status === 409 && errorText === 'Worker is not in a resumable state';
+    if (!liveWorker || input.model !== undefined || input.effort !== undefined) refuse(resumed);
   }
   const messageBody = {
     text: input.text,

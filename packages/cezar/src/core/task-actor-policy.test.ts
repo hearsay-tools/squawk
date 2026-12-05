@@ -471,6 +471,25 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
 
     // Settle child with a final text event: GET /result stays strictly read-only.
     harness.store.eventLog.appendEvent(child.id, { type: 'text', text: 'line1\nline2\nline3' });
+    // If execution proof completes mid-collection, POST /result/acknowledge refuses stale commit (409).
+    const preGen = harness.store.taskExecutions.commitTaskExecutionStart(child.id, { subject: 'worker' });
+    setRunStatus(harness.store, child.id, RUN_STATUS.done);
+    const activeRaceSpy = vi.spyOn(harness.manager, 'isActive').mockReturnValue(true);
+    const origReadEvents = harness.store.eventLog.readEventsAsync.bind(harness.store.eventLog);
+    const raceSpy = vi.spyOn(harness.store.eventLog, 'readEventsAsync').mockImplementationOnce(async (runId) => {
+      expect(harness.store.taskExecutions.commitWorkerExecutionComplete(child.id, preGen)).toBe(true);
+      return origReadEvents(runId);
+    });
+    try {
+      const racedAck = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge`);
+      expect(racedAck.status).toBe(409);
+      expect(await racedAck.json()).toMatchObject({ code: 'incompatible_state' });
+      expect(harness.store.getRun(harness.parent.id)?.workerAcknowledgements).toBeUndefined();
+    } finally {
+      raceSpy.mockRestore();
+      activeRaceSpy.mockRestore();
+      settleSpy.mockClear();
+    }
     harness.settleChild(child.id);
 
     const summaryRes = await harness.request('GET', `/api/v1/runs/${child.id}/summary?offset=1&limit=2`);

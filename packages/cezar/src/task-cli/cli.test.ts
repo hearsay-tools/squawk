@@ -713,10 +713,14 @@ describe('cez task', () => {
       expect(await runInSession(['status', unrelated.id])).toBe(2);
       expect(lastSession()).toMatchObject({ code: 'denied_scope', status: 403 });
 
-      // 4. send steers a live worker, answers a pending ask with --ask-seq, and rejects stale askSeq.
+      // 4. send steers a live worker (including --resume without model/effort), answers a pending ask with --ask-seq, and rejects stale askSeq.
       setRunStatus(session.store, ownedId, RUN_STATUS.running);
       expect(await runInSession(['send', ownedId, 'keep going'])).toBe(0);
       expect(lastSession()).toMatchObject({ id: ownedId, delivery: 'deferred' });
+      expect(await runInSession(['send', ownedId, 'still live', '--resume'])).toBe(0);
+      expect(lastSession()).toMatchObject({ id: ownedId, delivery: 'deferred' });
+      expect(await runInSession(['send', ownedId, 'cannot switch model live', '--resume', '--model', 'opus'])).toBe(2);
+      expect(lastSession()).toMatchObject({ code: 'incompatible_state', status: 409 });
 
       session.store.commitWait(ownedId, makeHumanWait({ id: randomUUID() }));
       setRunStatus(session.store, ownedId, RUN_STATUS.waiting);
