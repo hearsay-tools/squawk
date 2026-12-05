@@ -17,7 +17,7 @@ describe('squawk_wait without the jobs feature', () => {
     expect(fields().exit_file!.description).toContain('`hsq job start`');
     expect(fields().pid!.description).toContain('the job start command printed');
     // The text the default install sends, byte for byte (updated in hearsay-tools/squawk#4808 when squawk_wait dropped kind "task").
-    expect(digest(waitToolDefinition.description)).toBe('bbb80954f86c8844e7aa62fac796997e777d6ff60347bb1f68d7b86cdb5cd7ed');
+    expect(digest(waitToolDefinition.description)).toBe('8b699581c230a6aef149f43251246fb0e5a26eaa2d4ae0216f9957c8e890576a');
   });
 
   it('names no job command once the sealed CLI has no job command', () => {

@@ -520,13 +520,18 @@ export async function waitTaskActorRuns(
   if (existing && hasTaskDeadline(existing)) {
     const snapshot = evaluateTaskWaitSnapshot(project.store, isActive, effectiveRequest, caller.runId);
     if (snapshot.matched) {
+      project.manager.reconcileTaskWaits(caller.runId, scope.relation);
       return { status: 200, body: { done: true, timedOut: false, for: scope.for, mode: body.mode, runs: snapshot.runs } };
     }
     return parkTaskActorWait(project, caller.runId, actorRun, body, scope, snapshot.runs);
   }
+  const startTurnId = project.manager.activeWaitTurnId(caller.runId, true);
   const held = await holdTaskWait(project.store, isActive, effectiveRequest, signal, { actorRunId: caller.runId });
   if (!held.ok) return { status: 503, body: { error: held.error } };
   if (held.response.done || signal?.aborted) {
+    return { status: 200, body: held.response };
+  }
+  if (startTurnId !== undefined && project.manager.activeWaitTurnId(caller.runId) !== startTurnId) {
     return { status: 200, body: held.response };
   }
   const { actorRun: currentActor, scope: currentScope } = resolveScope();

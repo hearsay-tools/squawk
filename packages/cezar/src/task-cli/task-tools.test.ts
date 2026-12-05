@@ -134,6 +134,7 @@ function readRawWaitsJson(dataDir: string, runId: string): Array<Record<string, 
 /** In-memory runner whose sessions stay open until closed or finished, recording every delivered turn. */
 function makeControllableRunner() {
   const deliveredPrompts = new Map<string, string[]>();
+  const completedTurns = new Map<string, number>();
   const sessions = new Map<string, {
     emit(event: AgentEvent): void;
     close(): void;
@@ -174,6 +175,7 @@ function makeControllableRunner() {
           emit({ type: 'text', text: 'ack' });
           emit({ type: 'turn-end' });
           hooks?.onAgentInputReady?.();
+          completedTurns.set(runId, (completedTurns.get(runId) ?? 0) + 1);
         }, 10);
       };
       const session: AgentSession = {
@@ -197,7 +199,7 @@ function makeControllableRunner() {
       return session;
     },
   };
-  return { runner, deliveredPrompts, sessions };
+  return { runner, deliveredPrompts, completedTurns, sessions };
 }
 
 // bound: hang guard for real async session turn-end and wait-resolution transitions
@@ -224,6 +226,7 @@ interface DualSurfaceHarness {
   origin: string;
   toolController: CiToolController;
   deliveredPrompts: Map<string, string[]>;
+  completedTurns: Map<string, number>;
   settleChild(childId: string, status?: typeof RUN_STATUS.done | typeof RUN_STATUS.review): Promise<void>;
   materializeChild(childId: string): Promise<{ path: string; branch: string }>;
   close(): Promise<void>;
@@ -358,6 +361,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
     origin,
     toolController,
     deliveredPrompts: controllable.deliveredPrompts,
+    completedTurns: controllable.completedTurns,
     async settleChild(childId, status = RUN_STATUS.done) {
       if (manager.isActive(childId)) {
         if (store.getRun(childId)?.status === RUN_STATUS.waiting) {
@@ -428,6 +432,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
 
     const savedUrl = process.env.HSQ_DELEGATION_URL;
     const savedTok = process.env.HSQ_DELEGATION_TOKEN;
+    const savedAuto = process.env.HSQ_AUTOMATIONS;
     const validToken = 'a'.repeat(43);
     const credEnv: Record<string, string> = {
       CEZ_AUTOMATIONS: '0',
@@ -436,6 +441,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     };
     process.env.HSQ_DELEGATION_URL = credEnv.HSQ_DELEGATION_URL;
     process.env.HSQ_DELEGATION_TOKEN = validToken;
+    process.env.HSQ_AUTOMATIONS = '1';
 
     const controller = await CiToolController.start();
     closers.push(async () => {
@@ -444,6 +450,8 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
       else process.env.HSQ_DELEGATION_URL = savedUrl;
       if (savedTok === undefined) delete process.env.HSQ_DELEGATION_TOKEN;
       else process.env.HSQ_DELEGATION_TOKEN = savedTok;
+      if (savedAuto === undefined) delete process.env.HSQ_AUTOMATIONS;
+      else process.env.HSQ_AUTOMATIONS = savedAuto;
     });
 
     const withCreds = controller.provision(STUB_HANDLERS, credEnv);
@@ -483,10 +491,12 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     );
     expect(h.store.getRun(childId)?.supervisorRunId).toBe(h.parentId);
 
-    // Retry safety with the same requestId returns created: false.
+    // Retry safety with the same requestId returns created: false; invalid workspace/requestId rejected at input schema.
     const sRetry = await callSession('task_start', { task: 'child work', requestId: sessionReqId, workspace: 'owned', baseline: 'HEAD' });
     expect(sRetry.isError).toBe(false);
     expect(sRetry.json).toMatchObject({ id: childId, created: false });
+    expect(await callSession('task_start', { task: 'bad ws', workspace: 'project' })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
+    expect(await callSession('task_start', { task: 'bad req', requestId: 'not-a-uuid' })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
 
     // Session task_list, task_status, task_log, task_diff, task_send work without `project`.
     const listed = await callSession('task_list');
@@ -501,6 +511,11 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(log.isError, log.text).toBe(false);
     expect(log.json.id).toBe(childId);
 
+    await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting);
+    const sent = await callSession('task_send', { id: childId, text: 'follow-up without project' });
+    expect(sent.isError, sent.text).toBe(false);
+    expect(sent.json).toMatchObject({ id: childId, delivery: expect.any(String) });
+
     // 2. Both surfaces reject `park` input.
     const sPark = await callSession('task_wait', { ids: [childId], park: true });
     const oPark = await callOperator('task_wait', { project: h.projectId, ids: [opRunId], park: true });
@@ -509,22 +524,29 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(sPark.json.code).toBe('invalid_input');
     expect(oPark.json.code).toBe('invalid_input');
 
-    // 3. Outside MCP task_wait unmatched returns timedOut: true after ONE short hold (even with default timeoutSeconds: 120) and NEVER parks.
-    const oStartedAt = Date.now();
+    // 3. Outside MCP task_wait unmatched issues exactly ONE short hold (even with timeoutSeconds: 120) and NEVER parks.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const oTimedOut = await callOperator('task_wait', { project: h.projectId, ids: [opRunId], for: ['settled'], timeoutSeconds: 120 });
-    expect(Date.now() - oStartedAt).toBeLessThan(10_000);
+    expect(fetchSpy.mock.calls.filter(([url, init]) => String(url).endsWith('/runs/wait') && init?.method === 'POST')).toHaveLength(1);
+    fetchSpy.mockRestore();
     expect(oTimedOut.isError).toBe(false);
     expect(oTimedOut.json).toMatchObject({ project: h.projectId, done: false, timedOut: true, for: ['settled'], mode: 'any' });
     expect(oTimedOut.json.parked).toBeUndefined();
     expect(h.store.getRun(opRunId)?.waits ?? []).toEqual([]);
 
-    // 4. Inline match on BOTH surfaces returns the same contract shape (+ project on outside MCP).
+    // 4. Inline match on BOTH surfaces: session matches AFTER the hold starts (in-hold transition, no parked wait); outside MCP adds project.
+    const subscribeSpy = vi.spyOn(h.store.lifecycle, 'subscribe');
+    const subsBefore = subscribeSpy.mock.calls.length;
+    const sMatchPromise = callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 5 });
+    await until(() => subscribeSpy.mock.calls.length > subsBefore);
+    subscribeSpy.mockRestore();
     await h.settleChild(childId, RUN_STATUS.done);
     await h.settleChild(opRunId, RUN_STATUS.done);
-    const sMatch = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 5 });
+    const sMatch = await sMatchPromise;
     const oMatch = await callOperator('task_wait', { project: h.projectId, ids: [opRunId], for: ['settled'], timeoutSeconds: 5 });
     expect(sMatch.isError).toBe(false);
     expect(oMatch.isError).toBe(false);
+    expect((h.store.getRun(h.parentId)?.waits ?? []).filter((w) => w.kind === WAIT_KIND.task)).toEqual([]);
     const parsedSessionWait = taskWaitHttpResponseSchema.parse(sMatch.json);
     const { project: opWaitProject, ...opWaitBody } = oMatch.json;
     expect(opWaitProject).toBe(h.projectId);
@@ -681,9 +703,11 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const peerWaitId = peerParked.json.waitId as string;
     expect(h.store.getRun(h.parentId)?.waits?.find((w) => w.id === peerWaitId)).toMatchObject({ kind: WAIT_KIND.task, relation: 'peer', via: WAIT_VIA.task_wait, for: ['message', 'settled'], phase: WAIT_PHASE.open });
 
+    const turnsBeforePeer = h.completedTurns.get(h.parentId) ?? 0;
     enqueuePeerMessage(h, peer1.id, 'peer1 update', 'a');
     h.manager.deliverConversationInput(h.parentId);
-    await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforePeer);
+    await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforePeer
+      && (h.completedTurns.get(h.parentId) ?? 0) > turnsBeforePeer);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforePeer).join('\n')).toContain(`Peer wait ${peerWaitId}`);
 
     // 3. Undelivered peer message from peer2 already queued -> task_wait returns immediately inline (reason: 'message').

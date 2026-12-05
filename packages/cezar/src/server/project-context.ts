@@ -52,12 +52,12 @@ export interface ProjectContext {
 /** What a project's routes, delegation and automations call on its run engine: the port a test fake implements
  *  without loading the engine (hearsay-tools/squawk#3937). */
 export type ProjectRunManager = Pick<RunManager,
-  | 'acknowledgeInbox' | 'adoptOrphanedRun' | 'answerPendingQuestion' | 'awaitRunTermination' | 'canClaimInboxInput'
+  | 'acknowledgeInbox' | 'activeWaitTurnId' | 'adoptOrphanedRun' | 'answerPendingQuestion' | 'awaitRunTermination' | 'canClaimInboxInput'
   | 'cancel' | 'cancelAutoResume' | 'cancelPeerWait' | 'cancelWorkerWait' | 'ciProgress' | 'claimForBranchCleanup'
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
-  | 'previewHost' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
+  | 'previewHost' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
   | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'

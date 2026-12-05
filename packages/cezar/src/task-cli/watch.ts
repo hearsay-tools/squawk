@@ -321,9 +321,10 @@ async function attemptWaitChunk(args: {
   remainingMs: number;
   deadline: number;
   consecutiveFailures: number;
+  singleHold: boolean;
   signal: AbortSignal | undefined;
 }): Promise<ChunkAttempt> {
-  const { cockpit, body, requestTimeoutMs, remainingMs, deadline, consecutiveFailures, signal } = args;
+  const { cockpit, body, requestTimeoutMs, remainingMs, deadline, consecutiveFailures, singleHold, signal } = args;
   const chunkStart = Date.now();
   let result: HttpResult;
   try {
@@ -337,11 +338,14 @@ async function attemptWaitChunk(args: {
     throwIfAborted(signal, 'wait');
     if (error instanceof TaskCliError && !error.retryable) throw error;
     if (Date.now() >= deadline || (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs))) return { kind: 'timed-out' };
+    if (singleHold) throw error;
     const next = await waitReconnectBackoff(error, deadline, consecutiveFailures, signal);
     return next === 'timed-out' ? { kind: 'timed-out' } : { kind: 'retry', consecutiveFailures: next };
   }
   if (result.status === 503) {
-    const next = await waitReconnectBackoff(unavailableFrom503(result), deadline, consecutiveFailures, signal);
+    const unavailable = unavailableFrom503(result);
+    if (singleHold) throw unavailable;
+    const next = await waitReconnectBackoff(unavailable, deadline, consecutiveFailures, signal);
     return next === 'timed-out' ? { kind: 'timed-out' } : { kind: 'retry', consecutiveFailures: next };
   }
   return { kind: 'ok', chunk: parseWaitChunk(result) };
@@ -390,6 +394,7 @@ export async function waitForRuns(
         remainingMs,
         deadline,
         consecutiveFailures,
+        singleHold: options.singleHold === true,
         signal: options.signal,
       });
       if (attempt.kind === 'timed-out') return timedOut();

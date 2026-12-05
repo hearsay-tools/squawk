@@ -127,7 +127,16 @@ export class CiToolController {
       'CEZ_PROJECT_ID', 'HSQ_PROJECT_ID',
       'CEZ_COCKPIT_URL', 'HSQ_COCKPIT_URL',
     ]) delete capabilityEnv[key];
-    if (sessionEnv) Object.assign(capabilityEnv, sessionEnv);
+    if (sessionEnv) {
+      for (const key of Object.keys(sessionEnv)) {
+        const suffix = key.replace(/^(?:CEZ|HSQ)_/, '');
+        if (suffix !== key) {
+          delete capabilityEnv[`CEZ_${suffix}`];
+          delete capabilityEnv[`HSQ_${suffix}`];
+        }
+      }
+      Object.assign(capabilityEnv, sessionEnv);
+    }
     const capability: Capability = { ...handlers, lifetime: new AbortController(), env: capabilityEnv };
     this.capabilities.set(token, capability);
     const entry = fileURLToPath(new URL('./mcp.js', import.meta.url));

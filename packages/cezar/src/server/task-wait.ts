@@ -63,14 +63,14 @@ function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatc
   };
 }
 
-function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string): string | undefined {
+function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string, now: number): string | undefined {
   return actor?.agentInputs?.find(input =>
     input.source === 'agent'
     && input.conversation?.relationship === 'peer'
     && input.conversation.senderRunId === senderId
     && !input.deliveredAt
     && !input.consumedAt
-    && !hasLiveInboxClaim(input),
+    && !hasLiveInboxClaim(input, now),
   )?.id;
 }
 
@@ -79,6 +79,7 @@ export function evaluateTaskWaitSnapshot(
   isActive: (runId: string) => boolean,
   request: TaskWaitHttpRequest,
   actorRunId?: string,
+  now = Date.now(),
 ): { matched: boolean; runs: TaskWaitHttpEntry[] } {
   const actor = actorRunId && request.for.includes('message') ? store.getRun(actorRunId) : undefined;
   const results: TaskWaitMatchResult[] = [];
@@ -88,7 +89,7 @@ export function evaluateTaskWaitSnapshot(
     const run = store.getRun(id);
     const unreadable = store.isUnreadable(id);
     const executionEnded = run ? isTaskExecutionEnded(run, store, isActive) : false;
-    const peerMessageId = actor ? undeliveredPeerMessageId(actor, id) : undefined;
+    const peerMessageId = actor ? undeliveredPeerMessageId(actor, id, now) : undefined;
     const match = matchTaskWait({ run, unreadable, executionEnded, peerMessageId }, request.for);
     results.push(match);
     runs.push(toHttpEntry(id, run, match));

@@ -68,7 +68,20 @@ if (typeof flags.get('--tools') === 'string') {
   // Tools a user setting disabled (`todo.enabled: false`, `lsp.enabled: false`, ...) are built-ins
   // missing from the session, exactly like the settings-gated ones.
   const disabled = (process.env.CEZ_MOCK_OMP_DISABLED_TOOLS ?? '').split(',').filter(Boolean);
-  const hasTaskSession = Boolean(productEnv('DELEGATION_URL') && productEnv('DELEGATION_TOKEN'));
+  const isValidTaskSession = () => {
+    const rawUrl = productEnv('DELEGATION_URL');
+    const token = productEnv('DELEGATION_TOKEN');
+    if (!rawUrl || !token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    try {
+      const url = new URL(rawUrl);
+      return url.protocol === 'http:' && url.hostname === '127.0.0.1' && Boolean(url.port) && Number(url.port) >= 1
+        && !url.username && !url.password && !url.search && !url.hash
+        && (url.pathname === '/' || url.pathname === '/api/v1' || url.pathname === '/api/v1/delegation');
+    } catch {
+      return false;
+    }
+  };
+  const hasTaskSession = isValidTaskSession();
   const TASK_SESSION_TOOLS = ['task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start'];
   const registered = (name) => (BUILTIN_TOOLS.includes(name) && !GATED_TOOLS.has(name) && !disabled.includes(name))
     || mcpTools.includes(name)

@@ -96,6 +96,20 @@ export const TASK_TOOL_WAIT_TIMEOUT_MS = 35_000;
 export const TASK_TOOL_REMOVE_TIMEOUT_MS = 45_000;
 export const TASK_TOOL_DEFAULT_TIMEOUT_MS = 30_000;
 export const TASK_TOOL_LARGE_BODY_BYTES = 1_048_576;
+const SESSION_LIST_MAX_RESPONSE_BYTES = 3_500_000;
+
+function boundSessionListResult(listed: { total: number; runs: unknown[] }): { total: number; runs: unknown[]; truncated?: true } {
+  if (Buffer.byteLength(JSON.stringify(formatSessionTaskAnswer(listed)), 'utf8') <= SESSION_LIST_MAX_RESPONSE_BYTES) {
+    return listed;
+  }
+  const kept: unknown[] = [];
+  for (const run of listed.runs) {
+    const candidate = { total: listed.total, runs: [...kept, run], truncated: true as const };
+    if (Buffer.byteLength(JSON.stringify(formatSessionTaskAnswer(candidate)), 'utf8') > SESSION_LIST_MAX_RESPONSE_BYTES) break;
+    kept.push(run);
+  }
+  return { total: listed.total, runs: kept, truncated: true };
+}
 
 const TASK_WAIT_DEDUP_MESSAGE = 'Existing wait retained. End your turn now; Squawk will wake you when it resolves or its deadline passes.';
 const TASK_TOOL_UNAVAILABLE_ERROR = 'Task tool unavailable: the owning session is closed or the session controller could not be reached.';
@@ -543,7 +557,7 @@ export function createSessionTaskStartTool(options: SessionTaskToolOptions = {})
       additionalProperties: false,
       properties: {
         ...SHARED_START_PROPS,
-        workspace: { type: 'string', enum: ['owned', 'shared', 'project'], description: 'Workspace mode: "owned" (isolated worktree), "shared" (parent worktree), or "project" (repo working tree).' },
+        workspace: { type: 'string', enum: ['owned', 'shared'], description: 'Workspace mode: "owned" (isolated worktree) or "shared" (parent worktree).' },
         baseline: { type: 'string', minLength: 1, maxLength: 256, description: 'Committed baseline ref for an owned workspace (default parent-head).' },
         context: { type: 'string', maxLength: TASK_TEXT_MAX_CHARS, description: 'Optional selected context text passed to the supervised task.' },
       },
@@ -735,7 +749,7 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
         properties: { ...SHARED_LIST_PROPS },
       },
       schema: sessionTaskListInputSchema,
-      run: runList,
+      run: async (cockpit, args, signal) => boundSessionListResult(await runList(cockpit, args, signal)),
     }, options),
   ];
 }

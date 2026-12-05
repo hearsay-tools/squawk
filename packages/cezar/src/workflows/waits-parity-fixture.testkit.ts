@@ -223,7 +223,7 @@ export async function parentTurn(id: string, text: string, parked: () => boolean
 }
 
 /** A file the mock's `mock:gate` holds its turn on until `open` writes it (hearsay-tools/cezarion#2397). */
-function turnGate(name: string) {
+export function turnGate(name: string) {
   const path = join(root, `gate-${name}-${randomUUID()}`);
   return { token: gate(path), open: () => writeFileSync(path, '') };
 }

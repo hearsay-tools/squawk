@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { it as registerTest, vi, expect } from 'vitest';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
+import { sessionTaskWaitInputSchema } from '../task-cli/task-tools-schemas.ts';
 import { STEP_STATUS, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_VIA, WAIT_SOURCE, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 
@@ -58,6 +59,8 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
         const overMax = taskWaitHttpRequestSchema.safeParse({ ids, timeoutSeconds: 7201 });
         expect(overMax.success).toBe(false);
         expect(overMax.success ? '' : JSON.stringify(overMax.error.issues)).toContain('7200');
+        expect(sessionTaskWaitInputSchema.safeParse({ ids, timeoutSeconds: 7201 }).success).toBe(false);
+        expect(sessionTaskWaitInputSchema.safeParse({ ids, timeoutSeconds: 7200 }).success).toBe(true);
         const wait = manager.registerTaskWait(p.id, { ids, timeoutSeconds: 7200 }, 'task_wait');
         expect(wait).toMatchObject({ timeoutSeconds: 7200, phase: WAIT_PHASE.open, via: WAIT_VIA.task_wait });
         expect(Date.parse(wait.deadline) - Date.parse(wait.registeredAt)).toBe(7_200_000);

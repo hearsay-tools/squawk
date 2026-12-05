@@ -52,7 +52,7 @@ export const projectListInputSchema = z.object({}).strict();
 
 const sharedStartFields = {
   task: boundedText,
-  requestId: nonEmptyString.optional(),
+  requestId: z.string().uuid().optional(),
   workflow: nonEmptyString.optional(),
   skill: nonEmptyString.optional(),
   runner: nonEmptyString.optional(),
@@ -74,7 +74,7 @@ export const operatorTaskStartInputSchema = z.object({
 
 export const sessionTaskStartInputSchema = z.object({
   ...sharedStartFields,
-  workspace: z.enum(['owned', 'shared', 'project']).optional(),
+  workspace: z.enum(['owned', 'shared']).optional(),
   baseline: z.string().trim().min(1).max(256).optional(),
   context: z.string().max(TASK_TEXT_MAX_CHARS).optional(),
 }).strict().superRefine((args, ctx) => {
@@ -92,9 +92,12 @@ const sharedSendFields = {
   effort: nonEmptyString.optional(),
 };
 
-function refineSendResume(args: { model?: string | undefined; effort?: string | undefined; resume?: boolean | undefined }, ctx: z.RefinementCtx): void {
+function refineSendResume(args: { model?: string | undefined; effort?: string | undefined; resume?: boolean | undefined; askSeq?: number | undefined }, ctx: z.RefinementCtx): void {
   if ((args.model !== undefined || args.effort !== undefined) && !args.resume) {
     ctx.addIssue({ code: 'custom', message: 'model and effort require resume: true', path: ['resume'] });
+  }
+  if ((args.model !== undefined || args.effort !== undefined) && args.askSeq !== undefined) {
+    ctx.addIssue({ code: 'custom', message: 'model and effort cannot be combined with askSeq', path: ['askSeq'] });
   }
 }
 
@@ -244,7 +247,7 @@ export function isTaskToolErrorPayload(value: unknown): value is TaskToolErrorPa
   );
 }
 
-export function sharedStartOptions(args: Pick<z.output<typeof sessionTaskStartInputSchema>, 'task' | 'requestId' | 'workflow' | 'skill' | 'runner' | 'model' | 'effort' | 'workspace'>) {
+export function sharedStartOptions(args: Pick<z.output<typeof sessionTaskStartInputSchema>, 'task' | 'requestId' | 'workflow' | 'skill' | 'runner' | 'model' | 'effort'> & { workspace?: 'owned' | 'shared' | 'project' | undefined }) {
   return {
     task: args.task,
     requestId: args.requestId,
@@ -361,7 +364,7 @@ export const TASK_ID_PROP = { type: 'string', minLength: 1, description: 'Task r
 
 export const SHARED_START_PROPS = {
   task: { type: 'string', minLength: 1, maxLength: TASK_TEXT_MAX_CHARS, description: 'Task prompt text (1–100,000 characters).' },
-  requestId: { type: 'string', minLength: 1, description: 'Optional idempotency key (UUID) for retry-safe starts.' },
+  requestId: { type: 'string', format: 'uuid', description: 'Optional idempotency key (UUID) for retry-safe starts.' },
   workflow: { type: 'string', minLength: 1, description: 'Workflow name (default quick-task; mutually exclusive with skill).' },
   skill: { type: 'string', minLength: 1, description: 'Discovered runner skill name (mutually exclusive with workflow).' },
   runner: { type: 'string', minLength: 1, description: 'Runner ID override.' },

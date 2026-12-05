@@ -1,4 +1,4 @@
-import { waitPartDescribers, github, parentWithWorker, pr, parentTurn, waitOfKind, workerWaits, turnEnds, settled, prompted, workerWake, parkedOn, agentWaits, inputsFor, fireTimer, timerText, conversingParent, delivered, parentOn, parkNotices, conversationOf } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, github, parentWithWorker, pr, parentTurn, waitOfKind, workerWaits, turnEnds, settled, prompted, workerWake, parkedOn, agentWaits, inputsFor, fireTimer, timerText, conversingParent, delivered, parentOn, parkNotices, conversationOf, turnGate } from './waits-parity-fixture.testkit.ts';
 import { it as registerTest, expect } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_VIA, WAIT_SOURCE, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -148,8 +148,12 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       await until(() => store.getRun(w.id)?.status === 'waiting' && turnEnds(w.id) > 0, () => timeline(w.id));
       // No wait is open on the worker yet, so its park sends nothing.
       expect(parkNotices(p.id, w.id)).toEqual([]);
+      const hold = turnGate('u3r');
+      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${hold.token} ${thenSay('Waiting u3r.')}` }])).toBe(true);
+      await until(() => store.getRun(p.id)?.status === 'running', () => timeline(p.id));
       manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
-      await until(() => workerWaits(p.id)[0]?.phase === 'open');
+      await until(() => workerWaits(p.id)[0]?.phase === 'open' && parkNotices(p.id, w.id).length > 0, () => timeline(p.id));
+      hold.open();
       const workers = workerWaits(p.id)[0]!;
       // The wait opens inside the parent's turn, so the notice reaches that open turn: Codex
       // takes it as a steer, every other wire as a prompt.
