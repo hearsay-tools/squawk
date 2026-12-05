@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
 import { taskResultSchema } from '@open-mercato/cezar-contract/task-result';
@@ -170,7 +171,9 @@ interface DualSurfaceHarness {
   parentId: string;
   sessionClient: Client;
   operatorClient: Client;
+  sessionController: CoreSessionController;
   sessionCredEnv: Record<string, string>;
+  origin: string;
   toolController: CiToolController;
   deliveredPrompts: Map<string, string[]>;
   settleChild(childId: string, status?: typeof RUN_STATUS.done | typeof RUN_STATUS.review): Promise<void>;
@@ -293,6 +296,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
     origin,
     version: '0.0.0-test',
     heartbeatMs: 50,
+    holdSeconds: 1,
   });
   const [operatorClientTransport, operatorServerTransport] = InMemoryTransport.createLinkedPair();
   const operatorClient = new Client({ name: 'test-outside-client', version: '1.0.0' });
@@ -307,7 +311,9 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
     parentId: parent.id,
     sessionClient,
     operatorClient,
+    sessionController,
     sessionCredEnv,
+    origin,
     toolController,
     deliveredPrompts: controllable.deliveredPrompts,
     async settleChild(childId, status = RUN_STATUS.done) {
@@ -352,6 +358,8 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
       (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
       await new Promise((resolve) => server.close(resolve));
       manager.dispose();
+      // bound: teardown drain after manager.dispose() before closing SQLite store
+      await until(() => store.queries.listRuns().every((r) => !manager.isActive(r.id)), 5_000).catch(() => {});
       store.close();
       await removeProject(entry.id, home).catch(() => {});
       rmSync(root, { recursive: true, force: true });
@@ -484,13 +492,15 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(sPark.json.code).toBe('invalid_input');
     expect(oPark.json.code).toBe('invalid_input');
 
-    // 3. Outside MCP task_wait unmatched returns timedOut: true and NEVER parks.
+    // 3. Outside MCP task_wait unmatched returns timedOut: true after ONE short hold (even with default timeoutSeconds: 120) and NEVER parks.
+    const oStartedAt = Date.now();
     const oTimedOut = await callOperator('task_wait', {
       project: h.projectId,
       ids: [opRunId],
       for: ['settled'],
-      timeoutSeconds: 1,
+      timeoutSeconds: 120,
     });
+    expect(Date.now() - oStartedAt).toBeLessThan(10_000);
     expect(oTimedOut.isError).toBe(false);
     expect(oTimedOut.json).toMatchObject({
       project: h.projectId,
@@ -572,6 +582,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const stopStart = await callSession('task_start', { task: 'cancel me', workspace: 'shared' });
     expect(stopStart.isError).toBe(false);
     const stopChildId = stopStart.json.id as string;
+    await until(() => h.store.getRun(stopChildId)?.status === RUN_STATUS.waiting);
     const stopped = await callSession('task_stop', { id: stopChildId });
     expect(stopped.isError, stopped.text).toBe(false);
     expect(stopped.json).toMatchObject({ id: stopChildId, cancelled: true });
@@ -590,11 +601,11 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     // Wait until the child is active/waiting so it is not settled.
     await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting);
 
-    // 1. Unmatched task_wait holds briefly (1s via timeoutSeconds: 1? Use 3s so it stays open for dedup, wait —
-    // use holdSeconds via a 2s timeout first for deadline wake, and a 30s timeout for resolution wake!).
-    // First: deadline wake test with timeoutSeconds: 1 (1s hold -> parks with 1s deadline -> wakes on deadline).
+    // 1. Deadline wake + pre-hold deduplication (B1 regression): timeoutSeconds: 2 holds 2 s then parks
+    // with a 2 s deadline; an immediate repeat arrives with < 2 s left and must deduplicate BEFORE entering
+    // holdTaskWait so it returns the exact open waitId & deadline unconditionally without expiring it.
     const beforePrompts = h.deliveredPrompts.get(h.parentId)?.length ?? 0;
-    const deadlineWait = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 1 });
+    const deadlineWait = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 2 });
     expect(deadlineWait.isError).toBe(false);
     const deadlineParsed = taskWaitHttpResponseSchema.parse(deadlineWait.json);
     expect(deadlineParsed).toMatchObject({
@@ -615,18 +626,23 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const rawWaits = readRawWaitsJson(h.dataDir, h.parentId);
     expect(rawWaits.find((w) => w.id === deadlineParsed.waitId)?.via).toBe('cezar_wait');
 
-    // Repeat call with the same targets returns the open wait (deduplicated) without stacking.
-    const repeat = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 1 });
-    expect(repeat.isError).toBe(false);
-    // Either deduplicated (if still open before 1s deadline fired) or parked; check wait count stays 1 when deduped.
-    if (repeat.json.deduplicated) {
-      expect(repeat.json.waitId).toBe(deadlineParsed.waitId);
-      expect(repeat.json.deadline).toBe(deadlineParsed.deadline);
-      expect(repeat.text).toContain('Existing wait retained');
-      expect((h.store.getRun(h.parentId)?.waits ?? []).filter((w) => w.kind === WAIT_KIND.task && w.phase === WAIT_PHASE.open)).toHaveLength(1);
-    }
+    // Immediate repeat must return the open wait immediately without holding (deduplicated: true unconditionally).
+    const repeatStartedAt = Date.now();
+    const repeat = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 2 });
+    expect(Date.now() - repeatStartedAt).toBeLessThan(1_000);
+    expect(repeat.isError, repeat.text).toBe(false);
+    expect(repeat.json).toMatchObject({
+      done: false,
+      timedOut: false,
+      parked: true,
+      deduplicated: true,
+      waitId: deadlineParsed.waitId,
+      deadline: deadlineParsed.deadline,
+    });
+    expect(repeat.text).toContain('Existing wait retained');
+    expect((h.store.getRun(h.parentId)?.waits ?? []).filter((w) => w.kind === WAIT_KIND.task && w.phase === WAIT_PHASE.open)).toHaveLength(1);
 
-    // Wait for the 1s parked deadline to fire and wake the parent task.
+    // Wait for the 2s parked deadline to fire and wake the parent task.
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > beforePrompts);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(beforePrompts).join('\n')).toContain('deadline reached');
 
@@ -658,6 +674,134 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     await h.settleChild(child2Id, RUN_STATUS.done);
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforeResolve);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforeResolve).join('\n')).toContain('terminal outcome');
+  });
+
+  it('supports peer root task waits (inline message match, parked peer message wake, bounds, duplicate-id rejection) and refuses worker peer waits', async () => {
+    const h = await createDualSurfaceHarness();
+    closers.push(() => h.close());
+
+    const callSession = async (name: string, args: Record<string, unknown> = {}) =>
+      parseMcpResult(await h.sessionClient.callTool({ name, arguments: args }));
+
+    const peer1 = h.store.createRun({ title: 'peer-1', task: 'peer 1', workflow: 'quick-task', steps: [] });
+    const peer2 = h.store.createRun({ title: 'peer-2', task: 'peer 2', workflow: 'quick-task', steps: [] });
+    setRunStatus(h.store, peer1.id, RUN_STATUS.running);
+    setRunStatus(h.store, peer2.id, RUN_STATUS.running);
+
+    // 1. Validation bounds: duplicate ids and timeoutSeconds > 7200 rejected with invalid_input.
+    const dupIds = await callSession('task_wait', { ids: [peer1.id, peer1.id] });
+    expect(dupIds.isError).toBe(true);
+    expect(dupIds.json.code).toBe('invalid_input');
+
+    const overMax = await callSession('task_wait', { ids: [peer1.id], timeoutSeconds: 7201 });
+    expect(overMax.isError).toBe(true);
+    expect(overMax.json.code).toBe('invalid_input');
+
+    // 2. Root task waits on peer1 omitting `for` -> defaults to ['message', 'settled'] and parks with relation: 'peer'.
+    const promptsBeforePeer = h.deliveredPrompts.get(h.parentId)?.length ?? 0;
+    const peerParked = await callSession('task_wait', { ids: [peer1.id], timeoutSeconds: 2 });
+    expect(peerParked.isError, peerParked.text).toBe(false);
+    expect(peerParked.json).toMatchObject({
+      done: false,
+      timedOut: false,
+      parked: true,
+      for: ['message', 'settled'],
+      mode: 'any',
+      waitId: expect.any(String),
+      deadline: expect.any(String),
+    });
+    const peerWaitId = peerParked.json.waitId as string;
+    expect(h.store.getRun(h.parentId)?.waits?.find((w) => w.id === peerWaitId)).toMatchObject({
+      kind: WAIT_KIND.task,
+      relation: 'peer',
+      via: WAIT_VIA.task_wait,
+      for: ['message', 'settled'],
+      phase: WAIT_PHASE.open,
+    });
+
+    // Peer1 sends a message -> resolves the parked peer wait as 'message' and wakes root!
+    const msgId = randomUUID();
+    const now = new Date().toISOString();
+    const existingConv = h.store.getRun(h.parentId)?.delegation?.role === 'root'
+      ? (h.store.getRun(h.parentId)!.delegation as { conversation?: { messages: unknown[]; outcomes: unknown[] } }).conversation
+      : undefined;
+    h.store.commitConversation(h.parentId, {
+      messages: [...(existingConv?.messages ?? []) as never[], {
+        id: msgId, senderRunId: peer1.id, recipientRunId: h.parentId,
+        kind: 'progress', text: 'peer1 update', createdAt: now, requestHash: 'a'.repeat(64), state: 'accepted',
+      }],
+      outcomes: [...(existingConv?.outcomes ?? []) as never[]],
+    }, {
+      recipientRunId: h.parentId,
+      input: {
+        id: msgId, source: agentInputSchema.shape.source.enum.agent, parentRunId: h.parentId,
+        text: 'peer1 update', createdAt: now,
+        conversation: { senderRunId: peer1.id, recipientRunId: h.parentId, kind: 'progress', relationship: 'peer' },
+      },
+    });
+    h.manager.deliverConversationInput(h.parentId);
+    await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforePeer);
+    expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforePeer).join('\n')).toContain(`Peer wait ${peerWaitId}`);
+
+    // 3. Undelivered peer message from peer2 already queued -> task_wait returns immediately inline (reason: 'message').
+    const inlineMsgId = randomUUID();
+    const now2 = new Date().toISOString();
+    const conv2 = h.store.getRun(h.parentId)?.delegation?.role === 'root'
+      ? (h.store.getRun(h.parentId)!.delegation as { conversation?: { messages: unknown[]; outcomes: unknown[] } }).conversation
+      : undefined;
+    h.store.commitConversation(h.parentId, {
+      messages: [...(conv2?.messages ?? []) as never[], {
+        id: inlineMsgId, senderRunId: peer2.id, recipientRunId: h.parentId,
+        kind: 'progress', text: 'peer2 inline', createdAt: now2, requestHash: 'b'.repeat(64), state: 'accepted',
+      }],
+      outcomes: [...(conv2?.outcomes ?? []) as never[]],
+    }, {
+      recipientRunId: h.parentId,
+      input: {
+        id: inlineMsgId, source: agentInputSchema.shape.source.enum.agent, parentRunId: h.parentId,
+        text: 'peer2 inline', createdAt: now2,
+        conversation: { senderRunId: peer2.id, recipientRunId: h.parentId, kind: 'progress', relationship: 'peer' },
+      },
+    });
+    const inlinePeer = await callSession('task_wait', { ids: [peer2.id], mode: 'one', timeoutSeconds: 600 });
+    expect(inlinePeer.isError, inlinePeer.text).toBe(false);
+    expect(inlinePeer.json).toMatchObject({
+      done: true,
+      timedOut: false,
+      for: ['message', 'settled'],
+      mode: 'one',
+      runs: [expect.objectContaining({ id: peer2.id, matched: true, reason: 'message' })],
+    });
+
+    // 4. A supervised worker cannot wait on a peer root task (403 denied_scope).
+    const startedChild = await callSession('task_start', { task: 'worker child', workspace: 'shared' });
+    expect(startedChild.isError).toBe(false);
+    const workerId = startedChild.json.id as string;
+    await until(() => h.store.getRun(workerId)?.status === RUN_STATUS.waiting);
+    const workerToken = h.sessionController.credentials.issue(h.projectId, workerId, 'worker-gen');
+    const workerEnv: Record<string, string> = {
+      ...h.sessionCredEnv,
+      HSQ_TASK_ID: workerId,
+      HSQ_DELEGATION_TOKEN: workerToken,
+    };
+    const workerProvisioned = h.toolController.provision({
+      registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'stub' } }),
+      ask: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
+      cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'stub' }),
+      finishTurn: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
+    }, workerEnv);
+    closers.push(() => { workerProvisioned.revoke(); });
+    const workerServer = await createCiMcpServer({ ...workerEnv, ...workerProvisioned.env });
+    const [wClientT, wServerT] = InMemoryTransport.createLinkedPair();
+    const workerClient = new Client({ name: 'test-worker-agent', version: '1.0.0' });
+    await Promise.all([workerServer.connect(wServerT), workerClient.connect(wClientT)]);
+    closers.push(() => workerClient.close());
+    const workerPeerWait = parseMcpResult(await workerClient.callTool({
+      name: 'task_wait',
+      arguments: { ids: [peer1.id], timeoutSeconds: 5 },
+    }));
+    expect(workerPeerWait.isError).toBe(true);
+    expect(workerPeerWait.json.code).toBe('denied_scope');
   });
 
   it('rejects kind: task on squawk_wait while saved kind: task waits in runs.db still decode and resolve', async () => {

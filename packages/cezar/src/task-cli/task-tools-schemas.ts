@@ -142,6 +142,9 @@ function refineWaitRequest(
   args: { ids: readonly string[]; mode?: string | undefined; for?: readonly string[] | undefined },
   ctx: z.RefinementCtx,
 ): void {
+  if (new Set(args.ids).size !== args.ids.length) {
+    ctx.addIssue({ code: 'custom', message: 'ids must be unique', path: ['ids'] });
+  }
   if (args.mode === 'one' && args.ids.length !== 1) {
     ctx.addIssue({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
   }

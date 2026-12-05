@@ -1,5 +1,6 @@
 import type { TaskWaitHttpEntry, TaskWaitHttpRequest, TaskWaitHttpResponse } from '@open-mercato/cezar-contract';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { hasLiveInboxClaim } from '../core/agent-input-queue.ts';
 import type { RunLifecycleSource, RunReads } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { isTaskExecutionEnded, type TaskExecutionEndedStore } from '../workflows/run/task-execution-ended.ts';
@@ -64,11 +65,16 @@ function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatc
 
 function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string): string | undefined {
   return actor?.agentInputs?.find(input =>
-    input.source === 'agent' && input.conversation?.senderRunId === senderId && !input.deliveredAt && !input.consumedAt,
+    input.source === 'agent'
+    && input.conversation?.relationship === 'peer'
+    && input.conversation.senderRunId === senderId
+    && !input.deliveredAt
+    && !input.consumedAt
+    && !hasLiveInboxClaim(input),
   )?.id;
 }
 
-function evaluateSnapshot(
+export function evaluateTaskWaitSnapshot(
   store: TaskWaitStore,
   isActive: (runId: string) => boolean,
   request: TaskWaitHttpRequest,
@@ -121,7 +127,7 @@ export function holdTaskWait(
   options?: { actorRunId?: string | undefined },
 ): Promise<HoldTaskWaitResult> {
   const actorRunId = options?.actorRunId;
-  const initial = evaluateSnapshot(store, isActive, request, actorRunId);
+  const initial = evaluateTaskWaitSnapshot(store, isActive, request, actorRunId);
   if (initial.matched) return Promise.resolve(buildResponse(request, initial.runs, true, false));
   if (signal?.aborted) return Promise.resolve(buildResponse(request, initial.runs, false, false));
 
@@ -154,7 +160,7 @@ export function holdTaskWait(
 
     const safeEvaluate = (): { matched: boolean; runs: TaskWaitHttpEntry[] } | undefined => {
       try {
-        return evaluateSnapshot(store, isActive, request, actorRunId);
+        return evaluateTaskWaitSnapshot(store, isActive, request, actorRunId);
       } catch (error) {
         finish({ ok: false, error: error instanceof Error ? error.message : 'task wait evaluation failed' });
         return undefined;

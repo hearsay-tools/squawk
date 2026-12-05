@@ -128,6 +128,8 @@ export interface OperatorToolContext {
   origin: string;
   fetch?: FetchFn | undefined;
   heartbeatMs?: number | undefined;
+  /** Optional per-request hold cap (seconds, <= 25) for `task_wait`; primarily for fast tests. */
+  holdSeconds?: number | undefined;
   allowedProject?: string | undefined;
   signal: AbortSignal;
   sendProgress?: ((progress: number, total: number, message: string) => Promise<void>) | undefined;
@@ -329,7 +331,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
   {
     definition: {
       name: 'task_wait',
-      description: 'Hold on the server until one or more tasks need attention (default) or settle. Supports mode one/any/all, cancellation, and 15 s progress heartbeats.',
+      description: 'Hold briefly on the server (up to 25 s) until one or more tasks need attention (default) or settle; returns `{ done: false, timedOut: true }` when unmatched (call again). Supports mode one/any/all, cancellation, and progress heartbeats.',
       inputSchema: {
         type: 'object',
         required: ['project', 'ids'],
@@ -361,6 +363,8 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
         mode,
         for: waitFor,
         timeoutMs: timeoutSeconds * 1_000,
+        singleHold: true,
+        ...(ctx.holdSeconds !== undefined ? { holdSeconds: ctx.holdSeconds } : {}),
         heartbeatMs: ctx.heartbeatMs ?? DEFAULT_HEARTBEAT_MS,
         signal: ctx.signal,
         onHeartbeat: ctx.sendProgress

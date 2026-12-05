@@ -702,6 +702,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(await parked2.json()).toMatchObject({ done: false, parked: true, waitId, deduplicated: true });
 
     // Revoking and reissuing the caller's credential after holdTaskWait subscribes refuses parking on the replacement session (403).
+    // Use a distinct `for` condition so pre-hold deduplication does not short-circuit before `holdTaskWait`.
     const callsBeforeRevoke = registerSpy.mock.calls.length;
     const oldToken = harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
     const origSubscribe = harness.store.lifecycle.subscribe.bind(harness.store.lifecycle);
@@ -712,7 +713,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     });
     const revokedMidHold = await harness.request('POST', '/api/v1/runs/wait', {
       token: oldToken,
-      body: { ids: [child.id], mode: 'one', for: ['settled'], timeoutSeconds: 120, holdSeconds: 1 },
+      body: { ids: [child.id], mode: 'one', for: ['attention'], timeoutSeconds: 120, holdSeconds: 1 },
     });
     expect(revokedMidHold.status).toBe(403);
     expect(await revokedMidHold.json()).toMatchObject({ code: 'denied_scope' });

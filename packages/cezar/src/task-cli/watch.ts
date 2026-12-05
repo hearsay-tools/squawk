@@ -240,6 +240,8 @@ export interface WaitForRunsOptions {
   timeoutMs: number;
   /** Optional per-request hold window override (capped at `CLI_WAIT_CHUNK_SECONDS`). */
   holdSeconds?: number | undefined;
+  /** Return `{ timedOut: true }` after the first unmatched hold instead of re-holding (MCP `task_wait`, Decision 3.2). */
+  singleHold?: boolean | undefined;
   signal?: AbortSignal | undefined;
   onHeartbeat?: ((elapsedMs: number, entries: readonly WaitEntry[]) => void | Promise<void>) | undefined;
   heartbeatMs?: number | undefined;
@@ -365,7 +367,10 @@ export async function waitForRuns(
   const maxTimeoutSeconds = isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
   const waitStartedAt = Date.now();
   const deadline = waitStartedAt + options.timeoutMs;
-  const chunkSeconds = Math.min(options.holdSeconds ?? (options.onHeartbeat ? HEARTBEAT_WAIT_CHUNK_SECONDS : CLI_WAIT_CHUNK_SECONDS), CLI_WAIT_CHUNK_SECONDS);
+  const chunkSeconds = Math.min(
+    options.holdSeconds ?? (options.singleHold || !options.onHeartbeat ? CLI_WAIT_CHUNK_SECONDS : HEARTBEAT_WAIT_CHUNK_SECONDS),
+    CLI_WAIT_CHUNK_SECONDS,
+  );
   let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown', matched: false }));
   const timedOut = (): WaitResult => ({ exitCode: 3, for: effectiveFor, runs: entries, timedOut: true });
   const heartbeat = startWaitHeartbeat(options, waitStartedAt, () => entries);
@@ -396,6 +401,7 @@ export async function waitForRuns(
       if (chunk.done) {
         return { exitCode: waitExitCode(entries, options.mode), for: [...chunk.for], runs: entries, timedOut: false };
       }
+      if (options.singleHold) return timedOut();
     }
   } finally {
     if (heartbeat !== undefined) clearInterval(heartbeat);

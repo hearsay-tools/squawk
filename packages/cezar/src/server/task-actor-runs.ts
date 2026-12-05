@@ -8,9 +8,12 @@ import type {
   TaskResultAcknowledgeResponse,
   TaskSummaryPage,
   TaskSummaryQuery,
+  TaskWaitFor,
   TaskWaitHttpRequest,
   TaskWaitHttpResponse,
+  TaskWaitRelation,
 } from '@open-mercato/cezar-contract';
+import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
 import {
   ownsDirectory,
   type WorkerDestroyResult,
@@ -61,12 +64,13 @@ import {
 import { summaryPage } from '../runs/task-summary.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
+import { identicalTaskWait } from '../workflows/run/wait-kinds.ts';
 import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { SHARED_NO_DIFF } from '../workspaces/shared-workspace-core.ts';
 import { verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { collectChanges, type ChangesPayload } from './git-changes.ts';
 import type { ProjectContext } from './project-context.ts';
-import { holdTaskWait } from './task-wait.ts';
+import { evaluateTaskWaitSnapshot, holdTaskWait } from './task-wait.ts';
 
 function assertTaskWriteAllowed(project: ProjectContext, id: string): void {
   const refusal = project.store.claims.writeRefusal(id);
@@ -452,6 +456,37 @@ export function continueTaskActorRun(
   return { continued: true };
 }
 
+function parkTaskActorWait(
+  project: ProjectContext,
+  callerRunId: string,
+  actorRun: RunRecord | undefined,
+  body: TaskWaitHttpRequest,
+  scope: { relation: TaskWaitRelation; for: TaskWaitFor[] },
+  runs: TaskWaitHttpResponse['runs'],
+): { status: 200; body: TaskWaitHttpResponse } {
+  const beforeWaitIds = new Set((actorRun?.waits ?? []).map(wait => wait.id));
+  const wait = project.manager.registerTaskWait(
+    callerRunId,
+    { ids: body.ids, mode: body.mode, for: scope.for, timeoutSeconds: body.timeoutSeconds },
+    'task_wait',
+    scope.relation,
+  );
+  return {
+    status: 200,
+    body: {
+      done: false,
+      timedOut: false,
+      parked: true,
+      waitId: wait.id,
+      deadline: wait.deadline,
+      ...(beforeWaitIds.has(wait.id) ? { deduplicated: true } : {}),
+      for: scope.for,
+      mode: body.mode,
+      runs,
+    },
+  };
+}
+
 export async function waitTaskActorRuns(
   project: ProjectContext,
   caller: Caller,
@@ -473,41 +508,29 @@ export async function waitTaskActorRuns(
     );
     return { actorRun, scope };
   };
-  const { scope } = resolveScope();
-  const held = await holdTaskWait(
-    project.store,
-    id => project.manager.isActive(id),
-    { ...body, for: scope.for },
-    signal,
-    { actorRunId: caller.runId },
-  );
+  const { actorRun, scope } = resolveScope();
+  const isActive = (id: string) => project.manager.isActive(id);
+  const effectiveRequest = { ...body, for: scope.for };
+  const existing = identicalTaskWait(actorRun?.waits ?? [], {
+    ids: body.ids,
+    mode: body.mode,
+    for: scope.for,
+    relation: scope.relation,
+  });
+  if (existing && hasTaskDeadline(existing)) {
+    const snapshot = evaluateTaskWaitSnapshot(project.store, isActive, effectiveRequest, caller.runId);
+    if (snapshot.matched) {
+      return { status: 200, body: { done: true, timedOut: false, for: scope.for, mode: body.mode, runs: snapshot.runs } };
+    }
+    return parkTaskActorWait(project, caller.runId, actorRun, body, scope, snapshot.runs);
+  }
+  const held = await holdTaskWait(project.store, isActive, effectiveRequest, signal, { actorRunId: caller.runId });
   if (!held.ok) return { status: 503, body: { error: held.error } };
   if (held.response.done || signal?.aborted) {
     return { status: 200, body: held.response };
   }
   const { actorRun: currentActor, scope: currentScope } = resolveScope();
-  const beforeWaitIds = new Set((currentActor?.waits ?? []).map(wait => wait.id));
-  const wait = project.manager.registerTaskWait(
-    caller.runId,
-    { ids: body.ids, mode: body.mode, for: currentScope.for, timeoutSeconds: body.timeoutSeconds },
-    'task_wait',
-    currentScope.relation,
-  );
-  const deduplicated = beforeWaitIds.has(wait.id);
-  return {
-    status: 200,
-    body: {
-      done: false,
-      timedOut: false,
-      parked: true,
-      waitId: wait.id,
-      deadline: wait.deadline,
-      ...(deduplicated ? { deduplicated: true } : {}),
-      for: currentScope.for,
-      mode: body.mode,
-      runs: held.response.runs,
-    },
-  };
+  return parkTaskActorWait(project, caller.runId, currentActor, body, currentScope, held.response.runs);
 }
 
 export async function removeTaskActorRun(

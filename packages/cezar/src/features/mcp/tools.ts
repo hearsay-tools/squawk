@@ -22,6 +22,8 @@ export interface OrchestratorMcpOptions {
   version?: string | undefined;
   fetch?: FetchFn | undefined;
   heartbeatMs?: number | undefined;
+  /** Optional per-request hold cap (seconds, <= 25) for `task_wait`; primarily for fast tests. */
+  holdSeconds?: number | undefined;
   /** When set (project-scoped bearer token), restricts `project_list` and rejects all other projects. */
   allowedProject?: string | undefined;
   /** Optional external abort signal (such as HTTP client disconnect) combined with MCP `extra.signal`. */
@@ -61,6 +63,7 @@ export function createOrchestratorMcpServer(options: OrchestratorMcpOptions): Se
         origin: options.origin,
         fetch: options.fetch,
         heartbeatMs: options.heartbeatMs,
+        holdSeconds: options.holdSeconds,
         allowedProject: options.allowedProject,
         signal,
         sendProgress,
