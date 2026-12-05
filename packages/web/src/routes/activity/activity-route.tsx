@@ -13,7 +13,7 @@ import {
   activityHeaderProps,
 } from './activity-header'
 import { ActivityLoading } from './activity-loading'
-import { projectNotice, summarize } from './activity-model'
+import { projectNotice, readability, summarize } from './activity-model'
 import { ActivitySupervisionView } from './activity-supervision-view'
 import { useActivityMotion } from './use-activity-motion'
 import { useServerNow } from './use-server-now'
@@ -86,7 +86,7 @@ export function ProjectActivityRoute() {
         ) : undefined
       }
     >
-      <SummaryChips summary={summarize([project])} tasksTo="/" bumps={motion.bumps} />
+      <SummaryChips summary={summarize([project])} tasksTo="/" bumps={motion.bumps} readable={readability([project])} />
       {notice ? (
         <p data-slot="activity-project-notice" role="status" className="rounded-xl border border-border bg-card p-5 text-[13px] text-muted-foreground">{notice}</p>
       ) : project.tasks.length === 0 && project.requests.length === 0 && feed.length === 0 ? (

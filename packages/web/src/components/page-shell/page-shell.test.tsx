@@ -123,6 +123,23 @@ describe('PageShell named templates', () => {
     expect(container.querySelector('[data-slot="repo-header"] [data-slot="repo-meta"]')?.textContent).toBe('Finished tasks not on main')
   })
 
+  it('marks the action area full width on mobile only when the header asks for it', () => {
+    const actions = (fullWidthActionsOnMobile?: boolean) => {
+      const { container, unmount } = render(
+        <PageShell template="Board" route="activity" density="full" header={{ title: 'Activity', secondaryActions: <button type="button">Group</button>, ...(fullWidthActionsOnMobile === undefined ? {} : { fullWidthActionsOnMobile }) }}>
+          <div>Rows</div>
+        </PageShell>,
+      )
+      const value = container.querySelector('[data-slot="page-shell-header-actions"]')?.getAttribute('data-mobile-full-width') ?? null
+      unmount()
+      return value
+    }
+    expect(actions()).toBeNull()
+    expect(actions(true)).toBe('true')
+    const css = readFileSync(resolve(import.meta.dirname, 'page-shell.css'), 'utf8')
+    expect(css).toMatch(/@media \(width < 48rem\) \{\s*\[data-slot='page-shell-header-actions'\]\[data-mobile-full-width\]/)
+  })
+
   it('renders PageShellSplitPane with list and detail regions', () => {
     const { container } = render(
       <PageShellSplitPane list={<div>List pane</div>} detail={<div>Detail pane</div>} />,

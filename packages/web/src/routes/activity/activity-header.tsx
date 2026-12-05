@@ -1,7 +1,9 @@
 import { ArrowUpRightIcon, BotIcon, FolderKanbanIcon, InfoIcon, MessageSquareIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link as RouterLink } from 'react-router'
+import { useNavigate } from 'react-router'
 
+import { useProjects } from '@/api/queries'
+import { OptionSelect } from '@/components/option-select'
 import { StatusDot } from '@/components/status-dot'
 import type { PageShellHeaderProps } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
@@ -10,7 +12,7 @@ import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
 import { agoOf, fullTimeOf, since } from './activity-format'
-import type { ActivitySummary } from './activity-model'
+import type { ActivitySummary, Readability } from './activity-model'
 import type { MotionState } from './activity-motion'
 import { Heartbeat } from './now-box-view'
 
@@ -20,24 +22,31 @@ import { Heartbeat } from './now-box-view'
  * changed bumps.
  */
 
-const SEGMENT = 'inline-flex min-w-0 items-center rounded-md border px-3 py-1 text-[12px] font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap'
+const ALL_PROJECTS = ''
 
-/** Project links and All projects. The project segment always reads as the project's name, on the
- *  project view and the global one alike, so the label never changes under the user. The global
- *  link is outside every project, so it is a plain router link. */
-export function ScopeSwitch({ scope, projectId, projectName, projects }: { projects?: readonly { id: string; name: string }[] | undefined; scope: 'project' | 'all'; projectId: string | null; projectName?: string | undefined }) {
-  const segment = (active: boolean) => cn(SEGMENT, active ? 'border-border bg-card text-foreground shadow-xs' : 'border-transparent text-muted-foreground hover:text-foreground')
+/** The scope Select: All projects, then every registered project, on the project view and the
+ *  global one alike, so the control keeps its place and its list when the scope changes
+ *  (hearsay-tools/squawk#4585). Before the registry loads, it lists the current project. The
+ *  global view is outside every project, so it navigates with the plain router. */
+export function ScopeSwitch({ scope, projectId, projectName }: { scope: 'project' | 'all'; projectId: string | null; projectName?: string | undefined }) {
+  const navigate = useNavigate()
+  const registry = useProjects().data?.projects ?? []
+  const current = projectId !== null && !registry.some((project) => project.id === projectId) ? [{ id: projectId, name: projectName ?? projectId }] : []
+  const options = [{ value: ALL_PROJECTS, label: 'All projects' }, ...[...current, ...registry].map((project) => ({ value: project.id, label: project.name }))]
   return (
-    <nav aria-label="Activity scope" data-slot="activity-scope" className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-muted/60 p-1">
-      {(projects ?? (projectId === null ? [] : [{ id: projectId, name: projectName ?? projectId }])).map((project) => (
-        <RouterLink key={project.id} to={`/p/${encodeURIComponent(project.id)}/activity`} aria-current={scope === 'project' && project.id === projectId ? 'page' : undefined} className={segment(scope === 'project' && project.id === projectId)}>
-          <span className="max-w-40 truncate" title={project.name}>{project.name}</span>
-        </RouterLink>
-      ))}
-      <RouterLink to="/activity" state={{ activityProjectId: projectId }} aria-current={scope === 'all' ? 'page' : undefined} className={segment(scope === 'all')}>
-        All projects
-      </RouterLink>
-    </nav>
+    <OptionSelect
+      data-slot="activity-scope"
+      aria-label="Activity scope"
+      size="sm"
+      value={scope === 'all' ? ALL_PROJECTS : (projectId ?? ALL_PROJECTS)}
+      options={options}
+      onValueChange={(next) => {
+        if (next === ALL_PROJECTS) void navigate('/activity')
+        else void navigate(`/p/${encodeURIComponent(next)}/activity`)
+      }}
+      className="min-w-0 rounded-lg bg-card text-[12px] font-medium text-foreground data-[size=sm]:h-9 max-md:flex-1 max-md:data-[size=sm]:h-tap md:w-56 pointer-coarse:data-[size=sm]:h-tap"
+      contentClassName="max-h-[min(24rem,var(--radix-select-content-available-height))]"
+    />
   )
 }
 
@@ -48,6 +57,7 @@ export function GroupByProjectToggle({ grouped, onToggle }: { grouped: boolean; 
       type="button"
       data-slot="activity-group-toggle"
       aria-pressed={grouped}
+      aria-label="Group by project"
       onClick={onToggle}
       className={cn(
         'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap',
@@ -57,7 +67,8 @@ export function GroupByProjectToggle({ grouped, onToggle }: { grouped: boolean; 
       )}
     >
       <FolderKanbanIcon aria-hidden="true" className="size-3.5" />
-      <span>Group by project</span>
+      <span className="md:hidden">Group</span>
+      <span className="max-md:hidden">Group by project</span>
     </button>
   )
 }
@@ -72,10 +83,9 @@ export function ActivityLegendTrigger() {
           type="button"
           data-slot="activity-legend"
           aria-label="Activity legend"
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap"
+          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-tap pointer-coarse:size-tap"
         >
-          <InfoIcon aria-hidden="true" className="size-3.5" />
-          <span>Legend</span>
+          <InfoIcon aria-hidden="true" className="size-4" />
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 text-[12px] text-muted-foreground">
@@ -107,16 +117,15 @@ export function ActivityLegendTrigger() {
   )
 }
 
-/** Shared header action cluster: Legend popover, optional Group by project toggle, and ScopeSwitch. */
+/** Shared header action row, in one order on every view: ScopeSwitch, the optional Group by project
+ *  toggle and the Legend icon button. */
 export function ActivityHeaderActions({
   scope,
   projectId,
   projectName,
-  projects,
   grouped,
   onToggleGroup,
 }: {
-  projects?: readonly { id: string; name: string }[] | undefined
   scope: 'project' | 'all'
   projectId: string | null
   projectName?: string | undefined
@@ -124,10 +133,10 @@ export function ActivityHeaderActions({
   onToggleGroup?: (() => void) | undefined
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <ActivityLegendTrigger />
+    <div data-slot="activity-header-actions" className="flex min-w-0 items-center gap-2 max-md:w-full">
+      <ScopeSwitch scope={scope} projectId={projectId} projectName={projectName} />
       {onToggleGroup ? <GroupByProjectToggle grouped={Boolean(grouped)} onToggle={onToggleGroup} /> : null}
-      <ScopeSwitch scope={scope} projectId={projectId} projectName={projectName} projects={projects} />
+      <ActivityLegendTrigger />
     </div>
   )
 }
@@ -166,6 +175,7 @@ export function activityHeaderProps({
     scope: name,
     subtitle: now === undefined ? undefined : <LiveClock now={now} updatedAt={updatedAt} stale={stale} />,
     secondaryActions: scopeSwitch,
+    fullWidthActionsOnMobile: true,
   }
 }
 
@@ -193,6 +203,7 @@ function Count({ value, bump }: { value: number; bump: number | undefined }) {
 }
 
 function Chip({ icon, count, label, bump }: { icon: ReactNode; count: number; label: string; bump: number | undefined }) {
+  if (count === 0) return null
   return (
     <li data-slot="activity-chip" data-chip={label} className="inline-flex items-center gap-[7px] px-2 py-1 text-xs text-muted-foreground">
       {icon}
@@ -201,25 +212,39 @@ function Chip({ icon, count, label, bump }: { icon: ReactNode; count: number; la
   )
 }
 
-export function SummaryChips({ summary, tasksTo, bumps = {} }: { summary: ActivitySummary; tasksTo: string; bumps?: MotionState['bumps'] }) {
+const SUMMARY_KEYS = ['needsYou', 'working', 'waiting', 'queued', 'activeWorkers', 'openRequests', 'inReview'] as const
+
+const IDLE_TEXT: Record<Readability, string> = {
+  all: 'Nothing active',
+  some: 'Nothing active in the projects that could be read',
+  none: 'No activity could be read',
+}
+
+/** The counters leave out every zero; with nothing to count, one line says so, and says when a
+ *  project could not be read, because its zero counts are unknown (hearsay-tools/squawk#4585). */
+export function SummaryChips({ summary, tasksTo, bumps = {}, readable = 'all' }: { summary: ActivitySummary; tasksTo: string; bumps?: MotionState['bumps']; readable?: Readability }) {
   const bump = (chip: keyof ActivitySummary) => bumps[chip]?.key
+  const idle = SUMMARY_KEYS.every((key) => summary[key] === 0)
   return (
-    <ul data-slot="activity-summary" aria-live="polite" aria-label="Summary" className="flex flex-wrap gap-2">
+    <ul data-slot="activity-summary" aria-live="polite" aria-label="Summary" className="flex flex-wrap gap-x-2 gap-y-1">
+      {idle ? <li data-slot="activity-summary-idle" className="px-2 py-1 text-xs text-muted-foreground">{IDLE_TEXT[readable]}</li> : null}
       <Chip icon={<StatusDot tone="pending" aria-hidden="true" />} count={summary.needsYou} label="Needs you" bump={bump('needsYou')} />
       <Chip icon={<StatusDot tone="running" aria-hidden="true" />} count={summary.working} label="Working" bump={bump('working')} />
       <Chip icon={<StatusDot tone="running" shape="ring" aria-hidden="true" />} count={summary.waiting} label="Waiting" bump={bump('waiting')} />
       <Chip icon={<StatusDot tone="neutral" shape="ring" aria-hidden="true" />} count={summary.queued} label="Queued" bump={bump('queued')} />
       <Chip icon={<BotIcon aria-hidden="true" className="size-3.5" />} count={summary.activeWorkers} label="Active workers" bump={bump('activeWorkers')} />
       <Chip icon={<MessageSquareIcon aria-hidden="true" className="size-3.5 text-message-peer-accent" />} count={summary.openRequests} label="Open requests" bump={bump('openRequests')} />
-      <li data-slot="activity-chip" data-chip="Needs review">
-        {/* The one chip that leads somewhere: it opens the task list. The queue below also lists
-            review and failed work, so its count can exceed "Needs you". The arrow and the hover border say it is a link, not a count. */}
-        <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card transition-colors hover:border-accent-text/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
-          <StatusDot tone="info" aria-hidden="true" />
-          <Count value={summary.inReview} bump={bump('inReview')} /> Needs review
-          <ArrowUpRightIcon aria-hidden="true" className="size-3 text-soft-foreground" />
-        </Link>
-      </li>
+      {summary.inReview > 0 ? (
+        <li data-slot="activity-chip" data-chip="Needs review">
+          {/* The one chip that leads somewhere: it opens the task list. The queue below also lists
+              review and failed work, so its count can exceed "Needs you". The arrow and the hover border say it is a link, not a count. */}
+          <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card transition-colors hover:border-accent-text/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
+            <StatusDot tone="info" aria-hidden="true" />
+            <Count value={summary.inReview} bump={bump('inReview')} /> Needs review
+            <ArrowUpRightIcon aria-hidden="true" className="size-3 text-soft-foreground" />
+          </Link>
+        </li>
+      ) : null}
     </ul>
   )
 }
