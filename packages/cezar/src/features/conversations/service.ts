@@ -24,7 +24,6 @@ import {
   type RequestWaitRequest,
 } from '@open-mercato/cezar-contract/conversations';
 import {
-  ownsDirectory,
   peerWaitRequestSchema,
   workerCancelWaitRequestSchema,
   type PeerWaitRequest,
@@ -32,7 +31,6 @@ import {
 } from '@open-mercato/cezar-contract/delegation';
 import { discoveryRequestSchema, type DiscoveredTasks } from '@open-mercato/cezar-contract/discovery';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
-import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { peerWaitView } from '@open-mercato/cezar-contract/waits';
 import { readAgentModelSettings } from '../../agent-config/models.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-model-policy.ts';
@@ -42,7 +40,7 @@ import { isAuthenticatedCaller, type Caller } from '../../core/session-credentia
 import type { SessionProject } from '../../core/session-controller.ts';
 import type { SessionRouteHost } from '../../core/session-route-registry.ts';
 import { authorizeTaskCancelWait, requireWorkersAllowed } from '../../core/task-actor-policy.ts';
-import { validateWorkerResumeModel } from '../../discovery/choices.ts';
+import { catalogModelChecker } from '../../discovery/choices.ts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../../runs/conversation-identity.ts';
@@ -50,10 +48,9 @@ import { acceptedRequest } from '../../runs/conversation-ledger.ts';
 import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../../runs/delegation-state.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { conversationOf, familyRecordOf, grantsOf, historyDeleting, isFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
+import { prepareWorkerResume } from '../../runs/worker-resume.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { WAIT_KINDS } from '../../workflows/run/wait-kinds.ts';
-import { verifySharedWorkspace } from '../../workspaces/shared-workspace-core.ts';
-import { verifyResumableOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { assertReplyDirection, recordSupervisorContact, sendAdmission, sendInput, sendMessage, sendRequestContext, type ConversationPair } from './conversation-send.ts';
 import {
   assertConversationCapacity,
@@ -88,15 +85,6 @@ function assertNewPeerSend(pair: ConversationPair, request: ConversationSendRequ
   if (pair.relationship === 'peer' && request.kind !== 'reply' && !messagingAllowed(pair.sender)) {
     throw new MessagingOffError();
   }
-}
-
-async function assertResumableCoreWorkspace(repoRoot: string, run: RunRecord): Promise<void> {
-  if (run.delegation?.role !== 'worker') throw new Error('Missing worker ownership');
-  if (!ownsDirectory(run.delegation.workspace)) {
-    await verifySharedWorkspace(repoRoot, run);
-    return;
-  }
-  await verifyResumableOwnedWorkspace(repoRoot, run);
 }
 
 function defaultHost(projects: Map<string, ConversationProject>): SessionRouteHost {
@@ -207,51 +195,44 @@ export class ConversationsService {
     const request = conversationSendRequestSchema.parse(value);
     const initial = this.conversationPair(caller, request.recipientRunId, true);
     return this.host.serialized(`conversation:${initial.project.id}:${this.ledgerFor(initial, request).id}`, async () => {
-      if (request.resume) await this.assertResumableWorkspace(caller, request);
-      const resumeOverrides = request.resume ? await this.resolveResumeOverrides(caller, request) : undefined;
+      const resumeOverrides = request.resume ? await this.prepareResume(caller, request) : undefined;
       return this.sendLocked(caller, request, resumeOverrides);
     });
   }
 
-  private async assertResumableWorkspace(caller: Caller, request: ConversationSendRequest): Promise<void> {
-    const pair = this.conversationPair(caller, request.recipientRunId, true);
-    const { project, recipient } = pair;
-    if (this.sentBefore(project, this.ledgerFor(pair, request), request.id)) return;
-    if (recipient.delegation?.role !== 'worker' || recipient.delegation.destroy || (!freshWorkerSession(recipient) && recipient.status !== 'cancelled')) return;
-    if (['queued', 'running', 'waiting'].includes(recipient.status) && !isUsageLimitHold(recipient)) return;
-    try {
-      await assertResumableCoreWorkspace(project.root, recipient);
-    } catch (error) {
-      throw new DelegationPolicyError('incompatible_state', `Worker worktree or branch is gone (${error instanceof Error ? error.message : String(error)}); --resume cannot restart it. Spawn a new worker with the follow-up instruction`);
-    }
-  }
-
-  private async resolveResumeOverrides(caller: Caller, request: ConversationSendRequest): Promise<{ model?: string; effort?: string } | undefined> {
-    if (request.model === undefined && request.effort === undefined) return undefined;
-    const pair = this.conversationPair(caller, request.recipientRunId, true);
-    const { project, recipient } = pair;
-    const root = this.ledgerFor(pair, request);
-    if (this.sentBefore(project, root, request.id)) return undefined;
-    this.assertSendScope(pair, request);
-    sendAdmission(pair, request);
+  private async prepareResume(caller: Caller, request: ConversationSendRequest): Promise<{ model?: string; effort?: string } | undefined> {
     const effortPin = parseDelegationEffort(request.effort);
-    if (agentModelsLocked(project.root, process.env, project.home) && (request.model !== undefined || effortPin !== undefined)) {
-      throw new DelegationPolicyError('invalid_input', AGENT_MODELS_LOCKED_ERROR);
-    }
-    const model = request.model === undefined ? undefined : await this.validateResumeModel(project, recipient, request.model);
-    return { ...(model === undefined ? {} : { model }), ...(request.effort === undefined ? {} : { effort: effortPin ?? '' }) };
-  }
-
-  private validateResumeModel(project: ConversationProject, recipient: RunRecord, requested: string): Promise<string> {
-    return validateWorkerResumeModel({
-      store: project.store,
-      root: project.root,
-      home: project.home,
-      recipient,
-      requested,
-      discovery: this.host.discovery?.(),
-      readConfiguredProvider: async (runner, root, env) => (await readAgentModelSettings(runner, root, env)).provider,
+    const hasOverrides = request.model !== undefined || request.effort !== undefined;
+    const checkAuth = (): RunRecord | undefined => {
+      const pair = this.conversationPair(caller, request.recipientRunId, true);
+      const { project, recipient } = pair;
+      const root = this.ledgerFor(pair, request);
+      if (this.sentBefore(project, root, request.id)) return undefined;
+      if (hasOverrides) {
+        this.assertSendScope(pair, request);
+        const admission = sendAdmission(pair, request);
+        if (admission.resume) requireWorkersAllowed(root);
+        if (agentModelsLocked(project.root, process.env, project.home) && (request.model !== undefined || effortPin !== undefined)) {
+          throw new DelegationPolicyError('invalid_input', AGENT_MODELS_LOCKED_ERROR);
+        }
+      }
+      return recipient;
+    };
+    const initial = this.conversationPair(caller, request.recipientRunId, true);
+    const prepared = await prepareWorkerResume({
+      store: initial.project.store,
+      root: initial.project.root,
+      home: initial.project.home,
+      requestedModel: request.model,
+      checkAuth,
+      readConfiguredProvider: (runner, root, env) => readAgentModelSettings(runner, root, env).then(s => s.provider),
+      checkCatalogModel: catalogModelChecker(this.host.discovery?.()),
     });
+    if (!prepared.target || !hasOverrides) return undefined;
+    return {
+      ...(prepared.model === undefined ? {} : { model: prepared.model }),
+      ...(request.effort === undefined ? {} : { effort: effortPin ?? '' }),
+    };
   }
 
   private sendLocked(caller: Caller, request: ConversationSendRequest, resumeOverrides?: { model?: string; effort?: string }): ConversationSendResult {

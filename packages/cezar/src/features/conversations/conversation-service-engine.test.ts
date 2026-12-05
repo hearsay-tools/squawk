@@ -284,5 +284,20 @@ describe('durable conversations', () => {
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(await f.service.send(f.caller, { id: randomUUID(), recipientRunId: named.id, kind: 'request', text: 'Use named model', timeoutSeconds: 600, resume: true, model: 'custom-named-model' }))
       .toMatchObject({ effect: 'applied' });
+    // Stale-auth during async catalog await: flipping allowWorkers off mid-await refuses before continueRun.
+    let releaseCatalog!: () => void;
+    const gate = new Promise<void>(resolve => { releaseCatalog = resolve; });
+    f.service.setDiscovery({
+      providers: async () => ({ providers: [] }),
+      models: { get: async runner => { await gate; return { runner, source: 'live', stale: false, models: [{ id: 'sonnet', label: 'Sonnet', description: '' }] }; } },
+    });
+    const staleWorker = await completedWorker();
+    const contSpy = vi.spyOn(f.manager, 'continueRun');
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+    const pending = f.service.send(f.caller, { id: randomUUID(), recipientRunId: staleWorker.id, kind: 'request', text: 'Stale', timeoutSeconds: 600, resume: true, model: 'sonnet' });
+    f.store.updateRun(f.parent.id, { allowWorkers: false });
+    releaseCatalog();
+    await expect(pending).rejects.toMatchObject({ code: 'incompatible_state' });
+    expect(contSpy).not.toHaveBeenCalled();
   });
 });

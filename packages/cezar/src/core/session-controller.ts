@@ -7,6 +7,7 @@ import { DEFAULT_GRANTS } from '../runs/task-rights.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { TaskCleanupFactory, TaskCleanupManager, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { delegationFailure } from './delegation-error.ts';
+import { runPluginSeam } from './registry.ts';
 import { CredentialRegistry, type Caller } from './session-credentials.ts';
 import { isLoopbackSessionHost, SESSION_BEARER_TOKEN_RE } from './session-http.ts';
 import { registeredSessionRoutes, sessionRoutesSealed, type SessionRouteDefinition, type SessionRouteEnv, type SessionRouteHost } from './session-route-registry.ts';
@@ -229,7 +230,7 @@ export class CoreSessionController {
       discovery: () => this.discovery,
     };
     for (const definition of definitions) {
-      try {
+      const handle = runPluginSeam('Session route', definition.id, () => {
         const featureRoutes = definition.createRoutes(host);
         const app = new Hono<SessionRouteEnv>()
           .onError((error, c) => {
@@ -242,12 +243,9 @@ export class CoreSessionController {
             onError: c => c.json({ code: 'invalid_input' as const, error: 'Delegation request too large' }, 400),
           }));
         app.route('/', featureRoutes);
-        const handle = this.mount(definition.prefix, app);
-        if (handle) this.mountedSessionRoutes.push(handle);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Session route '${definition.id}' (${definition.prefix}) failed to mount: ${message}`);
-      }
+        return this.mount(definition.prefix, app);
+      }, undefined);
+      if (handle) this.mountedSessionRoutes.push(handle);
     }
   }
 

@@ -1,17 +1,8 @@
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
-import { latestSessionStep } from '@open-mercato/cezar-contract/run-predicates';
 
-import { buildChildEnv } from '../core/agent-env.ts';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { boundWorkerAccountEnv, continuationDefStep, workerIdentity, workerStepIdentity } from '../core/execution-identity.ts';
-import { formatModelIdentity, normalizeModelForBackend } from '../core/model-identity.ts';
-import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { registeredRunners, runnerDefinition } from '../core/runner-registry.ts';
 import type { ModelChoices, DiscoveredRunners } from '@open-mercato/cezar-contract';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
-import type { Home } from '../home/home.ts';
-import type { RunRecord, RunStore } from '../runs/store.ts';
-import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 
 export interface HostDiscovery {
   models: Pick<RunnerModelCatalog, 'get'>;
@@ -37,59 +28,9 @@ export async function missingModelChoices(source: HostDiscovery, runner: string,
   return { runner, requestedModel: model, availableModels: catalog.models, otherRunners: alternatives.filter((id): id is string => id !== undefined) };
 }
 
-function resolveWorkerResumeTarget(
-  store: RunStore,
-  root: string,
-  home: Home,
-  recipient: RunRecord,
-) {
-  const untouched = isUntouchedCancelledRun(recipient);
-  const sessionId = latestSessionStep(recipient.steps)?.sessionId;
-  const stepId = continuationDefStep(store, recipient, sessionId, untouched)?.id;
-  try {
-    const identity = workerIdentity(store, root, recipient.id, stepId, home);
-    const stepIdentity = identity ? (stepId === undefined ? identity : workerStepIdentity(identity, stepId)) : undefined;
-    const runner = stepIdentity?.account.provider ?? recipient.runner;
-    if (!runner) throw new DelegationPolicyError('incompatible_state', 'Worker runner identity is unavailable');
-    const baseEnv = buildChildEnv({ backend: runner });
-    const env = stepIdentity ? { ...baseEnv, ...boundWorkerAccountEnv(stepIdentity.account, baseEnv) } : baseEnv;
-    return { runner, profileId: stepIdentity?.account.profileId ?? recipient.agentProfile ?? 'default', env };
-  } catch (error) {
-    if (error instanceof DelegationPolicyError) throw error;
-    throw new DelegationPolicyError('incompatible_state', error instanceof Error ? error.message : 'Worker execution identity is unavailable');
-  }
-}
-
-/** Validate and normalize a same-runner resume model override against the host default catalog when bound to the default account. */
-export async function validateWorkerResumeModel(params: {
-  store: RunStore;
-  root: string;
-  home: Home;
-  recipient: RunRecord;
-  requested: string;
-  discovery: HostDiscovery | undefined;
-  readConfiguredProvider: (runner: string, root: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>;
-}): Promise<string> {
-  const { runner, profileId, env } = resolveWorkerResumeTarget(params.store, params.root, params.home, params.recipient);
-  const configuredProvider = await params.readConfiguredProvider(runner, params.root, env);
-  let normalized;
-  try { normalized = normalizeModelForBackend(runner, params.requested, { configuredProvider }); }
-  catch (error) { throw new DelegationPolicyError('invalid_input', error instanceof Error ? error.message : 'Invalid model'); }
-  if (modelConflictsWithRunner(params.requested, runner)) {
-    throw new DelegationPolicyError('invalid_input', `Model "${params.requested}" is incompatible with ${runner}`);
-  }
-  // The host catalog says nothing authoritative about a different named account.
-  if (params.discovery && profileId === 'default') {
-    const modelChoices = await missingModelChoices(
-      params.discovery,
-      runner,
-      params.requested,
-      normalized?.backendModel,
-      normalized ? formatModelIdentity(normalized.identity) : undefined,
-    );
-    if (modelChoices) {
-      throw new DelegationPolicyError('invalid_input', `Model "${params.requested}" is not available for ${runner}`, modelChoices);
-    }
-  }
-  return normalized?.backendModel ?? params.requested;
+/** Adapt an optional `HostDiscovery` into the catalog callback for `prepareWorkerResume`. */
+export function catalogModelChecker(source: HostDiscovery | undefined) {
+  if (!source) return undefined;
+  return (runner: string, requested: string, backendModel: string | undefined, modelIdentity: string | undefined) =>
+    missingModelChoices(source, runner, requested, backendModel, modelIdentity);
 }

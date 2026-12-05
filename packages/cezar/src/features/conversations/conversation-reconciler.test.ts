@@ -159,22 +159,28 @@ describe('conversation reconciler participant', () => {
     // Adding an earlier request replaces the timer and fires at +5s.
     const earlier = makePeerRequest(sender.id, peer.id, '2026-12-04T12:00:05.000Z');
     store.commitConversation(sender.id, { messages: [later, earlier], outcomes: [] });
+    const reqWait = makeRequestWait([earlier.id], '2026-12-04T12:01:00.000Z');
+    seedWaits(store, sender.id, { waits: [reqWait] });
     manager.reconcileWorkerWaits(sender.id);
 
     vi.advanceTimersByTime(4_999);
     expect(outcomesOf(sender.id)).toEqual([]);
+    expect(store.getRun(sender.id)?.waits?.find(w => w.id === reqWait.id)?.phase).toBe(WAIT_PHASE.open);
 
-    // Inject one checkpoint failure at expiry; the bounded 1 s retry settles it.
+    // Inject one checkpoint failure at expiry; the same pass must not resolve the request wait from
+    // uncommitted state, and the bounded 1 s retry commits and resolves the wait in one pass (P6).
     vi.spyOn(store, 'commitConversation').mockImplementationOnce(() => {
       throw new Error('disk busy');
     });
     vi.advanceTimersByTime(1);
     expect(outcomesOf(sender.id)).toEqual([]);
+    expect(store.getRun(sender.id)?.waits?.find(w => w.id === reqWait.id)?.phase).toBe(WAIT_PHASE.open);
 
     vi.advanceTimersByTime(1_000);
     expect(outcomesOf(sender.id)).toEqual([
       expect.objectContaining({ requestId: earlier.id, status: 'timed-out' }),
     ]);
+    expect(store.getRun(sender.id)?.waits?.find(w => w.id === reqWait.id)?.phase).toBe(WAIT_PHASE.resolved);
     expect(store.eventLog.readEvents(sender.id).some(e => e.type === 'request-outcome')).toBe(true);
   });
 

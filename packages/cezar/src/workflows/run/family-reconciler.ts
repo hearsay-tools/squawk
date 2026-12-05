@@ -17,6 +17,7 @@ import { familyRecordIdOf, isFamilyRecord } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { allSupervisedTargetsDestroyed, reconcileTaskWait } from './task-wait-reconcile.ts';
 import { familyReconcileParticipantsSealed, registeredFamilyReconcileParticipants, type FamilyReconcileParticipantHandle } from '../../core/family-reconcile-registry.ts';
+import { runPluginSeam } from '../../core/registry.ts';
 
 /** Read-only context supplied to a project's `FamilyReconcileParticipant` on each family pass. */
 export interface FamilyReconcileContext {
@@ -26,8 +27,8 @@ export interface FamilyReconcileContext {
 
 /**
  * Per-project participant invoked by `FamilyReconciler` inside each pass and on peer settlement/deletion.
- * Core declares this interface with core types only; `delegation/conversation-reconciler.ts` attaches it
- * per project (`RunManager.setFamilyReconcileParticipant`) until E6 moves it onto `SquawkPluginApi`.
+ * Core declares this interface with core types only; `features/conversations/` registers its participant
+ * through `SquawkPluginApi.registerFamilyReconcileParticipant`.
  */
 export interface FamilyReconcileParticipant {
   beforeFamilyPass(family: readonly RunRecord[], ctx: FamilyReconcileContext): void;
@@ -144,7 +145,7 @@ export class FamilyReconciler {
   /** Family roots queued behind the reconcile pass in flight. Kept here: the pass drains it, and
    *  it names families, not one run's memory. */
   private readonly pendingReconciliations = new Set<string | undefined>();
-  private readonly registeredParticipants: FamilyReconcileParticipantHandle[] = [];
+  private readonly registeredParticipants: Array<{ id: string; handle: FamilyReconcileParticipantHandle }> = [];
   private participant: FamilyReconcileParticipant | undefined;
   recoveryFactsPending = false;
   constructor(private readonly context: RunModuleContext, private readonly host: FamilyReconcilerHost) {}
@@ -157,12 +158,8 @@ export class FamilyReconciler {
       reconcileWorkerWaits: (familyRootId?: string) => this.host.reconcileWorkerWaits(familyRootId),
     };
     for (const definition of registeredFamilyReconcileParticipants()) {
-      try {
-        this.registeredParticipants.push(definition.create(project));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Family reconcile participant '${definition.id}' failed to attach: ${message}`);
-      }
+      const handle = runPluginSeam('Family reconcile participant attach', definition.id, () => definition.create(project), undefined);
+      if (handle) this.registeredParticipants.push({ id: definition.id, handle });
     }
   }
   /** Attach an explicit per-project reconcile participant (for isolated tests); throws if one is already attached. */
@@ -174,27 +171,23 @@ export class FamilyReconciler {
     };
   }
   dispose(): void {
-    for (const handle of this.registeredParticipants.splice(0)) {
-      try {
-        handle.dispose?.();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(`Family reconcile participant failed to dispose: ${message}`);
-      }
+    for (const { id, handle } of this.registeredParticipants.splice(0)) {
+      runPluginSeam('Family reconcile participant dispose', id, () => handle.dispose?.(), undefined);
     }
     this.participant = undefined;
   }
 
-  private allParticipants(): FamilyReconcileParticipant[] {
-    const list = this.registeredParticipants.map(handle => handle.participant);
-    if (this.participant) list.push(this.participant);
+  private allParticipants(): Array<{ id: string; participant: FamilyReconcileParticipant }> {
+    const list = this.registeredParticipants.map(({ id, handle }) => ({ id, participant: handle.participant }));
+    if (this.participant) list.push({ id: 'explicit', participant: this.participant });
     return list;
   }
 
   private familiesAwaitingRun(runId: string): string[] {
     const ids = new Set<string>();
-    for (const participant of this.allParticipants()) {
-      for (const id of participant.familiesAwaiting(runId)) ids.add(id);
+    for (const { id, participant } of this.allParticipants()) {
+      const awaited = runPluginSeam('Family reconcile participant familiesAwaiting', id, () => participant.familiesAwaiting(runId), []);
+      for (const familyId of awaited) ids.add(familyId);
     }
     return [...ids];
   }
@@ -296,7 +289,9 @@ export class FamilyReconciler {
         now: new Date().toISOString(),
         isSettled: (run: RunRecord) => isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)),
       };
-      for (const participant of this.allParticipants()) participant.beforeFamilyPass(family, passContext);
+      for (const { id, participant } of this.allParticipants()) {
+        runPluginSeam('Family reconcile participant beforeFamilyPass', id, () => participant.beforeFamilyPass(family, passContext), undefined);
+      }
       for (const root of family) {
         if (root.delegation?.role === 'root' && root.delegation.conversation) {
           this.host.retireSettledQuestions(root.id);

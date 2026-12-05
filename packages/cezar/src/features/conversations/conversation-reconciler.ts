@@ -44,6 +44,7 @@ function earliestOpenRequestDeadline(state: ConversationState | undefined): numb
 export function createConversationReconciler(project: FamilyReconcileProject): FamilyReconcileParticipantHandle {
   const timers = new Map<string, NodeJS.Timeout>();
   let disposed = false;
+  let checkpointFailures = 0;
 
   const clearTimer = (rootId: string): void => {
     const handle = timers.get(rootId);
@@ -66,13 +67,9 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
       if (disposed) return;
       // This root's own family by name: it may have no live member left by its deadline
       // (hearsay-tools/cezarion#779), which the pass over live families would skip.
-      try {
-        project.reconcileWorkerWaits(rootId);
-        project.reconcileWorkerWaits();
-      } catch {
-        // A failed disk checkpoint retains the obligation; retry on a bounded 1 s delay.
-        if (!disposed) armDeadline(rootId, RETRY_DELAY_MS);
-      }
+      const before = checkpointFailures;
+      project.reconcileWorkerWaits(rootId);
+      if (checkpointFailures === before) project.reconcileWorkerWaits();
     }, delayMs);
     handle.unref?.();
     timers.set(rootId, handle);
@@ -88,7 +85,15 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
       id => project.store.isUnreadable(id),
     );
     if (next && next !== root.delegation.conversation) {
-      project.store.commitConversation(root.id, next);
+      try {
+        project.store.commitConversation(root.id, next);
+      } catch {
+        // A failed disk checkpoint retains the obligation; retry on a bounded 1 s delay
+        // without projecting uncommitted outcomes or resolving request waits in this pass.
+        checkpointFailures += 1;
+        if (!disposed) armDeadline(root.id, RETRY_DELAY_MS);
+        return;
+      }
     }
     const latest = project.store.getRun(root.id);
     if (latest) projectConversationEvents(project.store, latest);

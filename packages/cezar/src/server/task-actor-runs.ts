@@ -31,7 +31,7 @@ import {
 import { readAgentModelSettings } from '../agent-config/models.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { validateWorkerResumeModel, type HostDiscovery } from '../discovery/choices.ts';
+import { catalogModelChecker, type HostDiscovery } from '../discovery/choices.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskAnswer,
@@ -63,6 +63,7 @@ import {
   supervisorIdOf,
 } from '../runs/task-rights.ts';
 import { summaryPage } from '../runs/task-summary.ts';
+import { prepareWorkerResume } from '../runs/worker-resume.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import { identicalTaskWait, WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
@@ -461,32 +462,34 @@ export async function continueTaskActorRun(
   home: Home,
   discovery?: HostDiscovery | undefined,
 ): Promise<{ continued: true }> {
-  const actorRun = project.store.getRun(caller.runId);
-  const target = project.store.getRun(id);
-  authorizeTaskContinue(caller, actorRun, target, project.id, runId => project.store.getRun(runId));
-  assertTaskWriteAllowed(project, id);
-  if (body.runner !== undefined) {
-    throw new DelegationPolicyError('invalid_input', 'Task actors cannot change the runner on continue');
-  }
-  if (body.text && project.store.redaction.containsSessionSecret(body.text)) {
-    throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
-  }
-  if (agentModelsLocked(project.root, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
-    throw new DelegationPolicyError('incompatible_state', AGENT_MODELS_LOCKED_ERROR);
-  }
+  const checkAuth = (): RunRecord => {
+    const actorRun = project.store.getRun(caller.runId);
+    const target = project.store.getRun(id);
+    authorizeTaskContinue(caller, actorRun, target, project.id, runId => project.store.getRun(runId));
+    assertTaskWriteAllowed(project, id);
+    if (body.runner !== undefined) {
+      throw new DelegationPolicyError('invalid_input', 'Task actors cannot change the runner on continue');
+    }
+    if (body.text && project.store.redaction.containsSessionSecret(body.text)) {
+      throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
+    }
+    if (agentModelsLocked(project.root, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
+      throw new DelegationPolicyError('incompatible_state', AGENT_MODELS_LOCKED_ERROR);
+    }
+    return target!;
+  };
   const requestedModel = body.model?.trim();
-  const model = requestedModel
-    ? await validateWorkerResumeModel({
-      store: project.store,
-      root: project.root,
-      home,
-      recipient: target!,
-      requested: requestedModel,
-      discovery,
-      readConfiguredProvider: async (runner, root, env) => (await readAgentModelSettings(runner, root, env)).provider,
-    })
-    : body.model;
-  const needsFreshSession = freshWorkerSession(target!);
+  const prepared = await prepareWorkerResume({
+    store: project.store,
+    root: project.root,
+    home,
+    requestedModel: requestedModel || undefined,
+    checkAuth,
+    readConfiguredProvider: (runner, root, env) => readAgentModelSettings(runner, root, env).then(s => s.provider),
+    checkCatalogModel: catalogModelChecker(discovery),
+  });
+  const target = prepared.target!;
+  const needsFreshSession = freshWorkerSession(target);
   const text = needsFreshSession
     ? (body.text ? `${FRESH_SESSION_NOTICE}\n${body.text}` : FRESH_SESSION_NOTICE)
     : body.text;
@@ -495,7 +498,7 @@ export async function continueTaskActorRun(
     {
       text,
       images: body.images?.map(toPastedContent),
-      model,
+      model: prepared.model ?? body.model,
       effort: body.effort,
       ...(needsFreshSession ? { freshSession: true as const } : {}),
     },

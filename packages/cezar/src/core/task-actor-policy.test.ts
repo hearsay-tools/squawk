@@ -69,7 +69,11 @@ interface SessionHarness {
   close(): Promise<void>;
 }
 
-async function createSessionHarness(options: { conversationsAvailable?: boolean; modelCatalog?: Pick<import('./runner-model-catalog.ts').RunnerModelCatalog, 'get'> } = {}): Promise<SessionHarness> {
+async function createSessionHarness(options: {
+  conversationsAvailable?: boolean;
+  modelCatalog?: Pick<import('./runner-model-catalog.ts').RunnerModelCatalog, 'get'>;
+  providerStatus?: import('../server/server-types.ts').ProviderStatusBundle['providerStatus'];
+} = {}): Promise<SessionHarness> {
   const root = mkdtempSync(join(tmpdir(), 'cez-task-actor-'));
   const sha = copyServiceRepository(root);
   const home = testHome();
@@ -106,7 +110,7 @@ async function createSessionHarness(options: { conversationsAvailable?: boolean;
     buildTaskRoutes: createSessionRunsRouter({
       home,
       modelCatalog: options.modelCatalog ?? emptyDiscovery.modelCatalog,
-      providerStatus: emptyDiscovery.providerStatus,
+      providerStatus: options.providerStatus ?? emptyDiscovery.providerStatus,
       workerCleanup: taskCleanups(),
       conversationsAvailable: options.conversationsAvailable ?? true,
     }),
@@ -632,14 +636,49 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       });
       const namedChild = await catalogHarness.spawnChild();
       setRunStatus(catalogHarness.store, namedChild.id, RUN_STATUS.done);
+      await catalogHarness.materializeChild(namedChild.id);
       expect((await catalogHarness.request('POST', `/api/v1/runs/${namedChild.id}/continue`, { body: { text: 'switch', model: 'custom-named-model' } })).status).toBe(200);
     } finally {
       await catalogHarness.close();
     }
 
-    // Failed worker without a recorded session receives freshSession: true + FRESH_SESSION_NOTICE and passes real ContinuationChecks.
+    // Stale-auth during async catalog await: flipping allowWorkers off mid-await refuses before continueRun (B2).
+    let releaseCatalog!: () => void;
+    const gateCatalog = new Promise<void>(resolve => { releaseCatalog = resolve; });
+    const staleHarness = await createSessionHarness({
+      modelCatalog: {
+        get: async runner => {
+          await gateCatalog;
+          return runner === 'claude'
+            ? { runner: 'claude', source: 'live', stale: false, models: [{ id: 'sonnet', label: 'Sonnet', description: '' }] }
+            : { runner, source: 'unavailable', stale: false, models: [] };
+        },
+      },
+    });
+    try {
+      const staleChild = await staleHarness.spawnChild();
+      staleHarness.store.updateStep(staleChild.id, staleChild.steps[0]!.id, { status: STEP_STATUS.done, sessionId: 'sess-s' });
+      setRunStatus(staleHarness.store, staleChild.id, RUN_STATUS.done);
+      const staleSpy = vi.spyOn(staleHarness.manager, 'continueRun').mockReturnValue({ ok: true });
+      const pending = staleHarness.request('POST', `/api/v1/runs/${staleChild.id}/continue`, { body: { text: 'switch', model: 'sonnet' } });
+      staleHarness.store.updateRun(staleHarness.parent.id, { allowWorkers: false });
+      releaseCatalog();
+      const staleRes = await pending;
+      expect(staleRes.status).toBe(409);
+      expect(staleSpy).not.toHaveBeenCalled();
+    } finally {
+      await staleHarness.close();
+    }
+
+    // Failed worker without a recorded session refuses missing workspace before continueRun (B1), then succeeds once materialized.
     const failedChild = await harness.spawnChild();
     setRunStatus(harness.store, failedChild.id, RUN_STATUS.failed);
+    const callsBeforeMissing = continueSpy.mock.calls.length;
+    const missingWs = await harness.request('POST', `/api/v1/runs/${failedChild.id}/continue`, { body: { text: 'retry failed' } });
+    expect(missingWs.status).toBe(409);
+    expect(await missingWs.json()).toMatchObject({ code: 'incompatible_state', error: expect.stringMatching(/worktree or branch is gone/) });
+    expect(continueSpy.mock.calls.length).toBe(callsBeforeMissing);
+    await harness.materializeChild(failedChild.id);
     const freshRes = await harness.request('POST', `/api/v1/runs/${failedChild.id}/continue`, { body: { text: 'retry failed' } });
     expect(freshRes.status).toBe(200);
     const freshCall = continueSpy.mock.calls.at(-1);
@@ -1076,14 +1115,37 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(workerCancel.status).toBe(403);
     expect(await workerCancel.json()).toMatchObject({ code: 'denied_scope' });
 
-    // Allowed: read-only host discovery returns no secrets, tokens, or env values.
-    const discovered = await harness.request('POST', '/api/v1/discover', {
-      body: { kind: 'runners' },
+    // Allowed: read-only host discovery returns no session token, credentials, token paths, or env values.
+    const discoverHarness = await createSessionHarness({
+      providerStatus: async () => ({
+        providers: [{ provider: 'claude', status: 'connected', enabled: true, profileId: 'default' }],
+      }),
+      modelCatalog: {
+        get: async runner => ({
+          runner, source: 'live', stale: false,
+          models: [{ id: 'sonnet', label: 'Sonnet', description: 'Balanced', effortLevels: ['low', 'high'] }],
+        }),
+      },
     });
-    expect(discovered.status).toBe(200);
-    const discoveryBody = await discovered.json() as Record<string, unknown>;
-    expect(discoveryBody).toEqual({ scope: 'host-default-account', runners: [] });
-    expect(JSON.stringify(discoveryBody)).not.toContain(harness.token);
+    try {
+      const secretKeyRe = /(token|secret|password|passwd|apikey|api_key|credential|private_?key|access_?key|cookie|authorization|homepath|authpath|profileid|^env$)/i;
+      const collectKeys = (value: unknown, out: string[] = []): string[] => {
+        if (!value || typeof value !== 'object') return out;
+        if (Array.isArray(value)) { for (const item of value) collectKeys(item, out); return out; }
+        for (const [k, v] of Object.entries(value)) { out.push(k); collectKeys(v, out); }
+        return out;
+      };
+      for (const body of [{ kind: 'runners' }, { kind: 'models', runner: 'claude' }]) {
+        const res = await discoverHarness.request('POST', '/api/v1/discover', { body });
+        expect(res.status).toBe(200);
+        const payload = await res.json();
+        const serialized = JSON.stringify(payload);
+        expect(serialized).not.toContain(discoverHarness.token);
+        expect(collectKeys(payload).filter(key => secretKeyRe.test(key))).toEqual([]);
+      }
+    } finally {
+      await discoverHarness.close();
+    }
 
     // Denied: caller without spawn grant is refused with 403 denied_scope.
     const workerWithoutGrant = harness.store.getRun(worker.id)!;
