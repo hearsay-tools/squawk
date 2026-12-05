@@ -160,7 +160,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     const sample = sampleRow(3)
     expect(sample.tops).toBe(1)
     expect(sample.fits).toBe(true)
-    expect(sample.names.slice(0, 7)).toEqual(['Session', 'Question, waiting for an answer', 'Activity', 'Changes', 'Commits', 'Files', sample.names[6]])
+    expect(sample.names.slice(0, 7)).toEqual(['Session', 'Question, waiting for an answer', 'Overview', 'Changes', 'Commits', 'Files', sample.names[6]])
     expect(sample.names[6]).toMatch(/^Preview/)
     const folded = 3 - linked(sample).length
     expect(folded).toBeGreaterThan(0)
@@ -249,7 +249,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     browser.screenshot(join(evidence, 'tab-row-390-dark.png'))
   })
 
-  it.each([{ tab: 'Session', rest: '' }, { tab: 'Activity', rest: '/activity' }])('keeps the phone $tab page from panning sideways at 390 px', ({ rest }) => {
+  it.each([{ tab: 'Session', rest: '' }, { tab: 'Overview', rest: '/overview' }])('keeps the phone $tab page from panning sideways at 390 px', ({ rest }) => {
     browser.setViewport(390, 844)
     open(THREE, rest)
     sampleRow(3)

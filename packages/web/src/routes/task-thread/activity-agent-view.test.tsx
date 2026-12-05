@@ -58,7 +58,7 @@ const toolChild = (id: string, title: string): UiToolItem => ({
 const textChild = (id: string, text: string): ThreadEntry => ({ kind: 'message', id, role: 'assistant', text, parentItemId: 'agent-1' })
 
 function wrap(ui: ReactNode) {
-  return <QueryClientProvider client={seedRunners(createQueryClient())}><MemoryRouter initialEntries={['/tasks/r1/activity/agent/agent-1']}>{ui}</MemoryRouter></QueryClientProvider>
+  return <QueryClientProvider client={seedRunners(createQueryClient())}><MemoryRouter initialEntries={['/tasks/r1/overview/agent/agent-1']}>{ui}</MemoryRouter></QueryClientProvider>
 }
 const view = (entries: readonly ThreadEntry[], over: Partial<SubagentSummary> = {}, record = run()) =>
   wrap(<ActivityAgentView run={record} agent={agent(over)} entries={entries} />)
@@ -69,7 +69,7 @@ const state = () => document.querySelector('[data-slot="activity-agent-state"]')
 describe('the agent view inside Activity (hearsay-tools/squawk#4712) — the back row', () => {
   it('leads back to the Activity list and names the agent, its kind and its state', () => {
     render(view([], { agentType: 'general-purpose' }))
-    expect(screen.getByRole('link', { name: 'Activity' }).getAttribute('href')).toBe('/tasks/r1/activity')
+    expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('/tasks/r1/overview')
     expect(screen.getByRole('heading', { level: 2 }).textContent).toContain('Audit the auth flow')
     // The state is words, never a hue alone: a glyph does not survive a screen reader.
     expect(state()).toBe('general-purpose · running')

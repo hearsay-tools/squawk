@@ -193,7 +193,7 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     browser.press('Enter')
     // A supervised task opens inside Activity (hearsay-tools/squawk#4713); its back row's Open task
     // leads to the worker's own page.
-    browser.waitForFunction(`location.pathname === '${route(parentId)}/activity/task/${ids[0]!}' && document.querySelector('[data-slot="activity-open-task"]') !== null`)
+    browser.waitForFunction(`location.pathname === '${route(parentId)}/overview/task/${ids[0]!}' && document.querySelector('[data-slot="activity-open-task"]') !== null`)
     browser.click('[data-slot="activity-open-task"]')
     // Parent navigation is available without opening either activity disclosure.
     browser.waitForFunction(`location.pathname === '${route(ids[0]!)}'`)

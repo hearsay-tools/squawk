@@ -964,7 +964,7 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
 describe('AskCard — read only', () => {
   const parentId = '11111111-2222-4333-8444-555555555555'
   const readOnly = (ask: ThreadAsk, extra: { surface?: 'transcript' | 'question' } = {}) => render(withRunners(
-    <MemoryRouter initialEntries={['/p/acme/tasks/parent/activity/task/r1']}>
+    <MemoryRouter initialEntries={['/p/acme/tasks/parent/overview/task/r1']}>
       <AskCard ask={ask} run={activeRun} readOnly {...extra} />
     </MemoryRouter>,
   ))

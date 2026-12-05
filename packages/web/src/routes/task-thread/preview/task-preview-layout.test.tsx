@@ -320,7 +320,7 @@ function SessionTab() {
   const paneKind = useSplitPaneKind()
   return <>
     <SessionHeaderPortal
-      desktop={paneKind === 'activity'
+      desktop={paneKind === 'overview'
         ? <span data-testid="activity-chip">Session activity</span>
         : <button type="button">Session activity</button>}
       mobile={null}
@@ -381,7 +381,7 @@ function Probe() {
     <button type="button" onClick={() => navigate(-1)}>back</button>
     <button type="button" onClick={() => navigate(1)}>forward</button>
     <button type="button" onClick={() => navigate(`/tasks/r1/report/${DELETED_REPORT}`, { state: reportLinkState('Deleted findings') })}>read deleted</button>
-    {go('/tasks/r1')}{go('/tasks/r1/activity')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?path=a.html')}{go(`/tasks/r1/report/${REPORT_ID}`)}{go(`/tasks/r1/report/${OTHER_REPORT}`)}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
+    {go('/tasks/r1')}{go('/tasks/r1/overview')}{go('/tasks/r1/changes')}{go('/tasks/r1/preview')}{go('/tasks/r1/files')}{go('/tasks/r1/files?path=src/a.ts')}{go('/tasks/r1/commits')}{go('/tasks/r1/commits/abc')}{go('/tasks/r1/question')}{go('/tasks/r1/report?path=a.html')}{go(`/tasks/r1/report/${REPORT_ID}`)}{go(`/tasks/r1/report/${OTHER_REPORT}`)}{go('/tasks/r1/pr/12')}{go('/tasks/r1/issue/7')}{go('/tasks/r2')}
   </nav>
 }
 
@@ -389,7 +389,7 @@ function taskRoutes(path: string) {
   return <Route path={path} element={<TaskPreviewLayout />}>
     <Route index />
     <Route path="preview" />
-    <Route path="activity/*" element={<TaskActivityView placement="page" />} />
+    <Route path="overview/*" element={<TaskActivityView placement="page" />} />
     <Route path="changes" element={<Tab name="changes" />} />
     <Route path="files" element={<Tab name="files" />} />
     <Route path="question" element={<Tab name="question" />} />
@@ -789,10 +789,10 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   const divider = () => document.querySelector('[data-slot="preview-divider"]')
 
   it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the inert Activity chip', async () => {
-    renderAt('/tasks/r1/activity')
+    renderAt('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(activityPage()?.querySelector('[data-presentation="board"]')).not.toBeNull()
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
     expect(header().dataset.beside).toBe('false')
     expect(screen.getByTestId('activity-chip').textContent).toBe('Task activity')
     expect(screen.queryByRole('button', { name: /^(Session|Task) activity$/ })).toBeNull()
@@ -807,14 +807,14 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     await screen.findByText('changes pane for r1')
     expect(screen.getByTestId('status-slot')).toBeTruthy()
 
-    go('/tasks/r1/activity')
+    go('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.dataset.tab).toBe('overview')
     expect(sidePane()?.hasAttribute('data-scroll-root')).toBe(true)
     expect(activityPage()).toBeNull()
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
     expect(header().dataset.beside).toBe('true')
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('overview')
     expect(screen.getByTestId('activity-chip').textContent).toBe('Session activity')
     expect(screen.queryByRole('button', { name: 'Session activity' })).toBeNull()
     expect(screen.getByTestId('tab').textContent).toBe('session')
@@ -822,17 +822,17 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     go('/tasks/r1/changes')
     expect(await screen.findByText('changes pane for r1')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Session activity' })).toBeTruthy()
-    go('/tasks/r1/activity')
+    go('/tasks/r1/overview')
     await screen.findByText('activity for r1')
     expect(sessionMounts()).toBe(1)
   })
 
   it('Open /tasks/:id, side pane on, saved tab Activity: Session and Activity', async () => {
     rememberSidePane(true)
-    rememberSideTab('activity')
+    rememberSideTab('overview')
     renderAt('/tasks/r1')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.dataset.tab).toBe('overview')
     expect(screen.getByTestId('tab').textContent).toBe('session')
     expect(path()).toBe('/tasks/r1')
   })
@@ -840,7 +840,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('below 1280 px shows /tasks/:id/activity on the whole page with the saved choice on, and no switch', async () => {
     viewport(1024)
     rememberSidePane(true)
-    renderAt('/tasks/r1/activity')
+    renderAt('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(activityPage()).not.toBeNull()
     expect(sidePane()).toBeNull()
@@ -851,25 +851,25 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   it('keeps its own width: first at the pane minimum, apart from Changes and Preview, and after a reload', async () => {
     rememberSidePane(true)
     rememberSideTab('changes')
-    const first = renderAt('/tasks/r1/activity')
+    const first = renderAt('/tasks/r1/overview')
     await screen.findByText('activity for r1')
-    expect(divider()?.getAttribute('aria-label')).toBe('Resize activity')
+    expect(divider()?.getAttribute('aria-label')).toBe('Resize overview')
     expect(divider()?.getAttribute('aria-valuenow')).toBe(String(MIN_PANE_PERCENT))
     fireEvent.keyDown(divider()!, { key: 'ArrowLeft' })
     expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
-    expect(localStorage.getItem(tabPaneWidthKey('activity'))).toBe('32')
+    expect(localStorage.getItem(tabPaneWidthKey('overview'))).toBe('32')
 
     go('/tasks/r1/changes')
     await screen.findByText('changes pane for r1')
     expect(divider()?.getAttribute('aria-valuenow')).toBe('58')
     fireEvent.keyDown(divider()!, { key: 'ArrowRight' })
     expect(divider()?.getAttribute('aria-valuenow')).toBe('56')
-    go('/tasks/r1/activity')
+    go('/tasks/r1/overview')
     await screen.findByText('activity for r1')
     expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
 
     first.unmount()
-    renderAt('/tasks/r1/activity')
+    renderAt('/tasks/r1/overview')
     await screen.findByText('activity for r1')
     expect(divider()?.getAttribute('aria-valuenow')).toBe('32')
   })
@@ -882,12 +882,12 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
 
   it('switch off: a subagent row shows the agent on the whole page, bounded, under the marked Activity tab; the back row and Back return to the list', async () => {
     const setOwner = vi.fn()
-    renderAt('/tasks/r1/activity', setOwner)
+    renderAt('/tasks/r1/overview', setOwner)
     fireEvent.click(await screen.findByRole('link', { name: 'subagent row' }))
-    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(path()).toBe('/tasks/r1/overview/agent/agent-1')
     expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
     expect(activityPage()?.contains(agentView())).toBe(true)
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
     expect(sidePane()).toBeNull()
     expect(sessionMounts()).toBe(0)
     // The transcript scrolls under the back row: the page is held to the viewport.
@@ -895,77 +895,77 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
     expect(setOwner).toHaveBeenLastCalledWith(true)
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
-    expect(path()).toBe('/tasks/r1/activity')
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
+    expect(path()).toBe('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(agentView()).toBeNull()
     expect(setOwner).toHaveBeenLastCalledWith(false)
 
     fireEvent.click(screen.getByRole('button', { name: 'back' }))
-    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(path()).toBe('/tasks/r1/overview/agent/agent-1')
     fireEvent.click(screen.getByRole('button', { name: 'back' }))
-    expect(path()).toBe('/tasks/r1/activity')
+    expect(path()).toBe('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
   })
 
   it('Open /tasks/:id/activity/agent/:agentId, side pane on: Session and the agent view; the saved tab becomes Activity', async () => {
     rememberSidePane(true)
     rememberSideTab('changes')
-    renderAt('/tasks/r1/activity/agent/agent-1')
+    renderAt('/tasks/r1/overview/agent/agent-1')
     expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
-    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.dataset.tab).toBe('overview')
     expect(sidePane()?.contains(agentView())).toBe(true)
     expect(screen.getByTestId('tab').textContent).toBe('session')
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
     expect(header().dataset.beside).toBe('true')
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
-    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('overview')
+    expect(path()).toBe('/tasks/r1/overview/agent/agent-1')
   })
 
   it('Open /tasks/:id after that, side pane on: Session and the Activity list; the agent is not remembered', async () => {
     rememberSidePane(true)
-    renderAt('/tasks/r1/activity/agent/agent-1')
+    renderAt('/tasks/r1/overview/agent/agent-1')
     await screen.findByText('transcript of agent-1 in r1')
     go('/tasks/r1')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.dataset.tab).toBe('overview')
     expect(agentView()).toBeNull()
     expect(path()).toBe('/tasks/r1')
   })
 
   it('switch on: a subagent row shows the agent beside Session, which stays mounted; the back row returns to the list', async () => {
     rememberSidePane(true)
-    rememberSideTab('activity')
+    rememberSideTab('overview')
     renderAt('/tasks/r1')
     fireEvent.click(await screen.findByRole('link', { name: 'subagent row' }))
-    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(path()).toBe('/tasks/r1/overview/agent/agent-1')
     expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
     expect(sidePane()?.contains(agentView())).toBe(true)
-    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(path()).toBe('/tasks/r1/activity')
+    expect(path()).toBe('/tasks/r1/overview')
     expect(sessionMounts()).toBe(1)
   })
 
   it('Open /tasks/:id/activity/agent/:agentId; the id names no agent of the task: a loading row while the history can still hold the agent, then the Activity list; the URL does not change', async () => {
     state.historyComplete = false
-    const view = renderAt('/tasks/r1/activity/agent/agent-9')
+    const view = renderAt('/tasks/r1/overview/agent/agent-9')
     expect((await screen.findByRole('status')).textContent).toBe('Loading the agent…')
     expect(screen.queryByText('activity for r1')).toBeNull()
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
 
     state.historyComplete = true
     view.rerenderAt()
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(agentView()).toBeNull()
-    expect(path()).toBe('/tasks/r1/activity/agent/agent-9')
+    expect(path()).toBe('/tasks/r1/overview/agent/agent-9')
     expect(screen.getByTestId('nav').textContent).toBe('POP')
   })
 
   it('Open /tasks/:id/activity/agent/:agentId of a settled agent that a later turn pruned from the current state: older pages load one at a time until a loaded page holds the agent', async () => {
     state.historyEvents = []
     state.olderPages = [[], [SPAWN_AGENT_1]]
-    const view = renderAt('/tasks/r1/activity/agent/agent-1')
+    const view = renderAt('/tasks/r1/overview/agent/agent-1')
     expect((await screen.findByRole('status')).textContent).toBe('Loading the agent…')
     await waitFor(() => expect(state.olderLoads).toBe(1))
     view.rerenderAt()
@@ -973,29 +973,29 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
     view.rerenderAt()
     expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
     expect(state.olderLoads).toBe(2)
-    expect(path()).toBe('/tasks/r1/activity/agent/agent-1')
+    expect(path()).toBe('/tasks/r1/overview/agent/agent-1')
   })
 
   it('loads no older page once the history keeps all the pages it can: the Activity list, and Session keeps the latest output', async () => {
     state.historyEvents = []
     state.olderPages = [[SPAWN_AGENT_1]]
     state.retainedPages = 5
-    renderAt('/tasks/r1/activity/agent/agent-1')
+    renderAt('/tasks/r1/overview/agent/agent-1')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(state.olderLoads).toBe(0)
   })
 
   it('shows an agent that the loaded history holds before the rest has loaded', async () => {
     state.historyComplete = false
-    renderAt('/tasks/r1/activity/agent/agent-1')
+    renderAt('/tasks/r1/overview/agent/agent-1')
     expect(await screen.findByText('transcript of agent-1 in r1')).toBeTruthy()
   })
 
   it('a sub-path that names no agent view shows the Activity list', async () => {
-    renderAt('/tasks/r1/activity/agent')
+    renderAt('/tasks/r1/overview/agent')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(header().dataset.tab).toBe('activity')
-    expect(path()).toBe('/tasks/r1/activity/agent')
+    expect(header().dataset.tab).toBe('overview')
+    expect(path()).toBe('/tasks/r1/overview/agent')
   })
 })
 
@@ -1428,7 +1428,7 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
   it('below 1280 px the item takes the whole page with no switch, and the saved values stay', async () => {
     viewport(1024)
     rememberSidePane(true)
-    rememberSideTab('activity')
+    rememberSideTab('overview')
     renderAt('/tasks/r1/pr/12')
     await screen.findByTestId('item')
     await screen.findByTestId('header')
@@ -1436,7 +1436,7 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
     expect(switchButton()).toBeNull()
     expect(sessionMounts()).toBe(0)
     expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('overview')
   })
 })
 
@@ -1705,14 +1705,14 @@ describe('a report link that names a report the task does not have (hearsay-tool
   ])("row 'the task has no report with that id' at %s: the redirect and the notice", async (_name, px, on) => {
     viewport(px)
     rememberSidePane(on)
-    rememberSideTab('activity')
+    rememberSideTab('overview')
     renderWithToaster('/tasks/r1')
     await screen.findByTestId('header')
     fireEvent.click(screen.getByRole('button', { name: 'read deleted' }))
     await waitFor(() => expect(path()).toBe('/tasks/r1'))
     expect(toasts()).toEqual(['default:Report missing or deleted: Deleted findings'])
     expect(sessionMounts()).toBe(1)
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('overview')
   })
 })
 
@@ -1820,7 +1820,7 @@ describe('Commits and Files in the side pane (hearsay-tools/squawk#4729)', () =>
   it.each(['files', 'commits'] as const)('below 1280 px /tasks/:id/%s takes the whole page with no switch, and the saved values stay', async tab => {
     viewport(1024)
     rememberSidePane(true)
-    rememberSideTab('activity')
+    rememberSideTab('overview')
     renderAt(`/tasks/r1/${tab}`)
     expect((await screen.findByTestId('tab')).textContent).toBe(tab)
     await screen.findByTestId('header')
@@ -1828,7 +1828,7 @@ describe('Commits and Files in the side pane (hearsay-tools/squawk#4729)', () =>
     expect(switchButton()).toBeNull()
     expect(sessionMounts()).toBe(0)
     expect(localStorage.getItem(SIDE_PANE_STORAGE_KEY)).toBe('on')
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('overview')
   })
 })
 
@@ -1844,97 +1844,97 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
 
   it('switch off: a supervised task row shows the task on the whole page, bounded, under the marked Activity tab; the back row and Back return to the list', async () => {
     const setOwner = vi.fn()
-    renderAt('/tasks/r1/activity', setOwner)
+    renderAt('/tasks/r1/overview', setOwner)
     fireEvent.click(await screen.findByRole('link', { name: 'supervised task row' }))
-    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(path()).toBe('/tasks/r1/overview/task/w1')
     expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
     expect(activityPage()?.contains(taskView())).toBe(true)
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
     expect(sidePane()).toBeNull()
     expect(sessionMounts()).toBe(0)
     expect(document.querySelector('[data-slot="task-layout"]')?.hasAttribute('data-session-layout')).toBe(true)
     expect(setOwner).toHaveBeenLastCalledWith(true)
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
-    expect(path()).toBe('/tasks/r1/activity')
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
+    expect(path()).toBe('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(taskView()).toBeNull()
     expect(setOwner).toHaveBeenLastCalledWith(false)
 
     fireEvent.click(screen.getByRole('button', { name: 'back' }))
-    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(path()).toBe('/tasks/r1/overview/task/w1')
     expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'back' }))
-    expect(path()).toBe('/tasks/r1/activity')
+    expect(path()).toBe('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
   })
 
   it('Open /tasks/:id/activity/task/:taskId, side pane on: Session and the task view; the saved tab becomes Activity', async () => {
     rememberSidePane(true)
     rememberSideTab('changes')
-    renderAt('/tasks/r1/activity/task/w1')
+    renderAt('/tasks/r1/overview/task/w1')
     expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
-    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.dataset.tab).toBe('overview')
     expect(sidePane()?.contains(taskView())).toBe(true)
     expect(screen.getByTestId('tab').textContent).toBe('session')
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
     expect(header().dataset.beside).toBe('true')
-    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('activity')
-    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(localStorage.getItem(SIDE_TAB_STORAGE_KEY)).toBe('overview')
+    expect(path()).toBe('/tasks/r1/overview/task/w1')
   })
 
   it('Open /tasks/:id after that, side pane on: Session and the Activity list; the task is not remembered', async () => {
     rememberSidePane(true)
-    renderAt('/tasks/r1/activity/task/w1')
+    renderAt('/tasks/r1/overview/task/w1')
     await screen.findByText('transcript of task w1 under r1')
     go('/tasks/r1')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(sidePane()?.dataset.tab).toBe('activity')
+    expect(sidePane()?.dataset.tab).toBe('overview')
     expect(taskView()).toBeNull()
     expect(path()).toBe('/tasks/r1')
   })
 
   it('switch on: a supervised task row shows the task beside Session, which stays mounted; the back row returns to the list', async () => {
     rememberSidePane(true)
-    rememberSideTab('activity')
+    rememberSideTab('overview')
     renderAt('/tasks/r1')
     fireEvent.click(await screen.findByRole('link', { name: 'supervised task row' }))
-    expect(path()).toBe('/tasks/r1/activity/task/w1')
+    expect(path()).toBe('/tasks/r1/overview/task/w1')
     expect(await screen.findByText('transcript of task w1 under r1')).toBeTruthy()
     expect(sidePane()?.contains(taskView())).toBe(true)
-    fireEvent.click(screen.getByRole('link', { name: 'Activity' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
     expect(await screen.findByText('activity for r1')).toBeTruthy()
-    expect(path()).toBe('/tasks/r1/activity')
+    expect(path()).toBe('/tasks/r1/overview')
     expect(sessionMounts()).toBe(1)
   })
 
   it('Open /tasks/:id/activity/task/:taskId; RunRelationships does not list the task as supervised by this task: a loading row until the relationships load, then the Activity list; the URL does not change', async () => {
     state.relationships = { read: 'pending', workers: [] }
-    const view = renderAt('/tasks/r1/activity/task/w9')
+    const view = renderAt('/tasks/r1/overview/task/w9')
     expect((await screen.findByRole('status')).textContent).toBe('Loading the task…')
     expect(screen.queryByText('activity for r1')).toBeNull()
-    expect(header().dataset.tab).toBe('activity')
+    expect(header().dataset.tab).toBe('overview')
 
     state.relationships = { read: 'success', workers: [W1] }
     view.rerenderAt()
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(taskView()).toBeNull()
-    expect(path()).toBe('/tasks/r1/activity/task/w9')
+    expect(path()).toBe('/tasks/r1/overview/task/w9')
     expect(screen.getByTestId('nav').textContent).toBe('POP')
   })
 
   it('Open /tasks/:id/activity/task/:taskId of a sub-worker, which another worker supervises: the Activity list', async () => {
     state.relationships = { read: 'success', workers: [W1, { workerId: 'w2', parentRunId: 'r1', supervisorRunId: 'w1', status: RUN_STATUS.running }] }
-    renderAt('/tasks/r1/activity/task/w2')
+    renderAt('/tasks/r1/overview/task/w2')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(taskView()).toBeNull()
-    expect(path()).toBe('/tasks/r1/activity/task/w2')
+    expect(path()).toBe('/tasks/r1/overview/task/w2')
   })
 
   it('Open /tasks/:id/activity/task/:taskId of a task that lists no workers: the Activity list', async () => {
     state.runs = { r1: { id: 'r1', worktreePath: '/w', previewServers: [] } }
-    renderAt('/tasks/r1/activity/task/w1')
+    renderAt('/tasks/r1/overview/task/w1')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(taskView()).toBeNull()
   })

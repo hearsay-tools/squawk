@@ -76,7 +76,7 @@ function renderBoard(record: ApiRun, events: RunEvent[] = EVENTS) {
   return render(
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="sample">
-        <MemoryRouter initialEntries={[`/p/sample/tasks/${record.id}/activity`]}>
+        <MemoryRouter initialEntries={[`/p/sample/tasks/${record.id}/overview`]}>
           <ActivityBoard run={record} thread={thread} currentThread={thread} currentComplete />
         </MemoryRouter>
       </ProjectScopeProvider>
@@ -94,7 +94,7 @@ describe('ActivityBoard — layout', () => {
     renderBoard(root({ branch: 'cez/parent' }))
     const board = slot('run-activity-dock')!
     expect(board.dataset.presentation).toBe('board')
-    expect(board.getAttribute('aria-label')).toBe('Session activity')
+    expect(board.getAttribute('aria-label')).toBe('Task overview')
     expect([...slot('activity-work')!.children].map(child => (child as HTMLElement).dataset.slot)).toEqual(['run-activity-workers', 'run-activity-subagents', 'run-activity-plan'])
     expect([...slot('activity-facts')!.children].map(child => (child as HTMLElement).dataset.slot)).toEqual(['run-activity-usage', 'run-activity-workspace'])
     for (const key of ['workers', 'subagents', 'plan', 'usage', 'workspace']) expect(head(key).getAttribute('aria-expanded')).toBe('true')

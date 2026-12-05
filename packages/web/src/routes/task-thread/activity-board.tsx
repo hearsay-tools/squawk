@@ -49,7 +49,7 @@ function Board({ run, thread, currentThread, currentComplete, prNumbers, hasRefe
   const workers = listsWorkers(run) && (!relationships.isSuccess || workerIdsOf(run.delegation, relationships.data).length > 0)
   const hasWork = workers || activity.agents.length > 0 || activity.planEntries.length > 0
   return (
-    <section data-slot="run-activity-dock" data-presentation="board" data-state="open" aria-label="Session activity" className="@container min-w-0">
+    <section data-slot="run-activity-dock" data-presentation="board" data-state="open" aria-label="Task overview" className="@container min-w-0">
       <div className={cn('grid min-w-0 gap-3.5', hasWork && '@4xl:grid-cols-[minmax(0,1fr)_21.25rem] @4xl:items-start')}>
         <ActivityHero run={run} activity={activity} className="@4xl:col-span-full" />
         {hasWork ? (

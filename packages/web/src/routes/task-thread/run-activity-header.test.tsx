@@ -185,7 +185,7 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     ))
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-slot="run-activity-subagents"] > button')!)
     const row = document.querySelector<HTMLAnchorElement>('[data-slot="run-activity-popover"] a[data-agent-id="agent_1"]')!
-    expect(row.getAttribute('href')).toBe('/tasks/r-activity/activity/agent/agent_1')
+    expect(row.getAttribute('href')).toBe('/tasks/r-activity/overview/agent/agent_1')
     fireEvent.click(row)
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })

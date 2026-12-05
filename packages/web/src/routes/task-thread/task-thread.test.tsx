@@ -2133,7 +2133,7 @@ describe('subagent rows in the Activity popover (hearsay-tools/squawk#2463, hear
     fireEvent.click(screen.getByRole('button', { name: /^Session activity/ }))
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-slot="run-activity-subagents"] > button')!)
     const row = document.querySelector<HTMLAnchorElement>('a[data-agent-id="agent_a"]')!
-    expect(row.getAttribute('href')).toBe('/tasks/r1/activity/agent/agent_a')
+    expect(row.getAttribute('href')).toBe('/tasks/r1/overview/agent/agent_a')
     expect(row.hasAttribute('aria-haspopup')).toBe(false)
     fireEvent.click(row)
     expect(document.querySelector('[data-slot="run-activity-popover"]')).toBeNull()

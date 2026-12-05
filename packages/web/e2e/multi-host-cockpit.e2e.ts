@@ -152,7 +152,7 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       const tabs = browser.waitForValue<string[] | null>(
         `(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.textContent.trim()) : null })()`,
       )
-      expect(tabs).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files'])
+      expect(tabs).toEqual(['Session', 'Overview', expect.stringMatching(/^Changes/), 'Commits', 'Files'])
       expect(browser.count(`[data-slot="run-tabs"] a[href$="/tasks/${runId}/preview"]`)).toBe(0)
 
       // Answer the single-question ask card from the cockpit (one-tap option sends immediately).

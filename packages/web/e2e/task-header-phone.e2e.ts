@@ -340,7 +340,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
     browser.click(TRIGGER)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-popover"]') === null`)
 
-    browser.goto(`${baseUrl}/p/${project}/tasks/served/activity`)
+    browser.goto(`${baseUrl}/p/${project}/tasks/served/overview`)
     const activityState = waitForSettledSample<{ pill: string; trigger: boolean; chip: boolean } | null>(browser, `(() => {
       const pill = document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-run-status"]');
       return pill ? {
