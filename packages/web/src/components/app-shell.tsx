@@ -302,6 +302,9 @@ export function AppShell({
             </div>
           ) : null}
 
+          {/* Phone only: pull to refresh, and the left-edge swipe (back or the drawer). Before
+              `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
+          <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
           <main
             ref={mainRef}
             data-slot="main"
@@ -313,8 +316,6 @@ export function AppShell({
               </MobileRunBarSlotContext.Provider>
             </SessionLayoutOwnerContext.Provider>
           </main>
-          {/* Phone only: pull to refresh, and the left-edge swipe (back or the drawer). */}
-          <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
 
           <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
         </div>
