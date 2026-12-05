@@ -98,10 +98,10 @@ function mcpServerOf(backend, wire) {
     return { server, env: expandEnv(server.env) };
   }
   if (backend === 'codex') {
-    const server = Object.entries(wire.config ?? {}).find(([key]) => key.startsWith('mcp_servers.squawk_'))?.[1];
+    const server = Object.entries(wire.config ?? {}).find(([key]) => /^mcp_servers\.squawk_[0-9a-f]{32}$/.test(key))?.[1];
     return { server, env: Object.fromEntries((server?.env_vars ?? []).map(name => [name, process.env[name]])) };
   }
-  const local = Object.entries(wire.mcp ?? {}).find(([key]) => key.startsWith('squawk_'))?.[1];
+  const local = Object.entries(wire.mcp ?? {}).find(([key]) => /^squawk_[0-9a-f]{32}$/.test(key))?.[1];
   return { server: local && { command: local.command[0], args: local.command.slice(1) }, env: { ...process.env, ...local?.environment } };
 }
 

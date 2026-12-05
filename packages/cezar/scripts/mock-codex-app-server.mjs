@@ -71,7 +71,11 @@ const mcpToolApprovalRequest = (serverName, tool, overrides = {}) => ({
   message: `Allow the ${serverName} MCP server to run tool "${tool}"?`,
   requestedSchema: { type: 'object', properties: {} }, ...overrides,
 });
-const squawkServer = () => Object.entries(ciWire?.config ?? {}).find(([key]) => key.startsWith('mcp_servers.squawk_'));
+const squawkServer = () => {
+  const entries = Object.entries(ciWire?.config ?? {});
+  return entries.find(([key]) => /^mcp_servers\.squawk_[0-9a-f]{32}$/.test(key))
+    ?? entries.find(([key]) => key === 'mcp_servers.squawk_test');
+};
 const clientReplies = new Map();
 const requestClient = (id, method, params) => new Promise((resolve) => { clientReplies.set(id, resolve); emit({ id, method, params }); });
 let mcpGateSerial = 0;

@@ -3,7 +3,7 @@
 `core/ci-tools-definitions-validation.test.ts` H1 runs every real runner against its offline wire, on
 fresh and resumed sessions. The mock consumes exactly that runner's injected
 configuration, negotiates with the bundled SDK MCP adapter, lists tools, calls
-`cezar_wait_for_ci`, and reaches the real private IPC controller. Pi loads the
+`squawk_wait`, and reaches the real private IPC controller. Pi loads the
 actual extension and invokes its registered tool. No GitHub request or model
 turn is needed. Tokens are absent from descriptor snapshots.
 
