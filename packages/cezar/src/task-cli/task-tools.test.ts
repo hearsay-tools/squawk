@@ -1,7 +1,9 @@
 // real-clock: exercises real loopback HTTP, session IPC, SQLite run store, and parked task wait timers
+import '../features/conversations/boot.testkit.ts';
 import '../features/workers/task-spawn.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
+import '../core-registries.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -320,7 +322,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
     HSQ_TASK_ID: parent.id,
     HSQ_PROJECT_ID: entry.id,
     HSQ_COCKPIT_URL: origin,
-    HSQ_DELEGATION_URL: sessionController.sessionUrl ?? `${sessionController.origin}/api/v1/delegation`,
+    HSQ_DELEGATION_URL: sessionController.sessionUrl ?? `${sessionController.origin}/api/v1`,
     HSQ_DELEGATION_TOKEN: issued,
     CEZ_AUTOMATIONS: '0',
   };

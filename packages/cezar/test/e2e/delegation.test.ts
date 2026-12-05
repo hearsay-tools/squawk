@@ -206,7 +206,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
       cleanup: taskCleanups(),
       buildTaskRoutes: createSessionRunsRouter({
         home: selectedHome,
-        modelCatalog: { get: async () => ({ runner: 'claude', status: 'unavailable', source: 'cache', models: [], updatedAt: new Date(0).toISOString() }) },
+        modelCatalog: { get: async () => ({ runner: 'claude', status: 'unavailable', source: 'cache', models: [], stale: false, updatedAt: new Date(0).toISOString() }) },
         providerStatus: async () => ({ providers: [], discoveredAt: new Date(0).toISOString() }),
         workerCleanup: taskCleanups(),
       }),
