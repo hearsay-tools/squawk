@@ -180,6 +180,10 @@ describe('the settings shell', () => {
     expect(mobileSection.querySelector('[data-slot="settings-mobile-section-subtitle"]')?.textContent).toBe(
       'Theme, density and reading width.',
     )
+    // Screen readers meet the description once on phones: the header copy, visually hidden there.
+    expect(header.querySelector('[data-slot="page-header-subtitle"]')?.className.split(' ')).toContain('max-md:sr-only')
+    expect(mobileSection.querySelector('[data-slot="settings-mobile-section-subtitle"]')?.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getAllByText('Theme, density and reading width.').filter((node) => !node.closest('[aria-hidden="true"]'))).toHaveLength(1)
   })
 
   it('names the project as the scope suffix of a project section', async () => {

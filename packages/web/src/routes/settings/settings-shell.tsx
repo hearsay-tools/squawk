@@ -144,7 +144,8 @@ export function SettingsSectionRoute({
         <div data-slot="settings-mobile-section" className="flex flex-col gap-2 md:hidden">
           <SectionPills scope={scope} activeId={section.id} />
           {section.description ? (
-            <p data-slot="settings-mobile-section-subtitle" className="px-1 text-[13px] leading-normal text-muted-foreground">
+            // The header subtitle, visually hidden on phones, is the one screen readers read.
+            <p data-slot="settings-mobile-section-subtitle" aria-hidden="true" className="px-1 text-[13px] leading-normal text-muted-foreground">
               {section.description}
             </p>
           ) : null}
