@@ -150,7 +150,9 @@ function RoutedRunnerPill({ engine, accounts, update }: { engine: Engine; accoun
           ...(next === engine.displayRunner ? {} : { model: null }),
         })
       }
-      disabled={!engine.providersReady}
+      // Until the account list answers, the menu has no login rows: a pick would clear a saved
+      // account override.
+      disabled={!engine.providersReady || !accounts.accountsSettled}
     />
   )
 }

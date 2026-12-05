@@ -968,9 +968,11 @@ describe('provider authentication gate', () => {
     renderNewTask()
     await pillReady()
     expect(runnerPill()).not.toBeNull()
+    // Without the logins the menu cannot name the saved account, so it stays closed.
+    expect((runnerPill() as HTMLButtonElement).disabled).toBe(true)
     act(() => accounts.release(ACCOUNTS))
     await waitFor(() => expect(screen.getByRole('group', { name: 'Agent settings' }).getAttribute('aria-busy')).toBeNull())
-    expect(runnerPill()).not.toBeNull()
+    expect((runnerPill() as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('disables Start and Plan and links to project-aware provider settings when none connect', async () => {
