@@ -186,6 +186,14 @@ async function pruneAndDeleteLegacyBranch(
         new Set([ref]),
       );
       if (!witness) return `branch ${branch} has unlanded commits not kept by another branch`;
+      assertCurrent?.();
+      const del = await mutationGit(
+        repoRoot,
+        ['--no-replace-objects', 'update-ref', '--no-deref', '--stdin'],
+        LEGACY_BRANCH_GIT_TIMEOUT_MS,
+        `verify ${witness.ref} ${witness.sha}\ndelete ${ref} ${sha}\n`,
+      );
+      return del.ok ? undefined : `branch ${branch} has unlanded commits not kept by another branch`;
     }
     assertCurrent?.();
     const del = await mutationGit(repoRoot, ['--no-replace-objects', 'update-ref', '--no-deref', '-d', ref, sha], LEGACY_BRANCH_GIT_TIMEOUT_MS);
