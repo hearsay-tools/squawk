@@ -2,7 +2,7 @@
 
 Normative runner contract lives in code (`packages/cezar/src/core/runner-definition.ts`, `packages/cezar/src/core/agent-runner.ts`, `packages/cezar/src/core/ui-events.ts`, `.ai/specs/2026-09-04-harness-parity-matrix.md`).
 
-## 10a. Removing a runner
+## Removing a runner
 
 Run `node scripts/readers.mjs --runner <id>`. Pinned readers (`scripts/readers.test.mjs`):
 - `packages/cezar/src/core/execution-identity.ts`
@@ -24,5 +24,3 @@ Run `node scripts/readers.mjs --runner <id>`. Pinned readers (`scripts/readers.t
 - `packages/web/src/routes/task-thread/run-actions.ts`
 - `packages/web/src/routes/task-thread/run-agent-identity.ts`
 - `packages/web/src/routes/task-thread/task-thread.tsx`
-
-## End

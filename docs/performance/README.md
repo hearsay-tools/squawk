@@ -35,4 +35,4 @@ These rules come from runs that measured the wrong thing or measured noise
 5. **A CPU claim needs a quiet host.** A user-CPU claim is evidence only when the median 1-minute
    load is below half the core count. Above that ceiling, report a measure that load does not
    move, such as oxlint's per-rule `--debug timings` time. For lint, `profile-lint.ts --compare`
-   applies rules 3 to 5; see [Add a rule](../sdlc/lint.md#add-a-rule).
+   applies rules 3 to 5 (`packages/cezar/src/lint/plugin.ts`).
