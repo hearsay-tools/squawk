@@ -70,7 +70,11 @@ const GROUP_HEADING = 'px-0 pt-3 pb-1 text-[12px] font-semibold text-muted-foreg
 export function TaskSettingsPanel({ run }: { run: ApiRun }) {
   const patch = usePatchRun(run.id)
   const sessionNoteId = useId()
-  const onError = (error: Error) => toast(error.message, { tone: 'danger' })
+  // `mutateAsync`, not a `mutate` callback: Task settings can close before the server answers,
+  // and a refused save must still say so.
+  const save = (change: Parameters<typeof patch.mutate>[0]) => {
+    void patch.mutateAsync(change).catch((error: Error) => toast(error.message, { tone: 'danger' }))
+  }
   return (
     <div data-slot="task-settings" className="min-w-0">
       <p aria-hidden="true" className={GROUP_HEADING}>After Done</p>
@@ -79,7 +83,7 @@ export function TaskSettingsPanel({ run }: { run: ApiRun }) {
         archiveWhenDone={run.archiveWhenDone === true}
         autoMergePr={run.autoMergePr === true}
         disabled={patch.isPending}
-        onChange={(change) => patch.mutate(change, { onError })}
+        onChange={save}
       />
       {run.delegation?.role === 'worker' ? null : (
         <>
@@ -90,7 +94,7 @@ export function TaskSettingsPanel({ run }: { run: ApiRun }) {
             allowMessaging={messagingAllowed(run)}
             disabled={patch.isPending}
             describedBy={sessionNoteId}
-            onChange={(change) => patch.mutate(change, { onError })}
+            onChange={save}
           />
           <p id={sessionNoteId} data-slot="task-access-session-note" className="border-t border-border pt-3 text-xs text-muted-foreground">{SESSION_NOTE}</p>
         </>

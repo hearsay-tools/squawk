@@ -155,6 +155,19 @@ describe('the task menu at desktop width', () => {
     expect(await screen.findByText(/The task is finished\./)).toBeTruthy()
   })
 
+  it('shows a refused save as a toast after the settings closed', async () => {
+    let refuse = () => {}
+    const held = new Promise<Response>((resolve) => { refuse = () => resolve(json({ error: 'The task is finished.' }, 409)) })
+    servePatches(() => held as unknown as Response)
+    render(<Harness desktop groups={groups} />)
+    fireEvent.click(openDesktop().getByRole('menuitem', { name: /Task settings/ }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Task settings' })).getByRole('switch', { name: 'Archive when Done' }))
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Task settings' }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Task settings' })).toBeNull())
+    refuse()
+    expect(await screen.findByText(/The task is finished\./)).toBeTruthy()
+  })
+
   it('shows a worker the After Done settings only', async () => {
     servePatches()
     const worker = run({ delegation: { role: 'worker', parentRunId: 'p1' } as ApiRun['delegation'] })
