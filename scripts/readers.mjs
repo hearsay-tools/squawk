@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The reader sweep of CODE_REVIEW.md § Changing working behavior, as one command:
+// Reader sweep for shared names, paths, and defaults as one command:
 //
 //   node scripts/readers.mjs <name…>              every reader of each name, grouped by tree
 //   node scripts/readers.mjs --runner <id> [name…]  also the saved-run readers of a runner id

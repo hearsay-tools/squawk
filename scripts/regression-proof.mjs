@@ -2,7 +2,7 @@
 // Red proof for a named break: build the break as a commit object over HEAD, then let
 // `squeal proof` run the listed tests over it in its own temporary checkout. The work tree,
 // its index, its branches and the stash stay untouched, so no test runner runs in a
-// Squeal-watched worktree (AGENTS.md § Validation, docs/sdlc/regression-proof.md).
+// Squeal-watched worktree (AGENTS.md § Validation).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -17,7 +17,7 @@ import { openSessionActivityRow } from './session-activity'
 // fixture-server starts: 1
 
 // Real layout regression: jsdom cannot resolve density, clipping, or hit testing.
-// Rules: docs/areas/web-ui.md § Touch and phone rules and § Accessibility rules.
+// Rules: Touch and phone rules and § Accessibility rules.
 let browser: AgentBrowser
 let baseUrl: string
 let project: string

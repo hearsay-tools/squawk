@@ -46,7 +46,7 @@ P1a-2 (hearsay-tools/cezarion#2810) removes the `cezarHomeDir` shim and every
 compatibility default. CLI entry and operator subcommand dispatch resolve a Home
 once, then pass it through stores, runtime contexts, skills, installers, managed
 updates, remote settings and preview paths. Task subcommands still receive none.
-The process scripts listed in `docs/sdlc/lint.md` resolve once at their existing
+The process scripts listed in `packages/cezar/src/lint/plugin.ts` resolve once at their existing
 environment boundary. The source lint rule allows resolution only in `home/`,
 `index.ts` and `subcommands.ts`; OS-user readers have a shrink-only reasoned list.
 

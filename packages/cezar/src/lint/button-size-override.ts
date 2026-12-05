@@ -112,7 +112,7 @@ function heightToken(texts: readonly string[]): string | undefined {
 
 /**
  * Blocks call-site height overrides on the cockpit's buttons: the `size` prop is the one size
- * contract (docs/areas/web-ui.md § Button sizes, hearsay-tools/squawk#4550). A class string held in
+ * contract (hearsay-tools/squawk#4550). A class string held in
  * a constant of the same file counts as written at the call site.
  */
 export const buttonSizeOverride: AstRule = {

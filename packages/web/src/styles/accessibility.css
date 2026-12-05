@@ -84,7 +84,7 @@
     min-inline-size: 44px !important;
     min-block-size: 44px !important;
   }
-  /* The one exception (hearsay-tools/squawk#4666, docs/areas/web-ui.md § Touch and phone rules):
+  /* The one exception (hearsay-tools/squawk#4666, Touch and phone rules):
      a diff line-number note button is 44px wide and as tall as its code row, at least 24px. */
   button[data-slot='diff-gutter'] {
     min-inline-size: 44px !important;

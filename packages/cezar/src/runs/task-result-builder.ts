@@ -197,7 +197,7 @@ export async function readTaskHead(dir: string): Promise<string | undefined> {
 }
 
 /**
- * Structured task worktree diff over `withPrivateIndex` (docs/areas/git-worktree.md):
+ * Structured task worktree diff over `withPrivateIndex`:
  * - Anchors with `resolveTaskDiffAnchor` (passing run `branch` and `startedAt`) then
  *   `diffFromMergeBase`, never `diffFromMergeBase` alone against the base branch.
  * - Refuses the real-index fallback through `beforeLiveIndex` so the worktree's real `.git/index`
