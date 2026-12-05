@@ -11,6 +11,7 @@ import { createDeliveryControl } from '../../cezar/scripts/mock-delivery-control
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor, waitForStatus } from './poll'
+import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -352,10 +353,10 @@ describe('activity view', () => {
     expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="activity-project-group"][data-project="${project}"]') !== null`))
       .toBe(true)
 
-    browser.click(`[data-slot="activity-scope"] a[href="/p/${project}/activity"]`)
+    chooseSelectOption(browser, '[data-slot="activity-scope"]', project)
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
       .toBe(`/p/${project}/activity`)
-    browser.click('[data-slot="activity-scope"] a[href="/activity"]')
+    chooseSelectOption(browser, '[data-slot="activity-scope"]', '')
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity-global"] [data-activity-row="${parentId}"]') ? location.pathname : null`))
       .toBe('/activity')
   })

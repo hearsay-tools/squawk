@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activityQueryKey } from '@/api/activity-live'
 import { createQueryClient } from '@/api/query-client'
 import { jsonResponse } from '@/test/fetch-routes'
+import { selectedValue } from '@/test/option-select.testkit'
 
 import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, iso, project, request, run, snapshot, worker } from './activity.testkit'
 import { ProjectActivityRoute } from './activity-route'
@@ -72,9 +73,9 @@ describe('ProjectActivityRoute', () => {
     expect(document.querySelectorAll('[data-slot="activity-decision"]')).toHaveLength(1)
     expect(document.querySelector('[data-slot="activity-attention"]')?.textContent).toContain('Replies, permissions, reviews and failures')
     expect(document.querySelectorAll('[data-slot="activity-working-row"]')).toHaveLength(3)
-    const scope = screen.getByRole('navigation', { name: 'Activity scope' })
-    expect(within(scope).getByRole('link', { name: 'cezarion' }).getAttribute('aria-current')).toBe('page')
-    expect(within(scope).getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe('/activity')
+    // Before the registry answers, the scope Select holds the current project.
+    expect(selectedValue('Activity scope')).toBe('cezarion')
+    expect(screen.getByRole('combobox', { name: 'Activity scope' }).textContent).toContain('cezarion')
   })
 
   // Rule: hearsay-tools/squawk#4664 — the title takes the free width; the status column stays a bounded, aligned track.
@@ -140,5 +141,17 @@ describe('ProjectActivityRoute', () => {
     renderRoute()
     expect(await screen.findByText('No active work in this project.')).toBeTruthy()
     expect(chip('Needs review')).toBe('2 Needs review')
+    expect(chip('Needs you')).toBeUndefined()
+    expect(screen.queryByText('Nothing active')).toBeNull()
+  })
+
+  // Rule: hearsay-tools/squawk#4585 — zero counters are left out; with all at zero one line says so.
+  it('says nothing is active when every counter is zero, with no review link', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(snapshot(project())))
+    renderRoute()
+    const summary = await screen.findByRole('list', { name: 'Summary' })
+    expect(summary.textContent).toBe('Nothing active')
+    expect(within(summary).queryByRole('link')).toBeNull()
+    expect(document.querySelectorAll('[data-slot="activity-chip"]')).toHaveLength(0)
   })
 })
