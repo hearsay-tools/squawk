@@ -11,6 +11,7 @@ import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
+import { isOwnRepoReference } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
@@ -228,7 +229,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
         {!isReviewGate ? (
           <>
             <AutoResumeHint run={run} />
-            <div data-slot="dock-status" className="flex min-w-0 items-center gap-2 empty:hidden">
+            <div data-slot="dock-status" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
               <DecisionStatusLine
                 run={run}
                 sessionOpen={sessionOpen}
@@ -238,8 +239,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
                 startsNewConversation={continueAction.startsNewConversation}
                 removedRunnerNotice={removedRunnerNotice}
               />
-              {/* Desktop shows the references as tabs beside Session; a phone's tab strip scrolls them away. */}
-              {fold.phone && SETTLED.includes(run.status) ? <DockReferences run={run} /> : null}
+              {SETTLED.includes(run.status) ? <DockReferences run={run} phone={fold.phone} /> : null}
             </div>
           </>
         ) : null}
@@ -321,9 +321,11 @@ export function askCardActions(
 const SETTLED: readonly ApiRun['status'][] = ['done', 'cancelled', 'failed']
 
 /** The issues and pull requests of a settled task, above the composer: the same chips, order
- *  and statuses the task lists show. */
-function DockReferences({ run }: { run: ApiRun }) {
-  const { referenceProjectId, repoBase, references, requests } = useRunReferenceRequests(run)
+ *  and statuses the task lists show. Desktop shows own-repository references as tabs beside
+ *  Session, so only the others appear here; a phone's tab strip scrolls away, so all do. */
+function DockReferences({ run, phone }: { run: ApiRun; phone: boolean }) {
+  const { referenceProjectId, repoBase, references: all, requests } = useRunReferenceRequests(run)
+  const references = phone ? all : all.filter((reference) => !isOwnRepoReference(reference, repoBase))
   if (references.length === 0) return null
   return (
     <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={requests}>
@@ -335,7 +337,6 @@ function DockReferences({ run }: { run: ApiRun }) {
           projectId={referenceProjectId}
           runId={run.id}
           repoBase={repoBase}
-          fitContainer
         />
       </div>
     </ReferenceStatusProvider>

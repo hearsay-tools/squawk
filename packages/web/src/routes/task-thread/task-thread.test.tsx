@@ -988,14 +988,33 @@ describe('ThreadView', () => {
     expect(dock?.querySelector('[data-slot="issue-chip"]')).toBeNull()
   })
 
-  it('desktop shows no references above the composer: the tab strip has them', () => {
-    renderView(
+  it('desktop shows only another repository\'s references above the composer: the tab strip has the rest', async () => {
+    const health = { repo: { root: '/repo', branch: 'main', remote: 'git@github.com:open-mercato/cezar.git' } }
+    const { queryClient } = renderView(
       <ThreadView
         run={run('done', { pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/900' })}
         thread={reduceThread(EVENTS)}
       />,
+      undefined,
+      health,
     )
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.health)).toBeDefined())
     expect(document.querySelector('[data-slot="dock-references"]')).toBeNull()
+    cleanup()
+
+    renderView(
+      <ThreadView
+        run={run('done', { pullRequestUrl: 'https://github.com/other/repo/pull/7' })}
+        thread={reduceThread(EVENTS)}
+      />,
+      undefined,
+      health,
+    )
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="dock-references"] [data-slot="pr-chip"]')?.getAttribute('href')).toBe(
+        'https://github.com/other/repo/pull/7',
+      )
+    })
   })
 
   it('a running phone session shows no references above the composer', () => {
