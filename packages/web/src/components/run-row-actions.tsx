@@ -131,9 +131,10 @@ export function RunRowSwipeFrame({
   swipeable: boolean
   /** `row`: a rounded sidebar row. `card`: a full-width task list card, square like its list. */
   shape?: 'row' | 'card'
-  swipe: Pick<ReturnType<typeof useSwipeToArchive>, 'surfaceRef' | 'offset' | 'phase' | 'past'>
+  swipe: Pick<ReturnType<typeof useSwipeToArchive>, 'surfaceRef' | 'offset' | 'phase' | 'past' | 'close'>
   title: string
-  onArchive: () => void
+  /** The same archive the gesture runs: resolving `false` (or rejecting) snaps the row back. */
+  onArchive: () => void | Promise<unknown>
   children: React.ReactNode
 }) {
   if (!inertReferences) return children
@@ -147,13 +148,28 @@ export function RunRowSwipeFrame({
       // ever reads horizontal moves.
       className={cn('relative', shape === 'row' && 'rounded-[6px]', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
     >
-      {/* Tapping the parked action leaves the row parked until the list drops it. */}
+      {/* Tapping the parked action leaves the row parked until the list drops it, or until the
+          archive fails: then it snaps back, as a released swipe does. */}
       {swipe.offset < 0 ? (
-        <SwipeArchiveAction width={-swipe.offset} past={swipe.past} title={title} onArchive={onArchive} rounded={shape === 'row'} />
+        <SwipeArchiveAction width={-swipe.offset} past={swipe.past} title={title} onArchive={() => archiveFromAction(onArchive, swipe.close)} rounded={shape === 'row'} />
       ) : null}
       {children}
     </div>
   )
+}
+
+/** Runs the parked action's archive and closes the row when it reports a failure. */
+function archiveFromAction(onArchive: () => void | Promise<unknown>, close: () => void): void {
+  try {
+    const result = onArchive()
+    if (result && typeof result.then === 'function') {
+      result.then((archived) => {
+        if (archived === false) close()
+      }, close)
+    }
+  } catch {
+    close()
+  }
 }
 
 /**

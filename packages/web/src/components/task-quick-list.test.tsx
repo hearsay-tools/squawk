@@ -1924,6 +1924,14 @@ describe('swipe to archive on touch (#780 §7)', () => {
     expect(location()).toBe('/')
   })
 
+  it('snaps a parked row back when the archive from its Archive action fails', async () => {
+    renderList({ runs: [run({ id: 'fin' })], onArchiveRun: vi.fn(async () => false) })
+    swipe('fin', -50)
+    await act(async () => fireEvent.click(action('fin')!.querySelector('button')!))
+    expect(surface('fin')!.dataset.phase).toBe('idle')
+    expect(layer('fin').style.transform).toBe('')
+  })
+
   it('a long swipe switches to the "Release to archive" state and archives on release', () => {
     const onArchiveRun = vi.fn()
     renderList({ runs: [run({ id: 'fin' })], onArchiveRun })

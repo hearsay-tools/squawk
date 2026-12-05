@@ -742,8 +742,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       swipeable={swipeable}
       swipe={swipe}
       title={model.title}
-      // A tap on the parked action follows the archive too: a failure snaps the card back.
-      onArchive={() => void onSwipeArchive?.(model).then((archived) => { if (archived === false) swipe.close() }, swipe.close)}
+      onArchive={() => onSwipeArchive?.(model)}
       shape="card"
     >
     <article
