@@ -1029,4 +1029,80 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     expect(printed.map((line) => (JSON.parse(line) as { type: string }).type)).toEqual(['text', 'tool-call', 'tool-result', 'text']);
     expect(meta).toEqual({ lastSeq: 4, truncated: false });
   });
+
+  it('does not stop --since pagination on repeated turn-opening events prepended ahead of older pages', async () => {
+    const requestedUrls: string[] = [];
+    const sessionCockpit: Cockpit = {
+      origin: 'http://127.0.0.1:4321',
+      projectId: 'proj',
+      api: 'http://127.0.0.1:4321/api/v1',
+      bearerToken: 'a'.repeat(43),
+      actor: 'task',
+      fetch: async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('cursor=page-2')) {
+          return jsonResponse({
+            events: [
+              { seq: 1, ts: '2026-12-05T08:00:01.000Z', type: 'user-message', text: 'start turn' },
+              { seq: 2, ts: '2026-12-05T08:00:02.000Z', type: 'turn.started' },
+              { seq: 49, ts: '2026-12-05T08:00:49.000Z', type: 'text', text: 'already seen' },
+              { seq: 50, ts: '2026-12-05T08:00:50.000Z', type: 'text', text: 'boundary' },
+            ],
+            itemCount: 3,
+            liveCursor: 'live-2',
+            asOfSeq: 102,
+            hasOlder: false,
+          });
+        }
+        if (url.includes('cursor=page-1')) {
+          return jsonResponse({
+            events: [
+              { seq: 1, ts: '2026-12-05T08:00:01.000Z', type: 'user-message', text: 'start turn' },
+              { seq: 2, ts: '2026-12-05T08:00:02.000Z', type: 'turn.started' },
+              { seq: 51, ts: '2026-12-05T08:00:51.000Z', type: 'tool-call', tool: 'Bash', input: { command: 'ls' } },
+              { seq: 100, ts: '2026-12-05T08:01:40.000Z', type: 'tool-result', result: 'ok' },
+            ],
+            itemCount: 3,
+            olderCursor: 'page-2',
+            liveCursor: 'live-1',
+            asOfSeq: 102,
+            hasOlder: true,
+          });
+        }
+        return jsonResponse({
+          events: [
+            { seq: 1, ts: '2026-12-05T08:00:01.000Z', type: 'user-message', text: 'start turn' },
+            { seq: 2, ts: '2026-12-05T08:00:02.000Z', type: 'turn.started' },
+            { seq: 101, ts: '2026-12-05T08:01:41.000Z', type: 'text', text: 'after gap' },
+            { seq: 102, ts: '2026-12-05T08:01:42.000Z', type: 'text', text: 'newest' },
+          ],
+          itemCount: 3,
+          olderCursor: 'page-1',
+          liveCursor: 'live-0',
+          asOfSeq: 102,
+          hasOlder: true,
+        });
+      },
+    };
+    const printed: string[] = [];
+    let meta: { lastSeq: number; truncated: boolean } | undefined;
+    const code = await readLog(sessionCockpit, 'r1', {
+      afterSeq: 50,
+      maxChars: 2_000,
+      follow: false,
+      for: ['attention'],
+      deadline: Date.now() + 10_000,
+      print: (line) => printed.push(line),
+      onSnapshotMeta: (m) => { meta = m; },
+    });
+    expect(code).toBe(0);
+    expect(requestedUrls).toEqual([
+      'http://127.0.0.1:4321/api/v1/runs/r1/history',
+      'http://127.0.0.1:4321/api/v1/runs/r1/history?cursor=page-1',
+      'http://127.0.0.1:4321/api/v1/runs/r1/history?cursor=page-2',
+    ]);
+    expect(printed.map((line) => (JSON.parse(line) as { seq: number }).seq)).toEqual([51, 100, 101, 102]);
+    expect(meta).toEqual({ lastSeq: 102, truncated: false });
+  });
 });

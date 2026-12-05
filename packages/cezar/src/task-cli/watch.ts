@@ -560,11 +560,9 @@ function collectHistoryPageLines(
   events: readonly RunHistoryEvent[],
   afterSeq: number,
   linesBySeq: Map<number, string>,
-): { addedChars: number; oldestSeq: number | undefined } {
+): number {
   let addedChars = 0;
-  let oldestSeq: number | undefined;
   for (const event of events) {
-    if (oldestSeq === undefined || event.seq < oldestSeq) oldestSeq = event.seq;
     if (event.seq <= afterSeq || linesBySeq.has(event.seq)) continue;
     const formatted = logLine(event);
     if (!formatted) continue;
@@ -572,7 +570,23 @@ function collectHistoryPageLines(
     linesBySeq.set(event.seq, serialized);
     addedChars += serialized.length + (linesBySeq.size > 1 ? 1 : 0);
   }
-  return { addedChars, oldestSeq };
+  return addedChars;
+}
+
+/**
+ * True when a history page has reached or passed `afterSeq`. `pageEventSlice` may prepend up to
+ * two turn-opening events (`user-message` + `turn.started`) ahead of an intervening gap on older
+ * pages, so that leading prefix never stops pagination on its own while newer events remain.
+ */
+function pageReachedAfterSeq(events: readonly RunHistoryEvent[], afterSeq: number): boolean {
+  if (events.every((event) => event.seq <= afterSeq)) return true;
+  let start = 0;
+  if (events[start]?.type === 'user-message') start += 1;
+  if (events[start]?.type === 'turn.started') start += 1;
+  for (let index = start; index < events.length; index += 1) {
+    if (events[index]!.seq <= afterSeq) return true;
+  }
+  return false;
 }
 
 async function readTaskActorLog(
@@ -600,9 +614,8 @@ async function readTaskActorLog(
       return 3;
     }
     if (pageCount === 0) lastSeq = Math.max(options.afterSeq, page.asOfSeq);
-    const { addedChars, oldestSeq } = collectHistoryPageLines(page.events, options.afterSeq, linesBySeq);
-    collectedChars += addedChars;
-    const reachedAfterSeq = oldestSeq !== undefined && oldestSeq <= options.afterSeq;
+    collectedChars += collectHistoryPageLines(page.events, options.afterSeq, linesBySeq);
+    const reachedAfterSeq = pageReachedAfterSeq(page.events, options.afterSeq);
     if (collectedChars > options.maxChars || !page.hasOlder || !page.olderCursor || reachedAfterSeq) {
       break;
     }
