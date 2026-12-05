@@ -11,7 +11,7 @@ import { TaskTable, type TaskTableDensity } from './task-table'
 import { resetSwipeStore } from './use-swipe-to-archive'
 
 /**
- * The sidebar row's swipe to archive (#780 §7) on the phone task card that Project Tasks and All
+ * The sidebar row's swipe to archive (hearsay-tools/squawk#780 §7) on the phone task card that Project Tasks and All
  * tasks render below `md`. The gesture itself is pinned in use-swipe-to-archive.test.tsx; this
  * pins which cards swipe, what a swipe calls, and where a swipe may not start.
  */

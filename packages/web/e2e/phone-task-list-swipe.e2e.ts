@@ -14,7 +14,7 @@ import { waitForSettledSample } from './visual-ready'
 
 /**
  * Swipe a finished task card left to archive it on the phone task lists (Project Tasks and All
- * tasks), as the sidebar row does (#780 §7). Real CDP touch at 390×844, so `touch-action: pan-y`
+ * tasks), as the sidebar row does (hearsay-tools/squawk#780 §7). Real CDP touch at 390×844, so `touch-action: pan-y`
  * and the browser's own panning apply; jsdom has neither.
  */
 

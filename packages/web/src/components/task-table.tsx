@@ -732,7 +732,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   cardSlot: string
 }) {
   const navigateTo = useTaskRowNavigation(scoped)
-  // The sidebar row's swipe (#780 §7) on the phone card: a finished, unarchived task only.
+  // The sidebar row's swipe (hearsay-tools/squawk#780 §7) on the phone card: a finished, unarchived task only.
   const swipeable = Boolean(onSwipeArchive) && isSweepable(model.run)
   const swipe = useSwipeToArchive({ id: model.key, enabled: swipeable, onArchive: () => onSwipeArchive?.(model) })
 
