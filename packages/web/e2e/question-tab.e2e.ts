@@ -31,6 +31,7 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/qu
 const WAITING = 'abababab-4711-4222-8333-000000000001'
 const WORKER = 'abababab-4711-4222-8333-000000000002'
 const PARENT = 'abababab-4711-4222-8333-000000000003'
+const STEPPED = 'abababab-4711-4222-8333-000000000004'
 const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: the proposal the question is about.`).join('\n\n')
 
 const VIEW = '[data-slot="question-view"]'
@@ -110,10 +111,22 @@ beforeAll(async () => {
     context: 'The worker found two ways to split the module.',
     questions: [{ header: 'Split', question: 'Which split should the worker take?', options: [{ label: 'By route' }, { label: 'By feature' }] }],
   }, [{ type: 'supervisor-question-notified', stepId: 'task', supervisorRunId: PARENT, noticeId: randomUUID() }])
+  const tall = (text: string) => `${text}: ${'The description runs over several lines on a phone so the option is tall. '.repeat(3)}`
+  const stepped = transcript(STEPPED, 'a0000000-0000-4000-8000-000000004713', {
+    context: CONTEXT,
+    questions: [
+      { header: 'Scope', question: 'How wide should the change be?', options: ['Minimal', 'Expanded', 'Rewrite', 'Split'].map(label => ({ label, description: tall(label) })) },
+      { header: 'Risk', question: 'How should I land it?', options: ['Flag', 'Direct', 'Staged', 'Revert plan'].map(label => ({ label, description: tall(label) })) },
+      { header: 'Tests', question: 'Which tests should I add?', options: [{ label: 'Unit' }, { label: 'E2E' }] },
+      { header: 'Docs', question: 'Where should the notes go?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
+    ],
+  })
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${STEPPED}.ndjson`), stepped.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
     waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.wait),
+    waitingRun(STEPPED, 'Answer four questions with long context', 'a0000000-0000-4000-8000-000000004713', stepped.wait),
     waitingRun(WORKER, 'Worker asks its parent', 'a0000000-0000-4000-8000-000000004712', routed.wait, {
       delegation: {
         role: 'worker', parentRunId: PARENT, permissions: [],
@@ -453,6 +466,53 @@ describe('the Question tab', () => {
     shootBothThemes('question-390-folded')
     browser.click(`${VIEW} [data-slot="ask-folded-row"]`)
     sampleView((value) => value.folded === 'false')
+  })
+
+
+  // A step change shows the new step on a phone: the footer stays on the screen when the step
+  // fits, and the step's first line is in view in the scroller that holds it.
+  const stepInView = (scope: string) => `(() => {
+    const card = document.querySelector('${scope}');
+    const start = card?.querySelector('[data-slot="ask-step-start"]');
+    const footer = card?.querySelector('[data-slot="ask-footer"]');
+    if (!start || !footer || document.fonts.status !== 'loaded') return null;
+    const body = card.querySelector('[data-slot="ask-body"]').getBoundingClientRect();
+    const head = start.getBoundingClientRect(), foot = footer.getBoundingClientRect();
+    return { step: card.querySelector('[data-slot="ask-step-indicator"]')?.textContent ?? null,
+      startInView: head.top >= Math.max(0, body.top) - 1 && head.bottom <= innerHeight + 1, footerInView: foot.top >= 0 && foot.bottom <= innerHeight + 1 };
+  })()`
+  // The phone footer's step actions hold Next, then Send answer once every question has an answer.
+  const tapNext = (scope: string) => {
+    const next = `${scope} [data-slot="ask-step-actions"] > button:first-child`
+    expect(browser.text(next)).toBe('Next')
+    browser.click(next)
+  }
+
+  it('shows the new step after Next at 390 px: the one-page view keeps the footer and the question in view', () => {
+    open(STEPPED, 390, 844, 'off', 'question')
+    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-step-start"]') !== null`)
+    tapNext(VIEW)
+    tapNext(VIEW)
+    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-step-indicator"]')?.textContent === '3 of 4'`)
+    // The reader scrolls to the end of the page, where the short third question and its footer are.
+    browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
+    tapNext(VIEW)
+    // The fourth question is taller: before the fix the page kept its offset, and its footer fell below the screen.
+    expect(browser.waitForValue(stepInView(VIEW), (value): value is object => (value as { step: string } | null)?.step === '4 of 4'))
+      .toEqual({ step: '4 of 4', startInView: true, footerInView: true })
+    shootBothThemes('question-step-390')
+  })
+
+  it('shows the new step after Next at 390 px: Session\'s pinned card opens the next question at its first line', () => {
+    open(STEPPED, 390, 844, 'off')
+    browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-step-start"]') !== null`)
+    // The reader scrolls the first question's options to their end inside the pinned card.
+    expect(browser.evaluate(`(() => { const body = document.querySelector('${PINNED} [data-slot="ask-body"]'); body.scrollTop = body.scrollHeight; return body.scrollTop > 0 })()`)).toBe(true)
+    tapNext(PINNED)
+    // Before the fix the body kept its offset, so the second question opened with its first line scrolled away.
+    expect(browser.waitForValue(stepInView(PINNED), (value): value is object => (value as { step: string } | null)?.step === '2 of 4'))
+      .toEqual({ step: '2 of 4', startInView: true, footerInView: true })
+    shootBothThemes('question-step-session-390')
   })
 
   it('shows a supervised task\'s question in the same tab, interactive with Supervisor notified', () => {

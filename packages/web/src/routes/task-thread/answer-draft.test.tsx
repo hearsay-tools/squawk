@@ -40,6 +40,9 @@ vi.mock('@/api/queries', () => ({
 vi.mock('@/api/agent-accounts', () => ({ useAgentAccounts: () => ({ accounts: [], repoAccount: undefined }) }))
 
 afterEach(cleanup)
+
+// A step change shows the new step; jsdom has no scrollIntoView.
+Element.prototype.scrollIntoView = vi.fn()
 beforeEach(() => {
   mutateAsync.mockClear().mockResolvedValue({})
 })
