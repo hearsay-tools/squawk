@@ -58,7 +58,7 @@ describe('Codex approvals over the native mock wire (hearsay-tools/cezarion#1049
   // A hang guard only: each wait ends on the runner's own UI event.
   const seen = (ui: UiEvent[], type: UiEvent['type']) => vi.waitFor(() => expect(ui.some(e => e.type === type)).toBe(true), { timeout: 15_000 });
   const mcpSession = (userPrompt: string, ui: UiEvent[]) => new CodexAppServerRunner({ bin, timeoutMs: 0 }).startSession({ toolGrant: UNSET_TOOL_GRANT, cwd: process.cwd(), userPrompt,
-    squawkTools: { name: 'cezar_ci_test', command: 'node', args: ['/never/started.mjs'] } }, undefined, { onUiEvent: event => ui.push(event) });
+    squawkTools: { name: 'squawk_test', command: 'node', args: ['/never/started.mjs'] } }, undefined, { onUiEvent: event => ui.push(event) });
 
   it.each(mcpReplies)('asks before another server\'s MCP tool and %s reaches Codex exactly', async (label, kind, reply) => {
     const ui: UiEvent[] = [];
@@ -87,7 +87,7 @@ describe('Codex approvals over the native mock wire (hearsay-tools/cezarion#1049
     try {
       await seen(ui, 'permission.requested');
       const event = ui.find(e => e.type === 'permission.requested')!;
-      expect(JSON.parse(event.details!).server).toBe('cezar_ci_test');
+      expect(JSON.parse(event.details!).server).toBe('squawk_test');
       expect(event.options.map(option => option.label)).toEqual(['Allow once', 'Allow this tool for this session', 'Decline and continue']);
     } finally { session.interrupt(); await session.result; }
   });

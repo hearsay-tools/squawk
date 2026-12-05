@@ -955,7 +955,7 @@ describe('pi RPC argv', () => {
   it('always loads the project-skills extension from a shipped script, before the CI extension (hearsay-tools/cezarion#1295)', () => {
     for (const spec of [
       { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT },
-      { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT, squawkTools: { name: 'cezar_ci_test', command: 'node', args: ['/x.mjs'] } },
+      { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT, squawkTools: { name: 'squawk_test', command: 'node', args: ['/x.mjs'] } },
     ]) {
       const args = buildPiArgs(spec);
       const extensions = args.flatMap((arg, index) => (arg === '--extension' ? [args[index + 1]!] : []));
@@ -1062,7 +1062,7 @@ describe('pi RPC argv', () => {
 describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
   // The Claude step default a worker inherits from a Claude parent, from the registered Claude definition.
   const claudeStepDefault = [...DEFAULT_ALLOWED_TOOLS, ...claudeRunner.extraTools];
-  const ci = { name: 'cezar_ci_test', command: 'node', args: ['/x.mjs'] };
+  const ci = { name: 'squawk_test', command: 'node', args: ['/x.mjs'] };
   const base = { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT };
   const stepDefault = allowedToolsForStep(undefined, 'pi');
   const toolFlags = (args: string[]) => args.filter((arg) => ['--tools', '--no-tools', '--no-builtin-tools', '--cezar-builtin-tools'].includes(arg));

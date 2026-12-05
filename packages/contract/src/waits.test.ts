@@ -183,11 +183,11 @@ describe('waitSchema', () => {
       expect(waitSchema.safeParse(openCi({ phase })).success).toBe(true);
     }
     expect(waitSchema.safeParse({ ...openCi(), phase: 'withdrawn' }).success).toBe(false);
-    for (const via of ['cezar_wait', 'cezar_wait_for_ci', 'monitoring-line', 'schedule-wakeup'] as const) {
+    for (const via of ['squawk_wait', 'task_wait', 'cezar_wait', 'cezar_wait_for_ci', 'monitoring-line', 'schedule-wakeup'] as const) {
       expect(waitSchema.safeParse(openTimer({ via })).success).toBe(true);
     }
     // hearsay-tools/cezarion#1234: the user's question names the tool that asked it, or its alias.
-    for (const via of ['cezar_ask', 'ask-line', 'native-ask', 'no-wait', 'budget'] as const) {
+    for (const via of ['squawk_ask', 'cezar_ask', 'ask-line', 'native-ask', 'no-wait', 'budget'] as const) {
       expect(waitSchema.safeParse(openHuman({ via })).success).toBe(true);
     }
     expect(waitSchema.safeParse(openHuman({ via: 'cezar_question' as never })).success).toBe(false);

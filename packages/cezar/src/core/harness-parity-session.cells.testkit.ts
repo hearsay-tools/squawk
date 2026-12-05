@@ -163,7 +163,7 @@ const PROBE_IMAGE: ContentBlock = {
 
 /** One probe per field — the `Record` fails to compile when `AgentRunSpec` grows. */
 export const SPEC_FIELD_PROBES: Readonly<Record<AgentRunSpecField, SpecFieldProbe>> = {
-  squawkTools: { kind: 'boundary', without: {}, with: { squawkTools: { name: 'cezar_ci_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] } } },
+  squawkTools: { kind: 'boundary', without: {}, with: { squawkTools: { name: 'squawk_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] } } },
   systemPrompt: { kind: 'boundary', without: {}, with: { systemPrompt: 'parity probe system prompt' } },
   // Markerless on purpose, so every mock still answers with its default turn.
   skill: { kind: 'boundary', without: {}, with: { skill: { id: 'probe-project', path: '/tmp/probe-project/SKILL.md', args: 'native skill probe' } } },

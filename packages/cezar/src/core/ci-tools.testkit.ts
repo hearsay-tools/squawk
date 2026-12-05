@@ -19,7 +19,7 @@ import { allowedToolsForStep } from '../workflows/types.ts';
 import { askAnswerHint, askToolDefinition, cancelWaitToolDefinition, squawkServerInstructions, waitToolDefinition } from '../ci-wait/tools.ts';
 import { UNSET_TOOL_GRANT } from './tool-grant.testkit.ts';
 
-const descriptor = { name: 'cezar_ci_test', command: process.execPath, args: ['/installed/dist/ci-wait/mcp.js'] };
+const descriptor = { name: 'squawk_test', command: process.execPath, args: ['/installed/dist/ci-wait/mcp.js'] };
 const spec = { cwd: '/tmp', userPrompt: 'task', squawkTools: descriptor };
 
 export function registerCiDefinitionsAndInjection() {
@@ -84,7 +84,7 @@ describe('CI tool injection', () => {
   it('Claude admits only the generated tool and preserves user settings', () => {
     const args = buildClaudeArgs({ ...spec, toolGrant: { kind: 'explicit', tools: ['Read'] } });
     expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]!)).toEqual({ mcpServers: { [descriptor.name]: { command: descriptor.command, args: descriptor.args, env: { CEZ_TOOL_TOKEN: '${CEZ_TOOL_TOKEN}', CEZ_TOOL_SOCKET: '${CEZ_TOOL_SOCKET}', CEZ_AUTOMATIONS: '${CEZ_AUTOMATIONS}' } } } });
-    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__cezar_ci_test__cezar_wait,mcp__cezar_ci_test__cezar_ask,mcp__cezar_ci_test__cezar_cancel_wait,mcp__cezar_ci_test__cezar_done,mcp__cezar_ci_test__cezar_schedule_task,mcp__cezar_ci_test__cezar_automation,mcp__cezar_ci_test__cezar_scheduled_tasks');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__squawk_test__cezar_wait,mcp__squawk_test__cezar_ask,mcp__squawk_test__cezar_cancel_wait,mcp__squawk_test__cezar_done,mcp__squawk_test__cezar_schedule_task,mcp__squawk_test__cezar_automation,mcp__squawk_test__cezar_scheduled_tasks');
     expect(args).not.toContain('--strict-mcp-config');
   });
   it('Pi preserves discovered extensions, retry, runaway-reply and project-skills extensions and selected tools', () => {

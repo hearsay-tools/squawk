@@ -93,8 +93,8 @@ export type WaitPhase = z.infer<typeof waitPhaseSchema>;
  *  from `cez message wait --request` keeps `cez-worker-wait`. `native-subagents` is the subagent
  *  wait Squawk opens when a turn ends with native subagents still running (hearsay-tools/cezarion#2431). */
 export const waitViaSchema = z.enum([
-  // `cezar_wait_for_ci` is kept for stored rows only: the tool was removed (hearsay-tools/cezarion#1236).
-  'cezar_wait', 'cezar_wait_for_ci', 'cezar_ask', 'monitoring-line', 'schedule-wakeup', 'ask-line', 'native-ask', 'no-wait', 'budget',
+  // `cezar_wait`, `cezar_wait_for_ci` and `cezar_ask` are kept for stored rows and schema-16/17 boundary mapping (hearsay-tools/cezarion#1236, E6 P3).
+  'squawk_wait', 'squawk_ask', 'task_wait', 'cezar_wait', 'cezar_wait_for_ci', 'cezar_ask', 'monitoring-line', 'schedule-wakeup', 'ask-line', 'native-ask', 'no-wait', 'budget',
   'cez-worker-wait', 'completion', 'cez-message-wait', 'native-subagents',
 ]);
 export type WaitVia = z.infer<typeof waitViaSchema>;

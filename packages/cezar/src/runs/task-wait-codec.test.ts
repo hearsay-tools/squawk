@@ -7,7 +7,7 @@ import {
   type TaskWaitExtra,
 } from '@open-mercato/cezar-contract/waits';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makePeerWait, makeRequestWait, makeTaskWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeHumanWait, makePeerWait, makePluginWait, makePrWait, makeProcessWait, makeRequestWait, makeTaskWait, makeTimerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RUN_DATABASE_SCHEMA_VERSION } from './run-database.ts';
 import { collectRawExtras, encodeRawRecord } from './raw-record.ts';
 import { decodeRunRow, parseRunRecords } from './run-decode.ts';
@@ -248,5 +248,47 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     const decoded = parsed.data[0]!;
     expect(decoded.waits).toEqual([twoPeers, supervised]);
     expect(decoded.waitRegistrations?.[0]?.wait).toEqual(twoPeers);
+  });
+
+  it('maps squawk_wait, task_wait and squawk_ask via values to schema-compatible cezar_* values across every wait kind in waits, lastWaits and waitRegistrations', () => {
+    const pr = makePrWait({ via: WAIT_VIA.squawk_wait });
+    const timer = makeTimerWait({ via: WAIT_VIA.squawk_wait });
+    const proc = makeProcessWait({ via: WAIT_VIA.squawk_wait });
+    const human = makeHumanWait({ via: WAIT_VIA.squawk_ask });
+    const plugin = makePluginWait({ via: WAIT_VIA.squawk_wait });
+    const supervised = makeTaskWait({ ids: [W1], relation: 'supervised', via: WAIT_VIA.task_wait, revisions: [{ taskId: W1, revision: 0 }] });
+    const peer = makePeerWait({ ids: [P1], via: WAIT_VIA.squawk_wait, revisions: [{ taskId: P1, revision: 0 }] });
+    const req = makeRequestWait({ requestIds: [R1], via: WAIT_VIA.squawk_wait });
+    const all = [pr, timer, proc, human, plugin, supervised, peer, req];
+
+    const run = makeRunRecord({
+      waits: all,
+      lastWaits: [pr, human, supervised, req],
+      waitRegistrations: all.map((wait, idx) => ({
+        operationId: opId(idx + 1),
+        requestHash: 'c'.repeat(64),
+        deduplicated: false,
+        wait,
+      })),
+    });
+
+    const stored = encodeStoredRunRecord(run);
+    const storedWaits = stored.waits as Array<{ via: string }>;
+    const storedLast = stored.lastWaits as Array<{ via: string }>;
+    const storedRegs = stored.waitRegistrations as Array<{ wait: { via: string } }>;
+    expect(storedWaits.map((w) => w.via)).toEqual([
+      WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask,
+      WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait,
+    ]);
+    expect(storedLast.map((w) => w.via)).toEqual([
+      WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait,
+    ]);
+    expect(storedRegs.map((r) => r.wait.via)).toEqual(storedWaits.map((w) => w.via));
+
+    const decoded = decodeRunRow(JSON.stringify(stored));
+    expect(decoded?.run.waits).toHaveLength(all.length);
+    expect(decoded?.run.lastWaits).toHaveLength(4);
+    expect(decoded?.run.waitRegistrations).toHaveLength(all.length);
+    expect(decoded?.run.waits?.map((w) => w.via)).toEqual(storedWaits.map((w) => w.via));
   });
 });

@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { toolDisplay } from '@open-mercato/cezar-contract/tool-display';
+import { makeHumanWait, makePrWait, makeTaskWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 
 import { RUN_DATABASE_SCHEMA_VERSION, RUNS_DB_FILE } from './run-database.ts';
 import { RunStore } from './store.ts';
 import { supervisedRunsOf } from './supervised.ts';
 import { supervisorIdOf } from './task-rights.ts';
 import { taskWorkspaceOf } from './task-workspace.ts';
+import { emptyFacts, foldEvent } from './transcript-facts.ts';
 
 /**
  * Saved runs stay a one-way door across the persistence move (hearsay-tools/squawk#4043): the
@@ -263,6 +266,95 @@ describe('saved runs with optional E4 workspace fields', () => {
       expect(reopened.getRun(E5_SUPERVISED_ID)?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
       const summary = reopened.queries.listRunSummaries().runs.find((r) => r.id === E5_SUPERVISED_ID);
       expect(summary?.supervisorRunId).toBe(PLAIN_SUPERVISOR_ID);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('decodes pre-E6 wait via values and waitRegistrations, round-trips new via values on disk as cezar_*, and replays cezar_* transcript items', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(17);
+    const PRE_E6_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const NEW_VIA_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const OP_PR = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const OP_ASK = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const W_PR = '11111111-2222-4333-8444-555555555551';
+    const W_LEGACY_CI = '11111111-2222-4333-8444-555555555552';
+    const W_ASK = '11111111-2222-4333-8444-555555555553';
+
+    const preE6Pr = {
+      id: W_PR, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+      registeredAt: '2026-12-03T12:00:00.000Z', deadline: '2026-12-03T12:30:00.000Z', phase: WAIT_PHASE.delivered,
+      turnId: 'turn-1', generation: 'gen-1', timeoutSeconds: 1800, until: 'checks', wakeOnConflict: true,
+      prUrl: 'https://github.com/acme/repo/pull/1', repository: 'acme/repo', prNumber: 1, headSha: SHA,
+    };
+    const preE6LegacyCi = {
+      ...preE6Pr, id: W_LEGACY_CI, via: WAIT_VIA.cezar_wait_for_ci,
+    };
+    const preE6Ask = {
+      id: W_ASK, kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+      registeredAt: '2026-12-03T12:01:00.000Z', phase: WAIT_PHASE.delivered, turnId: 'turn-1',
+    };
+    insertRawRun(300, rawRecord(PRE_E6_ID, {
+      waits: [preE6Pr, preE6LegacyCi, preE6Ask],
+      lastWaits: [preE6Pr, preE6Ask],
+      waitRegistrations: [
+        { operationId: OP_PR, requestHash: 'a'.repeat(64), deduplicated: false, wait: preE6Pr },
+        { operationId: OP_ASK, requestHash: 'b'.repeat(64), deduplicated: false, wait: preE6Ask },
+      ],
+    }));
+
+    // Pre-E6 transcript with cezar_* tool call and tool result items.
+    const transcriptEvents = [
+      { seq: 1, ts: '2026-12-03T12:00:00.000Z', type: 'tool-call', tool: 'cezar_wait', input: { kind: WAIT_KIND.timer, seconds: 60 } },
+      { seq: 2, ts: '2026-12-03T12:00:01.000Z', type: 'ui.item.started', item: { id: 't1', kind: 'tool', name: 'cezar_wait', toolKind: 'other', status: 'in_progress', title: 'cezar_wait', input: { kind: WAIT_KIND.timer, seconds: 60 } } },
+      { seq: 3, ts: '2026-12-03T12:00:02.000Z', type: 'ui.item.completed', item: { id: 't1', kind: 'tool', name: 'cezar_wait', toolKind: 'other', status: 'completed', title: 'cezar_wait', output: '{"ok":true}' } },
+      { seq: 4, ts: '2026-12-03T12:00:03.000Z', type: 'ui.item.completed', item: { id: 't2', kind: 'tool', name: 'cezar_done', toolKind: 'other', status: 'completed', title: 'cezar_done', output: '{"ok":true}' } },
+    ];
+    writeFileSync(join(dataDir, 'runs', `${PRE_E6_ID}.ndjson`), `${transcriptEvents.map((e) => JSON.stringify(e)).join('\n')}\n`);
+
+    const store = RunStore.open(dataDir);
+    try {
+      const loaded = store.getRun(PRE_E6_ID)!;
+      expect(loaded.waits?.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait_for_ci, WAIT_VIA.cezar_ask]);
+      expect(loaded.lastWaits?.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask]);
+      expect(loaded.waitRegistrations?.map((r) => r.wait.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask]);
+
+      // Saved transcript with cezar_* items reads and folds cleanly and renders through toolDisplay.
+      const replayed = store.eventLog.readEvents(PRE_E6_ID);
+      expect(replayed).toEqual(transcriptEvents);
+      const facts = emptyFacts();
+      for (const event of replayed) foldEvent(facts, event);
+      expect(toolDisplay('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60 }).title).toBe('cezar_wait');
+      expect(toolDisplay('cezar_done', {}).title).toBe('cezar_done');
+
+      // Writing a new run with squawk_wait / squawk_ask / task_wait persists schema-compatible cezar_* on disk.
+      const created = store.createRun({ title: 'new via', task: 't', workflow: 'quick-task', steps: [] });
+      const prWait = makePrWait({ via: WAIT_VIA.squawk_wait });
+      const askWait = makeHumanWait({ via: WAIT_VIA.squawk_ask });
+      const taskWait = makeTaskWait({ ids: [NEW_VIA_ID], via: WAIT_VIA.task_wait, revisions: [{ taskId: NEW_VIA_ID, revision: 0 }] });
+      store.commitWait(created.id, prWait, undefined, { operationId: OP_PR, requestHash: 'd'.repeat(64), deduplicated: false, wait: prWait });
+      store.commitWait(created.id, askWait, undefined, { operationId: OP_ASK, requestHash: 'e'.repeat(64), deduplicated: false, wait: askWait });
+      store.commitWait(created.id, taskWait);
+      store.persistence.flush();
+
+      const rawRow = storedRuns().find((row) => (row as { id: string }).id === created.id) as { data: string };
+      const parsedDisk = JSON.parse(rawRow.data) as {
+        waits: Array<{ via: string }>;
+        waitRegistrations: Array<{ wait: { via: string } }>;
+      };
+      expect(parsedDisk.waits.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask, WAIT_VIA.cezar_wait]);
+      expect(parsedDisk.waitRegistrations.map((r) => r.wait.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask]);
+    } finally {
+      store.close();
+    }
+
+    const reopened = RunStore.open(dataDir);
+    try {
+      const reloaded = reopened.getRun(PRE_E6_ID)!;
+      expect(reloaded.waits?.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait_for_ci, WAIT_VIA.cezar_ask]);
+      const reopenedNew = reopened.queries.listRuns().find((r) => r.title === 'new via')!;
+      expect(reopenedNew.waits?.map((w) => w.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask, WAIT_VIA.cezar_wait]);
+      expect(reopenedNew.waitRegistrations?.map((r) => r.wait.via)).toEqual([WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask]);
     } finally {
       reopened.close();
     }

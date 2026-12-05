@@ -20,15 +20,28 @@ import {
 import type { WorkerOutcome } from '@open-mercato/cezar-contract/worker-outcome';
 
 /**
- * Schema-16 boundary codec for task and request waits (E3, spec `2026-12-02-task-waits.md`
- * Decision 4). Translates between in-memory `kind: 'task'` / `kind: 'request'` waits and
- * on-disk schema-16 `kind: 'worker'` / `kind: 'peer'` entries + optional `taskWaitExtras`.
+ * Schema-16/17 boundary codec for task/request waits and E6 `via` values (E3, spec
+ * `2026-12-02-task-waits.md` Decision 4; E6, spec `2026-12-03-task-actors.md` P3 Option A).
+ * Translates between in-memory `kind: 'task'` / `kind: 'request'` waits and on-disk
+ * `kind: 'worker'` / `kind: 'peer'` entries + optional `taskWaitExtras`, and maps
+ * `'squawk_wait'`/`'task_wait'` -> `'cezar_wait'` and `'squawk_ask'` -> `'cezar_ask'` across every
+ * wait kind (`pr`, `timer`, `process`, `human`, `plugin`, `task`, `request`).
  *
- * Every `waits`, `lastWaits`, and `waitRegistrations[].wait` entry stays valid under schema 16,
- * so `runs.db` remains at schema version 16 and an older binary reads every row without loss.
+ * Every `waits`, `lastWaits`, and `waitRegistrations[].wait` entry stays valid without a schema
+ * bump, so older binaries read every row without loss and saved pre-E6 rows keep decoding.
  */
 
 const WORKER_OUTCOME_STATUSES = new Set<WorkerOutcome['status']>(['review', 'done', 'failed', 'cancelled']);
+
+const STORED_WAIT_VIA: Readonly<Partial<Record<WaitVia, WaitVia>>> = {
+  squawk_wait: 'cezar_wait',
+  task_wait: 'cezar_wait',
+  squawk_ask: 'cezar_ask',
+};
+
+function encodeStoredVia<V extends string>(via: V): V {
+  return (STORED_WAIT_VIA[via as WaitVia] ?? via) as V;
+}
 
 function isWorkerOutcomeStatus(status: TaskWaitOutcome['status']): status is WorkerOutcome['status'] {
   return status !== undefined && WORKER_OUTCOME_STATUSES.has(status as WorkerOutcome['status']);
@@ -75,7 +88,7 @@ function copyWaitBase(entry: {
   return {
     id: entry.id,
     source: entry.source,
-    via: entry.via,
+    via: encodeStoredVia(entry.via),
     registeredAt: entry.registeredAt,
     phase: entry.phase,
     ...(entry.resolvedAt !== undefined ? { resolvedAt: entry.resolvedAt } : {}),
@@ -227,12 +240,15 @@ function encodeWaitEntry(
   operationId?: string,
 ): unknown {
   if (entry.kind === 'request') return encodeRequestWait(entry);
-  if (entry.kind !== 'task') return entry;
-  const encoded = entry.relation === 'supervised'
-    ? encodeSupervisedTaskWait(entry, location, operationId)
-    : encodePeerTaskWait(entry, location, operationId);
-  if (encoded.extra) extras.push(encoded.extra);
-  return encoded.stored;
+  if (entry.kind === 'task') {
+    const encoded = entry.relation === 'supervised'
+      ? encodeSupervisedTaskWait(entry, location, operationId)
+      : encodePeerTaskWait(entry, location, operationId);
+    if (encoded.extra) extras.push(encoded.extra);
+    return encoded.stored;
+  }
+  const storedVia = encodeStoredVia(entry.via);
+  return storedVia === entry.via ? entry : { ...entry, via: storedVia };
 }
 
 /**

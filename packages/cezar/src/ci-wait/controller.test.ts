@@ -61,6 +61,7 @@ describe('private CI controller', () => {
 
   it('has a private IPC endpoint, secret-free descriptor, and removes resources on close', async () => {
     const owner = await controller(); const session = owner.provision(handlers());
+    expect(session.descriptor.name).toMatch(/^squawk_[0-9a-f]{32}$/);
     expect(JSON.stringify(session.descriptor)).not.toContain(session.env.CEZ_TOOL_TOKEN);
     if (process.platform !== 'win32') {
       expect((await stat(dirname(session.env.CEZ_TOOL_SOCKET!))).mode & 0o777).toBe(0o700);

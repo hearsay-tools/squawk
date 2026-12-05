@@ -71,7 +71,7 @@ const mcpToolApprovalRequest = (serverName, tool, overrides = {}) => ({
   message: `Allow the ${serverName} MCP server to run tool "${tool}"?`,
   requestedSchema: { type: 'object', properties: {} }, ...overrides,
 });
-const squawkServer = () => Object.entries(ciWire?.config ?? {}).find(([key]) => key.startsWith('mcp_servers.cezar_ci_'));
+const squawkServer = () => Object.entries(ciWire?.config ?? {}).find(([key]) => key.startsWith('mcp_servers.squawk_'));
 const clientReplies = new Map();
 const requestClient = (id, method, params) => new Promise((resolve) => { clientReplies.set(id, resolve); emit({ id, method, params }); });
 let mcpGateSerial = 0;
@@ -606,7 +606,7 @@ function replyWithMcpApproval(turnText, msg, mcpApproval) {
 }
 
 function approvalServer(variant) {
-  return variant === 'own' ? (squawkServer()?.[0].slice('mcp_servers.'.length) ?? 'cezar_ci_mock') : 'docs';
+  return variant === 'own' ? (squawkServer()?.[0].slice('mcp_servers.'.length) ?? 'squawk_mock') : 'docs';
 }
 
 async function replyWithApproval(turnText, msg) {

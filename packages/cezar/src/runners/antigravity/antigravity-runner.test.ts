@@ -272,7 +272,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
  if (frame.method === 'tools/call') { writeFileSync(process.argv[2], frame.params.name); result = { content: [{ type: 'text', text: 'accepted' }] }; }
  console.log(JSON.stringify({ jsonrpc: '2.0', id: frame.id, result }));
 });`);
-  const name = 'cezar_ci_fixture';
+  const name = 'squawk_fixture';
   await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:acp-eager-done',
     ...(resume ? { resume: true, sessionId: 'saved' } : {}),
     squawkTools: { name, command: process.execPath, args: [server, receipt] }, env: { CEZ_MOCK_STDIN_FILE: wire } });

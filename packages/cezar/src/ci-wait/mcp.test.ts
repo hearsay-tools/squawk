@@ -28,10 +28,11 @@ function expectNoSchemaKeyIn(instructions: string, env: NodeJS.ProcessEnv) {
 
 // #497: tools reach a deferred-tool harness as bare names, so the initialize
 // instructions are the only text an agent sees before it spends a ToolSearch.
-describe('cezar-ci MCP server instructions', () => {
+describe('squawk-session MCP server instructions', () => {
   it('returns an introduction and one trigger line per listed tool on initialize', async () => {
     const { client, close } = await connect({ CEZ_PREVIEW: '1' });
     try {
+      expect(client.getServerVersion()?.name).toBe('squawk-session');
       const instructions = client.getInstructions();
       expect(instructions).toBeTypeOf('string');
       const [intro, ...lines] = instructions!.split('\n').filter(Boolean);
