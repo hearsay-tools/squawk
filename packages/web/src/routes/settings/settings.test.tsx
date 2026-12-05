@@ -167,7 +167,7 @@ describe('the settings shell', () => {
     // One suffix rendering on both viewports: PageShell's, never hidden on mobile.
     const suffix = heading.querySelector('[data-page-header-scope]')!
     expect(suffix.textContent).toBe('· every project')
-    expect(suffix.className).not.toContain('max-md:hidden')
+    expect(suffix.className).not.toContain('sr-only')
     expect(heading.querySelectorAll('[data-page-header-scope]')).toHaveLength(1)
     // The old second scope line under the mobile title is gone: the suffix says it.
     expect(header.querySelector('[data-slot="settings-mobile-scope"]')).toBeNull()

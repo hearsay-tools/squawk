@@ -45,7 +45,8 @@ export interface PageShellHeaderProps {
   scopeSlot?: string
   /** Optional `data-slot` on the subtitle `<p>` (defaults to `page-header-subtitle`). */
   subtitleSlot?: string
-  /** Hide the scope suffix on mobile (`< md`), where the top bar already names the scope. */
+  /** Hide the scope suffix visually on mobile (`< md`), where the top bar already names the scope.
+   *  It stays in the heading's accessible name (`sr-only`, not `display: none`). */
   hideScopeOnMobile?: boolean
   /** Hide subtitle on mobile (`< md`), matching compact task/composer mobile headers when needed. */
   hideSubtitleOnMobile?: boolean
@@ -145,7 +146,7 @@ function PageShellHeader({
                   <span
                     data-slot={scopeSlot}
                     data-page-header-scope=""
-                    className={cn('font-normal text-muted-foreground', hideScopeOnMobile && 'max-md:hidden')}
+                    className={cn('font-normal text-muted-foreground', hideScopeOnMobile && 'max-md:sr-only')}
                   >
                     · {scope}
                   </span>
@@ -157,7 +158,7 @@ function PageShellHeader({
                 data-slot={subtitleSlot}
                 className={cn(
                   'mt-1 text-[13px] text-muted-foreground',
-                  hideSubtitleOnMobile && 'max-md:hidden',
+                  hideSubtitleOnMobile && 'max-md:sr-only',
                 )}
               >
                 {subtitle}

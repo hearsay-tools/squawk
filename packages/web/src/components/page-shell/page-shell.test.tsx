@@ -157,12 +157,27 @@ describe('PageShell named templates', () => {
       expect(heading.querySelector('[data-page-header-scope]')).toBeNull()
     })
 
-    it('hides the suffix below md only when the header asks for it', () => {
+    it('hides the suffix below md visually, never from screen readers, only when the header asks for it', () => {
       const shown = renderScope().querySelector('[data-page-header-scope]')!
-      expect(shown.className).not.toContain('max-md:hidden')
+      expect(shown.className).not.toContain('sr-only')
       cleanup()
       const hidden = renderScope({ hideScopeOnMobile: true }).querySelector('[data-page-header-scope]')!
-      expect(hidden.className).toContain('max-md:hidden')
+      expect(hidden.className.split(' ')).toContain('max-md:sr-only')
+      expect(hidden.className).not.toContain('hidden')
+      // The h1 keeps the scope in its accessible name on phones.
+      expect(screen.getByRole('heading', { level: 1, name: 'Project tasks · acme-api' })).toBeDefined()
+    })
+
+    it('hides the subtitle below md visually, never from screen readers, only when the header asks for it', () => {
+      const subtitle = (hideSubtitleOnMobile?: boolean) =>
+        renderScope({ subtitle: 'Short context line', ...(hideSubtitleOnMobile === undefined ? {} : { hideSubtitleOnMobile }) })
+          .querySelector('[data-slot="page-header-subtitle"]')!
+      expect(subtitle().className).not.toContain('sr-only')
+      cleanup()
+      const hidden = subtitle(true)
+      expect(hidden.className.split(' ')).toContain('max-md:sr-only')
+      expect(hidden.className).not.toContain('hidden')
+      expect(screen.getByText('Short context line')).toBe(hidden)
     })
   })
 
