@@ -532,7 +532,7 @@ export async function waitTaskActorRuns(
     return { status: 200, body: held.response };
   }
   if (startTurnId !== undefined && project.manager.activeWaitTurnId(caller.runId) !== startTurnId) {
-    return { status: 200, body: held.response };
+    throw new DelegationPolicyError('incompatible_state', 'Turn changed while waiting');
   }
   const { actorRun: currentActor, scope: currentScope } = resolveScope();
   return parkTaskActorWait(project, caller.runId, currentActor, body, currentScope, held.response.runs);

@@ -135,6 +135,7 @@ function readRawWaitsJson(dataDir: string, runId: string): Array<Record<string, 
 function makeControllableRunner() {
   const deliveredPrompts = new Map<string, string[]>();
   const completedTurns = new Map<string, number>();
+  let inFlightDeliveries = 0;
   const sessions = new Map<string, {
     emit(event: AgentEvent): void;
     close(): void;
@@ -159,7 +160,9 @@ function makeControllableRunner() {
         finish({ text: 'done', exitCode: 0, toolCalls: [], tokensUsed: 0 });
       };
       sessions.set(runId, { emit, close });
+      inFlightDeliveries += 1;
       queueMicrotask(() => {
+        inFlightDeliveries -= 1;
         if (!open) return;
         emit({ type: 'session', sessionId: `sess-${runId}`, resumed: false });
         emit({ type: 'text', text: 'ready' });
@@ -169,8 +172,10 @@ function makeControllableRunner() {
       const deliver = (parts: ReadonlyArray<{ type: string; text?: string }>) => {
         const text = parts.map((p) => (p.type === 'text' ? (p.text ?? '') : '')).join('\n');
         deliveredPrompts.set(runId, [...(deliveredPrompts.get(runId) ?? []), text]);
+        inFlightDeliveries += 1;
         // bound: yields past sendAgentMessage promise settlement before emitting the reply turn-end
         setTimeout(() => {
+          inFlightDeliveries -= 1;
           if (!open) return;
           emit({ type: 'text', text: 'ack' });
           emit({ type: 'turn-end' });
@@ -199,7 +204,7 @@ function makeControllableRunner() {
       return session;
     },
   };
-  return { runner, deliveredPrompts, completedTurns, sessions };
+  return { runner, deliveredPrompts, completedTurns, inFlight: () => inFlightDeliveries, sessions };
 }
 
 // bound: hang guard for real async session turn-end and wait-resolution transitions
@@ -227,6 +232,7 @@ interface DualSurfaceHarness {
   toolController: CiToolController;
   deliveredPrompts: Map<string, string[]>;
   completedTurns: Map<string, number>;
+  isQuiet(): boolean;
   settleChild(childId: string, status?: typeof RUN_STATUS.done | typeof RUN_STATUS.review): Promise<void>;
   materializeChild(childId: string): Promise<{ path: string; branch: string }>;
   close(): Promise<void>;
@@ -362,6 +368,9 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
     toolController,
     deliveredPrompts: controllable.deliveredPrompts,
     completedTurns: controllable.completedTurns,
+    isQuiet: () => controllable.inFlight() === 0
+      && store.getRun(parent.id)?.status === RUN_STATUS.waiting
+      && (store.getRun(parent.id)?.agentInputs ?? []).every((i) => Boolean(i.deliveredAt)),
     async settleChild(childId, status = RUN_STATUS.done) {
       if (manager.isActive(childId)) {
         if (store.getRun(childId)?.status === RUN_STATUS.waiting) {
@@ -626,8 +635,8 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const started = await callSession('task_start', { task: 'long child', workspace: 'shared' });
     expect(started.isError, started.text).toBe(false);
     const childId = started.json.id as string;
-    // Wait until the child is active/waiting so it is not settled.
-    await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting);
+    // Wait until the child is active/waiting and parent has drained any fallback question turn.
+    await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting && h.isQuiet());
 
     // 1. Deadline wake + pre-hold deduplication (B1 regression): timeoutSeconds: 2 holds 2 s then parks
     // with a 2 s deadline; an immediate repeat arrives with < 2 s left and must deduplicate BEFORE entering
@@ -659,15 +668,26 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     // Wait for the 2s parked deadline to fire and wake the parent task.
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > beforePrompts);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(beforePrompts).join('\n')).toContain('deadline reached');
+    await until(() => h.isQuiet());
+
+    // Turn change during hold must not start a second hold or park a wait in the later turn.
+    const turnSpy = vi.spyOn(h.manager, 'activeWaitTurnId').mockReturnValueOnce('turn-A').mockReturnValueOnce('turn-B');
+    const waitFetchSpy = vi.spyOn(globalThis, 'fetch');
+    const staleTurn = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 1 });
+    expect(staleTurn).toMatchObject({ isError: true, json: { code: 'incompatible_state' } });
+    expect(waitFetchSpy.mock.calls.filter(([url, init]) => String(url).endsWith('/runs/wait') && init?.method === 'POST')).toHaveLength(1);
+    expect((h.store.getRun(h.parentId)?.waits ?? []).filter((w) => w.kind === WAIT_KIND.task && w.phase === WAIT_PHASE.open)).toHaveLength(0);
+    turnSpy.mockRestore(); waitFetchSpy.mockRestore();
 
     // 2. Resolution wake test: park via hsq task wait inside a task, then settle child -> wakes parent!
     const started2 = await callSession('task_start', { task: 'resolve child', workspace: 'shared' });
     const child2Id = started2.json.id as string;
-    await until(() => h.store.getRun(child2Id)?.status === RUN_STATUS.waiting);
+    await until(() => h.store.getRun(child2Id)?.status === RUN_STATUS.waiting && h.isQuiet());
     const stdout: string[] = [];
     const io: TaskIo = { stdout: (line) => { stdout.push(line); } };
     const promptsBeforeResolve = h.deliveredPrompts.get(h.parentId)?.length ?? 0;
-    expect(await runTaskCommand(['wait', child2Id, '--for', 'settled', '--timeout-seconds', '2'], h.sessionCredEnv, io)).toBe(0);
+    const waitExit = await runTaskCommand(['wait', child2Id, '--for', 'settled', '--timeout-seconds', '2'], h.sessionCredEnv, io);
+    expect(waitExit, stdout.join('')).toBe(0);
     const cliOut = JSON.parse(stdout.join('')) as Record<string, unknown>;
     expect(cliOut).toMatchObject({ parked: true, timedOut: false, waitId: expect.any(String), deadline: expect.any(String) });
     const cliWaitId = cliOut.waitId as string;

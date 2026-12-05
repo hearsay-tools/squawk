@@ -369,12 +369,13 @@ export async function waitForRuns(
   options: WaitForRunsOptions,
 ): Promise<WaitResult> {
   const isTask = cockpit.actor === 'task';
+  const singleHold = options.singleHold === true || isTask;
   let effectiveFor: WaitFor[] = options.for !== undefined ? [...options.for] : [...DEFAULT_WAIT_FOR];
   const maxTimeoutSeconds = isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
   const waitStartedAt = Date.now();
   const deadline = waitStartedAt + options.timeoutMs;
   const chunkSeconds = Math.min(
-    options.holdSeconds ?? (options.singleHold || !options.onHeartbeat ? CLI_WAIT_CHUNK_SECONDS : HEARTBEAT_WAIT_CHUNK_SECONDS),
+    options.holdSeconds ?? (singleHold || !options.onHeartbeat ? CLI_WAIT_CHUNK_SECONDS : HEARTBEAT_WAIT_CHUNK_SECONDS),
     CLI_WAIT_CHUNK_SECONDS,
   );
   let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown', matched: false }));
@@ -394,7 +395,7 @@ export async function waitForRuns(
         remainingMs,
         deadline,
         consecutiveFailures,
-        singleHold: options.singleHold === true,
+        singleHold,
         signal: options.signal,
       });
       if (attempt.kind === 'timed-out') return timedOut();
@@ -408,7 +409,7 @@ export async function waitForRuns(
       if (chunk.done) {
         return { exitCode: waitExitCode(entries, options.mode), for: [...chunk.for], runs: entries, timedOut: false };
       }
-      if (options.singleHold) return timedOut();
+      if (singleHold) return timedOut();
     }
   } finally {
     if (heartbeat !== undefined) clearInterval(heartbeat);

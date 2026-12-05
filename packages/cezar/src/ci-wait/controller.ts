@@ -224,8 +224,11 @@ export function ciToolRoutes(capabilities: Map<string, Capability>) {
       const input = c.req.valid('json');
       try {
         const handler = capability.tools?.[tool.name];
-        const result = handler ? await handler(input, capability.lifetime.signal) : await tool.handle(capability, input, capability.lifetime.signal);
-        if (!tool.committedReceipt) capability.lifetime.signal.throwIfAborted();
+        const signal = !handler && tool.name === 'task_wait'
+          ? AbortSignal.any([capability.lifetime.signal, c.req.raw.signal])
+          : capability.lifetime.signal;
+        const result = handler ? await handler(input, signal) : await tool.handle(capability, input, signal);
+        if (!tool.committedReceipt) signal.throwIfAborted();
         return c.json(result);
       } catch (error) {
         return capability.lifetime.signal.aborted

@@ -616,6 +616,7 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
           ...(args.for !== undefined ? { for: args.for } : {}),
           timeoutMs: timeoutSeconds * 1_000,
           ...(options.holdSeconds !== undefined ? { holdSeconds: options.holdSeconds } : {}),
+          singleHold: true,
           signal,
         });
         return {
