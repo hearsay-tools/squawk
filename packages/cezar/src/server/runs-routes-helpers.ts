@@ -107,8 +107,9 @@ export function handoffFallbackCommand(cwd: string, command: string, env: Record
 export async function requireRunControl(c: Context<ProjectApiEnv>, next: Next) {
   if (isTaskActor(c.get('actor'))) return next();
   const id = c.req.param('id');
-  if (c.req.method === 'GET' || c.req.method === 'HEAD' || id === undefined) return next();
-  const { store, manager } = c.get('project');
+  const project = c.get('project');
+  if (c.req.method === 'GET' || c.req.method === 'HEAD' || id === undefined || !project) return next();
+  const { store, manager } = project;
   if (store.claims.runOwnership(id) === 'orphaned') {
     const stop = c.req.method === 'POST' && c.req.path.endsWith('/cancel');
     if (await manager.adoptOrphanedRun(id, { stop }) && stop && store.getRun(id)?.status === 'cancelled') c.set('stoppedOnAdoption', true);

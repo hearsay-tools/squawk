@@ -1,5 +1,5 @@
 // real-clock: exercises real loopback HTTP fetch, git worktrees, and holdTaskWait timers
-import '../delegation/task-spawn.testkit.ts';
+import '../features/workers/task-spawn.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import '../features/webhooks/capability.testkit.ts';
@@ -18,7 +18,7 @@ import { makeHumanWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@op
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../core/runner-registry.ts';
 import { CoreSessionController } from '../core/session-controller.ts';
-import { workspaceKinds } from '../delegation/workspace-kinds.ts';
+import { workspaceKinds } from '../features/workers/workspace-kinds.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';

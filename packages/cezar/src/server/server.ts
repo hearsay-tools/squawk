@@ -6,8 +6,7 @@ import { createActivityRoutes, type ActivityServerDeps } from './activity-routes
 import { createRunnersRoutes } from './runners-routes.ts';
 import type { Home } from '../home/home.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts, type WorkspaceProjects } from './workspace-projects.ts';
-import { type WorkerCleanupFactory } from '../delegation/service.ts';
-import type { DelegationController } from '../delegation/provision.ts';
+import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,8 +84,8 @@ export interface ServerDeps extends ActivityServerDeps {
   projectForge?: ProjectForgeResolver;
   /** CLI lifetime ownership, shared with secondary project contexts. */
   ownership?: CockpitOwnership;
-  /** Same-process optional private listener; attached to managers before recovery. Without it, `workerCleanup` lets the fallback service destroy workers. */
-  delegation?: DelegationController; sessionController?: CoreSessionController; workerCleanup?: WorkerCleanupFactory;
+  /** Same-process optional private loopback session controller; attached to managers before recovery. */
+  sessionController?: CoreSessionController; workerCleanup?: TaskCleanupFactory;
   /** Boot project root. Absent when the server starts with `--no-project`. */
   repoRoot?: string | undefined;
   /** Boot project run store. Required whenever `repoRoot` is set. */
@@ -837,7 +836,7 @@ export function createApp(deps: ServerDeps) {
   const runsRoutes = createRunsRoutes({
     home: deps.home,
     projectForge: resolveProjectForge,
-    delegation: deps.delegation, sessionController: deps.sessionController,
+    sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
     previewHost: deps.previewHost,
     capabilities,

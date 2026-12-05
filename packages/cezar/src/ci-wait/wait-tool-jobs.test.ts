@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import './tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { createHash } from 'node:crypto';

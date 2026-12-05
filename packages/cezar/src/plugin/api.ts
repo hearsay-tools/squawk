@@ -4,15 +4,18 @@
  * stages each call. When setup ends without an error and every staged entry passes the checks
  * its live registry applies, all entries commit. Otherwise nothing commits and the error throws.
  */
+import { checkActivityRequestReaderRegistration, registerActivityRequestReader, type ActivityRequestReaderDefinition } from '../core/activity-requests-registry.ts';
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCapabilityRegistration, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
+import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
 import { checkLiveTopicRegistration, registerLiveTopic, type LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import { checkServerHookRegistration, registerServerHook, type ServerHookDefinition } from '../core/server-hook-registry.ts';
+import { checkSessionRouteRegistration, registerSessionRoute, type SessionRouteDefinition } from '../core/session-route-registry.ts';
 import { checkTaskSpawnGateRegistration, registerTaskSpawnGate, type TaskSpawnGateDefinition } from '../core/task-spawn-registry.ts';
 import type { RunnerDefinition } from '../core/runner-definition.ts';
 import { checkRunnerRegistration, registerRunner } from '../core/runner-registry.ts';
@@ -42,6 +45,12 @@ export interface SquawkPluginApi {
   registerCompletionObligation(obligation: CompletionObligationDefinition): void;
   /** Add a task-spawn gate checked when a task actor calls `POST /runs`. */
   registerTaskSpawnGate(gate: TaskSpawnGateDefinition): void;
+  /** Add an Activity request reader (open/closed requests shown in the live Activity view). */
+  registerActivityRequestReader(reader: ActivityRequestReaderDefinition): void;
+  /** Mount a loopback-only feature route group on `CoreSessionController`. */
+  registerSessionRoute(route: SessionRouteDefinition): void;
+  /** Attach a per-project participant to `FamilyReconciler`. */
+  registerFamilyReconcileParticipant(participant: FamilyReconcileParticipantDefinition): void;
   onRunLifecycle(handlers: RunLifecycleHandlers): void;
 }
 
@@ -102,6 +111,15 @@ const completionObligations: KeyedTable<CompletionObligationDefinition> = {
 const taskSpawnGates: KeyedTable<TaskSpawnGateDefinition> = {
   name: 'Task spawn gates', key: value => value.id, check: checkTaskSpawnGateRegistration, commit: registerTaskSpawnGate,
 };
+const activityRequestReaders: KeyedTable<ActivityRequestReaderDefinition> = {
+  name: 'Activity request readers', key: value => value.id, check: checkActivityRequestReaderRegistration, commit: registerActivityRequestReader,
+};
+const sessionRoutes: KeyedTable<SessionRouteDefinition> = {
+  name: 'Session routes', key: value => value.id, check: checkSessionRouteRegistration, commit: registerSessionRoute,
+};
+const familyReconcileParticipants: KeyedTable<FamilyReconcileParticipantDefinition> = {
+  name: 'Family reconcile participants', key: value => value.id, check: checkFamilyReconcileParticipantRegistration, commit: registerFamilyReconcileParticipant,
+};
 
 /** What one plugin's setup staged, in call order per registry. */
 interface StagedPlugin {
@@ -118,6 +136,9 @@ interface StagedPlugin {
   launchParts: LaunchPartDefinition[];
   completionObligations: CompletionObligationDefinition[];
   taskSpawnGates: TaskSpawnGateDefinition[];
+  activityRequestReaders: ActivityRequestReaderDefinition[];
+  sessionRoutes: SessionRouteDefinition[];
+  familyReconcileParticipants: FamilyReconcileParticipantDefinition[];
   removalSlots: Array<Partial<RunSlots>>;
   lifecycle: RunLifecycleHandlers[];
 }
@@ -165,6 +186,15 @@ function checkStagedHttpPaths(routes: readonly HttpRouteDefinition[]): void {
   }
 }
 
+function checkStagedSessionPrefixes(routes: readonly SessionRouteDefinition[]): void {
+  const owners = new Map<string, SessionRouteDefinition>();
+  for (const route of routes) {
+    const owner = owners.get(route.prefix);
+    if (owner && owner !== route) throw new Error(`Session routes: the plugin registers prefix '${route.prefix}' twice.`);
+    owners.set(route.prefix, route);
+  }
+}
+
 function checkStaged(staged: StagedPlugin): void {
   checkKeyed(runners, staged.runners);
   checkKeyed(tools, staged.tools);
@@ -181,6 +211,10 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(launchParts, staged.launchParts);
   checkKeyed(completionObligations, staged.completionObligations);
   checkKeyed(taskSpawnGates, staged.taskSpawnGates);
+  checkKeyed(activityRequestReaders, staged.activityRequestReaders);
+  checkKeyed(sessionRoutes, staged.sessionRoutes);
+  checkStagedSessionPrefixes(staged.sessionRoutes);
+  checkKeyed(familyReconcileParticipants, staged.familyReconcileParticipants);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
     if (typeof handlers !== 'object' || handlers === null) throw new Error('Run lifecycle listeners: handlers must be an object.');
@@ -202,6 +236,9 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.launchParts) launchParts.commit(value);
   for (const value of staged.completionObligations) completionObligations.commit(value);
   for (const value of staged.taskSpawnGates) taskSpawnGates.commit(value);
+  for (const value of staged.activityRequestReaders) activityRequestReaders.commit(value);
+  for (const value of staged.sessionRoutes) sessionRoutes.commit(value);
+  for (const value of staged.familyReconcileParticipants) familyReconcileParticipants.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
 }
@@ -226,6 +263,9 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerLaunchPart: stage(staged.launchParts),
     registerCompletionObligation: stage(staged.completionObligations),
     registerTaskSpawnGate: stage(staged.taskSpawnGates),
+    registerActivityRequestReader: stage(staged.activityRequestReaders),
+    registerSessionRoute: stage(staged.sessionRoutes),
+    registerFamilyReconcileParticipant: stage(staged.familyReconcileParticipants),
     onRunLifecycle: stage(staged.lifecycle),
   };
 }
@@ -247,6 +287,9 @@ export interface PluginContributions {
   launchParts: string[];
   completionObligations: string[];
   taskSpawnGates: string[];
+  activityRequestReaders: string[];
+  sessionRoutes: string[];
+  familyReconcileParticipants: string[];
 }
 
 function contributions(staged: StagedPlugin): PluginContributions {
@@ -266,6 +309,9 @@ function contributions(staged: StagedPlugin): PluginContributions {
     launchParts: staged.launchParts.map(value => value.id),
     completionObligations: staged.completionObligations.map(value => value.id),
     taskSpawnGates: staged.taskSpawnGates.map(value => value.id),
+    activityRequestReaders: staged.activityRequestReaders.map(value => value.id),
+    sessionRoutes: staged.sessionRoutes.map(value => value.id),
+    familyReconcileParticipants: staged.familyReconcileParticipants.map(value => value.id),
   };
 }
 
@@ -276,7 +322,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

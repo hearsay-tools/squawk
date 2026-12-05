@@ -164,7 +164,7 @@ export function formatHoldNoticeText(input: {
     `${SUPERVISOR_NOTICE_PREFIX}your worker ${input.workerRunId} hit a ${kind} and is on hold until ${input.resumeAt}. Your wait ${input.waitId} stays open; this message closes no wait.`,
     ...(detail === undefined ? [] : [`Error: ${detail}`]),
     ...(settings.length ? [`Current settings: ${settings.join(', ')}.`] : []),
-    commandText(`Wait for automatic resume, inspect with cez worker inspect ${input.workerRunId}, or resume now with cez worker resume ${input.workerRunId} '<instruction>' --id <new-message-UUID> [--model <model>] [--effort <level>].`),
+    commandText(`Wait for automatic resume, inspect with cez worker inspect ${input.workerRunId}, or resume now with cez worker resume ${input.workerRunId} '<instruction>' [--model <model>] [--effort <level>].`),
   ].join('\n');
 }
 

@@ -26,8 +26,8 @@ import { parseArgs } from 'node:util';
 import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
 import { benchAt as at, median, runSizes, withSeededStore } from './benchmark-store-fixture.ts';
-import { rootsAwaitingPeer } from '../src/delegation/conversations.ts';
 import type { RunRecord } from '../src/runs/store.ts';
+import { rootsAwaitingPeer } from '../src/runs/conversation-ledger.ts';
 
 export interface ConversationBenchOptions { roots: number; conversationShare: number; messages: number; rootKb: number; passes: number }
 export interface ConversationBenchRow { roots: number; conversations: number; awaiting: number; lookupMs: number; listMs: number }

@@ -1,0 +1,40 @@
+import type { RequestOutcome } from '@open-mercato/cezar-contract';
+import { uuidFrom } from '../../core/uuid-from.ts';
+import type { RunStore } from '../../runs/store.ts';
+import { historyDeleting } from '../../runs/task-rights.ts';
+import { projectConversationEvents } from './conversations.ts';
+
+/**
+ * Close any legacy pre-E5 `worker-question-routed` RequestOutcome when the asking task's pending
+ * ask is answered directly by an operator or closed unanswered (hearsay-tools/squawk#4779).
+ */
+export function closeLegacyRoutedQuestionOutcome(
+  store: RunStore,
+  runId: string,
+  askSeq: number,
+  reason: 'parent-stopped' | 'completed-without-reply',
+): void {
+  const run = store.getRun(runId);
+  if (run?.delegation?.role !== 'worker') return;
+  const rootId = run.delegation.parentRunId;
+  const root = store.getRun(rootId);
+  if (root?.delegation?.role !== 'root' || historyDeleting(root)) return;
+  const state = root.delegation.conversation;
+  if (!state) return;
+  const requestId = uuidFrom(`worker-question:${runId}:${askSeq}`);
+  if (!state.messages.some(message => message.id === requestId && !!message.question)) return;
+  if (state.outcomes.some(outcome => outcome.requestId === requestId)) return;
+  const status: RequestOutcome['status'] = reason === 'parent-stopped'
+    ? (root.status === 'failed' ? 'failed' : root.status === 'cancelled' || root.stopping ? 'cancelled' : 'completed-without-reply')
+    : 'completed-without-reply';
+  try {
+    store.commitConversation(rootId, {
+      ...state,
+      outcomes: [...state.outcomes, { requestId, status, observedAt: new Date().toISOString() }],
+    });
+    const updated = store.getRun(rootId);
+    if (updated) projectConversationEvents(store, updated);
+  } catch (error) {
+    console.warn(`[hsq] legacy routed question outcome not closed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}

@@ -18,10 +18,11 @@ import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import * as runners from '../core/runner-registry.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 import { openingInput } from '../core/skill-trigger.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
+import { coreWorkerWorkspacePort } from '../workspaces/core-workspace-port.testkit.ts';
 import { workerWorkflowHash } from '../core/execution-identity.ts';
 import { RunStore } from '../runs/store.ts';
 import { RunManager } from './run.ts';
@@ -369,6 +370,7 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
   });
 
   it('Continue of a --skill worker carries a native fallback and keeps extra-only delegationSettings', async () => {
+    manager.setWorkerWorkspaces(coreWorkerWorkspacePort);
     manager.setSkillCatalog(fixedSkillCatalog([{ id: WORKER_SKILL, name: WORKER_SKILL, scope: 'user',
       path: join(repoRoot, 'account-skills', WORKER_SKILL, 'SKILL.md') }]));
     const workflowDef = plannedWorkflow(skillTaskSteps(WORKER_SKILL));

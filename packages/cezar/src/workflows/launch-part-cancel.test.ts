@@ -1,6 +1,10 @@
 import { registerLaunchPart, sealLaunchParts } from '../core/launch-registry.ts';
 import { coreSessionCredentialLaunchPart } from '../core/session-credential-launch-part.ts';
-import { delegationInstructionsLaunchPart, DelegationController } from '../delegation/provision.ts';
+import { CoreSessionController, type SessionRunManager } from '../core/session-controller.ts';
+import { conversationsLaunchPart } from '../features/conversations/launch-part.ts';
+import { workersLaunchPart } from '../features/workers/launch-part.ts';
+import { projectPaths } from '../project-paths.ts';
+import { startTaskSessionController } from '../server/task-session-client.testkit.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
 import { fixtureRunner } from '../runners/fixture/definition.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -31,7 +35,8 @@ const blocking = vi.hoisted(() => ({
 }));
 
 registerLaunchPart(coreSessionCredentialLaunchPart);
-registerLaunchPart(delegationInstructionsLaunchPart);
+registerLaunchPart(workersLaunchPart);
+registerLaunchPart(conversationsLaunchPart);
 registerLaunchPart({
   id: 'test:blocking-after-credential',
   order: 50,
@@ -98,7 +103,7 @@ describe('core:session-credential launch part lifecycle', () => {
   let repoRoot: string;
   let store: RunStore;
   const credentialsList: CredentialRegistry[] = [];
-  const controllers: DelegationController[] = [];
+  const controllers: CoreSessionController[] = [];
 
   beforeEach(async () => {
     launched.length = 0;
@@ -262,16 +267,16 @@ describe('core:session-credential launch part lifecycle', () => {
 
   it('serves a headless run through the core loopback listener without a cockpit and revokes the token on close', async () => {
     holdSession = true;
-    const controller = await DelegationController.start();
+    const controller = await startTaskSessionController();
     controllers.push(controller);
-    expect(controller.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api\/v1\/delegation$/);
+    expect(controller.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api\/v1$/);
 
     const manager = createFixtureManager(store, repoRoot, {
       home: testHome(),
       semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }),
     });
     // No cockpit address set (headless `hsq run`).
-    controller.attachProject({ home: testHome(), id: 'headless', root: repoRoot, store, manager });
+    controller.attachProject({ home: testHome(), id: 'headless', root: repoRoot, dataDir: projectPaths(repoRoot).write, store, manager: manager as unknown as SessionRunManager });
 
     try {
       const run = manager.startRun(WORKFLOW, { task: 'headless task', runner: fixtureRunner.id, worktree: false });
@@ -283,10 +288,10 @@ describe('core:session-credential launch part lifecycle', () => {
       const token = spec.env?.HSQ_DELEGATION_TOKEN;
       expect(token).toBeTypeOf('string');
       expect(spec.restrictCrossSessionMessaging).toBe(true);
-      expect(spec.systemPrompt).toContain('Owned workers are available');
+      expect(spec.systemPrompt).toContain('Use Squawk workers for work that needs its own worktree');
 
       // Real HTTP request to the private loopback listener authenticates while the session is open.
-      const live = await fetch(`${controller.url}/list`, { headers: { Authorization: `Bearer ${token}` } });
+      const live = await fetch(`${controller.url}/runs`, { headers: { Authorization: `Bearer ${token}` } });
       expect(live.status).toBe(200);
 
       pendingSessions.shift()!.resolve();
@@ -296,7 +301,7 @@ describe('core:session-credential launch part lifecycle', () => {
         expect(store.getRun(run.id)?.status).toBe(RUN_STATUS.done);
       }, { timeout: 15_000 });
 
-      const afterClose = await fetch(`${controller.url}/list`, { headers: { Authorization: `Bearer ${token}` } });
+      const afterClose = await fetch(`${controller.url}/runs`, { headers: { Authorization: `Bearer ${token}` } });
       expect(afterClose.status).toBe(401);
     } finally {
       manager.dispose();
@@ -305,7 +310,7 @@ describe('core:session-credential launch part lifecycle', () => {
 
   it('passes each step runner to launch parts across mixed-runner workflow steps and rotates credentials', async () => {
     holdSession = true;
-    const controller = await DelegationController.start();
+    const controller = await CoreSessionController.start();
     controllers.push(controller);
     const manager = createFixtureManager(store, repoRoot, {
       home: testHome(),
@@ -318,7 +323,7 @@ describe('core:session-credential launch part lifecycle', () => {
       handlersByLaunch.push(h);
       return h;
     });
-    controller.attachProject({ home: testHome(), id: 'mixed', root: repoRoot, store, manager });
+    controller.attachProject({ home: testHome(), id: 'mixed', root: repoRoot, dataDir: projectPaths(repoRoot).write, store, manager: manager as unknown as SessionRunManager });
     const mixedWorkflow: WorkflowDef = {
       name: 'mixed-runners',
       source: 'built-in',
@@ -365,7 +370,7 @@ describe('core:session-credential launch part lifecycle', () => {
   });
 
   it('issues a fresh credential when reviving a queued continuation across restart', async () => {
-    const controller = await DelegationController.start();
+    const controller = await CoreSessionController.start();
     controllers.push(controller);
     const run = store.createRun({
       title: 'queued-cont', task: 'initial', workflow: WORKFLOW.name, runner: fixtureRunner.id,
@@ -385,7 +390,7 @@ describe('core:session-credential launch part lifecycle', () => {
       home: testHome(),
       semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }),
     });
-    controller.attachProject({ home: testHome(), id: 'revive', root: repoRoot, store, manager });
+    controller.attachProject({ home: testHome(), id: 'revive', root: repoRoot, dataDir: projectPaths(repoRoot).write, store, manager: manager as unknown as SessionRunManager });
 
     try {
       await manager.recover();

@@ -3,7 +3,6 @@ import { RunnerSkillCatalog } from './core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from './core/host-skill-catalog.ts';
 import { createHostDiscovery } from './discovery/catalog.ts';
 import { CoreSessionController } from './core/session-controller.ts';
-import { DelegationController } from './delegation/provision.ts';
 import { projectPaths } from './project-paths.ts';
 import type { TaskCleanupFactory } from './workspaces/task-cleanup.ts';
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
@@ -30,7 +29,7 @@ export type TaskAccess = { allowWorkers: boolean; allowMessaging: boolean };
 export const defaultHeadlessDeps = {
   loadWorkflows, ProviderAuthService, providersRequiredByWorkflow, loadConfig,
   providerAuthChecksDisabled, loadWorkspaceConfig, unavailableProviderMessage,
-  applyProviderEnablement, CoreSessionController, DelegationController, createHostDiscovery,
+  applyProviderEnablement, CoreSessionController, createHostDiscovery,
   forwardToSessionGroups, ProviderRuntimeAuthObserver, WorkspaceSemaphore, RunManager,
   createRunner, process, console,
 };
@@ -101,10 +100,9 @@ export async function runHeadless(
   const discovery = deps.createHostDiscovery(repoRoot, providerAuth, home);
   const sessionController = await deps.CoreSessionController.start({
     cleanup: deps.workerCleanup,
+    discovery,
     buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup)),
   });
-  const delegation = await deps.DelegationController.start(deps.workerCleanup, sessionController);
-  delegation.service.setDiscovery(discovery);
   // Agent sessions lead their own process groups (hearsay-tools/cezarion#890): pass Ctrl-C and
   // SIGTERM on, then end by the same signal, as this process did before it had a handler.
   const forward = (signal: NodeJS.Signals) => {
@@ -137,7 +135,6 @@ export async function runHeadless(
       manager,
       home,
     });
-    delegation.attachProject({ id: 'headless', root: repoRoot, store, manager, home });
 
     subscriptions.push(store.lifecycle.subscribe({ 'run.event': ({ event }) => printHeadlessEvent(event, deps.console) }));
 
@@ -159,11 +156,7 @@ export async function runHeadless(
   } finally {
     deps.process.off('SIGINT', onSigint); deps.process.off('SIGTERM', onSigterm); deps.process.off('SIGHUP', onSighup);
     try {
-      try {
-        await delegation.close();
-      } finally {
-        await sessionController.close();
-      }
+      await sessionController.close();
     } finally {
       // A slow GitHub child must not keep a completed headless task alive. Any handle that
       // already arrived has repaired the store; an unfinished lookup remains unknown.

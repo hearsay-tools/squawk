@@ -31,7 +31,7 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { cleanupCheckpoint, seedSettledFamily } from './delegation-reconcile.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
+import { attachConversationReconciler } from '../features/conversations/conversation-reconciler.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 

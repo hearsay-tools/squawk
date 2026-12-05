@@ -11,13 +11,14 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { serve, type ServerType } from '@hono/node-server';
 import type { AddressInfo } from 'node:net';
-import { DelegationController } from '../delegation/provision.ts';
+import type { CoreSessionController, SessionRunManager } from '../core/session-controller.ts';
 import '../core/created-runners.testkit.ts';
-import { fixture } from '../delegation/service.testkit.ts';
+import { fixture } from '../features/workers/service.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from '../delegation/routes.ts';
-import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
+import { projectPaths } from '../project-paths.ts';
+import { startTaskSessionController } from '../server/task-session-client.testkit.ts';
+import { applyProviderEnablement } from '../core/provider-availability.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
 import { createApp } from '../server/server.ts';
@@ -27,8 +28,9 @@ sealTestRunners(claudeRunner, codexRunner, piRunner);
 
 describe('cez discover', () => {
   let f: ReturnType<typeof fixture>;
-  let privateTransport: SessionTransport;
+  let controller: CoreSessionController;
   let privateUrl: string;
+  let privateToken: string;
   let server: ServerType;
   let origin: string;
   let output: string[];
@@ -39,20 +41,26 @@ describe('cez discover', () => {
       { id: 'unknown-efforts', label: 'Unknown', description: '' },
       { id: 'no-efforts', label: 'None', description: '', effortLevels: [] },
     ] } } });
-    // createApp must wire the very same catalog into the private controller.
-    const app = createApp({ home: testHome(), repoRoot: f.root, store: f.store, manager: f.manager, version: 'test', modelCatalog: models, providerAuth: connectedProviderAuth(), delegation: Object.assign(new DelegationController(), { service: f.service }) });
+    const providerAuth = connectedProviderAuth();
+    controller = await startTaskSessionController({
+      home: testHome(),
+      modelCatalog: models,
+      providerStatus: async () => applyProviderEnablement(await providerAuth.status(), []),
+    });
+    controller.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
+    privateUrl = controller.url!;
+    privateToken = controller.credentials.issue('project', f.parent.id, randomUUID());
+    const app = createApp({ home: testHome(), repoRoot: f.root, store: f.store, manager: f.manager, version: 'test', modelCatalog: models, providerAuth, sessionController: controller });
     server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
     await new Promise<void>(resolve => server.once('listening', resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    privateTransport = await startSessionTransport();
-    privateUrl = privateTransport.mount(DELEGATION_ROUTE_PREFIX, createDelegationRoutes(f.service, f.credentials)).url;
   });
   afterEach(async () => {
-    await privateTransport?.close();
+    await controller?.close();
     if (server) { if ('closeAllConnections' in server) server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs();
   });
-  const env = () => ({ CEZ_DELEGATION_URL: privateUrl, CEZ_DELEGATION_TOKEN: f.token });
+  const env = () => ({ CEZ_DELEGATION_URL: privateUrl, CEZ_DELEGATION_TOKEN: privateToken });
   const run = (args: string[], environment: NodeJS.ProcessEnv = {}) => runDiscoverCommand(args, environment, { stdout: line => output.push(line), discover: async () => ({ origin, projectId: 'default', api: `${origin}/api/v1/p/default` }) });
   const last = () => JSON.parse(output.at(-1)!);
   it('gives operators and parents the same model rows, preserving unknown versus empty effort metadata', async () => {
@@ -89,7 +97,7 @@ describe('cez discover', () => {
   // hearsay-tools/squawk#3819: discovery goes with the spawn grant, so a running worker that may start a worker has it.
   it('answers a running worker that holds a spawn grant, and refuses one that holds none even though the public cockpit is reachable', async () => {
     const { workerId } = await f.service.spawn(f.caller, { task: 'child', baseline: 'HEAD', requestId: randomUUID() });
-    const token = f.credentials.issue('project', workerId, randomUUID());
+    const token = controller.credentials.issue('project', workerId, randomUUID());
     setRunStatus(f.store, workerId, RUN_STATUS.running);
     expect(await run(['runners'], { ...env(), CEZ_DELEGATION_TOKEN: token })).toBe(0);
     const { spawnGrant: _grant, ...ungranted } = f.store.getRun(workerId)!.delegation as Record<string, unknown>;

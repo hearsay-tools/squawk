@@ -1,10 +1,11 @@
+import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CredentialRegistry } from '../core/session-credentials.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { eventCheckpoint, manager, restart, root, semaphore, store, until, waitOf, work } from './worker-wait-claude.testkit.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';

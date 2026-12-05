@@ -1,3 +1,4 @@
+import '../features/conversations/activity-requests.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { AttentionRung } from '@open-mercato/cezar-contract';

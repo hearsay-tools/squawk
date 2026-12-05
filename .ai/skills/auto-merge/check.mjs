@@ -72,7 +72,7 @@ export const NEVER = [
     '{.agents,.claude,.codex,.cursor,.opencode}/**',
   ] },
   { why: 'prompt text that ships', source: true, globs: [
-    'packages/cezar/src/{handoff,planner}.ts', 'packages/cezar/src/delegation/provision.ts',
+    'packages/cezar/src/{handoff,planner}.ts', 'packages/cezar/src/features/{workers,conversations}/launch-part.ts',
     'packages/cezar/src/features/automations/prompts.ts', 'packages/cezar/src/task-files/lifecycle.ts',
     'packages/cezar/src/runs/auto-name.ts', 'packages/cezar/src/ci-wait/tools.ts',
   ] },
@@ -91,7 +91,7 @@ export const NEVER = [
     'packages/cezar/src/agent-config/**',
     'packages/cezar/src/core/{secret-redaction,agent-env,shell-env,provider-auth,agent-profiles,codex-permissions,opencode-permissions,codex-approvals}.ts',
     'packages/cezar/src/workspace/{agent-accounts,agent-profiles}.ts',
-    'packages/cezar/src/delegation/{credentials,execution-identity,policy}.ts', 'packages/cezar/src/workflows/types.ts',
+    'packages/cezar/src/core/{session-credentials,execution-identity,task-actor-policy}.ts', 'packages/cezar/src/workflows/types.ts',
     'packages/cezar/src/server-install/**',
     'packages/cezar/src/{skills-remote,install-as-command}.ts',
     'packages/web/src/api/agent-accounts.ts',
@@ -100,7 +100,7 @@ export const NEVER = [
   { why: 'stored state or deletion', source: true, globs: [
     'packages/cezar/src/runs/{run-database,run-row,raw-record,legacy-index,store-open-error,run-claims,retention,agent-tmpdir-removal}.ts',
     'packages/cezar/src/workspace/{migrations,config}.ts', 'packages/cezar/src/paths.ts',
-    'packages/cezar/src/{git-worktree-release,autosave-cleanup}.ts', 'packages/cezar/src/delegation/{scratch-cleanup,workspace}.ts',
+    'packages/cezar/src/{git-worktree-release,autosave-cleanup}.ts', 'packages/cezar/src/runs/scratch-cleanup.ts', 'packages/cezar/src/workspaces/workspace.ts',
   ] },
 ]
 

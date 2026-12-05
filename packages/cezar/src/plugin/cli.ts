@@ -13,6 +13,7 @@ const CONTRIBUTION_LABELS: ReadonlyArray<[keyof PluginContributions, string]> = 
   ['waitKinds', 'wait kinds'], ['stepKinds', 'step kinds'],
   ['removalSlots', 'removal slots'], ['runLifecycleListeners', 'run lifecycle listeners'],
   ['launchParts', 'launch parts'], ['completionObligations', 'completion obligations'], ['taskSpawnGates', 'task spawn gates'],
+  ['activityRequestReaders', 'activity request readers'], ['sessionRoutes', 'session routes'], ['familyReconcileParticipants', 'family reconcile participants'],
 ];
 
 function contributionLines(contributions: PluginContributions): string[] {

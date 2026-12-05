@@ -43,7 +43,7 @@ it('advertises a registered plugin kind and its fields in the sealed squawk_wait
   await deployRuntime();
   const { flatWaitInputSchema } = await import('../../ci-wait/tool-catalog.ts');
   const schema = flatWaitInputSchema();
-  expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'request', 'timer', 'process', 'deploy'] });
+  expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'timer', 'process', 'deploy'] });
   expect(schema.properties.environment).toEqual({ type: 'string', description: 'kind "deploy": the environment whose rollout ends the wait.' });
 });
 

@@ -36,7 +36,8 @@ describe('removal slot boot in process entries', async () => {
 
   it('boots the benchmarks through prepareBenchmarkRuntime(), which registers and seals the slots', () => {
     const entry = processEntries(repoRoot).find(({ path }) => path === BENCHMARK_RUNTIME)!;
-    expect(sealsSlots({ entry, calls: startupCalls(readFileSync(join(repoRoot, entry.path), 'utf8'), ['prepareBenchmarkRuntime']) })).toBe(true);
+    const calls = startupCalls(readFileSync(join(repoRoot, entry.path), 'utf8'), ['prepareBenchmarkRuntime']);
+    expect(sharedBoot({ entry, closure: new Set(), calls }) === 'boot' || sealsSlots({ entry, calls })).toBe(true);
   });
 });
 
@@ -44,7 +45,12 @@ describe('removal slot boot in process entries', async () => {
 // test, not a process entry, so the inventory does not hold it.
 it('the packaged delegation test seals the built-in removal slots before it admits workers', () => {
   const source = readFileSync(join(repoRoot, 'packages/cezar/test/e2e/delegation.test.ts'), 'utf8');
-  const slots = moduleLoads(source).filter(load => load.names.join() === 'registerBuiltInRunSlots,sealBuiltInRunSlots');
-  expect(slots.some(({ form, specifier }) => (form === 'import-url' || form === 'load') && specifier === 'built-in-run-slots.js')).toBe(true);
-  expect(source).toMatch(/^ {4}registerBuiltInRunSlots\(\);\n {4}sealBuiltInRunSlots\(\);$/m);
+  const boots = moduleLoads(source).some(
+    ({ form, specifier, names }) => (form === 'import-url' || form === 'load') && specifier === 'boot.js' && names.includes('bootRuntime'),
+  ) && /^ {4}await bootRuntime\(\);$/m.test(source);
+  const slots = moduleLoads(source).some(
+    ({ form, specifier, names }) => (form === 'import-url' || form === 'load') && specifier === 'built-in-run-slots.js'
+      && names.join() === 'registerBuiltInRunSlots,sealBuiltInRunSlots',
+  ) && /^ {4}registerBuiltInRunSlots\(\);\n {4}sealBuiltInRunSlots\(\);$/m.test(source);
+  expect(boots || slots).toBe(true);
 });

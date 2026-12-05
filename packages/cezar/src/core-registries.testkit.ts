@@ -1,7 +1,10 @@
 import './core-tools.testkit.ts';
 import { sealRunSlots } from './runs/removal-slots.ts';
+import { activityRequestReadersSealed, sealActivityRequestReaders } from './core/activity-requests-registry.ts';
 import { sealCapabilities } from './core/capability-registry.ts';
 import { completionObligationsSealed, sealCompletionObligations } from './core/completion-obligation-registry.ts';
+import { familyReconcileParticipantsSealed, sealFamilyReconcileParticipants } from './core/family-reconcile-registry.ts';
+import { sealSessionRoutes, sessionRoutesSealed } from './core/session-route-registry.ts';
 import { sealTaskSpawnGates, taskSpawnGatesSealed } from './core/task-spawn-registry.ts';
 import { forgesSealed, sealForges } from './core/forge-registry.ts';
 import { sealTaskFileKinds, taskFileKindsSealed } from './task-files/kind.ts';
@@ -44,5 +47,11 @@ if (!forgesSealed()) sealForges();
 if (!completionObligationsSealed()) sealCompletionObligations();
 
 if (!taskSpawnGatesSealed()) sealTaskSpawnGates();
+
+if (!activityRequestReadersSealed()) sealActivityRequestReaders();
+
+if (!sessionRoutesSealed()) sealSessionRoutes();
+
+if (!familyReconcileParticipantsSealed()) sealFamilyReconcileParticipants();
 
 if (!taskFileKindsSealed()) sealTaskFileKinds();

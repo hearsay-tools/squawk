@@ -1,3 +1,4 @@
+import '../../features/conversations/boot.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -6,7 +6,7 @@
  */
 import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
-import { productEnvEntries } from './product-env.ts';
+import { productEnv, productEnvEntries } from './product-env.ts';
 import { createKeyedRegistry } from './registry.ts';
 
 /** Launch-part id that owns the core session credential env keys. */
@@ -210,4 +210,22 @@ export async function resolveLaunchParts(
     if (contribution?.restrictCrossSessionMessaging) restrictCrossSessionMessaging = true;
   }
   return { env, prompts, restrictCrossSessionMessaging, revokeAll: cleanup.revokeAll };
+}
+
+/** Build a prompt-only launch part gated on a valid run snapshot and an active session URL. */
+export function sessionPromptLaunchPart(
+  id: string,
+  order: number,
+  render: (run: LaunchRunSnapshot, runner: string | undefined, hasToken: boolean) => string,
+): LaunchPartDefinition {
+  return {
+    id,
+    order,
+    contribute(context) {
+      const run = context.run;
+      if (!run || run.delegationRole === 'invalid') return undefined;
+      if (!productEnv('DELEGATION_URL', context.env)) return undefined;
+      return { prompt: render(run, context.runner ?? run.runner, Boolean(productEnv('DELEGATION_TOKEN', context.env))) };
+    },
+  };
 }

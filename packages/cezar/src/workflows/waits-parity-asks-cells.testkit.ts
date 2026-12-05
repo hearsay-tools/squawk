@@ -14,7 +14,7 @@ import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.test
 import { until, store, manager, root, toolGenerationOf, terminal, semaphore } from './worker-wait-core.testkit.ts';
 import { QUICK_TASK_WORKFLOW, workflowDefSchema } from './types.ts';
 import { pendingAskOf } from '@open-mercato/cezar-contract/pending-ask';
-import { NO_WAIT_NUDGE, AUTONOMOUS_NUDGE } from './turn-end.ts';
+import { noWaitNudge, AUTONOMOUS_NUDGE } from './turn-end.ts';
 import { messagesPrompt } from './monitoring-turn.testkit.ts';
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { PROSE_HUMAN_GATE } from '../runs/transcript-facts.ts';
@@ -153,7 +153,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       delete process.env.CEZ_MOCK_NUDGE_REPLY;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined);
-      expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(1);
+      expect(prompted(runner, noWaitNudge())).toHaveLength(1);
       expect(turnEnds(run.id)).toBe(2);
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE))).toHaveLength(1);
       const wait = await expectHumanWaitAnswered(run.id, 'squawk_ask');
@@ -265,7 +265,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       const proseGates = () => store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && event.code === PROSE_HUMAN_GATE);
       await until(() => gated(run.id) || proseGates().length > 0);
       expect(proseGates()).toEqual([]);
-      expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(1);
+      expect(prompted(runner, noWaitNudge())).toHaveLength(1);
       expect(humanOpen(run.id)).toMatchObject([{ via: WAIT_VIA['no-wait'], source: WAIT_SOURCE.cezar }]);
       // Beside a timer it raises no gate either: the run parks on the agent's timer.
       expect(manager.sendMessage(run.id, [{ type: 'text', text: `${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u17' })} ${thenSay('Should I use Vitest?')}` }])).toBe(true);
@@ -283,7 +283,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES - 2 });
       await until(() => gated(run.id));
       expect(prompted(runner, AUTONOMOUS_NUDGE)).toHaveLength(2);
-      expect(prompted(runner, NO_WAIT_NUDGE)).toEqual([]);
+      expect(prompted(runner, noWaitNudge())).toEqual([]);
       expect(humanOpen(run.id)).toMatchObject([{ kind: WAIT_KIND.human, via: WAIT_VIA.budget, source: WAIT_SOURCE.cezar, phase: WAIT_PHASE.open }]);
       expect(store.getRun(run.id)?.automaticWakes).toBe(MAX_AUTO_CONTINUES);
       expect(deriveAttention(store.getRun(run.id)!).label).toBe('needs you');

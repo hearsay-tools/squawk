@@ -16,9 +16,6 @@ import { NO_BOOT_PROJECT_ERROR, ProjectContextError, ProjectContexts, type Proje
 type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'previewHost' | 'projectForge' | 'toolActivity' | 'home' | 'serverHooks'> & {
   /** Every project's manager builds runners the way the boot manager does, when a boot manager exists. */
   manager?: Pick<NonNullable<ServerDeps['manager']>, 'createRunner'> | undefined;
-  delegation?: Pick<NonNullable<ServerDeps['delegation']>, 'attachProject'> & {
-    service: Pick<NonNullable<ServerDeps['delegation']>['service'], 'armDestroyRetries'>;
-  };
   sessionController?: Pick<NonNullable<ServerDeps['sessionController']>, 'attachProject' | 'armDestroyRetries'> | undefined;
 };
 
@@ -48,7 +45,7 @@ export function createWorkspaceProjectContexts(
         store: project.store,
       }, { serverHooks: deps.serverHooks });
       options.addressManager?.(project);
-      const detachSession = deps.sessionController?.attachProject({
+      return deps.sessionController?.attachProject({
         home: project.home,
         id: project.id,
         root: project.root,
@@ -56,17 +53,9 @@ export function createWorkspaceProjectContexts(
         store: project.store,
         manager: project.manager,
       });
-      const detachDelegation = deps.delegation?.attachProject(project);
-      if (!detachSession) return detachDelegation;
-      if (!detachDelegation) return detachSession;
-      return () => {
-        detachDelegation();
-        detachSession();
-      };
     },
     afterRecover: (project) => {
       deps.sessionController?.armDestroyRetries(project.id);
-      deps.delegation?.service.armDestroyRetries(project.id);
     },
   });
 }

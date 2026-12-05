@@ -10,6 +10,7 @@ import type { TaskWaitFor, TaskWaitRelation } from '@open-mercato/cezar-contract
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../runs/store.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from '../runs/task-capacity.ts';
+export { NO_SPAWN_GRANT };
 import {
   familyRecordOf,
   finishing,
@@ -108,10 +109,12 @@ const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
   POST: [
     /^\/runs$/,
     /^\/runs\/wait$/,
+    /^\/runs\/cancel-wait$/,
     /^\/runs\/[^/]+\/cancel$/,
     /^\/runs\/[^/]+\/messages$/,
     /^\/runs\/[^/]+\/continue$/,
     /^\/runs\/[^/]+\/result\/acknowledge$/,
+    /^\/discover$/,
   ],
   DELETE: [
     /^\/runs\/[^/]+$/,
@@ -178,7 +181,7 @@ export function authorizeTaskOperation(
   if (operation === 'steer' && (destroy || !['queued', 'running', 'waiting'].includes(target.status))) {
     const instruction = !destroy && !target.stopping && ['review', 'done', 'failed'].includes(target.status)
       ? (options.legacySteerHint
-          ? ` To resume it with a new instruction, run worker resume ${target.id} "<instruction>" --id <new-message-UUID>; use a new message ID.`
+          ? ` To resume it with a new instruction, run worker resume ${target.id} "<instruction>".`
           : ` To resume it with a new instruction, use continue on ${target.id}.`)
       : '';
     throw new DelegationPolicyError('incompatible_state', `Worker no longer accepts steering.${instruction}`);

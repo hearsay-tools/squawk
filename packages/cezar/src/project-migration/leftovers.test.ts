@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
-import { parentFileSnapshotPath, verifyWorkerContext } from '../delegation/context.ts';
+import { parentFileSnapshotPath, verifyWorkerContext } from '../features/workers/context.ts';
 import { ownedWorkflow, workerContextHash, workerWorkflowHash, readWorkerIdentity } from '../core/execution-identity.ts';
 import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { processStartToken } from '../core/process-stat.ts';

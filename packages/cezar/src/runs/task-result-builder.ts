@@ -27,6 +27,7 @@ import { isSafeGitRef } from '../git-refs.ts';
 import { DIFF_CAP } from '../git-worktree.ts';
 import { commandText } from '../home/command.ts';
 import { runDataDir } from '../legacy-runs.ts';
+import { projectPaths } from '../project-paths.ts';
 import { artifactContentPath, artifactDirectory, listArtifacts, readArtifact } from '../task-files/artifact-kind.ts';
 import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attachment-path.ts';
 import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-core.ts';
@@ -823,4 +824,36 @@ export async function readPublicTaskResult(
     ...(options.includeDiff === undefined ? {} : { includeDiff: options.includeDiff }),
     ...(options.maxChars === undefined ? {} : { maxChars: options.maxChars }),
   });
+}
+
+/** History deletion retains observation bytes, not attachment files or live Git refs. */
+export async function revalidateRetainedWorkerResult(
+  repoRoot: string,
+  previous: WorkerCollectedResult,
+  dataDir = projectPaths(repoRoot).write,
+): Promise<WorkerCollectedResult> {
+  return {
+    ...previous,
+    observedAt: new Date().toISOString(),
+    head: previous.head.state === 'available' ? { state: 'unavailable', reason: 'unverified', sha: previous.head.sha } : previous.head,
+    diff: previous.diff.state === 'available' ? { ...previous.diff, snapshotId: randomUUID() } : previous.diff,
+    artifacts: previous.artifacts.state !== 'available'
+      ? previous.artifacts
+      : {
+          ...previous.artifacts,
+          items: await Promise.all(previous.artifacts.items.map(async (item) => {
+            if (item.id.startsWith('published:')) {
+              const available = await readArtifact(artifactDirectory(dataDir, previous.workerId), previous.workerId, item.id.slice('published:'.length));
+              return available
+                ? { state: 'available' as const, id: item.id, path: item.path }
+                : { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
+            }
+            return resolveAttachmentPath(dataDir, previous.workerId, item.id)
+              ? { state: 'available' as const, id: item.id, path: item.path }
+              : existsSync(join(runDataDir(dataDir, previous.workerId), 'runs', `${previous.workerId}-images`, item.id))
+                ? { state: 'unavailable' as const, reason: 'unreadable' as const, id: item.id, path: item.path }
+                : { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
+          })),
+        },
+  };
 }

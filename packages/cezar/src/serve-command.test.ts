@@ -9,7 +9,7 @@ import { serveCommand, defaultServeDeps, type ServeDeps } from './serve-command.
 import { Home } from './home/home.ts';
 import { HostServerStoreError, claimHostServerStart, hostServerDbPath, markHostServerRunning } from './host-server-store.ts';
 import { testHome } from './home/test-home.testkit.ts';
-import type { WorkerCleanupFactory } from './delegation/service.ts';
+import type { TaskCleanupFactory as WorkerCleanupFactory } from './workspaces/task-cleanup.ts';
 
 type ManagerOptions = ConstructorParameters<ServeDeps['RunManager']>[2];
 
@@ -20,7 +20,6 @@ function fixture() {
   const store = { close: vi.fn() };
   const manager = {};
   const sessionController = { attachProject: vi.fn(), armDestroyRetries: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
-  const delegation = { attachProject: vi.fn(), service: { setDiscovery: vi.fn() }, close: vi.fn().mockResolvedValue(undefined) };
   const discovery = { models: {} };
   const preview = { close: vi.fn().mockResolvedValue(undefined) };
   const events = { emit: vi.fn() };
@@ -55,7 +54,6 @@ function fixture() {
     ToolActivityTracker: vi.fn(function () { return {}; }),
     RunManager: vi.fn(function (_store: unknown, _root: string, _opts: ManagerOptions) { return manager; }),
     CoreSessionController: { start: vi.fn(async () => sessionController) },
-    DelegationController: { start: vi.fn(async (_cleanup?: WorkerCleanupFactory) => delegation) },
     ProviderAuthService: vi.fn(function () { return {}; }),
     createHostDiscovery: vi.fn(() => discovery),
     WorkspaceEventBus: vi.fn(function () { return events; }),
@@ -87,18 +85,17 @@ function fixture() {
   const run = (openBrowser = false, bindHost: string | undefined = undefined) => {
     return serveCommand(home, '/repo', 0, openBrowser, bindHost, deps);
   };
-  return { home, ownership, semaphore, store, manager, sessionController, delegation, discovery, preview, events, listener, server, processStub, effects, deps, run };
+  return { home, ownership, semaphore, store, manager, sessionController, discovery, preview, events, listener, server, processStub, effects, deps, run };
 }
 
 describe('serveCommand', () => {
-  it('starts core session and delegation with worker cleanup, so a worker can be destroyed', async () => {
+  it('starts core session with worker cleanup, so a worker can be destroyed', async () => {
     const f = fixture();
     await f.run();
     expect(f.effects.CoreSessionController.start).toHaveBeenCalledWith(expect.objectContaining({
       cleanup: f.effects.workerCleanup,
       buildTaskRoutes: expect.any(Function),
     }));
-    expect(f.effects.DelegationController.start).toHaveBeenCalledWith(f.effects.workerCleanup, f.sessionController);
   });
 
   it('holds ownership and the actual listener before workspace writes, then recovers before serving', async () => {
@@ -112,7 +109,7 @@ describe('serveCommand', () => {
     expect(f.semaphore.refresh).toHaveBeenCalledBefore(f.effects.openBootStore);
     expect(f.effects.openBootStore).toHaveBeenCalledBefore(f.effects.notifyProjectStoreOpened);
     expect(f.effects.notifyProjectStoreOpened).toHaveBeenCalledBefore(f.effects.RunManager);
-    expect(f.effects.RunManager).toHaveBeenCalledBefore(f.delegation.attachProject);
+    expect(f.effects.RunManager).toHaveBeenCalledBefore(f.sessionController.attachProject);
     expect(f.effects.reconcileServeWorktrees).toHaveBeenCalledBefore(f.effects.recoverServeProject);
     expect(f.effects.recoverServeProject).toHaveBeenCalledBefore(f.effects.startServer);
     expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ store: f.store, manager: f.manager, bootProjectId: 'boot-id' }), 0, f.listener);
@@ -141,7 +138,7 @@ describe('serveCommand', () => {
     expect(options.cockpit).toEqual({ origin: 'http://127.0.0.1:4322', projectId: 'boot-id' });
     expect(portAtRecovery).toBeUndefined();
     expect(options.squawkPort?.()).toBe(4322);
-    expect(f.delegation.attachProject).toHaveBeenCalledWith({ id: 'boot-id', root: '/repo', store: f.store, manager: f.manager, home: f.home });
+    expect(f.sessionController.attachProject).toHaveBeenCalledWith({ id: 'boot-id', root: '/repo', dataDir: projectPaths('/repo').write, store: f.store, manager: f.manager, home: f.home });
     options.sweepBranches?.(7);
     expect(f.effects.sweepMergedBranches).toHaveBeenCalledWith(
       { root: '/repo', store: f.store, manager: f.manager, home: f.home },
@@ -161,7 +158,7 @@ describe('serveCommand', () => {
       store: f.store,
     });
     expect(f.effects.RunManager.mock.calls[0]![2]!.cockpit).toMatchObject({ projectId: 'default' });
-    expect(f.delegation.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'default' }));
+    expect(f.sessionController.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'default' }));
   });
 
   it('keeps preview optional and publishes runtime provider changes', async () => {
@@ -259,8 +256,8 @@ describe('serveCommand', () => {
     expect(f.effects.printServeBanner).not.toHaveBeenCalled();
     expect(f.processStub.exit).toHaveBeenCalledWith(0);
     await f.effects.stopServe.mock.calls[0]![0].shutdownForRestart();
-    expect(f.preview.close).toHaveBeenCalledBefore(f.delegation.close);
-    expect(f.delegation.close).toHaveBeenCalledBefore(f.listener.close);
+    expect(f.preview.close).toHaveBeenCalledBefore(f.sessionController.close);
+    expect(f.sessionController.close).toHaveBeenCalledBefore(f.listener.close);
     expect(f.listener.closeAllConnections).toHaveBeenCalledOnce();
     expect(f.listener.close).toHaveBeenCalledBefore(f.store.close);
   });
@@ -342,7 +339,7 @@ describe('serveCommand', () => {
     expect(f.effects.openBootStore).not.toHaveBeenCalled();
     expect(f.effects.notifyProjectStoreOpened).not.toHaveBeenCalled();
     expect(f.effects.RunManager).not.toHaveBeenCalled();
-    expect(f.delegation.attachProject).not.toHaveBeenCalled();
+    expect(f.sessionController.attachProject).not.toHaveBeenCalled();
     expect(f.effects.getRepoInfo).not.toHaveBeenCalled();
     expect(f.effects.reconcileServeWorktrees).not.toHaveBeenCalled();
     expect(f.effects.recoverServeProject).not.toHaveBeenCalled();
@@ -379,7 +376,7 @@ describe('serveCommand', () => {
     expect(f.effects.CockpitOwnership).not.toHaveBeenCalled();
     expect(f.effects.acquireServeListener).not.toHaveBeenCalled();
     expect(f.effects.initWorkspace).not.toHaveBeenCalled();
-    expect(f.effects.DelegationController.start).not.toHaveBeenCalled();
+    expect(f.effects.CoreSessionController.start).not.toHaveBeenCalled();
     expect(f.effects.startServer).not.toHaveBeenCalled();
     expect(f.effects.markHostServerRunning).not.toHaveBeenCalled();
   });

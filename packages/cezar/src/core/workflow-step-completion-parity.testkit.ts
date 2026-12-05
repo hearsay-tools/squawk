@@ -10,7 +10,7 @@ import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { IDLE_TIMEOUT_MS, NO_WAIT_NOTE, NO_WAIT_NUDGE_NOTE } from '../workflows/run.ts';
-import { AUTONOMOUS_NUDGE, NO_WAIT_NUDGE, STEP_NUDGE_SUFFIX } from '../workflows/turn-end.ts';
+import { AUTONOMOUS_NUDGE, noWaitNudge, STEP_NUDGE_SUFFIX } from '../workflows/turn-end.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
 import { readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
@@ -78,7 +78,7 @@ export const describeWorkflowStepCompletionParity = workflowStepCompletionParity
     expect(parked(run())).toBe(true);
     expect(notes(NO_WAIT_NUDGE_NOTE)).toHaveLength(1);
     expect(notes(NO_WAIT_NOTE)).toHaveLength(1);
-    expect(nudged(NO_WAIT_NUDGE)).toBe(true);
+    expect(nudged(noWaitNudge())).toBe(true);
     expect(statuses()).toEqual([['implement', 'waiting'], ['review', 'pending'], ['verify', 'pending']]);
     const session = [...fixtureWork(manager).liveSessions][0]!;
     // The session stays open for the user past the runners' one-shot-close window.

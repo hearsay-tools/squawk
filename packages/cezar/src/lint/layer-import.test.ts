@@ -114,7 +114,7 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
   });
 
   it('reports each finding on its import line', () => {
-    const source = "import { a } from '../../paths.ts';\n\nimport { b } from '../../delegation/b.ts';\n";
+    const source = "import { a } from '../../paths.ts';\n\nimport { b } from '../../features/workers/b.ts';\n";
     expect(checkRule(layerImport, file, source).map(({ line }) => line)).toEqual([3]);
   });
 

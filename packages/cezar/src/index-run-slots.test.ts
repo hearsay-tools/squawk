@@ -6,10 +6,12 @@ import { expect, it, vi } from 'vitest';
 async function freshCliBoot(): Promise<void> {
   vi.resetModules();
   await import('./features/automations/boot.testkit.ts');
+  await import('./features/conversations/boot.testkit.ts');
   await import('./features/hosts/cli-command.testkit.ts');
   await import('./features/jobs/jobs.testkit.ts');
   await import('./features/mcp/cli-command.testkit.ts');
   await import('./features/webhooks/boot.testkit.ts');
+  await import('./features/workers/boot.testkit.ts');
   await import('./cli-boot.testkit.ts');
 }
 
@@ -39,7 +41,7 @@ it.each(commands)('%s %j initializes process services before its handler', async
       'migrate-project': ['./project-migration/cli.ts', 'migrateProjectRunner'],
       discover: ['./discovery/cli.ts', 'runDiscoverCommand'], task: ['./task-cli/cli.ts', 'runTaskCommand'],
       'remote-settings': ['./remote-settings-cli.ts', 'runRemoteSettingsCommand'],
-      worker: ['./delegation/cli.ts', 'runWorkerCommand'], backup: ['./workspace/backup-cli.ts', 'runBackupCommand'],
+      worker: ['./features/workers/cli.ts', 'runWorkerCommand'], backup: ['./workspace/backup-cli.ts', 'runBackupCommand'],
     };
     const [path, name] = modules[command]!;
     const handler = async () => { check(); return 0; };

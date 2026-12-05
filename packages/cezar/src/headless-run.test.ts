@@ -10,7 +10,7 @@ import { RunLifecycle } from './runs/lifecycle.ts';
 import { lifecycleListeners } from './runs/lifecycle-listeners.testkit.ts';
 import type { RunRecord } from './runs/store.ts';
 import { QUICK_TASK_WORKFLOW } from './workflows/types.ts';
-import type { WorkerCleanupFactory } from './delegation/service.ts';
+import type { TaskCleanupFactory as WorkerCleanupFactory } from './workspaces/task-cleanup.ts';
 
 const access = { allowWorkers: false, allowMessaging: true };
 
@@ -57,10 +57,6 @@ function fixture() {
     attachProject: vi.fn(),
     close: vi.fn(async () => { trace.push('session.close'); }),
   };
-  const delegation = {
-    service: { setDiscovery: vi.fn() }, attachProject: vi.fn(),
-    close: vi.fn(async () => { trace.push('delegation.close'); }),
-  };
   const deps = {
     ...defaultHeadlessDeps,
     initWorkspace: vi.fn(async () => { trace.push('workspace'); return 'project'; }),
@@ -78,7 +74,6 @@ function fixture() {
       return store;
     }),
     CoreSessionController: { start: vi.fn(async () => sessionController) },
-    DelegationController: { start: vi.fn(async (_cleanup?: WorkerCleanupFactory) => delegation) },
     workerCleanup: vi.fn<WorkerCleanupFactory>(),
     createHostDiscovery: vi.fn(() => ({ models: 'catalog' })),
     forwardToSessionGroups: vi.fn((signal: string) => { trace.push(`forward ${signal}`); }),
@@ -90,7 +85,7 @@ function fixture() {
     onTerminal: vi.fn(() => true),
   };
   const run = (workflowName?: string) => runHeadless(home, '/repo', 'the task', workflowName, 'model', access, deps as unknown as HeadlessDeps);
-  return { trace, home, state, store, listeners, fakeProcess, output, status, watch, refresh, startRun, sessionController, delegation, deps, run };
+  return { trace, home, state, store, listeners, fakeProcess, output, status, watch, refresh, startRun, sessionController, deps, run };
 }
 
 describe('runHeadless', () => {
@@ -104,24 +99,23 @@ describe('runHeadless', () => {
     expect(f.output.log).toHaveBeenCalledWith(`\nrun ${final} — 42 tokens — details in the cockpit: ${productIdentity().npx}`);
     expect(f.trace).toEqual([
       'workspace', 'openStore', 'watch', 'refresh', 'startRun listeners=0',
-      'off SIGINT', 'off SIGTERM', 'off SIGHUP', 'delegation.close', 'session.close', 'abort', 'store.close',
+      'off SIGINT', 'off SIGTERM', 'off SIGHUP', 'session.close', 'abort', 'store.close',
     ]);
     expect(f.output.log).toHaveBeenCalledWith('task output');
     expect([f.listeners('run.created'), f.listeners('run.updated'), f.listeners('run.event')]).toEqual([0, 0, 0]);
     expect(f.startRun).toHaveBeenCalledWith(QUICK_TASK_WORKFLOW, { task: 'the task', model: 'model', ...access });
-    expect(f.delegation.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'headless', root: '/repo', home: f.home, store: f.store }));
+    expect(f.sessionController.attachProject).toHaveBeenCalledWith(expect.objectContaining({ id: 'headless', root: '/repo', home: f.home, store: f.store }));
     expect(f.output.log.mock.calls.some(([line]) => String(line).includes('changes ready for review'))).toBe(final === 'review');
     expect(f.fakeProcess.eventNames()).toEqual([]);
   });
 
-  it('starts core session and delegation with worker cleanup, so a worker can be destroyed', async () => {
+  it('starts core session with worker cleanup, so a worker can be destroyed', async () => {
     const f = fixture();
     await f.run();
     expect(f.deps.CoreSessionController.start).toHaveBeenCalledWith(expect.objectContaining({
       cleanup: f.deps.workerCleanup,
       buildTaskRoutes: expect.any(Function),
     }));
-    expect(f.deps.DelegationController.start).toHaveBeenCalledWith(f.deps.workerCleanup, f.sessionController);
   });
 
   it('keeps the review branch and missing-record fallbacks', async () => {
@@ -175,7 +169,7 @@ describe('runHeadless', () => {
     expect(f.output.error).toHaveBeenCalledWith('Codex credentials are unavailable.');
     expect(f.fakeProcess.exitCode).toBe(1);
     expect(f.deps.openStore).not.toHaveBeenCalled();
-    expect(f.deps.DelegationController.start).not.toHaveBeenCalled();
+    expect(f.deps.CoreSessionController.start).not.toHaveBeenCalled();
     expect(f.fakeProcess.eventNames()).toEqual([]);
   });
 
@@ -196,7 +190,7 @@ describe('runHeadless', () => {
     await f.run();
     expect(f.output.error).toHaveBeenCalledWith('store is damaged');
     expect(f.fakeProcess.exitCode).toBe(1);
-    expect(f.deps.DelegationController.start).not.toHaveBeenCalled();
+    expect(f.deps.CoreSessionController.start).not.toHaveBeenCalled();
     expect(f.fakeProcess.eventNames()).toEqual([]);
   });
 
@@ -213,15 +207,15 @@ describe('runHeadless', () => {
     const f = fixture();
     f.startRun.mockImplementation(() => { throw new Error('cannot start'); });
     await expect(f.run()).rejects.toThrow('cannot start');
-    expect(f.trace.slice(-7)).toEqual(['off SIGINT', 'off SIGTERM', 'off SIGHUP', 'delegation.close', 'session.close', 'abort', 'store.close']);
+    expect(f.trace.slice(-6)).toEqual(['off SIGINT', 'off SIGTERM', 'off SIGHUP', 'session.close', 'abort', 'store.close']);
     expect(f.fakeProcess.eventNames()).toEqual([]);
   });
 
-  it('aborts the repository-handle lookup and closes the store when delegation close rejects', async () => {
+  it('aborts the repository-handle lookup and closes the store when session close rejects', async () => {
     const f = fixture();
-    f.delegation.close.mockRejectedValue(new Error('cannot close'));
+    f.sessionController.close.mockRejectedValue(new Error('cannot close'));
     await expect(f.run()).rejects.toThrow('cannot close');
-    expect(f.trace.slice(-6)).toEqual(['off SIGINT', 'off SIGTERM', 'off SIGHUP', 'session.close', 'abort', 'store.close']);
+    expect(f.trace.slice(-5)).toEqual(['off SIGINT', 'off SIGTERM', 'off SIGHUP', 'abort', 'store.close']);
     expect(f.store.close).toHaveBeenCalledTimes(1);
   });
 

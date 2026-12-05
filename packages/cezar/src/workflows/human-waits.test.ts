@@ -12,7 +12,7 @@ import { squawkDoneAnswerSchema } from '@open-mercato/cezar-contract/wait-tools'
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import type { AskQuestion, HumanWaitEntry } from '@open-mercato/cezar-contract';
-import { questionMessage } from '../delegation/questions.ts';
+import { questionMessage } from '../features/conversations/questions.ts';
 import '../core/created-runners.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { handoffInstructions } from '../handoff.ts';

@@ -4,9 +4,9 @@ import '../built-in-wait-kinds.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { ownedWorkspace, workerCollectedResultSchema, workerInspectionSchema } from '@open-mercato/cezar-contract/delegation';
+import { workerCollectedResultSchema, workerInspectionSchema } from '@open-mercato/cezar-contract/delegation';
 import { createFixtureManager, fixtureWorkSettled, drainFixtureManagers } from './fixture-manager.testkit.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
 import { execFile as execFileCallback, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,27 +15,29 @@ import { join } from 'node:path';
 import { buildDelegationCli } from './delegation-cli-build.testkit.ts';
 import { promisify } from 'node:util';
 import { onTestFinished, afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkerCollectedResult, WorkerDestroyResult, WorkerInspection, WorkerSpawnResult, WorkerWaitResult } from '@open-mercato/cezar-contract';
+import type { TaskRemoveResult, TaskResult, TaskWaitHttpResponse, WorkerInspection, WorkerSpawnResult } from '@open-mercato/cezar-contract';
 import { productEnvEntries } from '../core/product-env.ts';
-import { DelegationController } from '../delegation/provision.ts';
+import type { CoreSessionController, SessionRunManager } from '../core/session-controller.ts';
+import { projectPaths } from '../project-paths.ts';
+import { startTaskSessionController } from '../server/task-session-client.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { createApp } from '../server/server.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { RunManager, WORKER_FALLBACK_QUESTION } from './run.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
-import type { WorkerCleanupFactory } from '../delegation/service.ts';
+import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 
 const execFile = promisify(execFileCallback);
 
 /** `cleanup` is the worker cleanup for groups that destroy workers; the reviewed-integration group passes `workerCleanups()`. */
-export function registerDelegationIntegrationGroup(group: 'reviewed-integration' | 'failure-authority' | 'parent-cancellation', cleanup?: WorkerCleanupFactory): void {
+export function registerDelegationIntegrationGroup(group: 'reviewed-integration' | 'failure-authority' | 'parent-cancellation', cleanup?: TaskCleanupFactory): void {
   describe('public delegation completion integration', () => {
   let cli: Awaited<ReturnType<typeof buildDelegationCli>>;
   beforeAll(async () => { cli = await buildDelegationCli(); });
   afterAll(() => cli?.close());
 
-  let root: string, repo: string, control: string, store: RunStore, manager: RunManager, controller: DelegationController;
+  let root: string, repo: string, control: string, store: RunStore, manager: RunManager, controller: CoreSessionController;
 
   const environments = new Map<string, Record<string, string>>();
 
@@ -83,7 +85,7 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
       CEZ_CLAUDE_BIN: wire, CEZ_CODEX_BIN: wire, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome })) vi.stubEnv(name, value);
     store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
     manager = createFixtureManager(store, repo, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 3 } }) }); track();
-    controller = await DelegationController.start(cleanup); controller.attachProject({ home: testHome(), id: 'integration', root: repo, store, manager });
+    controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
   });
 
   afterEach(async () => {
@@ -155,9 +157,9 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
     await settled(id);
   }
 
-  const collect = (parentId: string, id: string) => command<WorkerCollectedResult>(parentId, ['collect', id]);
+  const collect = (parentId: string, id: string) => command<TaskResult & { workerId: string; backend?: string; acknowledged?: boolean }>(parentId, ['collect', id]);
 
-  const destroy = (parentId: string, id: string, code = 0, ...flags: string[]) => command<WorkerDestroyResult>(parentId, ['destroy', id, ...flags], code);
+  const destroy = (parentId: string, id: string, code = 0, ...flags: string[]) => command<TaskRemoveResult>(parentId, ['destroy', id, ...flags], code);
 
 if (group === 'reviewed-integration') {
 
@@ -194,16 +196,18 @@ if (group === 'reviewed-integration') {
     expect(gate).not.toHaveProperty('wait');
     expect(gate).not.toHaveProperty('completion');
     expect(manager.finish(p.id)).toBe(false);
-    const wait = await command<WorkerWaitResult>(p.id, ['wait', a, b, '--mode', 'any']);
-    expect(wait.wait.mode).toBe('any');
+    const wait = await command<TaskWaitHttpResponse>(p.id, ['wait', a, b, '--mode', 'any']);
+    expect(wait.mode).toBe('any');
+    expect(wait.parked).toBe(true);
+    const waitId = wait.waitId!;
     await finishWorker(p.id, a, 'alpha');
     // hearsay-tools/cezarion#1301: worker a ended its first turn idle, so after its no-wait nudge its
     // fallback question woke the parent before the steer superseded it; the wait-any wake follows.
     const question = await input(p.id, 2); reply(p.id, 2);
     expect(question.text).toContain(WORKER_FALLBACK_QUESTION(a));
-    if (!question.text.includes(`Worker wait ${wait.wait.id}`)) { await input(p.id, 3); reply(p.id, 3); }
+    if (!question.text.includes(`Worker wait ${waitId}`)) { await input(p.id, 3); reply(p.id, 3); }
     await until(() => monitoringPark(p.id), 'parent observes wait-any wake');
-    expect(store.getRun(p.id)?.agentInputs?.filter(item => item.id === wait.wait.id && item.deliveredAt)).toHaveLength(1);
+    expect(store.getRun(p.id)?.agentInputs?.filter(item => item.id === waitId && item.deliveredAt)).toHaveLength(1);
     expect(store.getRun(b)?.status).toBe(RUN_STATUS.running);
     expect(await collect(p.id, b)).toMatchObject({ backend: 'codex', settled: false, partial: true });
     const resultA = await collect(p.id, a);
@@ -215,7 +219,7 @@ if (group === 'reviewed-integration') {
     expect(resultB).toMatchObject({ backend: 'codex', settled: true, partial: false, summary: { text: expect.stringContaining('Implemented beta') } });
     if (resultA.head.state !== 'available' || resultB.head.state !== 'available' || resultA.diff.state !== 'available') throw Error('review evidence absent');
     const betaHead = resultB.head.sha;
-    expect(JSON.parse(readFileSync(resultA.diff.path, 'utf8')).diffSnapshot).toContain('+alpha');
+    expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
     expect(git(parentPath, 'rev-parse', 'HEAD')).toBe(baseline);
     expect(readFileSync(join(parentPath, 'shared.txt'), 'utf8')).toBe('baseline\n');
     git(parentPath, 'cherry-pick', resultA.head.sha);
@@ -229,18 +233,19 @@ if (group === 'reviewed-integration') {
     expect(readFileSync(join(parentPath, 'shared.txt'), 'utf8')).toBe('alpha\n');
 
     // Actual Git CAS failure after worktree removal, not a stubbed cleanup result.
-    const branchLock = git(repo, 'rev-parse', '--git-path', `refs/heads/${ownedWorkspace(resultA.workspace).branch}.lock`);
+    const branchA = resultA.workspace.branch!;
+    const branchLock = git(repo, 'rev-parse', '--git-path', `refs/heads/${branchA}.lock`);
     const lockPath = join(repo, branchLock); writeFileSync(lockPath, 'held by integration test');
     // No ref reaches the commit the parent did not integrate: a plain destroy names it, and the
     // parent discards it (hearsay-tools/squawk#3553). A's cherry-pick may reproduce its SHA. B has
     // settled, so no process remains (hearsay-tools/squawk#4659).
     expect(await destroy(p.id, b, 1)).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'], work: { uncommittedFiles: 0, commits: 1 } });
-    expect(await destroy(p.id, a, 1, '--discard-work')).toMatchObject({ state: 'incomplete', remaining: ['branch'], deleted: [{ kind: 'worktree', path: firstA.cwd }] });
+    expect(await destroy(p.id, a, 1, '--discard-work')).toMatchObject({ state: 'incomplete', remaining: ['branch'], removedWorktree: true });
     expect(existsSync(firstA.cwd)).toBe(false);
-    expect(git(repo, 'rev-parse', `refs/heads/${ownedWorkspace(resultA.workspace).branch}`)).toBe(resultA.head.sha);
+    expect(git(repo, 'rev-parse', `refs/heads/${branchA}`)).toBe(resultA.head.sha);
     expect(store.retention.canDeleteRun(a)).toBe(false);
     expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
-    expect(await destroy(p.id, b, 0, '--discard-work')).toMatchObject({ state: 'complete', remaining: [] });
+    expect(await destroy(p.id, b, 0, '--discard-work')).toMatchObject({ state: 'complete' });
     expect(manager.finish(p.id)).toBe(true);
     await until(() => !manager.isActive(p.id), 'parent session closes at review');
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.review);
@@ -248,7 +253,7 @@ if (group === 'reviewed-integration') {
     manager.dispose(); store.close(); await controller.close();
     store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
     manager = createFixtureManager(store, repo); track();
-    controller = await DelegationController.start(cleanup); controller.attachProject({ home: testHome(), id: 'integration', root: repo, store, manager });
+    controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
     await manager.recover();
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.review);
     expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
@@ -256,8 +261,8 @@ if (group === 'reviewed-integration') {
     for (const path of readdirSync(control).filter(path => path.startsWith(p.id))) rmSync(join(control, path));
     expect(manager.continueRun(p.id, { text: 'Retry owned cleanup and inspect retained evidence' }).ok).toBe(true);
     await input(p.id); rmSync(lockPath);
-    expect(await destroy(p.id, a)).toMatchObject({ state: 'complete', remaining: [] });
-    expect(await destroy(p.id, a)).toMatchObject({ state: 'complete', remaining: [] });
+    expect(await destroy(p.id, a)).toMatchObject({ state: 'complete' });
+    expect(await destroy(p.id, a)).toMatchObject({ state: 'complete' });
     const app = createApp({ home: testHome(), repoRoot: repo, store, manager, version: 'test', bootProjectId: 'integration' });
     for (const id of [a, b]) {
       const response = await app.request(`http://127.0.0.1/api/v1/runs/${id}`, { method: 'DELETE', headers: { host: '127.0.0.1' } });
@@ -288,9 +293,11 @@ if (group === 'failure-authority') {
       .toMatchObject({ code: 'denied_scope', error: expect.stringContaining('Allowed: --workspace shared') });
     expect(store.queries.listRuns()).toHaveLength(3);
     reply(p.id, 1); await until(() => monitoringPark(p.id), 'parent idle');
-    const wait = await command<WorkerWaitResult>(p.id, ['wait', failed, stopped, '--mode', 'all']);
+    const wait = await command<TaskWaitHttpResponse>(p.id, ['wait', failed, stopped, '--mode', 'all']);
+    expect(wait.parked).toBe(true);
+    const waitId = wait.waitId!;
     reply(failed, 1, { error: 'integration provider unavailable' }); await settled(failed, RUN_STATUS.failed);
-    expect(store.getRun(p.id)?.agentInputs?.some(item => item.id === wait.wait.id && item.deliveredAt)).not.toBe(true);
+    expect(store.getRun(p.id)?.agentInputs?.some(item => item.id === waitId && item.deliveredAt)).not.toBe(true);
     expect(['stopping', 'terminated']).toContain((await command(p.id, ['stop', stopped])).state); await settled(stopped, RUN_STATUS.cancelled);
     expect(await command(p.id, ['stop', stopped])).toMatchObject({ state: 'terminated' });
     await input(p.id, 2); reply(p.id, 2);
@@ -310,12 +317,13 @@ if (group === 'parent-cancellation') {
     const p = await parent(); const completed = await spawn(p.id, 'claude', 'Complete useful work'); const live = await spawn(p.id, 'codex', 'Long running work');
     await finishWorker(p.id, completed, 'retained');
     const result = await collect(p.id, completed);
+    expect(result.acknowledged).toBe(true);
     manager.cancel(p.id);
     await settled(live, RUN_STATUS.cancelled);
     await until(() => !manager.isActive(p.id), 'cancelled parent closes');
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.cancelled);
     expect(store.getRun(completed)?.status).toBe(RUN_STATUS.review);
-    expect(readFileSync(join(result.workspace.path, 'shared.txt'), 'utf8')).toBe('retained\n');
+    expect(readFileSync(join(store.getRun(completed)!.worktreePath!, 'shared.txt'), 'utf8')).toBe('retained\n');
     expect(store.workerResults.readWorkerResultDiff(p.id, completed)).toContain('+retained');
     expect(store.workerExecutions.readWorkerExecution(live)?.phase).toBe('complete');
     expect(store.getRun(live)?.worktreePath && existsSync(store.getRun(live)!.worktreePath!)).toBe(true);

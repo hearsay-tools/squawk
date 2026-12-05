@@ -6,7 +6,7 @@ import { reconcileServeWorktrees, recoverServeProject, type ReconcileStore, warn
 import type { RunStore } from './runs/store.ts';
 import type { RunManager } from './workflows/run.ts';
 import type { getRepoInfo } from './core/git.ts';
-import type { DelegationController } from './delegation/provision.ts';
+import type { CoreSessionController } from './core/session-controller.ts';
 import type { ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
 import type { detectEnvironment } from './core/backend-detect.ts';
 import type { PreviewHost } from './preview/host.ts';
@@ -80,7 +80,7 @@ function recoveryFixture(unavailable = false) {
   const manager = { recover: vi.fn().mockResolvedValue(undefined) } as unknown as RunManager;
   const observer = {} as ProviderRuntimeAuthObserver;
   const armDestroyRetries = vi.fn();
-  const delegation = { service: { armDestroyRetries } } as unknown as DelegationController;
+  const delegation = { armDestroyRetries } as unknown as CoreSessionController;
   const recover = vi.fn(async (_store: RunStore, run: () => Promise<void>) => { await run(); });
   return { store, manager, observer, delegation, armDestroyRetries, recover };
 }

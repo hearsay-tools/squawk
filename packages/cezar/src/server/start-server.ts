@@ -157,7 +157,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);
-    archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.delegation?.close()).catch(() => undefined).finally(() => { void deps.sessionController?.close().catch(() => undefined); });
+    archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
     socketHub.close();
     previewSockets.close();
     void deps.previewHost?.close().catch(() => undefined);
@@ -173,7 +173,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     // A failed release must not abort the restart halfway, with the store flushed and the port still bound.
     await deps.previewHost?.close().catch(() => undefined);
     previewSockets.close();
-    try { await deps.delegation?.close(); } finally { await deps.sessionController?.close(); }
+    await deps.sessionController?.close();
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       if ('closeAllConnections' in server) server.closeAllConnections();

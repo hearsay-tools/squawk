@@ -1,4 +1,4 @@
-import '../../delegation/task-spawn.testkit.ts';
+import '../../features/workers/task-spawn.testkit.ts';
 import '../../features/automations/agent-tools.testkit.ts';
 import '../../ci-wait/tools.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';

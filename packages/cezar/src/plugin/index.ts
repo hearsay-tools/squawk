@@ -80,9 +80,30 @@ export type {
   CompletionObligationDefinition,
 } from '../core/completion-obligation-registry.ts';
 export type {
+  TaskSpawnContextOptions,
   TaskSpawnGateContext,
   TaskSpawnGateDefinition,
   TaskSpawnGateRefusal,
+  TaskSpawnPreparedContext,
+  TaskSpawnWorkspacePlanRequest,
+  TaskSpawnWorkspaces,
 } from '../core/task-spawn-registry.ts';
+export type {
+  ActivityRequestOptions,
+  ActivityRequestRead,
+  ActivityRequestReaderDefinition,
+  ActivityRequestStore,
+} from '../core/activity-requests-registry.ts';
+export type {
+  SessionRouteDefinition,
+  SessionRouteEnv,
+  SessionRouteHost,
+} from '../core/session-route-registry.ts';
+export type {
+  FamilyReconcileParticipantDefinition,
+  FamilyReconcileParticipantHandle,
+  FamilyReconcileProject,
+} from '../core/family-reconcile-registry.ts';
+export type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';

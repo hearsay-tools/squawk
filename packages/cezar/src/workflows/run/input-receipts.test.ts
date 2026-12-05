@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { projectConversationEvents } from '../../delegation/conversations.ts';
+import { projectConversationEvents } from '../../features/conversations/conversations.ts';
 import { RunStore } from '../../runs/store.ts';
 import { readPersistedRuns } from '../../runs/run-store.testkit.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';

@@ -14,49 +14,49 @@
       "count": 1
     },
     {
-      "file": "delegation/provision-accounts-lifecycle.test.ts",
+      "file": "features/workers/provision-accounts-lifecycle.test.ts",
       "rule": "one-shot-read",
       "site": "expect(f.store.getRun(run.id)?.status).toBe('running');",
       "count": 1
     },
     {
-      "file": "delegation/provision-intent-catalog.test.ts",
+      "file": "features/workers/provision-intent-catalog.test.ts",
       "rule": "one-shot-read",
       "site": "const worker = f.store.getRun(child.workerId)!;",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-holder.test.ts",
+      "file": "features/workers/service-destroy-holder.test.ts",
       "rule": "one-shot-read",
       "site": "expect(existsSync(workspace.path)).toBe(false);",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-holder.test.ts",
+      "file": "features/workers/service-destroy-holder.test.ts",
       "rule": "one-shot-read",
       "site": "expect(readFileSync(calls, 'utf8').trim().split('\\n').length).toBeGreaterThanOrEqual(2);",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-recovery.test.ts",
+      "file": "features/workers/service-destroy-recovery.test.ts",
       "rule": "one-shot-read",
       "site": "const parent = f.store.getRun(f.parent.id)!;",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-topology-repair.test.ts",
+      "file": "features/workers/service-destroy-topology-repair.test.ts",
       "rule": "one-shot-read",
       "site": "expect(existsSync(workspace.path)).toBe(false);",
       "count": 3
     },
     {
-      "file": "delegation/service-destroy-work.test.ts",
+      "file": "features/workers/service-destroy-work.test.ts",
       "rule": "one-shot-read",
       "site": "expect(existsSync(workspace.path)).toBe(false);",
       "count": 1
     },
     {
-      "file": "delegation/service.test.ts",
+      "file": "features/workers/service.test.ts",
       "rule": "one-shot-read",
       "site": "expect(existsSync(workspace.path)).toBe(false);",
       "count": 1

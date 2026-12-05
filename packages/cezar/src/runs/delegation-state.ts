@@ -29,3 +29,7 @@ export function workerDestroyView(run: RunRecord): WorkerDestroyView | undefined
   const { destroy } = run.delegation;
   return destroy.phase !== 'complete' && run.destroyRetry ? { ...destroy, retry: run.destroyRetry } : destroy;
 }
+
+/** No agent session was recorded, so a resume starts a fresh one (hearsay-tools/squawk#3337). */
+export const freshWorkerSession = (run: RunRecord): boolean => !run.steps.some(step => step.sessionId);
+export const FRESH_SESSION_NOTICE = 'Your earlier agent session is lost. Your work so far is in this worktree: read its files and its branch commits (git log) before you continue.';

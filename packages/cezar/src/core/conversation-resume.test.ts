@@ -1,10 +1,11 @@
+import '../features/conversations/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CredentialRegistry } from './session-credentials.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
 

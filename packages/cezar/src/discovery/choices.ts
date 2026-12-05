@@ -27,3 +27,10 @@ export async function missingModelChoices(source: HostDiscovery, runner: string,
   }));
   return { runner, requestedModel: model, availableModels: catalog.models, otherRunners: alternatives.filter((id): id is string => id !== undefined) };
 }
+
+/** Adapt an optional `HostDiscovery` into the catalog callback for `prepareWorkerResume`. */
+export function catalogModelChecker(source: HostDiscovery | undefined) {
+  if (!source) return undefined;
+  return (runner: string, requested: string, backendModel: string | undefined, modelIdentity: string | undefined) =>
+    missingModelChoices(source, runner, requested, backendModel, modelIdentity);
+}

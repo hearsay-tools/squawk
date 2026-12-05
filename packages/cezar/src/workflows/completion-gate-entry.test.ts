@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { transitionTurnBoundary } from './run/turn-boundary.ts';

@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { workerWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { HARNESS_ADAPTERS } from '../core/harness-parity.testkit.ts';
 import { createDeliveryControl } from '../../scripts/mock-delivery-control.mjs';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { CiToolController } from '../ci-wait/controller.ts';
 import { callSquawkWait } from '../ci-wait/client.ts';
 import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';

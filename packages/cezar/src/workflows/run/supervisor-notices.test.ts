@@ -1,4 +1,5 @@
 // real-clock: pure formatting and timestamp comparison tests; code under test never reads the system clock
+import '../../features/conversations/request-wait-kind.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
@@ -173,7 +174,7 @@ describe('supervisor park and hold notices (hearsay-tools/squawk#4780)', () => {
     expect(text).toContain(`Squawk notice: your worker ${worker} hit a usage limit and is on hold until 2026-10-20T15:00:00.000Z`);
     expect(text).toContain('Current settings: runner: claude, model: opus, effort: high.');
     expect(text).toContain(`hsq worker inspect ${worker}`);
-    expect(text).toContain(`hsq worker resume ${worker} '<instruction>' --id <new-message-UUID> [--model <model>] [--effort <level>]`);
+    expect(text).toContain(`hsq worker resume ${worker} '<instruction>' [--model <model>] [--effort <level>]`);
     const input = holdNoticeInput({
       workerRunId: worker, supervisorRunId: parent, waitId: wait, reason: 'provider-error', resumeAt: '2026-10-20T13:00:00.000Z',
       error: 'rate limit SECRET', now: '2026-10-20T12:13:00.000Z', redact: value => value.replaceAll('SECRET', '[redacted]'),

@@ -1,7 +1,7 @@
 import { WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { describe, expect, it } from 'vitest';
 import { expectNoWaitNudgeKinds } from './turn-end.testkit.ts';
-import { AUTONOMOUS_NUDGE, decideTurnEnd, NO_WAIT_NUDGE, STEP_NUDGE_SUFFIX, type TurnEndDecision, type TurnEndFacts } from './turn-end.ts';
+import { AUTONOMOUS_NUDGE, decideTurnEnd, noWaitNudge as buildNoWaitNudge, STEP_NUDGE_SUFFIX, type TurnEndDecision, type TurnEndFacts } from './turn-end.ts';
 
 /** A quiet final turn end whose owed input was already tried: nothing taken, nothing owed. */
 const quiet: TurnEndFacts = {
@@ -11,7 +11,7 @@ const quiet: TurnEndFacts = {
 };
 const live = { doneRefused: { liveWorkers: true }, done: true };
 const settled = { doneRefused: { liveWorkers: false }, done: true };
-const noWaitNudge: TurnEndDecision = { kind: 'nudge', cause: 'no-wait', text: NO_WAIT_NUDGE, ifRefused: 'human-wait' };
+const noWaitNudge: TurnEndDecision = { kind: 'nudge', cause: 'no-wait', text: buildNoWaitNudge(), ifRefused: 'human-wait' };
 const autonomousNudge: TurnEndDecision = { kind: 'nudge', cause: 'no-wait', text: AUTONOMOUS_NUDGE, ifRefused: 'readiness' };
 const completionNudge: TurnEndDecision = { kind: 'nudge', cause: 'completion', ifRefused: 'park-for-user' };
 
@@ -42,7 +42,7 @@ describe('decideTurnEnd decides both nudge causes (hearsay-tools/cezarion#1234, 
     // hearsay-tools/cezarion#1620: an earlier workflow step completes only on a done.
     ['an earlier step\'s done completes it', { done: true, stepScope: true }, { kind: 'done' }],
     ['an earlier step parks on its wait', { agentWaits: true, stepScope: true }, { kind: 'park' }],
-    ['an earlier step with no wait gets the step nudge', { stepScope: true }, { ...noWaitNudge, text: `${NO_WAIT_NUDGE} ${STEP_NUDGE_SUFFIX}` }],
+    ['an earlier step with no wait gets the step nudge', { stepScope: true }, { ...noWaitNudge, text: `${buildNoWaitNudge()} ${STEP_NUDGE_SUFFIX}` }],
     ['an autonomous earlier step gets the step autonomous nudge', { stepScope: true, autonomous: true }, { ...autonomousNudge, text: `${AUTONOMOUS_NUDGE} ${STEP_NUDGE_SUFFIX}` }],
     ['an earlier step with the budget spent opens the budget human wait', { stepScope: true, budgetSpent: true }, { kind: 'human-wait', via: WAIT_VIA.budget }],
     ['an earlier step\'s second no-wait turn end opens the no-wait human wait', { stepScope: true, noWaitNudgedLastTurn: true }, { kind: 'human-wait', via: WAIT_VIA['no-wait'] }],
@@ -77,7 +77,8 @@ describe('decideTurnEnd decides both nudge causes (hearsay-tools/cezarion#1234, 
 
 
   it('the tool nudge advertises exactly the wait kinds accepted by the contract', () => {
-    expectNoWaitNudgeKinds(NO_WAIT_NUDGE);
-    for (const tool of ['squawk_ask', 'squawk_wait', 'squawk_done']) expect(NO_WAIT_NUDGE).toContain(tool);
+    const nudge = buildNoWaitNudge();
+    expectNoWaitNudgeKinds(nudge);
+    for (const tool of ['squawk_ask', 'squawk_wait', 'squawk_done']) expect(nudge).toContain(tool);
   });
 });
