@@ -280,7 +280,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
       receipts: [],
     },
   }]);
-  await until(() => store.getRun(parent.id)?.status === RUN_STATUS.waiting);
+  await until(() => store.getRun(parent.id)?.status === RUN_STATUS.waiting && controllable.inFlight() === 0);
 
   const sessionController = await CoreSessionController.start({
     cleanup: taskCleanups(),
@@ -415,6 +415,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
       (server as unknown as { closeAllConnections?: () => void }).closeAllConnections?.();
       await new Promise((resolve) => server.close(resolve));
       manager.dispose();
+      for (const session of controllable.sessions.values()) session.close();
       // bound: teardown drain after manager.dispose() before closing SQLite store
       await until(() => store.queries.listRuns().every((r) => !manager.isActive(r.id)), 5_000).catch(() => {});
       store.close();
@@ -728,8 +729,11 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const turnsBeforePeer = h.completedTurns.get(h.parentId) ?? 0;
     enqueuePeerMessage(h, peer1.id, 'peer1 update', 'a');
     h.manager.deliverConversationInput(h.parentId);
+    // Wait for both the wake turn and any autonomous no-wait nudge turn to park before enqueuing
+    // peer2; otherwise the nudge turn-end flushes peer2's message before task_wait reads it.
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforePeer
-      && (h.completedTurns.get(h.parentId) ?? 0) > turnsBeforePeer);
+      && (h.completedTurns.get(h.parentId) ?? 0) > turnsBeforePeer
+      && h.isQuiet());
     expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforePeer).join('\n')).toContain(`Peer wait ${peerWaitId}`);
 
     // 3. Undelivered peer message from peer2 already queued -> task_wait returns immediately inline (reason: 'message').
