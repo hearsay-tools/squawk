@@ -321,13 +321,16 @@ describe('Reports shelf', () => {
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Alpha' }))
   })
 
-  it('shows Loading reports instead of No published reports yet when clearing a zero-match search', () => {
+  it.each([
+    ['/p/shop/reports', 'No published reports yet'],
+    ['/p/shop/reports?q=quarterly', 'No matching reports'],
+  ])('shows Loading reports instead of stale empty copy for %s while empty placeholder data is active', (path, staleCopy) => {
     mocks.useReports.mockReturnValue(result({
       isPlaceholderData: true,
       data: { pages: [{ reports: [], total: 0, nextCursor: null }] },
     }))
-    mount('/p/shop/reports')
+    mount(path)
     expect(screen.getByRole('status').textContent).toBe('Loading reports…')
-    expect(screen.queryByText('No published reports yet')).toBeNull()
+    expect(screen.queryByText(staleCopy)).toBeNull()
   })
 })

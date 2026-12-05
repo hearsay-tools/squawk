@@ -77,8 +77,8 @@ export function ReportsRoute() {
   return <ReportsShelf />
 }
 
-const isShelfLoading = (isPending: boolean, isPlaceholderData: boolean, count: number, q: string): boolean =>
-  isPending || (isPlaceholderData && count === 0 && !q)
+const isShelfLoading = (isPending: boolean, isPlaceholderData: boolean, count: number): boolean =>
+  isPending || (isPlaceholderData && count === 0)
 
 function ReportsEmptyState({ q, onClear }: { q: string; onClear: () => void }) {
   return (
@@ -156,7 +156,7 @@ function ReportsShelf() {
 
   const reportPreviewKey = (report: Report) => `${report.runId}\0${report.groupKey || report.id}`
   const selected = (previewKey ? reports.find(report => reportPreviewKey(report) === previewKey) : undefined) ?? reports[0] ?? null
-  const showLoading = isShelfLoading(result.isPending, result.isPlaceholderData, reports.length, q)
+  const showLoading = isShelfLoading(result.isPending, result.isPlaceholderData, reports.length)
   const density = showLoading ? 'full' : pageShellDensity(reports.length)
 
   return (
