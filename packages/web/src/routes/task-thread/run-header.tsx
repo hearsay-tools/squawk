@@ -1,6 +1,6 @@
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
+import { ArchiveRestoreIcon, ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
 import { ArchiveIcon, CircleDotIcon, CopyIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
@@ -799,7 +799,7 @@ function ActionsKebab({
       ...item(!desktop && flags.archive && !run.archiveBlocker, {
         key: 'archive-task',
         label: archiveActionLabel(run),
-        icon: ArchiveIcon,
+        icon: run.archived ? ArchiveRestoreIcon : ArchiveIcon,
         disabled: archive.isPending,
         onSelect: () => (run.archived ? archive.mutate(false) : setArchiveConfirm(true)),
       }),

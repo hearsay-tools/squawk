@@ -138,7 +138,7 @@ export function TaskMenu({ desktop, ...props }: MenuProps & { desktop: boolean }
   const [settingsOpen, setSettingsOpen] = useState(false)
   // An action that must run once the menu has closed (see `TaskMenuItem.afterClose`).
   const pending = useRef<(() => void) | null>(null)
-  useEffect(() => { setOpen(false) }, [desktop])
+  useEffect(() => { setOpen(false); setSettingsOpen(false) }, [desktop])
 
   const select = (item: TaskMenuItem) => {
     if (item.afterClose) pending.current = item.afterClose

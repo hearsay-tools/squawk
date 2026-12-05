@@ -426,6 +426,13 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
   })
 
+  it('shows the restore icon on the Unarchive row', async () => {
+    renderScreen('/tasks/r1', { ...finished, archived: true }, 'changes')
+    fireEvent.click(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    const row = await screen.findByRole('menuitem', { name: 'Unarchive' })
+    expect(row.querySelector('svg')?.classList.contains('lucide-archive-restore')).toBe(true)
+  })
+
   it('puts Archive in the overflow menu on git tabs without a standalone actions row', async () => {
     renderScreen('/tasks/r1', finished, 'changes')
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
