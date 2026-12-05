@@ -15,6 +15,7 @@ import { TaskAccessControls } from '@/components/task-access-controls'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toaster'
+import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 import type { PromptTemplate } from '@/lib/prompt-templates'
 import { submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { webhookLabel, webhookNames, type TaskWebhookTarget } from '@/lib/webhook'
@@ -227,6 +228,8 @@ export function ExecutionSettings({
 }) {
   const { displayRunner } = engine
   const registered = useRunners().data
+  const workers = useWorkersAvailability()
+  const conversations = useConversationsAvailability()
   const desktop = useIsDesktop()
   const [expanded, setExpanded] = useState<boolean | undefined>()
   const open = expanded ?? desktop
@@ -267,7 +270,7 @@ export function ExecutionSettings({
           ) : null}
         </div>
         <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} disabled={completionDisabled} disabledReason="Unavailable while starting the task or preparing its plan." />
-        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={update} disabled={completionDisabled} />
+        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations} />
       </div>
     </details>
   )

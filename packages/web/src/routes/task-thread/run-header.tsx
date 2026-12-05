@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { deriveAttention } from '@/lib/attention'
+import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
 import { taskItemTabs, type TaskItemTab } from '@/lib/tasks-table'
@@ -844,7 +845,7 @@ function ActionsKebab({
         <p id={completionHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block:0.5rem]">
           After Done, auto-merge can mark a draft PR ready. It waits for current-head CI and GitHub rules. Merge comes before archive.
         </p>
-        {run.delegation?.role === 'worker' ? null : <TaskAccessItems run={run} patch={completionPatch} />}
+        {run.delegation?.role === 'worker' || run.supervisorRunId !== undefined ? null : <TaskAccessItems run={run} patch={completionPatch} />}
         {flags.deleteRun ? <DropdownMenuSeparator /> : null}
         {flags.deleteRun ? (
           <DropdownMenuItem variant="destructive" onSelect={() => actions.setConfirming('delete')}>
@@ -860,30 +861,43 @@ function ActionsKebab({
 /** Per-task Squawk access (hearsay-tools/cezarion#2784). Owned workers never show it: their
  *  parent's settings decide what the family may do. */
 function TaskAccessItems({ run, patch }: { run: ApiRun; patch: ReturnType<typeof usePatchRun> }) {
+  const workers = useWorkersAvailability()
+  const conversations = useConversationsAvailability()
   const workersHelpId = useId()
   const messagingHelpId = useId()
   const sessionHelpId = useId()
+  const showWorkers = workers === 'available'
+  const showMessaging = conversations === 'available'
+  if (!showWorkers && !showMessaging) return null
   const onError = (error: Error) => toast(error.message, { tone: 'danger' })
   return (
     <>
       <DropdownMenuSeparator />
       <DropdownMenuLabel className="text-xs text-muted-foreground">TASK ACCESS</DropdownMenuLabel>
-      <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-tap" checked={workersAllowed(run)} disabled={patch.isPending}
-        aria-describedby={`${workersHelpId} ${sessionHelpId}`}
-        onCheckedChange={(allowWorkers) => patch.mutate({ allowWorkers }, { onError })}>
-        Allow Squawk workers
-      </DropdownMenuCheckboxItem>
-      <p id={workersHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
-        Agents in this task can start Squawk workers. Each worker is a separate paid agent session. Worker limits cap resources, not spending.
-      </p>
-      <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-tap" checked={messagingAllowed(run)} disabled={patch.isPending}
-        aria-describedby={`${messagingHelpId} ${sessionHelpId}`}
-        onCheckedChange={(allowMessaging) => patch.mutate({ allowMessaging }, { onError })}>
-        Allow task messaging
-      </DropdownMenuCheckboxItem>
-      <p id={messagingHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
-        Agents in this task can message other tasks in this project.
-      </p>
+      {showWorkers ? (
+        <>
+          <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-tap" checked={workersAllowed(run)} disabled={patch.isPending}
+            aria-describedby={`${workersHelpId} ${sessionHelpId}`}
+            onCheckedChange={(allowWorkers) => patch.mutate({ allowWorkers }, { onError })}>
+            Allow Squawk workers
+          </DropdownMenuCheckboxItem>
+          <p id={workersHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
+            Agents in this task can start Squawk workers. Each worker is a separate paid agent session. Worker limits cap resources, not spending.
+          </p>
+        </>
+      ) : null}
+      {showMessaging ? (
+        <>
+          <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-tap" checked={messagingAllowed(run)} disabled={patch.isPending}
+            aria-describedby={`${messagingHelpId} ${sessionHelpId}`}
+            onCheckedChange={(allowMessaging) => patch.mutate({ allowMessaging }, { onError })}>
+            Allow task messaging
+          </DropdownMenuCheckboxItem>
+          <p id={messagingHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
+            Agents in this task can message other tasks in this project.
+          </p>
+        </>
+      ) : null}
       <p id={sessionHelpId} data-slot="task-access-session-note" className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
         Turning one off applies at once. Turning one on reaches a running agent at its next session.
       </p>

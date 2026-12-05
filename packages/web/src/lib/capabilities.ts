@@ -108,6 +108,46 @@ export function useWebhooksAvailability(): FeatureAvailability {
 }
 
 /**
+ * The one browser-side reading of `capabilities.workers` (hearsay-tools/squawk#4810).
+ * Workers has no off switch: a health payload with `workers: true` is `available`, any other
+ * health payload is `absent`, and no payload yet is `unknown`.
+ */
+export function workersAvailability(health: HealthCapabilities): FeatureAvailability {
+  if (!health) return 'unknown'
+  return health.capabilities?.workers === true ? 'available' : 'absent'
+}
+
+/** True only when a health payload explicitly says `capabilities.workers === true`. */
+export function workersAvailable(health: HealthCapabilities): boolean {
+  return workersAvailability(health) === 'available'
+}
+
+/** Workers availability from the last committed health payload. */
+export function useWorkersAvailability(): FeatureAvailability {
+  return workersAvailability(useLastKnownHealth())
+}
+
+/**
+ * The one browser-side reading of `capabilities.conversations` (hearsay-tools/squawk#4810).
+ * Conversations has no off switch: a health payload with `conversations: true` is `available`,
+ * any other health payload is `absent`, and no payload yet is `unknown`.
+ */
+export function conversationsAvailability(health: HealthCapabilities): FeatureAvailability {
+  if (!health) return 'unknown'
+  return health.capabilities?.conversations === true ? 'available' : 'absent'
+}
+
+/** True only when a health payload explicitly says `capabilities.conversations === true`. */
+export function conversationsAvailable(health: HealthCapabilities): boolean {
+  return conversationsAvailability(health) === 'available'
+}
+
+/** Conversations availability from the last committed health payload. */
+export function useConversationsAvailability(): FeatureAvailability {
+  return conversationsAvailability(useLastKnownHealth())
+}
+
+/**
  * Live preview is hidden under a remote host prefix (spec § Out of scope & § Architecture 4,
  * hearsay-tools/squawk#4540): the preview socket targets the page's own host and the gateway
  * forwards no WebSocket upgrades.
