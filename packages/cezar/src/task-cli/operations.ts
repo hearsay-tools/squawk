@@ -324,6 +324,7 @@ function isClosedSessionConflict(cockpit: Cockpit, result: { status: number; dat
 function continueBody(input: SendTaskMessageInput): Record<string, unknown> {
   return {
     text: input.text,
+    ...(input.askSeq !== undefined ? { askSeq: input.askSeq } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.effort !== undefined ? { effort: input.effort } : {}),
   };
@@ -439,9 +440,71 @@ export interface GetTaskDiffInput {
   signal?: AbortSignal | undefined;
 }
 
+interface DiffStatFile {
+  path: string;
+  status: string;
+  adds: number;
+  dels: number;
+}
+
+function stripDiffPrefix(raw: string, prefix: 'a/' | 'b/'): string {
+  const unquoted = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+  return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
+}
+
+function parseDiffHeaderPath(line: string): string {
+  const rest = line.slice('diff --git '.length);
+  const split = rest.indexOf(' b/');
+  return split >= 0 ? stripDiffPrefix(rest.slice(split + 1), 'b/') : stripDiffPrefix(rest, 'a/');
+}
+
+function formatDiffStatSummary(files: readonly DiffStatFile[]): string {
+  if (files.length === 0) return '';
+  const totalAdds = files.reduce((sum, file) => sum + file.adds, 0);
+  const totalDels = files.reduce((sum, file) => sum + file.dels, 0);
+  const parts = [`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`];
+  if (totalAdds > 0) parts.push(`${totalAdds} ${totalAdds === 1 ? 'insertion' : 'insertions'}(+)`);
+  if (totalDels > 0) parts.push(`${totalDels} ${totalDels === 1 ? 'deletion' : 'deletions'}(-)`);
+  return parts.join(', ');
+}
+
+function parseUnifiedDiffSection(lines: readonly string[]): DiffStatFile {
+  let path = parseDiffHeaderPath(lines[0]!);
+  let status = 'M';
+  let adds = 0;
+  let dels = 0;
+  let inHunk = false;
+  for (let i = 1; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    if (line.startsWith('@@ ')) { inHunk = true; continue; }
+    if (!inHunk) {
+      if (line.startsWith('new file mode ')) status = 'A';
+      else if (line.startsWith('deleted file mode ')) status = 'D';
+      else if (line.startsWith('rename to ')) { status = 'R'; path = line.slice('rename to '.length); }
+      else if (line.startsWith('+++ ') && line !== '+++ /dev/null') path = stripDiffPrefix(line.slice(4), 'b/');
+      else if (line.startsWith('--- ') && line !== '--- /dev/null' && status === 'D') path = stripDiffPrefix(line.slice(4), 'a/');
+      continue;
+    }
+    if (line.startsWith('+') && !line.startsWith('+++')) adds += 1;
+    else if (line.startsWith('-') && !line.startsWith('---')) dels += 1;
+  }
+  return { path, status, adds, dels };
+}
+
+function summarizeUnifiedDiff(diff: string): { stat: string; files: DiffStatFile[] } {
+  if (!diff.trim()) return { stat: '', files: [] };
+  const sections: string[][] = [];
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('diff --git ')) sections.push([line]);
+    else if (sections.length > 0) sections[sections.length - 1]!.push(line);
+  }
+  const files = sections.map(parseUnifiedDiffSection);
+  return { stat: formatDiffStatSummary(files), files };
+}
+
 export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Promise<Record<string, unknown>> {
   const path = `/runs/${encodeURIComponent(input.id)}`;
-  if (input.stat) {
+  if (input.stat && cockpit.actor !== 'task') {
     const result = await request(cockpit, `${path}/changes`, { signal: input.signal });
     if (result.status !== 200) refuse(result);
     const changes = changesPayloadSchema.safeParse(result.data);
@@ -455,6 +518,9 @@ export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Pr
   const result = await request(cockpit, `${path}/diff`, { signal: input.signal });
   if (result.status !== 200) refuse(result);
   if (typeof result.data !== 'string') invalidResponse('diff');
+  if (input.stat) {
+    return { id: input.id, ...summarizeUnifiedDiff(result.data) };
+  }
   if (input.maxChars === undefined) return { id: input.id, diff: result.data };
   const truncated = result.data.length > input.maxChars;
   return {
@@ -513,16 +579,15 @@ export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput)
   if (input.maxChars !== undefined && (!Number.isInteger(input.maxChars) || input.maxChars < 1 || input.maxChars > TASK_RESULT_DIFF_MAX_CHARS)) {
     throw new TaskCliError(64, { code: 'invalid_input', error: `maxChars must be an integer from 1 to ${TASK_RESULT_DIFF_MAX_CHARS}` });
   }
-  const initial = await fetchTaskResult(cockpit, input);
-  if (cockpit.actor !== 'task') return initial;
-  // Task actor: always post /result/acknowledge so a settled direct child records
-  // workerAcknowledgements (Decision 1 Read) AND an orphaned child whose processes died after
-  // recovery settles before returning (acknowledge settles orphans and commits only when settled).
+  if (cockpit.actor !== 'task') return fetchTaskResult(cockpit, input);
+  // Task actor: post /result/acknowledge first so an orphaned worker settles and any settled
+  // revision is acknowledged atomically, returning the exact revision that was acknowledged.
   const ack = await acknowledgeTaskResult(cockpit, input.id, input.signal);
-  if (!initial.settled && ack.result.settled) {
-    return input.includeDiff ? fetchTaskResult(cockpit, input) : ack.result;
-  }
-  return initial;
+  if (!input.includeDiff) return ack.result;
+  const withDiff = await fetchTaskResult(cockpit, input);
+  return withDiff.revision === ack.result.revision && withDiff.status === ack.result.status
+    ? withDiff
+    : ack.result;
 }
 
 export interface GetTaskSummaryInput {

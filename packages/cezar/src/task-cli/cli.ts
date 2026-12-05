@@ -522,11 +522,19 @@ function validateSendFlags(values: Values): void {
   }
 }
 
+function validateLogFlags(values: Values, inSession: boolean): void {
+  if (values.for !== undefined && !values.follow) usageError('--for needs --follow');
+  if (inSession && values.follow) {
+    usageError(commandText('log --follow is not available inside a task; use cez task wait and cez task log instead'));
+  }
+  logMaxChars(values);
+}
+
 /** Every flag check `execute` makes, run up front so a bad flag never waits on discovery. */
 function validateFlags(name: string, values: Values, positionals: string[], inSession: boolean): void {
   if (name === 'start') validateStartFlags(values);
   if (name === 'send') validateSendFlags(values);
-  if (name === 'log' && values.for !== undefined && !values.follow) usageError('--for needs --follow');
+  if (name === 'log') validateLogFlags(values, inSession);
   if (name === 'result') validateResultFlags(values, positionals);
   // Strict parseArgs gives each flag only to the operations that list it.
   if (values.off && (values.message !== undefined || values['message-file'] !== undefined)) usageError('--off takes no note');
@@ -536,7 +544,6 @@ function validateFlags(name: string, values: Values, positionals: string[], inSe
   if (name === 'wait' && mode === 'one' && positionals.length !== 1) usageError('--mode one requires exactly one task id');
   waitFor(values, inSession && name === 'wait');
   logSince(values);
-  if (name === 'log') logMaxChars(values);
   const maxTimeout = inSession && name !== 'log' ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : MAX_TIMEOUT_SECONDS;
   if (name === 'wait' || name === 'log' || values.wait) timeoutMs(values, maxTimeout);
 }
@@ -787,12 +794,23 @@ function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
     || productEnv('DELEGATION_TOKEN', env) !== undefined;
 }
 
+function parseOptionalOrigin(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Bind strictly to the private session controller + bearer token; fail closed without a valid token. */
 function resolveSessionCockpit(env: NodeJS.ProcessEnv, fetchImpl?: FetchFn): Cockpit {
-  let origin: string;
+  let apiOrigin: string;
   let token: string;
   try {
-    origin = sessionEndpoint(productEnv('DELEGATION_URL', env)).origin;
+    apiOrigin = sessionEndpoint(productEnv('DELEGATION_URL', env)).origin;
     token = sessionBearerToken(productEnv('DELEGATION_TOKEN', env));
   } catch (error) {
     throw new TaskCliError(EXIT.refused, {
@@ -801,7 +819,8 @@ function resolveSessionCockpit(env: NodeJS.ProcessEnv, fetchImpl?: FetchFn): Coc
     });
   }
   const projectId = productEnv('PROJECT_ID', env)?.trim() || 'default';
-  return cockpitForSession(origin, token, projectId, fetchImpl);
+  const cockpitOrigin = parseOptionalOrigin(productEnv('COCKPIT_URL', env));
+  return cockpitForSession(apiOrigin, token, projectId, fetchImpl, cockpitOrigin);
 }
 
 function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {

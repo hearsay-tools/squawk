@@ -17,7 +17,9 @@ import {
   type TaskWaitHttpMode,
   type TaskWaitHttpResponse,
 } from '@open-mercato/cezar-contract/task-wait';
-import { runHistoryPageSchema, type RunHistoryEvent } from '@open-mercato/cezar-contract/events';
+import { runHistoryContextSchema, runHistoryPageSchema, type RunHistoryEvent } from '@open-mercato/cezar-contract/events';
+import { taskSummaryPageSchema } from '@open-mercato/cezar-contract/task-result';
+import { commandText } from '../home/command.ts';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from './http.ts';
 import { attentionFields, TERMINAL_STATUSES } from './projections.ts';
 
@@ -512,12 +514,96 @@ export interface ReadLogOptions {
   onSnapshotMeta?: ((meta: { lastSeq: number; truncated: boolean }) => void) | undefined;
 }
 
+async function boundedLogRequest(
+  cockpit: Cockpit,
+  path: string,
+  deadline: number,
+  signal: AbortSignal | undefined,
+): Promise<HttpResult | undefined> {
+  const budget = deadline - Date.now();
+  if (budget <= 0) return undefined;
+  const startedAt = Date.now();
+  try {
+    return await request(cockpit, path, {
+      timeoutMs: budget,
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    throwIfAborted(signal, 'log read');
+    if (deadline - Date.now() <= 0) return undefined;
+    if (abortedPoll(error) && pollHitDeadline(startedAt, budget)) return undefined;
+    throw error;
+  }
+}
+
+async function readTaskActorLog(
+  cockpit: Cockpit,
+  id: string,
+  options: ReadLogOptions,
+): Promise<number> {
+  if (options.follow) {
+    throw new TaskCliError(64, {
+      code: 'invalid_input',
+      error: commandText('log --follow is not available inside a task; use cez task wait and cez task log instead'),
+    });
+  }
+  const encodedId = encodeURIComponent(id);
+  const contextRes = await boundedLogRequest(cockpit, `/runs/${encodedId}/history-context`, options.deadline, options.signal);
+  if (contextRes === undefined) {
+    options.print(JSON.stringify({ id, timedOut: true, lastSeq: options.afterSeq }));
+    return 3;
+  }
+  if (contextRes.status !== 200) refuse(contextRes);
+  const context = runHistoryContextSchema.safeParse(contextRes.data);
+  if (!context.success) invalidResponse('history-context');
+
+  const linesBySeq = new Map<number, Record<string, unknown>>();
+  for (const event of context.data.contextEvents) {
+    if (event.seq <= options.afterSeq) continue;
+    const formatted = logLine(event);
+    if (formatted) linesBySeq.set(event.seq, formatted);
+  }
+
+  let lastSeq = Math.max(options.afterSeq, context.data.asOfSeq);
+  const summaryRes = await boundedLogRequest(cockpit, `/runs/${encodedId}/summary?offset=1&limit=2000`, options.deadline, options.signal);
+  if (summaryRes === undefined) {
+    options.print(JSON.stringify({ id, timedOut: true, lastSeq }));
+    return 3;
+  }
+  if (summaryRes.status === 200) {
+    const page = taskSummaryPageSchema.safeParse(summaryRes.data);
+    if (!page.success) invalidResponse('summary');
+    lastSeq = Math.max(lastSeq, page.data.seq);
+    const includeSummary = page.data.seq > options.afterSeq || (options.afterSeq === 0 && page.data.seq === 0);
+    if (includeSummary && !linesBySeq.has(page.data.seq)) {
+      linesBySeq.set(
+        page.data.seq,
+        page.data.source === 'failure'
+          ? { seq: page.data.seq, type: 'error', message: clip(page.data.text) }
+          : { seq: page.data.seq, type: 'text', text: clip(page.data.text) },
+      );
+    }
+  } else if (summaryRes.status !== 409) {
+    refuse(summaryRes);
+  }
+
+  const tail = new LineTail(options.maxChars);
+  for (const seq of [...linesBySeq.keys()].sort((a, b) => a - b)) {
+    tail.push(JSON.stringify(linesBySeq.get(seq)!));
+  }
+  const truncated = tail.truncated;
+  for (const line of tail.drain()) options.print(line);
+  options.onSnapshotMeta?.({ lastSeq, truncated });
+  return 0;
+}
+
 export async function readLog(
   cockpit: Cockpit,
   id: string,
   options: ReadLogOptions,
 ): Promise<number> {
   throwIfAborted(options.signal, 'log read');
+  if (cockpit.actor === 'task') return readTaskActorLog(cockpit, id, options);
   const tail = new LineTail(options.maxChars);
   const remaining = () => options.deadline - Date.now();
   let lastSeq = options.afterSeq;

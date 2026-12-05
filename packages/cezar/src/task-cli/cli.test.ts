@@ -35,7 +35,7 @@ import { taskCleanups } from '../workspaces/task-cleanup.ts';
 import { runTaskCommand, taskHelp, type TaskIo } from './cli.ts';
 import { discoverCockpit } from './discovery.ts';
 import { cockpitForSession, TaskCliError } from './http.ts';
-import { getTaskSummary } from './operations.ts';
+import { getTaskResult, getTaskSummary } from './operations.ts';
 import { taskCliFixture } from './cli.testkit.ts';
 
 if (!taskSpawnGatesSealed()) {
@@ -601,6 +601,30 @@ describe('cez task', () => {
       } finally {
         sendSpy.mockRestore();
       }
+
+      // When the session is closed, --ask-seq with --resume forwards askSeq on /continue so a newer
+      // question opened between /messages and /continue is refused with stale_question.
+      const closedSpy = vi.spyOn(ctx.manager, 'sendMessage').mockReturnValue(false);
+      const continueSpy = vi.spyOn(ctx.manager, 'continueRun').mockReturnValue({ ok: true });
+      try {
+        expect(await run(['send', id, 'Option B', '--ask-seq', String(askSeq), '--resume'])).toBe(0);
+        expect(last()).toEqual({ id, delivery: 'resumed' });
+        expect(continueSpy).toHaveBeenCalledWith(id, expect.objectContaining({ text: 'Option B' }));
+
+        closedSpy.mockImplementationOnce(() => {
+          ctx.store.eventLog.appendEvent(id, {
+            type: 'ask.requested',
+            requestId: 'ask-op-2',
+            questions: [{ header: 'Next', question: 'Newer question?' }],
+          });
+          return false;
+        });
+        expect(await run(['send', id, 'Stale answer', '--ask-seq', String(askSeq), '--resume'])).toBe(2);
+        expect(last()).toMatchObject({ code: 'stale_question', status: 409 });
+      } finally {
+        continueSpy.mockRestore();
+        closedSpy.mockRestore();
+      }
     });
 
     it('refuses --url and --repo (exit 64) and fails closed on missing or invalid session credentials (exit 2) without calling discover', async () => {
@@ -651,9 +675,15 @@ describe('cez task', () => {
       );
       const lastSession = () => JSON.parse(lines.at(-1) ?? 'null') as Record<string, unknown>;
 
-      // 1. start --workspace shared creates a shared supervised worker without discovery.
-      expect(await runInSession(['start', '--workspace', 'shared', 'review committed diff'])).toBe(0);
+      // 1. start --workspace shared creates a shared supervised worker without discovery,
+      // and uses HSQ_COCKPIT_URL for thread/handoff URLs while API traffic stays on session controller.
+      const cockpitOrigin = 'http://127.0.0.1:43123';
+      expect(await runInSession(['start', '--workspace', 'shared', 'review committed diff'], { HSQ_COCKPIT_URL: `${cockpitOrigin}/` })).toBe(0);
       const sharedId = lastSession().id as string;
+      expect(lastSession().url).toBe(`${cockpitOrigin}/p/project/tasks/${sharedId}`);
+      expect(await runInSession(['status', sharedId], { HSQ_COCKPIT_URL: cockpitOrigin })).toBe(0);
+      expect(lastSession().url).toBe(`${cockpitOrigin}/p/project/tasks/${sharedId}`);
+      expect(lastSession().handoffUrl).toBe(`${cockpitOrigin}/api/v1/p/project/runs/${sharedId}/handoff`);
       const sharedRec = session.store.getRun(sharedId)!;
       expect(sharedRec.delegation?.role).toBe('worker');
       if (sharedRec.delegation?.role === 'worker') {
@@ -779,13 +809,34 @@ describe('cez task', () => {
       expect(taskResultSchema.parse(lastSession())).toMatchObject({ taskId: ownedId, settled: true, source: 'live' });
       expect(session.store.getRun(session.parent.id)?.workerAcknowledgements?.some((a) => a.workerId === ownedId)).toBe(true);
 
+      // Inside-task log reads authorized child output via allowlisted routes (no /history or /events),
+      // refuses --follow (exit 64), and denies unrelated runs (403 denied_scope).
+      const beforeLogCount = lines.length;
+      expect(await runInSession(['log', ownedId])).toBe(0);
+      const logLines = lines.slice(beforeLogCount).map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(logLines.some((entry) => entry.type === 'text' && String(entry.text).includes('line1'))).toBe(true);
+      expect(await runInSession(['log', ownedId, '--follow'])).toBe(64);
+      expect(lastSession()).toMatchObject({ code: 'invalid_input' });
+      expect(await runInSession(['log', unrelated.id])).toBe(2);
+      expect(lastSession()).toMatchObject({ code: 'denied_scope', status: 403 });
+
       // Typed getTaskSummary operation reads paginated summary lines.
       const sessionCockpit = cockpitForSession(session.controller.origin!, session.token, 'project');
       const page1 = taskSummaryPageSchema.parse(await getTaskSummary(sessionCockpit, { id: ownedId, offset: 1, limit: 2 }));
       expect(page1).toMatchObject({ taskId: ownedId, text: 'line1\nline2', nextOffset: 3 });
 
+      // Task-actor diff --stat summarizes /diff without calling /changes, and denies unrelated runs.
+      writeFileSync(join(ws.path, 'uncommitted.txt'), 'keep me\nsecond line\n');
+      expect(await runInSession(['diff', ownedId, '--stat'])).toBe(0);
+      expect(lastSession()).toMatchObject({
+        id: ownedId,
+        stat: '1 file changed, 2 insertions(+)',
+        files: [{ path: 'uncommitted.txt', status: 'A', adds: 2, dels: 0 }],
+      });
+      expect(await runInSession(['diff', unrelated.id, '--stat'])).toBe(2);
+      expect(lastSession()).toMatchObject({ code: 'denied_scope', status: 403 });
+
       // Task-actor remove defaults discardWork: false -> 409 + work (exit 1) when worktree has uncommitted files.
-      writeFileSync(join(ws.path, 'uncommitted.txt'), 'keep me\n');
       expect(await runInSession(['remove', ownedId])).toBe(1);
       const blocked = taskRemoveResultSchema.parse(lastSession());
       expect(blocked).toMatchObject({
@@ -870,6 +921,62 @@ describe('cez task', () => {
       expect(taskResultSchema.parse(lastSession())).toMatchObject({ taskId: childId, settled: true, partial: true, status: RUN_STATUS.failed });
       expect(session.store.workerExecutions.readWorkerExecution(childId)).toMatchObject({ generation, phase: 'complete' });
       expect(session.store.getRun(session.parent.id)?.workerAcknowledgements?.some((a) => a.workerId === childId)).toBe(true);
+    });
+
+    it('task-actor getTaskResult returns the exact acknowledged snapshot without returning an unacknowledged revision', async () => {
+      const taskId = randomUUID();
+      const baseResult = (revision: number, text: string): TaskResult => ({
+        taskId,
+        revision,
+        observedAt: new Date().toISOString(),
+        source: 'live',
+        status: RUN_STATUS.done,
+        outcome: 'completed',
+        lastExecutionOutcome: 'completed',
+        settled: true,
+        partial: false,
+        workspace: { kind: 'shared', state: 'available' },
+        cleanup: 'retained',
+        summary: { state: 'available', text, source: 'assistant', seq: revision + 1, truncated: false, totalLines: 1 },
+        head: { state: 'unavailable', reason: 'unverified' },
+        diff: { state: 'unavailable', reason: 'unsupported' },
+        artifacts: { state: 'available', items: [], truncated: false },
+      });
+      const calls: string[] = [];
+      const mockFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        const href = String(url);
+        calls.push(`${method} ${new URL(href).pathname}${new URL(href).search}`);
+        if (method === 'POST' && href.endsWith('/result/acknowledge')) {
+          return new Response(JSON.stringify({
+            taskId,
+            revision: 2,
+            acknowledged: true,
+            observedAt: new Date().toISOString(),
+            result: baseResult(2, 'acknowledged rev 2'),
+          }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (method === 'GET' && href.includes('/result?includeDiff=1')) {
+          return new Response(JSON.stringify(baseResult(3, 'newer unacknowledged rev 3')), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response('unexpected', { status: 500 });
+      }) as typeof fetch;
+
+      const cockpit = cockpitForSession('http://127.0.0.1:49999', 'a'.repeat(43), 'project', mockFetch);
+      const plain = await getTaskResult(cockpit, { id: taskId });
+      expect(plain.revision).toBe(2);
+      expect(calls).toEqual([`POST /api/v1/runs/${taskId}/result/acknowledge`]);
+
+      calls.length = 0;
+      const withDiff = await getTaskResult(cockpit, { id: taskId, includeDiff: true });
+      expect(withDiff.revision).toBe(2);
+      expect(calls).toEqual([
+        `POST /api/v1/runs/${taskId}/result/acknowledge`,
+        `GET /api/v1/runs/${taskId}/result?includeDiff=1`,
+      ]);
     });
   });
 });

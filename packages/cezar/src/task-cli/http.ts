@@ -49,15 +49,16 @@ export function cockpitForProject(origin: string, projectId: string, fetchImpl?:
 }
 
 export function cockpitForSession(
-  origin: string,
+  apiOrigin: string,
   bearerToken: string,
   projectId = 'default',
   fetchImpl?: FetchFn,
+  cockpitOrigin?: string,
 ): Cockpit {
   return {
-    origin,
+    origin: cockpitOrigin ?? apiOrigin,
     projectId,
-    api: `${origin}/api/v1`,
+    api: `${apiOrigin}/api/v1`,
     bearerToken,
     actor: 'task',
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
