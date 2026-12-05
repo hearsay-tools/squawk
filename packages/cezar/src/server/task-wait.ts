@@ -1,5 +1,6 @@
 import type { TaskWaitHttpEntry, TaskWaitHttpRequest, TaskWaitHttpResponse } from '@open-mercato/cezar-contract';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { hasLiveInboxClaim } from '../core/agent-input-queue.ts';
 import type { RunLifecycleSource, RunReads } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { isTaskExecutionEnded, type TaskExecutionEndedStore } from '../workflows/run/task-execution-ended.ts';
@@ -62,17 +63,23 @@ function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatc
   };
 }
 
-function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string): string | undefined {
+function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string, now: number): string | undefined {
   return actor?.agentInputs?.find(input =>
-    input.source === 'agent' && input.conversation?.senderRunId === senderId && !input.deliveredAt && !input.consumedAt,
+    input.source === 'agent'
+    && input.conversation?.relationship === 'peer'
+    && input.conversation.senderRunId === senderId
+    && !input.deliveredAt
+    && !input.consumedAt
+    && !hasLiveInboxClaim(input, now),
   )?.id;
 }
 
-function evaluateSnapshot(
+export function evaluateTaskWaitSnapshot(
   store: TaskWaitStore,
   isActive: (runId: string) => boolean,
   request: TaskWaitHttpRequest,
   actorRunId?: string,
+  now = Date.now(),
 ): { matched: boolean; runs: TaskWaitHttpEntry[] } {
   const actor = actorRunId && request.for.includes('message') ? store.getRun(actorRunId) : undefined;
   const results: TaskWaitMatchResult[] = [];
@@ -82,7 +89,7 @@ function evaluateSnapshot(
     const run = store.getRun(id);
     const unreadable = store.isUnreadable(id);
     const executionEnded = run ? isTaskExecutionEnded(run, store, isActive) : false;
-    const peerMessageId = actor ? undeliveredPeerMessageId(actor, id) : undefined;
+    const peerMessageId = actor ? undeliveredPeerMessageId(actor, id, now) : undefined;
     const match = matchTaskWait({ run, unreadable, executionEnded, peerMessageId }, request.for);
     results.push(match);
     runs.push(toHttpEntry(id, run, match));
@@ -121,7 +128,7 @@ export function holdTaskWait(
   options?: { actorRunId?: string | undefined },
 ): Promise<HoldTaskWaitResult> {
   const actorRunId = options?.actorRunId;
-  const initial = evaluateSnapshot(store, isActive, request, actorRunId);
+  const initial = evaluateTaskWaitSnapshot(store, isActive, request, actorRunId);
   if (initial.matched) return Promise.resolve(buildResponse(request, initial.runs, true, false));
   if (signal?.aborted) return Promise.resolve(buildResponse(request, initial.runs, false, false));
 
@@ -154,7 +161,7 @@ export function holdTaskWait(
 
     const safeEvaluate = (): { matched: boolean; runs: TaskWaitHttpEntry[] } | undefined => {
       try {
-        return evaluateSnapshot(store, isActive, request, actorRunId);
+        return evaluateTaskWaitSnapshot(store, isActive, request, actorRunId);
       } catch (error) {
         finish({ ok: false, error: error instanceof Error ? error.message : 'task wait evaluation failed' });
         return undefined;

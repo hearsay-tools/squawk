@@ -17,6 +17,7 @@ const NEVER_READ: Record<string, string> = {
   'packages/cezar/scripts/benchmark-conversation-lookup.ts': 'seeds and queries a run store; `--roots 10 --passes 1` runs unsealed',
   'packages/cezar/scripts/benchmark-worktree-retention.ts': 'seals the removal slots only; `--workers 14 --passes 1` runs unsealed',
   'packages/cezar/scripts/benchmark-project-probes.mjs': 'loads the bundled features, not the runners; `--repeats 1` runs unsealed',
+  'packages/cezar/scripts/mock-wire-tools.mjs': 'serves evidence-only MCP tool schemas with empty env; `npm run mock:wire` runs unsealed',
   'packages/cezar/scripts/parity-rows.ts': 'prints the parity rows from the parity testkits; runs unsealed',
   'packages/cezar/scripts/seed-archive-profile.ts': 'seeds runs into a scratch repository; runs unsealed',
   'packages/web/scripts/benchmark-tabs.ts': 'drives a browser; tab-fixture-server.mjs, its child process, boots the runners',

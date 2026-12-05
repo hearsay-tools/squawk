@@ -1,4 +1,5 @@
 // real-clock: exercises real loopback HTTP fetch, git worktrees, and holdTaskWait timers
+import '../delegation/task-spawn.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { execFileSync } from 'node:child_process';
@@ -22,8 +23,7 @@ import { sealTestRunners } from './runner-registry.testkit.ts';
 import { CoreSessionController } from './session-controller.ts';
 import type { Caller } from './session-credentials.ts';
 import { isTaskActor, isTaskActorRouteAllowed, OPERATOR_ACTOR, taskActorFromCaller } from './task-actor-policy.ts';
-import { sealTaskSpawnGates, taskSpawnGatesSealed } from './task-spawn-registry.ts';
-import { DelegationController, registerDelegationTaskSpawnGate } from '../delegation/provision.ts';
+import { DelegationController } from '../delegation/provision.ts';
 import { FRESH_SESSION_NOTICE } from '../delegation/service.ts';
 import { workspaceKinds } from '../delegation/workspace-kinds.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
@@ -42,10 +42,6 @@ import { ContinuationChecks } from '../workflows/continuation-admission.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
-if (!taskSpawnGatesSealed()) {
-  registerDelegationTaskSpawnGate();
-  sealTaskSpawnGates();
-}
 
 const FIXED_TIME = '2026-12-05T00:00:00.000Z';
 const WAIT_DEADLINE = '2026-12-05T00:30:00.000Z';
@@ -706,6 +702,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(await parked2.json()).toMatchObject({ done: false, parked: true, waitId, deduplicated: true });
 
     // Revoking and reissuing the caller's credential after holdTaskWait subscribes refuses parking on the replacement session (403).
+    // Use a distinct `for` condition so pre-hold deduplication does not short-circuit before `holdTaskWait`.
     const callsBeforeRevoke = registerSpy.mock.calls.length;
     const oldToken = harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
     const origSubscribe = harness.store.lifecycle.subscribe.bind(harness.store.lifecycle);
@@ -716,7 +713,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     });
     const revokedMidHold = await harness.request('POST', '/api/v1/runs/wait', {
       token: oldToken,
-      body: { ids: [child.id], mode: 'one', for: ['settled'], timeoutSeconds: 120, holdSeconds: 1 },
+      body: { ids: [child.id], mode: 'one', for: ['attention'], timeoutSeconds: 120, holdSeconds: 1 },
     });
     expect(revokedMidHold.status).toBe(403);
     expect(await revokedMidHold.json()).toMatchObject({ code: 'denied_scope' });

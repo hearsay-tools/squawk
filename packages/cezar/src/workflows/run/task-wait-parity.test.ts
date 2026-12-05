@@ -22,7 +22,7 @@ sealBuiltInWaitKinds();
 
 /**
  * Parity across wait deliveries (spec `.ai/specs/2026-12-02-task-waits.md` Decision 2 & Plan § S3):
- * every Case table row runs through both a `squawk_wait` `kind: 'task'` wait (`reconcileTaskWait`)
+ * every Case table row runs through both a parked `task_wait` (`reconcileTaskWait`)
  * and `POST /runs/wait` (`holdTaskWait`) and asserts the same match decision and reason.
  */
 
@@ -86,7 +86,7 @@ async function runBothDeliveries(
   const waiter = makeWaiter();
   const { store, isActive } = makeParityStore(targets);
 
-  // 1. Agent `squawk_wait` (`kind: 'task'`) delivery via `reconcileTaskWait`.
+  // 1. Parked `task_wait` (`kind: 'task'`) delivery via `reconcileTaskWait`.
   const entry = makeTaskWait({
     ids,
     mode,
@@ -170,7 +170,7 @@ const FOR_COMBINATIONS: readonly TaskWaitHttpFor[][] = [
   ['attention', 'settled'],
 ];
 
-describe('task-wait parity: squawk_wait (kind: task) vs POST /runs/wait', () => {
+describe('task-wait parity: parked task_wait vs POST /runs/wait', () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: Date.parse(NOW) });
   });

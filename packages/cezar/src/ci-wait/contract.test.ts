@@ -220,24 +220,22 @@ describe('private preview-serve route', () => {
   });
 });
 
-it('squawk_wait advertises task and request fields with their bounds', () => {
+it('squawk_wait advertises request fields with their bounds and omits dropped task kind', () => {
   const schema = waitToolDefinition.inputSchema as { properties: Record<string, any> };
-  expect(schema.properties.kind.enum).toEqual(['pr', 'task', 'request', 'timer', 'process']);
-  expect(schema.properties.kind.description).toMatch(/task/);
+  expect(schema.properties.kind.enum).toEqual(['pr', 'request', 'timer', 'process']);
   expect(schema.properties.worker_ids).toBeUndefined();
   expect(schema.properties.peer_ids).toBeUndefined();
-  for (const [key, kind] of [['ids', 'task'], ['request_ids', 'request']]) {
-    expect(schema.properties[key!]).toMatchObject({ type: 'array', minItems: 1, maxItems: 32 });
-    expect(schema.properties[key!].description).toMatch(new RegExp(`^kind "${kind}":`));
-  }
-  expect(schema.properties.for).toMatchObject({ type: 'array', minItems: 1, maxItems: 3 });
-  expect(schema.properties.for.items.enum).toEqual(['settled', 'attention', 'message']);
+  expect(schema.properties.ids).toBeUndefined();
+  expect(schema.properties.for).toBeUndefined();
+  expect(schema.properties.request_ids).toMatchObject({ type: 'array', minItems: 1, maxItems: 32 });
+  expect(schema.properties.request_ids.description).toMatch(/^kind "request":/);
   expect(schema.properties.mode.enum).toEqual(['one', 'any', 'all']);
-  expect(schema.properties.mode.description).toMatch(/^kind "task" or "request":/);
+  expect(schema.properties.mode.description).toMatch(/^kind "request":/);
   // One flat field serves every kind: it advertises ci's bounds and names the others in the description.
   expect(schema.properties.timeout_seconds).toMatchObject({ minimum: 1, maximum: 7200 });
-  expect(schema.properties.timeout_seconds.description).toMatch(/kind "task" or "request".*7200.*600/);
-  expect(waitToolDefinition.description).toMatch(/kind "task"/);
+  expect(schema.properties.timeout_seconds.description).toMatch(/kind "request".*7200.*600/);
+  expect(waitToolDefinition.description).not.toMatch(/kind "task"/);
+  expect(waitToolDefinition.description).toMatch(/task_wait/);
   expect(waitToolDefinition.description).toMatch(/kind "request"/);
   expect(squawkTools().find(tool => tool.definition.name === 'squawk_cancel_wait')!.definition.description).toMatch(/task/);
 });
@@ -327,13 +325,14 @@ describe('wait result guidance', () => {
   });
 });
 
-it.each([
-  { kind: WAIT_KIND.task, ids: ['11111111-1111-4111-8111-111111111111'] },
-  { kind: WAIT_KIND.request, request_ids: ['11111111-1111-4111-8111-111111111111'] },
-])('names the accepted timeout range above the $kind bound', request => {
+it('names the accepted timeout range above the request bound and rejects kind task', () => {
+  const request = { kind: WAIT_KIND.request, request_ids: ['11111111-1111-4111-8111-111111111111'] };
   const result = squawkWaitRequestSchema.safeParse({ ...request, timeout_seconds: 7201 });
   expect(result.success).toBe(false);
-  expect(waitInvalidInput(result.success ? undefined : result.error)).toBe('`timeout_seconds` must be an integer between 1 and 7200 (kind "pr", "process", "task" or "request").');
+  expect(waitInvalidInput(result.success ? undefined : result.error)).toBe('`timeout_seconds` must be an integer between 1 and 7200 (kind "pr", "process" or "request").');
+  const taskResult = squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: ['11111111-1111-4111-8111-111111111111'] });
+  expect(taskResult.success).toBe(false);
+  expect(waitInvalidInput(taskResult.success ? undefined : taskResult.error)).toContain('task_wait');
 });
 
 it('accepts stuck observations and advertises the fixed queued-check bound', () => {

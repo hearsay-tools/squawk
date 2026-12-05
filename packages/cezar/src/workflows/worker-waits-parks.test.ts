@@ -189,14 +189,14 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const w = await worker(p.id);
     const tools = manager.squawkToolHandlers(p.id, toolGenerationOf(p.id));
     const ci = (await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
-    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
-    if (!ci.ok || !workers.ok) throw Error('refused');
+    const workers = manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
+    if (!ci.ok) throw Error('refused');
     release();
-    await until(() => parkedOn(p.id, workers.wait_id));
+    await until(() => parkedOn(p.id, workers.id));
     await expectPoolCapacity(p.id, false);
     expect(manager.isActive(p.id)).toBe(true);
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
-    await until(() => settledOf(p.id, workers.wait_id)?.phase === 'delivered' && store.getRun(p.id)?.status === 'waiting');
+    await until(() => settledOf(p.id, workers.id)?.phase === 'delivered' && store.getRun(p.id)?.status === 'waiting');
     expect(entryOf(p.id, ci.wait_id)?.phase).toBe('open');
     await expectPoolCapacity(p.id, true);
     // A CI park needs no idle timer: its slot is the monitoring pool's.

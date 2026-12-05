@@ -7,6 +7,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it as registerTest, vi, expect } from 'vitest';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
+import { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
+import { sessionTaskWaitInputSchema } from '../task-cli/task-tools-schemas.ts';
 import { STEP_STATUS, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_VIA, WAIT_SOURCE, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 
@@ -33,17 +35,35 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
           // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
           kind: 'request', text: 'Review the result', createdAt: new Date().toISOString(),
           deadline: new Date(Date.now() + 7_200_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' }], outcomes: [] });
-        const waitKind = kind === 'request' ? WAIT_KIND.request : WAIT_KIND.task;
-        const target = kind === 'worker' ? { ids: [w.id] } : kind === 'request' ? { request_ids: [requestId] } : { ids: [peer.id] };
-        const bad = toolCall('squawk_wait', { kind: waitKind, ...target, timeout_seconds: 7201 });
-        const good = toolCall('squawk_wait', { kind: waitKind, ...target, timeout_seconds: 7200 });
-        await parentTurn(p.id, `${bad} ${good}`, () => agentWaits(p.id).length === 1);
-        const [wait] = agentWaits(p.id);
-        expect(wait).toMatchObject({ timeoutSeconds: 7200, phase: WAIT_PHASE.open, via: WAIT_VIA.squawk_wait });
-        expect(Date.parse(('deadline' in wait! ? wait.deadline : undefined)!) - Date.parse(wait!.registeredAt)).toBe(7_200_000);
-        // The native mock emits the tool's actual refusal as its response text.
-        expect(JSON.stringify(store.eventLog.readEvents(p.id))).toContain('must be an integer between 1 and 7200');
+        if (kind === 'request') {
+          const target = { request_ids: [requestId] };
+          const bad = toolCall('squawk_wait', { kind: WAIT_KIND.request, ...target, timeout_seconds: 7201 });
+          const good = toolCall('squawk_wait', { kind: WAIT_KIND.request, ...target, timeout_seconds: 7200 });
+          await parentTurn(p.id, `${bad} ${good}`, () => agentWaits(p.id).length === 1);
+          const [wait] = agentWaits(p.id);
+          expect(wait).toMatchObject({ timeoutSeconds: 7200, phase: WAIT_PHASE.open, via: WAIT_VIA.squawk_wait });
+          expect(Date.parse(('deadline' in wait! ? wait.deadline : undefined)!) - Date.parse(wait!.registeredAt)).toBe(7_200_000);
+          // The native mock emits the tool's actual refusal as its response text.
+          expect(JSON.stringify(store.eventLog.readEvents(p.id))).toContain('must be an integer between 1 and 7200');
+          expect(JSON.stringify(store.eventLog.readEvents(p.id))).toContain('invalid_request');
+          return;
+        }
+        // hearsay-tools/squawk#4808: kind "task" moved from squawk_wait to task_wait; squawk_wait refuses it,
+        // while task_wait's contract rejects 7201 and registerTaskWait accepts a 7200-second wait.
+        const ids = kind === 'worker' ? [w.id] : [peer.id];
+        const rejected = toolCall('squawk_wait', { kind: WAIT_KIND.task, ids, timeout_seconds: 7200 });
+        const keep = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: `u28-${kind}` });
+        await parentTurn(p.id, `${rejected} ${keep}`, () => Boolean(waitOfKind(p.id, 'timer')));
+        expect(agentWaits(p.id).filter(entry => entry.kind === WAIT_KIND.task)).toEqual([]);
         expect(JSON.stringify(store.eventLog.readEvents(p.id))).toContain('invalid_request');
+        const overMax = taskWaitHttpRequestSchema.safeParse({ ids, timeoutSeconds: 7201 });
+        expect(overMax.success).toBe(false);
+        expect(overMax.success ? '' : JSON.stringify(overMax.error.issues)).toContain('7200');
+        expect(sessionTaskWaitInputSchema.safeParse({ ids, timeoutSeconds: 7201 }).success).toBe(false);
+        expect(sessionTaskWaitInputSchema.safeParse({ ids, timeoutSeconds: 7200 }).success).toBe(true);
+        const wait = manager.registerTaskWait(p.id, { ids, timeoutSeconds: 7200 }, 'task_wait');
+        expect(wait).toMatchObject({ timeoutSeconds: 7200, phase: WAIT_PHASE.open, via: WAIT_VIA.task_wait });
+        expect(Date.parse(wait.deadline) - Date.parse(wait.registeredAt)).toBe(7_200_000);
       });
     }
 

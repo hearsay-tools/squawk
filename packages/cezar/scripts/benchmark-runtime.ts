@@ -30,9 +30,9 @@ export function prepareBenchmarkRuntime(): void {
   registerBuiltInWaitKinds();
   sealBuiltInWaitKinds();
   registerBuiltInTools();
-  sealBuiltInTools();
   registerDelegationCompletionObligations();
   sealCompletionObligations();
   registerDelegationTaskSpawnGate();
+  sealBuiltInTools();
   sealTaskSpawnGates();
 }

@@ -35,7 +35,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
   useWorkerWaitFixture({ acquireCiResources });
   afterEach(() => vi.restoreAllMocks());
 
-  it('squawk_wait worker registers an entry beside an open ci wait', async () => {
+  it('task_wait registers a task wait entry beside an open ci wait', async () => {
     vi.spyOn(CiWatcherSupervisor.prototype, 'resolve').mockResolvedValue(identity);
     vi.spyOn(CiWatcherSupervisor.prototype, 'watch').mockReturnValue(new Promise(() => {}));
     const { run: p, release } = await heldParent();
@@ -44,11 +44,9 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       const tools = handlers(p.id);
       const ci = await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
       expect(ci.answer).toMatchObject({ ok: true, kind: WAIT_KIND.pr });
-      const answer = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
-      expect(answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
-      if (!answer.ok) throw Error('refused');
-      expect(answer.open_waits.map(wait => wait.kind).sort()).toEqual(['pr', 'task']);
-      expect(entryOf(p.id, answer.wait_id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open, ids: [w.id], outcomes: [], revisions: [{ taskId: w.id, revision: 0 }] });
+      const taskWait = manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
+      expect(store.getRun(p.id)?.waits?.filter(wait => wait.phase === 'open').map(wait => wait.kind).sort()).toEqual(['pr', 'task']);
+      expect(entryOf(p.id, taskWait.id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.task_wait, phase: WAIT_PHASE.open, ids: [w.id], outcomes: [], revisions: [{ taskId: w.id, revision: 0 }] });
       const delegation = store.getRun(p.id)?.delegation;
       expect(delegation?.role === 'root' ? delegation.wait : undefined).toBeUndefined();
     } finally { release(); }
@@ -80,7 +78,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       expect(() => manager.registerWorkerListWait(p.id, { workerIds: subsets[16]!, timeoutSeconds: 600 }, 'squawk_wait'))
         .toThrow(expect.objectContaining({ code: 'capacity_limit' }));
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.task, ids: subsets[17]!, timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
+      const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'over-cap' }, 'squawk_wait', new AbortController().signal)).answer;
       expect(answer).toMatchObject({ ok: false, code: 'capacity' });
       expect(warn).toHaveBeenCalledExactlyOnceWith(`[hsq] wait registration refused: capacity`);
       // A repeat of an open wait is not a new one, and is still answered at capacity.
@@ -217,16 +215,16 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
     const tools = handlers(p.id);
-    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
+    const workers = manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
     const timer = (await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'beside workers' }, 'squawk_wait', new AbortController().signal)).answer;
-    if (!workers.ok || !timer.ok) throw Error('refused');
+    if (!timer.ok) throw Error('refused');
     release();
     await until(() => store.getRun(p.id)?.status === 'waiting');
     fireCapturedTimer(timer.wait_id);
     await until(() => settledOf(p.id, timer.wait_id)?.phase === 'delivered' && store.getRun(p.id)?.status === 'waiting');
     expect(inputOf(p.id, timer.wait_id)?.deliveredAt).toBeDefined();
-    expect(entryOf(p.id, workers.wait_id)).toMatchObject({ kind: WAIT_KIND.task, phase: WAIT_PHASE.open, ids: [w.id] });
-    expect(inputOf(p.id, workers.wait_id)).toBeUndefined();
+    expect(entryOf(p.id, workers.id)).toMatchObject({ kind: WAIT_KIND.task, phase: WAIT_PHASE.open, ids: [w.id] });
+    expect(inputOf(p.id, workers.id)).toBeUndefined();
     expect(store.getRun(w.id)?.status).toBe('queued');
   });
 
