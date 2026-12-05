@@ -21,7 +21,7 @@ export const PI_SESSION_WIRE: SessionWire = {
     const argv = wireArgv(rows[0]!)!;
     // hearsay-tools/cezarion#1305: pi's default list sends no allowlist, so the extension's tools stay active.
     if (!argv.includes('--tools')) { expect(argv).toContain('--no-builtin-tools'); return; }
-    const actual = argv[argv.indexOf('--tools') + 1]!.split(',').filter(name => name.startsWith('cezar_'));
+    const actual = argv[argv.indexOf('--tools') + 1]!.split(',').filter(name => name.startsWith('squawk_'));
     expect(actual).toEqual(exact ? expectedTools : expect.arrayContaining([...expectedTools]));
   },
 };

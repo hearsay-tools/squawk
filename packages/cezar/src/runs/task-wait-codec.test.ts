@@ -40,10 +40,11 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
       result: { reason: 'outcome' },
       outcomes: [{ taskId: W1, revision: 1, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt: RESOLVED_AT, summary: 'done' }],
     });
-    const peerOpen = makePeerWait({ ids: [P1], mode: 'any', for: ['message', 'settled'], revisions: [{ taskId: P1, revision: 0 }], outcomes: [] });
+    const peerOpen = makePeerWait({ ids: [P1], via: WAIT_VIA.cezar_wait, mode: 'any', for: ['message', 'settled'], revisions: [{ taskId: P1, revision: 0 }], outcomes: [] });
     const peerResolved = makePeerWait({
       id: '60000000-0000-4000-8000-000000000002',
       ids: [P1],
+      via: WAIT_VIA.cezar_wait,
       mode: 'any',
       for: ['message', 'settled'],
       revisions: [{ taskId: P1, revision: 0 }],
@@ -78,6 +79,7 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
   it('keys live wait and receipt separately even when waitId and on-disk bytes are equal (peer mode all with partial outcomes)', () => {
     const partialPeer = makePeerWait({
       ids: [P1, P2],
+      via: WAIT_VIA.cezar_wait,
       mode: 'all',
       for: ['attention', 'message', 'settled'],
       revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 1 }],
@@ -174,7 +176,7 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
   });
 
   it('survives schema-16 downgrade: raw-record preserves taskWaitExtras and invalid extras salvage per entry', () => {
-    const peerAll = makePeerWait({ ids: [P1, P2], mode: 'all', for: ['attention', 'settled'], revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }] });
+    const peerAll = makePeerWait({ ids: [P1, P2], via: WAIT_VIA.cezar_wait, mode: 'all', for: ['attention', 'settled'], revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }] });
     const run = makeRunRecord({ waits: [peerAll] });
     const stored = encodeStoredRunRecord(run);
 
@@ -216,6 +218,7 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     const opId = '33333333-3333-4333-8333-333333333333';
     const twoPeers = makePeerWait({
       ids: [P1, P2],
+      via: WAIT_VIA.cezar_wait,
       mode: 'any',
       for: ['message', 'settled'],
       revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }],

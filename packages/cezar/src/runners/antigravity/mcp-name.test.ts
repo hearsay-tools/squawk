@@ -21,8 +21,8 @@ it('keeps every fully qualified Squawk tool name within the native 64-character 
   const qualified = tools.map(tool => `mcp_${ANTIGRAVITY_MCP_NAME}_${tool.name}`);
   expect(Math.max(...qualified.map(name => name.length))).toBeLessThanOrEqual(64);
   for (const name of qualified) expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
-  expect(antigravityTool({ title: `mcp_${ANTIGRAVITY_MCP_NAME}_cezar_ask`, _meta: { mcp: { server: ANTIGRAVITY_MCP_NAME, tool: 'cezar_ask' } } }))
-    .toMatchObject({ name: 'cezar_ask', title: 'cezar_ask' });
+  expect(antigravityTool({ title: `mcp_${ANTIGRAVITY_MCP_NAME}_squawk_ask`, _meta: { mcp: { server: ANTIGRAVITY_MCP_NAME, tool: 'squawk_ask' } } }))
+    .toMatchObject({ name: 'squawk_ask', title: 'squawk_ask' });
   expect(antigravityTool({ name: `mcp_squawk_${'a'.repeat(32)}_squawk_wait` }))
     .toMatchObject({ name: 'squawk_wait', title: 'squawk_wait' });
   expect(antigravityTool({ name: `mcp_cezar_ci_${'a'.repeat(32)}_echo` }))
@@ -55,7 +55,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     expect(session.sendMessage([{ type: 'text', text: 'mock:acp-mcp-name-limit' }])).toBe(true);
     await expect(Promise.race([secondReady, ended])).resolves.toBe(true);
     expect(events.filter(event => event.type === 'text').map(event => event.text)).toEqual(['FIRST_OK', 'SECOND_OK']);
-    expect(events.filter(event => event.type === 'tool-call').every(event => event.tool === 'cezar_ask')).toBe(true);
+    expect(events.filter(event => event.type === 'tool-call').every(event => event.tool === 'squawk_ask')).toBe(true);
     expect(descriptor.name).toBe(`squawk_${'a'.repeat(32)}`);
   } finally { session.end(); await session.result.catch(() => {}); }
 });

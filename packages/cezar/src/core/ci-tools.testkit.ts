@@ -100,7 +100,7 @@ describe('CI tool injection', () => {
     expect(args).not.toContain('--tools');
     expect(args).toContain('--no-builtin-tools');
     // pi activates an extension's tools on registration; naming them again is not needed.
-    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter(name => name.startsWith('cezar_'))).toEqual([]);
+    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter(name => name.startsWith('squawk_'))).toEqual([]);
   });
   it('Pi admits only the Squawk tools when an empty list carries them (hearsay-tools/cezarion#1305)', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'explicit', tools: [] } });

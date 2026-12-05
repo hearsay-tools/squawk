@@ -40,7 +40,7 @@ async function controller() { const value = await CiToolController.start(); cont
 // connection after it refuses an oversized body, and a pooled keep-alive socket then resets the next call.
 function raw(env: Record<string,string>, body: string, token = env.CEZ_TOOL_TOKEN, route = 'squawk_wait') {
   return new Promise<{status:number;body:string}>((resolve, reject) => {
-    const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route.startsWith('cezar_') ? route : `cezar_${route.replaceAll('-', '_')}`}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
+    const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route.includes('_') ? route : `squawk_${route.replaceAll('-', '_')}`}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
       let body = ''; res.on('data', chunk => body += chunk); res.on('end', () => resolve({ status: res.statusCode!, body }));
     }); req.on('error', reject); req.end(body);
   });

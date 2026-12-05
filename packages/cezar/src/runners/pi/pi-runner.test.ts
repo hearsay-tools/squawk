@@ -1111,7 +1111,7 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
       expect.stringMatching(/runners\/pi\/extensions\/pi-default-tools\.mjs$/),
     ]);
     expect(args).not.toContain('--tools');
-    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter((name) => name.startsWith('cezar_'))).toEqual([]);
+    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter((name) => name.startsWith('squawk_'))).toEqual([]);
   });
 
   // hearsay-tools/cezarion#2279: governed sessions keep the subagent extension.

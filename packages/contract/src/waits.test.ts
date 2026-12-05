@@ -78,7 +78,7 @@ function openCi(over: Partial<PrWaitEntry> = {}): PrWaitEntry {
     kind: WAIT_KIND.pr,
     id: CI_ID,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:10:00.000Z',
     deadline: '2026-10-17T15:40:00.000Z',
     phase: WAIT_PHASE.open,
@@ -98,7 +98,7 @@ function openTimer(over: Partial<TimerWaitEntry> = {}): TimerWaitEntry {
     kind: WAIT_KIND.timer,
     id: TIMER_ID,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:00:00.000Z',
     deadline: '2026-10-17T15:05:00.000Z',
     phase: WAIT_PHASE.open,
@@ -115,7 +115,7 @@ function openProcess(over: Partial<ProcessWaitEntry> = {}): ProcessWaitEntry {
     kind: WAIT_KIND.process,
     id: PROCESS_ID,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:00:00.000Z',
     deadline: '2026-10-17T15:30:00.000Z',
     phase: WAIT_PHASE.open,
@@ -134,7 +134,7 @@ function openHuman(over: Partial<HumanWaitEntry> = {}): HumanWaitEntry {
     kind: WAIT_KIND.human,
     id: HUMAN_ID,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_ask,
+    via: WAIT_VIA.squawk_ask,
     registeredAt: '2026-10-17T15:20:00.000Z',
     phase: WAIT_PHASE.open,
     turnId: 'turn-1',
@@ -263,7 +263,7 @@ describe('resolveWaitingOn', () => {
   });
 });
 
-describe('cezar_wait request', () => {
+describe('squawk_wait request', () => {
   it('accepts the ci and timer request shapes and refuses the rest', () => {
     expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.pr, pr: 'https://github.com/o/r/pull/1' })).toMatchObject({ timeout_seconds: 1800 });
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 59 }).success).toBe(false);
@@ -289,7 +289,7 @@ describe('cezar_wait request', () => {
 describe('answers', () => {
   const openWait = { wait_id: CI_ID, kind: WAIT_KIND.pr, deadline: '2026-10-17T15:40:00.000Z', summary: 'CI on o/r#12' };
 
-  it('parses accepted and refused cezar_wait answers', () => {
+  it('parses accepted and refused squawk_wait answers', () => {
     expect(squawkWaitAnswerSchema.parse({ ok: true, wait_id: CI_ID, kind: WAIT_KIND.pr, deadline: openWait.deadline, open_waits: [openWait] }).ok).toBe(true);
     expect(squawkWaitAnswerSchema.parse({ ok: false, code: 'timers_disabled', message: 'no timers' }).ok).toBe(false);
     expect(squawkWaitAnswerSchema.safeParse({ ok: false, code: 'not_a_code', message: 'x' }).success).toBe(false);
@@ -324,7 +324,7 @@ describe('answers', () => {
   });
 });
 
-// hearsay-tools/cezarion#1234: the human wait and `cezar_done` (unified waits, phase 2).
+// hearsay-tools/cezarion#1234: the human wait and `squawk_done` (unified waits, phase 2).
 describe('human waits', () => {
   it('a human wait parses without a deadline; ci and timer still require one', () => {
     expect(waitSchema.safeParse(openHuman()).success).toBe(true);
@@ -352,7 +352,7 @@ describe('human waits', () => {
 });
 
 // hearsay-tools/cezarion#1234: the user is asked with its own tool, which always carries a card.
-describe('cezar_ask', () => {
+describe('squawk_ask', () => {
   it('requires a card within the ask bounds and takes nothing else', () => {
     expect(squawkAskRequestSchema.parse({ context: 'c', questions: CARD })).toEqual({ context: 'c', questions: CARD });
     expect(squawkAskRequestSchema.safeParse({}).success).toBe(false);
@@ -378,7 +378,7 @@ describe('cezar_ask', () => {
   });
 });
 
-describe('cezar_done', () => {
+describe('squawk_done', () => {
   it('takes an optional bounded summary and nothing else', () => {
     expect(squawkDoneRequestSchema.parse({})).toEqual({});
     expect(squawkDoneRequestSchema.parse({ summary: 'shipped' })).toEqual({ summary: 'shipped' });
@@ -386,7 +386,7 @@ describe('cezar_done', () => {
     expect(squawkDoneRequestSchema.safeParse({ force: true }).success).toBe(false);
   });
 
-  it('cezar_done answers round-trip', () => {
+  it('squawk_done answers round-trip', () => {
     expect(squawkDoneAnswerSchema.parse({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }).ok).toBe(true);
     // hearsay-tools/cezarion#1620: a step's done names the step it starts; a task's names none.
     const step = { ok: true, finishes: 'at_turn_end', completes: 'step', next_step: 'Review', open_waits: [] };
@@ -432,7 +432,7 @@ function taskBase(over: Record<string, unknown> = {}) {
     kind: WAIT_KIND.task,
     id: WORKER_WAIT_ID,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     registeredAt: TASK_REGISTERED_AT,
     deadline: TASK_DEADLINE,
     phase: WAIT_PHASE.open,
@@ -453,7 +453,7 @@ function requestBase(over: Record<string, unknown> = {}) {
     kind: WAIT_KIND.request,
     id: WORKER_WAIT_ID,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     registeredAt: TASK_REGISTERED_AT,
     deadline: TASK_DEADLINE,
     phase: WAIT_PHASE.open,
@@ -536,7 +536,7 @@ describe('task and request wait entries', () => {
   });
 });
 
-describe('cezar_wait task and request requests', () => {
+describe('squawk_wait task and request requests', () => {
   it.each([
     { kind: WAIT_KIND.task, ids: [W1] },
     { kind: WAIT_KIND.request, request_ids: [R1] },
@@ -545,7 +545,7 @@ describe('cezar_wait task and request requests', () => {
     expect(squawkWaitRequestSchema.safeParse({ ...request, timeout_seconds: 7201 }).success).toBe(false);
   });
 
-  it('cezar_wait task and request: mode one needs one id; timeout defaults to 600; for accepts unique subset', () => {
+  it('squawk_wait task and request: mode one needs one id; timeout defaults to 600; for accepts unique subset', () => {
     expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.task, ids: [W1] })).toEqual({ kind: WAIT_KIND.task, ids: [W1], timeout_seconds: 600 });
     expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.task, ids: [W1, W2], mode: 'all', for: ['attention', 'settled'], timeout_seconds: 1800 }))
       .toMatchObject({ mode: 'all', for: ['attention', 'settled'], timeout_seconds: 1800 });
@@ -560,7 +560,7 @@ describe('cezar_wait task and request requests', () => {
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], for: ['settled', 'settled'] }).success).toBe(false);
   });
 
-  it('drops kind worker and kind peer from cezar_wait with no aliases', () => {
+  it('drops kind worker and kind peer from squawk_wait with no aliases', () => {
     for (const removed of [{ kind: 'worker', worker_ids: [W1] }, { kind: 'peer', peer_ids: [W1] }]) {
       const result = squawkWaitRequestSchema.safeParse(removed);
       expect(result.success).toBe(false);
@@ -640,7 +640,7 @@ describe('deadline-less cezar completion entries (hearsay-tools/cezarion#1301)',
     expect(taskWaitEntrySchema.safeParse({ ...cezar, deadline: undefined, timeoutSeconds: undefined }).success).toBe(true);
     expect(taskWaitEntrySchema.safeParse(cezar).success).toBe(true);
     // A non-completion cezar wait still requires deadline and timeoutSeconds.
-    expect(taskWaitEntrySchema.safeParse({ ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.cezar_wait, deadline: undefined, timeoutSeconds: undefined }).success).toBe(false);
+    expect(taskWaitEntrySchema.safeParse({ ...taskBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.squawk_wait, deadline: undefined, timeoutSeconds: undefined }).success).toBe(false);
     expect(requestWaitEntrySchema.safeParse({ ...requestBase(), source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, deadline: undefined, timeoutSeconds: undefined }).success).toBe(true);
   });
 
@@ -727,7 +727,7 @@ describe('computeWaitingOn with worker entries', () => {
 // Review of #1437: Squawk's worker fallback is a real question (it carries `questions`), so
 // `cez task status` and the webhook's `task.question` must see it; its other waits ask nothing.
 describe('asksQuestion', () => {
-  const human = (over: Record<string, unknown>) => ({ id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+  const human = (over: Record<string, unknown>) => ({ id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
     registeredAt: '2026-10-21T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 't', ...over }) as unknown as NonNullable<RunRecord['waits']>[number];
   it('is true for the agent\'s question and for Cezar\'s fallback question, false for Cezar\'s plain waits', () => {
     expect(asksQuestion({ waits: [human({})] })).toBe(true);
@@ -746,13 +746,13 @@ describe('questionWaits', () => {
   const human = (over: Partial<HumanWaitEntry>) => makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, askSeq: 4, ...over });
   const card = [{ header: 'Rows', question: 'Which rows?', options: [{ label: 'Newest' }, { label: 'First' }] }];
   it.each([
-    { name: 'the agent\'s cezar_ask card', wait: human({ questions: card }), expected: true },
+    { name: 'the agent\'s squawk_ask card', wait: human({ questions: card }), expected: true },
     { name: 'a native ask whose questions parse', wait: human({ via: WAIT_VIA['native-ask'], questions: card }), expected: true },
     { name: 'Squawk\'s fallback question a worker routes to its parent', wait: human({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'], questions: card }), expected: true },
     { name: 'a monitoring-line wait', wait: human({ via: WAIT_VIA['monitoring-line'] }), expected: false },
     { name: 'a schedule gate', wait: human({ via: WAIT_VIA['schedule-wakeup'] }), expected: false },
     { name: 'a native ask with no parsable questions', wait: human({ via: WAIT_VIA['native-ask'] }), expected: false },
-    { name: 'a cezar_ask wait before its turn end shows the card', wait: makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card }), expected: false },
+    { name: 'a squawk_ask wait before its turn end shows the card', wait: makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, questions: card }), expected: false },
     { name: 'an answered card', wait: human({ questions: card, phase: WAIT_PHASE.delivered }), expected: false },
   ])('$name: $expected', ({ wait, expected }) => {
     expect(questionWaits({ waits: [wait] })).toBe(expected);
@@ -847,7 +847,7 @@ describe('peer task waits and stored schema-16 peer waits', () => {
   const P1 = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
   const P2 = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2';
   const storedPeerBase = (over: Record<string, unknown> = {}) => ({
-    kind: 'peer', id: WORKER_WAIT_ID, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+    kind: 'peer', id: WORKER_WAIT_ID, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: '2026-10-19T10:00:00.000Z',
     deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, peerIds: [P1], ...over,
   });
   const peerTaskBase = (over: Record<string, unknown> = {}) => taskBase({
@@ -1015,7 +1015,7 @@ describe('completion projection boundaries', () => {
     const first = completionWaits()[0]!;
     const newest = { ...first, id: R1, ids: [W1] };
     const excluded = [openTimer(), openWorkerWait({ via: WAIT_VIA.completion }),
-      { ...newest, via: WAIT_VIA.cezar_wait }, { ...newest, phase: WAIT_PHASE.delivered }, { ...newest, phase: WAIT_PHASE.cancelled }];
+      { ...newest, via: WAIT_VIA.squawk_wait }, { ...newest, phase: WAIT_PHASE.delivered }, { ...newest, phase: WAIT_PHASE.cancelled }];
     expect(completionWaitEntry([first, newest, ...excluded])).toEqual(newest);
     expect(completionWaitEntry([first, newest], W1)).toEqual(newest);
     expect(completionWaitEntry([first, newest], W2)).toBeUndefined();
@@ -1134,7 +1134,7 @@ describe('subagent waits', () => {
   it('is Cezar\'s own entry with a required deadline, 1 to 32 children and a reason once settled', () => {
     expect(waitSchema.safeParse(makeSubagentWait()).success).toBe(true);
     expect(waitSchema.safeParse(makeSubagentWait({ source: WAIT_SOURCE.agent as never })).success).toBe(false);
-    expect(waitSchema.safeParse(makeSubagentWait({ via: WAIT_VIA.cezar_wait as never })).success).toBe(false);
+    expect(waitSchema.safeParse(makeSubagentWait({ via: WAIT_VIA.squawk_wait as never })).success).toBe(false);
     expect(waitSchema.safeParse({ ...makeSubagentWait(), deadline: undefined }).success).toBe(false);
     expect(waitSchema.safeParse(makeSubagentWait({ children: [] })).success).toBe(false);
     expect(waitSchema.safeParse(makeSubagentWait({ children: Array.from({ length: 32 }, (_, n) => child(`c${n}`)) })).success).toBe(true);
