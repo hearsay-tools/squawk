@@ -298,8 +298,8 @@ describe('TasksOverviewRoute — wired to the app', () => {
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
       releaseProjects()
       await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
-      await waitFor(() => expect(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent).toBe('Alpha'))
-      expect([...shown]).toEqual(['Alpha'])
+      await waitFor(() => expect(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent).toBe('· Alpha'))
+      expect([...shown]).toEqual(['· Alpha'])
     } finally { observer.disconnect() }
   })
 

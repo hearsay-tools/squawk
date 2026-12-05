@@ -183,7 +183,7 @@ describe('opening another project’s task without a reload', () => {
     localStorage.clear()
     paths = []
     renderAt(`/p/${BOOT}/`)
-    await screen.findByRole('heading', { name: 'Project tasks' }, ROUTE_WAIT)
+    await screen.findByRole('heading', { name: /^Project tasks/ }, ROUTE_WAIT)
     fireEvent.click(screen.getByRole('button', { name: 'Open the other project’s task' }))
     await expectTheRunWasReadFromItsOwnProject()
   }, TEST_TIMEOUT)
