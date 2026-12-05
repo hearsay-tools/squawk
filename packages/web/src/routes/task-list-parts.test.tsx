@@ -85,6 +85,8 @@ describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
     const status = document.querySelector('[data-slot="tasks-header-status"]')!
     expect(status.getAttribute('aria-busy')).toBe('true')
     expect(status.textContent).toBe('')
+    // The placeholder holds the row's height, so the tabs do not shift the header when they mount.
+    expect(status.className.split(' ')).toEqual(expect.arrayContaining(['min-h-tap', 'md:min-h-8']))
   })
 })
 
