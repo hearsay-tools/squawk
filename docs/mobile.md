@@ -32,8 +32,21 @@ An icon on the home screen opens the cockpit in one tap.
 
 The browser keeps your sign-in session, as it does for any other site. When you
 come back to the cockpit after you switch apps or lock the phone, it updates its
-live stream. If the page looks out of date, reload it. A reload never runs a task
-again.
+live stream. If a list looks out of date, pull it down to refresh it. A refresh
+never runs a task again.
+
+## Gestures
+
+| Gesture | Where | What it does |
+| --- | --- | --- |
+| Pull down | A list screen, scrolled to the top | Refreshes the live data without a page reload. |
+| Swipe right from the left edge | A list screen | Opens the menu. |
+| Swipe right from the left edge | An open task or commit, in the home-screen app | Goes back. In a browser tab, use the browser's own back gesture. |
+| Swipe down | A bottom sheet, such as **More** | Closes the sheet. |
+| Swipe left | A finished task in the sidebar, the project task list or **All tasks** | Shows **Archive**. A long swipe archives the task. |
+
+A gesture that starts in a text field or in an area that scrolls sideways does
+nothing.
 
 ## Limits
 
