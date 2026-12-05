@@ -323,3 +323,17 @@
 @media (max-width: 767px) {
   .settings-panel .settings-option-row :is(.settings-select, output) { width: 100%; }
 }
+
+/* Phone help copy is smaller and tighter, so each control sits close under its title
+   (hearsay-tools/squawk#4946). The full text stays; desktop keeps the rhythm above. This block
+   stays last in the file: an earlier one loses to the desktop rhythm rules of the same weight. */
+@media (max-width: 767px) {
+  .settings-panel :is(.settings-field, .settings-option-row) { gap: 8px; }
+  .settings-panel .settings-field + .settings-field,
+  .settings-panel [data-slot=agent-defaults-section] .settings-field + .settings-field { padding-block-start: 14px; }
+  .settings-panel .settings-field h2 + p,
+  .settings-panel .settings-option-row p { margin-block-start: 2px; font-size: 12px; line-height: 1.45; }
+  .settings-panel .settings-readout { padding-block: 8px; }
+  .settings-panel [data-slot=settings-config-editor] { gap: 8px; }
+  .settings-config-content-heading { padding-block-start: 12px; margin-block-start: 0; }
+}

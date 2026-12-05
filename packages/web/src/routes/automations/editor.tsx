@@ -64,7 +64,7 @@ function Section({
     <section
       role={hideLegend ? undefined : 'group'}
       aria-labelledby={hideLegend ? undefined : headingId}
-      className="grid min-w-0 gap-3.5 rounded-xl border border-card-edge bg-card shadow-card p-5"
+      className="grid min-w-0 gap-3 rounded-xl border border-card-edge bg-card shadow-card p-4 md:gap-3.5 md:p-5"
     >
       {hideLegend ? null : icon ? (
         <h2 id={headingId} className="flex items-center gap-2 text-base font-semibold text-foreground">{icon}{title}</h2>
@@ -266,8 +266,8 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
     >
       {/* One column on a phone stacks the rail between the fields and the form's own end (its
           error and Delete); from md the rail spans both rows beside them. */}
-      <form id={formId} className="automation-editor grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_1fr] md:items-start" onSubmit={submit}>
-        <div className="grid min-w-0 gap-3.5">
+      <form id={formId} className="automation-editor grid min-w-0 gap-3 md:gap-4 md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_1fr] md:items-start" onSubmit={submit}>
+        <div className="grid min-w-0 gap-3 md:gap-3.5">
           <Section title="Name" hideLegend section="name" failure={failure}>
             <div className="grid gap-1.5">
               <Label htmlFor="automation-name" className="text-sm font-semibold text-foreground">Name</Label>
@@ -285,14 +285,14 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
           </Section>
         </div>
 
-        <aside className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-4 md:sticky md:top-4 md:col-start-2 md:row-span-2 md:row-start-1">
+        <aside className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:gap-4 md:sticky md:top-4 md:col-start-2 md:row-span-2 md:row-start-1">
           <Section title="Execution settings" icon={<SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />} section="execution" failure={failure}>
             <ExecutionFields draft={draft} patch={patch} saving={saving} automation={automation} />
           </Section>
           {isSchedule
             ? <NextRunsPreview schedule={draft.schedule} timeZone={timeZone} />
             : (
-              <section className="min-w-0 rounded-xl border border-card-edge bg-card shadow-card p-5">
+              <section className="min-w-0 rounded-xl border border-card-edge bg-card shadow-card p-4 md:p-5">
                 <h2 className="mb-2 text-base font-semibold">How it polls</h2>
                 <p className="text-sm break-words text-muted-foreground">{pollSentence(draft)}</p>
               </section>
@@ -383,6 +383,7 @@ function automationEditorHeader({
   return {
     title: automation ? 'Edit automation' : 'New automation',
     subtitle: 'Define when it runs and the ordinary task it launches.',
+    hideSubtitleOnMobile: true,
     status: (
       <p id={saveHintId} data-slot="automation-save-hint" className="min-h-[1lh] text-xs text-muted-foreground">
         {saveHint}

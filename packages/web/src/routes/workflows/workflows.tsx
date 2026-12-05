@@ -356,6 +356,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       header={{
         title: 'Workflows',
         subtitle: 'Portable skill chains. Steps run from top to bottom.',
+        hideSubtitleOnMobile: true,
         // One bar (hearsay-tools/squawk#4663): the switcher, the save cue beside Save, the overflow
         // menu, then New workflow as the page's one primary action.
         secondaryActions: (

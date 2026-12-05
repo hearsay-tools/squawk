@@ -394,6 +394,14 @@ it('keeps Cancel and Save paused in the header action group, the hint in its own
   expect(Array.from(actions.children).map(c => c.getAttribute('data-slot'))).toEqual(['page-header-status', 'page-header-secondary', 'page-header-primary'])
 })
 
+it('keeps the page description on desktop and hides it visually below md for screen readers only, so the form starts higher on a phone (hearsay-tools/squawk#4946)', () => {
+  stubFetch(() => json({}))
+  mount()
+  const subtitle = document.querySelector('[data-slot="page-header-subtitle"]')!
+  expect(subtitle.textContent).toBe('Define when it runs and the ordinary task it launches.')
+  expect(subtitle.className).toContain('max-md:sr-only')
+})
+
 it('names missing required fields and reserves the helper line when Save becomes enabled', () => {
   stubFetch(() => json({}))
   mount()

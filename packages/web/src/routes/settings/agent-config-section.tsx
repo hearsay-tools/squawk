@@ -148,8 +148,8 @@ function AgentConfigView({
   }
 
   return (
-    <div data-slot="agent-config" className="flex flex-col gap-5 p-4 md:p-6">
-      <p className="text-[13px] text-muted-foreground">Edit project, local, and user-wide config files for each coding agent.</p>
+    <div data-slot="agent-config" className="flex flex-col gap-4 p-4 md:gap-5 md:p-6">
+      <p className="text-[13px] text-muted-foreground max-md:text-xs">Edit project, local, and user-wide config files for each coding agent.</p>
       {!listing.editable && (
         <div
           data-slot="agent-config-readonly"
@@ -195,7 +195,7 @@ function AgentConfigView({
         </p>
       )}
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-4 md:gap-6 lg:grid-cols-[minmax(17rem,24rem)_minmax(0,1fr)]">
         <div className="min-w-0">
           <MobileDisclosure
             slot="agent-config-nav-toggle"
