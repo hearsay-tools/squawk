@@ -22,8 +22,11 @@ import type { TaskCleanupFactory, TaskCleanupProject } from '../../workspaces/ta
 import { TaskSessionClient } from '../../server/task-session-client.testkit.ts';
 
 export async function removeAfterOwnedWork(root: string, ownedWork: Promise<void>): Promise<void> {
-  await ownedWork;
-  rmSync(root, { recursive: true, force: true });
+  try {
+    await ownedWork;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 /** An open worker wait in the list, as `cez worker wait` registers one from an executing parent. */

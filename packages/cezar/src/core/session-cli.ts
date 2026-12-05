@@ -13,12 +13,13 @@ export class SessionCliError extends Error {}
 /** Parse a non-negative CLI integer option, throwing `SessionCliError` on non-digit text. */
 export function parseCliInteger(operation: string, flag: string, value: SessionCliValues[string]): number | undefined {
   if (value === undefined) return;
-  if (typeof value !== 'string' || !/^\d+$/.test(value)) {
+  const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(parsed)) {
     throw new SessionCliError(flag === 'timeout-seconds'
       ? `${operation} --${flag} must be an integer between 1 and 7200`
       : `${operation} has invalid --${flag}`);
   }
-  return Number(value);
+  return parsed;
 }
 
 /** Return the option arguments before `--` (excluding the subcommand name at index 0). */

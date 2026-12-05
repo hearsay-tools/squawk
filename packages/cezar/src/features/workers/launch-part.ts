@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { capabilitiesSealed, registeredCapabilities } from '../../core/capability-registry.ts';
 import { sessionPromptLaunchPart } from '../../core/launch-registry.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts';
@@ -24,8 +25,15 @@ function nativeSubagentsEnabled(runner: string | undefined): boolean {
   return RUNNER_FACTS[runner]?.nativeSubagents !== 'none';
 }
 
+function conversationsAvailable(): boolean {
+  return !capabilitiesSealed() || registeredCapabilities().some(capability => capability.name === 'conversations');
+}
+
 function workerRolePrompt(run: LaunchRunSnapshot, workerCmd: string, allowNativeSubagents: boolean): string {
   const notice = run.delegationRole === 'worker' && run.workspace ? workspaceKind(run.workspace).workerNotice : undefined;
+  const parentAskGuidance = conversationsAvailable()
+    ? 'Ask your parent with hsq message request, or raise a question with squawk_ask to notify your parent.'
+    : 'Raise a question with squawk_ask to notify your parent.';
   return [
     `You are an owned Squawk worker. Your parent run ID is ${run.supervisorRunId}.`,
     ...(notice ? [notice] : []),
@@ -33,7 +41,7 @@ function workerRolePrompt(run: LaunchRunSnapshot, workerCmd: string, allowNative
       ? `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${workerCmd} spawn --help first.`
       : `You cannot spawn Squawk workers.`,
     `You cannot control peers, merge automatically, or accept your own review.`,
-    commandText(`Follow your assigned task and selected input context. Ask your parent with hsq message request, or raise a question with squawk_ask to notify your parent. Do not wait for a human when your parent can decide.`),
+    commandText(`Follow your assigned task and selected input context. ${parentAskGuidance} Do not wait for a human when your parent can decide.`),
     ...(allowNativeSubagents ? [`You may use native subagents for research, code reading and focused analysis.`] : []),
     `Commit reviewed work before your parent deliberately integrates it; report the summary, commits, tests and remaining concerns.`,
     `When you park before finishing while your parent waits on you, Squawk tells your parent what you wait on and quotes your last message: end such a turn by saying what you wait on and what you have done.`,

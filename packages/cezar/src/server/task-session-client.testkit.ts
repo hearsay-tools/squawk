@@ -207,13 +207,7 @@ export class TaskSessionClient {
     }
     const host: SessionRouteHost = {
       projectFor: id => this.projects.get(id)?.sessionProject,
-      serialized: (key, work) => {
-        const previous = this.serialQueues.get(key) ?? Promise.resolve();
-        const next = previous.catch(() => {}).then(work);
-        this.serialQueues.set(key, next);
-        next.finally(() => { if (this.serialQueues.get(key) === next) this.serialQueues.delete(key); }).catch(() => {});
-        return next;
-      },
+      serialized: (key, work) => this.serialized(key, work),
       discovery: () => this.discovery,
     };
     const router = def.createRoutes(host);

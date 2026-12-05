@@ -15,7 +15,7 @@ import { ownedWorkspaceReceipts } from '../../workspaces/workspace-record.ts';
 sealTestRunners(claudeRunner);
 
 const mutationLock = vi.hoisted(() => ({ taken: 0 }));
-vi.mock('../git-worktree-lock.ts', async importOriginal => {
+vi.mock('../../git-worktree-lock.ts', async importOriginal => {
   const actual = await importOriginal<typeof import('../../git-worktree-lock.ts')>();
   return { ...actual, withWorktreeMutation: ((...args: Parameters<typeof actual.withWorktreeMutation>) => { mutationLock.taken += 1; return actual.withWorktreeMutation(...args); }) as typeof actual.withWorktreeMutation };
 });

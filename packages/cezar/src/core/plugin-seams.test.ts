@@ -185,4 +185,13 @@ describe('E6 S5 plugin seams (activity requests, session routes, family reconcil
       expect(warnings.every(msg => !msg.includes('super-secret-session-token-1234567890'))).toBe(true);
     } finally { warn.mockRestore(); }
   });
+
+  it('rejects session routes under reserved core prefixes', async () => {
+    vi.resetModules();
+    const { checkSessionRouteRegistration } = await import('./session-route-registry.ts');
+    const createRoutes = () => new Hono<SessionRouteEnv>();
+    for (const prefix of ['/api/v1/runs', '/api/v1/runs/cancel-wait', '/api/v1/run-summaries/extra', '/api/v1/discover/models', '/api/v1/p/extra']) {
+      expect(() => checkSessionRouteRegistration({ id: 'bad:route', prefix, createRoutes })).toThrow(/invalid prefix/);
+    }
+  });
 });

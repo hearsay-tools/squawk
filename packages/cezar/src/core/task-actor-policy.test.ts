@@ -643,11 +643,14 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     }
 
     // Stale-auth during async catalog await: flipping allowWorkers off mid-await refuses before continueRun (B2).
+    let markCatalogEntered!: () => void;
+    const catalogEntered = new Promise<void>(resolve => { markCatalogEntered = resolve; });
     let releaseCatalog!: () => void;
     const gateCatalog = new Promise<void>(resolve => { releaseCatalog = resolve; });
     const staleHarness = await createSessionHarness({
       modelCatalog: {
         get: async runner => {
+          markCatalogEntered();
           await gateCatalog;
           return runner === 'claude'
             ? { runner: 'claude', source: 'live', stale: false, models: [{ id: 'sonnet', label: 'Sonnet', description: '' }] }
@@ -661,6 +664,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       setRunStatus(staleHarness.store, staleChild.id, RUN_STATUS.done);
       const staleSpy = vi.spyOn(staleHarness.manager, 'continueRun').mockReturnValue({ ok: true });
       const pending = staleHarness.request('POST', `/api/v1/runs/${staleChild.id}/continue`, { body: { text: 'switch', model: 'sonnet' } });
+      await catalogEntered;
       staleHarness.store.updateRun(staleHarness.parent.id, { allowWorkers: false });
       releaseCatalog();
       const staleRes = await pending;

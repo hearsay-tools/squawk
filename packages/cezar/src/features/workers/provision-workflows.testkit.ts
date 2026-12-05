@@ -76,12 +76,24 @@ export function provisionWorkflowFixture() {
     } }));
     const raw = await startTaskSessionController();
     const attach = raw.attachProject.bind(raw);
+    const attachedDetaches: Array<() => void> = [];
     controller = Object.assign(raw, {
       service: f.service,
       attachProject: (project: { home: import('../../home/home.ts').Home; id: string; root: string; store: RunStore; manager: RunManager | import('../../server/project-context.ts').ProjectRunManager }) => {
         const detachSession = attach({ ...project, dataDir: projectPaths(project.root).write, manager: project.manager as unknown as SessionRunManager });
         const detachClient = f.service.registerProject({ ...project, manager: project.manager as unknown as RunManager });
-        return () => { detachClient(); detachSession(); };
+        let detached = false;
+        const detach = () => {
+          if (detached) return;
+          detached = true;
+          detachClient();
+          detachSession();
+        };
+        attachedDetaches.push(detach);
+        return detach;
+      },
+      _detachAll: () => {
+        while (attachedDetaches.length > 0) attachedDetaches.pop()!();
       },
     });
     controller.attachProject({ home: testHome(), id: 'project', root: f.root, manager: f.manager, store: f.store });
@@ -99,6 +111,7 @@ export function provisionWorkflowFixture() {
     }
     recoveredManagers.length = 0;
     for (const store of recoveredStores) store.persistence.flush(); recoveredStores.length = 0;
+    (controller as unknown as { _detachAll?: () => void })._detachAll?.();
     await controller.close(); sessions.length = 0; await f.close(); vi.restoreAllMocks(); vi.unstubAllEnvs();
   });
   // Real acceptance/store/manager and account registry; only the external agent wire is fake.

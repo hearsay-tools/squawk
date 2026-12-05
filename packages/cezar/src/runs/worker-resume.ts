@@ -114,9 +114,19 @@ async function validateWorkerResumeModel(
 export async function prepareWorkerResume(options: WorkerResumePreflightOptions): Promise<WorkerResumePreflightResult> {
   const initial = options.checkAuth();
   if (!initial) return {};
-  await assertResumableWorkerWorkspace(options.root, initial);
+  const runGuarded = async <T>(step: () => Promise<T>): Promise<T> => {
+    try {
+      return await step();
+    } catch (error) {
+      // Reauthorize before surfacing workspace or catalog details (for example `modelChoices`)
+      // so a caller whose permissions were revoked mid-await receives the auth refusal.
+      options.checkAuth();
+      throw error;
+    }
+  };
+  await runGuarded(() => assertResumableWorkerWorkspace(options.root, initial));
   const requested = options.requestedModel?.trim();
-  const model = requested ? await validateWorkerResumeModel(options, initial, requested) : undefined;
+  const model = requested ? await runGuarded(() => validateWorkerResumeModel(options, initial, requested)) : undefined;
   const target = options.checkAuth();
   if (!target) return {};
   return { target, ...(model === undefined ? {} : { model }) };

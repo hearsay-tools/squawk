@@ -27,7 +27,7 @@ export function openCompletionRequests(store: RunStore, runId: string): {
   const run = store.getRun(runId);
   const family = familyRecordOf(run, id => store.getRun(id));
   if (!family || !holdsCompletionGate(run, family, store)) return { sent: [], incoming: [] };
-  const requests = (family.id === runId ? [runId, ...rootsAwaitingPeer(store, runId)] : [family.id]).flatMap(id => {
+  const requests = (family.id === runId ? [runId, ...rootsAwaitingPeer(store, runId, { writableOnly: false })] : [family.id]).flatMap(id => {
     const root = store.getRun(id);
     const conversation = root?.delegation?.role === 'root' ? root.delegation.conversation : undefined;
     // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind

@@ -124,12 +124,19 @@ it('seals only the CLI command table on a cold boot', async () => {
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
   const completionObligations = await import('./core/completion-obligation-registry.ts');
+  const activityRequests = await import('./core/activity-requests-registry.ts');
+  const sessionRoutes = await import('./core/session-route-registry.ts');
+  const familyReconcile = await import('./core/family-reconcile-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), taskSpawnGates.taskSpawnGatesSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), completionObligations.completionObligationsSealed(), taskFileKinds.taskFileKindsSealed(),
-  ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]);
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(),
+    liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(),
+    forges.forgesSealed(), completionObligations.completionObligationsSealed(),
+    activityRequests.activityRequestReadersSealed(), sessionRoutes.sessionRoutesSealed(),
+    familyReconcile.familyReconcileParticipantsSealed(), taskFileKinds.taskFileKindsSealed(),
+  ]).toEqual(Array(18).fill(false));
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });

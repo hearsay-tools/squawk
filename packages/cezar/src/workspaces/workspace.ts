@@ -161,8 +161,13 @@ export async function verifyOwnedWorkspace(repoRoot: string, run: RunRecord): Pr
 export async function verifyResumableOwnedWorkspace(repoRoot: string, run: RunRecord): Promise<OwnedWorkerWorkspace> {
   const workspace = await verifyOwnedWorkspace(repoRoot, run);
   // The branch is the work a fresh session reads from (its notice says `git log`): prove its ref too.
-  await checkedGit(repoRoot, ['rev-parse', '--verify', '--quiet', `refs/heads/${workspace.branch}^{commit}`])
-    .catch(() => { throw new Error(`branch ${workspace.branch} is missing`); });
+  const ref = await workspaceGit(repoRoot, ['rev-parse', '--verify', `refs/heads/${workspace.branch}^{commit}`]);
+  if (!ref.ok) {
+    if (/Needed a single revision/i.test(ref.stderr)) {
+      throw new Error(`branch ${workspace.branch} is missing`);
+    }
+    throw new Error(`cannot verify branch ${workspace.branch}`);
+  }
   return workspace;
 }
 

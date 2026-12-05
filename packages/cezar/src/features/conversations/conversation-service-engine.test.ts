@@ -276,7 +276,7 @@ describe('durable conversations', () => {
     expect(f.store.getRun(w.id)?.model).toBe('sonnet');
     expect(f.store.getRun(w.id)?.effort).toBeUndefined();
     // Named-account workers bypass the host default catalog check.
-    vi.spyOn(f.manager, 'delegationExecutionSettings').mockReturnValue({
+    const namedAccountSpy = vi.spyOn(f.manager, 'delegationExecutionSettings').mockReturnValue({
       cwd: f.root, runner: 'claude', model: 'opus', effort: 'high', agentProfile: 'work',
       accountBinding: { provider: 'claude', profileId: 'work', homePath: f.root, claudeLayout: { kind: 'relocated' } },
     });
@@ -284,17 +284,24 @@ describe('durable conversations', () => {
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(await f.service.send(f.caller, { id: randomUUID(), recipientRunId: named.id, kind: 'request', text: 'Use named model', timeoutSeconds: 600, resume: true, model: 'custom-named-model' }))
       .toMatchObject({ effect: 'applied' });
+    namedAccountSpy.mockReturnValue({
+      cwd: f.root, runner: 'claude', model: 'opus', effort: 'high', agentProfile: 'default',
+      accountBinding: { provider: 'claude', profileId: 'default', homePath: f.root, claudeLayout: { kind: 'relocated' } },
+    });
     // Stale-auth during async catalog await: flipping allowWorkers off mid-await refuses before continueRun.
+    let markCatalogEntered!: () => void;
+    const catalogEntered = new Promise<void>(resolve => { markCatalogEntered = resolve; });
     let releaseCatalog!: () => void;
     const gate = new Promise<void>(resolve => { releaseCatalog = resolve; });
     f.service.setDiscovery({
       providers: async () => ({ providers: [] }),
-      models: { get: async runner => { await gate; return { runner, source: 'live', stale: false, models: [{ id: 'sonnet', label: 'Sonnet', description: '' }] }; } },
+      models: { get: async runner => { markCatalogEntered(); await gate; return { runner, source: 'live', stale: false, models: [{ id: 'sonnet', label: 'Sonnet', description: '' }] }; } },
     });
     const staleWorker = await completedWorker();
     const contSpy = vi.spyOn(f.manager, 'continueRun');
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const pending = f.service.send(f.caller, { id: randomUUID(), recipientRunId: staleWorker.id, kind: 'request', text: 'Stale', timeoutSeconds: 600, resume: true, model: 'sonnet' });
+    await catalogEntered;
     f.store.updateRun(f.parent.id, { allowWorkers: false });
     releaseCatalog();
     await expect(pending).rejects.toMatchObject({ code: 'incompatible_state' });

@@ -37,8 +37,13 @@ export interface SessionRouteDefinition {
   createRoutes(host: SessionRouteHost): Hono<SessionRouteEnv>;
 }
 
-const RESERVED_PREFIXES = new Set(['/api/v1', '/api/v1/runs', '/api/v1/run-summaries', '/api/v1/discover', '/api/v1/p']);
+const RESERVED_PREFIX_ROOTS = ['/api/v1/runs', '/api/v1/run-summaries', '/api/v1/discover', '/api/v1/p'] as const;
 const SESSION_PREFIX_RE = /^\/api\/v1\/[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*$/;
+
+function isReservedPrefix(prefix: string): boolean {
+  if (prefix === '/api/v1') return true;
+  return RESERVED_PREFIX_ROOTS.some(reserved => prefix === reserved || prefix.startsWith(`${reserved}/`));
+}
 
 const routes = createKeyedRegistry<string, SessionRouteDefinition>({
   name: 'Session routes',
@@ -53,7 +58,7 @@ function checkShape(definition: SessionRouteDefinition): void {
   if (typeof definition.id !== 'string' || definition.id.length === 0) {
     throw new Error(`Session routes: invalid id ${JSON.stringify(definition.id)}.`);
   }
-  if (typeof definition.prefix !== 'string' || !SESSION_PREFIX_RE.test(definition.prefix) || RESERVED_PREFIXES.has(definition.prefix) || definition.prefix.startsWith('/api/v1/p/')) {
+  if (typeof definition.prefix !== 'string' || !SESSION_PREFIX_RE.test(definition.prefix) || isReservedPrefix(definition.prefix)) {
     throw new Error(`Session routes: '${definition.id}' has invalid prefix ${JSON.stringify(definition.prefix)}.`);
   }
   if (typeof definition.createRoutes !== 'function') {

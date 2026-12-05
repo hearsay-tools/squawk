@@ -68,8 +68,12 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
       // This root's own family by name: it may have no live member left by its deadline
       // (hearsay-tools/cezarion#779), which the pass over live families would skip.
       const before = checkpointFailures;
-      project.reconcileWorkerWaits(rootId);
-      if (checkpointFailures === before) project.reconcileWorkerWaits();
+      try {
+        project.reconcileWorkerWaits(rootId);
+        if (checkpointFailures === before) project.reconcileWorkerWaits();
+      } catch {
+        if (!disposed) armDeadline(rootId, RETRY_DELAY_MS);
+      }
     }, delayMs);
     handle.unref?.();
     timers.set(rootId, handle);

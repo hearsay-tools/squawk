@@ -105,14 +105,13 @@ The ports did not narrow test selection. Squeal selected 895 test files for `run
 `8ff2e7b13` and 889 at `0d92ba360`, because most tests still build the store through testkits. A
 port lowers the count only when the fixtures build only the ports a test uses (roadmap rule 5).
 
-One seam stays open:
+Closed seams:
 
-- Historical note (closed in E6 S5, hearsay-tools/squawk#4809): `delegation/removal-slot.ts` cast `ReclaimContext.store` to `RunStore` for `collectWorkerEvidence` (hearsay-tools/squawk#4091) before moving into core `runs/task-result-builder.ts` and `built-in-run-slots.ts`.
-
-Closed seam: hearsay-tools/squawk#4092 decided to change unheld conflict `before` from the losing
-staged record to the last committed row this store read cold (`coldBase`), decoded as a cold row
-(while held rows keep their held record and plain-deleted or fallback-dropped rows use the winning
-row).
+- Closed in E6 S5 (hearsay-tools/squawk#4809): `delegation/removal-slot.ts` previously cast `ReclaimContext.store` to `RunStore` for `collectWorkerEvidence` (hearsay-tools/squawk#4091) before moving into core `runs/task-result-builder.ts` and `built-in-run-slots.ts`.
+- Closed in hearsay-tools/squawk#4092: changed unheld conflict `before` from the losing
+  staged record to the last committed row this store read cold (`coldBase`), decoded as a cold row
+  (while held rows keep their held record and plain-deleted or fallback-dropped rows use the winning
+  row).
 
 [ADR 0053](0053-keep-runmanager-a-facade-over-run-modules.md) was the model for moving topics one
 at a time. Unlike `RunManager`, the store keeps no forwarding method: a forwarding facade over
