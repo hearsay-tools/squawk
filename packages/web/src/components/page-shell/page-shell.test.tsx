@@ -19,6 +19,7 @@ import {
   TablePage,
   pageShellDensity,
   type PageShellDensity,
+  type PageShellHeaderProps,
 } from './index'
 
 describe('pageShellDensity', () => {
@@ -121,6 +122,48 @@ describe('PageShell named templates', () => {
 
     expect(container.querySelector('[data-slot="repo-header"] h1')?.textContent).toBe('Not landed')
     expect(container.querySelector('[data-slot="repo-header"] [data-slot="repo-meta"]')?.textContent).toBe('Finished tasks not on main')
+  })
+
+  describe('scope suffix grammar (hearsay-tools/squawk#4948)', () => {
+    const renderScope = (header: Partial<PageShellHeaderProps> = {}) =>
+      render(
+        <PageShell template="Table" route="scoped" density="full" header={{ title: 'Project tasks', scope: 'acme-api', ...header }}>
+          <div>Rows</div>
+        </PageShell>,
+      ).container
+
+    it('renders "Title · scope" in one h1, the separator and words in one muted, regular-weight suffix', () => {
+      const container = renderScope()
+      const heading = screen.getByRole('heading', { level: 1 })
+      expect(heading.textContent).toBe('Project tasks · acme-api')
+      const suffix = heading.querySelector('[data-page-header-scope]')!
+      expect(suffix.textContent).toBe('· acme-api')
+      expect(suffix.getAttribute('data-slot')).toBe('page-header-scope')
+      expect(suffix.className.split(' ')).toEqual(expect.arrayContaining(['font-normal', 'text-muted-foreground']))
+      expect(container.querySelectorAll('h1')).toHaveLength(1)
+    })
+
+    it('lets a caller name the words slot, keeping the one suffix rendering', () => {
+      const container = renderScope({ scopeSlot: 'tasks-project-scope' })
+      const suffix = container.querySelector('[data-page-header-scope]')!
+      expect(suffix.getAttribute('data-slot')).toBe('tasks-project-scope')
+      expect(suffix.textContent).toBe('· acme-api')
+    })
+
+    it('draws no separator without a scope', () => {
+      renderScope({ scope: undefined })
+      const heading = screen.getByRole('heading', { level: 1 })
+      expect(heading.textContent).toBe('Project tasks')
+      expect(heading.querySelector('[data-page-header-scope]')).toBeNull()
+    })
+
+    it('hides the suffix below md only when the header asks for it', () => {
+      const shown = renderScope().querySelector('[data-page-header-scope]')!
+      expect(shown.className).not.toContain('max-md:hidden')
+      cleanup()
+      const hidden = renderScope({ hideScopeOnMobile: true }).querySelector('[data-page-header-scope]')!
+      expect(hidden.className).toContain('max-md:hidden')
+    })
   })
 
   it('marks the action area full width on mobile only when the header asks for it', () => {

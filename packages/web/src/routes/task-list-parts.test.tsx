@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TaskControlStrip, TaskColumnsPopover, TaskHeaderStatus } from './task-list-parts'
+import { TaskControlStrip, TaskColumnsPopover, taskListHeader } from './task-list-parts'
 
 afterEach(cleanup)
 
@@ -68,19 +68,22 @@ describe('TaskColumnsPopover', () => {
   })
 })
 
-describe('TaskHeaderStatus separator', () => {
-  const separator = () => document.querySelector('[data-slot="tasks-scope-separator"]')
-
-  it('draws the dot after the scope, between the scope and the tabs, never before it', () => {
-    render(<TaskHeaderStatus scope="2 projects"><span>tabs</span></TaskHeaderStatus>)
-    const scope = document.querySelector('[data-slot="tasks-project-scope"]')
-    expect(scope?.nextElementSibling).toBe(separator())
-    expect(scope?.previousElementSibling).toBeNull()
-    expect(scope?.parentElement?.className).toContain('whitespace-nowrap')
+describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
+  it('passes the scope words to PageShell\'s suffix, desktop only, and mounts the tabs when ready', () => {
+    const header = taskListHeader({ title: 'All tasks', scope: { scope: '2 projects', ready: true }, status: <span>tabs</span> })
+    expect(header.scope).toBe('2 projects')
+    expect(header.scopeSlot).toBe('tasks-project-scope')
+    expect(header.hideScopeOnMobile).toBe(true)
+    render(<>{header.status}</>)
+    expect(document.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('tabs')
+    expect(document.querySelector('[data-slot="tasks-scope-separator"]')).toBeNull()
   })
 
-  it('draws no dot when nothing follows the scope', () => {
-    render(<TaskHeaderStatus scope="2 projects">{null}</TaskHeaderStatus>)
-    expect(separator()).toBeNull()
+  it('holds a placeholder of the row\'s height instead of the tabs while the scope is pending', () => {
+    const header = taskListHeader({ title: 'Project tasks', scope: { scope: undefined, ready: false }, status: <span>tabs</span> })
+    render(<>{header.status}</>)
+    const status = document.querySelector('[data-slot="tasks-header-status"]')!
+    expect(status.getAttribute('aria-busy')).toBe('true')
+    expect(status.textContent).toBe('')
   })
 })

@@ -51,6 +51,7 @@ import {
   headingTone,
   tasksOverviewDensity,
   tasksOverviewHeader,
+  useTaskHeaderScope,
   tasksOverviewRootProps,
   tasksOverviewSparseFooter,
   tasksSearchPlaceholder,
@@ -223,6 +224,7 @@ export function TasksOverview({
   const revealed = new Set<BucketLabel>(needle ? groups.map((group) => group.label) : [])
   const folds = useTaskListFoldsFromUrl(foldScope, view, revealed, () => setQuery(''))
   const pinToggle = view === 'archived' ? undefined : onTogglePin
+  const headerScope = useTaskHeaderScope(projectName, projectScopePending)
   const bulkActionProps = {
     view,
     unread: derived.unread,
@@ -241,8 +243,7 @@ export function TasksOverview({
         rootProps={tasksOverviewRootProps(detailedTable)}
         bodyClassName="gap-3"
         header={tasksOverviewHeader({
-          projectName,
-          projectScopePending,
+          scope: headerScope,
           status: (
             <TaskViewTabs
               view={view}

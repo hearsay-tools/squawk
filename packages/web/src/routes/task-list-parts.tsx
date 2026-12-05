@@ -523,65 +523,69 @@ export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: n
 }
 
 /**
- * Tier 1 of a task list header: the desktop scope label, then the Active/Archived tabs. The
- * label sits before the tabs, so the tabs mount only once the label is known: a label that
- * landed later would move mounted tabs under a tap (hearsay-tools/squawk#4433). Until then a
- * placeholder keeps the row's height, for at most `SCOPE_WAIT_MS`: a registry that never
- * answers must not hide the tabs. Tabs that mounted without a label keep none until the header
- * mounts again, for the same reason.
+ * The scope label of a task list header, which PageShell renders as the title's `· scope`
+ * suffix, and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
+ * mount only once the label is known: a label that landed later would move mounted tabs under a
+ * tap (hearsay-tools/squawk#4433). Until then `ready` is false and the header holds a placeholder
+ * of the row's height, for at most `SCOPE_WAIT_MS`: a registry that never answers must not hide
+ * the tabs. Tabs that mounted without a label keep none until the header mounts again, for the
+ * same reason.
  */
-export function TaskHeaderStatus({
-  scope,
-  scopePending,
-  children,
-}: {
-  scope: ReactNode
-  scopePending?: boolean | undefined
-  children: ReactNode
-}) {
+export function useTaskHeaderScope(
+  scope: ReactNode,
+  scopePending: boolean | undefined,
+): { scope: ReactNode; ready: boolean } {
   const [mountedWithoutScope, setMountedWithoutScope] = React.useState(false)
   React.useEffect(() => {
     if (!scopePending || mountedWithoutScope) return undefined
     const timer = setTimeout(() => setMountedWithoutScope(true), SCOPE_WAIT_MS)
     return () => clearTimeout(timer)
   }, [scopePending, mountedWithoutScope])
-  if (scopePending && !mountedWithoutScope) {
-    return <div data-slot="tasks-header-status" aria-busy="true" className="min-h-tap md:min-h-8" />
-  }
+  if (scopePending && !mountedWithoutScope) return { scope: undefined, ready: false }
   if (!scope && !mountedWithoutScope) setMountedWithoutScope(true)
-  return (
-    <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {scope && !mountedWithoutScope ? (
-        <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground md:inline-flex">
-          <span data-slot="tasks-project-scope">{scope}</span>
-          {children ? (
-            <span aria-hidden="true" data-slot="tasks-scope-separator" className="text-soft-foreground">·</span>
-          ) : null}
-        </span>
-      ) : null}
-      {children}
-    </div>
-  )
+  return { scope: mountedWithoutScope ? undefined : scope, ready: true }
+}
+
+/**
+ * The header fields every task list shares: the title with its `· scope` suffix (desktop only;
+ * the mobile top bar already names the scope), and Tier 1, the Active/Archived tabs, behind the
+ * scope wait of `useTaskHeaderScope`.
+ */
+export function taskListHeader({
+  title,
+  scope,
+  status,
+}: {
+  title: string
+  scope: { scope: ReactNode; ready: boolean }
+  status: ReactNode
+}) {
+  return {
+    title,
+    scope: scope.scope,
+    scopeSlot: 'tasks-project-scope',
+    hideScopeOnMobile: true,
+    status: scope.ready ? (
+      <div data-slot="tasks-header-status" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {status}
+      </div>
+    ) : (
+      <div data-slot="tasks-header-status" aria-busy="true" className="min-h-tap md:min-h-8" />
+    ),
+  }
 }
 
 export function tasksOverviewHeader({
-  projectName,
-  projectScopePending,
+  scope,
   status,
   secondaryActions,
 }: {
-  projectName: string | undefined
-  projectScopePending: boolean | undefined
+  scope: { scope: ReactNode; ready: boolean }
   status: ReactNode
   secondaryActions: ReactNode
 }) {
   return {
-    title: 'Project tasks',
-    status: (
-      <TaskHeaderStatus scope={projectName} scopePending={projectScopePending}>
-        {status}
-      </TaskHeaderStatus>
-    ),
+    ...taskListHeader({ title: 'Project tasks', scope, status }),
     secondaryActions,
     primaryAction: (
       <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">

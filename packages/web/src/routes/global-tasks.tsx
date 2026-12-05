@@ -17,7 +17,8 @@ import './task-lists.css'
 import {
   TaskBulkActions,
   TaskControlStrip,
-  TaskHeaderStatus,
+  taskListHeader,
+  useTaskHeaderScope,
   TaskViewTabs,
   areAllGroupsCollapsed,
   awaitingFirstAnswer,
@@ -160,38 +161,31 @@ function useIndexedRunMutation<V extends IndexedRunTarget>({
   })
 }
 
+/** The All tasks scope suffix: how many projects (and hosts) the list spans, as one phrase,
+ *  so the header's `·` separator stays the only dot in the title. */
+function globalTasksScope(projectCount: number, hostCount: number): React.ReactNode {
+  if (projectCount <= 0 && hostCount <= 0) return null
+  return (
+    <span className="tabular-nums">
+      {projectCount} {projectCount === 1 ? 'project' : 'projects'}
+      {hostCount > 0 ? `, ${hostCount} ${hostCount === 1 ? 'host' : 'hosts'}` : ''}
+    </span>
+  )
+}
+
 function globalTasksHeader({
-  projectCount,
-  hostCount,
-  projectsPending,
+  scope,
   newTaskProject,
   status,
   secondaryActions,
 }: {
-  projectCount: number
-  hostCount: number
-  projectsPending: boolean
+  scope: { scope: React.ReactNode; ready: boolean }
   newTaskProject: string | null | undefined
   status: React.ReactNode
   secondaryActions: React.ReactNode
 }) {
   return {
-    title: 'All tasks',
-    status: (
-      <TaskHeaderStatus
-        scope={
-          projectCount > 0 || hostCount > 0 ? (
-            <span className="tabular-nums">
-              {projectCount} {projectCount === 1 ? 'project' : 'projects'}
-              {hostCount > 0 ? ` · ${hostCount} ${hostCount === 1 ? 'host' : 'hosts'}` : ''}
-            </span>
-          ) : null
-        }
-        scopePending={projectsPending}
-      >
-        {status}
-      </TaskHeaderStatus>
-    ),
+    ...taskListHeader({ title: 'All tasks', scope, status }),
     secondaryActions,
     ...(newTaskProject !== null
       ? {
@@ -430,6 +424,10 @@ export function GlobalTasksRoute() {
     setFilters((current) => ({ ...current, [facet]: toggleFacetValue(current[facet] ?? [], value) }))
   const clearFacet = (facet: FacetId) => setFilters((current) => ({ ...current, [facet]: [] }))
 
+  const headerScope = useTaskHeaderScope(
+    globalTasksScope(projectCount, remote.savedHosts.length),
+    awaitingFirstAnswer(projects),
+  )
   const loadError = index.error ?? projects.error
   if (loadError) {
     return (
@@ -489,9 +487,7 @@ export function GlobalTasksRoute() {
       }}
       bodyClassName="gap-3"
       header={globalTasksHeader({
-        projectCount,
-        hostCount: remote.savedHosts.length,
-        projectsPending: awaitingFirstAnswer(projects),
+        scope: headerScope,
         newTaskProject,
         status: (
           <TaskViewTabs
