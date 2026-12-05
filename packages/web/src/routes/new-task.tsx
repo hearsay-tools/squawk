@@ -67,6 +67,8 @@ import { PlanReview } from './plan-review'
 import './new-task.css'
 
 /** What the composer says and does in each run mode (`Start | Plan first`, #383). */
+const TASK_PLACEHOLDER = 'Describe a task for the agent — / for skills…'
+
 const COMPOSER_MODE = {
   start: {
     note: 'Start immediately with the selected configuration.',
@@ -181,7 +183,9 @@ export function NewTaskRoute() {
 
   const { providers, providersReady } = engine
   const mode = draft.planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
-  const unavailableReason = providerUnavailableReason(providers)
+  // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
+  // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
+  const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
   const view = newTaskViewState({
     plan,
     draftText: draft.text,
@@ -241,7 +245,7 @@ export function NewTaskRoute() {
           onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); update({ text }) }}
           draftPersisted={persisted}
           autoFocus
-          placeholder="Describe a task for the agent — / for skills…"
+          placeholder={TASK_PLACEHOLDER}
           ariaLabel="Describe a task for the agent"
           sendAriaLabel={mode.sendAriaLabel}
           disabled={!providersReady || starting}

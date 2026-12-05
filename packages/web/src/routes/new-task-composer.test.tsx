@@ -332,11 +332,12 @@ describe('picker data flows', () => {
     await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBeDefined())
     await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/runners')).toBe(true))
     expect(modelPill()?.disabled).toBe(true)
-    expect(document.querySelector('[data-slot="runner-pill"]')).toBeNull()
+    // The runner slot is held, disabled, while the list loads (hearsay-tools/squawk#4944).
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(true)
 
     act(() => runners.release(RUNNERS_RESPONSE))
     await waitFor(() => expect(modelPill()?.disabled).toBe(false))
-    expect(document.querySelector('[data-slot="runner-pill"]')).not.toBeNull()
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(false)
   })
 
   it('applies a linked runner when the runners list answers after the composer opens', async () => {
@@ -886,7 +887,9 @@ describe('provider authentication gate', () => {
 
     await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
     expect(textarea().disabled).toBe(true)
-    expect(textarea().placeholder).toBe('Checking agent providers…')
+    // The prompt keeps its own placeholder while the check runs (hearsay-tools/squawk#4944).
+    expect(textarea().placeholder).toBe('Describe a task for the agent — / for skills…')
+    expect(document.body.textContent).not.toContain('Checking agent providers')
     expect(screen.queryByRole('link', { name: 'Configure providers' })).toBeNull()
     expect(document.body.textContent).not.toContain('Connect an agent provider')
 
@@ -896,6 +899,26 @@ describe('provider authentication gate', () => {
         headers: { 'content-type': 'application/json' },
       }),
     )
+  })
+
+  it('holds every agent picker slot while providers load, so nothing moves when they arrive', async () => {
+    const providers = deferredJson<typeof PROVIDERS_MULTI>()
+    serve({ health: HEALTH_MULTI, providerStatus: providers.fetch })
+    renderNewTask()
+    const group = () => screen.getByRole('group', { name: 'Agent settings' })
+    const slots = () => [...group().querySelectorAll<HTMLButtonElement>('[data-slot$="-pill"]')]
+      .map((pill) => pill.dataset.slot)
+    await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
+    const pending = slots()
+    expect([...pending].sort()).toEqual(['effort-pill', 'model-pill', 'runner-pill'])
+    expect(group().getAttribute('aria-busy')).toBe('true')
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(true)
+
+    act(() => providers.release(PROVIDERS_MULTI))
+    await pillReady()
+    expect(slots()).toEqual(pending)
+    expect(group().getAttribute('aria-busy')).toBeNull()
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(false)
   })
 
   it('disables Start and Plan and links to project-aware provider settings when none connect', async () => {

@@ -102,7 +102,11 @@ export function AgentOptions({
 }) {
   // A missing CLI is listed too (greyed, linking to its Settings card), so a host with one
   // installed runner still sees where to install another.
-  const showRunnerPill = engine.runners.length > 1
+  // While providers load, the pill holds its slot disabled, so Model and Effort do not move when
+  // the answer arrives (hearsay-tools/squawk#4944).
+  const pending = engine.providers.isPending
+  const showRunnerPill = pending
+    || engine.runners.length > 1
     || engine.uninstalled.length > 0
     || engine.signedOut.length > 0
     || engine.runners.some((id) => hasAccountChoice(accounts.accountChoices, id))
@@ -112,7 +116,7 @@ export function AgentOptions({
   const modelPill = <ModelPill key="model" engine={engine} draftEffort={draftEffort} update={update} />
   const effortPill = <EffortPill key="effort" engine={engine} update={update} />
   return (
-    <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" className="new-task-agent-options">
+    <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" aria-busy={pending || undefined} className="new-task-agent-options">
       <PickerPillGroup>
         {compact ? [runOn, runnerPill, effortPill, modelPill] : [runOn, runnerPill, modelPill, effortPill]}
       </PickerPillGroup>
