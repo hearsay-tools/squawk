@@ -51,6 +51,7 @@ import {
   headingTone,
   tasksOverviewDensity,
   tasksOverviewHeader,
+  useTaskHeaderScope,
   tasksOverviewRootProps,
   tasksOverviewSparseFooter,
   tasksSearchPlaceholder,
@@ -241,8 +242,7 @@ export function TasksOverview({
         rootProps={tasksOverviewRootProps(detailedTable)}
         bodyClassName="gap-3"
         header={tasksOverviewHeader({
-          projectName,
-          projectScopePending,
+          scope: useTaskHeaderScope(projectName, projectScopePending),
           status: (
             <TaskViewTabs
               view={view}

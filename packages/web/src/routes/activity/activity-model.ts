@@ -196,18 +196,20 @@ export function readability(projects: readonly Pick<ActivityProject, 'loaded' | 
 /** Workers that settled and leave their row: `done`, `failed` and `cancelled`. A `review` worker
  *  stays a row, because the parent still owes it a decision. A worker that just settled (`held`)
  *  stays a row for a moment before it folds. */
-export function foldedWorkers(task: ActivityRun, held: (runId: string) => boolean = () => false): { finished: number; failed: number } {
+export function foldedWorkers(task: ActivityRun, held: (runId: string) => boolean = () => false): { finished: number; failed: number; cancelled: number } {
   let finished = 0
   let failed = 0
+  let cancelled = 0
   for (const worker of task.workers) {
     if (held(worker.runId)) continue
     if (worker.status === 'done' || worker.status === 'cancelled') finished += 1
+    if (worker.status === 'cancelled') cancelled += 1
     if (worker.status === 'failed') {
       finished += 1
       failed += 1
     }
   }
-  return { finished, failed }
+  return { finished, failed, cancelled }
 }
 
 /** "✓ N workers finished", or "✓ N finished · 1 failed". */

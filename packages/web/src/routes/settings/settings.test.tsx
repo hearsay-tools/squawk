@@ -98,9 +98,9 @@ function gateSeededClient() {
   return client
 }
 
-async function renderAt(entry: string) {
+async function renderAt(entry: string, client = gateSeededClient()) {
   render(
-    <QueryClientProvider client={gateSeededClient()}>
+    <QueryClientProvider client={client}>
       <ThemeProvider>
         <AppearanceProvider>
           <MemoryRouter initialEntries={[entry]}>
@@ -158,11 +158,20 @@ describe('the settings shell', () => {
     expect(disclosure.querySelector('[aria-current="page"]')?.getAttribute('data-section')).toBe('projects')
   })
 
-  it('titles the mobile header with the area and keeps the scope cue, so the picker alone names the section', async () => {
+  it('titles the mobile header with the area in the shared "Title · scope" grammar, so the picker alone names the section (hearsay-tools/squawk#4948)', async () => {
     await renderAt('/settings/global/appearance')
     const header = document.querySelector('[data-slot="settings-main-header"]')!
-    expect(header.querySelector('h1 > .md\\:hidden')?.textContent).toBe('Global settings')
-    expect(header.querySelector('[data-slot="settings-mobile-scope"]')?.textContent).toBe('Applies to every project')
+    const heading = header.querySelector('h1')!
+    expect(heading.querySelector('.md\\:hidden')?.textContent).toBe('Settings')
+    expect(heading.querySelector('.max-md\\:hidden')?.textContent).toBe('Appearance')
+    // One suffix rendering on both viewports: PageShell's, never hidden on mobile.
+    const suffix = heading.querySelector('[data-page-header-scope]')!
+    expect(suffix.textContent).toBe('· every project')
+    expect(suffix.className).not.toContain('sr-only')
+    expect(heading.querySelectorAll('[data-page-header-scope]')).toHaveLength(1)
+    // The old second scope line under the mobile title is gone: the suffix says it.
+    expect(header.querySelector('[data-slot="settings-mobile-scope"]')).toBeNull()
+    expect(header.querySelector('[data-slot="settings-scope-chip"]')?.textContent).toBe('Global settings')
     expect(document.querySelector('.settings-section-picker summary')?.textContent).toBe('Appearance')
     expect(header.textContent).toContain('Theme, density and reading width.')
     // The section's subtitle stays visible on small screens, right under the picker.
@@ -171,6 +180,24 @@ describe('the settings shell', () => {
     expect(mobileSection.querySelector('[data-slot="settings-mobile-section-subtitle"]')?.textContent).toBe(
       'Theme, density and reading width.',
     )
+    // Screen readers meet the description once on phones: the header copy, visually hidden there.
+    expect(header.querySelector('[data-slot="page-header-subtitle"]')?.className.split(' ')).toContain('max-md:sr-only')
+    expect(mobileSection.querySelector('[data-slot="settings-mobile-section-subtitle"]')?.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getAllByText('Theme, density and reading width.').filter((node) => !node.closest('[aria-hidden="true"]'))).toHaveLength(1)
+  })
+
+  it('names the project as the scope suffix of a project section', async () => {
+    const client = gateSeededClient()
+    client.setQueryData(workspaceQueryKeys.projects, {
+      projects: [{ id: 'boot', name: 'acme-api', root: '/acme-api', addedAt: 'added', lastOpenedAt: 'opened', source: 'local', status: 'ok' }],
+      bootProject: 'boot',
+      projectsDir: '~/cezar/projects',
+    })
+    await renderAt('/settings/agent-defaults', client)
+    const heading = document.querySelector('[data-slot="settings-main-header"] h1')!
+    expect(heading.querySelector('.max-md\\:hidden')?.textContent).toBe('Agent defaults')
+    expect(heading.querySelector('[data-page-header-scope]')?.textContent).toBe('· acme-api')
+    expect(document.querySelector('[data-slot="settings-scope-chip"]')).toBeNull()
   })
 
   it('navigates from the mobile disclosure and closes it on the new section', async () => {

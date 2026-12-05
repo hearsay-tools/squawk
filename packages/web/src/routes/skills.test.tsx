@@ -23,6 +23,7 @@ function mount(source = 'live', client = createQueryClient(), { defaultRunner = 
     const body = url.includes('/runner-skills')
       ? { runner: new URL(url, 'http://localhost').searchParams.get('runner'), skills, problems: [{ message: 'Invalid manifest', path: '/broken' }], source }
       : url === RUNNERS_PATH ? RUNNERS_RESPONSE
+      : url.endsWith('/projects') ? { projects: [{ id: 'boot', name: 'acme-api', root: '/acme-api', addedAt: 'added', lastOpenedAt: 'opened', source: 'local', status: 'ok' }], bootProject: 'boot', projectsDir: '/projects' }
       : url.endsWith('/config') ? { defaultRunner }
       : url.endsWith('/agent-profiles') ? { profiles: [{ provider: 'codex', id: 'work', label: 'Work' }], selections: {} } : {}
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
@@ -140,4 +141,9 @@ it('wraps every runner button instead of scrolling, and keeps the count on its o
   expect(screen.getByRole('button', { name: 'Pi' }).getAttribute('aria-pressed')).toBe('true')
   await waitFor(() => expect(document.querySelector('[data-slot="skills-count"]')?.textContent).toBe('2 skills · from cache'))
   expect(document.querySelector('[data-slot="skills-count"]')?.className).toContain('max-md:basis-full')
+})
+
+it('titles the page with the project as its scope suffix (hearsay-tools/squawk#4948)', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Skills · acme-api'))
 })

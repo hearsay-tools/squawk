@@ -36,7 +36,7 @@ const ROUTES = [
   { name: 'New task', path: '/new', scoped: true, template: 'Form' },
   { name: 'Settings defaults', path: '/settings/agent-defaults', scoped: true, template: 'Form' },
   { name: 'Activity', path: '/activity', scoped: true, template: 'Board' },
-  { name: 'Not found', path: '/does-not-exist-shell-check', scoped: true, template: 'Reading' },
+  { name: 'Not found', path: '/does-not-exist-shell-check', scoped: true, template: 'Table' },
 ] as const
 
 let browser: AgentBrowser

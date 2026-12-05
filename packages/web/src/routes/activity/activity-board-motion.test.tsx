@@ -8,8 +8,8 @@ import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, iso, project, request, run, worker
 import { ActivityBoard } from './activity-board'
 import type { ActivityTrigger } from './activity-diff'
 import { EMPTY_MOTION, applyMotion, planMotion, type MotionState } from './activity-motion'
-import { SummaryChips } from './activity-header'
-import { summarize } from './activity-model'
+import { buildFlow } from './activity-flow-model'
+import { ActivityPulse } from './activity-pulse'
 import { createQueryClient } from '@/api/query-client'
 import { seedRunners } from '@/test/runners.testkit'
 
@@ -120,8 +120,8 @@ describe('the board in motion', () => {
   // Rule: Activity view (reduced motion, motion cost).
   it('bumps a chip whose count changed', () => {
     const motion = motionOf({ kind: 'chip-changed', chip: 'working', from: 0, to: 1 })
-    render(<QueryClientProvider client={runnersClient}><MemoryRouter><SummaryChips summary={summarize([project({ tasks: [A] })])} tasksTo="/" bumps={motion.bumps} /></MemoryRouter></QueryClientProvider>)
-    expect(document.querySelector('[data-chip="Working"] strong')?.classList.contains('activity-bump')).toBe(true)
+    render(<QueryClientProvider client={runnersClient}><MemoryRouter><ActivityPulse flow={buildFlow([project({ tasks: [A] })])} openRequests={0} inReview={0} tasksTo="/" bumps={motion.bumps} /></MemoryRouter></QueryClientProvider>)
+    expect(document.querySelector('[data-chip="Agents working"] strong')?.classList.contains('activity-bump')).toBe(true)
     expect(document.querySelectorAll('[data-slot="activity-summary"] .activity-bump')).toHaveLength(1)
   })
 })

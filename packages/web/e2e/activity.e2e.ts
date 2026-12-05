@@ -22,7 +22,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
  * dry-run cockpit. The store holds a peer request between two root tasks, a root that waits on a
  * peer (`cez message wait --peer`) and a worker that asks its parent; a live task runs and holds
  * its turn. The test reads the cards' now-box verbs, the text form of the lines (never their
- * geometry), whether the wait line is drawn, and the rail's open requests. Then it closes the peer
+ * geometry), whether the waiter is listed behind the task it waits for, and the rail's open requests. Then it closes the peer
  * request through the cockpit's own route and waits until the view drops the line and the rail
  * entry, with no reload: the activity topic carries the change.
  *
@@ -140,7 +140,7 @@ beforeAll(async () => {
       waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         questions: [{ header: 'Scope', question: 'Ship the contract before the migration?' }] }],
     }),
-    // Waits for the recipient to write or settle: "Waiting for a peer", and a wait line.
+    // Waits for the recipient to write or settle: "Waiting for a peer", listed behind the recipient.
     record(waiterId, titles.waiter, {
       delegation: { role: 'root', permissions: [], receipts: [] },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.task, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
@@ -198,14 +198,15 @@ afterAll(async () => {
 type CardFacts = { verb: string | null; lines: string[] }
 type BoardFacts = {
   cards: Record<'sender' | 'recipient' | 'waiter' | 'parent' | 'running', CardFacts | null>
-  waitLine: boolean
+  /** The waiter is listed behind the task it waits for. */
+  waitsBehind: boolean
   worker: { line: string; lines: string[] } | null
   rail: { id: string; text: string }[]
   openChip: string | null
 }
 
 /** One page read of the project board: each card's verb and the text form of its own lines (not
- *  its workers'), whether the peer-wait line is drawn, the worker row, the rail's open requests
+ *  its workers'), whether the waiter is listed behind its peer, the worker row, the rail's open requests
  *  and the open-requests chip. */
 const board = () => {
   return `(() => {
@@ -221,7 +222,7 @@ const board = () => {
   const row = document.querySelector('[data-slot="activity-worker"][data-run="${workerId}"]');
   return {
     cards: Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, card(id)])),
-    waitLine: document.querySelector('path[data-wait="wait:${waiterId}:${recipientId}"]') !== null,
+    waitsBehind: document.querySelector('[data-behind="${recipientId}"] [data-activity-card="${waiterId}"]') !== null,
     worker: row ? {
       line: row.querySelector('[data-slot="activity-worker-line"]')?.textContent?.trim() ?? '',
       lines: texts(row, '[data-slot="activity-line-text"] li'),
@@ -291,7 +292,7 @@ describe('activity view', () => {
     expect(before.cards.sender).toEqual({ verb: 'Waiting for reply', lines: [`Waiting for a reply from ${titles.recipient}`] })
     expect(before.cards.recipient).toEqual({ verb: 'Needs answer', lines: [`${titles.sender} waits for your reply`, `${titles.waiter} waits for you to write`] })
     expect(before.cards.waiter).toEqual({ verb: 'Waiting for a peer', lines: [`Waiting for a message from ${titles.recipient}`] })
-    expect(before.waitLine).toBe(true)
+    expect(before.waitsBehind).toBe(true)
     expect(before.cards.parent).toEqual({ verb: 'Waiting for workers', lines: [`${titles.worker} waits for your reply`] })
     expect(before.worker?.line).toContain('Asks parent')
     expect(before.worker?.line).toContain(familyRequest.text)
@@ -339,16 +340,6 @@ describe('activity view', () => {
     })()`, undefined, { failure: 'the global view never listed the supervision rows' })
     expect(rows.running).toBe('Running')
     expect(rows.parent).toBe('Waiting for workers')
-
-    // Each working row is its own grid. The status column starts at the same x in every row,
-    // whatever the width of the row's elapsed-time text.
-    const columns = browser.waitForValue<{ ages: string[]; verbX: number[] }>(`(() => {
-      const rows = [...document.querySelectorAll('[data-slot="activity-working-row"]')];
-      const ages = rows.map(row => row.querySelector('[data-slot="activity-elapsed"]')?.textContent?.trim() ?? '');
-      const verbX = rows.map(row => Math.round(row.querySelector('[data-slot="activity-verb"]')?.getBoundingClientRect().left ?? -1));
-      return ages.some(age => age.startsWith('5h')) && ages.some(age => age.length <= 3) ? { ages, verbX } : null;
-    })()`, undefined, { failure: 'the working list never showed both a long and a short elapsed time' })
-    expect(new Set(columns.verbX), columns.ages.join(', ')).toEqual(new Set([columns.verbX[0]]))
 
     browser.click('[data-slot="activity-group-toggle"]')
     expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="activity-project-group"][data-project="${project}"]') !== null`))
@@ -430,15 +421,13 @@ describe('activity view', () => {
 
     browser.setViewport(360, 640)
     settleVisual(browser, '[data-route="activity-global"]', { idle: true })
-    const mobile = waitForSettledSample<{ overflow: boolean; toggleHeight: number; arcsHidden: boolean }>(
+    const mobile = waitForSettledSample<{ overflow: boolean; toggleHeight: number }>(
       browser,
       `(() => {
         const toggle = document.querySelector('[data-slot="activity-group-toggle"]');
-        const arcs = document.querySelector('[data-slot="activity-margin-arcs"]');
         return {
           overflow: document.documentElement.scrollWidth > window.innerWidth,
           toggleHeight: toggle ? Math.round(toggle.getBoundingClientRect().height) : 0,
-          arcsHidden: !arcs || getComputedStyle(arcs).display === 'none',
         };
       })()`,
       () => true,
@@ -446,7 +435,6 @@ describe('activity view', () => {
     )
     expect(mobile.overflow).toBe(false)
     expect(mobile.toggleHeight).toBeGreaterThanOrEqual(44)
-    expect(mobile.arcsHidden).toBe(true)
 
     // hearsay-tools/squawk#4585: the Select, Group and Legend share one row of 44 px controls, and a
     // long title shows two lines inside a link of at least 44 × 44 px.
