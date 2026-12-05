@@ -20,12 +20,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
-import type { ApiRun, RunStatus, StepState } from '@open-mercato/cezar-api-client'
+import type { ApiRun, Capabilities, RunStatus, StepState } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
 import { previewTabLabel, RunHeader, type RunTab } from './run-header'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
+import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 beforeEach(() => {
@@ -114,10 +115,13 @@ function renderHeader(
   tab: RunTab = 'session',
   projectId: string | null = null,
   mobileSlot: HTMLElement | null = null,
+  capabilities: Partial<Capabilities> | 'unseeded' = BUNDLED_FEATURE_CAPABILITIES,
 ) {
   const prefix = projectId ? `/p/${projectId}` : ''
+  const client = createQueryClient()
+  if (capabilities !== 'unseeded') seedHealthCapabilities(client, capabilities, projectId)
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId={projectId}>
       <MemoryRouter initialEntries={[`${prefix}/tasks/${record.id}`]}>
         <Routes>
@@ -1012,7 +1016,7 @@ describe('linked issue and PR tabs (#692)', () => {
 
   it('puts tabs past the third into a +N menu that links to them', async () => {
     withRepo()
-    renderHeader(run('done', fiveRefs()))
+    renderHeader(run('done', fiveRefs()), undefined, 'session', null, null, 'unseeded')
     const tabs = within(tabRow())
     await waitFor(() => expect(tabs.getByRole('link', { name: 'Pull request #3' })).toBeTruthy())
     expect(tabs.queryByRole('link', { name: 'Pull request #4' })).toBeNull()
@@ -1026,7 +1030,7 @@ describe('linked issue and PR tabs (#692)', () => {
 
   it('shows the active overflow tab inline', async () => {
     withRepo()
-    renderHeader(run('done', fiveRefs()), undefined, { kind: 'issue', number: 5 })
+    renderHeader(run('done', fiveRefs()), undefined, { kind: 'issue', number: 5 }, null, null, 'unseeded')
     const tabs = within(tabRow())
     await waitFor(() => expect(tabs.getByRole('link', { name: 'Issue #5' }).getAttribute('aria-current')).toBe('page'))
     expect(tabs.queryByRole('link', { name: 'Pull request #3' })).toBeNull()
@@ -1136,7 +1140,7 @@ describe('linked issue and PR tabs (#692)', () => {
       '/api/v1/p/acme/github/ref-status?prs=801': () =>
         jsonResponse({ available: true, prs: { 801: 'merged' }, issues: {}, recheckAfterMs: null }),
     })
-    renderHeader(run('done', { prNumber: 801 }))
+    renderHeader(run('done', { prNumber: 801 }), undefined, 'session', null, null, 'unseeded')
     const tab = within(tabRow()).getByRole('link', { name: 'Pull request #801' })
     await waitFor(() => expect(tab.querySelector('[data-slot="reference-status-glyph"]')?.getAttribute('data-status')).toBe('merged'))
   })
@@ -1359,6 +1363,44 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
     expect(actionBar().queryByRole('menuitemcheckbox', { name: `Allow Squawk workers` })).toBeNull()
     expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Allow task messaging' })).toBeNull()
     expect(actionBar().getByRole('menuitemcheckbox', { name: 'Archive when Done' })).toBeTruthy()
+  })
+
+  it('hides both items for a task carrying top-level supervisorRunId (hearsay-tools/squawk#4810)', () => {
+    stubFetch()
+    renderHeader(run('done', { supervisorRunId: parentId }))
+    expect(actionBar().queryByRole('menuitemcheckbox', { name: `Allow Squawk workers` })).toBeNull()
+    expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Allow task messaging' })).toBeNull()
+    expect(actionBar().queryByText('TASK ACCESS')).toBeNull()
+    expect(actionBar().getByRole('menuitemcheckbox', { name: 'Archive when Done' })).toBeTruthy()
+  })
+
+  it.each<{
+    label: string
+    capabilities: Partial<Capabilities> | 'unseeded'
+    showWorkers: boolean
+    showMessaging: boolean
+    showSection: boolean
+  }>([
+    { label: 'both capabilities available', capabilities: { workers: true, conversations: true }, showWorkers: true, showMessaging: true, showSection: true },
+    { label: 'workers absent alone', capabilities: { conversations: true }, showWorkers: false, showMessaging: true, showSection: true },
+    { label: 'conversations absent alone', capabilities: { workers: true }, showWorkers: true, showMessaging: false, showSection: true },
+    { label: 'both capabilities absent', capabilities: {}, showWorkers: false, showMessaging: false, showSection: false },
+    { label: 'health unknown (pending)', capabilities: 'unseeded', showWorkers: false, showMessaging: false, showSection: false },
+  ])('gates TaskAccessItems when $label (hearsay-tools/squawk#4810)', ({ capabilities, showWorkers, showMessaging, showSection }) => {
+    const sent = stubFetch(capabilities === 'unseeded'
+      ? { '/api/v1/health': () => new Promise<Response>(() => undefined) as unknown as Response }
+      : {})
+    renderHeader(run('done', { allowWorkers: false, allowMessaging: false }), undefined, 'session', null, null, capabilities)
+    const menu = actionBar()
+    expect(menu.queryByRole('menuitemcheckbox', { name: 'Allow Squawk workers' }) !== null).toBe(showWorkers)
+    expect(menu.queryByRole('menuitemcheckbox', { name: 'Allow task messaging' }) !== null).toBe(showMessaging)
+    expect(menu.queryByText('TASK ACCESS') !== null).toBe(showSection)
+    expect(document.querySelector('[data-slot="task-access-session-note"]') !== null).toBe(showSection)
+    expect(menu.getByRole('menuitemcheckbox', { name: 'Archive when Done' })).toBeTruthy()
+    // When both items are hidden, no extra separator sits between AFTER DONE and Delete task….
+    const separators = document.querySelectorAll('[data-slot="run-actions-menu"] [role="separator"]')
+    expect(separators).toHaveLength(showSection ? 3 : 2)
+    expect(sent.some(request => request.method === 'PATCH')).toBe(false)
   })
 })
 

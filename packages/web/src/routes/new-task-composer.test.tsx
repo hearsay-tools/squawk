@@ -94,6 +94,48 @@ describe('the hero surface', () => {
     expect(postedBody()).not.toHaveProperty('allowMessaging')
   })
 
+  it.each([
+    { label: 'workers absent alone', workers: false, conversations: true },
+    { label: 'conversations absent alone', workers: true, conversations: false },
+    { label: 'both absent', workers: false, conversations: false },
+  ])('gates task access switches when $label and preserves saved draft grants (hearsay-tools/squawk#4810)', async ({ workers, conversations }) => {
+    const { workers: _w, conversations: _c, ...restCapabilities } = HEALTH.capabilities
+    serve({
+      health: {
+        ...HEALTH,
+        capabilities: {
+          ...restCapabilities,
+          ...(workers ? { workers: true } : {}),
+          ...(conversations ? { conversations: true } : {}),
+        },
+      },
+    })
+    writeDraft({ ...readDraft(), allowWorkers: false, allowMessaging: false })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(requests.some((request) => request.url === '/api/v1/health')).toBe(true))
+    expect(screen.queryByRole('switch', { name: 'Allow Squawk workers' }) !== null).toBe(workers)
+    expect(screen.queryByRole('switch', { name: 'Allow task messaging' }) !== null).toBe(conversations)
+    expect(screen.queryByRole('group', { name: 'Task access' }) !== null).toBe(workers || conversations)
+    fireEvent.change(textarea(), { target: { value: 'Ship with preserved grants' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ allowWorkers: false, allowMessaging: false })
+  })
+
+  it('keeps task access switches hidden while health is unknown so absent features never flash (hearsay-tools/squawk#4810)', async () => {
+    const pendingHealth = deferredJson<typeof HEALTH>()
+    serve({ health: pendingHealth.fetch })
+    renderNewTask()
+    await pillReady()
+    expect(screen.queryByRole('group', { name: 'Task access' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Allow Squawk workers' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Allow task messaging' })).toBeNull()
+
+    pendingHealth.release(HEALTH)
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Allow Squawk workers' })).toBeTruthy())
+    expect(screen.getByRole('switch', { name: 'Allow task messaging' })).toBeTruthy()
+  })
+
   it('describes the selected working directory under Worktree', async () => {
     serve()
     renderNewTask()

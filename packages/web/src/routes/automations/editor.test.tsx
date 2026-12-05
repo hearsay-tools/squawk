@@ -3,8 +3,9 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AutomationDefinition } from '@open-mercato/cezar-api-client'
+import type { AutomationDefinition, Capabilities } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
+import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { AutomationEditor } from './editor'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
@@ -34,10 +35,15 @@ function stubFetch(write: (call: Call) => Response) {
 
 const forgeOk = { available: true }
 const saved = { automation: { id: 'new1' } }
-function mount(props: Partial<React.ComponentProps<typeof AutomationEditor>> = {}) {
+function mount(
+  props: Partial<React.ComponentProps<typeof AutomationEditor>> = {},
+  capabilities: Partial<Capabilities> | 'unseeded' = BUNDLED_FEATURE_CAPABILITIES,
+) {
   const onSaved = vi.fn()
+  const client = createQueryClient()
+  if (capabilities !== 'unseeded') seedHealthCapabilities(client, capabilities)
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter><AutomationEditor forge={forgeOk} timeZone="Europe/Warsaw" onSaved={onSaved} {...props} /></MemoryRouter>
     </QueryClientProvider>,
   )
@@ -115,6 +121,32 @@ it('turns task access back on for an automation saved with it off', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
   expect(calls.find(call => call.method === 'PUT')?.body).toMatchObject({ task: { allowWorkers: true, allowMessaging: true } })
+})
+
+it.each<{
+  label: string
+  capabilities: Partial<Capabilities> | 'unseeded'
+  showWorkers: boolean
+  showMessaging: boolean
+  showGroup: boolean
+}>([
+  { label: 'workers absent alone', capabilities: { conversations: true }, showWorkers: false, showMessaging: true, showGroup: true },
+  { label: 'conversations absent alone', capabilities: { workers: true }, showWorkers: true, showMessaging: false, showGroup: true },
+  { label: 'both absent', capabilities: {}, showWorkers: false, showMessaging: false, showGroup: false },
+  { label: 'health unknown', capabilities: 'unseeded', showWorkers: false, showMessaging: false, showGroup: false },
+])('gates task access switches when $label and preserves saved off grants on save (hearsay-tools/squawk#4810)', async ({ capabilities, showWorkers, showMessaging, showGroup }) => {
+  const automation: AutomationDefinition = {
+    id: 'access-hidden', revision: 2, name: 'Ship', kind: 'schedule', enabled: false, schedule: { type: 'daily' },
+    task: { prompt: 'Ship', allowWorkers: false, allowMessaging: false }, createdAt: '', updatedAt: '',
+  }
+  const calls = stubFetch(() => json({ automation }))
+  const onSaved = mount({ automation }, capabilities)
+  expect(screen.queryByRole('group', { name: 'Task access' }) !== null).toBe(showGroup)
+  expect(screen.queryByRole('switch', { name: 'Allow Squawk workers' }) !== null).toBe(showWorkers)
+  expect(screen.queryByRole('switch', { name: 'Allow task messaging' }) !== null).toBe(showMessaging)
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(onSaved).toHaveBeenCalled())
+  expect(calls.find(call => call.method === 'PUT')?.body).toMatchObject({ task: { allowWorkers: false, allowMessaging: false } })
 })
 
 it('saves the explicit existing-items choice for a GitHub automation', async () => {
