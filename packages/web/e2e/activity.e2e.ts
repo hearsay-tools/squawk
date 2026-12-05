@@ -387,9 +387,13 @@ describe('activity view', () => {
     browser.setViewport(390, 844)
     const phone = sampleDrawer((value) => value.width === 390 && value.context.scrollTop === 0)
     expect(phone.right).toBe(390)
-    expect(phone.context.scrolls).toBe(true)
-    expect(phone.card.bottom).toBeLessThanOrEqual(phone.viewport)
+    // hearsay-tools/squawk#4933: on a phone the view scrolls as one page; the context does not
+    // scroll on its own, and at the end of the scroll the whole card is in view.
+    expect(phone.context.scrolls).toBe(false)
     expect(phone.bodyScrolls).toBe(false)
+    browser.evaluate(`(() => { const el = document.querySelector('${view}'); el.scrollTop = el.scrollHeight })()`)
+    const phoneEnd = sampleDrawer((value) => value.card.bottom <= value.viewport)
+    expect(phoneEnd.bodyScrolls).toBe(false)
     expect(browser.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
     shootBothThemes('drawer-390')
     browser.click(`${drawer} button[aria-label="Close triage drawer"]`)
