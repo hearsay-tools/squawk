@@ -103,7 +103,7 @@ describe('plugin commands at dispatch', () => {
           httpRoutes: ['automations', 'automation-checks'],
           serverHooks: ['automations'],
           capabilities: ['automations'],
-          agentTools: ['cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks'],
+          agentTools: ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'],
           launchParts: ['automations'],
         }),
       }),

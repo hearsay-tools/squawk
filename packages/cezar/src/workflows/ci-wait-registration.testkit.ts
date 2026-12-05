@@ -124,8 +124,8 @@ export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5, supervi
     root, run, state, session, active, github,
     get store() { return store; }, get engine() { return current.engine; },
     get registry() { return current.registry; }, tools: (runId = run.id, generation?: string) => current.tools(runId, generation),
-    registerPr: (n: number, timeout = 30) => current.registry.registerWait(run.id, { kind: WAIT_KIND.pr, pr: prUrl(n), timeout_seconds: timeout }, 'cezar_wait', GENERATION),
-    registerTimer: (seconds = 60, note?: string) => current.registry.registerWait(run.id, { kind: WAIT_KIND.timer, seconds, ...(note === undefined ? {} : { note }) } satisfies SquawkWaitRequestInput, 'cezar_wait', GENERATION),
+    registerPr: (n: number, timeout = 30) => current.registry.registerWait(run.id, { kind: WAIT_KIND.pr, pr: prUrl(n), timeout_seconds: timeout }, 'squawk_wait', GENERATION),
+    registerTimer: (seconds = 60, note?: string) => current.registry.registerWait(run.id, { kind: WAIT_KIND.timer, seconds, ...(note === undefined ? {} : { note }) } satisfies SquawkWaitRequestInput, 'squawk_wait', GENERATION),
     waitById: (waitId: string) => store.getRun(run.id)?.waits?.find(entry => entry.id === waitId),
     dispose: () => { disposed = true; current.registry.dispose(); },
     restart: () => {

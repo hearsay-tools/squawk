@@ -42,11 +42,11 @@ export function runWire(control) {
       const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
       git('add', 'shared.txt'); git('commit', '-qm', `worker ${result.commit}`);
     }
-    // `done` calls cezar_done over the session's own wire before the turn ends, and publishes the
+    // `done` calls squawk_done over the session's own wire before the turn ends, and publishes the
     // tool's answer beside the turn's input (hearsay-tools/cezarion#2397).
     if (result.done) {
       const { probeSquawkTool } = await import(new URL('../../../scripts/mock-ci-tool.mjs', import.meta.url).href);
-      const answer = await probeSquawkTool(codex ? 'codex' : 'claude', toolWire, 'cezar_done', {}, false);
+      const answer = await probeSquawkTool(codex ? 'codex' : 'claude', toolWire, 'squawk_done', {}, false);
       publishJson(join(control, `${id}.${number}.done.json`), JSON.parse(answer.response.content[0].text.split('\n')[0]));
     }
     const reply = result.text ?? 'Independent work paused';

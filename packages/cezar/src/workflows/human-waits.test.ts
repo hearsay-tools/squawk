@@ -64,7 +64,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     const { run, release } = await heldTurn();
     const registered = await ask(run.id, card('Which module?'));
     if (!registered.ok) throw Error('registration refused');
-    expect(humanOpen(run.id)).toMatchObject([{ id: registered.wait_id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, questions: card('Which module?') }]);
+    expect(humanOpen(run.id)).toMatchObject([{ id: registered.wait_id, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, questions: card('Which module?') }]);
     expect(manager.sendMessage(run.id, [{ type: 'text', text: 'Start with the parser.' }])).toBe(true);
     expect(settled(run.id, registered.wait_id)).toMatchObject({ phase: WAIT_PHASE.delivered });
     expect(humanOpen(run.id)).toEqual([]);
@@ -96,7 +96,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     expect(asks(run.id)).toHaveLength(1);
   });
 
-  it('cezar_cancel_wait refuses a surfaced human wait with human_question', async () => {
+  it('squawk_cancel_wait refuses a surfaced human wait with human_question', async () => {
     const { run, release } = await heldTurn();
     // Not yet shown (the same turn): the agent may withdraw it.
     const withdrawn = await ask(run.id, card('Which module?'));
@@ -123,7 +123,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     expect((asks(run.id)[0]!.questions as AskQuestion[])[1]).not.toHaveProperty('options');
   });
 
-  it('an autonomous run refuses cezar_ask with autonomous_run until the budget is spent', async () => {
+  it('an autonomous run refuses squawk_ask with autonomous_run until the budget is spent', async () => {
     const { run } = await heldTurn({ autonomous: true });
     const refused = await ask(run.id, card('Which module?'));
     expect(refused).toEqual({ ok: false, code: 'autonomous_run', open_waits: [],
@@ -140,7 +140,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     claudeWire();
     const answers = join(root, 'answers');
     process.env.CEZ_MOCK_CI_RESULT = answers;
-    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: 'c', questions: card('Which module?') }), runner: 'claude', autonomous: true });
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: 'c', questions: card('Which module?') }), runner: 'claude', autonomous: true });
     await until(() => existsSync(answers));
     const answer = JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0]);
     expect(answer).toMatchObject({ ok: false, code: 'autonomous_run',
@@ -192,7 +192,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
 
   it('a timer cancelled at the budget with nothing else open opens a budget human wait', async () => {
     claudeWire();
-    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'recheck' }), runner: 'claude' });
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'recheck' }), runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting' && store.getRun(run.id)?.waits?.some(wait => wait.kind === 'timer') === true);
     const timer = store.getRun(run.id)!.waits!.find(wait => wait.kind === 'timer')!;
     store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES });
@@ -233,7 +233,7 @@ describe('the lifecycle prompt teaches the Squawk tools', { timeout: 45_000 }, (
   it('a timer wake speaks the tools', async () => {
     wire();
     const run = await opened();
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 120, note: 'recheck' }) }])).toBe(true);
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 120, note: 'recheck' }) }])).toBe(true);
     await until(() => store.getRun(run.id)?.status === 'waiting' && store.getRun(run.id)?.waits?.some(wait => wait.kind === 'timer') === true);
     const timer = store.getRun(run.id)!.waits!.find(wait => wait.kind === 'timer')!;
     fireCapturedTimer(timer.id);
@@ -259,7 +259,7 @@ describe('the lifecycle prompt teaches the Squawk tools', { timeout: 45_000 }, (
 
 // hearsay-tools/cezarion#1234: a refusal that lists every blocking worker still fits the contract's
 // message bound at worker capacity, so the controller never turns it into `unavailable`.
-describe('cezar_done refusals at worker capacity', { timeout: 45_000 }, () => {
+describe('squawk_done refusals at worker capacity', { timeout: 45_000 }, () => {
   useWorkerWaitFixture({ nudgeReply: 'card' });
   afterEach(() => vi.restoreAllMocks());
 
@@ -268,7 +268,7 @@ describe('cezar_done refusals at worker capacity', { timeout: 45_000 }, () => {
   it('every refusal naming 32 workers parses as a SquawkDoneAnswer', async () => {
     claudeWire();
     // A parent parked on a timer, not on a question of its own: the worker checks decide.
-    const p = await parent(toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'recheck' }), 'claude');
+    const p = await parent(toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'recheck' }), 'claude');
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const workers = [];
     const messages = [];

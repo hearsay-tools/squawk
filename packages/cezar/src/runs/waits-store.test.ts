@@ -69,19 +69,19 @@ function parseOne(row: Record<string, unknown>): RunRecord {
 
 function ciEntry(overrides: Partial<Extract<Wait, { kind: 'pr' }>> = {}): Extract<Wait, { kind: 'pr' }> {
   return {
-    id: randomUUID(), kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: iso(0), deadline: iso(1_800_000), phase: WAIT_PHASE.open,
+    id: randomUUID(), kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: iso(0), deadline: iso(1_800_000), phase: WAIT_PHASE.open,
     turnId: 'turn-1', prUrl: legacyCi.prUrl, repository: legacyCi.repository, prNumber: legacyCi.prNumber, headSha: legacyCi.headSha,
     generation: 'session', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, ...overrides,
   } as Extract<Wait, { kind: 'pr' }>;
 }
 
 function humanEntry(overrides: Partial<Extract<Wait, { kind: 'human' }>> = {}): Wait {
-  return { id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: iso(0), phase: WAIT_PHASE.open, turnId: 'turn-1', ...overrides } as Wait;
+  return { id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: iso(0), phase: WAIT_PHASE.open, turnId: 'turn-1', ...overrides } as Wait;
 }
 
 function timerEntry(overrides: Partial<Extract<Wait, { kind: 'timer' }>> = {}): Wait {
   return {
-    id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: iso(0), deadline: iso(300_000), phase: WAIT_PHASE.open,
+    id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: iso(0), deadline: iso(300_000), phase: WAIT_PHASE.open,
     turnId: 'turn-1', seconds: 300, ...overrides,
   } as Wait;
 }
@@ -226,6 +226,11 @@ describe('wait checkpoints', () => {
   const reopen = () => { store.close(); store = openTestRunStore(directory, { keepLive: true }); return store.getRun(id)!; };
   /** What a store reopened after a crash reads: only committed writes survive. */
   const crashAndReopen = (runId = id) => { crashStore(store); store = openTestRunStore(directory, { keepLive: true }); return store.getRun(runId)!; };
+  // E6 P3 Option A maps squawk_wait/squawk_ask to schema-compatible cezar_* at the store boundary.
+  const asStored = <W extends { via: Wait['via'] }>(wait: W, persisted: boolean): W => !persisted ? wait : {
+    ...wait,
+    via: wait.via === WAIT_VIA.squawk_ask ? WAIT_VIA.cezar_ask : wait.via === WAIT_VIA.squawk_wait ? WAIT_VIA.cezar_wait : wait.via,
+  };
 
   it('commitWait upserts by wait id and appends its input once', () => {
     const wait = ciEntry();
@@ -233,8 +238,8 @@ describe('wait checkpoints', () => {
     const resolved = { ...wait, phase: WAIT_PHASE.resolved, resolvedAt: iso(0), result };
     store.commitWait(id, resolved, input(wait.id));
     store.commitWait(id, resolved, input(wait.id));
-    for (const run of [store.getRun(id)!, reopen()]) {
-      expect(run.waits).toEqual([resolved]);
+    for (const [persisted, run] of [[false, store.getRun(id)!], [true, reopen()]] as const) {
+      expect(run.waits).toEqual([asStored(resolved, persisted)]);
       expect(run.agentInputs?.map((entry) => entry.id)).toEqual([wait.id]);
     }
   });
@@ -265,8 +270,8 @@ describe('wait checkpoints', () => {
     const other: AgentInput = { ...input(randomUUID(), 'unrelated') };
     store.commitAgentInputs(id, [...store.getRun(id)!.agentInputs!, other]);
     store.commitOutcome(id, { kind: 'cancelled', waitIds: [open.id, resolved.id, randomUUID()] });
-    for (const run of [store.getRun(id)!, reopen()]) {
-      expect(run.waits).toEqual([kept]);
+    for (const [persisted, run] of [[false, store.getRun(id)!], [true, reopen()]] as const) {
+      expect(run.waits).toEqual([asStored(kept, persisted)]);
       expect(run.lastWaits?.map((wait) => [wait.id, wait.phase])).toEqual([[open.id, 'cancelled'], [resolved.id, 'cancelled']]);
       expect(run.lastWaits?.every((wait) => typeof wait.cancelledAt === 'string')).toBe(true);
       expect(run.agentInputs?.map((entry) => entry.id)).toEqual([other.id]);
@@ -292,10 +297,10 @@ describe('wait checkpoints', () => {
     store.commitWait(id, open);
     crashAfterNextCommit(store);
     store.commitOutcome(id, { kind: 'delivered', inputIds: [first.id, open.id], at: iso(1_000) });
-    for (const run of [store.getRun(id)!, crashAndReopen()]) {
+    for (const [persisted, run] of [[false, store.getRun(id)!], [true, crashAndReopen()]] as const) {
       // The open wait named in the batch is not resolved, so it stays open.
-      expect(run.waits).toEqual([second, open]);
-      expect(run.lastWaits).toEqual([{ ...first, phase: WAIT_PHASE.delivered, deliveredAt: expect.any(String) }]);
+      expect(run.waits).toEqual([asStored(second, persisted), asStored(open, persisted)]);
+      expect(run.lastWaits).toEqual([{ ...asStored(first, persisted), phase: WAIT_PHASE.delivered, deliveredAt: expect.any(String) }]);
       const delivered = run.agentInputs!.find((entry) => entry.id === first.id)!;
       expect(delivered.deliveredAt).toBe(run.lastWaits![0]!.deliveredAt);
       expect(run.agentInputs!.find((entry) => entry.id === second.id)!.deliveredAt).toBeUndefined();
@@ -310,8 +315,8 @@ describe('wait checkpoints', () => {
     store.updateRun(id, { automaticWakes: 6, waitDeliveryFailures: 2 });
     crashAfterNextCommit(store);
     store.commitOutcome(id, [{ kind: 'delivered', inputIds: [resolved.id], at: iso(1_000) }, { kind: 'charged', automaticWakes: 7 }, { kind: 'counted', waitDeliveryFailures: undefined }]);
-    for (const run of [store.getRun(id)!, crashAndReopen()]) {
-      expect(run.lastWaits).toEqual([{ ...resolved, phase: WAIT_PHASE.delivered, deliveredAt: expect.any(String) }]);
+    for (const [persisted, run] of [[false, store.getRun(id)!], [true, crashAndReopen()]] as const) {
+      expect(run.lastWaits).toEqual([{ ...asStored(resolved, persisted), phase: WAIT_PHASE.delivered, deliveredAt: expect.any(String) }]);
       expect(run.automaticWakes).toBe(7);
       expect(run.waitDeliveryFailures).toBeUndefined();
     }
@@ -351,9 +356,9 @@ describe('wait checkpoints', () => {
     store.commitWait(id, human);
     store.commitWait(id, ci);
     expect(store.commitOutcome(id, { kind: 'answered' }).answered).toEqual([human.id]);
-    for (const run of [store.getRun(id)!, reopen()]) {
-      expect(run.waits).toEqual([ci]);
-      expect(run.lastWaits).toEqual([{ ...human, phase: WAIT_PHASE.delivered, deliveredAt: expect.any(String) }]);
+    for (const [persisted, run] of [[false, store.getRun(id)!], [true, reopen()]] as const) {
+      expect(run.waits).toEqual([asStored(ci, persisted)]);
+      expect(run.lastWaits).toEqual([{ ...asStored(human, persisted), phase: WAIT_PHASE.delivered, deliveredAt: expect.any(String) }]);
     }
     expect(store.commitOutcome(id, { kind: 'answered' })).toEqual({ committed: false, answered: [], settled: [] });
   });
@@ -375,7 +380,7 @@ describe('wait checkpoints', () => {
     const human = humanEntry();
     store.commitWait(id, human);
     store.commitWait(id, { ...human, askSeq: 12 } as Wait);
-    expect(reopen().waits).toEqual([{ ...human, askSeq: 12 }]);
+    expect(reopen().waits).toEqual([{ ...asStored(human, true), askSeq: 12 }]);
   });
 
   it('an unreadable automaticWakes reads as absent', () => {

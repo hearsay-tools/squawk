@@ -172,7 +172,7 @@ test('the daily digest is a non-autonomous weekday schedule that uses only sched
   assert.equal(digest.task.autonomous, false);
   assert.equal(digest.task.worktree, true);
   assert.deepEqual([...digest.task.prompt.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]), ['date']);
-  for (const text of [INBOX.label, INBOX.reviewedLabel, `${INBOX.actMinutes} minutes`, `${INBOX.watchDays} days`, 'cezar_ask', 'hearsay-tools/squeal', 'SDLC feedback']) {
+  for (const text of [INBOX.label, INBOX.reviewedLabel, `${INBOX.actMinutes} minutes`, `${INBOX.watchDays} days`, 'squawk_ask', 'hearsay-tools/squeal', 'SDLC feedback']) {
     assert.ok(digest.task.prompt.includes(text), text);
   }
 });
@@ -255,7 +255,7 @@ test('the daily digest surfaces active Owner actions, top obsolete/duplicated ru
   const { prompt } = buildDigestAutomation().task;
   const step4 = prompt.slice(prompt.indexOf('4. Give each group one verdict'), prompt.indexOf('5. Rank every act group'));
   const step7 = prompt.slice(prompt.indexOf('7. Write an HTML report'), prompt.indexOf('8. For each tracked issue'));
-  const step9 = prompt.slice(prompt.indexOf('9. Ask through cezar_ask'), prompt.indexOf('10. After the answer'));
+  const step9 = prompt.slice(prompt.indexOf('9. Ask through squawk_ask'), prompt.indexOf('10. After the answer'));
 
   // Pruning guidance aligned with the live digest automation
   for (const text of [

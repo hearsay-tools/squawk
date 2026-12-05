@@ -27,7 +27,7 @@ function processes() {
 }
 
 const register = async (id: string, request: { pid: number; exit_file?: string; note?: string; timeout_seconds?: number }) =>
-  await manager.registerWait(id, { kind: WAIT_KIND.process, timeout_seconds: 1800, ...request }, 'cezar_wait', toolGenerationOf(id)) as ProcessWaitEntry;
+  await manager.registerWait(id, { kind: WAIT_KIND.process, timeout_seconds: 1800, ...request }, 'squawk_wait', toolGenerationOf(id)) as ProcessWaitEntry;
 const waitById = (id: string, waitId: string) => store.getRun(id)?.waits?.find(entry => entry.id === waitId);
 const settledById = (id: string, waitId: string) => store.getRun(id)?.lastWaits?.find(entry => entry.id === waitId);
 const inputsFor = (id: string, waitId: string) => store.getRun(id)?.agentInputs?.filter(input => input.id === waitId) ?? [];
@@ -51,7 +51,7 @@ describe('process waits through RunManager (hearsay-tools/cezarion#1446)', { tim
     await expect(register(run.id, { pid: 1 })).rejects.toThrow();
     await expect(register(run.id, { pid: process.pid })).rejects.toMatchObject({ code: 'process_not_allowed' });
     await expect(register(run.id, { pid: sleeper(), exit_file: '/etc/cez-process-wait.exit' })).rejects.toMatchObject({ code: 'exit_file_outside' });
-    const answer = await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).registerWait({ kind: WAIT_KIND.process, pid: sleeper(), exit_file: '../../x.exit', timeout_seconds: 60 }, 'cezar_wait', new AbortController().signal);
+    const answer = await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).registerWait({ kind: WAIT_KIND.process, pid: sleeper(), exit_file: '../../x.exit', timeout_seconds: 60 }, 'squawk_wait', new AbortController().signal);
     expect(answer.answer).toMatchObject({ ok: false, code: 'exit_file_outside', message: expect.stringContaining('worktree') });
     // A batch that writes its own exit file elsewhere is waited on by PID alone, never through a watcher.
     expect(answer.answer).toMatchObject({ message: expect.stringContaining('leave exit_file out: wait on pid alone') });

@@ -112,7 +112,7 @@ export function track() {
  * `nudgeReply` is how the native mocks answer Squawk's no-wait nudge (hearsay-tools/cezarion#1234).
  * By default they ignore it in plain text: a run then reaches Squawk's no-wait human wait (the gate
  * a markerless question raised before) and a worker its plain park, so a suite about delegation or
- * CI decides what it tests. `card` keeps the mocks' own answer, a `cezar_ask` card.
+ * CI decides what it tests. `card` keeps the mocks' own answer, a `squawk_ask` card.
  * `mockNotes` keeps the Claude mock's `notes.md` trace. Without it, task worktrees stay clean, so
  * no turn-end or finalize autosave has a commit to make: each one cost about 20 Git calls behind
  * its process-holder scans, most of a waits cell's cleanup (hearsay-tools/cezarion#1665).
@@ -237,9 +237,9 @@ if (humanAnswer && options.humanAnswerGate) { if (!recordOnArrival) recordAnswer
 const lifecycle = async (name, toolArgs) => (await import(${JSON.stringify(MOCK_CI_TOOL)})).lifecycleCall('claude', args, name, toolArgs);
 const ask = !humanAnswer && text.includes('mock:cezar-ask');
 const done = !ask && text.includes('mock:cezar-done');
-const reply = 'controlled wire reply' + (ask ? await lifecycle('cezar_ask', { context: 'A choice is needed before I continue.', questions: [{ header: 'Choice', question: 'Which framework?', options: [{ label: 'Vitest' }, { label: 'Other' }] }] })
-  : done ? await lifecycle('cezar_done', {})
-  : text.includes('mock:cezar-wait') ? await lifecycle('cezar_wait', { kind: 'timer', seconds: 60 }) : '');
+const reply = 'controlled wire reply' + (ask ? await lifecycle('squawk_ask', { context: 'A choice is needed before I continue.', questions: [{ header: 'Choice', question: 'Which framework?', options: [{ label: 'Vitest' }, { label: 'Other' }] }] })
+  : done ? await lifecycle('squawk_done', {})
+  : text.includes('mock:cezar-wait') ? await lifecycle('squawk_wait', { kind: 'timer', seconds: 60 }) : '');
 emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } });
 emit({ type: 'result', subtype: 'success', result: reply, usage: { input_tokens: 1, output_tokens: 1 } });
 }); });

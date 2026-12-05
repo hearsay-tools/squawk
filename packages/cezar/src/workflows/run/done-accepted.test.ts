@@ -58,7 +58,7 @@ describe('input after an accepted done (hearsay-tools/squawk#2587)', () => {
   });
 });
 
-describe('input owed at cezar_done (hearsay-tools/squawk#2587)', () => {
+describe('input owed at squawk_done (hearsay-tools/squawk#2587)', () => {
   const session = { open: true, holdsHumanInput: () => false } as unknown as AgentSession;
   const live = (consumption: 'observable' | 'unobservable') => {
     const state = createActiveRun({ cwd: '.', pendingHumanAsk: false, autonomous: false });
@@ -133,7 +133,7 @@ describe('input owed at cezar_done (hearsay-tools/squawk#2587)', () => {
     const prInput = input({ id: pr.id, source: agentInputSchema.shape.source.enum.lifecycle });
     const carriedInput = input({ text: 'carried msg', conversation: conversation('progress') });
     const upgradedWait = resolved(makeWorkerWait({ resolvedAt: BASE_AT, wakeInputId: carriedInput.id, result: { reason: 'outcome' } }));
-    const orphanWait = resolved(makeTimerWait({ via: WAIT_VIA.cezar_wait, resolvedAt: BASE_AFTER, note: 'no-row' }));
+    const orphanWait = resolved(makeTimerWait({ via: WAIT_VIA.squawk_wait, resolvedAt: BASE_AFTER, note: 'no-row' }));
     const peerMsg = input({ text: 'peer update', conversation: conversation('progress', 'peer') });
     const steered = input({ text: 'in flight' });
     const unread = input({ text: 'unread', deliveredAt: BASE_AT, awaitingRead: true });
@@ -203,7 +203,7 @@ describe('whether an accepted done still holds at the turn end (hearsay-tools/sq
     // B4: a peer wait from `hsq message wait --peer`, outside the tool.
     ['a peer wait registered through the CLI withdraws it', {}, { waits: [makePeerWait({ registeredAt: at, via: WAIT_VIA['cez-message-wait'] })] }, withdrawn('the agent registered a wait')],
     // Round 2, B2: a wait registered in the done's own millisecond.
-    ['a wait registered in the done\'s millisecond withdraws it', {}, { waits: [makeTimerWait({ registeredAt: at, via: WAIT_VIA.cezar_wait })] }, withdrawn('the agent registered a wait')],
+    ['a wait registered in the done\'s millisecond withdraws it', {}, { waits: [makeTimerWait({ registeredAt: at, via: WAIT_VIA.squawk_wait })] }, withdrawn('the agent registered a wait')],
     // D2: a replayed registration registers nothing new.
     ['a wait registered before the done keeps it, also in its millisecond', { waits: [timerAt] }, { waits: [timerAt] }, kept],
     ['the completion wait keeps it', {}, { waits: [makeWorkerWait({ registeredAt: at, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion })] }, kept],
@@ -280,7 +280,7 @@ describe('a done saved before its identity facts (hearsay-tools/squawk#2587)', (
   });
 
   it('reads a wait registered after the done as new to it', () => {
-    const later = makePrWait({ registeredAt: after, via: WAIT_VIA.cezar_wait });
+    const later = makePrWait({ registeredAt: after, via: WAIT_VIA.squawk_wait });
     const run = saved({ waits: [known, later] });
     expect(run.doneAccepted?.openWaits).toEqual([known.id]);
     expect(acceptedDoneHolds(run, [])).toEqual({ holds: false, reason: 'the agent registered a wait', byInput: false });

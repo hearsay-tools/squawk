@@ -170,7 +170,7 @@ describe('turn settler entry orders', () => {
     f.host.completionGate.mockImplementation(() => { f.log.push('gate'); return 'held'; });
     f.host.line.inPool.mockImplementation(() => {
       expect(f.state.boundary.doneAtBoundary).toBe(f.session);
-      expect(f.state.boundary.doneClose).toEqual({ summary: 'finished', via: 'cezar_done' });
+      expect(f.state.boundary.doneClose).toEqual({ summary: 'finished', via: 'squawk_done' });
       f.log.push('inPool'); return false;
     });
     f.settler.settleTurn('run', f.state, 'turn-end', { ...turn, done: true, doneRequest: { summary: 'finished' } });

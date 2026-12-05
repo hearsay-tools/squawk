@@ -142,7 +142,7 @@ The digest writes three things:
 | An HTML report, published with `hsq artifact publish` | One card per recommended group, in rank order: title, cost chips (runs, time lost), what happens, the fix, the destination, and the evidence links folded. Visible sections show all active Owner actions and the top 5 obsolete or duplicated rules. Everything else (carried-forward Act groups, drops and pruning actions including prune candidates, the watch list and remaining obsolete or duplicated rules) is folded at the bottom. The report uses no scripts and no external resources |
 | A comment on each tracked issue that its evidence is new to | The new evidence links. The digest posts these without asking. An issue listed as "Close? (satisfied by <PR>)" gets none |
 
-Then it asks the owner through `cezar_ask`. The card context lists the
+Then it asks the owner through `squawk_ask`. The card context lists the
 recommended groups as a short list, summarizes pruning drops/merges and
 `Prune candidates`, lists all active **Owner actions** (short one-line
 summaries), lists the **top 5 obsolete or duplicated rules** in rank order
@@ -367,7 +367,7 @@ Design tasks explicitly select `/dev-flow`'s **Design Track**, even when a Direc
 or Micro track might otherwise apply. Prefer a bounded design in chat when the
 investigated remedy is small and clear: state the probe record, behavior, scope, files, acceptance
 criteria and verification, then request explicit human approval through
-`cezar_ask`. Architectural changes follow the skill's spec-and-plan path, with
+`squawk_ask`. Architectural changes follow the skill's spec-and-plan path, with
 working files left untracked. Neither path opens a design-only or plan-only PR,
 commits planning files, or posts a standalone Plan handoff to the issue. A missing
 `dev-flow` skill is a blocker, not permission to substitute a documentation PR.

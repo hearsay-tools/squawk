@@ -23,7 +23,7 @@ import { scrubProbeSessionEnv } from '../../packages/cezar/scripts/probe-session
 // The run uses Squawk's own pieces: CodexAppServerRunner, CiToolController (its socket, token and
 // ci-wait/mcp.ts server, with stub handlers that record each call) and respondPermission. The
 // runner's bin is a tee shim that logs every JSON-RPC line between Squawk and codex app-server. The
-// prompt asks for one probe_marker call, then one cezar_wait timer.
+// prompt asks for one probe_marker call, then one squawk_wait timer.
 //
 // Output: one JSON line per record: scratch, scratch-config, permission, permission-resolved, text,
 // error, end, thread, server-requests, mcp-tool-calls, tool-socket, marker, verdict. Every string
@@ -70,7 +70,7 @@ const MCP_APPROVAL_TITLE = 'Codex requests an MCP tool call';
 const MARKER = 'probe_marker';
 const PROMPT = `This is an approval probe. Make exactly these two tool calls, in this order, and run no shell command:
 1. Call the ${MARKER} tool once, with {"note": "approval probe"}.
-2. Call the cezar_wait tool once, with {"kind": "timer", "seconds": 60, "note": "approval probe"}.
+2. Call the squawk_wait tool once, with {"kind": "timer", "seconds": 60, "note": "approval probe"}.
 If a call is refused, still make the next one. Then reply with one line naming each call's result, and end your turn.`;
 const HANG_GUARD_MS = 240_000; // bound: a turn that never ends still prints what it saw
 const END_GRACE_MS = 15_000; // bound: an ended session that never settles still exits
@@ -227,7 +227,7 @@ function threadApprovalPolicy(wire: WireLine[]): unknown {
 
 /** Squawk's tool socket with stub handlers: each call is recorded, and a timer wait gets a receipt. */
 function stubHandlers(calls: Frame[]): SquawkToolHandlers {
-  const message = 'The approval probe answers cezar_wait timers only.';
+  const message = 'The approval probe answers squawk_wait timers only.';
   const registerWait: SquawkToolHandlers['registerWait'] = async (request, via) => {
     calls.push({ tool: via, request });
     if (request.kind !== 'timer' || typeof request.seconds !== 'number') return { answer: { ok: false, code: 'unavailable', message } } satisfies WaitRegistration;
@@ -240,9 +240,9 @@ function stubHandlers(calls: Frame[]): SquawkToolHandlers {
   };
   return {
     registerWait,
-    ask: async (request) => { calls.push({ tool: 'cezar_ask', request }); return { ok: false, code: 'unavailable', message } satisfies SquawkAskAnswer; },
-    cancelWait: async (request) => { calls.push({ tool: 'cezar_cancel_wait', request }); return { cancelled: false, code: 'unavailable', message } satisfies SquawkCancelWaitAnswer; },
-    finishTurn: async (request) => { calls.push({ tool: 'cezar_done', request }); return { ok: false, code: 'unavailable', message } satisfies SquawkDoneAnswer; },
+    ask: async (request) => { calls.push({ tool: 'squawk_ask', request }); return { ok: false, code: 'unavailable', message } satisfies SquawkAskAnswer; },
+    cancelWait: async (request) => { calls.push({ tool: 'squawk_cancel_wait', request }); return { cancelled: false, code: 'unavailable', message } satisfies SquawkCancelWaitAnswer; },
+    finishTurn: async (request) => { calls.push({ tool: 'squawk_done', request }); return { ok: false, code: 'unavailable', message } satisfies SquawkDoneAnswer; },
   };
 }
 

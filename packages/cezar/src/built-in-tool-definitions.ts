@@ -13,7 +13,7 @@ const ordinaryLimit = () => invalid('The arguments exceed 16 KiB.');
 const thrownCode = (error: unknown) => error && typeof error === 'object' && 'code' in error ? error.code : undefined;
 
 export const coreAgentTools: AgentToolDefinition[] = [
-  { ...metadata(WAIT_TOOL, squawkWaitAnswerSchema, formatWaitTool), ...bind(squawkWaitRequestSchema, async (h, input, signal) => squawkWaitAnswerSchema.parse((await h.registerWait(input, 'cezar_wait', signal)).answer)),
+  { ...metadata(WAIT_TOOL, squawkWaitAnswerSchema, formatWaitTool), ...bind(squawkWaitRequestSchema, async (h, input, signal) => squawkWaitAnswerSchema.parse((await h.registerWait(input, 'squawk_wait', signal)).answer)),
     maxBodyBytes: 16_384, committedReceipt: true,
     invalid: error => ({ ...invalid(waitInvalidInput(error)), effect: 'refused' }),
     oversized: () => ({ ...invalid('The arguments exceed 16 KiB. Nothing was created.'), effect: 'refused' }),

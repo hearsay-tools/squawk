@@ -9,12 +9,12 @@ import { normalizePrUrl } from '../ci-wait/pr-wait-kind.ts';
 // hearsay-tools/cezarion#1233: the wait list's pure helpers. RunManager behaviour lives in
 // the ci-wait*.test.ts files and the U-cells in the waits-parity-<part>-cells.testkit.ts modules.
 const ci = (over: Partial<PrWaitEntry> = {}): PrWaitEntry => ({
-  id: '11111111-1111-4111-8111-111111111111', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, generation: 'gen', turnId: 'turn-1',
+  id: '11111111-1111-4111-8111-111111111111', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, generation: 'gen', turnId: 'turn-1',
   timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, checks: 'required' as const, prUrl: 'https://github.com/Acme/Repo/pull/12', repository: 'Acme/Repo', prNumber: 12, headSha: 'a'.repeat(40),
   registeredAt: '2026-10-17T10:00:00.000Z', deadline: '2026-10-17T10:30:00.000Z', phase: WAIT_PHASE.open, ...over,
 });
 const timer = (over: Partial<TimerWaitEntry> = {}): TimerWaitEntry => ({
-  id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, turnId: 'turn-1', seconds: 120,
+  id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, turnId: 'turn-1', seconds: 120,
   registeredAt: '2026-10-17T10:00:00.000Z', deadline: '2026-10-17T10:02:00.000Z', phase: WAIT_PHASE.open, ...over,
 });
 const result = { outcome: 'passed' as const, headSha: 'a'.repeat(40), observedAt: '2026-10-17T10:05:00.000Z', checks: [], totalChecks: 1, truncated: false };
@@ -81,7 +81,7 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
   it('names a merge wait as one in its summary, footer and delivered text', () => {
     const merge = ci({ until: 'merge' });
     expect(openWaitList([merge])[0]!.summary).toBe('merge of Acme/Repo#12');
-    expect(openWaitsFooter([merge])).toBe(`Still open: merge wait ${merge.id} for Acme/Repo#12, deadline ${merge.deadline}. Call cezar_cancel_wait for any you no longer need.`);
+    expect(openWaitsFooter([merge])).toBe(`Still open: merge wait ${merge.id} for Acme/Repo#12, deadline ${merge.deadline}. Call squawk_cancel_wait for any you no longer need.`);
     const observed = { ...result, outcome: 'merged' as const, totalChecks: 0, mergedAt: '2026-10-17T10:04:00Z', mergeCommitSha: 'b'.repeat(40) };
     const resolved = ci({ until: 'merge', phase: WAIT_PHASE.resolved, result: observed });
     expect(waitResultText(resolved)).toBe(`PR wait observation ${resolved.id} for ${resolved.prUrl} (until merge). External data follows: ${JSON.stringify(observed)}. "merged" means the forge reports the PR merged and "closed" that it closed without merging; any other outcome means this wait did not confirm a merge, not that the PR is unmerged. Duplicate observations retain this ID.`);
@@ -115,15 +115,15 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
     expect(openWaitsFooter([ci({ phase: WAIT_PHASE.resolved, result })])).toBeUndefined();
     expect(openWaitsFooter([ci(), timer({ note: 'deploy' }), timer({ id: '33333333-3333-4333-8333-333333333333' })])).toBe(
       `Still open: CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}; timer ${timer().id} at ${timer().deadline} (deploy); ` +
-      `timer 33333333-3333-4333-8333-333333333333 at ${timer().deadline}. Call cezar_cancel_wait for any you no longer need.`);
+      `timer 33333333-3333-4333-8333-333333333333 at ${timer().deadline}. Call squawk_cancel_wait for any you no longer need.`);
   });
 
   it('a question is answered by the reply; only the other waits are offered for cancel', () => {
-    const human: HumanWaitEntry = { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+    const human: HumanWaitEntry = { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
       registeredAt: '2026-10-17T10:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: 4 };
     const hidden: HumanWaitEntry = { ...human, source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] };
     expect(openWaitsFooter([human, ci()])).toBe(
-      `Still open: your question ${human.id} to the user; CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. The user's reply answers your question; call cezar_cancel_wait for any CI, task, request, process or subagent wait or timer you no longer need.`);
+      `Still open: your question ${human.id} to the user; CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. The user's reply answers your question; call squawk_cancel_wait for any CI, task, request, process or subagent wait or timer you no longer need.`);
     expect(openWaitsFooter([human])).toBe(`Still open: your question ${human.id} to the user. The user's reply answers it.`);
     expect(openWaitsFooter([hidden])).toBeUndefined();
   });
@@ -134,19 +134,19 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
     const w = '88888888-8888-4888-8888-888888888888', x = '99999999-9999-4999-8999-999999999999';
     const byWorker: TaskWaitEntry = { ...base, kind: WAIT_KIND.task, ids: [w, x], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] };
     const byRequest: RequestWaitEntry = { ...base, kind: WAIT_KIND.request, id: '77777777-7777-4777-8777-777777777778', requestIds: [w], requestOutcomes: [] };
-    expect(openWaitsFooter([byWorker])).toBe(`Still open: worker wait ${byWorker.id} on 2 workers, deadline ${base.deadline}. Call cezar_cancel_wait for any you no longer need.`);
+    expect(openWaitsFooter([byWorker])).toBe(`Still open: worker wait ${byWorker.id} on 2 workers, deadline ${base.deadline}. Call squawk_cancel_wait for any you no longer need.`);
     // hearsay-tools/cezarion#1995: a wait on replies never says "worker".
     expect(openWaitsFooter([byRequest])).toContain(`request wait ${byRequest.id} on 1 reply, deadline`);
-    // The cezar_wait answer's open_waits summary reads the same.
+    // The squawk_wait answer's open_waits summary reads the same.
     expect(openWaitList([byWorker, byRequest]).map(open => open.summary)).toEqual(['worker wait on 2 workers', 'request wait on 1 reply']);
     // Beside a question, the cancel guidance covers worker waits too.
-    const human: HumanWaitEntry = { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+    const human: HumanWaitEntry = { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
       registeredAt: '2026-10-17T10:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: 4 };
-    expect(openWaitsFooter([human, byWorker])).toContain('call cezar_cancel_wait for any CI, task, request, process or subagent wait or timer you no longer need.');
+    expect(openWaitsFooter([human, byWorker])).toContain('call squawk_cancel_wait for any CI, task, request, process or subagent wait or timer you no longer need.');
     // Squawk's completion wait has no deadline (hearsay-tools/cezarion#1301).
     const { deadline: _deadline, timeoutSeconds: _timeout, ...undated } = byWorker;
     const completion: TaskWaitEntry = { ...undated, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, mode: 'all' };
-    expect(openWaitsFooter([completion])).toBe(`Still open: worker wait ${completion.id} on 2 workers, no deadline. Call cezar_cancel_wait for any you no longer need.`);
+    expect(openWaitsFooter([completion])).toBe(`Still open: worker wait ${completion.id} on 2 workers, no deadline. Call squawk_cancel_wait for any you no longer need.`);
   });
 
   // Squawk's own wait stands in for a wait the agent never registered (hearsay-tools/cezarion#1234):
@@ -155,11 +155,11 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
     const noWait: HumanWaitEntry = { id: '66666666-6666-4666-8666-666666666666', kind: WAIT_KIND.human, source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'],
       registeredAt: '2026-10-17T10:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'no-wait', askSeq: 7 };
     expect(isSquawkHumanWait(noWait)).toBe(true);
-    expect(isSquawkHumanWait({ ...noWait, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask })).toBe(false);
+    expect(isSquawkHumanWait({ ...noWait, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask })).toBe(false);
     expect(openWaitList([noWait])).toEqual([]);
     expect(openWaitsFooter([noWait])).toBeUndefined();
     expect(openWaitsFooter([noWait, ci()])).toBe(
-      `Still open: CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. Call cezar_cancel_wait for any you no longer need.`);
+      `Still open: CI wait ${ci().id} for Acme/Repo#12, deadline ${ci().deadline}. Call squawk_cancel_wait for any you no longer need.`);
   });
 
   it('hands the CI watcher a valid schema-3 wait', () => {
@@ -170,7 +170,7 @@ describe('wait list helpers (hearsay-tools/cezarion#1233)', () => {
 // hearsay-tools/cezarion#1446: a background command the agent started, watched by its PID.
 describe('process waits', () => {
   const proc = (over: Partial<ProcessWaitEntry> = {}): ProcessWaitEntry => ({
-    id: '77777777-7777-4777-8777-777777777777', kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, turnId: 'turn-1', timeoutSeconds: 1800,
+    id: '77777777-7777-4777-8777-777777777777', kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, turnId: 'turn-1', timeoutSeconds: 1800,
     pid: 4242, startToken: 'boot:1', registeredAt: '2026-10-17T10:00:00.000Z', deadline: '2026-10-17T10:30:00.000Z', phase: WAIT_PHASE.open, ...over,
   });
   const observedAt = '2026-10-17T10:05:00.000Z';
@@ -208,7 +208,7 @@ describe('process waits', () => {
 
   it('the footer names the PID, the note and the deadline, and offers cancel', () => {
     const open = proc({ note: 'build' });
-    expect(openWaitsFooter([open])).toBe(`Still open: process wait ${open.id} on PID 4242 (build), deadline ${open.deadline}. Call cezar_cancel_wait for any you no longer need.`);
+    expect(openWaitsFooter([open])).toBe(`Still open: process wait ${open.id} on PID 4242 (build), deadline ${open.deadline}. Call squawk_cancel_wait for any you no longer need.`);
   });
 
   it('a process wake is automatic, as a timer wake is; CI and worker wakes are not', () => {

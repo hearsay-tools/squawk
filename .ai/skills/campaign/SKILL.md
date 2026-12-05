@@ -21,6 +21,6 @@ Admit scoped items -> Schedule (default max 4 concurrent workers, 1-min stagger)
 - Delete remote branches only for merged PRs. Confirm process cwd and argv before killing any suspected orphan process.
 
 ## Epic mode & review rules
-- Separate planner from phase coordinator; `cezar_ask` is non-relayable, so only the root actor asks the owner.
+- Separate planner from phase coordinator; `squawk_ask` is non-relayable, so only the root actor asks the owner.
 - Cleanup PRs are behavior-neutral (verbatim moves; never drop doc comments or pad lines; boundary mutants are never equivalent).
 - Feature PRs require preserved guarantees, shipped-default safety per slice, and required case tables.

@@ -72,7 +72,7 @@ function fixture() {
 const KINDS: { readonly [K in Kind]: { entry: (f: Fixture) => Wait; resolve: (f: Fixture, wait: Wait) => Promise<void> } } = {
   pr: { entry: () => makePrWait({ deadline: deadline() }),
     resolve: async (f, wait) => { f.ci.settle({ outcome: 'passed', headSha: (wait as ReturnType<typeof makePrWait>).headSha, observedAt: new Date().toISOString(), checks: [], totalChecks: 0, truncated: false }); await vi.advanceTimersByTimeAsync(0); } },
-  timer: { entry: () => makeTimerWait({ deadline: deadline(), via: WAIT_VIA.cezar_wait }), resolve: passDeadline },
+  timer: { entry: () => makeTimerWait({ deadline: deadline(), via: WAIT_VIA.squawk_wait }), resolve: passDeadline },
   process: { entry: () => makeProcessWait({ deadline: deadline() }),
     resolve: async f => { f.processExit.settle({ outcome: 'exited', observedAt: new Date().toISOString() }); await vi.advanceTimersByTimeAsync(0); } },
   human: { entry: () => makeHumanWait(), resolve: async (f, wait) => { f.engine.resolveWait(f.run.id, wait.id); } },

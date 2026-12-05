@@ -15,7 +15,7 @@ export const workerOperationSchema = z.enum(['spawn', 'inspect', 'steer', 'stop'
 export type WorkerOperation = z.infer<typeof workerOperationSchema>;
 
 const requestHashSchema = z.string().regex(/^[0-9a-f]{64}$/);
-/** 1–32 unique ids; the worker wait entry and `cezar_wait` reuse it for worker and request ids. */
+/** 1–32 unique ids; the worker wait entry and `squawk_wait` reuse it for worker and request ids. */
 export const workerIdsSchema = z.array(z.uuid()).min(1).max(32)
   .refine(ids => new Set(ids).size === ids.length);
 const permissionsSchema = z.array(workerOperationSchema).max(7)

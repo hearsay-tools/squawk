@@ -36,7 +36,7 @@ describe('recover() with tied runs in a one-slot project', () => {
   beforeEach(() => {
     process.env.CEZ_DRY_RUN = '1';
     // The restart Continue does not repeat the task (hearsay-tools/squawk#3882); the resumed turn
-    // answers the no-wait nudge with cezar_done, so the first run frees the slot.
+    // answers the no-wait nudge with squawk_done, so the first run frees the slot.
     vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'done');
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-recovery-order-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });

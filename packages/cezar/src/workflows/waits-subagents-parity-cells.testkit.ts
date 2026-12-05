@@ -90,7 +90,7 @@ export function subagentCells(runners: readonly RunnerDefinition[]): void {
 
       cell('U31', async () => {
         const { id, wait, release } = await parkedOnSubagents(runner, 'subagent-resume');
-        const timer: TimerWaitEntry = { id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open,
+        const timer: TimerWaitEntry = { id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open,
           turnId: 'seed', seconds: 600, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 600_000).toISOString() };
         store.commitWait(id, timer);
         const turns = store.eventLog.readEvents(id).filter(event => event.type === 'turn.started').length;

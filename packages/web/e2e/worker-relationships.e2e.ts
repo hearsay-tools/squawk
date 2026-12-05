@@ -54,7 +54,7 @@ beforeAll(async () => {
     record(waitingWorkerId, 'Awaited live child', {
       status: RUN_STATUS.waiting,
       delegation: worker(waitingWorkerId, waitingId),
-      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: futureDeadline }],
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: futureDeadline }],
     }),
     // Every ask opens a human wait; attention reads it (hearsay-tools/cezarion#1236, phase 4b).
     record(askId, 'Question root fixture', { status: RUN_STATUS.waiting, delegation: { ...rootMetadata([absentId]), wait: wait() },

@@ -33,7 +33,7 @@ describe('operator direct answer and supervisor done gate (hearsay-tools/squawk#
     await until(() => said(f.w.id, 'human answer'));
   });
 
-  it('refuses cezar_done on an unanswered supervised question with the worker answer command, never a wait on that worker', async () => {
+  it('refuses squawk_done on an unanswered supervised question with the worker answer command, never a wait on that worker', async () => {
     const f = await askedPair();
     try {
       await until(() => !!store.getRun(f.p.id)?.agentInputs?.find(input => input.id === f.questionId)?.deliveredAt && store.getRun(f.p.id)?.status === 'waiting');

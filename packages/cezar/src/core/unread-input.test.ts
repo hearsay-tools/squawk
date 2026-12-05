@@ -71,7 +71,7 @@ describe('unread agent input is resubmitted (#505)', () => {
     } finally { cleanup(); }
   }, 60_000);
 
-  it('codex keeps a cezar_done session open until a resubmitted input is read', async () => {
+  it('codex keeps a squawk_done session open until a resubmitted input is read', async () => {
     const adapter = HARNESS_ADAPTERS.codex as { scenarios: Record<string, string> };
     const original = adapter.scenarios['steer-late']!;
     adapter.scenarios['steer-late'] = 'mock:steer-late mock:late-cezar-done';
@@ -167,7 +167,7 @@ describe('unread agent input is resubmitted (#505)', () => {
     } finally { cleanup(); }
   }, 60_000);
 
-  it('codex never closes a cezar_done session as done when requeueing unread input fails (#505 local review)', async () => {
+  it('codex never closes a squawk_done session as done when requeueing unread input fails (#505 local review)', async () => {
     const adapter = HARNESS_ADAPTERS.codex as { scenarios: Record<string, string> };
     const original = adapter.scenarios['steer-late']!;
     adapter.scenarios['steer-late'] = 'mock:steer-late mock:late-cezar-done';

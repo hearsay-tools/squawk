@@ -10,7 +10,7 @@ import { conversationPair, turnEnds } from './worker-wait-conversations.testkit.
 
 sealTestRunners();
 
-/** The deadline of the run's open timer: `mock:cezar-wait` opens a cezar_wait timer (hearsay-tools/cezarion#2397). */
+/** The deadline of the run's open timer: `mock:cezar-wait` opens a squawk_wait timer (hearsay-tools/cezarion#2397). */
 const timerDeadlineOf = (run?: { waits?: Wait[] | undefined }) => run?.waits?.find((wait): wait is TimerWaitEntry => wait.kind === 'timer' && wait.phase === 'open')?.deadline;
 
 describe('parent and worker conversation waits through RunManager', { timeout: 30_000 }, () => {

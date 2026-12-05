@@ -11,7 +11,7 @@ import { isSupervisorQuestionNotice } from './worker-questions.ts';
  * Reads of the accepted-done record (`RunRecord.doneAccepted`, ADR 0064,
  * hearsay-tools/squawk#2587). `run-finish.ts` records it and `turn-settler.ts` decides at each
  * turn end whether it still holds; this module only reads: what the run still owes the agent when
- * it calls `cezar_done`, and the facts recorded after it.
+ * it calls `squawk_done`, and the facts recorded after it.
  */
 
 /** An agent input that asks something of the agent: a request or follow-up from a peer or the
@@ -39,7 +39,7 @@ export function reconsideredBy(run: RunRecord, inputIds: readonly string[]): str
   return undefined;
 }
 
-/** What the run still owes the agent when it calls `cezar_done` (`input_pending`): resolved wait
+/** What the run still owes the agent when it calls `squawk_done` (`input_pending`): resolved wait
  *  results not yet delivered, input queued for it, a submission still waiting for its
  *  acknowledgement, and input its harness acknowledged but the
  *  model has not read: an acknowledgement is not a read. Input the harness reported read is this
@@ -51,7 +51,7 @@ export function reconsideredBy(run: RunRecord, inputIds: readonly string[]): str
  *  opens completes, so it cannot be told from the message that opened this turn. It runs as the
  *  next turn before any done, and one sent after the done withdraws it (`acceptedDoneHolds`). */
 /** Inputs already being delivered by the active session (an in-flight submission or Turn 1's
- *  opening wake): never re-selected, re-delivered, or cancelled at cap by `cezar_done`. */
+ *  opening wake): never re-selected, re-delivered, or cancelled at cap by `squawk_done`. */
 export function activeDeliveryIds(state: ActiveRun): Set<string> {
   return new Set([
     ...state.inputState.agentInputFlight?.inputIds ?? [],
@@ -102,7 +102,7 @@ function formatResolvedWaitForDone(
   return `${formatInput(input)}\n\n${result}`;
 }
 
-/** Deliverable `wait_result` and `queued` items ready to return directly inside a `cezar_done`
+/** Deliverable `wait_result` and `queued` items ready to return directly inside a `squawk_done`
  *  `input_pending` refusal (hearsay-tools/squawk#4697). Never selects `in_flight` or `unread`
  *  inputs, preserves wait-first FIFO order, and enforces the 100,000-char / 32-queued-item cap
  *  without splitting a single valid entry. */

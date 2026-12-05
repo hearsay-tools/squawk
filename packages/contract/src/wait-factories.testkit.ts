@@ -79,7 +79,7 @@ export function makePrWait(over: Partial<PrWaitEntry> = {}): PrWaitEntry {
   return {
     ...waitBase(),
     kind: WAIT_KIND.pr,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     deadline: LATER,
     prUrl: 'https://github.com/acme/repo/pull/12',
     repository: 'acme/repo',
@@ -98,7 +98,7 @@ export function makeHumanWait(over: Partial<HumanWaitEntry> = {}): HumanWaitEntr
   return {
     ...waitBase(),
     kind: WAIT_KIND.human,
-    via: WAIT_VIA.cezar_ask,
+    via: WAIT_VIA.squawk_ask,
     ...over,
   };
 }
@@ -109,7 +109,7 @@ export function makeTaskWait(over: Partial<TaskWaitEntry> = {}): TaskWaitEntry {
   return {
     ...waitBase(),
     kind: WAIT_KIND.task,
-    via: relation === 'peer' ? WAIT_VIA.cezar_wait : WAIT_VIA['cez-worker-wait'],
+    via: relation === 'peer' ? WAIT_VIA.squawk_wait : WAIT_VIA['cez-worker-wait'],
     deadline: LATER,
     timeoutSeconds: 600,
     ids: [uuid()],
@@ -151,7 +151,7 @@ export function makeProcessWait(over: Partial<ProcessWaitEntry> = {}): ProcessWa
   return {
     ...waitBase(),
     kind: WAIT_KIND.process,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     deadline: LATER,
     timeoutSeconds: 1800,
     pid: 4242,

@@ -52,7 +52,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
 
   /** The parent parked on an agent worker wait for `f.w`. */
   async function parkedOnWorker(f: Awaited<ReturnType<typeof conversing>>) {
-    const entry = manager.registerWorkerListWait(f.p.id, { workerIds: [f.w.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(f.p.id, { workerIds: [f.w.id], timeoutSeconds: 600 }, 'squawk_wait');
     await until(() => waitOf(store.getRun(f.p.id))?.phase === 'parked');
     return entry;
   }
@@ -75,7 +75,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     const f = await conversing();
     const awaited = await say(f, 'parent', f.w.id, 'request', 'First check mock:hold');
     const other = await say(f, 'parent', f.w.id, 'request', 'Second check mock:hold');
-    const entry = manager.registerWorkerListWait(f.p.id, { requestIds: [awaited], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(f.p.id, { requestIds: [awaited], timeoutSeconds: 600 }, 'squawk_wait');
     await until(() => waitOf(store.getRun(f.p.id))?.phase === 'parked');
     const reply = randomUUID();
     await f.service.send(f.workerCaller, { id: reply, recipientRunId: f.p.id, kind: 'reply', requestId: other, text: 'Second result mock:hold', timeoutSeconds: 600 });
@@ -89,7 +89,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     await until(() => eventsOf(f.w.id, 'supervisor-question-notified').length === 1 && store.getRun(f.w.id)?.status === 'waiting');
     const askSeq = Number(eventsOf(f.w.id, 'supervisor-question-notified')[0]!.askSeq);
     const own = await say(f, 'worker', f.p.id, 'request', 'Which module? mock:hold');
-    const entry = manager.registerWorkerListWait(f.w.id, { requestIds: [own], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(f.w.id, { requestIds: [own], timeoutSeconds: 600 }, 'squawk_wait');
     await f.service.answer(f.parentCaller, { workerId: f.w.id }, { askSeq, text: 'mock:agent-echo Use the parser' });
     await until(() => answered(f.w.id).length === 1);
     await until(() => store.eventLog.readEvents(f.w.id).some(event => event.type === 'text' && String(event.text).includes('Use the parser')));
@@ -105,7 +105,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     expect(entryOf(f.p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.open, ids: [f.w.id] });
   });
 
-  it('a worker message reaches a parent with a pending cezar_ask card beside it; the card stays answerable', async () => {
+  it('a worker message reaches a parent with a pending squawk_ask card beside it; the card stays answerable', async () => {
     const f = await conversing('mock:cezar-ask');
     await until(() => hasPendingAsk(store, f.p.id) === true);
     const askSeq = eventsOf(f.p.id, 'ask.requested')[0]!.seq;
@@ -139,7 +139,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     const f = await conversing();
     // A worker that never starts: a restart neither settles it nor its wait (the live one is settled).
     const idle = await worker(f.p.id);
-    const entry = manager.registerWorkerListWait(f.p.id, { workerIds: [idle.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(f.p.id, { workerIds: [idle.id], timeoutSeconds: 600 }, 'squawk_wait');
     await until(() => waitOf(store.getRun(f.p.id))?.phase === 'parked');
     await restart();
     await until(() => store.getRun(f.p.id)?.status === 'waiting' && !manager.isActive(f.p.id));
@@ -168,7 +168,7 @@ describe('messages wake without being waits', { timeout: 45_000 }, () => {
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const opened = join(root, `gate-${randomUUID()}`);
     const done = vi.spyOn(manager, 'acceptDone');
-    expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('cezar_done', {})} ${gate(opened)} ${thenSay('All done.')}` }])).toBe(true);
+    expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('squawk_done', {})} ${gate(opened)} ${thenSay('All done.')}` }])).toBe(true);
     await until(() => done.mock.calls.some(([id], index) => id === p.id && done.mock.results[index]?.value?.ok === true));
     const w = await worker(p.id);
     writeFileSync(opened, '');

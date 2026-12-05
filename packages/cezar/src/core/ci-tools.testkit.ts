@@ -19,14 +19,14 @@ import { allowedToolsForStep } from '../workflows/types.ts';
 import { askAnswerHint, askToolDefinition, cancelWaitToolDefinition, squawkServerInstructions, waitToolDefinition } from '../ci-wait/tools.ts';
 import { UNSET_TOOL_GRANT } from './tool-grant.testkit.ts';
 
-const descriptor = { name: 'cezar_ci_test', command: process.execPath, args: ['/installed/dist/ci-wait/mcp.js'] };
+const descriptor = { name: 'squawk_test', command: process.execPath, args: ['/installed/dist/ci-wait/mcp.js'] };
 const spec = { cwd: '/tmp', userPrompt: 'task', squawkTools: descriptor };
 
 export function registerCiDefinitionsAndInjection() {
 // hearsay-tools/cezarion#1233: one wait tool and one cancel tool reach every runner through
 // the shared list.
 describe('wait tool definitions', () => {
-  it('advertises cezar_wait as one flat object schema', () => {
+  it('advertises squawk_wait as one flat object schema', () => {
     const schema = waitToolDefinition.inputSchema;
     expect(schema.type).toBe('object');
     // The Anthropic tool API refuses a top-level union; the kinds validate on the server.
@@ -37,7 +37,7 @@ describe('wait tool definitions', () => {
     expect((schema.properties as Record<string, { description: string }>).wake_on_conflict!.description).toContain('your work depends on another PR merging');
     expect((schema.properties as Record<string, { description: string }>).until!.description).toContain('"merge"');
     expect(waitToolDefinition.description).toContain('kind "pr"');
-    expect(waitToolDefinition.description).toContain('To wait for the user, call cezar_ask.');
+    expect(waitToolDefinition.description).toContain('To wait for the user, call squawk_ask.');
     expect(schema).toMatchObject({ required: ['kind'], additionalProperties: false });
     expect(schema.properties).toMatchObject({ seconds: { minimum: 60, maximum: 7200 }, timeout_seconds: { minimum: 1, maximum: 7200, default: 1800 }, note: { maxLength: 512 } });
     expect(JSON.stringify(schema)).not.toMatch(/"(?:oneOf|anyOf|allOf)"/);
@@ -46,7 +46,7 @@ describe('wait tool definitions', () => {
   });
 
   // hearsay-tools/cezarion#1234: the user's answer has its own tool, and its card is required.
-  it('advertises cezar_ask with a required card, whose questions take options only when they offer choices', () => {
+  it('advertises squawk_ask with a required card, whose questions take options only when they offer choices', () => {
     const schema = askToolDefinition.inputSchema;
     expect(schema).toMatchObject({ type: 'object', required: ['context', 'questions'], additionalProperties: false });
     expect(Object.keys(schema.properties ?? {})).toEqual(['context', 'questions']);
@@ -59,12 +59,12 @@ describe('wait tool definitions', () => {
     expect(askToolDefinition.description).toMatch(/Then end your turn; the user's answer wakes you\.$/);
     expect(askToolDefinition.description).not.toContain('assistant text');
     expect(askToolDefinition.description).toContain('a header of at most 12 characters, a short question of at most 400 characters');
-    expect(squawkServerInstructions()).toContain('- cezar_ask: load for a user decision or missing input; provide the full draft or findings in its rendered context field.');
+    expect(squawkServerInstructions()).toContain('- squawk_ask: load for a user decision or missing input; provide the full draft or findings in its rendered context field.');
   });
 
   // hearsay-tools/cezarion#1428: a rejected card's arguments never reach the user, so the retry
   // hint says where the detail that no longer fits goes.
-  it('tells a rejected cezar_ask to put the detail it cuts in context before it retries', () => {
+  it('tells a rejected squawk_ask to put the detail it cuts in context before it retries', () => {
     expect(askAnswerHint({ ok: false, code: 'invalid_request', message: 'too long' })).toBe('Not asked. The user never sees a rejected call. Fix the call from the message: put the detail in context and keep each question short.');
     expect(askAnswerHint({ ok: false, code: 'autonomous_run', message: 'continue', open_waits: [] })).toBe('Not asked. Fix the call from the message, or continue without asking.');
     expect(askAnswerHint({ ok: true, wait_id: 'w', open_waits: [] })).toBe(`Asked. Squawk shows the context and question card to the user. End your turn; the user's answer wakes you.`);
@@ -84,14 +84,14 @@ describe('CI tool injection', () => {
   it('Claude admits only the generated tool and preserves user settings', () => {
     const args = buildClaudeArgs({ ...spec, toolGrant: { kind: 'explicit', tools: ['Read'] } });
     expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]!)).toEqual({ mcpServers: { [descriptor.name]: { command: descriptor.command, args: descriptor.args, env: { CEZ_TOOL_TOKEN: '${CEZ_TOOL_TOKEN}', CEZ_TOOL_SOCKET: '${CEZ_TOOL_SOCKET}', CEZ_AUTOMATIONS: '${CEZ_AUTOMATIONS}' } } } });
-    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__cezar_ci_test__cezar_wait,mcp__cezar_ci_test__cezar_ask,mcp__cezar_ci_test__cezar_cancel_wait,mcp__cezar_ci_test__cezar_done,mcp__cezar_ci_test__cezar_schedule_task,mcp__cezar_ci_test__cezar_automation,mcp__cezar_ci_test__cezar_scheduled_tasks');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__squawk_test__squawk_wait,mcp__squawk_test__squawk_ask,mcp__squawk_test__squawk_cancel_wait,mcp__squawk_test__squawk_done,mcp__squawk_test__squawk_schedule_task,mcp__squawk_test__squawk_automation,mcp__squawk_test__squawk_scheduled_tasks');
     expect(args).not.toContain('--strict-mcp-config');
   });
   it('Pi preserves discovered extensions, retry, runaway-reply and project-skills extensions and selected tools', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'explicit', tools: ['Read'] } });
     expect(args.filter(value => value === '--extension')).toHaveLength(4);
     expect(args).not.toContain('--no-extensions');
-    expect(args[args.indexOf('--tools') + 1]).toBe('read,cezar_wait,cezar_ask,cezar_cancel_wait,cezar_done,cezar_schedule_task,cezar_automation,cezar_scheduled_tasks');
+    expect(args[args.indexOf('--tools') + 1]).toBe('read,squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks');
   });
   it('Pi keeps the CI extension tools active on the default list by sending no allowlist (hearsay-tools/cezarion#1305)', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'step-default', tools: allowedToolsForStep(undefined, 'pi') } });
@@ -100,12 +100,12 @@ describe('CI tool injection', () => {
     expect(args).not.toContain('--tools');
     expect(args).toContain('--no-builtin-tools');
     // pi activates an extension's tools on registration; naming them again is not needed.
-    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter(name => name.startsWith('cezar_'))).toEqual([]);
+    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter(name => name.startsWith('squawk_'))).toEqual([]);
   });
   it('Pi admits only the Squawk tools when an empty list carries them (hearsay-tools/cezarion#1305)', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'explicit', tools: [] } });
     expect(args).not.toContain('--no-tools');
-    expect(args[args.indexOf('--tools') + 1]).toBe('cezar_wait,cezar_ask,cezar_cancel_wait,cezar_done,cezar_schedule_task,cezar_automation,cezar_scheduled_tasks');
+    expect(args[args.indexOf('--tools') + 1]).toBe('squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks');
   });
   it('OpenCode merges runtime config without overwriting servers or permissions', () => {
     const supplied = { mcp: { existing: { type: 'remote', url: 'https://example.org/mcp' } }, permission: { '*': 'deny' } };
@@ -156,7 +156,7 @@ describe('CI H1 executable harness parity', () => {
       let registrations = 0;
       const wait = { id: '11111111-1111-4111-8111-111111111111', generation: 'gen', turnId: 'turn', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, prUrl: 'https://github.com/owner/repo/pull/1', repository: 'owner/repo', prNumber: 1, headSha: 'a'.repeat(40), registeredAt: '2026-09-22T00:00:00.000Z', deadline: '2026-09-22T00:30:00.000Z', phase: 'registered' as const };
       const session = controller.provision({
-        registerWait: async () => { registrations++; return { answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open } }; },
+        registerWait: async () => { registrations++; return { answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open } }; },
         cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }),
         ask: async () => { throw new Error('not an ask test'); },
         finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }),
@@ -169,7 +169,7 @@ describe('CI H1 executable harness parity', () => {
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         expect(registrations).toBe(valid ? 1 : 0);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
-        expect(result.names).toEqual(['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
+        expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
         if (valid) {
           expect(result.response.isError).not.toBe(true);
           expect(JSON.stringify(result.response)).toContain(wait.id);
@@ -188,8 +188,8 @@ describe('CI H1 executable harness parity', () => {
 }
 
 export const CI_NATIVE_GROUPS = {
-  waitCancel: ['cezar_wait', 'cezar_cancel_wait'],
-  askDone: ['cezar_ask', 'cezar_done'],
+  waitCancel: ['squawk_wait', 'squawk_cancel_wait'],
+  askDone: ['squawk_ask', 'squawk_done'],
 } as const;
 
 /** Built-in runners whose default tool list bypasses the CLI allowlist (hearsay-tools/cezarion#1305). */
@@ -198,11 +198,11 @@ export function bypassAllowlistRunners(runners: readonly string[] = BUILT_IN_RUN
 }
 
 export function registerCiNativeTools(tools: readonly string[]) {
-// U0 (hearsay-tools/cezarion#1233): `cezar_wait` and `cezar_cancel_wait` are admitted on each
+// U0 (hearsay-tools/cezarion#1233): `squawk_wait` and `squawk_cancel_wait` are admitted on each
 // runner's own tool list and reach this session's handlers through its native wire, fresh and
 // resumed, through the real bundled adapter (or the Pi/OMP extension).
 describe('U0 wait tools on every native wire', () => {
-  const wait = { id: '11111111-1111-4111-8111-111111111111', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, generation: 'gen', turnId: 'turn', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, prUrl: 'https://github.com/owner/repo/pull/1', repository: 'owner/repo', prNumber: 1, headSha: 'a'.repeat(40), registeredAt: '2026-09-22T00:00:00.000Z', deadline: '2026-09-22T00:30:00.000Z', phase: WAIT_PHASE.open };
+  const wait = { id: '11111111-1111-4111-8111-111111111111', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, generation: 'gen', turnId: 'turn', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, prUrl: 'https://github.com/owner/repo/pull/1', repository: 'owner/repo', prNumber: 1, headSha: 'a'.repeat(40), registeredAt: '2026-09-22T00:00:00.000Z', deadline: '2026-09-22T00:30:00.000Z', phase: WAIT_PHASE.open };
   const openWaits = [{ wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, summary: 'CI for owner/repo#1' }];
   const call = (name: string, args: unknown) => `mock:cezar-tool ${name} ${Buffer.from(JSON.stringify(args)).toString('base64url')}`;
   const context = '## Findings\n\n- the parser drops comments';
@@ -210,15 +210,15 @@ describe('U0 wait tools on every native wire', () => {
   const humanId = '22222222-2222-4222-8222-222222222222';
   const humanOpen = [{ wait_id: humanId, kind: WAIT_KIND.human, summary: 'human: Which area should I start with?' }];
   const cases = [
-    { tool: 'cezar_wait', args: { kind: WAIT_KIND.pr, pr: wait.prUrl }, resume: false },
-    { tool: 'cezar_wait', args: { kind: WAIT_KIND.pr, pr: wait.prUrl }, resume: true },
-    { tool: 'cezar_cancel_wait', args: { wait_id: wait.id }, resume: false },
-    // hearsay-tools/cezarion#1234: the user is asked through cezar_ask, with its card.
-    { tool: 'cezar_ask', args: { context, questions }, resume: false },
-    { tool: 'cezar_ask', args: { context, questions }, resume: true },
-    // hearsay-tools/cezarion#1234: cezar_done reaches the session's finishTurn.
-    { tool: 'cezar_done', args: {}, resume: false },
-    { tool: 'cezar_done', args: {}, resume: true },
+    { tool: 'squawk_wait', args: { kind: WAIT_KIND.pr, pr: wait.prUrl }, resume: false },
+    { tool: 'squawk_wait', args: { kind: WAIT_KIND.pr, pr: wait.prUrl }, resume: true },
+    { tool: 'squawk_cancel_wait', args: { wait_id: wait.id }, resume: false },
+    // hearsay-tools/cezarion#1234: the user is asked through squawk_ask, with its card.
+    { tool: 'squawk_ask', args: { context, questions }, resume: false },
+    { tool: 'squawk_ask', args: { context, questions }, resume: true },
+    // hearsay-tools/cezarion#1234: squawk_done reaches the session's finishTurn.
+    { tool: 'squawk_done', args: {}, resume: false },
+    { tool: 'squawk_done', args: {}, resume: true },
   ];
   // hearsay-tools/cezarion#1305: runners whose step-default bypasses the CLI allowlist admit
   // Squawk tools by name on a narrowed list, through no allowlist on the default list, and as the
@@ -254,18 +254,18 @@ describe('U0 wait tools on every native wire', () => {
         const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, toolGrant, restrictCrossSessionMessaging: true, userPrompt: call(tool, args), env: { ...session.env, CEZ_MOCK_ARGS_FILE: file, CEZ_MOCK_CI_RESULT: resultFile, CEZ_HANDOFF_FILE: '', } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
-        expect(result.names).toEqual(['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
+        expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
         expect(result.response.isError).not.toBe(true);
         const [json, hint] = result.response.content[0].text.split('\n');
-        if (tool === 'cezar_ask') {
+        if (tool === 'squawk_ask') {
           expect(calls).toEqual([['ask', { context, questions }]]);
           expect(JSON.parse(json)).toEqual({ ok: true, wait_id: humanId, open_waits: humanOpen });
           expect(hint).toBe(`Asked. Squawk shows the context and question card to the user. End your turn; the user's answer wakes you.`);
-        } else if (tool === 'cezar_wait') {
-          expect(calls).toEqual([['wait', { ...args, operation_id: expect.any(String), timeout_seconds: 1800, until: 'checks', wake_on_conflict: true, checks: 'required' }, 'cezar_wait']]);
+        } else if (tool === 'squawk_wait') {
+          expect(calls).toEqual([['wait', { ...args, operation_id: expect.any(String), timeout_seconds: 1800, until: 'checks', wake_on_conflict: true, checks: 'required' }, 'squawk_wait']]);
           expect(JSON.parse(json)).toEqual({ ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: openWaits });
           expect(hint).toBe('Registered. End your turn to wait; any open wait wakes you when it resolves.');
-        } else if (tool === 'cezar_done') {
+        } else if (tool === 'squawk_done') {
           expect(calls).toEqual([['done', {}]]);
           expect(JSON.parse(json)).toEqual({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: openWaits });
           expect(hint).toBe(`Accepted. End your turn; Squawk finishes the task at its end.`);
@@ -277,7 +277,7 @@ describe('U0 wait tools on every native wire', () => {
         const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as WireRow);
         sessionWire(backend).expectSquawkToolAdmission(rows, {
           serverName: session.descriptor.name,
-          expectedTools: ['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done'],
+          expectedTools: ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done'],
         });
         expect(readFileSync(file, 'utf8')).not.toContain(session.env.CEZ_TOOL_TOKEN);
       } finally { await controller.close(); rmSync(dir, { recursive: true, force: true }); }

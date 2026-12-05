@@ -46,7 +46,7 @@ export function github() {
 }
 
 export async function register(id: string) {
-  return timed(await manager.registerWait(id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'cezar_wait', generationOf(id)));
+  return timed(await manager.registerWait(id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', generationOf(id)));
 }
 
 // hearsay-tools/cezarion#1233: the wait list holds several CI and timer waits at once; each
@@ -54,9 +54,9 @@ export async function register(id: string) {
 export const generationOf = toolGenerationOf;
 export const prUrl = (n: number) => `https://github.com/acme/repo/pull/${n}`;
 export const registerPr = async (id: string, n: number, timeout = 30) =>
-  timed(await manager.registerWait(id, { kind: WAIT_KIND.pr, pr: prUrl(n), timeout_seconds: timeout }, 'cezar_wait', generationOf(id)));
+  timed(await manager.registerWait(id, { kind: WAIT_KIND.pr, pr: prUrl(n), timeout_seconds: timeout }, 'squawk_wait', generationOf(id)));
 export const registerTimer = async (id: string, seconds = 60, note?: string) =>
-  timed(await manager.registerWait(id, { kind: WAIT_KIND.timer, seconds, ...(note === undefined ? {} : { note }) }, 'cezar_wait', generationOf(id)));
+  timed(await manager.registerWait(id, { kind: WAIT_KIND.timer, seconds, ...(note === undefined ? {} : { note }) }, 'squawk_wait', generationOf(id)));
 export const waitById = (id: string, waitId: string) => store.getRun(id)?.waits?.find((entry): entry is TimedWait => entry.id === waitId && entry.kind !== 'human');
 export const settledById = (id: string, waitId: string) => store.getRun(id)?.lastWaits?.find(entry => entry.id === waitId);
 export const inputsFor = (id: string, waitId: string) => store.getRun(id)?.agentInputs?.filter(input => input.id === waitId) ?? [];

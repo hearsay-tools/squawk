@@ -124,7 +124,7 @@ describe('ompTools', () => {
 
   it('exclude narrows before the Squawk tools are appended, so it never turns --no-tools into a CI-only list', () => {
     expect(ompTools(explicitToolGrant(['TodoWrite']), { squawkTools: true, exclude: ['todo'] })).toEqual({ flag: 'no-tools', tools: [], dropped: [] });
-    expect(ompTools(explicitToolGrant(['Read', 'TodoWrite']), { squawkTools: true, exclude: ['todo'] }).tools).toEqual(['read', 'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
+    expect(ompTools(explicitToolGrant(['Read', 'TodoWrite']), { squawkTools: true, exclude: ['todo'] }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
   });
 
   it('undefined passes no flag, [] passes --no-tools, all-dropped passes --no-tools', () => {
@@ -134,21 +134,21 @@ describe('ompTools', () => {
   });
 
   it('squawkTools admits the preview tools exactly when the extension registers it (CEZ_PREVIEW=1)', () => {
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_preview_serve', 'cezar_preview_stop']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_PREVIEW: '0' } }).tools).toEqual(['read', 'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_preview_serve', 'squawk_preview_stop']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_PREVIEW: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
     expect(ompTools(explicitToolGrant(['Read']), { env: { CEZ_PREVIEW: '1' } }).tools).toEqual(['read']);
   });
 
   // hearsay-tools/cezarion#1465: the schedule tools are present by default and honor the opt-out.
   it('squawkTools admits schedule tools by default and honors CEZ_AUTOMATIONS=0', () => {
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: {} }).tools).toEqual(['read', 'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: {} }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
   });
 
   it('bashAllowlist drops bash; squawkTools appends the Squawk tools', () => {
     expect(ompTools(explicitToolGrant(['Read', 'Bash'], ['npm test']), {}).tools).toEqual(['read']);
     expect(ompTools(explicitToolGrant(['Read', 'Bash'], []), {}).tools).toEqual(['read', 'bash']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true }).tools).toEqual(['read', 'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
   });
 
   it('fails closed when every granted tool is narrowed away, and adds no Squawk tool to --no-tools', () => {
@@ -206,7 +206,7 @@ describe('buildOmpArgs', () => {
       '--mode', 'rpc',
       '--extension', expect.stringMatching(/runners\/omp\/omp-ci-wait\.mjs$/),
       '--append-system-prompt', 'S',
-      '--tools', 'read,edit,write,grep,glob,bash,cezar_wait,cezar_ask,cezar_cancel_wait,cezar_done,cezar_schedule_task,cezar_automation,cezar_scheduled_tasks',
+      '--tools', 'read,edit,write,grep,glob,bash,squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks',
     ]);
   });
 
@@ -893,10 +893,10 @@ process.exit(2);
 
   it('an unknown non-MCP --tools name stays fatal and surfaces OMP stderr in the thrown error', async () => {
     const events: AgentEvent[] = [];
-    const bin = refusingBin('Error: Unknown tool in --tools: cezar_wait.\nBuilt-in tools: read.\n');
+    const bin = refusingBin('Error: Unknown tool in --tools: squawk_wait.\nBuilt-in tools: read.\n');
     const failed = new OmpRunner({ bin }).run(spec('x', { toolGrant: explicitToolGrant(['Read']), squawkTools: { name: 'cezar', command: process.execPath, args: [] } }), event => events.push(event));
-    await expect(failed).rejects.toThrow('omp CLI exited with code 2 — Error: Unknown tool in --tools: cezar_wait.');
-    expect(events).toContainEqual({ type: 'note', message: expect.stringContaining('omp CLI stderr:\nError: Unknown tool in --tools: cezar_wait.') });
+    await expect(failed).rejects.toThrow('omp CLI exited with code 2 — Error: Unknown tool in --tools: squawk_wait.');
+    expect(events).toContainEqual({ type: 'note', message: expect.stringContaining('omp CLI stderr:\nError: Unknown tool in --tools: squawk_wait.') });
     expect(invocations()).toHaveLength(1);
   });
 

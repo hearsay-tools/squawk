@@ -34,7 +34,7 @@ After a clean review round, run `node .github/scripts/pre-pr-review.cjs clean --
 1. Reviewer round has no finding scored 5 or more (list <= 4 findings in PR body).
 2. `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints `ARM <sha>`.
 
-Confirm the armed request via GraphQL (`headRefOid` matches `<sha>` and `mergedAt`, `isInMergeQueue`, or `autoMergeRequest` is set), then register `cezar_wait` with `kind: "pr"` and `until: "merge_or_blocked"` until the PR merges or blocks.
+Confirm the armed request via GraphQL (`headRefOid` matches `<sha>` and `mergedAt`, `isInMergeQueue`, or `autoMergeRequest` is set), then register `squawk_wait` with `kind: "pr"` and `until: "merge_or_blocked"` until the PR merges or blocks.
 
 Before pushing to an armed PR, run `gh pr merge <n> --disable-auto` first (and dequeue only if this task armed the queued head); re-arm only after re-checking the new head.
 

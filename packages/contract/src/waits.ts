@@ -64,10 +64,10 @@ export {
 /**
  * The wait list (spec `.ai/specs/2026-10-17-unified-waits.md`; phase 1 is
  * hearsay-tools/cezarion#1233). A run holds its open and recently settled waits in
- * `RunRecord.waits`; the agent opens one with `cezar_wait` and closes it with
- * `cezar_cancel_wait`. A wait ends only when its own event fires, its deadline passes, or someone
+ * `RunRecord.waits`; the agent opens one with `squawk_wait` and closes it with
+ * `squawk_cancel_wait`. A wait ends only when its own event fires, its deadline passes, or someone
  * cancels it. Phase 1 carries the `ci` and `timer` kinds; phase 2 (hearsay-tools/cezarion#1234)
- * adds `human`, which the agent opens with `cezar_ask` and which has no deadline: it ends when
+ * adds `human`, which the agent opens with `squawk_ask` and which has no deadline: it ends when
  * the user answers or the agent cancels it.
  * Phase 3a (hearsay-tools/cezarion#1235) adds `worker`, which waits on workers' outcomes or on
  * replies to requests and has a deadline. Phase 3b (hearsay-tools/cezarion#1301) moves the
@@ -93,8 +93,8 @@ export type WaitPhase = z.infer<typeof waitPhaseSchema>;
  *  from `cez message wait --request` keeps `cez-worker-wait`. `native-subagents` is the subagent
  *  wait Squawk opens when a turn ends with native subagents still running (hearsay-tools/cezarion#2431). */
 export const waitViaSchema = z.enum([
-  // `cezar_wait_for_ci` is kept for stored rows only: the tool was removed (hearsay-tools/cezarion#1236).
-  'cezar_wait', 'cezar_wait_for_ci', 'cezar_ask', 'monitoring-line', 'schedule-wakeup', 'ask-line', 'native-ask', 'no-wait', 'budget',
+  // `cezar_wait`, `cezar_wait_for_ci` and `cezar_ask` are kept for stored rows and schema-16/17 boundary mapping (hearsay-tools/cezarion#1236, E6 P3).
+  'squawk_wait', 'squawk_ask', 'task_wait', 'cezar_wait', 'cezar_wait_for_ci', 'cezar_ask', 'monitoring-line', 'schedule-wakeup', 'ask-line', 'native-ask', 'no-wait', 'budget',
   'cez-worker-wait', 'completion', 'cez-message-wait', 'native-subagents',
 ]);
 export type WaitVia = z.infer<typeof waitViaSchema>;
@@ -501,7 +501,7 @@ export const doneErrorCodeSchema = z.enum([
 ]);
 export type DoneErrorCode = z.infer<typeof doneErrorCodeSchema>;
 
-/** Input the run owes the agent when it calls `cezar_done`: a resolved wait's result not yet
+/** Input the run owes the agent when it calls `squawk_done`: a resolved wait's result not yet
  *  delivered (`wait_result`, with the wait's kind), a message or result queued for delivery
  *  (`queued`; a human message has no `input_id`), a submission still waiting for its
  *  acknowledgement (`in_flight`), or an acknowledged one the model has not read (`unread`). */
@@ -513,7 +513,7 @@ export const doneOwedInputSchema = z.discriminatedUnion('kind', [
 ]);
 export type DoneOwedInput = z.infer<typeof doneOwedInputSchema>;
 
-/** Deliverable wait results and queued messages returned directly inside a `cezar_done`
+/** Deliverable wait results and queued messages returned directly inside a `squawk_done`
  *  `input_pending` refusal (hearsay-tools/squawk#4697). */
 export const doneDeliveredInputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('wait_result'), wait_id: z.string(), wait_kind: z.string(), text: z.string() }).strict(),

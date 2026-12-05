@@ -49,7 +49,7 @@ describe('PreviewServerCard (design 05)', () => {
     expect(screen.getByText(':5173')).toBeTruthy()
     expect(screen.getByText('npm run dev -- --port 5173 --strictPort --host 127.0.0.1')).toBeTruthy()
     expect(screen.getByText('apps/web')).toBeTruthy()
-    expect(screen.getByText('cezar_preview_serve')).toBeTruthy()
+    expect(screen.getByText('squawk_preview_serve')).toBeTruthy()
     expect(screen.getByText('6m ago')).toBeTruthy()
   })
 

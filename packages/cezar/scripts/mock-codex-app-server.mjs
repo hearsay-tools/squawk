@@ -71,7 +71,11 @@ const mcpToolApprovalRequest = (serverName, tool, overrides = {}) => ({
   message: `Allow the ${serverName} MCP server to run tool "${tool}"?`,
   requestedSchema: { type: 'object', properties: {} }, ...overrides,
 });
-const squawkServer = () => Object.entries(ciWire?.config ?? {}).find(([key]) => key.startsWith('mcp_servers.cezar_ci_'));
+const squawkServer = () => {
+  const entries = Object.entries(ciWire?.config ?? {});
+  return entries.find(([key]) => /^mcp_servers\.squawk_[0-9a-f]{32}$/.test(key))
+    ?? entries.find(([key]) => key === 'mcp_servers.squawk_test');
+};
 const clientReplies = new Map();
 const requestClient = (id, method, params) => new Promise((resolve) => { clientReplies.set(id, resolve); emit({ id, method, params }); });
 let mcpGateSerial = 0;
@@ -96,11 +100,11 @@ async function lifecycle([name, args]) {
 const scenarioContext = {
   runner: 'codex', lifecycle, session: {}, unsupported: ['cezar-wait'], nativeFailureControl: Boolean(failureControl),
   async toolPrompt(prompt) {
-    const tool = (await tools()).squawkToolName(prompt) ?? 'cezar_wait';
+    const tool = (await tools()).squawkToolName(prompt) ?? 'squawk_wait';
     return await mcpToolGate(tool) ? (await tools()).toolPrompt('codex', ciWire, prompt) : 'user rejected MCP tool call';
   },
   async ciPrompt(prompt) {
-    return await mcpToolGate('cezar_wait') ? (await tools()).ciPrompt('codex', ciWire, prompt) : 'user rejected MCP tool call';
+    return await mcpToolGate('squawk_wait') ? (await tools()).ciPrompt('codex', ciWire, prompt) : 'user rejected MCP tool call';
   },
   async crash(prompt) {
     const { crashWithStderr } = await import('./mock-runner-crash.mjs');
@@ -606,7 +610,7 @@ function replyWithMcpApproval(turnText, msg, mcpApproval) {
 }
 
 function approvalServer(variant) {
-  return variant === 'own' ? (squawkServer()?.[0].slice('mcp_servers.'.length) ?? 'cezar_ci_mock') : 'docs';
+  return variant === 'own' ? (squawkServer()?.[0].slice('mcp_servers.'.length) ?? 'squawk_mock') : 'docs';
 }
 
 async function replyWithApproval(turnText, msg) {

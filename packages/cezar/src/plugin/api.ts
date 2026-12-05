@@ -38,7 +38,7 @@ export interface SquawkPluginApi {
   registerRemovalSlots(slots: Partial<RunSlots>): void;
   /** Add env entries and a system-prompt part to every agent launch. */
   registerLaunchPart(part: LaunchPartDefinition): void;
-  /** Add a completion obligation checked by `cezar_done` and human Finish. */
+  /** Add a completion obligation checked by `squawk_done` and human Finish. */
   registerCompletionObligation(obligation: CompletionObligationDefinition): void;
   /** Add a task-spawn gate checked when a task actor calls `POST /runs`. */
   registerTaskSpawnGate(gate: TaskSpawnGateDefinition): void;

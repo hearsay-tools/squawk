@@ -1380,7 +1380,7 @@ it('says when a usage-limited run resumes, in the meta line (#617 01b)', () => {
 // Phase 4b (hearsay-tools/cezarion#1236): the label stays `Monitoring`; the meta line says when.
 it('says when a timer park checks next, in the meta line', () => {
   const at = new Date(NOW + 5 * 60_000).toISOString()
-  renderList({ runs: [run({ id: 'm', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+  renderList({ runs: [run({ id: 'm', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: new Date(NOW).toISOString(), deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 300 }] })] })
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
   const sameDay = new Date(at).toDateString() === new Date(NOW).toDateString()
@@ -1391,7 +1391,7 @@ it('says when a timer park checks next, in the meta line', () => {
 // hearsay-tools/cezarion#1446: a process wait says when it gives up, in the meta line.
 it('says until when a process wait waits, in the meta line', () => {
   const at = new Date(NOW + 30 * 60_000).toISOString()
-  renderList({ runs: [run({ id: 'p', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.process, id: '00000000-0000-4000-8000-0000000000d2', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+  renderList({ runs: [run({ id: 'p', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.process, id: '00000000-0000-4000-8000-0000000000d2', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: new Date(NOW).toISOString(), deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 1800, pid: 4242 }] })] })
   const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
   const sameDay = new Date(at).toDateString() === new Date(NOW).toDateString()

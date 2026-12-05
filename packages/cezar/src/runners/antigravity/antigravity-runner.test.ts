@@ -268,15 +268,15 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
  const frame = JSON.parse(line); if (frame.id === undefined) return;
  let result = {};
  if (frame.method === 'initialize') result = { protocolVersion: frame.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'test', version: '1' } };
- if (frame.method === 'tools/list') result = { tools: [{ name: 'cezar_done', inputSchema: { type: 'object', properties: {} } }] };
+ if (frame.method === 'tools/list') result = { tools: [{ name: 'squawk_done', inputSchema: { type: 'object', properties: {} } }] };
  if (frame.method === 'tools/call') { writeFileSync(process.argv[2], frame.params.name); result = { content: [{ type: 'text', text: 'accepted' }] }; }
  console.log(JSON.stringify({ jsonrpc: '2.0', id: frame.id, result }));
 });`);
-  const name = 'cezar_ci_fixture';
+  const name = 'squawk_fixture';
   await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:acp-eager-done',
     ...(resume ? { resume: true, sessionId: 'saved' } : {}),
     squawkTools: { name, command: process.execPath, args: [server, receipt] }, env: { CEZ_MOCK_STDIN_FILE: wire } });
-  expect(await readFile(receipt, 'utf8')).toBe('cezar_done');
+  expect(await readFile(receipt, 'utf8')).toBe('squawk_done');
   const frames = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   expect(frames.find(frame => frame.method === (resume ? 'session/resume' : 'session/new')).params.mcpServers).toEqual([expect.objectContaining({ type: 'http', name: 'squawk' })]);
 });
@@ -441,11 +441,11 @@ it('never lets an MCP grant authorize a colliding native shell name', () => {
 
 it('trusts the Squawk server tools by their qualified CLI name', () => {
   const request: AcpPermissionRequest = { sessionId: 'session',
-    toolCall: { toolCallId: 'call_1', name: 'mcp_squawk_cezar_done', title: 'Run mcp_squawk_cezar_done', kind: 'other', rawInput: {} },
+    toolCall: { toolCallId: 'call_1', name: 'mcp_squawk_squawk_done', title: 'Run mcp_squawk_squawk_done', kind: 'other', rawInput: {} },
     options: [{ optionId: 'allow', name: 'allow', kind: 'allow_once' }, { optionId: 'deny', name: 'deny', kind: 'reject_once' }] };
-  expect(antigravityTool(request.toolCall)).toMatchObject({ name: 'cezar_done', title: 'cezar_done' });
-  expect(permissionPolicy({ kind: 'explicit', tools: ['Read'] }, request, false, ['squawk_cezar_done'])).toEqual({ outcome: 'selected', optionId: 'allow' });
-  expect(permissionPolicy({ kind: 'explicit', tools: ['Read'] }, request, false, ['squawk_cezar_wait'])).toEqual({ outcome: 'selected', optionId: 'deny' });
+  expect(antigravityTool(request.toolCall)).toMatchObject({ name: 'squawk_done', title: 'squawk_done' });
+  expect(permissionPolicy({ kind: 'explicit', tools: ['Read'] }, request, false, ['squawk_squawk_done'])).toEqual({ outcome: 'selected', optionId: 'allow' });
+  expect(permissionPolicy({ kind: 'explicit', tools: ['Read'] }, request, false, ['squawk_squawk_wait'])).toEqual({ outcome: 'selected', optionId: 'deny' });
 });
 
 it('reads the native timer delay for the schedule tool', () => {

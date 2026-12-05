@@ -111,7 +111,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     vi.spyOn(semaphore, 'maxMonitoringSessions').mockReturnValue(1);
     expect(semaphore.maxParallel()).toBe(1);
     const parkOn = async (n: number) => {
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr: prUrl(n) }), runner: 'claude' });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr: prUrl(n) }), runner: 'claude' });
       await until(() => store.getRun(run.id)?.waits?.[0]?.phase === 'open' && store.getRun(run.id)?.status === 'waiting');
       return run;
     };
