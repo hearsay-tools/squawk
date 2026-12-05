@@ -275,5 +275,14 @@ describe('durable conversations', () => {
     expect(ok).toMatchObject({ effect: 'applied' });
     expect(f.store.getRun(w.id)?.model).toBe('sonnet');
     expect(f.store.getRun(w.id)?.effort).toBeUndefined();
+    // Named-account workers bypass the host default catalog check.
+    vi.spyOn(f.manager, 'delegationExecutionSettings').mockReturnValue({
+      cwd: f.root, runner: 'claude', model: 'opus', effort: 'high', agentProfile: 'work',
+      accountBinding: { provider: 'claude', profileId: 'work', homePath: f.root, claudeLayout: { kind: 'relocated' } },
+    });
+    const named = await completedWorker();
+    // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+    expect(await f.service.send(f.caller, { id: randomUUID(), recipientRunId: named.id, kind: 'request', text: 'Use named model', timeoutSeconds: 600, resume: true, model: 'custom-named-model' }))
+      .toMatchObject({ effect: 'applied' });
   });
 });

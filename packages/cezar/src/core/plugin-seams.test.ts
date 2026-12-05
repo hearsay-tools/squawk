@@ -86,4 +86,27 @@ describe('E6 S5 plugin seams (activity requests, session routes, family reconcil
     expect(sessionRoutes.registeredSessionRoutes()).toEqual([]);
     expect(reconcilers.registeredFamilyReconcileParticipants()).toEqual([]);
   });
+
+  it('isolates throwing session-route builders so sibling routes and core task routes still mount', async () => {
+    const { CoreSessionController } = await import('./session-controller.ts');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const taskRoutes = new Hono<import('./session-controller.ts').TaskActorRouteEnv>();
+    taskRoutes.get('/runs', c => c.json([]));
+    const controller = await CoreSessionController.start({
+      sessionRoutes: [
+        { id: 'broken', prefix: '/api/v1/broken', createRoutes: () => { throw new Error('boom'); } },
+        { id: 'ok', prefix: '/api/v1/ok', createRoutes: () => new Hono<SessionRouteEnv>().get('/ping', c => c.json({ ok: true })) },
+      ],
+      buildTaskRoutes: () => taskRoutes,
+    });
+    try {
+      controller.attachProject({ id: 'p', root: '/tmp', dataDir: '/tmp', store: {}, manager: {} } as never, { installLaunchSession: false });
+      const token = controller.credentials.issue('p', 'run-1', 'gen-1');
+      const headers = { host: new URL(controller.origin!).host, authorization: `Bearer ${token}` };
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Session route 'broken'"));
+      expect((await controller.fetch(new Request(`${controller.origin}/api/v1/runs`, { headers }))).status).toBe(200);
+      expect((await controller.fetch(new Request(`${controller.origin}/api/v1/ok/ping`, { headers }))).status).toBe(200);
+      expect((await controller.fetch(new Request(`${controller.origin}/api/v1/broken/ping`, { headers }))).status).toBe(403);
+    } finally { warn.mockRestore(); await controller.close(); }
+  });
 });

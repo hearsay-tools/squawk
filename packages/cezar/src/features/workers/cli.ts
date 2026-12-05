@@ -255,7 +255,7 @@ function buildListSpec(positionals: string[]): ApiSpec {
   expectPositionals('list', positionals, 0);
   return {
     method: 'GET',
-    path: '/runs',
+    path: '/runs?compact=1',
     transform: (data) => {
       const runs = apiRunSchema.array().parse(data);
       const workers = runs.flatMap(run => {

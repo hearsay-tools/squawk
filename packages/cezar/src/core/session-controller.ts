@@ -164,6 +164,7 @@ export class CoreSessionController {
       if (routes.length > 0) controller.mountSessionRoutes(routes);
       if (options.buildTaskRoutes) controller.mountTaskRoutes(options.buildTaskRoutes);
     } catch {
+      await controller.close().catch(() => {});
       controller.unavailable();
     }
     return controller;
@@ -228,19 +229,25 @@ export class CoreSessionController {
       discovery: () => this.discovery,
     };
     for (const definition of definitions) {
-      const app = new Hono<SessionRouteEnv>()
-        .onError((error, c) => {
-          const failure = delegationFailure(error);
-          return c.json(failure.body, failure.status);
-        })
-        .use('*', this.authenticateFeatureSession())
-        .use('*', bodyLimit({
-          maxSize: 1_048_576,
-          onError: c => c.json({ code: 'invalid_input' as const, error: 'Delegation request too large' }, 400),
-        }));
-      app.route('/', definition.createRoutes(host));
-      const handle = this.mount(definition.prefix, app);
-      if (handle) this.mountedSessionRoutes.push(handle);
+      try {
+        const featureRoutes = definition.createRoutes(host);
+        const app = new Hono<SessionRouteEnv>()
+          .onError((error, c) => {
+            const failure = delegationFailure(error);
+            return c.json(failure.body, failure.status);
+          })
+          .use('*', this.authenticateFeatureSession())
+          .use('*', bodyLimit({
+            maxSize: 1_048_576,
+            onError: c => c.json({ code: 'invalid_input' as const, error: 'Delegation request too large' }, 400),
+          }));
+        app.route('/', featureRoutes);
+        const handle = this.mount(definition.prefix, app);
+        if (handle) this.mountedSessionRoutes.push(handle);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`Session route '${definition.id}' (${definition.prefix}) failed to mount: ${message}`);
+      }
     }
   }
 

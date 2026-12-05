@@ -95,6 +95,7 @@ import { startSupervisedTask } from './task-actor-spawn.ts';
 import {
   acknowledgeTaskActorResult,
   cancelTaskActorRun,
+  compactTaskActorRun,
   continueTaskActorRun,
   destroyWorkerForOperator,
   getTaskActorChanges,
@@ -217,7 +218,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .get('/runs', (c) => {
       const project = c.get('project');
       if (isTaskActor(c.get('actor'))) {
-        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => withUsage(run))); }
+        const compact = c.req.query('compact') === '1';
+        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => (compact ? compactTaskActorRun(run) : withUsage(run)))); }
         catch (error) { return taskFailure(c, error); }
       }
       return c.json(project.store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run)));

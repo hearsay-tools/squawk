@@ -41,7 +41,7 @@ import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-m
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
 import { boundWorkerAccountEnv, continuationDefStep, workerIdentity, workerStepIdentity } from '../../core/execution-identity.ts';
-import { normalizeModelForBackend } from '../../core/model-identity.ts';
+import { formatModelIdentity, normalizeModelForBackend } from '../../core/model-identity.ts';
 import { modelConflictsWithRunner } from '../../core/model-presets.ts';
 import { isAuthenticatedCaller, type Caller } from '../../core/session-credentials.ts';
 import type { SessionProject } from '../../core/session-controller.ts';
@@ -259,7 +259,7 @@ export class ConversationsService {
       if (!runner) throw new DelegationPolicyError('incompatible_state', 'Worker runner identity is unavailable');
       const baseEnv = buildChildEnv({ backend: runner });
       const env = stepIdentity ? { ...baseEnv, ...boundWorkerAccountEnv(stepIdentity.account, baseEnv) } : baseEnv;
-      return { runner, env };
+      return { runner, profileId: stepIdentity?.account.profileId ?? recipient.agentProfile ?? 'default', env };
     } catch (error) {
       if (error instanceof DelegationPolicyError) throw error;
       throw new DelegationPolicyError('incompatible_state', error instanceof Error ? error.message : 'Worker execution identity is unavailable');
@@ -267,7 +267,7 @@ export class ConversationsService {
   }
 
   private async validateResumeModel(project: ConversationProject, recipient: RunRecord, requested: string): Promise<string> {
-    const { runner, env } = this.resumeStepTarget(project, recipient);
+    const { runner, profileId, env } = this.resumeStepTarget(project, recipient);
     const native = await readAgentModelSettings(runner, project.root, env);
     let normalized;
     try { normalized = normalizeModelForBackend(runner, requested, { configuredProvider: native.provider }); }
@@ -276,8 +276,15 @@ export class ConversationsService {
       throw new DelegationPolicyError('invalid_input', `Model "${requested}" is incompatible with ${runner}`);
     }
     const discovery = this.host.discovery?.();
-    if (discovery) {
-      const modelChoices = await missingModelChoices(discovery, runner, requested, normalized?.backendModel, normalized?.identity?.model);
+    // The host catalog says nothing authoritative about a different named account.
+    if (discovery && profileId === 'default') {
+      const modelChoices = await missingModelChoices(
+        discovery,
+        runner,
+        requested,
+        normalized?.backendModel,
+        normalized ? formatModelIdentity(normalized.identity) : undefined,
+      );
       if (modelChoices) {
         throw new DelegationPolicyError('invalid_input', `Model "${requested}" is not available for ${runner}`, modelChoices);
       }

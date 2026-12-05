@@ -49,11 +49,20 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(await runWorkerCommand(['list', '--help'], {})).toBe(0);
     expect(output.mock.calls.at(-1)?.[0]).toContain(("cez worker list").replace("cez", productIdentity().command));
   });
-  it('lists owned workers from GET /runs', async () => {
+  it('lists owned workers from GET /runs?compact=1 even with 32 100k-char tasks', async () => {
     const first = await f.service.spawn(f.caller, { task: 'work 1', baseline: 'parent-head', requestId: randomUUID() });
-    const second = await f.service.spawn(f.caller, { task: 'work 2', baseline: 'parent-head', requestId: randomUUID() });
+    const bigTask = 'x'.repeat(100_000);
+    const parent = f.store.getRun(f.parent.id)!;
+    const receipts = parent.delegation?.role === 'root' ? [...parent.delegation.receipts] : [];
+    for (let i = 0; i < 31; i++) {
+      const w = f.store.createRun({ title: `w${i}`, task: bigTask, workflow: 'quick-task', steps: [] });
+      setRunStatus(f.store, w.id, RUN_STATUS.done, { delegation: { role: 'worker', parentRunId: f.parent.id, permissions: [], workspace: { kind: 'shared', resourceId: randomUUID(), path: f.root, ownerRunId: w.id, hostRunId: f.parent.id, baselineSha: f.sha } } });
+      receipts.push({ requestId: randomUUID(), requestHash: 'a'.repeat(64), workerId: w.id });
+    }
+    if (parent.delegation?.role === 'root') f.store.updateRun(f.parent.id, { delegation: { ...parent.delegation, receipts } });
     expect(await runWorkerCommand(['list'], env)).toBe(0);
-    expect(json().workers.map((w: { workerId: string }) => w.workerId).sort()).toEqual([first.workerId, second.workerId].sort());
+    expect(json().workers).toHaveLength(32);
+    expect(json().workers.some((w: { workerId: string }) => w.workerId === first.workerId)).toBe(true);
   });
   it('preserves JSON usage for no args', async () => {
     expect(await runWorkerCommand([], env)).toBe(1);

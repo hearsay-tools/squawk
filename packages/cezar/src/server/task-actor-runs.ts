@@ -96,6 +96,39 @@ function scopedRunsForActor(project: ProjectContext, caller: Caller): RunRecord[
   return runs;
 }
 
+function compactTaskActorDelegation(delegation: RunRecord['delegation']): RunRecord['delegation'] {
+  if (!delegation) return undefined;
+  if (delegation.role === 'worker') {
+    const { context: _context, wait: _wait, lastWait: _lastWait, ...slim } = delegation;
+    return slim;
+  }
+  if (delegation.role === 'root') {
+    return { role: 'root', permissions: delegation.permissions, receipts: [] };
+  }
+  return delegation;
+}
+
+/** Bounded `ApiRun` projection for compact task-actor listings (`GET /runs?compact=1`). */
+export function compactTaskActorRun(run: RunRecord): ApiRun {
+  const delegation = compactTaskActorDelegation(run.delegation);
+  return {
+    id: run.id,
+    title: run.title.slice(0, 240),
+    workflow: run.workflow,
+    task: '',
+    status: run.status,
+    createdAt: run.createdAt,
+    tokensUsed: run.tokensUsed,
+    archived: run.archived,
+    steps: [],
+    ...(delegation ? { delegation } : {}),
+    ...(run.supervisorRunId ? { supervisorRunId: run.supervisorRunId } : {}),
+    ...(run.executionRevision !== undefined ? { executionRevision: run.executionRevision } : {}),
+    ...(run.workspace ? { workspace: run.workspace } : {}),
+    ...(run.destroyRetry ? { destroyRetry: run.destroyRetry } : {}),
+  };
+}
+
 export function listTaskActorRuns(
   project: ProjectContext,
   caller: Caller,
