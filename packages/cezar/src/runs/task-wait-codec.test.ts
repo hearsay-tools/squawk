@@ -293,5 +293,19 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     expect(decoded?.run.lastWaits).toHaveLength(4);
     expect(decoded?.run.waitRegistrations).toHaveLength(all.length);
     expect(decoded?.run.waits?.map((w) => w.via)).toEqual(storedWaits.map((w) => w.via));
+
+    // Readers preserve E6 via values if present directly on disk for any wait kind.
+    const rawWithE6Via = {
+      ...stored,
+      waits: (stored.waits as Array<Record<string, unknown>>).map((w, i) => ({
+        ...w,
+        via: i === 3 ? WAIT_VIA.squawk_ask : i === 5 ? WAIT_VIA.task_wait : WAIT_VIA.squawk_wait,
+      })),
+    };
+    const decodedDirect = decodeRunRow(JSON.stringify(rawWithE6Via));
+    expect(decodedDirect?.run.waits?.map((w) => w.via)).toEqual([
+      WAIT_VIA.squawk_wait, WAIT_VIA.squawk_wait, WAIT_VIA.squawk_wait, WAIT_VIA.squawk_ask,
+      WAIT_VIA.squawk_wait, WAIT_VIA.task_wait, WAIT_VIA.squawk_wait, WAIT_VIA.squawk_wait,
+    ]);
   });
 });

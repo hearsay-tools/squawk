@@ -88,7 +88,7 @@ function copyWaitBase(entry: {
   return {
     id: entry.id,
     source: entry.source,
-    via: encodeStoredVia(entry.via),
+    via: entry.via,
     registeredAt: entry.registeredAt,
     phase: entry.phase,
     ...(entry.resolvedAt !== undefined ? { resolvedAt: entry.resolvedAt } : {}),
@@ -119,6 +119,7 @@ function toStoredWorkerOutcome(outcome: TaskWaitOutcome): WorkerOutcome | undefi
 function copyStoredWorkerBase(entry: TaskWaitEntry | RequestWaitEntry) {
   return {
     ...copyWaitBase(entry),
+    via: encodeStoredVia(entry.via),
     kind: 'worker' as const,
     ...(entry.deadline !== undefined ? { deadline: entry.deadline } : {}),
     ...(entry.timeoutSeconds !== undefined ? { timeoutSeconds: entry.timeoutSeconds } : {}),
@@ -208,6 +209,7 @@ function encodePeerTaskWait(
   const result = peerResultFromTaskWait(entry);
   const stored: StoredPeerWaitEntry = {
     ...copyWaitBase(entry),
+    via: encodeStoredVia(entry.via),
     kind: 'peer',
     deadline: entry.deadline ?? entry.registeredAt,
     timeoutSeconds: entry.timeoutSeconds ?? PEER_WAIT_DEFAULT_SECONDS,
