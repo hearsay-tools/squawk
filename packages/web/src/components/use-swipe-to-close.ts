@@ -147,18 +147,12 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
 
   const onPointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const g = gesture.current
-    if (!g || event.pointerId !== g.pointerId || g.axis === 'other') return
-    const dx = event.clientX - g.x0
+    if (g?.pointerId !== event.pointerId || g.axis === 'other') return
     const dy = event.clientY - g.y0
     if (g.axis === null) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < AXIS_LOCK_PX) return
-      g.axis = dy > 0 && dy >= Math.abs(dx) ? 'down' : 'other'
-      if (g.axis === 'other') return
-      try {
-        event.currentTarget.setPointerCapture?.(event.pointerId)
-      } catch {
-        // An already-released pointer: the moves still arrive while the finger is on the sheet.
-      }
+      g.axis = lockAxis(event.clientX - g.x0, dy)
+      if (g.axis !== 'down') return
+      holdPointer(event)
       swallowUntil.current = Infinity
     }
     g.samples.push({ y: event.clientY, t: Date.now() })
@@ -204,6 +198,22 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
         event.stopPropagation()
       },
     },
+  }
+}
+
+/** Null until the finger has travelled AXIS_LOCK_PX; then a mostly downward move is a pull. */
+function lockAxis(dx: number, dy: number): Gesture['axis'] {
+  if (Math.hypot(dx, dy) < AXIS_LOCK_PX) return null
+  return dy > 0 && dy >= Math.abs(dx) ? 'down' : 'other'
+}
+
+/** Keep the moves when the finger leaves the sheet. A pointer the browser already released
+ *  throws; its moves still arrive while the finger is over the sheet. */
+function holdPointer(event: React.PointerEvent<HTMLElement>) {
+  try {
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  } catch {
+    // Nothing to hold.
   }
 }
 
