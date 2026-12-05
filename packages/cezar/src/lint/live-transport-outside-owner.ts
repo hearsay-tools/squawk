@@ -1,4 +1,5 @@
 import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.ts';
+import { findLexicalDeclarator } from './owner-rule.ts';
 
 /**
  * Cockpit features share the managed topic WebSocket (`packages/web/src/api/topic-socket.ts`),
@@ -29,16 +30,20 @@ function transportName(node: EsNode | undefined): TransportKind | undefined {
   return asTransport(node.computed ? stringOf(child(node, 'property')) : nameOf(child(node, 'property')));
 }
 
-function collectDestructuredAliases(node: EsNode, aliases: Map<string, TransportKind>): void {
-  const id = child(node, 'id');
-  const init = child(node, 'init');
-  if (id?.type !== 'ObjectPattern' || !GLOBALS.has(nameOf(init) ?? '')) return;
+function destructuredTransportAlias(usage: EsNode): TransportKind | undefined {
+  const local = nameOf(usage);
+  if (!local) return undefined;
+  const decl = findLexicalDeclarator(usage, local);
+  if (!decl) return undefined;
+  const id = child(decl, 'id');
+  const init = child(decl, 'init');
+  if (id?.type !== 'ObjectPattern' || !GLOBALS.has(nameOf(init) ?? '')) return undefined;
   for (const prop of children(id, 'properties')) {
-    if (prop.type !== 'Property') continue;
-    const kind = asTransport(prop.computed ? stringOf(child(prop, 'key')) : nameOf(child(prop, 'key')));
-    const local = nameOf(child(prop, 'value'));
-    if (kind && local) aliases.set(local, kind);
+    if (prop.type === 'Property' && nameOf(child(prop, 'value')) === local) {
+      return asTransport(prop.computed ? stringOf(child(prop, 'key')) : nameOf(child(prop, 'key')));
+    }
   }
+  return undefined;
 }
 
 export const liveTransportOutsideOwner: AstRule = {
@@ -49,19 +54,15 @@ export const liveTransportOutsideOwner: AstRule = {
   create(report, context) {
     const canWs = WS_OWNERS.has(context.file);
     const canSse = SSE_OWNERS.has(context.file);
-    const aliases = new Map<string, TransportKind>();
     const flag = (node: EsNode, kind: TransportKind | undefined) => {
       if (kind === 'WebSocket' && !canWs) report(node, WS_MESSAGE);
       if (kind === 'EventSource' && !canSse) report(node, SSE_MESSAGE);
     };
     return {
-      VariableDeclarator(node) {
-        collectDestructuredAliases(node, aliases);
-      },
       NewExpression(node) {
         const callee = child(node, 'callee');
         // Member expressions on globalThis/window/self are reported once by MemberExpression.
-        if (callee?.type === 'Identifier') flag(node, transportName(callee) ?? aliases.get(nameOf(callee) ?? ''));
+        if (callee?.type === 'Identifier') flag(node, transportName(callee) ?? destructuredTransportAlias(callee));
       },
       MemberExpression(node) {
         flag(node, transportName(node));

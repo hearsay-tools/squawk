@@ -1,5 +1,5 @@
 import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.ts';
-import { callee, member, walk } from './owner-rule.ts';
+import { callee, findLexicalDeclarator, member, walk } from './owner-rule.ts';
 
 /**
  * `JSON.stringify` is not POSIX shell quoting: `$()` and backticks still expand inside double
@@ -37,9 +37,12 @@ function findJsonStringify(node: EsNode | undefined): EsNode | undefined {
   return found;
 }
 
-function resolveBinding(node: EsNode | undefined, bindings: ReadonlyMap<string, EsNode>): EsNode | undefined {
+function resolveBinding(node: EsNode | undefined): EsNode | undefined {
   if (!node || node.type !== 'Identifier') return node;
-  return bindings.get(nameOf(node) ?? '') ?? node;
+  const name = nameOf(node);
+  const decl = name ? findLexicalDeclarator(node, name) : undefined;
+  if (!decl || nameOf(child(decl, 'id')) !== name) return node;
+  return child(decl, 'init') ?? node;
 }
 
 function isShellExecCall(node: EsNode): boolean {
@@ -53,17 +56,17 @@ function isShellExecCall(node: EsNode): boolean {
   return false;
 }
 
-function shellCommandArg(node: EsNode, bindings: ReadonlyMap<string, EsNode>): EsNode | undefined {
+function shellCommandArg(node: EsNode): EsNode | undefined {
   const args = children(node, 'arguments');
-  if (isShellExecCall(node)) return resolveBinding(args[0], bindings);
+  if (isShellExecCall(node)) return resolveBinding(args[0]);
   const fn = callee(node) ?? '';
   if (!ARG_EXEC.test(fn)) return undefined;
-  const cmd = stringOf(resolveBinding(args[0], bindings));
+  const cmd = stringOf(resolveBinding(args[0]));
   const argv = args[1];
   if (!cmd || !POSIX_SHELL.test(cmd) || argv?.type !== 'ArrayExpression') return undefined;
   const elements = children(argv, 'elements');
   const flagIndex = elements.findIndex((el) => SHELL_C_FLAG.test(stringOf(el) ?? ''));
-  return flagIndex >= 0 ? resolveBinding(elements[flagIndex + 1], bindings) : undefined;
+  return flagIndex >= 0 ? resolveBinding(elements[flagIndex + 1]) : undefined;
 }
 
 export const noJsonStringifyShell: AstRule = {
@@ -71,18 +74,10 @@ export const noJsonStringifyShell: AstRule = {
   description: 'Forbid JSON.stringify inside shell command expressions; use shellQuote',
   applies: (file) =>
     file.startsWith('packages/') && /\.(?:ts|tsx|mjs|cjs)$/.test(file) && !/\.(?:test|testkit|e2e)\./.test(file),
-  create: (report) => {
-    const bindings = new Map<string, EsNode>();
-    return {
-      VariableDeclarator(node) {
-        const id = nameOf(child(node, 'id'));
-        const init = child(node, 'init');
-        if (id && init) bindings.set(id, init);
-      },
-      CallExpression(node) {
-        const target = findJsonStringify(shellCommandArg(node, bindings));
-        if (target) report(target, MESSAGE);
-      },
-    };
-  },
+  create: (report) => ({
+    CallExpression(node) {
+      const target = findJsonStringify(shellCommandArg(node));
+      if (target) report(target, MESSAGE);
+    },
+  }),
 };

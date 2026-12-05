@@ -89,3 +89,54 @@ export function unwrapAccess(node: EsNode | undefined): EsNode | undefined {
   while (node && ['ChainExpression', 'TSNonNullExpression'].includes(node.type)) node = child(node, 'expression');
   return node;
 }
+
+function patternBinds(pattern: EsNode | undefined, name: string): boolean {
+  if (!pattern) return false;
+  if (pattern.type === 'Identifier') return nameOf(pattern) === name;
+  if (pattern.type === 'AssignmentPattern') return patternBinds(child(pattern, 'left'), name);
+  if (pattern.type === 'RestElement') return patternBinds(child(pattern, 'argument'), name);
+  if (pattern.type === 'ArrayPattern') return children(pattern, 'elements').some((el) => patternBinds(el, name));
+  if (pattern.type === 'ObjectPattern') {
+    return children(pattern, 'properties').some((p) =>
+      p.type === 'RestElement' ? patternBinds(child(p, 'argument'), name) : patternBinds(child(p, 'value'), name));
+  }
+  return false;
+}
+
+function matchStatementBinding(stmt: EsNode, name: string): { found: true; declarator?: EsNode } | undefined {
+  const decl = stmt.type === 'ExportNamedDeclaration' ? child(stmt, 'declaration') : stmt;
+  if (!decl) return undefined;
+  if (decl.type === 'VariableDeclaration') {
+    for (const d of children(decl, 'declarations')) {
+      if (patternBinds(child(d, 'id'), name)) return { found: true, declarator: d };
+    }
+    return undefined;
+  }
+  if ((decl.type === 'FunctionDeclaration' || decl.type === 'ClassDeclaration') && nameOf(child(decl, 'id')) === name) {
+    return { found: true };
+  }
+  return undefined;
+}
+
+/**
+ * Innermost lexical `VariableDeclarator` visible at `usage` for `name`.
+ * Returns `undefined` when `name` is shadowed by a parameter, function, class, or catch binding.
+ */
+export function findLexicalDeclarator(usage: EsNode, name: string): EsNode | undefined {
+  for (let cur: EsNode | undefined = usage; cur?.parent; cur = cur.parent) {
+    const parent = cur.parent;
+    if (parent.type === 'FunctionDeclaration' || parent.type === 'FunctionExpression' || parent.type === 'ArrowFunctionExpression') {
+      if (children(parent, 'params').some((p) => patternBinds(p, name))) return undefined;
+    } else if (parent.type === 'CatchClause' && patternBinds(child(parent, 'param'), name)) {
+      return undefined;
+    } else if (parent.type === 'BlockStatement' || parent.type === 'Program') {
+      const body = children(parent, 'body');
+      const idx = body.indexOf(cur);
+      for (let i = (idx >= 0 ? idx : body.length) - 1; i >= 0; i -= 1) {
+        const hit = matchStatementBinding(body[i]!, name);
+        if (hit) return hit.declarator;
+      }
+    }
+  }
+  return undefined;
+}

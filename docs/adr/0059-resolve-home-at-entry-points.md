@@ -48,7 +48,7 @@ once, then pass it through stores, runtime contexts, skills, installers, managed
 updates, remote settings and preview paths. Task subcommands still receive none.
 Process scripts resolve once at their existing environment boundary. The source lint rule
 (`packages/cezar/src/lint/home-boundary.ts`) allows resolution only in `home/`,
-`index.ts` and `subcommands.ts`; OS-user readers have a shrink-only reasoned list.
+`index.ts`, `subcommands.ts`, and `built-in-cli-commands.ts`; OS-user readers have a shrink-only reasoned list.
 
 P2a-1 (hearsay-tools/cezarion#2931) gives `Home` five kind roots: `config`,
 `state`, `data`, `cache`, `runtime`. `root` aliases `config`; install markers and

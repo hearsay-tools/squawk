@@ -150,6 +150,8 @@ ruleCases(liveTransportOutsideOwner, {
   valid: [
     'const label = "WebSocket";',
     'type Ws = WebSocket;',
+    'function a() { const { WebSocket: Socket } = globalThis; return Socket; } function b(Socket: new () => unknown) { return new Socket(); }',
+    'const { WebSocket: Socket } = globalThis; function f() { class Socket {} return new Socket(); }',
   ],
   invalid: [
     "const ws = new WebSocket('ws://localhost');",
@@ -184,6 +186,7 @@ ruleCases(noJsonStringifyShell, {
     "execFileSync('git', ['commit', '-m', JSON.stringify(x)]);",
     'const match = /foo/.exec(JSON.stringify(value));',
     'db.exec(`INSERT INTO t VALUES (${JSON.stringify(value)})`);',
+    'function encode(v: unknown) { const cmd = JSON.stringify(v); return cmd; } function run(cmd: string) { execSync(cmd); }',
   ],
   invalid: [
     'execSync(`echo ${JSON.stringify(value)}`);',
