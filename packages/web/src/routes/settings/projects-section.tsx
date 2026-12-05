@@ -119,7 +119,6 @@ function ProjectsPane({
   config: WorkspaceConfigResponse
   registry: ProjectsResponse
 }) {
-  const [adding, setAdding] = useState(false)
   return (
     <div
       data-slot="projects-section"
@@ -145,8 +144,6 @@ function ProjectsPane({
         refreshProjects
       />
       <RegistryList registry={registry} workspaceMax={config.resources.maxParallel} />
-      <Button className="self-start" onClick={() => setAdding(true)}>Add project</Button>
-      {adding ? <AddProjectDialog open onOpenChange={setAdding} /> : null}
     </div>
   )
 }
@@ -255,6 +252,7 @@ function RegistryList({
   workspaceMax: number
 }) {
   const [confirming, setConfirming] = useState<Confirming>(null)
+  const [adding, setAdding] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const remove = useProjectRemoval()
   // One computation for the whole table: the vocabulary is a property of the WORKSPACE, and
@@ -273,6 +271,9 @@ function RegistryList({
       wide
       title="Registered projects"
       hint="Connected repositories. Removing a project only unregisters it — no files on disk are deleted."
+      // The section's primary action sits in its title bar, not after the list: below a tall
+      // project detail it fell under the fold at 1440x900 (hearsay-tools/squawk#4936).
+      action={<Button data-action="project-add" onClick={() => setAdding(true)}>Add project</Button>}
     >
       <SettingsListDetail
         slot="project-list"
@@ -304,6 +305,7 @@ function RegistryList({
         onOpenChange={(open) => !open && setConfirming(null)}
         onConfirm={confirmRemoval}
       />
+      {adding ? <AddProjectDialog open onOpenChange={setAdding} /> : null}
     </SettingsField>
   )
 }
@@ -390,8 +392,10 @@ function ProjectDetail({
         {project.status !== 'missing' ? <Button asChild variant="outline"><Link to={`/p/${encodeURIComponent(project.id)}`}>Open</Link></Button> : null}
         <Button
           type="button"
-          variant="ghost"
-          size="sm"
+          // A bordered button in the danger ink, the same treatment as the General page's Remove:
+          // a ghost read as a disabled label (hearsay-tools/squawk#4936).
+          variant="outline"
+          className="text-danger"
           data-action="project-remove"
           // Names the gesture precisely for a screen reader, where the row context that makes a
           // bare "Remove" safe-sounding isn't read out with it — but LEADS with the button's own
@@ -406,6 +410,11 @@ function ProjectDetail({
         >
           Remove
         </Button>
+        {isBoot ? (
+          <span data-slot="project-remove-boot" className="text-xs text-soft-foreground">
+            Squawk is serving this project — it re-registers itself at every start.
+          </span>
+        ) : null}
       </div>
     </div>
   )

@@ -66,11 +66,8 @@
 .settings-panel [data-slot=agents-system-prompt] { min-height: 192px; }
 .settings-panel [data-slot=agents-task-runs] { gap: 20px; }
 .settings-panel [data-slot=agents-task-runs] > h2 { font-size: 14px; font-weight: 400; }
-.settings-panel .settings-option-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.settings-panel .settings-option-row > div:first-child { min-width: 0; flex: 1; }
 .settings-panel .settings-option-row h3 { font-size: 14px; font-weight: 400; }
 .settings-panel .settings-option-row p { margin-block-start: 8px; line-height: 1.6; }
-.settings-panel .settings-option-row label { flex-shrink: 0; }
 .settings-panel .settings-option-row label > span { display: none; }
 .settings-panel .settings-form-actions { display: flex; flex-wrap: wrap; gap: 12px; border-block-start: 1px solid var(--border); padding-block-start: 20px; }
 @media (max-width: 767px) {
@@ -188,7 +185,6 @@
 
 /* Uniform styled selects: the shared trigger draws its own chevron; one width for stacked rows. */
 .settings-panel .settings-select { padding-inline: 12px; border: 1px solid var(--border); border-radius: 8px; }
-.settings-panel .settings-option-row { align-items: center; }
 .settings-panel .settings-option-row :is(.settings-select, output) { width: 16rem; min-width: 0; max-width: 100%; }
 /* A select whose labels are longer than 16rem (Base branch's "follow checked-out branch (default)",
    hearsay-tools/squawk#4886) fits its label, up to the row's room; a longer one ends in an ellipsis. */
@@ -255,7 +251,9 @@
    18px rule padding fits more fields above the fold and still separates them. */
 @media (min-width: 768px) { .settings-panel { padding: 20px 24px; } }
 .settings-panel > :is([data-slot=agent-defaults-section], [data-slot=worktrees-section], [data-slot=projects-section], [data-slot=accounts-section]) { gap: 16px; }
-.settings-panel .settings-field { gap: 10px; }
+/* An option row shares the field's gap, so its control column starts at the same x
+   (hearsay-tools/squawk#4936). */
+.settings-panel :is(.settings-field, .settings-option-row) { gap: 10px; }
 .settings-panel .settings-field + .settings-field,
 .settings-panel [data-slot=agent-defaults-section] .settings-field + .settings-field { padding-block-start: 18px; }
 .settings-panel .settings-field h2 + p { margin-block-start: 4px; line-height: 1.55; }
@@ -323,6 +321,5 @@
 /* After the desktop option-row rules above, so it wins below md: a phone stacks an option row like a
    SettingsField, text first and the control under it at full width. */
 @media (max-width: 767px) {
-  .settings-panel .settings-option-row { flex-direction: column; align-items: stretch; gap: 12px; }
   .settings-panel .settings-option-row :is(.settings-select, output) { width: 100%; }
 }
