@@ -732,7 +732,8 @@ function SidebarContent({
         </SidebarNavigateContext.Provider>
       </div>
 
-      <SidebarFooter toolsMenu={toolsMenu} release={release} />
+      {/* The workspace nav lists Tools, so its footer does not repeat it. */}
+      <SidebarFooter toolsMenu={workspace && !sidebarList ? null : toolsMenu} release={release} />
     </div></SidebarNavigationScope>
   )
 }

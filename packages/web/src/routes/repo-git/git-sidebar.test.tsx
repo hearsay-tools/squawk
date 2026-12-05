@@ -186,6 +186,21 @@ describe('GitSidebar', () => {
     expect(qa('[data-slot="git-sections"] a[aria-current="page"]')).toHaveLength(0)
   })
 
+  it('the uncommitted entry is the current page on /git/changes only', async () => {
+    const dirty = { 'GET /api/v1/repo': () => json({ ...REPO, status: [{ status: 'M', path: 'a' }] }) }
+    stub(dirty)
+    renderSidebar('/git/changes')
+    await waitFor(() => expect(q('[data-slot="git-uncommitted"]')).not.toBeNull())
+    const link = q('[data-slot="git-uncommitted"]')!
+    expect(link.getAttribute('aria-current')).toBe('page')
+    expect(link.className).toContain('bg-sidebar-row-selected')
+    cleanup()
+    stub(dirty)
+    renderSidebar('/git')
+    await waitFor(() => expect(q('[data-slot="git-uncommitted"]')).not.toBeNull())
+    expect(q('[data-slot="git-uncommitted"]')!.getAttribute('aria-current')).toBeNull()
+  })
+
   it('a clean checkout shows no uncommitted line', async () => {
     stub()
     renderSidebar()
