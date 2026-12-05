@@ -20,7 +20,7 @@ import { CiWatcherSupervisor } from '../ci-wait/supervisor.ts';
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { manager, store, root, worker, fixtureUpdateRun, lastWaitOf, toolGenerationOf, until, waitOf, useWorkerWaitFixture } from './worker-wait.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 // Hold only native turn content: the mock admits the hold scenario (ACK and turn start where the
 // wire has them) and sends nothing more until release. The runner, lifecycle, IPC and persistence

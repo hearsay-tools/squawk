@@ -21,7 +21,7 @@ import { RunStore } from '../runs/store.ts';
 
 import { fixture } from "./service-engine.testkit.ts";
 import { seedWorkerWait } from "./service.testkit.ts";
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);

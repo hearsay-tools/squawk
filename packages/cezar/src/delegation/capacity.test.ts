@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkerDestroy } from '@open-mercato/cezar-contract';
 import { runRecordSchema, type RunRecord } from '../runs/run-decode.ts';
 import { DEFAULT_GRANTS } from '../runs/task-rights.ts';
-import { capacityError, NO_SPAWN_GRANT, OUTSTANDING_REFUSAL, ownLimitRefusal, spawnCapacityRefusal, supervisedOutstanding, workerCapacity, WORKER_CAPACITY, WORKER_CREATION_LIMIT } from './capacity.ts';
+import { capacityError, NO_SPAWN_GRANT, OUTSTANDING_REFUSAL, ownLimitRefusal, spawnCapacityRefusal, supervisedOutstanding, workerCapacity, WORKER_CAPACITY, WORKER_CREATION_LIMIT } from '../runs/task-capacity.ts';
 
 const now = '2026-10-04T12:00:00.000Z';
 const parentId = randomUUID();

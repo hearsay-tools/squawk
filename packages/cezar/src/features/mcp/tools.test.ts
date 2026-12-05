@@ -14,7 +14,7 @@ import { makeRunRecord, RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
-import { spawnCapacityRefusal } from '../../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../../runs/task-capacity.ts';
 import { createWorktree } from '../../git-worktree.ts';
 import { handoffPath } from '../../handoff.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
@@ -34,7 +34,6 @@ import { registerProject, removeProject } from '../../workspace/projects.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { createOrchestratorMcpServer, MCP_SERVER_NAME } from './tools.ts';
 import '../../built-in-run-slots.testkit.ts';
-import '../../delegation/worker-executions.testkit.ts';
 
 sealTestRunners(claudeRunner);
 

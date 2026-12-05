@@ -26,6 +26,7 @@ import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
 import { StatusDot } from '@/components/status-dot'
 import { usePreviewPane } from './preview/preview-state'
+import { useStickyRunHeader } from './sticky-run-header'
 import type { SessionHeaderRegister } from './session-header'
 export { TaskHeaderActivity } from './run-activity-header'
 import {
@@ -70,9 +71,9 @@ import { itemKey, sameItemTab, useItemTabFit, visibleItemTabs } from './item-tab
 /**
  * The run header (spec §"Task thread" → Header): editable title + status pill, the meta line,
  * the Session | Changes | Files tabs with the action bar — the header region above the thread.
- * Session activity controls live in the activity dock above the composer. The Session header docks on every viewport so the facet tabs stay visible above pending
- * questions. Desktop actions stay on screen while the transcript scrolls. Git tabs stay in document flow — their own
- * sticky chrome (`top-4` / `--diff-sticky-top`) already parks under the viewport top. Opaque
+ * Session activity controls live in the activity dock above the composer. The header stays on
+ * screen on every tab: Session scrolls under it, and a tab that scrolls with the page sticks it to
+ * the top (`useStickyRunHeader`), with the tab's own sticky chrome parked below it. Opaque
  * `bg-background` so thread text does not show through; `z-20` parks it below any shell top bar
  * and above the transcript.
  *
@@ -357,12 +358,17 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   // active comes into view, at either end (a linked item or Preview past the edge, Session back
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
   // becomes a tab only once `repoBase` resolves, and Preview only once health loads, so the active
-  // link can appear after mount (review g3 #2).
+  // link can appear after mount (review g3 #2). Each active link scrolls into view once: a tab
+  // that joins later leaves the row where the reader put it (hearsay-tools/squawk#4908).
   const activeKey = activeItem ? itemKey(activeItem) : String(tab)
   const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}`
+  const scrolledTab = useRef<Element | null>(null)
   useEffect(() => {
-    if (!scrolls) return
-    tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    if (!scrolls) { scrolledTab.current = null; return }
+    const current = tabRowRef.current?.querySelector('[aria-current="page"]') ?? null
+    if (!current || current === scrolledTab.current) return
+    scrolledTab.current = current
+    current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [activeKey, tabSignature, scrolls])
   return (
     <div
@@ -372,7 +378,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
       data-overflow-end={overflowEnd || undefined}
       data-scrolls={scrolls || undefined}
       className={cn(
-        'flex flex-nowrap items-end gap-1 border-b border-border md:mt-5 [&>*]:shrink-0 max-md:gap-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
+        'relative flex flex-nowrap items-end gap-1 border-b border-border md:mt-5 [&>*]:shrink-0 max-md:gap-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
         ROW_SCROLL,
         phoneBar ? 'mt-0' : 'mt-3',
       )}
@@ -472,6 +478,8 @@ export function RunHeader({
   // editor that the top bar's title anchors, and focus returns to the menu's button.
   const titleEditor = useRunTitleEditor(run)
   const kebabRef = useRef<HTMLButtonElement>(null)
+  const headerRef = useRef<HTMLElement>(null)
+  useStickyRunHeader(headerRef, !pinned)
 
   // The queue position a parked run shows in its pill ("queued #2"). Reads the shared runs-list
   // query — already warm from the sidebar quick-list — because position is a property of the
@@ -516,14 +524,16 @@ export function RunHeader({
   return (
     <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={referenceRequests}>
     <header
+      ref={headerRef}
       data-slot="run-header"
       data-sticky={pinned || undefined}
       className={cn(
         // Pushed phone screen: the facet tabs sit directly under the shell's top bar (#621), so
         // the header has no top padding of its own there.
-        'relative z-20 shrink-0 bg-background px-4 md:px-9 md:pt-7',
+        'z-20 shrink-0 border-b border-border bg-background px-4 md:px-9 md:pt-7',
+        // A page that scrolls with the shell's main keeps the header, and its tabs, at the top.
+        pinned ? 'relative' : 'sticky top-0',
         phoneBar ? 'pt-0' : 'pt-[18px]',
-        pinned && 'border-b border-border',
       )}
     >
       <AutoArchiveNote run={run} />

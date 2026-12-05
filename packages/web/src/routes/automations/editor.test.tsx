@@ -383,6 +383,17 @@ it('offers no Delete on a new automation', () => {
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
 })
 
+it('keeps Cancel and Save paused in the header action group, the hint in its own status slot', () => {
+  stubFetch(() => json({}))
+  mount()
+  const actions = document.querySelector('[data-slot="page-shell-header-actions"]')!
+  const status = actions.querySelector(':scope > [data-slot="page-header-status"]')!
+  expect(status.textContent).toBe('Add a name and a prompt to save.')
+  expect(actions.querySelector(':scope > [data-slot="page-header-secondary"]')?.textContent).toBe('Cancel')
+  expect(actions.querySelector(':scope > [data-slot="page-header-primary"]')?.textContent).toBe('Save paused')
+  expect(Array.from(actions.children).map(c => c.getAttribute('data-slot'))).toEqual(['page-header-status', 'page-header-secondary', 'page-header-primary'])
+})
+
 it('names missing required fields and reserves the helper line when Save becomes enabled', () => {
   stubFetch(() => json({}))
   mount()

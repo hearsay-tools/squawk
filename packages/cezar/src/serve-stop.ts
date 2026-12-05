@@ -1,4 +1,5 @@
 import type { Server } from 'node:http';
+import type { CoreSessionController } from './core/session-controller.ts';
 import type { DelegationController } from './delegation/provision.ts';
 import type { PreviewHost } from './preview/host.ts';
 
@@ -10,6 +11,7 @@ export interface ServeParts {
   listener?: Pick<Server, 'close' | 'closeAllConnections'>;
   store?: Pick<StoreHandle, 'close'>;
   delegation?: Pick<DelegationController, 'close'>;
+  sessionController?: Pick<CoreSessionController, 'close'>;
   previewHost?: Pick<PreviewHost, 'close'> | undefined;
   /** Set once `startServer` returned: its own shutdown then stops every part above. */
   server?: StoppableServer;
@@ -36,6 +38,7 @@ export function partialServe(parts: ServeParts): StoppableServer {
     shutdownForRestart: async () => {
       await parts.previewHost?.close().catch(() => undefined);
       await parts.delegation?.close().catch(() => undefined);
+      await parts.sessionController?.close().catch(() => undefined);
       parts.listener?.close();
       parts.listener?.closeAllConnections();
       parts.store?.close();

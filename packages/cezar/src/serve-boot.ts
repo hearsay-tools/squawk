@@ -1,4 +1,5 @@
 import type { detectEnvironment } from './core/backend-detect.ts';
+import type { CoreSessionController } from './core/session-controller.ts';
 import type { DelegationController } from './delegation/provision.ts';
 import type { startServer } from './server/start-server.ts';
 import { recoverWithProviderRuntimeAuthObservation, type ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
@@ -59,6 +60,7 @@ export async function recoverServeProject(
   delegation: DelegationController,
   bootProjectId?: string,
   recover = recoverWithProviderRuntimeAuthObservation,
+  sessionController?: Pick<CoreSessionController, 'armDestroyRetries'>,
 ): Promise<void> {
   const recovered = store
     .queries.listRuns()
@@ -71,6 +73,7 @@ export async function recoverServeProject(
     );
     // Boot project never enters ProjectContexts.build(); same sweep that path runs after recover.
     store.archive.compressArchivedHistory();
+    sessionController?.armDestroyRetries(bootProjectId ?? 'default');
     delegation.service.armDestroyRetries(bootProjectId ?? 'default');
   }
   if (recovered > 0) console.log(`  recovered ${recovered} run(s) from the previous session`);

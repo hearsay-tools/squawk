@@ -26,7 +26,6 @@ import { createMcpHttpRoute, MCP_MAX_BODY_BYTES } from './http.ts';
 import { createOrchestratorMcpServer } from './tools.ts';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import '../../built-in-run-slots.testkit.ts';
-import '../../delegation/worker-executions.testkit.ts';
 
 sealTestRunners(claudeRunner);
 

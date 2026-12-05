@@ -19,6 +19,7 @@ type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRu
   delegation?: Pick<NonNullable<ServerDeps['delegation']>, 'attachProject'> & {
     service: Pick<NonNullable<ServerDeps['delegation']>['service'], 'armDestroyRetries'>;
   };
+  sessionController?: Pick<NonNullable<ServerDeps['sessionController']>, 'attachProject' | 'armDestroyRetries'> | undefined;
 };
 
 /** Assemble the shared lazy-context wiring once; entry points supply only their differences. */
@@ -47,9 +48,26 @@ export function createWorkspaceProjectContexts(
         store: project.store,
       }, { serverHooks: deps.serverHooks });
       options.addressManager?.(project);
-      return deps.delegation?.attachProject(project);
+      const detachSession = deps.sessionController?.attachProject({
+        home: project.home,
+        id: project.id,
+        root: project.root,
+        dataDir: projectPaths(project.root).write,
+        store: project.store,
+        manager: project.manager,
+      });
+      const detachDelegation = deps.delegation?.attachProject(project);
+      if (!detachSession) return detachDelegation;
+      if (!detachDelegation) return detachSession;
+      return () => {
+        detachDelegation();
+        detachSession();
+      };
     },
-    afterRecover: (project) => deps.delegation?.service.armDestroyRetries(project.id),
+    afterRecover: (project) => {
+      deps.sessionController?.armDestroyRetries(project.id);
+      deps.delegation?.service.armDestroyRetries(project.id);
+    },
   });
 }
 

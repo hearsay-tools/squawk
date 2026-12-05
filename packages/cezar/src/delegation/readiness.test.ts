@@ -11,7 +11,7 @@ import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { collectWorkerEvidence } from './results.ts';
 import { fixture } from './service.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

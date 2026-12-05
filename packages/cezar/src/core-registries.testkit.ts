@@ -1,8 +1,8 @@
 import './core-tools.testkit.ts';
-import './delegation/worker-executions.testkit.ts';
 import { sealRunSlots } from './runs/removal-slots.ts';
 import { sealCapabilities } from './core/capability-registry.ts';
 import { completionObligationsSealed, sealCompletionObligations } from './core/completion-obligation-registry.ts';
+import { sealTaskSpawnGates, taskSpawnGatesSealed } from './core/task-spawn-registry.ts';
 import { forgesSealed, sealForges } from './core/forge-registry.ts';
 import { sealTaskFileKinds, taskFileKindsSealed } from './task-files/kind.ts';
 import { launchPartsSealed, registerLaunchPart, sealLaunchParts } from './core/launch-registry.ts';
@@ -42,5 +42,7 @@ sealCapabilities();
 if (!forgesSealed()) sealForges();
 
 if (!completionObligationsSealed()) sealCompletionObligations();
+
+if (!taskSpawnGatesSealed()) sealTaskSpawnGates();
 
 if (!taskFileKindsSealed()) sealTaskFileKinds();

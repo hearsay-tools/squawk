@@ -1,4 +1,4 @@
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';

@@ -19,6 +19,7 @@ function fixture() {
   const semaphore = { refresh: vi.fn().mockResolvedValue(undefined) };
   const store = { close: vi.fn() };
   const manager = {};
+  const sessionController = { attachProject: vi.fn(), armDestroyRetries: vi.fn(), close: vi.fn().mockResolvedValue(undefined) };
   const delegation = { attachProject: vi.fn(), service: { setDiscovery: vi.fn() }, close: vi.fn().mockResolvedValue(undefined) };
   const discovery = { models: {} };
   const preview = { close: vi.fn().mockResolvedValue(undefined) };
@@ -53,6 +54,7 @@ function fixture() {
     PreviewHost: vi.fn(function () { return preview; }),
     ToolActivityTracker: vi.fn(function () { return {}; }),
     RunManager: vi.fn(function (_store: unknown, _root: string, _opts: ManagerOptions) { return manager; }),
+    CoreSessionController: { start: vi.fn(async () => sessionController) },
     DelegationController: { start: vi.fn(async (_cleanup?: WorkerCleanupFactory) => delegation) },
     ProviderAuthService: vi.fn(function () { return {}; }),
     createHostDiscovery: vi.fn(() => discovery),
@@ -85,14 +87,18 @@ function fixture() {
   const run = (openBrowser = false, bindHost: string | undefined = undefined) => {
     return serveCommand(home, '/repo', 0, openBrowser, bindHost, deps);
   };
-  return { home, ownership, semaphore, store, manager, delegation, discovery, preview, events, listener, server, processStub, effects, deps, run };
+  return { home, ownership, semaphore, store, manager, sessionController, delegation, discovery, preview, events, listener, server, processStub, effects, deps, run };
 }
 
 describe('serveCommand', () => {
-  it('starts delegation with worker cleanup, so a worker can be destroyed', async () => {
+  it('starts core session and delegation with worker cleanup, so a worker can be destroyed', async () => {
     const f = fixture();
     await f.run();
-    expect(f.effects.DelegationController.start).toHaveBeenCalledWith(f.effects.workerCleanup);
+    expect(f.effects.CoreSessionController.start).toHaveBeenCalledWith(expect.objectContaining({
+      cleanup: f.effects.workerCleanup,
+      buildTaskRoutes: expect.any(Function),
+    }));
+    expect(f.effects.DelegationController.start).toHaveBeenCalledWith(f.effects.workerCleanup, f.sessionController);
   });
 
   it('holds ownership and the actual listener before workspace writes, then recovers before serving', async () => {

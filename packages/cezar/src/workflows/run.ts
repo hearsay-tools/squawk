@@ -628,6 +628,12 @@ export class RunManager {
   registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-worker-wait'): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }
   registerRequestWait(runId: string, request: RequestWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerRequestWait(runId, request); }
   registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait'): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerPeerWait(runId, request, via); }
+  registerTaskWait(
+    runId: string,
+    request: { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: Array<'attention' | 'settled' | 'message'>; timeoutSeconds: number },
+    via: 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait' = 'cez-worker-wait',
+    expectedRelation?: 'supervised' | 'peer',
+  ): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerTaskWait(runId, request, via, expectedRelation); }
   cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
 
   #hasUnansweredHumanAsk(runId: string): boolean {

@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
+import type { DelegationState } from '@open-mercato/cezar-contract';
+import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from '../core/execution-identity.ts';
 import { isCurrentProcess, pidExists, processStartToken, recordedProcessGone, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import { sessionGroupOf } from '../core/session-process.ts';
 import { type SpawnScope } from '../core/spawn-scope.ts';
 import { groupEntry, killGroups } from '../task-scope/groups.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
-import { agentTmpDirOwnershipProven } from './agent-tmpdir.ts';
-import type { TaskExecutions } from './ports.ts';
+import { agentTmpDirMayExist, agentTmpDirOwnershipProven } from './agent-tmpdir.ts';
+import type { TaskExecutions, WorkerExecutionRecords, WorkerExecutions, WorkerResults } from './ports.ts';
 import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts';
 import { deletionRefusal } from './removal-slots.ts';
 import type { RunRecord } from './store.ts';
@@ -65,22 +67,40 @@ function scratchIntentMatches(
     proof.scratchCleanup.resourceId === resourceId && (!run || !LIVE_STATUSES.has(run.status));
 }
 
+type ReceiptDeletion = Extract<DelegationState, { role: 'root' }>['receipts'][number]['deletion'];
+
+/** Keep process evidence until scratch is safe, including after an interrupted deletion. */
+export function workerDeletionProof(deletion: ReceiptDeletion, revision: number, resourceId: string, access: {
+  readProof: () => WorkerExecution | undefined;
+  resourcesSafe: (generation: string) => boolean;
+  scratchMayExist: () => boolean;
+  executionExists: () => boolean;
+}): boolean {
+  const proof = access.readProof();
+  if (proof && !access.resourcesSafe(proof.generation)) return false;
+  if (!proof && access.scratchMayExist()) return false;
+  if (deletion) return deletion.revision === revision && deletion.resourceId === resourceId && deletion.phase === 'pending' &&
+    (proof ? proof.phase === 'complete' && proof.generation === deletion.generation : !access.executionExists());
+  return proof?.phase === 'complete';
+}
+
 /** What the core task-executions topic asks of the store; no import of `store.ts`. */
 export interface TaskExecutionsState {
   peek(id: string): RunRecord | undefined;
   getRun(id: string): RunRecord | undefined;
   writeDir(id: string): string;
   sourceDataDir(id: string): string;
+  readonly workerResults: WorkerResults;
   commitIndex(input: ReadonlyMap<string, RunRecord | null>): void;
   publishExecutionEnded(id: string, opts?: { generation?: string | undefined }): void;
 }
 
 /**
- * Core private execution, process and scope records beside every task (`runs/<id>.execution.json`,
- * `.processes.json`, `.scope.json`) and its `TaskScopes` container (E4 S2/S5, ADR 0032).
- * `.identity.json` and `workerDeletionEvidence` remain in `delegation/worker-executions.ts` until E5.
+ * Core private execution, process, identity and scope records beside every task
+ * (`runs/<id>.execution.json`, `.processes.json`, `.scope.json`, `.identity.json`), its
+ * `TaskScopes` container, and `workerDeletionEvidence` (E4 S2/S5, E6 S1, ADR 0032).
  */
-export class TaskExecutionsTopic implements TaskExecutions {
+export class TaskExecutionsTopic implements TaskExecutions, WorkerExecutions, WorkerExecutionRecords {
   /** Every task's process scope (ADR 0032): spawn sites, Continue and removal reach it here. */
   readonly scopes: TaskScopes = new TaskScopes({
     readWorkerScope: (id) => this.readTaskScope(id), writeWorkerScope: (id, record) => this.writeTaskScope(id, record),
@@ -487,6 +507,96 @@ export class TaskExecutionsTopic implements TaskExecutions {
         this.state.publishExecutionEnded(id, { generation });
       }
       return true;
-    } catch { return false; }
+    } catch {
+      return false;
+    }
+  }
+
+  /** Private execution identity evidence; never part of run JSON or SSE. */
+  identityPath(id: string, write = false): string {
+    return this.executionPath(id, write).replace(/\.execution\.json$/, '.identity.json');
+  }
+
+  /** Checked against the worker identity schema, then written once (`writeWorkerIdentity`). */
+  writeWorkerIdentity(id: string, identity: unknown): void {
+    writeWorkerIdentity(this, id, workerExecutionIdentitySchema.parse(identity));
+  }
+
+  /** Atomically update an existing worker identity (same-runner model/effort override). */
+  updateWorkerIdentity(id: string, identity: unknown): void {
+    updateWorkerIdentity(this, id, workerExecutionIdentitySchema.parse(identity));
+  }
+
+  readWorkerExecution(id: string): WorkerExecution | undefined {
+    return this.readTaskExecution(id);
+  }
+
+  writeWorkerExecution(id: string, proof: WorkerExecution, fresh = false): void {
+    this.writeTaskExecution(id, proof, fresh);
+  }
+
+  workerResourcesSafe(id: string, generation: string, resourceId: string): boolean {
+    return this.taskResourcesSafe(id, generation, resourceId);
+  }
+
+  workerResourceHolders(id: string, generation: string, resourceId: string,
+    opts: { admittingQueued?: boolean } = {}): 'safe' | number[] {
+    return this.taskResourceHolders(id, generation, resourceId, opts);
+  }
+
+  retainWorkerScratchCleanup(id: string): void {
+    this.retainTaskScratchCleanup(id);
+  }
+
+  workerScratchResourcesSafe(id: string, generation: string, resourceId: string): boolean {
+    return this.taskScratchResourcesSafe(id, generation, resourceId);
+  }
+
+  commitWorkerExecutionStart(id: string): string {
+    return this.commitTaskExecutionStart(id, { subject: 'worker' });
+  }
+
+  readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown' {
+    return this.readTaskProcesses(id, generation);
+  }
+
+  readWorkerScope(id: string): ScopeRecord | 'absent' | 'unknown' {
+    return this.readTaskScope(id);
+  }
+
+  writeWorkerScope(id: string, record: ScopeRecord): void {
+    this.writeTaskScope(id, record);
+  }
+
+  appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean {
+    return this.appendTaskProcess(id, generation, pid, pgid);
+  }
+
+  commitWorkerExecutionComplete(id: string, generation: string, opts: { interrupted?: boolean } = {}): boolean {
+    return this.commitTaskExecutionComplete(id, generation, opts);
+  }
+
+  /** A deleted child's receipt replaces the private proof only after the deletion checkpoint. */
+  workerDeletionEvidence(id: string): boolean {
+    const child = this.state.peek(id);
+    if (child?.delegation?.role !== 'worker' || child.delegation.workspace.ownerRunId !== id ||
+      child.delegation.destroy?.phase !== 'complete' || child.delegation.destroy.remaining.length ||
+      !['review', 'done', 'failed', 'cancelled'].includes(child.status)) return false;
+    return this.workerDeletionResult(id, child as RunRecord & { delegation: Extract<DelegationState, { role: 'worker' }> });
+  }
+
+  private workerDeletionResult(id: string, child: RunRecord & { delegation: Extract<DelegationState, { role: 'worker' }> }): boolean {
+    const parent = this.state.peek(child.delegation.parentRunId);
+    if (parent?.delegation?.role !== 'root' || parent.delegation.historyDeletion) return false;
+    const receipt = parent.delegation.receipts.find(entry => entry.workerId === id);
+    const result = this.state.workerResults.readWorkerResult(parent.id, id);
+    if (!receipt || !result?.settled || result.cleanup !== 'complete' || result.status !== child.status ||
+      result.revision !== (child.delegation.executionRevision ?? 0)) return false;
+    const { state: _state, ...workspace } = result.workspace;
+    if (JSON.stringify(workspace) !== JSON.stringify(child.delegation.workspace)) return false;
+    return workerDeletionProof(receipt.deletion, result.revision, workspace.resourceId, {
+      readProof: () => this.readTaskExecution(id), resourcesSafe: generation => this.taskResourcesSafe(id, generation, workspace.resourceId),
+      scratchMayExist: () => agentTmpDirMayExist(this.dataDir, id), executionExists: () => existsSync(this.executionPath(id)),
+    });
   }
 }

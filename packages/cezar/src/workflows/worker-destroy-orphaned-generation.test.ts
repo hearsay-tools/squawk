@@ -28,12 +28,11 @@ import { processStartToken } from '../core/process-stat.ts';
 import { until, root, store, manager, parent, releases, worker, workspace, useWorkerDestroyFixture } from './worker-destroy.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import { workerExecutionsOf } from '../delegation/worker-executions.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -123,7 +122,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       const { w, child, prior, reopened, other, service } = await crashed('failed');
       // The mock spawns outside spawnSessionLeader, so the record has no group; the worker's scope owns it.
       expect(readRecord(w.id).processes.map(entry => 'pgid' in entry)).toEqual([false]);
-      workerExecutionsOf(reopened).scopes.spawnScope(w.id).started(child.proc.pid!);
+      reopened.taskExecutions.scopes.spawnScope(w.id).started(child.proc.pid!);
       try {
         expect(await service.destroyForHuman('reopened', w.id)).toMatchObject({ state: 'complete', remaining: [] });
         await child.exited;

@@ -22,7 +22,6 @@ import { createApp } from '../../server/server.ts';
 import { registerProject, removeProject } from '../../workspace/projects.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import '../../built-in-run-slots.testkit.ts';
-import '../../delegation/worker-executions.testkit.ts';
 
 sealTestRunners(claudeRunner);
 

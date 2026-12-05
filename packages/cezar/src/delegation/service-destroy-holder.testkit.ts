@@ -20,7 +20,7 @@ import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { DelegationService, type DelegationManager, type WorkerCleanupFactory } from './service.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 
 /**

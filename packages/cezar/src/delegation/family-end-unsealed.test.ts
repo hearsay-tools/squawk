@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { projectPaths } from '../project-paths.ts';
 import { RunStore } from '../runs/store.ts';
-import { releaseEndedWorkerBranches } from './family-end.ts';
+import { releaseEndedWorkerBranches } from '../workspaces/family-branch-cleanup.ts';
 import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { fixture, git } from '../workspaces/workspace-fixture.testkit.ts';
 

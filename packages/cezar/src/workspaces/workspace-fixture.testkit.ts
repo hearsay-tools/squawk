@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { projectPaths } from '../project-paths.ts';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
@@ -15,7 +15,6 @@ import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
-import '../delegation/worker-executions.testkit.ts';
 
 beforeEach(() => scopeFixtureProcesses());
 afterEach(() => { vi.restoreAllMocks(); syncBuiltinESMExports(); });

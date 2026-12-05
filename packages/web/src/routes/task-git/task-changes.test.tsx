@@ -494,13 +494,13 @@ describe('the Changes tab route', () => {
 // ---- the toolbar as a pure projector of policy fixtures ---------------------------------------
 
 describe('the Changes tab sticky diff headers', () => {
-  it('parks file headers flush at the top: no 16px offset for scrolled lines to peek through', async () => {
+  it('parks file headers flush under the sticky run header: no 16px offset for scrolled lines to peek through', async () => {
     stubFetch()
     renderChangesRoute()
     await waitFor(() => expect(document.querySelectorAll('[data-slot="diff-file"]')).toHaveLength(2))
     const classes: string[] = []
     for (let node = document.querySelector('[data-slot="diff-file"]'); node; node = node.parentElement) classes.push(node.className)
-    expect(classes.join(' ')).toContain('[--diff-sticky-top:0px]')
+    expect(classes.join(' ')).toContain('[--diff-sticky-top:var(--run-header-h,0px)]')
     expect(classes.join(' ')).not.toMatch(/\[--diff-sticky-top:1rem\]/)
   })
 })

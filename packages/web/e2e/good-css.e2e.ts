@@ -249,7 +249,7 @@ it('composer rewraps on resize without losing its draft or focus', () => {
 
 it('folder dialog keeps its actions inside a short viewport with enlarged text', () => {
   open('/settings/global/projects', '[data-slot="projects-section"]', 360, 640)
-  browser.click('[data-slot="projects-section"] > button')
+  browser.click('[data-action="project-add"]')
   browser.waitForFunction(`document.querySelector('[data-slot="add-project-dialog"]') !== null`)
   browser.evaluate(`document.documentElement.style.fontSize = '24px'`)
   try {

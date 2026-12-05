@@ -17,8 +17,8 @@ describe('task-wait HTTP contract schemas', () => {
     });
   });
 
-  it('rejects message in for, duplicate for values, empty ids, unknown fields, and invalid one mode', () => {
-    expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], for: ['message'] }).success).toBe(false);
+  it('rejects duplicate for values, empty ids, unknown fields, out-of-range timeouts, and invalid one mode', () => {
+    expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], for: ['message'] }).success).toBe(true);
     expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], for: ['attention', 'attention'] }).success).toBe(false);
     expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], for: [] }).success).toBe(false);
     expect(taskWaitHttpRequestSchema.safeParse({ ids: [] }).success).toBe(false);
@@ -26,7 +26,7 @@ describe('task-wait HTTP contract schemas', () => {
     expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1', 'r2'], mode: 'one' }).success).toBe(false);
     expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], mode: 'one' }).success).toBe(true);
     expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], holdSeconds: 61 }).success).toBe(false);
-    expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], timeoutSeconds: 1_801 }).success).toBe(false);
+    expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], timeoutSeconds: 7_201 }).success).toBe(false);
     expect(taskWaitHttpRequestSchema.safeParse({ ids: ['r1'], until: 'attention' }).success).toBe(false);
   });
 
@@ -43,7 +43,7 @@ describe('task-wait HTTP contract schemas', () => {
     expect(taskWaitHttpEntrySchema.safeParse({ id: 'r1', status: 'missing', matched: true, reason: 'deleted' }).success).toBe(true);
     expect(taskWaitHttpEntrySchema.safeParse({ id: 'r1', status: 'unreadable', matched: false }).success).toBe(true);
     expect(taskWaitHttpEntrySchema.safeParse({ id: 'r1', status: 'unknown', matched: false }).success).toBe(true);
-    expect(taskWaitHttpEntrySchema.safeParse({ id: 'r1', status: RUN_STATUS.running, matched: true, reason: 'message' }).success).toBe(false);
+    expect(taskWaitHttpEntrySchema.safeParse({ id: 'r1', status: RUN_STATUS.running, matched: true, reason: 'message' }).success).toBe(true);
 
     const response = taskWaitHttpResponseSchema.parse({
       done: true,

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, CompletionObligationDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, CompletionObligationDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, TaskSpawnGateDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -21,10 +21,11 @@ async function fresh() {
   const lifecycle = await import('../runs/lifecycle-registry.ts');
   const launch = await import('../core/launch-registry.ts');
   const completionObligations = await import('../core/completion-obligation-registry.ts');
+  const taskSpawnGates = await import('../core/task-spawn-registry.ts');
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts(); completionObligations.sealCompletionObligations();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts(); completionObligations.sealCompletionObligations(); taskSpawnGates.sealTaskSpawnGates();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -40,9 +41,10 @@ async function fresh() {
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
       launch: launch.registeredLaunchParts().map(part => part.id),
       completionObligations: completionObligations.registeredCompletionObligations().map(obligation => obligation.id),
+      taskSpawnGates: taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges, slots, lifecycle, launch, completionObligations, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges, slots, lifecycle, launch, completionObligations, taskSpawnGates, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -62,6 +64,7 @@ const forge = (id: string): ForgeDefinition => ({
 const gate = { name: 'plugin-gate', refuse: () => 'held by the plugin' };
 const launchPart = (id: string, order?: unknown) => ({ id, order, contribute: () => undefined }) as unknown as LaunchPartDefinition;
 const completionObligation = (id: string): CompletionObligationDefinition => ({ id, evaluate: () => undefined });
+const taskSpawnGate = (id: string): TaskSpawnGateDefinition => ({ id, authorize: () => undefined });
 
 /** One entry in every registry, then `last` runs inside setup. */
 function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () => {}): SquawkPlugin {
@@ -80,11 +83,12 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.onRunLifecycle({ 'store.closed': () => {} });
     api.registerLaunchPart(launchPart('fixture-part'));
     api.registerCompletionObligation(completionObligation('fixture-obligation'));
+    api.registerTaskSpawnGate(taskSpawnGate('fixture-spawn-gate'));
     await last(api);
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [], completionObligations: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [], completionObligations: [], taskSpawnGates: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -101,11 +105,12 @@ describe('runPluginSetup', () => {
       env.forges.checkForgeRegistration(forge('fixture-forge'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
       env.completionObligations.checkCompletionObligationRegistration(completionObligation('fixture-obligation'));
+      env.taskSpawnGates.checkTaskSpawnGateRegistration(taskSpawnGate('fixture-spawn-gate'));
     };
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'], completionObligations: ['fixture-obligation'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'], completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
     });
   });
 

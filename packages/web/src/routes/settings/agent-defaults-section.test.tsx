@@ -23,6 +23,7 @@ import { hasUnsentInput } from '@/lib/version-reload'
 import { AppRoutes } from '@/routes'
 import { SettingsDraftScope } from './settings-save-bar'
 import { AgentDefaultsSection } from './agent-defaults-section'
+import { SETTINGS_GRID_CLASS } from './settings-field'
 
 /**
  * Settings → Agent defaults (R6 Step 1.5): the form round-trip against a stateful `/api/v1/config` stub
@@ -1014,5 +1015,26 @@ describe('Base branch select sizing', () => {
     expect(fixed).toBeGreaterThan(-1)
     expect(fit).toBeGreaterThan(fixed)
     expect(phone).toBeGreaterThan(fit)
+  })
+})
+
+// hearsay-tools/squawk#4936: the Task runs rows put their switch and select in the same control
+// column as every other Settings row, not at the card's right edge.
+describe('Task runs row alignment', () => {
+  it('lays each option row on the shared Settings grid', async () => {
+    serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
+    renderAt('/settings/agent-defaults')
+    const rows = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-slot="agents-task-runs"] .settings-option-row')]
+      expect(found).toHaveLength(3)
+      return found
+    })
+    const gridField = document.querySelector<HTMLElement>('.settings-field[data-layout="grid"]')!
+    for (const token of SETTINGS_GRID_CLASS.split(' ')) {
+      expect(gridField.classList).toContain(token)
+      for (const optionRow of rows) expect(optionRow.classList).toContain(token)
+    }
+    const css = readFileSync(resolve(import.meta.dirname, 'settings-interiors.css'), 'utf8')
+    expect(css).not.toMatch(/\.settings-option-row\s*\{[^}]*justify-content:\s*space-between/)
   })
 })

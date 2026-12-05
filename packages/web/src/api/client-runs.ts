@@ -505,6 +505,7 @@ export async function deleteRun(id: string): Promise<DeleteRunResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].runs[':id'].$delete({
       param: { projectId: queryScope(), id: encodeURIComponent(id) },
+      query: {},
     }),
     runPath(id),
   )

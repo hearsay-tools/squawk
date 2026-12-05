@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORKER_SUMMARY_PAGE_CHARS } from '@open-mercato/cezar-contract/delegation';
-import { messageLineCount, summaryPage } from './worker-summary.ts';
+import { messageLineCount, summaryPage } from '../runs/task-summary.ts';
 
 describe('worker summary line pages (hearsay-tools/squawk#4556)', () => {
   it('counts lines, ignoring one trailing newline', () => {

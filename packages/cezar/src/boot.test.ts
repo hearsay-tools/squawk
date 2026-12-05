@@ -25,9 +25,9 @@ const SEAL_ALLOWLIST = new Set([
   'core/live-topic-registry.ts',
   'core/runner-registry.ts',
   'core/server-hook-registry.ts',
+  'core/task-spawn-registry.ts',
   'runs/lifecycle-registry.ts',
   'runs/removal-slots.ts',
-  'runs/worker-executions-registry.ts',
   'task-files/kind.ts',
   'workflows/step-kind-registry.ts',
   'ci-wait/tool-registry.ts',
@@ -50,7 +50,7 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   const cli = await import('./core/cli-registry.ts');
   const runners = await import('./core/runner-registry.ts');
   const slots = await import('./runs/removal-slots.ts');
-  const workers = await import('./runs/worker-executions-registry.ts');
+  const taskSpawnGates = await import('./core/task-spawn-registry.ts');
   const steps = await import('./workflows/step-kind-registry.ts');
   const tools = await import('./ci-wait/tool-registry.ts');
   const waits = await import('./workflows/run/wait-kind-registry.ts');
@@ -64,8 +64,8 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   const completionObligations = await import('./core/completion-obligation-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
-    workers: workers.workerExecutionsSealed(), steps: steps.stepKindsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), taskSpawnGates: taskSpawnGates.taskSpawnGatesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
     taskFileKinds: taskFileKinds.taskFileKindsSealed(),
@@ -78,13 +78,14 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, runners: true, slots: true, workers: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
     'core:session-credential', 'delegation:instructions', 'automations', 'webhooks', 'artifacts', 'jobs',
   ]);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
   expect(completionObligations.registeredCompletionObligations().map(obligation => obligation.id)).toEqual(['conversations:open-requests']);
+  expect(taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id)).toEqual(['workers:spawn']);
   expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
   expect(order).toEqual(['hook']);
@@ -103,7 +104,7 @@ it('seals only the CLI command table on a cold boot', async () => {
   expect(cli.knownCliCommand('webhook')).toBeUndefined();
   const runners = await import('./core/runner-registry.ts');
   const slots = await import('./runs/removal-slots.ts');
-  const workers = await import('./runs/worker-executions-registry.ts');
+  const taskSpawnGates = await import('./core/task-spawn-registry.ts');
   const steps = await import('./workflows/step-kind-registry.ts');
   const tools = await import('./ci-wait/tool-registry.ts');
   const waits = await import('./workflows/run/wait-kind-registry.ts');
@@ -117,7 +118,7 @@ it('seals only the CLI command table on a cold boot', async () => {
   const completionObligations = await import('./core/completion-obligation-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   expect([
-    runners.runnersSealed(), slots.runSlotsSealed(), workers.workerExecutionsSealed(),
+    runners.runnersSealed(), slots.runSlotsSealed(), taskSpawnGates.taskSpawnGatesSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
     lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(), forges.forgesSealed(), completionObligations.completionObligationsSealed(), taskFileKinds.taskFileKindsSealed(),
   ]).toEqual([false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]);

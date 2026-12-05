@@ -24,7 +24,7 @@ import { connectedProviderAuth } from './provider-auth.testkit.ts';
 import { createApp } from './server.ts';
 import { sendAgentReport } from '../features/webhooks/webhook.ts';
 import { commitAccepted } from '../delegation/conversations.ts';
-import { delegationFailure } from '../delegation/routes.ts';
+import { delegationFailure } from '../core/delegation-error.ts';
 import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';

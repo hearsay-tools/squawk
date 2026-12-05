@@ -1,6 +1,5 @@
 // real-clock: tests drive real git worktrees, SQLite fallback stores and HTTP routes without clock-dependent math.
 import '../built-in-run-slots.testkit.ts';
-import '../delegation/worker-executions.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +8,7 @@ import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taskResultSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';

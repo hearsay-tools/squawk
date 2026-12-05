@@ -9,7 +9,7 @@ import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 
 import { createApp } from './server.ts';
 import { fixture } from '../delegation/service.testkit.ts';
 import { ownedWorkspace, workerDestroyResultSchema } from '@open-mercato/cezar-contract/delegation';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

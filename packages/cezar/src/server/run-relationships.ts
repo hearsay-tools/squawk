@@ -1,5 +1,5 @@
 import type { RunRelationships } from '@open-mercato/cezar-contract/delegation';
-import { workerCapacity } from '../delegation/capacity.ts';
+import { workerCapacity } from '../runs/task-capacity.ts';
 import { workerDestroyView, workerObservation } from '../runs/delegation-state.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { RunFamilyReads, RunLookup, WorkerExecutions } from '../runs/ports.ts';

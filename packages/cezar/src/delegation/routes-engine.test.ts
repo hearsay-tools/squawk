@@ -10,7 +10,7 @@ import { fixture } from './service-engine.testkit.ts';
 import { seedWorkerWait } from './service.testkit.ts';
 import { workerSpawnResultSchema } from '@open-mercato/cezar-contract/delegation';
 import { seedRuns } from '../runs/run-store.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

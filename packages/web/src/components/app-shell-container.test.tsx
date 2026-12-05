@@ -1120,6 +1120,9 @@ it.each(['/p/shop/settings/agent-defaults', '/settings/global/appearance'])('sho
   expect(within(global).queryByRole('link', { name: 'Keyboard' })).toBeNull()
   // The global area has no index page, so its group has no General row.
   expect(within(global).queryByRole('link', { name: 'General' })).toBeNull()
+  // A global page leads with the global group; a project page keeps "This project" first (hearsay-tools/squawk#4934).
+  const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
+  expect(order).toEqual(entry.startsWith('/settings/global') ? ['global', 'project'] : ['project', 'global'])
   const selected = document.querySelector('[data-slot="settings-sidebar"] [aria-current="page"]')
   expect(selected?.getAttribute('href')).toBe(entry)
   expect(document.querySelector('[data-slot="task-quick-list"]')).toBeNull()
@@ -1211,6 +1214,19 @@ describe('AppShellContainer with no boot project and zero projects (hearsay-tool
     ).toEqual([])
   })
 
+  it('keeps the footer Tools trigger on /tools when no workspace nav renders (hearsay-tools/squawk#4934)', async () => {
+    serve({
+      '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
+      '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
+      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/workspace/ui-state': {},
+    })
+    renderShell('/tools')
+
+    await waitFor(() => expect(document.querySelector('[data-slot="sidebar-empty-projects"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="sidebar"] [data-slot="tools-menu-trigger"]')).not.toBeNull()
+  })
+
   it('renders only Global settings in SettingsSidebar when zero projects exist', async () => {
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
@@ -1275,8 +1291,16 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     expect(sidebar.textContent).not.toContain('feat/cockpit')
     expect(sidebar.querySelector('[data-slot="sidebar-project-shortcuts-name"]')?.textContent).toBe('cezar')
     expect(sidebar.querySelector('[data-slot="view-tabs"] [aria-current="page"]')).toBeNull()
-    // The Tools trigger is the /tools page's place in the sidebar.
-    expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')?.getAttribute('aria-current')).toBe(entry === '/tools' ? 'page' : null)
+    // Tools is one row in the workspace nav; the footer does not repeat it (hearsay-tools/squawk#4934).
+    // Settings pages list no workspace nav, so the footer trigger stays there.
+    if (entry.startsWith('/settings')) {
+      expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')).not.toBeNull()
+    } else {
+      expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
+      const toolsRows = within(sidebar).getAllByRole('link', { name: 'Tools' })
+      expect(toolsRows).toHaveLength(1)
+      expect(toolsRows[0]?.getAttribute('aria-current')).toBe(entry === '/tools' ? 'page' : null)
+    }
 
     // Hamburger trigger still opens the project and global navigation drawer.
     fireEvent.click(within(bar).getByRole('button', { name: /^Open projects/ }))

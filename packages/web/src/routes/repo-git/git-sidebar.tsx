@@ -26,12 +26,13 @@ export function GitSidebar({ scope }: { scope: string }) {
   const repo = useProjectRepo(scope)
   const { pathname } = useLocation()
   const onNavigate = useSidebarNavigate()
+  const section = gitSectionOf(pathname)
   const data = repo.data?.info ? repo.data : null
   const counts = useGitSectionCounts(scope, data, 'sidebar')
   return (
     <div data-slot="git-sidebar" role="region" aria-label="Git" className={SIDEBAR_LIST_BODY_CLASS}>
       {data?.info ? (
-        <GitCheckoutBlock key={scope} scope={scope} repo={data} info={data.info} variant="sidebar" onNavigate={onNavigate} />
+        <GitCheckoutBlock key={scope} scope={scope} repo={data} info={data.info} variant="sidebar" changesActive={section === 'changes'} onNavigate={onNavigate} />
       ) : repo.isPending ? (
         <div data-slot="git-checkout-placeholder" aria-hidden="true" className="h-[94px] rounded-[8px] border border-border" />
       ) : null}
@@ -40,7 +41,7 @@ export function GitSidebar({ scope }: { scope: string }) {
           branch={data?.info?.branch ?? null}
           counts={counts}
           variant="sidebar"
-          active={gitSectionOf(pathname)}
+          active={section}
           onNavigate={onNavigate}
         />
       )}

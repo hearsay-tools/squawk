@@ -21,7 +21,6 @@ import type { RunModuleContext, SessionTurn } from './types.ts';
 import { pendingConversationWakes } from './wake-ledger.ts';
 import { closeAsk } from './pending-question-answer.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
-import '../../delegation/worker-executions.testkit.ts';
 
 type DeliveryHost = ConstructorParameters<typeof InputDelivery>[1];
 

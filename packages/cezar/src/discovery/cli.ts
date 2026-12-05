@@ -14,7 +14,7 @@ import {
   providerStatusResponseSchema,
   runnerModelCatalogResponseSchema,
 } from '@open-mercato/cezar-contract/workspace';
-import { boundedJson, delegationEndpoint } from '../delegation/cli.ts';
+import { boundedJson, delegationEndpoint } from '../core/session-http.ts';
 import { discoverCockpit, type DiscoverOptions } from '../task-cli/discovery.ts';
 import { fetchJson, invalidResponse, refuse, TaskCliError, type Cockpit } from '../task-cli/http.ts';
 import { discoveredRunners } from './catalog.ts';

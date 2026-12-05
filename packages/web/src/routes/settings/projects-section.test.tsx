@@ -668,5 +668,41 @@ describe('Global settings → Projects', () => {
     // The server refuses it too (it re-registers at every start); disabling explains it first.
     expect(removeButton('cezar')?.disabled).toBe(true)
     expect(removeButton('cezar')?.title).toContain('re-registers')
+    // The reason is also on the card, so the disabled button does not read as a broken one.
+    expect(row('cezar')?.querySelector('[data-slot="project-remove-boot"]')?.textContent).toContain('re-registers')
+    expect(row('shop-backend')?.querySelector('[data-slot="project-remove-boot"]')).toBeNull()
+  })
+
+  // hearsay-tools/squawk#4936: Add project sits in the Registered projects title bar, above the list.
+  it('puts Add project in the Registered projects title bar and opens the add dialog', async () => {
+    serve()
+    renderProjects()
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    const add = document.querySelector<HTMLButtonElement>('[data-action="project-add"]')!
+    expect(add.textContent).toBe('Add project')
+    expect(add.dataset.variant).toBe('primary')
+    const head = add.closest('[data-slot="settings-field-head"]')!
+    expect(head.querySelector('h2')?.textContent).toBe('Registered projects')
+    // Before the list in document order: the button never waits below a tall project detail.
+    const list = document.querySelector('[data-slot="project-list-row"]')!
+    expect(add.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.querySelectorAll('[data-slot="projects-section"] > button')).toHaveLength(0)
+
+    fireEvent.click(add)
+    expect(await screen.findByRole('dialog', { name: 'Open local folder' })).toBeTruthy()
+  })
+
+  // hearsay-tools/squawk#4936: Remove is a bordered button in the danger ink, never a ghost label.
+  it('styles Remove as a bordered danger button beside Open', async () => {
+    serve()
+    renderProjects()
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    const remove = removeButton('shop-backend')!
+    expect(remove.disabled).toBe(false)
+    expect(remove.dataset.variant).toBe('outline')
+    expect(remove.classList).toContain('text-danger')
+    const open = row('shop-backend')!.querySelector<HTMLElement>('a[data-variant="outline"]')!
+    expect(open.textContent).toBe('Open')
+    expect(remove.dataset.buttonSize).toBe(open.dataset.buttonSize)
   })
 })

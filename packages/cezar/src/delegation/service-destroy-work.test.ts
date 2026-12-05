@@ -2,9 +2,10 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 // hearsay-tools/squawk#3553: an explicit destroy of a worker that holds work refuses before it
 // changes anything; `discardWork` deletes the work, and the pending destroy keeps that approval.
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { projectPaths } from '../project-paths.ts';
 import { betweenAttempts, cadence, destroyOf, f, settled, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 
 sealTestRunners();
@@ -72,8 +73,11 @@ describe('explicit destroy of a worker that holds work', { timeout: 30_000 }, ()
     await cadence();
     const { workerId, workspace } = await settled(false);
     // The worker's own teardown writes a file after the first check, as a live worker may.
-    const { workspaceKinds } = await import('./workspace-kinds.ts');
-    vi.spyOn(workspaceKinds['owned-isolated'], 'teardown').mockImplementation(async () => { writeFileSync(join(workspace.path, 'late.txt'), 'late'); return undefined; });
+    const configDir = projectPaths(f.root).write;
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, 'config.json'), JSON.stringify({
+      worktreeTeardown: { commands: [`${JSON.stringify(process.execPath)} -e "require('node:fs').writeFileSync('late.txt', 'late')"`] },
+    }));
     const result = await f.service.destroy(f.caller, { workerId });
     expect(result).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'], work: { uncommittedFiles: 1, commits: 0 } });
     expect(destroyOf(workerId)).toMatchObject({ phase: 'incomplete', error: result.error });

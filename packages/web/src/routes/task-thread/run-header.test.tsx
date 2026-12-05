@@ -531,7 +531,7 @@ describe('actions hit their endpoints', () => {
   it('Delete surfaces teardownWarning as a danger toast while navigating home (E4 D3)', async () => {
     const warning = 'worktree teardown failed: `docker compose down` exited 1'
     stubFetch({
-      '/api/v1/runs/r1': () => jsonResponse({ deleted: true, teardownWarning: warning }),
+      '/api/v1/runs/r1': () => jsonResponse({ id: 'r1', state: 'complete', removedWorktree: true, removedHistory: true, teardownWarning: warning }),
     })
     renderHeader(run('done'))
     fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))
@@ -1079,6 +1079,46 @@ describe('linked issue and PR tabs (#692)', () => {
       stubFetch()
       renderWithReports(run('done'), [])
       expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
+    })
+
+    describe('the phone row scrolls the active tab into view once (hearsay-tools/squawk#4908)', () => {
+      const scrolled: Element[] = []
+      beforeEach(() => {
+        scrolled.length = 0
+        vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+        // jsdom has no scrollIntoView.
+        HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this) }
+      })
+      afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView') })
+      const header = (tab: RunTab, reportTabs: ReturnType<typeof report>[]) => (
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter initialEntries={['/tasks/r1']}>
+            <Routes><Route path="/tasks/:id" element={<RunHeader run={run('done')} tab={tab} reportTabs={reportTabs} />} /></Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+      const link = (name: string) => within(tabRow()).getByRole('link', { name })
+      const names = () => scrolled.map(element => element.getAttribute('aria-label') ?? element.textContent)
+
+      it('a report tab that joins later leaves the row where it is', () => {
+        stubFetch()
+        const view = render(header('session', []))
+        expect(scrolled).toEqual([link('Session')])
+        view.rerender(header('session', [report(A, 'Late')]))
+        expect(link('Report Late')).toBeTruthy()
+        expect(names()).toEqual(['Session'])
+      })
+
+      it('a new active tab, or an active report link that mounts late, still scrolls into view', () => {
+        stubFetch()
+        const view = render(header('session', []))
+        view.rerender(header('files', []))
+        expect(scrolled.at(-1)).toBe(link('Files'))
+        view.rerender(header({ kind: 'report', id: A }, []))
+        view.rerender(header({ kind: 'report', id: A }, [report(A, 'Late')]))
+        expect(scrolled.at(-1)).toBe(link('Report Late'))
+        expect(names()).toEqual(['Session', 'Files', 'Report Late'])
+      })
     })
   })
 

@@ -1,5 +1,4 @@
 import '../built-in-run-slots.testkit.ts';
-import '../delegation/worker-executions.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

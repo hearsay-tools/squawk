@@ -6,7 +6,6 @@ import { stageDurableUpdate, stageDebouncedUpdate, stageConversation, stageStepU
 import { RunLifecycle, snapshotRun, type RunLifecycleSource } from './lifecycle.ts';
 import { attachRunLifecycleListeners } from './lifecycle-registry.ts';
 import type { WorkerExecutionRecords, WorkerExecutions } from './ports.ts';
-import { workerExecutionsFactory } from './worker-executions-registry.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
@@ -175,15 +174,10 @@ export class RunStore {
   readonly repoScope: RunRepoScopeTopic;
   /** The family conversation ledgers, read by message and request ID (hearsay-tools/squawk#4192). */
   readonly conversations: ConversationLedger = new StoredConversationLedger((id) => this.getRun(id), () => this.db?.archive);
-  private executions: (WorkerExecutions & WorkerExecutionRecords) | undefined;
-  /** A worker's execution, process, identity and scope records (hearsay-tools/squawk#4039), built on
-   *  first use by the factory this process registered; throws when none is registered. */
+  /** A worker's execution, process, identity and scope records (hearsay-tools/squawk#4039,
+   *  hearsay-tools/squawk#4805), provided directly by `TaskExecutionsTopic`. */
   get workerExecutions(): WorkerExecutions & WorkerExecutionRecords {
-    return this.executions ??= workerExecutionsFactory()(this.dataDir, {
-      peek: (id) => this.rows.peek(id),
-      workerResults: this.workerResults,
-      taskExecutions: this.taskExecutions,
-    });
+    return this.taskExecutions;
   }
   private readonly liveItems = new LiveItemSnapshots();
 
@@ -228,6 +222,7 @@ export class RunStore {
       peek: (id) => this.rows.peek(id), getRun: (id) => this.getRun(id), writeDir: (id) => this.claims.writeDir(id),
       sourceDataDir: (id) => this.claims.sourceDataDir(id), commitIndex: (input) => this.persistence.commitIndex(input),
       publishExecutionEnded: (id, opts) => this.publishExecutionEnded(id, opts),
+      workerResults: this.workerResults,
     });
     this.eventLog = new RunEventLogTopic(dataDir, {
       seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction,

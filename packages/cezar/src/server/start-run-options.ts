@@ -62,6 +62,37 @@ type StartRunOptions = Omit<StartRunInput, 'images' | 'stackedImages' | 'automat
   steps?: Array<WorkflowStepDef & { skillPath?: string | undefined }> | undefined;
 };
 
+/**
+ * Normalize and validate task-actor-extended start fields (`workspace`, `baseline`, `context`) on
+ * an operator `POST /runs` request. Maps `workspace: 'owned' | 'project'` into `worktree` so both
+ * `clientRequestOf` and `startRunInput` use the effective choice, and refuses task-actor-only
+ * fields or conflicting `workspace`/`worktree` combinations with 400.
+ */
+export function normalizeOperatorStartOptions<
+  T extends {
+    worktree?: boolean | undefined;
+    workspace?: 'owned' | 'shared' | 'project' | undefined;
+    baseline?: string | undefined;
+    context?: unknown;
+  },
+>(body: T): { body: T } | StartRunRefusal {
+  if (body.baseline !== undefined) {
+    return { error: 'baseline is only supported for supervised tasks started by a task actor', status: 400 };
+  }
+  if (body.context !== undefined) {
+    return { error: 'context is only supported for supervised tasks started by a task actor', status: 400 };
+  }
+  if (body.workspace === undefined) return { body };
+  if (body.workspace === 'shared') {
+    return { error: 'workspace "shared" is only supported for supervised tasks started by a task actor; use "owned" or "project"', status: 400 };
+  }
+  const mappedWorktree = body.workspace === 'owned';
+  if (body.worktree !== undefined && body.worktree !== mappedWorktree) {
+    return { error: `workspace "${body.workspace}" conflicts with worktree=${String(body.worktree)}`, status: 400 };
+  }
+  return { body: { ...body, worktree: mappedWorktree } };
+}
+
 /** The request id and payload hash of an idempotent start; none when the body carries no id. */
 export function clientRequestOf(body: ClientRequestPayload & { clientRequestId?: string | undefined }): ClientRequest | undefined {
   return body.clientRequestId ? { id: body.clientRequestId, hash: clientRequestHash(body) } : undefined;
