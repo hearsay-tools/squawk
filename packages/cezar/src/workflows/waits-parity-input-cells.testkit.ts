@@ -84,7 +84,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
       expect(manager.sendMessage(run.id, [{ type: 'text', text: 'mock:schedule-wakeup:120' }])).toBe(true);
       await until(() => turnEnds(run.id) > turns && parkedOn(run.id, viaOf(run.id, 'schedule-wakeup')));
       expect(viaOf(run.id, 'schedule-wakeup')).toMatchObject({ kind: WAIT_KIND.timer, seconds: 120 });
-      expect(store.getRun(run.id)?.waits?.map(wait => wait.via).sort()).toEqual(['squawk_wait', 'schedule-wakeup']);
+      expect(store.getRun(run.id)?.waits?.map(wait => wait.via).sort()).toEqual(['schedule-wakeup', 'squawk_wait']);
     });
 
     for (const kind of ['pr', 'timer'] as const) {
