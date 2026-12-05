@@ -1,22 +1,19 @@
 import * as React from 'react'
 import { Link2Icon } from 'lucide-react'
-import { Link as RouterLink } from 'react-router'
 import type { ActivityRequest, ActivityRun, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { Button } from '@/components/ui/button'
-import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
 import { LineText } from './activity-card'
-import { workerRows, type FlowBranch, type FlowCard, type FlowWaiter } from './activity-flow-model'
-import { activityTaskHref, FinishedCount, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
+import { agentsOf, workerRows, type FlowBranch, type FlowCard, type FlowWaiter } from './activity-flow-model'
+import { FinishedCount, OpenPeerLinks, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
 import { askOf, lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
-import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps, PEER_LINK } from './activity-queue'
+import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-queue'
 import { RunShape, TONE_FILL, TONE_INK, ToneWord } from './activity-tone'
-import { isLiveStatus, rootNow, workerLine, type NowContext } from './now-box'
+import { rootNow, workerLine, type NowContext } from './now-box'
 import { Heartbeat } from './now-box-view'
-import { PeerLinks } from './peer-links'
 
 /**
  * "Agents at work" (docs/areas/web-ui.md, "Activity view"): every agent that works is one tile.
@@ -31,6 +28,8 @@ const STOP_Y = 15
 
 interface FlowContext {
   projectId: string
+  /** The project's name, on the global view: every full task row shows it. */
+  badge: string | undefined
   global: boolean
   requests: readonly ActivityRequest[]
   waits: readonly PeerWait[]
@@ -218,11 +217,9 @@ function linkHandlers(flow: FlowContext, runId: string) {
 const MARKED = 'outline-2 outline-offset-2 outline-message-peer-accent'
 const LINK_BASE = 'flex min-w-0 max-w-full items-center gap-2 rounded-[10px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap pointer-coarse:min-h-tap'
 
-const runningAgents = (task: ActivityRun) => [task, ...task.workers].filter((run) => isLiveStatus(run.status) && run.rung === 'running').length
-
 /** An awaited task whose full row is in another card. */
 function AwaitedLink({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
-  const agents = runningAgents(task)
+  const agents = agentsOf(task)
   return (
     <button
       type="button"
@@ -260,7 +257,8 @@ function WaiterLink({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
 
 /** One root task as a stop: its status shape, its title, what it does or waits for, the count of
  *  its settled workers and the time in this state. */
-function StopRow({ task, flow, badge }: { task: ActivityRun; flow: FlowContext; badge?: string | undefined }) {
+function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
+  const { badge } = flow
   const box = rootNow(task, flow.ctx)
   const slideKey = flow.motion.slides[task.runId]?.key
   const held = (runId: string) => runId in flow.motion.workerHold
@@ -299,25 +297,17 @@ function StopRow({ task, flow, badge }: { task: ActivityRun; flow: FlowContext; 
   )
 }
 
-/** "→ <task>" for each open peer request the task sent: the text link to the task that owes it a reply. */
+/** The text links of a task: each open peer request it sent, and each peer it waits for that no
+ *  card draws (a task that needs you, or one that waits outside). */
 function SentRequests({ runId, flow }: { runId: string; flow: FlowContext }) {
-  return (
-    <PeerLinks
-      runId={runId}
-      requests={flow.requests}
-      waits={EMPTY_WAITS}
-      index={flow.index}
-      link={flow.global ? RouterLink : Link}
-      pathOf={(target) => activityTaskHref(flow.projectId, target, flow.global)}
-      className="flex flex-col gap-0.5"
-      linkClassName={PEER_LINK}
-    />
-  )
+  const waits = flow.waits.filter((wait) => !flow.home.has(wait.peerRunId))
+  return <OpenPeerLinks runId={runId} projectId={flow.projectId} requests={flow.requests} waits={waits} index={flow.index} global={flow.global} />
 }
 
 /** A task drawn in full: its stop, then its worker tiles, the tasks it waits for and the links. */
-function Branch({ branch, flow, badge }: { branch: FlowBranch; flow: FlowContext; badge?: string | undefined }) {
+function Branch({ branch, flow }: { branch: FlowBranch; flow: FlowContext }) {
   const { task } = branch
+  const { badge } = flow
   const hasTiles = workerRows(task, (runId) => runId in flow.motion.workerHold).length > 0
   const kids: Kid[] = []
   if (hasTiles) kids.push({ key: 'tiles', y: TILE_Y, node: <WorkerTiles task={task} flow={flow} /> })
@@ -346,7 +336,7 @@ function Branch({ branch, flow, badge }: { branch: FlowBranch; flow: FlowContext
   return (
     <div data-activity-card={task.runId} data-activity-row={task.runId} data-rung={task.rung} className="min-w-0">
       <LineText texts={texts} />
-      <FlowNode stops={<><StopRow task={task} flow={flow} badge={badge} /><div className="ml-6 empty:hidden">{sent}</div></>} kids={kids} />
+      <FlowNode stops={<><StopRow task={task} flow={flow} /><div className="ml-6 empty:hidden">{sent}</div></>} kids={kids} />
     </div>
   )
 }
@@ -362,7 +352,6 @@ function WaiterStop({ waiter, flow }: { waiter: FlowWaiter; flow: FlowContext })
 }
 
 function Card({ card, flow }: { card: FlowCard; flow: FlowContext }) {
-  const badge = flow.global ? card.projectName : undefined
   const solo = card.waiters.length === 0 && card.head.branches.length === 0 && card.head.links.length === 0
     && workerRows(card.head.task, (runId) => runId in flow.motion.workerHold).length === 0
   return (
@@ -376,11 +365,11 @@ function Card({ card, flow }: { card: FlowCard; flow: FlowContext }) {
       )}
     >
       {card.waiters.length === 0 ? (
-        <Branch branch={card.head} flow={flow} badge={badge} />
+        <Branch branch={card.head} flow={flow} />
       ) : (
         <FlowNode
           stops={card.waiters.map((waiter) => <WaiterStop key={waiter.task.runId} waiter={waiter} flow={flow} />)}
-          kids={[{ key: card.head.task.runId, y: STOP_Y, node: <Branch branch={card.head} flow={flow} badge={badge} /> }]}
+          kids={[{ key: card.head.task.runId, y: STOP_Y, node: <Branch branch={card.head} flow={flow} /> }]}
         />
       )}
     </article>
@@ -405,6 +394,7 @@ export function ActivityFlow({ cards, agents, home, requestsByProject, waitsByPr
         const index = indexByProject.get(card.projectId) ?? EMPTY_INDEX
         const flow: FlowContext = {
           projectId: card.projectId,
+          badge: global ? card.projectName : undefined,
           global,
           requests: requestsByProject.get(card.projectId) ?? EMPTY_REQUESTS,
           waits: waitsByProject.get(card.projectId) ?? EMPTY_WAITS,

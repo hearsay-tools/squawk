@@ -216,8 +216,8 @@ export interface WorkerLine {
 }
 
 export function workerLine(worker: ActivityWorker, ctx: NowContext, askText?: string): WorkerLine {
-  if (askText !== undefined && isLiveStatus(worker.status)) return { verb: 'Asks parent', tone: toneOf(worker), main: `“${askText}”`, asks: true }
   const box = workerBox(worker, ctx)
+  if (askText !== undefined && isLiveStatus(worker.status)) return { verb: 'Asks parent', tone: toneOf(worker), main: `“${askText}”`, asks: true, ...(box.since ? { since: box.since } : {}) }
   return { verb: box.verb, tone: box.tone, main: box.main, ...(box.mono ? { mono: true as const } : {}), ...(box.since ? { since: box.since } : {}) }
 }
 

@@ -155,5 +155,18 @@ describe('Activity sections', () => {
     renderView(TASKS, true)
     expect(cardOf('solo').querySelector('[data-slot="activity-project-badge"]')?.textContent).toBe('acme')
     expect(screen.getByRole('link', { name: 'Audit the docs' }).getAttribute('href')).toBe('/p/acme/tasks/solo')
+    // A nested task and a waiter stop are full task rows too.
+    expect(cardOf('epic').querySelectorAll('[data-slot="activity-flow-stop"] [data-slot="activity-project-badge"]')).toHaveLength(2)
+    expect(cardOf('wave').querySelectorAll('[data-slot="activity-flow-stop"] [data-slot="activity-project-badge"]')).toHaveLength(2)
+  })
+
+  it('counts a cancelled worker as cancelled, not as done', () => {
+    renderView([waiting('coord', 'Coordinate', { workers: [worker({ runId: 'live' }), worker({ runId: 'ok', status: RUN_STATUS.done, rung: 'done' }), worker({ runId: 'stopped', status: RUN_STATUS.cancelled, rung: 'cancelled' })] })])
+    expect(slot('activity-finished').textContent).toBe('1 done · 1 cancelled')
+  })
+
+  it('shows a 30-second window of bars when no task is on the view', () => {
+    render(<MemoryRouter><ActivityPulse flow={buildFlow([project()])} openRequests={0} inReview={1} tasksTo="/" /></MemoryRouter>)
+    expect(within(slot('activity-pulse-bars')).getByRole('img').getAttribute('aria-label')).toBe('0 tool calls by all agents in the last 30 s')
   })
 })

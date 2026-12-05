@@ -150,7 +150,7 @@ describe('GlobalActivityRoute', () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
-    expect(chip('Needs you')).toBe('1Needs you')
+    expect(chip('Needs you')).toBe('1Needs you1 task waits behind')
     expect(chip('Waiting outside')).toBe('0Waiting outside')
     // Two running tasks and two live workers, in one card each.
     expect(chip('Agents working')).toBe('4Agents workingon 2 lines of work')

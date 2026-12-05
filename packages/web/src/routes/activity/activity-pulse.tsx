@@ -45,12 +45,16 @@ function Cell({ chip, icon, count, label, sub, bump, quiet }: { chip: string; ic
   )
 }
 
+const EMPTY_RATE: readonly number[] = Array.from({ length: 30 }, () => 0)
+
 /** One bar for each of the last 30 seconds, as high as the tool calls every agent started in it. */
-function PulseBars({ rate }: { rate: readonly number[] }) {
+function PulseBars({ rate: counted }: { rate: readonly number[] }) {
+  // A view with no task has no buckets: the window is still 30 seconds, all empty.
+  const rate = counted.length > 0 ? counted : EMPTY_RATE
   const calls = rate.reduce((sum, n) => sum + n, 0)
   const peak = Math.max(4, ...rate)
   return (
-    <li data-slot="activity-pulse-bars" className="col-span-full flex min-w-0 flex-col justify-center gap-1 px-4 py-3 md:col-span-1 md:px-5">
+    <li data-slot="activity-pulse-bars" aria-live="off" className="col-span-full flex min-w-0 flex-col justify-center gap-1 px-4 py-3 md:col-span-1 md:px-5">
       <span role="img" aria-label={`${calls} tool ${plural(calls, 'call', 'calls')} by all agents in the last ${rate.length} s`} className="flex h-9 items-end gap-[3px]">
         {rate.map((n, second) => (
           <i
@@ -143,7 +147,7 @@ export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {
         />
         <Cell
           chip="Agents working"
-          icon={<span className={cn('inline-flex size-[12px] items-center justify-center', flow.agents > 0 && 'activity-pulse')} data-tone="running"><StatusDot tone="running" aria-hidden="true" /></span>}
+          icon={<span className={cn('inline-flex size-[12px] items-center justify-center', flow.agents > 0 && 'activity-pulse')} data-tone="running"><StatusDot tone={flow.agents > 0 ? 'running' : 'neutral'} shape={flow.agents > 0 ? 'filled' : 'ring'} aria-hidden="true" /></span>}
           count={flow.agents}
           label={plural(flow.agents, 'Agent working', 'Agents working')}
           sub={lines > 0 ? `on ${lines} ${plural(lines, 'line', 'lines')} of work` : undefined}

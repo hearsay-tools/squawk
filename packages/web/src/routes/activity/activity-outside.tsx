@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 
 import { LineText } from './activity-card'
 import type { BehindRecord, OutsideRecord } from './activity-flow-model'
-import { BehindRows, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
+import { BehindRows, OpenPeerLinks, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, passedChecks, type MotionState } from './activity-motion'
 import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-queue'
@@ -79,6 +79,7 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
         </span>
       </div>
       <LineText texts={lineTexts(record.runId, requests, index, waits)} />
+      <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="ml-6" />
       <BehindRows holderId={record.runId} projectId={record.projectId} behind={behind} requests={requests} waits={waits} index={index} ctx={ctx} global={global} />
     </article>
   )

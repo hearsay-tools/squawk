@@ -13,6 +13,7 @@ import { foldedWorkers, lineTexts, type PeerWait, type RunEntry } from './activi
 import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
 import { RunShape, TONE_INK } from './activity-tone'
 import { rootNow, type NowContext } from './now-box'
+import { PeerLinks } from './peer-links'
 
 /**
  * The parts the three Activity sections share (docs/areas/web-ui.md, "Activity view"): the task
@@ -26,7 +27,7 @@ export function activityTaskHref(projectId: string, runId: string, global: boole
     : `/tasks/${encodeURIComponent(runId)}`
 }
 
-const TITLE_LINK = 'hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:min-w-tap max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-tap pointer-coarse:items-center'
+const TITLE_LINK = 'hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:min-w-tap max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-tap pointer-coarse:min-w-tap pointer-coarse:items-center'
 
 /** A task's title as the link to its page. The global view is outside every project, so it uses
  *  the plain router. */
@@ -67,15 +68,38 @@ export function StateAge({ at, now, className }: { at: string | undefined; now: 
   )
 }
 
-/** The workers of a task that settled: "128 done · 3 failed". */
+/** The workers of a task that settled, by outcome: "128 done · 3 failed · 1 cancelled". */
 export function FinishedCount({ task, held }: { task: ActivityRun; held?: (runId: string) => boolean }) {
-  const { finished, failed } = foldedWorkers(task, held)
+  const { finished, failed, cancelled } = foldedWorkers(task, held)
   if (finished === 0) return null
+  const done = finished - failed - cancelled
+  const parts = [
+    done > 0 ? <span key="done" className="text-semantic-green">{done} done</span> : null,
+    failed > 0 ? <span key="failed" className="text-semantic-red">{failed} failed</span> : null,
+    cancelled > 0 ? <span key="cancelled">{cancelled} cancelled</span> : null,
+  ].filter((part) => part !== null)
   return (
     <span data-slot="activity-finished" className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-      <span className="text-semantic-green">{finished - failed} done</span>
-      {failed > 0 ? <span className="text-semantic-red"> · {failed} failed</span> : null}
+      {parts.map((part, at) => <React.Fragment key={part.key}>{at > 0 ? ' · ' : null}{part}</React.Fragment>)}
     </span>
+  )
+}
+
+const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
+
+/** The open peer requests a task sent and the peers it waits for, as text links to those tasks. */
+export function OpenPeerLinks({ runId, projectId, requests, waits, index, global, className }: { runId: string; projectId: string; requests: readonly ActivityRequest[]; waits: readonly PeerWait[]; index: ReadonlyMap<string, RunEntry>; global: boolean; className?: string }) {
+  return (
+    <PeerLinks
+      runId={runId}
+      requests={requests}
+      waits={waits}
+      index={index}
+      link={global ? RouterLink : Link}
+      pathOf={(target) => activityTaskHref(projectId, target, global)}
+      className={cn('flex flex-col gap-0.5', className)}
+      linkClassName={PEER_LINK}
+    />
   )
 }
 
@@ -94,7 +118,7 @@ export interface BehindRowsProps {
 
 /**
  * The tasks that wait behind a held row, each as one line: its status shape, its title, what it
- * waits for and for how long. A task that also has agents at work says where its full row is.
+ * waits for and for how long. A task whose full row is somewhere else says where.
  */
 export function BehindRows({ holderId, projectId, behind, requests, waits, index, ctx, global }: BehindRowsProps) {
   const [open, setOpen] = React.useState(false)
@@ -118,7 +142,7 @@ export function BehindRows({ holderId, projectId, behind, requests, waits, index
               <RunShape run={task} role="root" />
               <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
               {placed ? (
-                <span className="shrink-0">· shown under Agents at work</span>
+                <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'has its own row'}</span>
               ) : (
                 <>
                   <span className="min-w-0 md:truncate">

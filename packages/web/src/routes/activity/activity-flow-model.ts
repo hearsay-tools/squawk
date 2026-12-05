@@ -32,10 +32,11 @@ export interface FlowCard {
   head: FlowBranch
 }
 
-/** A task that waits behind a held row. `placed`: its full row is under Agents at work. */
+/** A task that waits behind a held row. `placed`: its full row is somewhere else, under Agents at
+ *  work (`work`) or as a row of its own (`row`). */
 export interface BehindRecord {
   task: ActivityRun
-  placed: boolean
+  placed: false | 'work' | 'row'
 }
 
 export interface OutsideRecord {
@@ -54,7 +55,7 @@ export interface ActivityFlow {
   behind: Map<string, BehindRecord[]>
   /** The index of the card that draws each root in full. */
   home: Map<string, number>
-  /** Roots and workers that run a turn now. */
+  /** Roots, workers and native subagents that run now. */
   agents: number
   /** Tool calls started per second by every root and worker, oldest first. */
   rate: number[]
@@ -68,9 +69,17 @@ export function workerRows(task: ActivityRun, held: (runId: string) => boolean =
 
 const isRunning = (run: Pick<ActivityRun, 'status' | 'rung'>) => isLiveStatus(run.status) && run.rung === 'running'
 
+/** The native subagents a live run waits for that still run. */
+const subagentsOf = (run: Pick<ActivityRun, 'status' | 'wait'>) => (isLiveStatus(run.status) && run.wait?.kind === 'subagents' ? run.wait.detail.running : 0)
+
+/** The agents of one task that run now: the task, its workers and their native subagents. */
+export function agentsOf(task: ActivityRun): number {
+  return [task, ...task.workers].reduce((sum, run) => sum + (isRunning(run) ? 1 : 0) + subagentsOf(run), 0)
+}
+
 /** The task holds work itself: it runs, its native subagents run, or it has worker rows. */
 function holdsWork(task: ActivityRun): boolean {
-  return isRunning(task) || (isLiveStatus(task.status) && task.wait?.kind === 'subagents') || workerRows(task).length > 0
+  return isRunning(task) || subagentsOf(task) > 0 || workerRows(task).length > 0
 }
 
 /** The root tasks a live task waits for: its named peers, and the tasks that owe it a reply. */
@@ -121,7 +130,7 @@ function waitersBehind(holderId: string, waitersOf: ReadonlyMap<string, Activity
     for (const waiter of waitersOf.get(queue[at]!) ?? []) {
       if (seen.has(waiter.runId) || isAttentionTask(waiter)) continue
       seen.add(waiter.runId)
-      behind.push({ task: waiter, placed: forest.has(waiter.runId) })
+      behind.push({ task: waiter, placed: forest.has(waiter.runId) ? 'work' : false })
       queue.push(waiter.runId)
     }
   }
@@ -140,6 +149,16 @@ function reverseEdges(tasks: readonly ActivityRun[], awaited: ReadonlyMap<string
   return waitersOf
 }
 
+/** The root tasks with an open peer request to `holderId`, the ones that need you left out. */
+function requestSenders(holderId: string, project: ActivityProject, roots: ReadonlyMap<string, ActivityRun>): ActivityRun[] {
+  const senders = new Map<string, ActivityRun>()
+  for (const request of project.requests) {
+    const sender = roots.get(request.senderRunId)
+    if (request.recipientRunId === holderId && sender && sender.runId !== holderId && !isAttentionTask(sender)) senders.set(sender.runId, sender)
+  }
+  return [...senders.values()]
+}
+
 /** The held rows of one project and who waits behind each. A waiting task with no agent is a row
  *  of its own only when no row on the view holds what it waits for. */
 function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<string, BehindRecord[]>): ActivityRun[] {
@@ -149,8 +168,15 @@ function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<str
   const listed = new Set<string>()
   const record = (holder: ActivityRun) => {
     const waiters = waitersBehind(holder.runId, waitersOf, graph.forest)
+    const direct = waiters.length
+    // A task with an open request to the holder waits for its reply, but does other things too:
+    // it keeps its own row, and the holder's list points to it.
+    for (const sender of requestSenders(holder.runId, project, graph.roots)) {
+      if (waiters.some((entry) => entry.task.runId === sender.runId)) continue
+      waiters.push({ task: sender, placed: graph.forest.has(sender.runId) ? 'work' : 'row' })
+    }
     if (waiters.length > 0) behind.set(holder.runId, waiters)
-    for (const waiter of waiters) listed.add(waiter.task.runId)
+    for (const waiter of waiters.slice(0, direct)) listed.add(waiter.task.runId)
   }
   for (const task of project.tasks) if (isAttentionTask(task)) record(task)
   for (const holder of holders) record(holder)
@@ -248,10 +274,8 @@ export function buildFlow(projects: readonly ActivityProject[]): ActivityFlow {
     }
     flow.cards.push(...projectCards(project, graph))
     for (const task of project.tasks) {
-      for (const run of [task, ...task.workers]) {
-        if (isRunning(run)) flow.agents += 1
-        addRate(flow.rate, run.rate)
-      }
+      flow.agents += agentsOf(task)
+      for (const run of [task, ...task.workers]) addRate(flow.rate, run.rate)
     }
   }
   const index = (branch: FlowBranch, at: number) => {

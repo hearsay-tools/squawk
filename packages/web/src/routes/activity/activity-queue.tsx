@@ -9,13 +9,12 @@ import { cn } from '@/lib/utils'
 
 import { ActivityWorkers, LineText } from './activity-card'
 import type { BehindRecord } from './activity-flow-model'
-import { activityTaskHref, BehindRows, ProjectBadge } from './activity-flow-parts'
+import { activityTaskHref, BehindRows, OpenPeerLinks, ProjectBadge } from './activity-flow-parts'
 import { fullTimeOf, since, span } from './activity-format'
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
 import { groupByProject, type DecisionKind, type DecisionRecord } from './activity-queue-model'
 import { RunShape, TONE_INK } from './activity-tone'
-import { PeerLinks } from './peer-links'
 
 /**
  * Top-tier Attention queue for Live Activity (hearsay-tools/squawk#4376): human-blocking
@@ -32,7 +31,6 @@ const LEFT_ACCENT: Record<DecisionKind, string> = {
   failed: 'border-l-danger',
 }
 
-export const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
 
 export const EMPTY_REQUESTS: readonly ActivityRequest[] = []
 export const EMPTY_WAITS: readonly PeerWait[] = []
@@ -213,16 +211,7 @@ function DecisionRow({
           {record.blockingReason}
         </p>
         {meta ? <p className="text-xs text-muted-foreground">{meta}</p> : null}
-        <PeerLinks
-          runId={record.runId}
-          requests={requests}
-          waits={waits}
-          index={index}
-          link={global ? RouterLink : Link}
-          pathOf={(runId) => activityTaskHref(record.projectId, runId, global)}
-          className="mt-1 flex flex-col gap-0.5"
-          linkClassName={PEER_LINK}
-        />
+        <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="mt-1" />
       </div>
       <div className="flex items-center gap-2 max-md:w-full">
         <DecisionAction record={record} href={href} global={global} selected={selected} onTriage={onTriage} />

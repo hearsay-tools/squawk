@@ -2,7 +2,7 @@ import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activi
 import { describe, expect, it } from 'vitest'
 
 import { buildFlow, type FlowBranch } from './activity-flow-model'
-import { ACTIVITY_WAIT_KIND, iso, project, rate, run, RUN_STATUS, worker } from './activity.testkit'
+import { ACTIVITY_WAIT_KIND, iso, project, rate, request, run, RUN_STATUS, worker } from './activity.testkit'
 
 const waitsFor = (runId: string, ...peerRunIds: string[]): ActivityRun =>
   run({ runId, status: RUN_STATUS.waiting, rung: 'waiting-on-workers', wait: { kind: ACTIVITY_WAIT_KIND.peers, since: iso(-60_000), deadline: iso(600_000), detail: { peerRunIds } } })
@@ -70,7 +70,7 @@ describe('buildFlow', () => {
     const busy = { ...coordinator('busy', 'w1'), wait: { kind: ACTIVITY_WAIT_KIND.peers, since: iso(0), deadline: iso(1), detail: { peerRunIds: ['ask'] } } } satisfies ActivityRun
     const flow = flowOf(asks('ask'), waitsFor('idle', 'ask'), busy)
     expect(flow.attention.map((item) => item.runId)).toEqual(['ask'])
-    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'idle' }), placed: false }, { task: expect.objectContaining({ runId: 'busy' }), placed: true }])
+    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'idle' }), placed: false }, { task: expect.objectContaining({ runId: 'busy' }), placed: 'work' }])
     expect(cardsOf(flow)).toEqual(['busy'])
     expect(flow.outside).toEqual([])
   })
@@ -101,6 +101,24 @@ describe('buildFlow', () => {
     )
     expect(flow.agents).toBe(2)
     expect(flow.rate.slice(-2)).toEqual([1, 5])
+  })
+
+  it('counts running native subagents as agents, and a subagent wait with none left waits outside', () => {
+    const parked = (runId: string, running: number): ActivityRun =>
+      run({ runId, status: RUN_STATUS.waiting, rung: 'waiting-on-workers', wait: { kind: ACTIVITY_WAIT_KIND.subagents, since: iso(-60_000), deadline: iso(600_000), detail: { running } } })
+    const flow = flowOf(parked('busy', 2), parked('empty', 0))
+    expect(flow.agents).toBe(2)
+    expect(cardsOf(flow)).toEqual(['busy'])
+    expect(flow.outside.map((row) => row.runId)).toEqual(['empty'])
+  })
+
+  it('points from a held row to the tasks with an open request to it, and they keep their own rows', () => {
+    const tasks = [asks('ask'), run({ runId: 'runner' }), ciWait('pr')]
+    const requests = [request({ senderRunId: 'runner', recipientRunId: 'ask' }), request({ senderRunId: 'pr', recipientRunId: 'ask' })]
+    const flow = buildFlow([project({ tasks, requests })])
+    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'runner' }), placed: 'work' }, { task: expect.objectContaining({ runId: 'pr' }), placed: 'row' }])
+    expect(cardsOf(flow)).toEqual(['runner'])
+    expect(flow.outside.map((row) => row.runId)).toEqual(['pr'])
   })
 
   it('keeps linked cards next to each other', () => {
