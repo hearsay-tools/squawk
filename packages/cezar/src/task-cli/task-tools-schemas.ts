@@ -241,6 +241,19 @@ export function isTaskToolErrorPayload(value: unknown): value is TaskToolErrorPa
   );
 }
 
+export function sharedStartOptions(args: Pick<z.output<typeof sessionTaskStartInputSchema>, 'task' | 'requestId' | 'workflow' | 'skill' | 'runner' | 'model' | 'effort' | 'workspace'>) {
+  return {
+    task: args.task,
+    requestId: args.requestId,
+    workflow: args.workflow,
+    skill: args.skill,
+    runner: args.runner,
+    model: args.model,
+    effort: args.effort,
+    workspace: args.workspace,
+  };
+}
+
 export function formatStartResult(started: StartTaskResult, project?: string) {
   return {
     id: started.id,

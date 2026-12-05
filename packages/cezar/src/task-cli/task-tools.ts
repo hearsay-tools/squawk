@@ -69,6 +69,7 @@ import {
   SHARED_RESULT_PROPS,
   SHARED_SEND_PROPS,
   SHARED_START_PROPS,
+  sharedStartOptions,
   TASK_ID_PROP,
   TASK_TEXT_MAX_CHARS,
   TASK_WAIT_HTTP_MAX_IDS,
@@ -78,6 +79,7 @@ import {
 import {
   DEFAULT_WAIT_FOR,
   DEFAULT_WAIT_MODE,
+  parkedWaitFields,
   TASK_WAIT_PARKED_MESSAGE,
   type WaitEntry,
 } from './watch.ts';
@@ -213,16 +215,9 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
       const args = operatorTaskStartInputSchema.parse(rawArgs ?? {});
       const cockpit = await resolveOperatorCockpit(args.project, ctx);
       const started = await startTask(cockpit, {
-        task: args.task,
-        requestId: args.requestId,
-        workflow: args.workflow,
-        skill: args.skill,
-        runner: args.runner,
-        model: args.model,
-        effort: args.effort,
+        ...sharedStartOptions(args),
         autonomous: args.autonomous,
         worktree: args.worktree,
-        workspace: args.workspace,
         allowWorkers: args.allowWorkers,
         allowMessaging: args.allowMessaging,
         archiveWhenDone: args.archiveWhenDone,
@@ -555,14 +550,7 @@ export function createSessionTaskStartTool(options: SessionTaskToolOptions = {})
     disabled: () => ({ code: 'denied_scope', error: 'Worker scope denied' }),
     run: async (cockpit, args, signal) => {
       const started = await startTask(cockpit, {
-        task: args.task,
-        requestId: args.requestId,
-        workflow: args.workflow,
-        skill: args.skill,
-        runner: args.runner,
-        model: args.model,
-        effort: args.effort,
-        workspace: args.workspace,
+        ...sharedStartOptions(args),
         baseline: args.baseline,
         ...(args.context !== undefined ? { context: { text: args.context } } : {}),
         signal,
@@ -615,12 +603,7 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
         return {
           done: !waited.timedOut && !waited.parked,
           timedOut: waited.timedOut,
-          ...(waited.parked ? {
-            parked: true as const,
-            ...(waited.waitId !== undefined ? { waitId: waited.waitId } : {}),
-            ...(waited.deadline !== undefined ? { deadline: waited.deadline } : {}),
-            ...(waited.deduplicated ? { deduplicated: true as const } : {}),
-          } : {}),
+          ...parkedWaitFields(waited),
           for: waited.for,
           mode,
           runs: waited.runs,

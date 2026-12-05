@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { waitPartDescribers, settled, inputsFor, parentWithWorker, sessionOf, prompted, workerWake, conversingParent, parkedOn, workerWaits, observeAdmissionRetries, retryAtOnce, delivered, retryClock, expectAdmissionRetryCleared, idleClock, fireTimer, turnEnds, waitOfKind } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, settled, inputsFor, parentWithWorker, sessionOf, prompted, workerWake, conversingParent, parentTurn, parkedOn, workerWaits, observeAdmissionRetries, retryAtOnce, delivered, retryClock, expectAdmissionRetryCleared, idleClock, fireTimer, turnEnds, waitOfKind } from './waits-parity-fixture.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { WAKE_RETRY_BACKOFF } from '../core/retry-backoff.ts';
 import { MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE } from './run.ts';
@@ -63,7 +63,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       const f = await conversingParent(runner);
       const failure = persistentWakeFailure(root, runner, { opening, unread: true });
       manager.registerTaskWait(f.p.id, { ids: [f.w.id], timeoutSeconds: 600 }, 'task_wait');
-      await until(() => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, 'wait on worker', () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       sessionOf(f.p.id).end();
       await until(() => !manager.isActive(f.p.id));
       return { ...f, failure };
@@ -120,7 +120,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     it(`${runner} U14i an idle close while a message waits for admission charges no failed delivery, and the next admission delivers it`, async () => {
       const f = await conversingParent(runner);
       manager.registerTaskWait(f.p.id, { ids: [f.w.id], timeoutSeconds: 600 }, 'task_wait');
-      await until(() => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, 'wait on worker', () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       expect(manager.isActive(f.p.id)).toBe(true);
       // Every slot is taken: the scheduler refuses the message's wake admission.
       const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
@@ -170,7 +170,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     async function restartLegacyParked(legacy: (wait: TaskWaitEntry) => Record<string, unknown>, inputs: (parentId: string, workerId: string, wait: TaskWaitEntry) => unknown[], completion = false) {
       const { p, w } = await parentWithWorker(runner);
       manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
-      await until(() => parkedOn(p.id, workerWaits(p.id)[0]));
+      await parentTurn(p.id, 'wait on worker', () => parkedOn(p.id, workerWaits(p.id)[0]));
       const wait = workerWaits(p.id)[0]!;
       if (wait.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${wait.kind}`);
       store.persistence.flush();

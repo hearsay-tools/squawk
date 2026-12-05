@@ -38,7 +38,7 @@ import {
   waitForTasks,
   workerParent,
 } from './operations.ts';
-import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, readLog, type WaitFor, type WaitMode } from './watch.ts';
+import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, parkedWaitFields, readLog, type WaitFor, type WaitMode } from './watch.ts';
 
 /**
  * `cez task` — start, watch and steer cockpit tasks from a terminal or a bot (#504, spec
@@ -570,14 +570,7 @@ function startToggles(values: Values) {
 type Printer = (value: unknown) => void;
 
 function parkedFields(waited: Awaited<ReturnType<typeof waitForTasks>>) {
-  if (!waited.parked) return {};
-  return {
-    parked: true as const,
-    ...(waited.waitId !== undefined ? { waitId: waited.waitId } : {}),
-    ...(waited.deadline !== undefined ? { deadline: waited.deadline } : {}),
-    ...(waited.deduplicated ? { deduplicated: true as const } : {}),
-    ...(waited.message !== undefined ? { message: waited.message } : {}),
-  };
+  return parkedWaitFields(waited, { includeMessage: true });
 }
 
 async function readStartContext(io: TaskIo, values: Values, task: string): Promise<{ text: string } | undefined> {

@@ -77,6 +77,17 @@ export interface WaitResult {
 
 export const TASK_WAIT_PARKED_MESSAGE = 'Wait registered and parked. End your turn now; Squawk will wake you when it resolves or its deadline passes.';
 
+export function parkedWaitFields(waited: WaitResult, options: { includeMessage?: boolean } = {}) {
+  if (!waited.parked) return {};
+  return {
+    parked: true as const,
+    ...(waited.waitId !== undefined ? { waitId: waited.waitId } : {}),
+    ...(waited.deadline !== undefined ? { deadline: waited.deadline } : {}),
+    ...(waited.deduplicated ? { deduplicated: true as const } : {}),
+    ...(options.includeMessage && waited.message !== undefined ? { message: waited.message } : {}),
+  };
+}
+
 function entryFor(id: string, run: RunSummary | undefined): WaitEntry {
   if (!run) return { id, status: 'missing', matched: false };
   return {
