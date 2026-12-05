@@ -1203,124 +1203,17 @@ describe('groupCommitRuns', () => {
   })
 })
 
-async function selectProjectBoard(label: string) {
-  Element.prototype.scrollIntoView = vi.fn()
-  Element.prototype.hasPointerCapture = vi.fn(() => false)
-  const trigger = await screen.findByRole('combobox', { name: 'Project board' })
-  fireEvent.keyDown(trigger, { key: 'Enter' })
-  fireEvent.click(await screen.findByRole('option', { name: label }))
-  return trigger
-}
-
-describe('issue assignee and board controls', () => {
-  const filteredData = { ...GITHUB, viewerLogin: 'alice', projects: [{ id: 'P1', title: 'Delivery', url: 'https://github.com/users/acme/projects/1' }], issues: [
-    { ...ISSUE_142, assignees: ['alice'], projectIds: ['P1'] },
-    { ...ISSUE_139, assignees: ['bob'], projectIds: [] },
-  ] }
-
-  it('composes Assigned to me with the board and search, then clears every filter', async () => {
-    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(filteredData) })
-    renderAt('/github')
-    fireEvent.click(await screen.findByRole('button', { name: 'Assigned to me' }))
-    expect(rows().map(r => r.textContent).join()).toContain(ISSUE_142.title)
-    expect(rows().map(r => r.textContent).join()).not.toContain(ISSUE_139.title)
-    expect(screen.queryByText('Project board')).toBeNull()
-    await selectProjectBoard('Delivery')
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search issues' }), { target: { value: 'no match' } })
-    expect(rows()).toHaveLength(0)
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    // The emptied list unmounted its virtualizer (hearsay-tools/cezarion#1183); the remount sizes its viewport on the
-    // next ResizeObserver tick, which a browser delivers before paint.
-    await waitFor(() => expect(rows()).toHaveLength(2))
-  })
-  it('marks Assigned to me active only when the viewer is the sole assignee, including manual selection', async () => {
-    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(filteredData) })
-    renderAt('/github')
-    const me = await screen.findByRole('button', { name: 'Assigned to me' })
-    expect(me.getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(screen.getByRole('button', { name: 'Assignee' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'alice' }))
-    expect(me.getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'bob' }))
-    expect(me.getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'bob' }))
-    expect(me.getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'alice' }))
-    expect(me.getAttribute('aria-pressed')).toBe('false')
-  })
-  it('keeps issue filters off the PR list when changing tabs', async () => {
-    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(filteredData) })
-    renderAt('/github')
-    fireEvent.click(await screen.findByRole('button', { name: 'Assigned to me' }))
-    fireEvent.click(screen.getByRole('link', { name: /Pull requests ·/ }))
-    await waitFor(() => expect(rows()).toHaveLength(1))
-    expect(screen.queryByRole('button', { name: 'Assigned to me' })).toBeNull()
-    expect(rows()[0]?.textContent).toContain(PR_137.title)
-  })
-})
-
-it('selects multiple assignees and retains filter chrome during refresh', async () => {
-  let finish!: (response: Response) => void
-  const data = { ...GITHUB, viewerLogin: 'alice', projects: [], issues: [
-    { ...ISSUE_142, assignees: ['alice'] }, { ...ISSUE_139, assignees: ['bob'] },
-  ] }
-  stubFetch({
-    'GET /api/v1/github?limit=50': () => jsonResponse(data),
-    'GET /api/v1/github?limit=50&refresh=1': () => new Promise(resolve => { finish = resolve }),
-  })
+it('gives issues and pull requests the same narrows: the search box and Labels', async () => {
+  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, viewerLogin: 'alice',
+    projects: [{ id: 'P1', title: 'Delivery', url: 'https://github.com/users/acme/projects/1' }] }) })
   renderAt('/github')
-  fireEvent.click(await screen.findByRole('button', { name: 'Assignee' }))
-  fireEvent.click(screen.getByRole('checkbox', { name: 'alice' }))
-  expect(rows()).toHaveLength(1)
-  fireEvent.click(screen.getByRole('checkbox', { name: 'bob' }))
-  expect(rows()).toHaveLength(2)
-  fireEvent.keyDown(screen.getByRole('checkbox', { name: 'bob' }), { key: 'Escape' })
-  fireEvent.click(screen.getByTitle('Refresh from GitHub'))
-  await waitFor(() => expect(finish).toBeTypeOf('function'))
-  expect(screen.getByRole('button', { name: 'Assignee · 2' })).toBeTruthy()
-  expect(rows()).toHaveLength(2)
-  await act(async () => finish(jsonResponse(data)))
-  expect(screen.getByRole('button', { name: 'Assignee · 2' })).toBeTruthy()
-})
-
-it('keeps legacy metadata usable with disabled personal filtering and no board picker', async () => {
-  stubFetch()
-  renderAt('/github')
-  const me = await screen.findByRole('button', { name: 'Assigned to me' })
-  expect((me as HTMLButtonElement).disabled).toBe(true)
-  expect(screen.queryByRole('combobox', { name: 'Project board' })).toBeNull()
-  expect(rows()).toHaveLength(2)
-})
-
-it('renders a disabled No boards picker on the filter row when projects is empty', async () => {
-  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, viewerLogin: 'alice', projects: [] }) })
-  renderAt('/github')
-  const picker = await screen.findByRole('combobox', { name: 'Project board' }) as HTMLButtonElement
-  expect(picker.disabled).toBe(true)
-  expect(picker.textContent).toContain('No boards')
-  expect(screen.queryByText('No linked project boards.')).toBeNull()
-})
-
-it.each([[], undefined])('does not restore a stale board selection after refresh returns projects=%j', async projects => {
-  const boardData = { ...GITHUB, projects: [{ id: 'P1', title: 'Delivery', url: 'https://github.com/users/acme/projects/1' }], issues: [
-    { ...ISSUE_142, projectIds: ['P1'] }, { ...ISSUE_139, projectIds: [] },
-  ] }
-  let refreshes = 0
-  stubFetch({
-    'GET /api/v1/github?limit=50': () => jsonResponse(boardData),
-    'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(++refreshes === 1 ? { ...boardData, projects } : boardData),
-  })
-  renderAt('/github')
-  await selectProjectBoard('Delivery')
-  expect(rows()).toHaveLength(1)
-  fireEvent.click(screen.getByTitle('Refresh from GitHub'))
+  const narrows = () => [...document.querySelectorAll('[data-slot="gh-filter-toolbar"] :is(input, button, [role="combobox"])')]
+    .map((control) => control.getAttribute('data-slot'))
   await waitFor(() => expect(rows()).toHaveLength(2))
-  expect(screen.getByRole('button', { name: 'Clear filters' }).hasAttribute('disabled')).toBe(true)
-  await waitFor(() => expect((screen.getByTitle('Refresh from GitHub') as HTMLButtonElement).disabled).toBe(false))
-  fireEvent.click(screen.getByTitle('Refresh from GitHub'))
-  const picker = await screen.findByRole('combobox', { name: 'Project board' })
-  expect(picker.getAttribute('data-value')).toBe('')
-  expect(rows()).toHaveLength(2)
+  expect(narrows()).toEqual(['gh-search', 'gh-label-filter', 'gh-clear-filters'])
+  fireEvent.click(screen.getByRole('link', { name: /Pull requests ·/ }))
+  await waitFor(() => expect(rows()).toHaveLength(1))
+  expect(narrows()).toEqual(['gh-search', 'gh-label-filter', 'gh-clear-filters'])
 })
 
 it('keeps passing checks with unknown requirements blocked', async () => {
@@ -1346,35 +1239,6 @@ it('wraps each list row in one item that carries the divider (hearsay-tools/ceza
   // The item itself says whether it draws a divider.
   expect(items.map((item) => item?.getAttribute('role'))).toEqual(['listitem', 'listitem', 'listitem'])
   expect(items.map((item) => item?.hasAttribute('data-divided'))).toEqual([false, true, true])
-})
-
-it.each(['ready', 'unavailable', 'network'] as const)('keeps the board filter and unknown rows while project metadata refreshes, then settles as %s', async state => {
-  const generation = '00000000-0000-4000-8000-000000000662'
-  const boardData = { ...GITHUB, projects: [{ id: 'P1', title: 'Delivery', url: 'https://github.com/orgs/acme/projects/1' }], issues: [
-    { ...ISSUE_142, projectIds: ['P1'] }, { ...ISSUE_139, projectIds: [] },
-  ] }
-  let finish!: (value: Response) => void
-  stubFetch({
-    'GET /api/v1/github?limit=50': () => jsonResponse(boardData),
-    'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse({ ...boardData, projectsState: 'refreshing', projectsGeneration: generation,
-      issues: [boardData.issues[0], { ...ISSUE_139 }] }),
-    [`GET /api/v1/github/projects?generation=${generation}`]: () => new Promise<Response>(resolve => { finish = resolve }),
-  })
-  renderAt('/github')
-  const picker = await selectProjectBoard('Delivery')
-  expect(rows()).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  await screen.findByText(/Refreshing project boards/)
-  expect(picker.getAttribute('data-value')).toBe('P1')
-  expect(rows()).toHaveLength(2)
-  await waitFor(() => expect(finish).toBeTypeOf('function'))
-  finish(state === 'network' ? new Response('offline', { status: 503 }) : jsonResponse(state === 'ready'
-    ? { generation, state, projects: boardData.projects, membership: { 142: ['P1'], 139: [] } }
-    : { generation, state, reason: 'Project lookup failed.' }))
-  await waitFor(() => expect(screen.queryByText(/Refreshing project boards/)).toBeNull())
-  expect(picker.getAttribute('data-value')).toBe('P1')
-  expect(rows()).toHaveLength(state === 'ready' ? 1 : 2)
-  if (state !== 'ready') expect(screen.getByText(/Previous memberships are shown/)).toBeTruthy()
 })
 
 describe('deep links to items outside the open list (#692)', () => {

@@ -39,7 +39,8 @@ describe('Git page headings at the review viewports', () => {
     },
     {
       name: 'GitHub',
-      title: 'GitHub',
+      // The title names the list on screen at every width.
+      title: 'Issues · All open',
       path: '/github',
       header: '[data-slot="gh-masthead"]',
       context: '[data-slot="gh-repo"]',
@@ -104,10 +105,8 @@ describe('Git page headings at the review viewports', () => {
           }
 
           expect(facts.light).toBe(theme === 'light')
-          // The desktop GitHub title names the list on screen (#622 board); a phone keeps "GitHub".
-          const title = page.name === 'GitHub' && viewport !== PHONE ? 'Issues · All open' : page.title
-          if (typeof title === 'string') expect(facts.routeTitleText).toBe(title)
-          else expect(facts.routeTitleText).toMatch(title)
+          if (typeof page.title === 'string') expect(facts.routeTitleText).toBe(page.title)
+          else expect(facts.routeTitleText).toMatch(page.title)
           expect(facts.routeTitleTag).toBe('H1')
           expect(facts.routeTitleAriaHidden).toBeNull()
           expect(browser.snapshot()).toContain(page.name)

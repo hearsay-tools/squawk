@@ -94,20 +94,18 @@ describe('labelChipStyle', () => {
   })
 })
 
-describe('issue assignment and project filters', () => {
+describe('the assignee predicate', () => {
   const rows = [
-    item({ number: 1, title: 'Fix login', labels: ['bug'], assignees: ['Alice'], projectIds: ['P1'] }),
-    item({ number: 2, title: 'Fix logout', labels: ['bug'], assignees: ['bob'], projectIds: ['P2'] }),
-    item({ number: 3, title: 'Docs', assignees: [], projectIds: [] }),
+    item({ number: 1, title: 'Fix login', labels: ['bug'], assignees: ['Alice'] }),
+    item({ number: 2, title: 'Fix logout', labels: ['bug'], assignees: ['bob'] }),
+    item({ number: 3, title: 'Docs', assignees: [] }),
     item({ number: 4, title: 'Legacy' }),
   ]
   it('matches any selected login case-insensitively, excluding unassigned and legacy rows', () => {
     expect(filterGithubItems(rows, { assignees: ['alice', 'BOB'] }).map(i => i.number)).toEqual([1, 2])
   })
-  it('ANDs project membership with assignees, labels and search', () => {
-    expect(filterGithubItems(rows, { assignees: ['alice', 'bob'], projectId: 'P2', labels: ['bug'], query: 'fix' }).map(i => i.number)).toEqual([2])
-    expect(filterGithubItems(rows, { projectId: 'missing' }).map(i => i.number)).toEqual([4])
-    expect(filterGithubItems(rows, { projectId: 'P1', query: 'docs' })).toEqual([])
+  it('ANDs assignees with labels and search', () => {
+    expect(filterGithubItems(rows, { assignees: ['alice', 'bob'], labels: ['bug'], query: 'logout' }).map(i => i.number)).toEqual([2])
   })
   it('keeps legacy and unassigned rows with no filters', () => {
     expect(filterGithubItems(rows)).toEqual(rows)

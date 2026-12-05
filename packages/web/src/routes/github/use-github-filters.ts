@@ -27,9 +27,9 @@ export type GithubSidebarFilter = ReturnType<typeof useGithubSidebarFilter>
 
 /** The sidebar list's state (#622) lives in the URL: `?filter=` names one of the view's filters.
  *  Absent = the legacy unfiltered list; present (even `all`) also means "the list, not the phone's
- *  filter screen, and not the remembered-tab redirect". The list narrows (`q`, `label`, `assignee`,
- *  `board`, hearsay-tools/squawk#4390) live there too and mean the same. One writer serves every
- *  key, so writes made in one render compose. */
+ *  filter screen, and not the remembered-tab redirect". The list narrows (`q`, `label`,
+ *  hearsay-tools/squawk#4390) live there too and mean the same. One writer serves every key, so
+ *  writes made in one render compose. */
 export function useGithubFilterParam(view: GithubView) {
   const [searchParams, writeSearchParams] = useSearchParamsWriter()
   const rawFilterParam = searchParams.get('filter')
@@ -44,14 +44,8 @@ export function useGithubFilterParam(view: GithubView) {
   const narrows = githubListNarrows(searchParams)
   const url = useMemo(() => {
     const params = new URLSearchParams(narrows)
-    return {
-      query: params.get('q') ?? '',
-      labels: params.getAll('label'),
-      // Assignee and board narrow issues only; on pull requests the URL's values do nothing.
-      assignees: view === 'issues' ? params.getAll('assignee') : [],
-      board: view === 'issues' ? params.get('board') ?? '' : '',
-    }
-  }, [narrows, view])
+    return { query: params.get('q') ?? '', labels: params.getAll('label') }
+  }, [narrows])
   // A list the URL names stays named: removing its last narrow leaves `?filter=all`, never the
   // bare `/github`, which means the phone's filter screen or the remembered-tab redirect.
   const writeNarrows = useCallback((update: SearchParamsUpdate) => writeSearchParams((current) => {
@@ -73,50 +67,30 @@ function setAll(key: string, values: readonly string[]): SearchParamsUpdate {
   }
 }
 
-/** List filtering (#gh-filter): free-text search (by #id or any text), a label narrow and, on
- *  issues, the assignee and board narrows. Each one is read from the URL and written back to it. */
-export function useGithubListFilters(
-  view: GithubView,
-  gh: GithubData | undefined,
-  { rawFilterParam, filter, activeFilter, setFilterParam, narrows, url, writeNarrows }: GithubFilterParam,
-) {
+/** List filtering (#gh-filter): free-text search (by #id or any text) and a label narrow, the same
+ *  two on issues and pull requests. Each is read from the URL and written back to it. Whose work
+ *  a list shows is the sidebar filter's question (`useGithubSidebarFilter`), never a narrow's. */
+export function useGithubListFilters({ rawFilterParam, filter, narrows, url, writeNarrows }: GithubFilterParam) {
   // The bare entry (no list key) is another screen: the phone's filter screen or the redirect.
   const search = useGithubQueryParam(url.query, rawFilterParam !== null || narrows !== '', writeNarrows)
   const { query, setQuery } = search
   const labelFilter = url.labels
-  const assigneeFilter = url.assignees
   const setLabelFilter = (next: readonly string[]) => writeNarrows(setAll('label', next))
-  const { setProjectFilter, activeProject } = useGithubBoardFilter(gh, url.board, writeNarrows)
-  // `?filter=assigned` is the sidebar's "Assigned to me": the viewer as the one selected assignee,
-  // in the same predicate the Assignees control drives. Without a known login it cannot be applied
-  // (the gate below says so) rather than silently showing everything.
-  const isAssignedFilter = view === 'issues' && activeFilter === 'assigned'
-  const effectiveAssignees = isAssignedFilter ? (gh?.viewerLogin ? [gh.viewerLogin] : []) : assigneeFilter
-  const changeAssignees = (next: string[]) => {
-    writeNarrows(setAll('assignee', next))
-    // Editing the selection by hand leaves the preset: the URL stops claiming "assigned".
-    if (isAssignedFilter) setFilterParam('all')
-  }
+  // A text or label narrow: it enables Clear filters, and under one the next page waits for the
+  // user's Load more (`useGithubListPaging`).
+  const narrowing = query.trim() !== '' || labelFilter.length > 0
+  // The narrows go; the sidebar filter stays, because the list on screen is not a narrow.
   const clearFilters = () => {
     search.clear()
     writeNarrows((current) => {
       const next = new URLSearchParams(current)
       for (const key of GITHUB_NARROW_KEYS) next.delete(key)
-      if (filter !== null && filter !== 'all') next.set('filter', 'all')
       return next
     })
   }
-  // Any narrow at all, the sidebar's presets included: it enables Clear filters and picks the
-  // empty list's wording.
-  const filtering = query.trim() !== '' || labelFilter.length > 0 || (view === 'issues' && (effectiveAssignees.length > 0 || activeProject !== '')) || (filter !== null && filter !== 'all')
-  // A text, label, assignee or board narrow, presets excluded: under one the next page waits for
-  // the user's Load more (`useGithubListPaging`).
-  const narrowing = query.trim() !== '' || labelFilter.length > 0
-    || (view === 'issues' && ((!isAssignedFilter && assigneeFilter.length > 0) || activeProject !== ''))
-  return {
-    query, setQuery, labelFilter, setLabelFilter, setProjectFilter, activeProject,
-    isAssignedFilter, effectiveAssignees, changeAssignees, clearFilters, filtering, narrowing,
-  }
+  // Any narrow at all, the sidebar's filters included: it picks the empty list's wording.
+  const filtering = narrowing || (filter !== null && filter !== 'all')
+  return { query, setQuery, labelFilter, setLabelFilter, clearFilters, filtering, narrowing }
 }
 
 /** How long the search box waits after the last keystroke before it writes `q`, as Tasks does. */
@@ -162,43 +136,11 @@ function useGithubQueryParam(urlQuery: string, listInUrl: boolean, writeSearchPa
   return { query, setQuery, clear }
 }
 
-/** The board narrow, which only names a board the payload still links. */
-function useGithubBoardFilter(gh: GithubData | undefined, projectFilter: string, writeSearchParams: (update: SearchParamsUpdate) => void) {
-  const setProjectFilter = (next: string) => writeSearchParams((current) => {
-    const params = new URLSearchParams(current)
-    if (next === '') params.delete('board')
-    else params.set('board', next)
-    return params
-  })
-  // A refresh can revoke metadata or unlink a board. Do not leave an invisible active filter.
-  const projectsPending = gh?.projectsState === 'refreshing' || gh?.projectsState === 'unavailable'
-  const known = projectsPending || gh?.projects?.some(p => p.id === projectFilter) === true
-  // Only a payload that answered can say a board is gone; an unavailable one knows no boards.
-  const stale = gh?.available === true && !projectsPending && projectFilter !== '' && !known
-  // The URL drops a stale board in a router transition, so a later payload can link the board
-  // again before the URL changes. The drop is decided here, in render, and holds until the URL
-  // names another board: a board once dropped is never restored (hearsay-tools/squawk#4528).
-  const [dropped, setDropped] = useState('')
-  if (dropped !== '' && dropped !== projectFilter) setDropped('')
-  if (stale && dropped !== projectFilter) setDropped(projectFilter)
-  const dropping = stale || (dropped !== '' && dropped === projectFilter)
-  const activeProject = known && !dropping ? projectFilter : ''
-  useEffect(() => {
-    if (dropping) writeSearchParams((current) => {
-      const params = new URLSearchParams(current)
-      params.delete('board')
-      return params
-    })
-  }, [dropping, writeSearchParams])
-  return { setProjectFilter, activeProject }
-}
-
 /** What the sidebar filters (#622) read beyond the open list, and the open rows they leave. */
 export function useGithubSidebarFilter(
   view: GithubView,
   gh: GithubData | undefined,
   { filter, activeFilter }: GithubFilterParam,
-  isAssignedFilter: boolean,
 ) {
   // Task join (Has a task / No task yet): this project's live runs, read through `taskReferences`.
   // Fetched only while such a filter is on; the sidebar asks for the same cache entry anyway.
@@ -223,13 +165,16 @@ export function useGithubSidebarFilter(
   )
   const filterRows = useMemo(() => (filterHits ? rowsFromSearch(filterHits, fullList) : null), [filterHits, fullList])
   const filterGate = githubFilterGate({
-    view, gh, activeFilter, isAssignedFilter, taskFilter, taskNumbers, runsQuery, backedQuery, filterHits, filterSearch,
+    view, gh, activeFilter, taskFilter, taskNumbers, runsQuery, backedQuery, filterHits, filterSearch,
   })
   const openItems = useMemo(() => (filterGate ? [] : (filterRows ?? fullList)), [filterGate, filterRows, fullList])
-  // Predicates the sidebar filters add on top of the text/label/assignee narrow, shared by the
+  // Predicates the sidebar filters add on top of the text and label narrows, shared by the
   // open rows, the local-match probe and the cross-state search hits.
   const narrow = useMemo(() => {
     if (view === 'issues') {
+      // "Assigned to me" is the viewer as the one assignee. Without a known login it cannot be
+      // applied (the gate above says so) rather than silently showing everything.
+      if (activeFilter === 'assigned' && gh?.viewerLogin) return { assignees: [gh.viewerLogin] }
       if (activeFilter === 'no-task' && taskNumbers) return { excludeNumbers: taskNumbers }
       if (activeFilter === 'has-task' && taskNumbers) return { includeNumbers: taskNumbers }
       return {}
@@ -244,12 +189,11 @@ export function useGithubSidebarFilter(
 /** A filter that cannot be applied yet (loading) or at all (blocked) must show NOTHING plus its
  *  reason, never the unfiltered list under a filter's name and never a fake "no matches". */
 function githubFilterGate({
-  view, gh, activeFilter, isAssignedFilter, taskFilter, taskNumbers, runsQuery, backedQuery, filterHits, filterSearch,
+  view, gh, activeFilter, taskFilter, taskNumbers, runsQuery, backedQuery, filterHits, filterSearch,
 }: {
   view: GithubView
   gh: GithubData | undefined
   activeFilter: GithubFilter
-  isAssignedFilter: boolean
   taskFilter: boolean
   taskNumbers: ReadonlySet<number> | null
   runsQuery: { isError: boolean }
@@ -258,7 +202,7 @@ function githubFilterGate({
   filterSearch: ReturnType<typeof useGithubSearch>
 }): GithubFilterGate | null {
   if (!gh?.available) return null
-  if ((isAssignedFilter || (view === 'prs' && activeFilter === 'mine')) && !gh.viewerLogin) {
+  if (((view === 'issues' && activeFilter === 'assigned') || (view === 'prs' && activeFilter === 'mine')) && !gh.viewerLogin) {
     return { kind: 'blocked', message: 'GitHub login unavailable, so this filter cannot be applied.' }
   }
   if (taskFilter && !taskNumbers) {

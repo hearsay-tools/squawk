@@ -365,16 +365,20 @@ describe('GitHub desktop sidebar (#622)', () => {
       const facts = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
         const title = document.querySelector('[data-slot="gh-masthead"] h1');
         const tabs = [...document.querySelectorAll('[data-slot="gh-tabs"] > a')];
-        const controls = [...document.querySelectorAll('[data-slot="gh-filter-toolbar"] input[data-slot="gh-search"], [data-slot="gh-label-filter"], [data-slot="gh-filter-toolbar"] [data-slot="gh-issue-filters"] > button:first-of-type')];
+        const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
         const route = document.querySelector('[data-route="github"]');
-        if (!title || tabs.length < 2 || controls.length < 3 || !route) return null;
+        if (!title || tabs.length < 2 || !toolbar || !route) return null;
         return {
           light: document.documentElement.classList.contains('light'),
           title: title.textContent.trim(),
+          controls: [...toolbar.querySelectorAll('input, button')].map((control) => control.getAttribute('data-slot')),
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       })()`)
-      expect(facts).toEqual({ light: theme === 'light', title: 'Issues · No task yet', overflow: false })
+      expect(facts).toEqual({
+        light: theme === 'light', title: 'Issues · No task yet',
+        controls: ['gh-search', 'gh-label-filter', 'gh-clear-filters'], overflow: false,
+      })
       browser.screenshot(`${artifactsDir}/github-main-header-${theme}.png`, { viewport: true })
     }
   }, 90_000)
@@ -556,19 +560,30 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
       return el ? (el.getAttribute('aria-label') ?? '') + ' ' + el.textContent : null;
     })()`)
     expect(back).toMatch(/filters/i)
-    // The header stays short: the narrows are one row that scrolls sideways, never a wrapped block.
+    // The header names the list, and the toolbar is one line that fits the screen: search and
+    // Labels, with no tabs and no Clear button while nothing narrows the list.
     const header = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
-      const narrows = document.querySelector('[data-slot="gh-filter-narrows"]');
+      const title = document.querySelector('[data-slot="gh-masthead"] h1');
+      const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
+      const search = toolbar?.querySelector('[data-slot="gh-search"]');
+      const labels = toolbar?.querySelector('[data-slot="gh-label-filter"]');
+      const clear = toolbar?.querySelector('[data-slot="gh-clear-filters"]');
       const list = document.querySelector('[data-slot="gh-list"]');
-      if (!narrows || !list) return null;
+      if (!title || !toolbar || !search || !labels || !clear || !list) return null;
+      const s = search.getBoundingClientRect(), l = labels.getBoundingClientRect();
       return {
-        oneRow: narrows.getBoundingClientRect().height <= 60,
-        scrolls: narrows.scrollWidth > narrows.clientWidth,
+        title: title.textContent.trim(),
+        tabs: document.querySelectorAll('[data-slot="gh-tabs"]').length,
+        oneLine: toolbar.getBoundingClientRect().height <= 60 && s.right <= l.left && s.top < l.bottom && l.top < s.bottom,
+        toolbarFits: toolbar.scrollWidth <= toolbar.clientWidth,
+        clearShown: clear.checkVisibility(),
         listInTopHalf: list.getBoundingClientRect().top < innerHeight * 0.6,
         overflow: document.documentElement.scrollWidth > innerWidth,
       };
     })()`)
-    expect(header).toEqual({ oneRow: true, scrolls: true, listInTopHalf: true, overflow: false })
+    expect(header).toEqual({
+      title: 'Issues · No task yet', tabs: 0, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
+    })
 
     // A resize to desktop and back must not throw the phone back to the index (nor reset the filter).
     browser.setViewport(DESKTOP.width, DESKTOP.height)
