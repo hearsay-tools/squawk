@@ -144,6 +144,28 @@ describe('ProjectRail layout', () => {
     expect(screen.getByRole('link', { name: 'All activity' }).getAttribute('aria-current')).toBeNull()
   })
 
+  it('names each collapsed bottom item in a tooltip on keyboard focus, not a native title (hearsay-tools/squawk#4947)', async () => {
+    // Radix positions the tooltip with a ResizeObserver, which jsdom lacks.
+    vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    renderRail()
+    const items: [Element, string][] = [
+      [screen.getByRole('link', { name: 'All projects' }), 'All projects'],
+      [screen.getByRole('link', { name: 'All activity' }), 'All activity'],
+      [screen.getByRole('link', { name: 'Global settings' }), 'Global settings'],
+      [document.querySelector('[data-slot="rail-bottom"] [data-slot="theme-toggle"]')!, 'Theme: dark'],
+    ]
+    for (const [item, label] of items) {
+      expect(item.getAttribute('title')).toBeNull()
+      // The slot survives the tooltip trigger wrapping it.
+      expect(item.getAttribute('data-slot')).not.toBe('tooltip-trigger')
+      fireEvent.focus(item)
+      expect((await screen.findByRole('tooltip')).textContent).toBe(label)
+      fireEvent.blur(item)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
+    vi.unstubAllGlobals()
+  })
+
   it('keeps the current project and lights no bottom link on a project route', () => {
     renderRail({}, '/p/toolkit-dev/activity')
     expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-current')).toBe('page')
@@ -231,7 +253,8 @@ describe('ProjectRail expand toggle (#711)', () => {
     const button = toggle()!
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(button.getAttribute('aria-label')).toBe('Expand projects')
-    expect(button.getAttribute('title')).toBe('Expand projects')
+    // The shared tooltip names it on hover and focus; no native title doubles it (hearsay-tools/squawk#4947).
+    expect(button.getAttribute('title')).toBeNull()
     expect(button.getAttribute('aria-controls')).toBe(nav().id)
   })
 

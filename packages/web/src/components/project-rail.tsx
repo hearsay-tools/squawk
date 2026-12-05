@@ -10,6 +10,7 @@ import { LayersIcon, PlusIcon, Settings2Icon } from '@/components/design-icons'
 import { FOOTER_ICON_ACTIVE_CLASS } from '@/components/nav-row-styles'
 import { useTheme } from '@/components/theme-provider'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { pathnameProjectId, scopeTo } from '@/lib/project-router'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { AttentionBadge } from '@/components/signal-pill'
@@ -280,6 +281,7 @@ function RailLink({
   active,
   expanded,
   children,
+  ...trigger
 }: {
   to: string
   label: string
@@ -287,19 +289,33 @@ function RailLink({
   active: boolean
   expanded: boolean
   children: React.ReactNode
-}) {
+} & Omit<React.ComponentPropsWithRef<'a'>, 'children' | 'className' | 'href'>) {
+  // `trigger`: the tooltip trigger's handlers, state and ref, when RailTip wraps the link.
   return (
     <RouterLink
+      {...trigger}
       to={to}
       data-slot={slot}
       aria-label={label}
-      title={expanded ? undefined : label}
       aria-current={active ? 'page' : undefined}
       className={cn('group', bottomItemClass(expanded), active && FOOTER_ICON_ACTIVE_CLASS)}
     >
       {children}
       {expanded ? <span className={BOTTOM_LABEL}>{label}</span> : null}
     </RouterLink>
+  )
+}
+
+/** A collapsed bottom item's name, shown at once on hover and on keyboard focus: the sidebar
+ *  tabs' tooltip, not a native `title` that waits and never shows on focus
+ *  (hearsay-tools/squawk#4947). Expanded, the row's label is on screen, so no tooltip. */
+function RailTip({ label, expanded, children }: { label: string; expanded: boolean; children: React.ReactElement }) {
+  if (expanded) return children
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={8} style={{ pointerEvents: 'none' }}>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -429,40 +445,50 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page }: {
   railId: string
   page: WorkspacePage
 }) {
+  const { theme } = useTheme()
   return (
-    <div data-slot="rail-bottom" className={cn('flex shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
+    <TooltipProvider><div data-slot="rail-bottom" className={cn('flex shrink-0 flex-col gap-0.5 pt-2', expanded ? 'items-stretch' : 'items-center')}>
       {roomToExpand ? (
         // Hidden, not disabled, while the window cannot fit the expanded rail: a toggle that
         // does nothing would be a lie. The stored choice waits for the window to widen.
-        <button
-          type="button"
-          data-slot="rail-expand-toggle"
-          aria-expanded={expanded}
-          aria-controls={railId}
-          aria-label={expanded ? 'Collapse projects' : 'Expand projects'}
-          title={expanded ? undefined : 'Expand projects'}
-          onClick={toggle}
-          className={cn('group', bottomItemClass(expanded))}
-        >
-          {expanded ? <PanelLeftCloseIcon className="size-4 shrink-0" aria-hidden="true" /> : <PanelLeftOpenIcon className="size-4 shrink-0" aria-hidden="true" />}
-          {expanded ? <span className={BOTTOM_LABEL}>Collapse</span> : null}
-        </button>
+        <RailTip label="Expand projects" expanded={expanded}>
+          <button
+            type="button"
+            data-slot="rail-expand-toggle"
+            aria-expanded={expanded}
+            aria-controls={railId}
+            aria-label={expanded ? 'Collapse projects' : 'Expand projects'}
+            onClick={toggle}
+            className={cn('group', bottomItemClass(expanded))}
+          >
+            {expanded ? <PanelLeftCloseIcon className="size-4 shrink-0" aria-hidden="true" /> : <PanelLeftOpenIcon className="size-4 shrink-0" aria-hidden="true" />}
+            {expanded ? <span className={BOTTOM_LABEL}>Collapse</span> : null}
+          </button>
+        </RailTip>
       ) : null}
-      <RailLink to="/tasks" label="All projects" slot="rail-all-projects" active={page === 'tasks'} expanded={expanded}>
-        <LayersIcon className="size-4 shrink-0" aria-hidden="true" />
-      </RailLink>
-      <RailLink to="/activity" label="All activity" slot="rail-all-activity" active={page === 'activity'} expanded={expanded}>
-        <ActivityIcon className="size-4 shrink-0" aria-hidden="true" />
-      </RailLink>
-      <RailLink to="/settings/global/appearance" label="Global settings" slot="rail-global-settings" active={page === 'settings'} expanded={expanded}>
-        <Settings2Icon className="size-4 shrink-0" aria-hidden="true" />
-      </RailLink>
-      <ThemeToggle
-        showLabel={expanded}
-        labelClassName={BOTTOM_LABEL}
-        className={cn('group', bottomItemClass(expanded), '[&_svg]:size-4')}
-      />
-    </div>
+      <RailTip label="All projects" expanded={expanded}>
+        <RailLink to="/tasks" label="All projects" slot="rail-all-projects" active={page === 'tasks'} expanded={expanded}>
+          <LayersIcon className="size-4 shrink-0" aria-hidden="true" />
+        </RailLink>
+      </RailTip>
+      <RailTip label="All activity" expanded={expanded}>
+        <RailLink to="/activity" label="All activity" slot="rail-all-activity" active={page === 'activity'} expanded={expanded}>
+          <ActivityIcon className="size-4 shrink-0" aria-hidden="true" />
+        </RailLink>
+      </RailTip>
+      <RailTip label="Global settings" expanded={expanded}>
+        <RailLink to="/settings/global/appearance" label="Global settings" slot="rail-global-settings" active={page === 'settings'} expanded={expanded}>
+          <Settings2Icon className="size-4 shrink-0" aria-hidden="true" />
+        </RailLink>
+      </RailTip>
+      <RailTip label={`Theme: ${theme}`} expanded={expanded}>
+        <ThemeToggle
+          showLabel={expanded}
+          labelClassName={BOTTOM_LABEL}
+          className={cn('group', bottomItemClass(expanded), '[&_svg]:size-4')}
+        />
+      </RailTip>
+    </div></TooltipProvider>
   )
 }
 
