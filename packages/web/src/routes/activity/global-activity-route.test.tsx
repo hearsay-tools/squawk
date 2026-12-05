@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { jsonResponse } from '@/test/fetch-routes'
-import { chooseOption, optionValues, selectedValue } from '@/test/option-select.testkit'
+import { openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
 
 import { ACTIVITY_WAIT_KIND, RUN_STATUS, iso, project, request, run, snapshot, worker } from './activity.testkit'
 import { GlobalActivityRoute } from './global-activity-route'
@@ -76,31 +76,59 @@ function renderRoute(pathname = '/activity', state?: unknown) {
 
 /** The scope Select's accessible name. */
 const SCOPE = 'Activity scope'
+function header(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('[data-slot="page-shell-header"]')
+  if (!el) throw new Error('Missing page-shell-header')
+  return el
+}
+const scopeTrigger = () => within(header()).getByRole('combobox', { name: SCOPE })
 const panelIds = () => Array.from(document.querySelectorAll('[data-slot="activity-panel"]')).map((panel) => panel.getAttribute('data-project'))
 const panel = (id: string) => document.querySelector(`[data-slot="activity-panel"][data-project="${id}"]`) as HTMLElement
 const row = (runId: string) => document.querySelector(`[data-activity-row="${runId}"]`) as HTMLElement
 const chip = (label: string) => document.querySelector(`[data-chip="${label}"]`)?.textContent
 const lineText = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-slot="activity-line-text"] li')).map((li) => li.textContent)
 
+/** Wait until the scope Select offers `expected`, then commit the option named `nextLabel`. */
+async function chooseScopeWithOptions(expected: string[], nextLabel: string) {
+  const listbox = await waitFor(async () => {
+    if (!document.querySelector('[role="listbox"]')) await openOptions(scopeTrigger())
+    const el = document.querySelector<HTMLElement>('[role="listbox"]')
+    if (!el) throw new Error('Select listbox did not open')
+    const items = within(el).getAllByRole('option')
+    if (items.length !== expected.length) {
+      fireEvent.keyDown(items[0]!, { key: 'Escape' })
+      throw new Error(`Expected ${expected.length} scope options, got ${items.length}`)
+    }
+    return el
+  })
+  expect(within(listbox).getAllByRole('option').map((option) => option.getAttribute('data-value') ?? '')).toEqual(expected)
+  fireEvent.keyDown(within(listbox).getByRole('option', { name: nextLabel }), { key: 'Enter' })
+}
+
+async function expectScopeHeading(scopeName: string) {
+  await waitFor(() => {
+    expect(within(header()).getByRole('heading', { level: 1, name: `Activity · ${scopeName}` })).toBeTruthy()
+  })
+}
+
 describe('GlobalActivityRoute', () => {
   // Rule: hearsay-tools/squawk#4585 — one scope Select, the same list on the project view and the global one.
-  it('offers All projects and every registered project in one Select on both views, and navigates to each scope', async () => {
-    serve()
-    renderRoute()
-    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    const everyScope = ['', 'alpha', 'beta', 'gamma', 'delta', 'eps']
-    await waitFor(async () => expect(await optionValues(SCOPE)).toEqual(everyScope))
-    expect(selectedValue(SCOPE)).toBe('')
-    for (const id of ['alpha', 'beta', 'gamma', 'delta', 'eps']) {
-      await chooseOption(SCOPE, id)
-      expect(await screen.findByRole('heading', { level: 1, name: `Activity · ${id}` })).toBeTruthy()
-      expect(selectedValue(SCOPE)).toBe(id)
-      expect(await optionValues(SCOPE)).toEqual(everyScope)
-      await chooseOption(SCOPE, 'All projects')
-      expect(await screen.findByRole('heading', { level: 1, name: 'Activity · All projects' })).toBeTruthy()
-    }
-    expect(selectedValue(SCOPE)).toBe('')
-  })
+  it.each(['alpha', 'beta', 'gamma', 'delta', 'eps'])(
+    'offers All projects and every registered project in one Select on both views, and navigates to %s and back',
+    async (id) => {
+      serve()
+      renderRoute()
+      await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
+      const everyScope = ['', 'alpha', 'beta', 'gamma', 'delta', 'eps']
+      expect(selectedValue(scopeTrigger())).toBe('')
+      await chooseScopeWithOptions(everyScope, id)
+      await expectScopeHeading(id)
+      expect(selectedValue(scopeTrigger())).toBe(id)
+      await chooseScopeWithOptions(everyScope, 'All projects')
+      await expectScopeHeading('All projects')
+      expect(selectedValue(scopeTrigger())).toBe('')
+    },
+  )
 
   it('keeps summary counters read-only and visually distinct from review navigation', async () => {
     serve()
