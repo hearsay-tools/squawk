@@ -4,7 +4,7 @@ Normative runner contract lives in code (`packages/cezar/src/core/runner-definit
 
 ## Removing a runner
 
-Run `node scripts/readers.mjs --runner <id>`. Pinned readers (`scripts/readers.test.mjs`):
+Append `<id>` to `REMOVED_RUNNER_IDS` (in `legacy-run-rows.ts`) so queued and saved runs for that runner retire cleanly, and run `node scripts/readers.mjs --runner <id>` to inspect every reader. Pinned readers (`scripts/readers.test.mjs`):
 - `packages/cezar/src/core/execution-identity.ts`
 - `packages/cezar/src/runs/legacy-run-rows.ts`
 - `packages/cezar/src/runs/run-decode.ts`

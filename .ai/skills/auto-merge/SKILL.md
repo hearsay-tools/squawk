@@ -24,19 +24,21 @@ When qualified: open the PR ready with the `auto-merge` label and include an `##
 
 ## 2. Track review rounds and arm
 
-Mark every open review round on GitHub (`open` / `blocked` / `clean` via `node .github/scripts/pre-pr-review.cjs <verb> --pr <n>`). `pre-pr-review.cjs` only updates the label and banner — merge-queue admission checks review threads, not that label.
+Mark every open review round on GitHub (`open` / `blocked` / `clean` via `node .github/scripts/pre-pr-review.cjs <verb> --pr <n>`). `pre-pr-review.cjs` only updates the label and banner — merge-queue admission checks review threads, not that label, while `arm-check.mjs` refuses to arm until `clean` removes the label.
 
-If a later review round reports a finding scored 5 or more, or a review thread opens on an already-armed PR:
+When a review round opens, reports a finding scored 5 or more, or a review thread opens on an already-armed PR:
 1. Run `gh pr merge <n> --disable-auto` (clears the auto-merge request only; a PR already in the merge queue stays queued).
 2. Query `isInMergeQueue` and `id` via GraphQL. If `isInMergeQueue` is `true` for a head this task armed, dequeue it via `dequeuePullRequest(input: {id: "<PR node id>"})` and verify `isInMergeQueue` is `false` before fixing or pushing. Never dequeue an entry you did not arm (leave owner-queued entries alone).
 
-Arm `gh pr merge <n> --auto --match-head-commit <sha>` (no `--squash`; the merge queue squashes) ONLY when BOTH hold on the current head `<sha>`:
+After a clean review round, run `node .github/scripts/pre-pr-review.cjs clean --pr <n>` first, then arm `gh pr merge <n> --auto --match-head-commit <sha>` (no `--squash`; the merge queue squashes) ONLY when BOTH hold on the current head `<sha>`:
 1. Reviewer round has no finding scored 5 or more (list <= 4 findings in PR body).
 2. `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints `ARM <sha>`.
 
+Confirm the armed request via GraphQL (`headRefOid` matches `<sha>` and `mergedAt`, `isInMergeQueue`, or `autoMergeRequest` is set), then register `cezar_wait` with `kind: "pr"` and `until: "merge_or_blocked"` until the PR merges or blocks.
+
 Before pushing to an armed PR, run `gh pr merge <n> --disable-auto` first (and dequeue only if this task armed the queued head); re-arm only after re-checking the new head.
 
-Leave auto-merge immediately if the owner removes the `auto-merge` label, comments or asks for changes, a decision rule stops holding, or a review thread stays unresolved after the reviewer answers:
+Leave auto-merge immediately if the owner removes the `auto-merge` label, posts a comment pausing auto-merge or requesting changes, a decision rule stops holding, or a review thread stays unresolved after the reviewer answers:
 1. Run `gh pr merge <n> --disable-auto` and, if `isInMergeQueue` is `true` for a head this task armed, dequeue it via `dequeuePullRequest(input: {id: "<PR node id>"})` (leave owner-queued entries alone).
 2. Remove the label if still present (`gh pr edit <n> --remove-label auto-merge`), post a PR comment naming the rule or event that stopped auto-merge, and follow the PR as an ordinary PR for owner review.
 

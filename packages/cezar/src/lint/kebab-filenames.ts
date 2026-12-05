@@ -7,7 +7,7 @@ import { gitSync } from '../git-command.ts';
  * excluded.
  */
 const repo = join(import.meta.dirname, '../../../..');
-const SRC_FILE = /^packages\/[^/]+\/src\/(.+)$/;
+const SRC_FILE = /^packages\/[^/]+\/src\/([\s\S]+)$/;
 const KEBAB_SEGMENT = /^[a-z0-9][a-z0-9.-]*$/;
 const ALLOWED_SEGMENTS = new Set(['__fixtures__', 'README.md', 'LICENSE']);
 const ALLOWED_SUFFIX = /LICENSE\.txt$/;

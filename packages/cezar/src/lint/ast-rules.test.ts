@@ -138,6 +138,8 @@ ruleCases(packageBoundaryImport, {
     "import { x } from '../../../contract/src/waits.ts';",
     "export { x } from '../../../web/src/lib/a.ts';",
     "const m = await import('../../../contract/src/waits.ts');",
+    "type T = import('../../../contract/src/waits.ts').X;",
+    "import api = require('@open-mercato/cezar-api-client');",
     "import { createSquawkClient } from '@open-mercato/cezar-api-client';",
     "import { x } from '@open-mercato/cezar-api-client/contract/waits';",
   ],
@@ -154,6 +156,8 @@ ruleCases(liveTransportOutsideOwner, {
     "const es = new EventSource('/api/v1/events');",
     'const Ctor = globalThis.WebSocket;',
     'const Ctor = window.EventSource;',
+    "const { WebSocket: Socket } = globalThis; new Socket('ws://localhost');",
+    "const { EventSource: ES } = window; new ES('/api/v1/events');",
   ],
 });
 
@@ -184,9 +188,12 @@ ruleCases(noJsonStringifyShell, {
   invalid: [
     'execSync(`echo ${JSON.stringify(value)}`);',
     'execSync(`echo ${shellQuote(a)} ${JSON.stringify(b)}`);',
+    'const cmd = `echo ${JSON.stringify(value)}`; execSync(cmd);',
     'exec("echo " + JSON.stringify(value));',
     'childProcess.execSync(`echo ${JSON.stringify(value)}`);',
     "spawnSync('sh', ['-c', `echo ${JSON.stringify(value)}`]);",
+    "const SHELL = 'sh'; spawnSync(SHELL, ['-c', `echo ${JSON.stringify(value)}`]);",
+    "spawnSync('bash', ['-lc', `echo ${JSON.stringify(value)}`]);",
   ],
 });
 
@@ -199,8 +206,10 @@ describe('kebab-filenames', () => {
       'packages/web/src/assets/fonts/inter-LICENSE.txt',
       'packages/cezar/src/BadFile.ts',
       'packages/web/src/bad_dir/ok.ts',
+      'packages/cezar/src/bad\nname.ts',
     ])).toEqual([
       'packages/cezar/src/BadFile.ts:1 kebab-filenames: "BadFile.ts" must use kebab-case (lowercase letters, digits, hyphens and dots)',
+      'packages/cezar/src/bad\nname.ts:1 kebab-filenames: "bad\nname.ts" must use kebab-case (lowercase letters, digits, hyphens and dots)',
       'packages/web/src/bad_dir/ok.ts:1 kebab-filenames: "bad_dir" must use kebab-case (lowercase letters, digits, hyphens and dots)',
     ]);
   });

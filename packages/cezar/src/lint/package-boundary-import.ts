@@ -49,6 +49,14 @@ export const packageBoundaryImport: AstRule = {
       ExportNamedDeclaration: staticDecl,
       ExportAllDeclaration: staticDecl,
       ImportExpression(node) { check(child(node, 'source'), false); },
+      TSImportType(node) {
+        const arg = child(node, 'argument');
+        check((arg ? child(arg, 'literal') : undefined) ?? child(node, 'source') ?? arg, true);
+      },
+      TSImportEqualsDeclaration(node) {
+        const ref = child(node, 'moduleReference');
+        if (ref?.type === 'TSExternalModuleReference') check(child(ref, 'expression'), node.importKind === 'type');
+      },
       CallExpression(node) {
         if (nameOf(child(node, 'callee')) === 'require') check(children(node, 'arguments')[0], false);
       },

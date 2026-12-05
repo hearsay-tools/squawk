@@ -12,6 +12,7 @@ const SHELL_EXEC = /^(?:exec|execSync)$/;
 const CHILD_PROCESS_OBJ = /^(?:child_process|childProcess|cp)$/;
 const ARG_EXEC = /^(?:execFile|execFileSync|spawn|spawnSync)$/;
 const POSIX_SHELL = /^(?:\/bin\/|\/usr\/bin\/)?(?:sh|bash|zsh|dash)$/;
+const SHELL_C_FLAG = /^-[a-zA-Z]*c[a-zA-Z]*$/;
 
 function isJsonStringify(node: EsNode): boolean {
   if (node.type !== 'CallExpression') return false;
@@ -36,6 +37,11 @@ function findJsonStringify(node: EsNode | undefined): EsNode | undefined {
   return found;
 }
 
+function resolveBinding(node: EsNode | undefined, bindings: ReadonlyMap<string, EsNode>): EsNode | undefined {
+  if (!node || node.type !== 'Identifier') return node;
+  return bindings.get(nameOf(node) ?? '') ?? node;
+}
+
 function isShellExecCall(node: EsNode): boolean {
   const fnNode = child(node, 'callee');
   if (!fnNode) return false;
@@ -47,17 +53,17 @@ function isShellExecCall(node: EsNode): boolean {
   return false;
 }
 
-function shellCommandArg(node: EsNode): EsNode | undefined {
+function shellCommandArg(node: EsNode, bindings: ReadonlyMap<string, EsNode>): EsNode | undefined {
   const args = children(node, 'arguments');
-  if (isShellExecCall(node)) return args[0];
+  if (isShellExecCall(node)) return resolveBinding(args[0], bindings);
   const fn = callee(node) ?? '';
   if (!ARG_EXEC.test(fn)) return undefined;
-  const cmd = stringOf(args[0]);
+  const cmd = stringOf(resolveBinding(args[0], bindings));
   const argv = args[1];
   if (!cmd || !POSIX_SHELL.test(cmd) || argv?.type !== 'ArrayExpression') return undefined;
   const elements = children(argv, 'elements');
-  const flagIndex = elements.findIndex((el) => stringOf(el) === '-c');
-  return flagIndex >= 0 ? elements[flagIndex + 1] : undefined;
+  const flagIndex = elements.findIndex((el) => SHELL_C_FLAG.test(stringOf(el) ?? ''));
+  return flagIndex >= 0 ? resolveBinding(elements[flagIndex + 1], bindings) : undefined;
 }
 
 export const noJsonStringifyShell: AstRule = {
@@ -65,10 +71,18 @@ export const noJsonStringifyShell: AstRule = {
   description: 'Forbid JSON.stringify inside shell command expressions; use shellQuote',
   applies: (file) =>
     file.startsWith('packages/') && /\.(?:ts|tsx|mjs|cjs)$/.test(file) && !/\.(?:test|testkit|e2e)\./.test(file),
-  create: (report) => ({
-    CallExpression(node) {
-      const target = findJsonStringify(shellCommandArg(node));
-      if (target) report(target, MESSAGE);
-    },
-  }),
+  create: (report) => {
+    const bindings = new Map<string, EsNode>();
+    return {
+      VariableDeclarator(node) {
+        const id = nameOf(child(node, 'id'));
+        const init = child(node, 'init');
+        if (id && init) bindings.set(id, init);
+      },
+      CallExpression(node) {
+        const target = findJsonStringify(shellCommandArg(node, bindings));
+        if (target) report(target, MESSAGE);
+      },
+    };
+  },
 };

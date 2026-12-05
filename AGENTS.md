@@ -12,7 +12,7 @@ Require no config file, wizard, external DB, or cloud service; degrade quietly o
 
 ### Validation
 
-Use `npm run lint`, `npm run typecheck`, Squeal verdicts (`squeal start` if dormant, then `squeal status --wait 60000 <paths>`; fall back to focused Vitest only when Squeal is not installed or unavailable), and `npm run prepr` before opening a PR. Document any bounded sleep in wait-discipline tests with `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
+Use `npm run lint`, `npm run typecheck`, Squeal verdicts (`squeal start` if dormant, then `squeal run tests <paths> --wait 60000`; fall back to focused Vitest only when Squeal is not installed or unavailable), and `npm run prepr` before opening a PR. Document any bounded sleep in wait-discipline tests with `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
 
 ### Architecture
 
@@ -32,4 +32,5 @@ Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, 
 | SDLC feedback | `apptension/toolkit-dev` |
 | Friction inbox | `node .github/scripts/friction-inbox.cjs post <file>` ([docs/sdlc/friction.md](docs/sdlc/friction.md#friction-inbox)) |
 | Delivery skills | `.ai/skills/auto-merge/SKILL.md`, `.ai/skills/land-pr/SKILL.md`, `.ai/skills/check-code-quality/SKILL.md`, `.ai/skills/campaign/SKILL.md` |
+| Runner protocol | `AGENT_PROTOCOL.md` |
 | Product vision | `VISION.md` |

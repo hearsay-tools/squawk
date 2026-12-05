@@ -112,7 +112,7 @@ describe('run store ports', () => {
     expect(found).toEqual([]);
   });
 
-  it('adds no forwarding methods to RunStore.prototype; put new operations on narrow topic stores', () => {
+  it('adds no forwarding methods or callable fields to RunStore; put new operations on narrow topic stores', () => {
     const ALLOWED_METHODS = [
       'ackInboxInputs', 'addStep', 'buildRun', 'change', 'claimInboxInputs', 'clearExpiredInboxClaims',
       'close', 'commitAgentInputs', 'commitAgentInputsUnconfirmed', 'commitAutoResumeWithdrawal',
@@ -127,5 +127,25 @@ describe('run store ports', () => {
       .filter((name) => name !== 'constructor' && typeof Object.getOwnPropertyDescriptor(RunStore.prototype, name)?.value === 'function')
       .sort();
     expect(actual).toEqual(ALLOWED_METHODS);
+
+    // Also guard against callable instance fields (`forward = (...) => ...`) declared on `class RunStore`.
+    const storeAst = parse(readFileSync(join(import.meta.dirname, 'store.ts'), 'utf8'), {
+      sourceType: 'module',
+      plugins: ['typescript'],
+    });
+    const callableFields: string[] = [];
+    for (const stmt of storeAst.program.body) {
+      const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+      if (decl?.type !== 'ClassDeclaration' || decl.id?.name !== 'RunStore') continue;
+      for (const member of decl.body.body) {
+        if (member.type !== 'ClassProperty' || member.accessibility === 'private') continue;
+        const val = member.value?.type;
+        const ann = member.typeAnnotation?.type === 'TSTypeAnnotation' ? member.typeAnnotation.typeAnnotation.type : undefined;
+        if (val === 'ArrowFunctionExpression' || val === 'FunctionExpression' || ann === 'TSFunctionType') {
+          callableFields.push(member.key.type === 'Identifier' ? member.key.name : '<computed>');
+        }
+      }
+    }
+    expect(callableFields).toEqual([]);
   });
 });

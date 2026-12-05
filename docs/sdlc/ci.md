@@ -892,7 +892,8 @@ runs trusted `main` code and holds the issue write behind one concurrency group.
 prints the issue body without writing it.
 
 To reproduce a report locally from a downloaded coverage artifact, run
-`node .ai/skills/check-code-quality/scripts/crap-report.mjs` (see `.ai/skills/check-code-quality/SKILL.md`).
+`node .ai/skills/check-code-quality/scripts/crap-report.mjs --base origin/main --head HEAD --coverage <path/to/coverage-final.json>`
+(see `.ai/skills/check-code-quality/SKILL.md`).
 `.github/scripts/ci-coverage.workflow.test.cjs` pins the job, and
 `.github/scripts/crap-follow-up.test.cjs` pins the filing and the workflow's trust.
 
@@ -1458,8 +1459,9 @@ dropped names and malformed archives.
 **Validation limit:** GitHub runs a `workflow_run` listener only from the default branch.
 Confirm the first real flake report after the merge; do not force a flake for this check.
 
-To reproduce a reported cockpit flake, dispatch `repeat-e2e.yml` on a branch: it repeats
-one spec in parallel jobs and uploads every failure bundle.
+To reproduce a reported cockpit flake, dispatch `repeat-e2e.yml` on a branch
+(`gh workflow run -R hearsay-tools/squawk repeat-e2e.yml --ref <branch> -f spec=<spec.e2e.ts>`):
+it repeats one spec in parallel jobs and uploads every failure bundle.
 `.github/scripts/repeat-e2e.workflow.test.cjs` pins its inputs, bounds and loop.
 
 ### Docs-only queue entries

@@ -211,7 +211,7 @@ if (import.meta.main) {
   const problems = await (repositoryOnly ? lintWithoutOxlint() : lint()).catch((error: unknown) => [`lint failed: ${error instanceof Error ? error.message : String(error)}`]);
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) {
-    console.error(`\n${problems.length} lint problem(s). Rules: packages/cezar/src/lint/plugin.ts`);
+    console.error(`\n${problems.length} lint problem(s). Rules: packages/cezar/src/lint/plugin.ts and packages/cezar/src/lint/run.ts`);
     process.exitCode = 1;
   } else {
     console.log(repositoryOnly ? 'lint: repository checks passed' : `lint: ${RULES.length} cez rules passed`);

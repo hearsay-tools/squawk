@@ -1,7 +1,8 @@
 #!/bin/sh
 # om-prepare-test-env: generated entrypoint (contract v2)
 # regeneration invariants (keep when regenerating):
-#   - Launch app with nohup + stdin detached (and setsid when available) so bootstrap shells do not reap it.
+#   - Launch app via `test-env-lease.mjs detach-app` so its detached process-group identity is tracked
+#     and `test-env-down.sh` can stop it safely without bootstrap shells reaping it.
 #   - Run compound `pnpm install --frozen-lockfile && sh .ai/scripts/build-e2e.sh` via `sh -c` into ignored
 #     `.ai/qa/build/cezar` (never `packages/cezar/dist`), include `packages/contract/src` in build fingerprint,
 #     require `node_modules/zod/package.json` as cache artifact, and do not require `packages/api-client/dist`.

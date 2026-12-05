@@ -109,7 +109,8 @@ squeal code packages/contract/src/attention.ts --json
 Drop `--json` for one line per function, or add `--base origin/main` for a one-shot
 measurement of the functions a branch changed with fresh coverage. See the
 [check-code-quality skill](../.ai/skills/check-code-quality/SKILL.md)
-for the output fields, coverage limits and how to wait for pending CRAP scores.
+for measurement reporting, waiting on stale coverage (`squeal status --wait 60000 <path>`),
+and `coverage.exclude` rules (run `squeal code --help` for the JSON schema).
 
 The local pre-PR check is complexity only. Commit, then run the same gate as CI's
 `complexity-gate` job:

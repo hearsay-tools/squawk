@@ -6,9 +6,10 @@ description: Orchestrate a batch or epic of parallel worker PRs with hot-file co
 # Campaign orchestration
 
 ## Core loop
-Admit scoped items -> Schedule (default max 4 concurrent workers, 1-min stagger) -> Dispatch isolated workers -> Review -> Land via `land-pr` -> Release/Refill -> Close. Coordinator owns tracker claims (`in-progress` + assignee).
+Admit scoped items -> Schedule (default max 4 concurrent workers, 1-min stagger) -> Dispatch isolated workers -> Review -> Land via `land-pr` -> Integrated acceptance on `main` -> Release/Refill -> Close. Coordinator owns tracker claims (`in-progress` + assignee) and maintains a durable campaign journal (worker IDs, baselines, reviewed heads, PR numbers, and integrated acceptance results); reconcile the journal against live git/GitHub/worker state before resuming or dispatching so paid work is never redispatched or closed prematurely.
 
 ## Hot-file collision & scheduling
+- Before opening a PR for any ready branch — not only items expected to share files — the coordinator verifies its patch and semantic overlap against active branches and `main`.
 - Two queued items touching the same file may run/release together only after checking: (1) path collision, (2) disposable-clone trial rebase onto base, (3) `git diff --unified=0` hunk interval intersection, and (4) semantic dependency check.
 - Priority / predecessor order when two items touch the same file: an existing open PR takes predecessor priority over a later schedule slot.
 - **Never rebase a live worker's branch.** Wait for it to settle or schedule the successor after it lands.

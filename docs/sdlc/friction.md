@@ -415,6 +415,8 @@ the tasks it governs already read:
 | Spec template | `.ai/specs/TEMPLATE.md` |
 | Work every task does | `AGENTS.md` (and keep within `.github/agents-md.baseline.json`) |
 
+When placing a rule in a document outside `AGENTS.md`, ensure `AGENTS.md` carries a short routing pointer to that document if tasks that only read `AGENTS.md` would otherwise miss it.
+
 ## Rollout
 
 The previous Friction automation is disabled. Replacements are created **paused**,
