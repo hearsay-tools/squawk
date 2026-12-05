@@ -788,7 +788,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   const activityPage = () => document.querySelector('[data-slot="activity-page"]')
   const divider = () => document.querySelector('[data-slot="preview-divider"]')
 
-  it('switch off: /tasks/:id/activity shows Activity on the whole page, and the status is the inert Activity chip', async () => {
+  it('switch off: /tasks/:id/overview shows Activity on the whole page, and the status is the inert Activity chip', async () => {
     renderAt('/tasks/r1/overview')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
     expect(activityPage()?.querySelector('[data-presentation="board"]')).not.toBeNull()
@@ -837,7 +837,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expect(path()).toBe('/tasks/r1')
   })
 
-  it('below 1280 px shows /tasks/:id/activity on the whole page with the saved choice on, and no switch', async () => {
+  it('below 1280 px shows /tasks/:id/overview on the whole page with the saved choice on, and no switch', async () => {
     viewport(1024)
     rememberSidePane(true)
     renderAt('/tasks/r1/overview')
@@ -908,7 +908,7 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
     expect(await screen.findByText('activity for r1')).toBeTruthy()
   })
 
-  it('Open /tasks/:id/activity/agent/:agentId, side pane on: Session and the agent view; the saved tab becomes Activity', async () => {
+  it('Open /tasks/:id/overview/agent/:agentId, side pane on: Session and the agent view; the saved tab becomes Activity', async () => {
     rememberSidePane(true)
     rememberSideTab('changes')
     renderAt('/tasks/r1/overview/agent/agent-1')
@@ -947,7 +947,7 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
     expect(sessionMounts()).toBe(1)
   })
 
-  it('Open /tasks/:id/activity/agent/:agentId; the id names no agent of the task: a loading row while the history can still hold the agent, then the Activity list; the URL does not change', async () => {
+  it('Open /tasks/:id/overview/agent/:agentId; the id names no agent of the task: a loading row while the history can still hold the agent, then the Activity list; the URL does not change', async () => {
     state.historyComplete = false
     const view = renderAt('/tasks/r1/overview/agent/agent-9')
     expect((await screen.findByRole('status')).textContent).toBe('Loading the agent…')
@@ -962,7 +962,7 @@ describe('a subagent inside the Activity tab (hearsay-tools/squawk#4712)', () =>
     expect(screen.getByTestId('nav').textContent).toBe('POP')
   })
 
-  it('Open /tasks/:id/activity/agent/:agentId of a settled agent that a later turn pruned from the current state: older pages load one at a time until a loaded page holds the agent', async () => {
+  it('Open /tasks/:id/overview/agent/:agentId of a settled agent that a later turn pruned from the current state: older pages load one at a time until a loaded page holds the agent', async () => {
     state.historyEvents = []
     state.olderPages = [[], [SPAWN_AGENT_1]]
     const view = renderAt('/tasks/r1/overview/agent/agent-1')
@@ -1870,7 +1870,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(await screen.findByText('activity for r1')).toBeTruthy()
   })
 
-  it('Open /tasks/:id/activity/task/:taskId, side pane on: Session and the task view; the saved tab becomes Activity', async () => {
+  it('Open /tasks/:id/overview/task/:taskId, side pane on: Session and the task view; the saved tab becomes Activity', async () => {
     rememberSidePane(true)
     rememberSideTab('changes')
     renderAt('/tasks/r1/overview/task/w1')
@@ -1909,7 +1909,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(sessionMounts()).toBe(1)
   })
 
-  it('Open /tasks/:id/activity/task/:taskId; RunRelationships does not list the task as supervised by this task: a loading row until the relationships load, then the Activity list; the URL does not change', async () => {
+  it('Open /tasks/:id/overview/task/:taskId; RunRelationships does not list the task as supervised by this task: a loading row until the relationships load, then the Activity list; the URL does not change', async () => {
     state.relationships = { read: 'pending', workers: [] }
     const view = renderAt('/tasks/r1/overview/task/w9')
     expect((await screen.findByRole('status')).textContent).toBe('Loading the task…')
@@ -1924,7 +1924,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(screen.getByTestId('nav').textContent).toBe('POP')
   })
 
-  it('Open /tasks/:id/activity/task/:taskId of a sub-worker, which another worker supervises: the Activity list', async () => {
+  it('Open /tasks/:id/overview/task/:taskId of a sub-worker, which another worker supervises: the Activity list', async () => {
     state.relationships = { read: 'success', workers: [W1, { workerId: 'w2', parentRunId: 'r1', supervisorRunId: 'w1', status: RUN_STATUS.running }] }
     renderAt('/tasks/r1/overview/task/w2')
     expect(await screen.findByText('activity for r1')).toBeTruthy()
@@ -1932,7 +1932,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     expect(path()).toBe('/tasks/r1/overview/task/w2')
   })
 
-  it('Open /tasks/:id/activity/task/:taskId of a task that lists no workers: the Activity list', async () => {
+  it('Open /tasks/:id/overview/task/:taskId of a task that lists no workers: the Activity list', async () => {
     state.runs = { r1: { id: 'r1', worktreePath: '/w', previewServers: [] } }
     renderAt('/tasks/r1/overview/task/w1')
     expect(await screen.findByText('activity for r1')).toBeTruthy()

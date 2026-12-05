@@ -232,7 +232,7 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
       }
     })()`) as { tabBar: boolean; fab: boolean; menu: boolean; back: string; title: string; kebab: boolean; facets: string[]; ownTitle: boolean; composer: boolean; overflow: number }
     expect(screen).toMatchObject({ tabBar: false, fab: false, menu: false, back: 'Back', title: expect.stringContaining(RUN_TITLE), kebab: true, ownTitle: false, composer: true })
-    // Session, Activity, Changes (3 changed files), Commits, Files.
+    // Session, Overview, Changes (3 changed files), Commits, Files.
     expect(screen.facets).toEqual(['Session', 'Overview', 'Changes3', 'Commits', 'Files'])
     expect(screen.overflow).toBeLessThanOrEqual(0)
 

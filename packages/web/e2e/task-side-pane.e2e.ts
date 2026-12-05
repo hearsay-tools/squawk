@@ -214,7 +214,7 @@ const open = (id: string, width: number, saved: { pane?: string; tab?: string } 
   browser.setViewport(width, width < 768 ? 844 : 900)
   browser.goto(`${base}${path(id)}`)
   browser.evaluate(`(() => {
-    localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab'); localStorage.removeItem('cez.preview.pane-width.activity');
+    localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab'); localStorage.removeItem('cez.preview.pane-width.overview');
     ${saved.pane ? `localStorage.setItem('cez-side-pane', ${JSON.stringify(saved.pane)});` : ''}
     ${saved.tab ? `localStorage.setItem('cez-side-tab', ${JSON.stringify(saved.tab)});` : ''}
   })()`)
@@ -500,7 +500,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     agentShown(on ? 'side' : 'main')
   })
 
-  it('shows /tasks/:id/activity on the whole page at 1024px with the saved choice on, and no switch', () => {
+  it('shows /tasks/:id/overview on the whole page at 1024px with the saved choice on, and no switch', () => {
     open(WALK, 1024, { pane: 'on', tab: 'overview' }, 'overview')
     expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'overview', side: null, switch: null, saved: { pane: 'on', tab: 'overview' } })
     expect(pill('chip')).toBe('chip')
