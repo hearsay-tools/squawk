@@ -268,7 +268,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     assert.equal(store.eventLog.readEvents(workerId).filter(event => event.type === 'user-message').length, 0);
     const diff = await command(['diff', workerId]);
     assert.match(diff.diff, /worker change/); assert.doesNotMatch(diff.diff, /dirty parent only|untracked parent only/);
-    assert.equal((await command(['stop', workerId])).state, 'stopping');
+    assert.equal((await command(['stop', workerId])).state, 'terminated');
     assert.equal(store.getRun(workerId)?.status, 'review', 'stop never accepts review');
     // A process outside the worker's scope works in the installed worker's checkout: it is not the
     // worker's, so destroy neither waits for it nor signals it (ADR 0032).
@@ -283,7 +283,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     try {
       // The worker's commit is on no other ref, so the destroy discards it (hearsay-tools/squawk#3553).
       assert.deepEqual(await command(['destroy', workerId, '--discard-work']), destroyed);
-      assert.deepEqual(await command(['destroy', workerId]), { id: workerId, state: 'complete', removedWorktree: false, removedHistory: false });
+      assert.deepEqual(await command(['destroy', workerId]), destroyed);
       assert.equal(outsider.exitCode, null); assert.equal(outsider.signalCode, null);
     } finally { outsider.stdin.end(); await outsiderExit; }
     assert.equal(await exists(workspace.path), false);

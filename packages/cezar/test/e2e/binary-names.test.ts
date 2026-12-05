@@ -56,7 +56,7 @@ test('packed, alias, linked and managed binaries retain their name and keep noti
   const root = await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'binary-names-e2e-'));
   const token = 'p'.repeat(43);
   const server = createServer((request, response) => {
-    assert.equal(request.url, '/api/v1/runs');
+    assert.equal(request.url, '/api/v1/runs?compact=1');
     assert.equal(request.headers.authorization, `Bearer ${token}`);
     response.writeHead(200, { 'content-type': 'application/json' });
     response.end('[]');

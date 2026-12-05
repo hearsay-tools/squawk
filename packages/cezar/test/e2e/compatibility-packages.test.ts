@@ -146,7 +146,7 @@ test('old forwarding tarballs and shipped installs cross the rename offline in g
   const token = 'p'.repeat(43);
   let registryCalls = 0;
   const server = createServer((request, response) => {
-    if (request.url !== '/api/v1/runs') { registryCalls++; response.writeHead(503); response.end(); return; }
+    if (request.url !== '/api/v1/runs?compact=1') { registryCalls++; response.writeHead(503); response.end(); return; }
     assert.equal(request.headers.authorization, `Bearer ${token}`);
     response.writeHead(200, { 'content-type': 'application/json' }); response.end('[]');
   });
