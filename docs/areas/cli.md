@@ -329,9 +329,11 @@ disagree. Read those rather than the raw status:
   by itself.
 
 `wait` and `start --wait` hold on the server through `POST /api/v1/p/:projectId/runs/wait`
-in bounded long-poll chunks (25 s on the CLI, 15 s on MCP `task_wait` with 15 s progress
-heartbeats, retrying transient `503`/transport drops with `500 ms → 1 s → 2 s` backoff up to
-3 consecutive failures) instead of polling `GET /run-summaries`. `wait`, `start --wait` and
+in bounded long-poll chunks (25 s chunks on the CLI outside a task, retrying transient
+`503`/transport drops with `500 ms → 1 s → 2 s` backoff up to 3 consecutive failures; MCP
+`task_wait` holds once for up to 25 s with 15 s progress heartbeats and returns
+`{ done: false, timedOut: true }` when unmatched for outside clients, or parks when called by a
+task actor) instead of polling `GET /run-summaries`. `wait`, `start --wait` and
 `log --follow` stop as soon as a task needs you or ends (`--for attention`, the default);
 `--for settled` waits for terminal state only (plus execution ended on `wait` and `start --wait`;
 `log --follow` checks terminal status on its SSE stream) — for `--autonomous` runs,

@@ -349,10 +349,12 @@ async function attemptWaitChunk(args: {
 
 /**
  * Holds a client wait on the server via `POST /runs/wait` in proxy-safe bounded long-poll chunks
- * (E3 S4, spec `.ai/specs/2026-12-02-task-waits.md` Decision 3): 15 s chunks when `onHeartbeat` is
- * set (MCP `task_wait`), 25 s chunks for CLI, with `holdSeconds * 1000 + 10_000` per-request HTTP
- * timeout, `heartbeatMs` interval preserved, direct `AbortSignal` wiring, and bounded reconnect
- * backoff (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
+ * (E3 S4, spec `.ai/specs/2026-12-02-task-waits.md` Decision 3; E6 Decision 3.2): 25 s chunks for
+ * CLI and `singleHold` callers (MCP `task_wait`, which returns `{ timedOut: true }` after the first
+ * unmatched hold while still emitting `heartbeatMs` progress notifications), or 15 s chunks for
+ * multi-chunk callers with `onHeartbeat`, with `holdSeconds * 1000 + 10_000` per-request HTTP
+ * timeout, direct `AbortSignal` wiring, and bounded reconnect backoff
+ * (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
  *
  * For a task actor (`cockpit.actor === 'task'`), the server registers a parked wait when the short
  * hold ends unmatched and returns `{ parked: true, waitId, deadline }`, ending the loop at once.
