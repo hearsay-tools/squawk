@@ -5,6 +5,7 @@ import '../built-in-run-slots.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +54,53 @@ interface ParsedToolCall {
   isError: boolean;
   text: string;
   json: Record<string, unknown>;
+}
+
+const STUB_HANDLERS: SquawkToolHandlers = {
+  registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'stub' } }),
+  ask: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
+  cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'stub' }),
+  finishTurn: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
+};
+
+function ipcRequest(env: NodeJS.ProcessEnv, path: string, body?: unknown): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({
+      socketPath: env.CEZ_TOOL_SOCKET!,
+      path,
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        authorization: `Bearer ${env.CEZ_TOOL_TOKEN!}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+    }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+function enqueuePeerMessage(h: DualSurfaceHarness, senderRunId: string, text: string, hashChar: string): void {
+  const id = randomUUID();
+  const createdAt = new Date().toISOString();
+  const existing = h.store.getRun(h.parentId)?.delegation?.role === 'root'
+    ? (h.store.getRun(h.parentId)!.delegation as { conversation?: { messages: unknown[]; outcomes: unknown[] } }).conversation
+    : undefined;
+  h.store.commitConversation(h.parentId, {
+    messages: [...(existing?.messages ?? []) as never[], {
+      id, senderRunId, recipientRunId: h.parentId, kind: 'progress', text, createdAt, requestHash: hashChar.repeat(64), state: 'accepted',
+    }],
+    outcomes: [...(existing?.outcomes ?? []) as never[]],
+  }, {
+    recipientRunId: h.parentId,
+    input: {
+      id, source: agentInputSchema.shape.source.enum.agent, parentRunId: h.parentId, text, createdAt,
+      conversation: { senderRunId, recipientRunId: h.parentId, kind: 'progress', relationship: 'peer' },
+    },
+  });
 }
 
 function parseMcpResult(result: unknown): ParsedToolCall {
@@ -270,13 +318,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
 
   // Session tool controller + session MCP client (task actor).
   const toolController = await CiToolController.start();
-  const baseHandlers: SquawkToolHandlers = {
-    registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'stub' } }),
-    ask: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-    cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'stub' }),
-    finishTurn: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-  };
-  const provisioned = toolController.provision(baseHandlers, sessionCredEnv);
+  const provisioned = toolController.provision(STUB_HANDLERS, sessionCredEnv);
   const mcpEnv: NodeJS.ProcessEnv = { ...sessionCredEnv, ...provisioned.env };
   const savedEnvSnapshot: Record<string, string | undefined> = {};
   for (const key of ['CEZ_TOOL_SOCKET', 'CEZ_TOOL_TOKEN', 'HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'CEZ_DELEGATION_URL', 'CEZ_DELEGATION_TOKEN']) {
@@ -404,36 +446,11 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
       else process.env.HSQ_DELEGATION_TOKEN = savedTok;
     });
 
-    const dummyHandlers: SquawkToolHandlers = {
-      registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'stub' } }),
-      ask: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-      cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'stub' }),
-      finishTurn: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-    };
-
-    const withCreds = controller.provision(dummyHandlers, credEnv);
-    const withoutCreds = controller.provision(dummyHandlers, { CEZ_AUTOMATIONS: '0' });
+    const withCreds = controller.provision(STUB_HANDLERS, credEnv);
+    const withoutCreds = controller.provision(STUB_HANDLERS, { CEZ_AUTOMATIONS: '0' });
     closers.push(() => { withCreds.revoke(); withoutCreds.revoke(); });
-
-    const fetchToolNames = async (env: NodeJS.ProcessEnv): Promise<string[]> => {
-      const target = env.CEZ_TOOL_SOCKET!;
-      const http = await import('node:http');
-      const body = await new Promise<string>((resolve, reject) => {
-        const req = http.request({
-          socketPath: target,
-          path: '/api/v1/tools',
-          method: 'GET',
-          headers: { authorization: `Bearer ${env.CEZ_TOOL_TOKEN!}` },
-        }, (res) => {
-          const chunks: Buffer[] = [];
-          res.on('data', (chunk) => chunks.push(chunk));
-          res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-        });
-        req.on('error', reject);
-        req.end();
-      });
-      return (JSON.parse(body) as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name);
-    };
+    const fetchToolNames = async (env: NodeJS.ProcessEnv) =>
+      (JSON.parse((await ipcRequest(env, '/api/v1/tools')).body) as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name);
 
     expect(await fetchToolNames(withCreds.env)).toEqual(squawkToolNames(credEnv));
     expect(await fetchToolNames(withoutCreds.env)).toEqual(squawkToolNames({ CEZ_AUTOMATIONS: '0' }));
@@ -494,21 +511,10 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
 
     // 3. Outside MCP task_wait unmatched returns timedOut: true after ONE short hold (even with default timeoutSeconds: 120) and NEVER parks.
     const oStartedAt = Date.now();
-    const oTimedOut = await callOperator('task_wait', {
-      project: h.projectId,
-      ids: [opRunId],
-      for: ['settled'],
-      timeoutSeconds: 120,
-    });
+    const oTimedOut = await callOperator('task_wait', { project: h.projectId, ids: [opRunId], for: ['settled'], timeoutSeconds: 120 });
     expect(Date.now() - oStartedAt).toBeLessThan(10_000);
     expect(oTimedOut.isError).toBe(false);
-    expect(oTimedOut.json).toMatchObject({
-      project: h.projectId,
-      done: false,
-      timedOut: true,
-      for: ['settled'],
-      mode: 'any',
-    });
+    expect(oTimedOut.json).toMatchObject({ project: h.projectId, done: false, timedOut: true, for: ['settled'], mode: 'any' });
     expect(oTimedOut.json.parked).toBeUndefined();
     expect(h.store.getRun(opRunId)?.waits ?? []).toEqual([]);
 
@@ -608,13 +614,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const deadlineWait = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 2 });
     expect(deadlineWait.isError).toBe(false);
     const deadlineParsed = taskWaitHttpResponseSchema.parse(deadlineWait.json);
-    expect(deadlineParsed).toMatchObject({
-      done: false,
-      timedOut: false,
-      parked: true,
-      for: ['settled'],
-      mode: 'any',
-    });
+    expect(deadlineParsed).toMatchObject({ done: false, timedOut: false, parked: true, for: ['settled'], mode: 'any' });
     expect(deadlineParsed.waitId).toEqual(expect.any(String));
     expect(deadlineParsed.deadline).toEqual(expect.any(String));
     expect(deadlineWait.text).toContain('End your turn now');
@@ -623,22 +623,14 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const inMemWait = h.store.getRun(h.parentId)?.waits?.find((w) => w.id === deadlineParsed.waitId);
     expect(inMemWait).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.task_wait, phase: WAIT_PHASE.open });
     h.store.persistence.flush();
-    const rawWaits = readRawWaitsJson(h.dataDir, h.parentId);
-    expect(rawWaits.find((w) => w.id === deadlineParsed.waitId)?.via).toBe('cezar_wait');
+    expect(readRawWaitsJson(h.dataDir, h.parentId).find((w) => w.id === deadlineParsed.waitId)?.via).toBe('cezar_wait');
 
     // Immediate repeat must return the open wait immediately without holding (deduplicated: true unconditionally).
     const repeatStartedAt = Date.now();
     const repeat = await callSession('task_wait', { ids: [childId], for: ['settled'], timeoutSeconds: 2 });
     expect(Date.now() - repeatStartedAt).toBeLessThan(1_000);
     expect(repeat.isError, repeat.text).toBe(false);
-    expect(repeat.json).toMatchObject({
-      done: false,
-      timedOut: false,
-      parked: true,
-      deduplicated: true,
-      waitId: deadlineParsed.waitId,
-      deadline: deadlineParsed.deadline,
-    });
+    expect(repeat.json).toMatchObject({ done: false, timedOut: false, parked: true, deduplicated: true, waitId: deadlineParsed.waitId, deadline: deadlineParsed.deadline });
     expect(repeat.text).toContain('Existing wait retained');
     expect((h.store.getRun(h.parentId)?.waits ?? []).filter((w) => w.kind === WAIT_KIND.task && w.phase === WAIT_PHASE.open)).toHaveLength(1);
 
@@ -646,31 +638,21 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > beforePrompts);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(beforePrompts).join('\n')).toContain('deadline reached');
 
-    // 2. Resolution wake test: park on another child with timeoutSeconds: 2, then settle child -> wakes parent!
+    // 2. Resolution wake test: park via hsq task wait inside a task, then settle child -> wakes parent!
     const started2 = await callSession('task_start', { task: 'resolve child', workspace: 'shared' });
     const child2Id = started2.json.id as string;
     await until(() => h.store.getRun(child2Id)?.status === RUN_STATUS.waiting);
-
-    // Park via hsq task wait inside a task (verifies CLI parity and `via: 'task_wait'` too!).
     const stdout: string[] = [];
-    const io: TaskIo = {
-      stdout: (line) => { stdout.push(line); },
-    };
+    const io: TaskIo = { stdout: (line) => { stdout.push(line); } };
     const promptsBeforeResolve = h.deliveredPrompts.get(h.parentId)?.length ?? 0;
-    const cliCode = await runTaskCommand(['wait', child2Id, '--for', 'settled', '--timeout-seconds', '2'], h.sessionCredEnv, io);
-    expect(cliCode).toBe(0);
+    expect(await runTaskCommand(['wait', child2Id, '--for', 'settled', '--timeout-seconds', '2'], h.sessionCredEnv, io)).toBe(0);
     const cliOut = JSON.parse(stdout.join('')) as Record<string, unknown>;
     expect(cliOut).toMatchObject({ parked: true, timedOut: false, waitId: expect.any(String), deadline: expect.any(String) });
     const cliWaitId = cliOut.waitId as string;
-    expect(h.store.getRun(h.parentId)?.waits?.find((w) => w.id === cliWaitId)).toMatchObject({
-      kind: WAIT_KIND.task,
-      via: WAIT_VIA.task_wait,
-      phase: WAIT_PHASE.open,
-    });
+    expect(h.store.getRun(h.parentId)?.waits?.find((w) => w.id === cliWaitId)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.task_wait, phase: WAIT_PHASE.open });
     h.store.persistence.flush();
     expect(readRawWaitsJson(h.dataDir, h.parentId).find((w) => w.id === cliWaitId)?.via).toBe('cezar_wait');
 
-    // Settle child2 while parked wait is open -> resolves and wakes parent with terminal outcome!
     await h.settleChild(child2Id, RUN_STATUS.done);
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforeResolve);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforeResolve).join('\n')).toContain('terminal outcome');
@@ -679,7 +661,6 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
   it('supports peer root task waits (inline message match, parked peer message wake, bounds, duplicate-id rejection) and refuses worker peer waits', async () => {
     const h = await createDualSurfaceHarness();
     closers.push(() => h.close());
-
     const callSession = async (name: string, args: Record<string, unknown> = {}) =>
       parseMcpResult(await h.sessionClient.callTool({ name, arguments: args }));
 
@@ -689,185 +670,84 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     setRunStatus(h.store, peer2.id, RUN_STATUS.running);
 
     // 1. Validation bounds: duplicate ids and timeoutSeconds > 7200 rejected with invalid_input.
-    const dupIds = await callSession('task_wait', { ids: [peer1.id, peer1.id] });
-    expect(dupIds.isError).toBe(true);
-    expect(dupIds.json.code).toBe('invalid_input');
-
-    const overMax = await callSession('task_wait', { ids: [peer1.id], timeoutSeconds: 7201 });
-    expect(overMax.isError).toBe(true);
-    expect(overMax.json.code).toBe('invalid_input');
+    expect(await callSession('task_wait', { ids: [peer1.id, peer1.id] })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
+    expect(await callSession('task_wait', { ids: [peer1.id], timeoutSeconds: 7201 })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
 
     // 2. Root task waits on peer1 omitting `for` -> defaults to ['message', 'settled'] and parks with relation: 'peer'.
     const promptsBeforePeer = h.deliveredPrompts.get(h.parentId)?.length ?? 0;
     const peerParked = await callSession('task_wait', { ids: [peer1.id], timeoutSeconds: 2 });
     expect(peerParked.isError, peerParked.text).toBe(false);
-    expect(peerParked.json).toMatchObject({
-      done: false,
-      timedOut: false,
-      parked: true,
-      for: ['message', 'settled'],
-      mode: 'any',
-      waitId: expect.any(String),
-      deadline: expect.any(String),
-    });
+    expect(peerParked.json).toMatchObject({ done: false, timedOut: false, parked: true, for: ['message', 'settled'], mode: 'any', waitId: expect.any(String), deadline: expect.any(String) });
     const peerWaitId = peerParked.json.waitId as string;
-    expect(h.store.getRun(h.parentId)?.waits?.find((w) => w.id === peerWaitId)).toMatchObject({
-      kind: WAIT_KIND.task,
-      relation: 'peer',
-      via: WAIT_VIA.task_wait,
-      for: ['message', 'settled'],
-      phase: WAIT_PHASE.open,
-    });
+    expect(h.store.getRun(h.parentId)?.waits?.find((w) => w.id === peerWaitId)).toMatchObject({ kind: WAIT_KIND.task, relation: 'peer', via: WAIT_VIA.task_wait, for: ['message', 'settled'], phase: WAIT_PHASE.open });
 
-    // Peer1 sends a message -> resolves the parked peer wait as 'message' and wakes root!
-    const msgId = randomUUID();
-    const now = new Date().toISOString();
-    const existingConv = h.store.getRun(h.parentId)?.delegation?.role === 'root'
-      ? (h.store.getRun(h.parentId)!.delegation as { conversation?: { messages: unknown[]; outcomes: unknown[] } }).conversation
-      : undefined;
-    h.store.commitConversation(h.parentId, {
-      messages: [...(existingConv?.messages ?? []) as never[], {
-        id: msgId, senderRunId: peer1.id, recipientRunId: h.parentId,
-        kind: 'progress', text: 'peer1 update', createdAt: now, requestHash: 'a'.repeat(64), state: 'accepted',
-      }],
-      outcomes: [...(existingConv?.outcomes ?? []) as never[]],
-    }, {
-      recipientRunId: h.parentId,
-      input: {
-        id: msgId, source: agentInputSchema.shape.source.enum.agent, parentRunId: h.parentId,
-        text: 'peer1 update', createdAt: now,
-        conversation: { senderRunId: peer1.id, recipientRunId: h.parentId, kind: 'progress', relationship: 'peer' },
-      },
-    });
+    enqueuePeerMessage(h, peer1.id, 'peer1 update', 'a');
     h.manager.deliverConversationInput(h.parentId);
     await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforePeer);
     expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforePeer).join('\n')).toContain(`Peer wait ${peerWaitId}`);
 
     // 3. Undelivered peer message from peer2 already queued -> task_wait returns immediately inline (reason: 'message').
-    const inlineMsgId = randomUUID();
-    const now2 = new Date().toISOString();
-    const conv2 = h.store.getRun(h.parentId)?.delegation?.role === 'root'
-      ? (h.store.getRun(h.parentId)!.delegation as { conversation?: { messages: unknown[]; outcomes: unknown[] } }).conversation
-      : undefined;
-    h.store.commitConversation(h.parentId, {
-      messages: [...(conv2?.messages ?? []) as never[], {
-        id: inlineMsgId, senderRunId: peer2.id, recipientRunId: h.parentId,
-        kind: 'progress', text: 'peer2 inline', createdAt: now2, requestHash: 'b'.repeat(64), state: 'accepted',
-      }],
-      outcomes: [...(conv2?.outcomes ?? []) as never[]],
-    }, {
-      recipientRunId: h.parentId,
-      input: {
-        id: inlineMsgId, source: agentInputSchema.shape.source.enum.agent, parentRunId: h.parentId,
-        text: 'peer2 inline', createdAt: now2,
-        conversation: { senderRunId: peer2.id, recipientRunId: h.parentId, kind: 'progress', relationship: 'peer' },
-      },
-    });
+    enqueuePeerMessage(h, peer2.id, 'peer2 inline', 'b');
     const inlinePeer = await callSession('task_wait', { ids: [peer2.id], mode: 'one', timeoutSeconds: 600 });
     expect(inlinePeer.isError, inlinePeer.text).toBe(false);
-    expect(inlinePeer.json).toMatchObject({
-      done: true,
-      timedOut: false,
-      for: ['message', 'settled'],
-      mode: 'one',
-      runs: [expect.objectContaining({ id: peer2.id, matched: true, reason: 'message' })],
-    });
+    expect(inlinePeer.json).toMatchObject({ done: true, timedOut: false, for: ['message', 'settled'], mode: 'one', runs: [expect.objectContaining({ id: peer2.id, matched: true, reason: 'message' })] });
 
     // 4. A supervised worker cannot wait on a peer root task (403 denied_scope).
     const startedChild = await callSession('task_start', { task: 'worker child', workspace: 'shared' });
     expect(startedChild.isError).toBe(false);
     const workerId = startedChild.json.id as string;
     await until(() => h.store.getRun(workerId)?.status === RUN_STATUS.waiting);
-    const workerToken = h.sessionController.credentials.issue(h.projectId, workerId, 'worker-gen');
     const workerEnv: Record<string, string> = {
       ...h.sessionCredEnv,
       HSQ_TASK_ID: workerId,
-      HSQ_DELEGATION_TOKEN: workerToken,
+      HSQ_DELEGATION_TOKEN: h.sessionController.credentials.issue(h.projectId, workerId, 'worker-gen'),
     };
-    const workerProvisioned = h.toolController.provision({
-      registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'stub' } }),
-      ask: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-      cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'stub' }),
-      finishTurn: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-    }, workerEnv);
+    const workerProvisioned = h.toolController.provision(STUB_HANDLERS, workerEnv);
     closers.push(() => { workerProvisioned.revoke(); });
     const workerServer = await createCiMcpServer({ ...workerEnv, ...workerProvisioned.env });
     const [wClientT, wServerT] = InMemoryTransport.createLinkedPair();
     const workerClient = new Client({ name: 'test-worker-agent', version: '1.0.0' });
     await Promise.all([workerServer.connect(wServerT), workerClient.connect(wClientT)]);
     closers.push(() => workerClient.close());
-    const workerPeerWait = parseMcpResult(await workerClient.callTool({
-      name: 'task_wait',
-      arguments: { ids: [peer1.id], timeoutSeconds: 5 },
-    }));
-    expect(workerPeerWait.isError).toBe(true);
-    expect(workerPeerWait.json.code).toBe('denied_scope');
+    const workerPeerWait = parseMcpResult(await workerClient.callTool({ name: 'task_wait', arguments: { ids: [peer1.id], timeoutSeconds: 5 } }));
+    expect(workerPeerWait).toMatchObject({ isError: true, json: { code: 'denied_scope' } });
   });
 
   it('rejects kind: task on squawk_wait while saved kind: task waits in runs.db still decode and resolve', async () => {
     const h = await createDualSurfaceHarness();
     closers.push(() => h.close());
 
-    const refused = parseMcpResult(await h.sessionClient.callTool({
-      name: 'squawk_wait',
-      arguments: { kind: WAIT_KIND.task, ids: [randomUUID()] },
-    }));
+    const refused = parseMcpResult(await h.sessionClient.callTool({ name: 'squawk_wait', arguments: { kind: WAIT_KIND.task, ids: [randomUUID()] } }));
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain('task_wait');
 
-    // Saved kind: 'task' wait in runs.db (with legacy via: 'cezar_wait') decodes on reopen and resolves.
     const dbRoot = mkdtempSync(join(tmpdir(), 'hsq-saved-task-wait-'));
     closers.push(() => { rmSync(dbRoot, { recursive: true, force: true }); });
     const store1 = openTestRunStore(dbRoot);
     const parent = store1.createRun({ title: 'saved-parent', task: 'parent', workflow: 'quick-task', steps: [] });
     const child = store1.createRun({ title: 'saved-child', task: 'child', workflow: 'quick-task', steps: [] });
-    setRunStatus(store1, parent.id, RUN_STATUS.waiting, {
-      delegation: { role: 'root', permissions: ['spawn', 'wait', 'steer'], receipts: [] },
-    });
-    setRunStatus(store1, child.id, RUN_STATUS.done, {
-      supervisorRunId: parent.id,
-      finishedAt: '2026-12-05T12:00:00.000Z',
-    });
+    setRunStatus(store1, parent.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn', 'wait', 'steer'], receipts: [] } });
+    setRunStatus(store1, child.id, RUN_STATUS.done, { supervisorRunId: parent.id, finishedAt: '2026-12-05T12:00:00.000Z' });
     const waitId = randomUUID();
     store1.commitWait(parent.id, {
-      id: waitId,
-      kind: WAIT_KIND.task,
-      source: WAIT_SOURCE.agent,
-      via: WAIT_VIA.task_wait,
-      registeredAt: '2026-12-05T11:55:00.000Z',
-      deadline: '2026-12-05T12:15:00.000Z',
-      timeoutSeconds: 1200,
-      turnId: 'turn-1',
-      phase: WAIT_PHASE.open,
-      ids: [child.id],
-      mode: 'any',
-      for: ['settled'],
-      relation: 'supervised',
-      revisions: [{ taskId: child.id, revision: 0 }],
-      outcomes: [],
+      id: waitId, kind: WAIT_KIND.task, source: WAIT_SOURCE.agent, via: WAIT_VIA.task_wait,
+      registeredAt: '2026-12-05T11:55:00.000Z', deadline: '2026-12-05T12:15:00.000Z', timeoutSeconds: 1200,
+      turnId: 'turn-1', phase: WAIT_PHASE.open, ids: [child.id], mode: 'any', for: ['settled'],
+      relation: 'supervised', revisions: [{ taskId: child.id, revision: 0 }], outcomes: [],
     });
     store1.persistence.flush();
     expect(readRawWaitsJson(dbRoot, parent.id)[0]?.via).toBe('cezar_wait');
     store1.close();
 
-    // Reopen fresh RunStore and verify decode + resolution via reconcileTaskWait.
     const store2 = RunStore.open(dbRoot);
     closers.push(() => { store2.close(); });
     const reopenedParent = store2.getRun(parent.id)!;
     const savedWait = reopenedParent.waits?.find((w) => w.id === waitId);
-    expect(savedWait).toBeDefined();
     expect(savedWait?.kind).toBe(WAIT_KIND.task);
     if (savedWait?.kind !== WAIT_KIND.task) throw new Error('expected task wait');
-    const reconciled = reconcileTaskWait(reopenedParent, savedWait, {
-      store: store2,
-      isActive: () => false,
-      now: '2026-12-05T12:01:00.000Z',
-    });
+    const reconciled = reconcileTaskWait(reopenedParent, savedWait, { store: store2, isActive: () => false, now: '2026-12-05T12:01:00.000Z' });
     expect(reconciled.reason).toBe('outcome');
-    expect(reconciled.entry.outcomes).toContainEqual(expect.objectContaining({
-      taskId: child.id,
-      reason: 'settled',
-    }));
+    expect(reconciled.entry.outcomes).toContainEqual(expect.objectContaining({ taskId: child.id, reason: 'settled' }));
   });
 
   it('omits task_start and refuses calls when the task-spawn gate is absent', async () => {
@@ -877,18 +757,11 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const { sealTaskSpawnGates } = await import('../core/task-spawn-registry.ts');
     const { squawkToolNames: freshToolNames } = await import('../ci-wait/tools.ts');
     const { CiToolController: FreshController } = await import('../ci-wait/controller.ts');
-
-    registerBuiltInWaitKinds();
-    sealBuiltInWaitKinds();
-    registerBuiltInTools();
-    sealBuiltInTools();
+    registerBuiltInWaitKinds(); sealBuiltInWaitKinds();
+    registerBuiltInTools(); sealBuiltInTools();
     sealTaskSpawnGates();
 
-    const credEnv: Record<string, string> = {
-      CEZ_AUTOMATIONS: '0',
-      HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
-      HSQ_DELEGATION_TOKEN: 'b'.repeat(43),
-    };
+    const credEnv: Record<string, string> = { CEZ_AUTOMATIONS: '0', HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation', HSQ_DELEGATION_TOKEN: 'b'.repeat(43) };
     const names = freshToolNames(credEnv);
     expect(names).toContain('task_wait');
     expect(names).toContain('task_list');
@@ -896,32 +769,9 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
 
     const controller = await FreshController.start();
     closers.push(() => controller.close());
-    const provisioned = controller.provision({
-      registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'stub' } }),
-      ask: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-      cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'stub' }),
-      finishTurn: async () => ({ ok: false, code: 'unavailable', message: 'stub' }),
-    }, credEnv);
+    const provisioned = controller.provision(STUB_HANDLERS, credEnv);
     closers.push(() => { provisioned.revoke(); });
-
-    const http = await import('node:http');
-    const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-      const req = http.request({
-        socketPath: provisioned.env.CEZ_TOOL_SOCKET!,
-        path: '/api/v1/tools/task_start',
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${provisioned.env.CEZ_TOOL_TOKEN!}`,
-          'content-type': 'application/json',
-        },
-      }, (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
-      });
-      req.on('error', reject);
-      req.end(JSON.stringify({ task: 'blocked' }));
-    });
+    const response = await ipcRequest(provisioned.env, '/api/v1/tools/task_start', { task: 'blocked' });
     expect(response.status).toBe(404);
     expect(JSON.parse(response.body)).toMatchObject({ code: 'unknown_tool' });
   });
