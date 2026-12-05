@@ -926,9 +926,9 @@ describe('the Git view Not landed section', () => {
     renderAt('/git/not-landed')
     await waitFor(() => expect(document.querySelectorAll('[data-slot="not-landed-group"]')).toHaveLength(3))
     expect(groups()).toEqual([
-      { title: 'No pull request1·nobody sees this work until you act', rows: ['cez/51ab2d7e'] },
+      { title: 'No pull request1nobody sees this work until you act', rows: ['cez/51ab2d7e'] },
       { title: 'Pull request open1', rows: ['cez/7c1e09aa'] },
-      { title: 'Task deleted1·this branch is the only copy of the work', rows: ['cez/9d04c1f2'] },
+      { title: 'Task deleted1this branch is the only copy of the work', rows: ['cez/9d04c1f2'] },
     ])
     const noPr = document.querySelector<HTMLElement>('[data-slot="not-landed-row"][data-branch="cez/51ab2d7e"]')!
     expect(noPr.querySelector('[data-slot="not-landed-title"]')?.textContent).toBe('Retention sweep for archived runs')

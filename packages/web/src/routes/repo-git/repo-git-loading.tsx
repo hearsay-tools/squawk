@@ -18,7 +18,7 @@ export function RepoGitLoading() {
   const back = stripProjectPrefix(pathname) !== '/git' || new URLSearchParams(search).get('view') === 'repo'
   return (
     <SplitPage route="repo-git" density="sparse" flushPadding>
-      {back ? <RepoBackLink /> : null}
+      {back ? <RepoBackLink flush /> : null}
       <CenteredState
         icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
         tone="neutral"

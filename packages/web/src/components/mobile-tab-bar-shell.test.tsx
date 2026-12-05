@@ -108,10 +108,10 @@ describe('AppShell mobile tab bar (#621)', () => {
   )
 
   it.each(['/p/cezarion/git?view=repo', '/p/cezarion/git/not-landed', '/p/cezarion/git/cleanup', '/git/branches'])(
-    'hides the tab bar on the pushed Git section screen %s (issue 08)',
+    'keeps the tab bar on the Git section screen %s (hearsay-tools/squawk#4915)',
     (entry) => {
       renderShell(entry)
-      expect(tabBar()).toBeNull()
+      expect(tabBar()).not.toBeNull()
     },
   )
 

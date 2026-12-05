@@ -272,14 +272,14 @@ describe('groupRuns', () => {
       run({ id: 'waiting', status: RUN_STATUS.waiting }),
       run({ id: 'running', status: RUN_STATUS.running }),
     ]
-    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Finished: done', 'Working: running'])
+    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
 
     // Nothing waiting → no "Needs you" header at all.
     expect(shape(groupRuns([run({ id: 'done', status: RUN_STATUS.done })], 'active'))).toEqual(['Finished: done'])
   })
 
   it('declares the bucket order it renders in', () => {
-    expect(BUCKET_ORDER).toEqual(['Needs you', 'Finished', 'Working', 'Archived'])
+    expect(BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished', 'Archived'])
   })
 
   it('orders the sidebar sections Needs you, Working, Finished and caps them in that order (hearsay-tools/squawk#4883)', () => {
@@ -293,8 +293,8 @@ describe('groupRuns', () => {
     const sidebar = groupRuns(runs, 'active', undefined, SIDEBAR_BUCKET_ORDER)
     expect(shape(sidebar)).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
     expect(shape(capBuckets(sidebar, 2))).toEqual(['Needs you: waiting', 'Working: running'])
-    // The Tasks pages keep their order.
-    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Finished: done', 'Working: running'])
+    // The Tasks pages share it (hearsay-tools/squawk#4911).
+    expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
   })
 
   it('puts every archived run under one Archived bucket regardless of status', () => {
@@ -413,7 +413,7 @@ describe('listCounts', () => {
 })
 
 describe('status sections (#811)', () => {
-  it('keeps pins first inside their status and allocates the shared budget to Finished before Working', () => {
+  it('keeps pins first inside their status and allocates the shared budget to Working before Finished', () => {
     const runs = [
       run({ id: 'work', status: RUN_STATUS.running }),
       run({ id: 'pin-work', status: RUN_STATUS.queued, pinned: true }),
@@ -423,13 +423,13 @@ describe('status sections (#811)', () => {
       run({ id: 'pin-ask', status: RUN_STATUS.review, pinned: true }),
     ]
     expect(shape(groupRuns(runs, 'active'))).toEqual([
-      'Needs you: pin-ask, ask', 'Finished: pin-done, done', 'Working: pin-work, work',
+      'Needs you: pin-ask, ask', 'Working: pin-work, work', 'Finished: pin-done, done',
     ])
     expect(shape(capBuckets(groupRuns(runs, 'active'), 2))).toEqual([
-      'Needs you: pin-ask, ask', 'Finished: pin-done, done', 'Working: pin-work',
+      'Needs you: pin-ask, ask', 'Working: pin-work, work', 'Finished: pin-done',
     ])
     expect(shape(groupRuns(runs.map(r => r.id === 'pin-work' ? { ...r, status: RUN_STATUS.done } : r), 'active'))).toEqual([
-      'Needs you: pin-ask, ask', 'Finished: pin-work, pin-done, done', 'Working: work',
+      'Needs you: pin-ask, ask', 'Working: work', 'Finished: pin-work, pin-done, done',
     ])
   })
 })
@@ -485,7 +485,7 @@ describe('pinned tasks (#935)', () => {
   })
 
   describe('groupRuns', () => {
-    it('emits Needs you before Finished, and each pinned run exactly once', () => {
+    it('emits Needs you, Working, then Finished, and each pinned run exactly once', () => {
       const runs = [
         run({ id: 'waiting', status: RUN_STATUS.waiting }),
         pinned({ id: 'p-waiting', status: RUN_STATUS.waiting }),
@@ -494,8 +494,8 @@ describe('pinned tasks (#935)', () => {
       ]
       expect(shape(groupRuns(runs, 'active'))).toEqual([
         'Needs you: p-waiting, waiting',
-        'Finished: p-done',
         'Working: running',
+        'Finished: p-done',
       ])
     })
 
@@ -702,13 +702,13 @@ describe('project sidebar combined limits (#810)', () => {
     Array.from({ length: 5 }, (_, i) => run({ id: `${section}-${i}`, status: status as RunStatus })))
   it('defaults to ten overall with unlimited sections', () => {
     expect(shape(capBuckets(groupRuns(records(), 'active')))).toEqual([
-      'Needs you: 0-0, 0-1, 0-2, 0-3, 0-4', 'Finished: 1-0, 1-1, 1-2, 1-3, 1-4',
+      'Needs you: 0-0, 0-1, 0-2, 0-3, 0-4', 'Working: 2-0, 2-1, 2-2, 2-3, 2-4',
     ])
   })
   it.each([
-    [{ overall: 4, needsYou: 1, finished: 2, working: 3 }, ['Needs you: 0-0', 'Finished: 1-0, 1-1', 'Working: 2-0']],
-    [{ overall: null, needsYou: 1, finished: 1, working: 1 }, ['Needs you: 0-0', 'Finished: 1-0', 'Working: 2-0']],
-    [{ overall: 6, needsYou: null, finished: 1, working: null }, ['Needs you: 0-0, 0-1, 0-2, 0-3, 0-4', 'Finished: 1-0']],
+    [{ overall: 4, needsYou: 1, finished: 2, working: 3 }, ['Needs you: 0-0', 'Working: 2-0, 2-1, 2-2']],
+    [{ overall: null, needsYou: 1, finished: 1, working: 1 }, ['Needs you: 0-0', 'Working: 2-0', 'Finished: 1-0']],
+    [{ overall: 6, needsYou: null, finished: 1, working: null }, ['Needs you: 0-0, 0-1, 0-2, 0-3, 0-4', 'Working: 2-0']],
   ])('combines overall and independent section constraints: %j', (limits, expected) => {
     expect(shape(capBuckets(groupRuns(records(), 'active'), limits))).toEqual(expected)
   })
@@ -718,7 +718,7 @@ describe('project sidebar combined limits (#810)', () => {
       run({ id: 'pin', status: RUN_STATUS.running, pinned: true }), ...records(),
     ]
     expect(shape(capBuckets(groupRuns(rows, 'active'), { overall: 1, needsYou: 1, finished: 1, working: 1 })))
-      .toEqual(['Needs you: 0-0', 'Finished: c', 'Working: pin'])
+      .toEqual(['Needs you: 0-0', 'Working: pin', 'Finished: c'])
   })
   it('Archived ignores section caps and denies stale pin exemptions', () => {
     const rows = records().map(row => ({ ...row, archived: true, pinned: true }))

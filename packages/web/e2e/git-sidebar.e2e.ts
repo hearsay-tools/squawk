@@ -443,8 +443,8 @@ describe('the phone Git screen (issue 06 §3)', () => {
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/git/cleanup'))).toBe(scoped('/git/cleanup'))
     browser.waitForFunction(has('[data-slot="worktrees-panel"]'))
     expect(browser.count(SCREEN)).toBe(0)
-    // A pushed section hides the tab bar (issue 08 §C, the slice 5 rule); Back to Git leads home.
-    expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(0)
+    // A section keeps the tab bar like every view's sub-page (hearsay-tools/squawk#4915); Back to Git leads home.
+    expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(1)
     browser.click('[data-slot="git-back"]')
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/git'))).toBe(scoped('/git'))
     browser.waitForFunction(has(`${SCREEN} ${SECTIONS}`))

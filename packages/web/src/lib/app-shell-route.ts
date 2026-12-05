@@ -1,6 +1,6 @@
 import { matchPath } from 'react-router'
 
-import { activeNavItem, activeNavPath, isPushedGitScreen, isPushedRoute, type NavItem } from '@/components/nav-items'
+import { activeNavItem, activeNavPath, isPushedRoute, type NavItem } from '@/components/nav-items'
 import { pathnameProjectId, stripProjectPrefix } from '@/lib/project-router'
 
 /** True when `pathname` matches a task's Session route (`/tasks/:id` or `/p/:projectId/tasks/:id`),
@@ -53,9 +53,9 @@ export function shellRoute(pathname: string, search: string, keyboardOpen: boole
     pushed,
     // The tab bar belongs to list screens (#621): an opened task is a pushed screen whose composer
     // owns the bottom edge, and while the keyboard is up it would only eat the room the composer
-    // needs. Pushed Git section screens hide it too (issue 08 §C, the slice 5 rule): each has its
-    // own Back to Git.
-    showTabBar: !pushed && !isPushedGitScreen(pathname, search) && !keyboardOpen,
+    // needs. Git's section screens keep it, as every other view's sub-page does
+    // (hearsay-tools/squawk#4915); their Back to Git sits above the title.
+    showTabBar: !pushed && !keyboardOpen,
     // Git's phone index and its repository share ONE pathname (`/git` vs `/git?view=repo`), so the
     // shell's pathname-only scroll reset misses that switch. A boolean, so unrelated search
     // changes do not reset anything.

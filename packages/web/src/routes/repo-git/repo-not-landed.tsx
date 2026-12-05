@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
 import { shortAge } from '@/lib/format'
 import { Link } from '@/lib/project-router'
+import { MetaLine } from '@/components/meta-line'
 import { cn } from '@/lib/utils'
 
 import { GIT_SECTION_PATH } from './git-sections'
@@ -148,11 +149,14 @@ export function RepoNotLandedSection() {
             <div className="flex flex-col gap-5">
             {groups.map((group) => (
               <section key={group.key} data-slot="not-landed-group" data-group={group.key} aria-label={group.title} className="flex flex-col gap-1.5">
-                <h2 className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
-                  <span className="font-semibold text-foreground">{group.title}</span>
-                  <span className="tabular-nums">{group.rows.length}</span>
-                  {group.note ? <><MetaDot /><span>{group.note}</span></> : null}
-                </h2>
+                {/* The note wraps under the title on a phone; MetaLine drops the dot that would end the line. */}
+                <MetaLine as="h2" className="text-xs text-muted-foreground">
+                  <span className="inline-flex items-baseline gap-x-1.5">
+                    <span className="font-semibold text-foreground">{group.title}</span>
+                    <span className="tabular-nums">{group.rows.length}</span>
+                  </span>
+                  {group.note}
+                </MetaLine>
                 <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
                   {group.rows.map((entry) => (
                     <NotLandedRow
@@ -205,7 +209,7 @@ function NotLandedRow({ entry, finishedAt, onDelete }: {
   onDelete: () => void
 }) {
   return (
-    <li data-slot="not-landed-row" data-branch={entry.name} data-branch-class={entry.class} className="flex min-h-[60px] items-center gap-3 px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-sidebar-row-hover">
+    <li data-slot="not-landed-row" data-branch={entry.name} data-branch-class={entry.class} className="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 md:flex-nowrap first:rounded-t-xl last:rounded-b-xl hover:bg-sidebar-row-hover">
       <NotLandedTitleAndMeta entry={entry} finishedAt={finishedAt} />
       <NotLandedPr entry={entry} />
       <NotLandedActions entry={entry} onDelete={onDelete} />
@@ -264,22 +268,24 @@ function NotLandedActions({ entry, onDelete }: { entry: RepoBranchEntry; onDelet
       () => toast('Could not copy the branch name', { tone: 'danger' }),
     )
 
-  const button = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-[12.5px] font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 [&>svg]:size-[12px]'
+  // On a phone the actions take their own line under the title, indented past the status dot, so
+  // Open task and Draft PR stay one tap away (hearsay-tools/squawk#4915); 44px tall there.
+  const button = 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 text-[12.5px] font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 max-md:h-tap max-md:px-3 [&>svg]:size-[12px]'
   return (
-    <>
+    <div data-slot="not-landed-actions" className="flex shrink-0 items-center gap-2 max-md:basis-full max-md:pl-6">
       {entry.runId ? (
-        <Link to={`/tasks/${entry.runId}`} data-action="not-landed-open" className={cn(button, 'hidden border border-border bg-card hover:bg-muted md:inline-flex')}>
+        <Link to={`/tasks/${entry.runId}`} data-action="not-landed-open" className={button}>
           Open task
         </Link>
       ) : null}
       {canCreatePr ? (
-        <button type="button" data-action="not-landed-create-pr" disabled={draftPr.isPending} onClick={() => draftPr.mutate()} className={cn(button, 'hidden border border-border bg-card hover:bg-muted md:inline-flex')}>
+        <button type="button" data-action="not-landed-create-pr" disabled={draftPr.isPending} onClick={() => draftPr.mutate()} className={button}>
           <GitPullRequestCreateIcon aria-hidden="true" />
           {draftPr.isPending ? 'Creating…' : 'Draft PR'}
         </button>
       ) : null}
       {orphan ? (
-        <button type="button" data-action="not-landed-copy" data-copied={copied || undefined} aria-live="polite" onClick={copyBranch} className={cn(button, 'hidden border border-border bg-card hover:bg-muted md:inline-flex')}>
+        <button type="button" data-action="not-landed-copy" data-copied={copied || undefined} aria-live="polite" onClick={copyBranch} className={button}>
           {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
           {copied ? 'Copied' : 'Copy branch'}
         </button>
@@ -288,26 +294,17 @@ function NotLandedActions({ entry, onDelete }: { entry: RepoBranchEntry; onDelet
         <DropdownMenuTrigger
           data-action="not-landed-more"
           aria-label={`More actions for ${entry.name}`}
-          className="flex size-8 shrink-0 items-center justify-center rounded-sm text-soft-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:size-tap"
+          className="flex size-8 shrink-0 items-center justify-center rounded-sm text-soft-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:ml-auto max-md:size-tap"
         >
           <EllipsisIcon aria-hidden="true" className="size-[14px]" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
-          {/* On a phone the row's buttons do not fit; the menu carries them. */}
-          {entry.runId ? (
-            <DropdownMenuItem asChild className="md:hidden">
-              <Link to={`/tasks/${entry.runId}`}>Open task</Link>
-            </DropdownMenuItem>
-          ) : null}
-          {canCreatePr ? (
-            <DropdownMenuItem className="md:hidden" disabled={draftPr.isPending} onSelect={() => draftPr.mutate()}>Draft PR</DropdownMenuItem>
-          ) : null}
           <DropdownMenuItem className={cn(!orphan && 'md:hidden')} onSelect={copyBranch}>Copy branch</DropdownMenuItem>
           <DropdownMenuSeparator className="md:hidden" />
           <DropdownMenuItem data-action="not-landed-delete" variant="destructive" onSelect={onDelete}>Delete branch…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </>
+    </div>
   )
 }
 

@@ -413,7 +413,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     renderPage()
 
     await screen.findByText('Add checkout endpoint')
-    expect(rowIds()).toEqual(['w1', 'i1', 'a1'])
+    expect(rowIds()).toEqual(['w1', 'a1', 'i1'])
     // The whole reason this page cannot use the scope-aware Link: each row leaves for a
     // different project.
     expect(screen.getByRole('link', { name: 'Add checkout endpoint' }).getAttribute('href')).toBe(
@@ -436,7 +436,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     expect(storefront.getAttribute('aria-pressed')).toBe('true')
 
     fireEvent.click(storefront)
-    await waitFor(() => expect(rowIds()).toEqual(['w1', 'i1', 'a1']))
+    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
   })
 
   it('finds the repos nobody has tagged yet', async () => {
@@ -654,7 +654,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
         // Back to the default: the sidebar's status groups (hearsay-tools/cezarion#1616).
         expect(document.querySelectorAll('[data-slot="task-group"]')).toHaveLength(0)
         expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-          .toEqual(['Needs you', 'Finished', 'Working'])
+          .toEqual(['Needs you', 'Working', 'Finished'])
       })
     })
 
@@ -668,7 +668,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
       fireEvent.click(screen.getByRole('button', { name: /^Clear/ }))
       await waitFor(() => expect(search()).toBe(''))
-      expect(rowIds()).toEqual(['w1', 'i1', 'a1'])
+      expect(rowIds()).toEqual(['w1', 'a1', 'i1'])
     })
 
     it('adds and removes the archived flag, leaving active as the bare default', async () => {
@@ -1215,7 +1215,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('still running'))
     // Rolled back: the row is still in the Active list.
-    await waitFor(() => expect(rowIds()).toEqual(['w1', 'i1', 'a1']))
+    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
   })
 
   it('picks up a read receipt made elsewhere, without a page refresh', async () => {
@@ -1381,7 +1381,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     expect(row.querySelector('[data-slot="task-meta-line"]')!.contains(project)).toBe(true)
     expect(row.querySelector('[data-task-control="title"]')!.parentElement!.contains(project)).toBe(false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-      .toEqual(['Needs you', 'Finished', 'Working'])
+      .toEqual(['Needs you', 'Working', 'Finished'])
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect(chips.getByRole('button', { name: 'Automations 1' })).toBeTruthy()
 
@@ -1418,8 +1418,8 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     renderPage()
     await screen.findByText('Nightly health')
     const projectOf = (id: string) => PROJECTS.find((entry) => entry.id === id)!.name
-    // Finished (the automation task) sorts above Working (the direct one).
-    expect(projectBadges()).toEqual([projectOf('web'), projectOf('api')])
+    // Working (the direct task) sorts above Finished (the automation one).
+    expect(projectBadges()).toEqual([projectOf('api'), projectOf('web')])
     expect(automationBadges()).toEqual(['health'])
     expect(document.querySelector('[data-slot="global-tasks-table"]')?.textContent).not.toContain('Direct task')
   })
@@ -1461,7 +1461,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     expect(document.querySelector('[data-slot="facet-project"]')).not.toBeNull()
     fireEvent.click(within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement).getByRole('button', { name: /^All/ }))
     await waitFor(() => expect(search()).toBe('?project=api&project=web'))
-    expect(rowIds()).toEqual(['w1', 'nightly-run', 'a1'])
+    expect(rowIds()).toEqual(['w1', 'a1', 'nightly-run'])
   })
 
   it('previews a row in the Usage popover with Open task in its own project', async () => {
