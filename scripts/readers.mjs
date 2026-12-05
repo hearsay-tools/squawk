@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The reader sweep of CODE_REVIEW.md § Changing working behavior, as one command:
+// Reader sweep for shared names, paths, and defaults as one command:
 //
 //   node scripts/readers.mjs <name…>              every reader of each name, grouped by tree
 //   node scripts/readers.mjs --runner <id> [name…]  also the saved-run readers of a runner id
@@ -181,7 +181,7 @@ export function formatPins({ from, to }, hits) {
     ...hits.map(hit => hit.line === 0
       ? `  ${hit.file}: ${hit.text}; rename it to ${renamedRecord(hit.file, from, to)}`
       : `  ${hit.file}:${hit.line}: ${hit.text.length > MAX_TEXT ? `${hit.text.slice(0, MAX_TEXT)}…` : hit.text}`),
-    'The guards that key on a directory, not a file, are listed in docs/areas/packages.md § Moving a source file.'].join('\n');
+    'Check directory-keyed guards in packages/cezar/src/lint/layers.json, packages/cezar/src/lint/runner-id-branch.ts, packages/cezar/src/lint/owner-policies.ts, and .github/scripts/baseline-growth.cjs when moving files across directories.'].join('\n');
 }
 
 export function parseArgs(argv) {

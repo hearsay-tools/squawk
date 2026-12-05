@@ -3,7 +3,7 @@ import { repoPath, type RuleContext } from './source-rule.ts';
 /**
  * Repository rules that visit oxlint's own syntax tree (hearsay-tools/squawk#3774). Oxlint parses
  * each file once and calls every rule's visitors on that tree, so an AST rule adds no parse and no
- * text scan. `docs/sdlc/lint.md` says how to add one.
+ * text scan. Register new rules in `plugin.ts` and `.oxlintrc.json`.
  */
 
 /**

@@ -2,7 +2,7 @@ name: Repeat cockpit E2E spec
 
 # Reproduces a cockpit browser flake that does not reproduce locally: runs one spec `count`
 # times in each of `slots` parallel jobs, keeps going after a failed run and uploads every
-# failure bundle. packages/web/e2e/README.md § Diagnosing flake causes says when to use it.
+# failure bundle.
 on:
   workflow_dispatch:
     inputs:

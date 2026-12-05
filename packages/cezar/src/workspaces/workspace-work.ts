@@ -67,7 +67,7 @@ export async function unlandedCommits(git: RepoGit, workspace: OwnedWorkerWorksp
 
 /** Files with uncommitted changes in a worker directory: staged, modified, deleted or untracked;
  * ignored files do not count. Passes `--no-replace-objects` and `--ignore-submodules=none` so repo
- * config cannot hide dirty or modified submodules (docs/areas/git-worktree.md). Throws when Git
+ * config cannot hide dirty or modified submodules. Throws when Git
  * cannot read the directory. */
 export async function uncommittedFiles(path: string): Promise<number> {
   const status = await workspaceGit(path, ['--no-replace-objects', '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none']);

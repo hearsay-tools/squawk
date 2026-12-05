@@ -1,7 +1,7 @@
 import { registerBuiltInWaitKinds, sealBuiltInWaitKinds } from '../../packages/cezar/src/built-in-wait-kinds.ts';
 import { scrubProbeSessionEnv } from '../../packages/cezar/scripts/probe-session-env.ts';
 // Manual real-harness probe for hearsay-tools/cezarion#1343: does Squawk answer Codex's MCP tool
-// approvals as AGENT_PROTOCOL.md § MCP tool approvals says? Squawk's own server must run with no
+// approvals? Squawk's own server must run with no
 // approval request, and another server's tool call must reach Squawk as permission.requested and get
 // the reply named on the command line (hearsay-tools/cezarion#1294).
 //

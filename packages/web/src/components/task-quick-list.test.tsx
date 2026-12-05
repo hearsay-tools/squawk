@@ -780,7 +780,7 @@ describe('TaskQuickList', () => {
       expect(onTogglePin.mock.calls[1]?.[0]).toMatchObject({ id: 'kept' })
     })
 
-    // Rule: docs/areas/web-ui.md § Touch and phone rules: a finger can reach every control.
+    // Rule: Touch and phone rules: a finger can reach every control.
     it('stays reachable on a device that cannot hover — the drawer has no pointer', () => {
       // The bug this pins: the control was revealed by `group-hover` and focus alone, so on a
       // phone (where this same list IS the drawer) there was no way to reach it at all. The
@@ -1951,7 +1951,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
   it('snaps with a motion-safe transition, never while the finger drags', () => {
     renderList({ runs: [run({ id: 'fin' })], onArchiveRun: vi.fn() })
     // Tailwind compiles `motion-safe:` into a prefers-reduced-motion query: under reduced
-    // motion the row snaps with no transition (docs/areas/web-ui.md § Accessibility rules).
+    // motion the row snaps with no transition (Accessibility rules).
     expect(layer('fin').className).toContain('motion-safe:transition-transform')
     swipe('fin', -50, { release: false })
     expect(layer('fin').className).not.toContain('motion-safe:transition-transform')

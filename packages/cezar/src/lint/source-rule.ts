@@ -4,8 +4,7 @@ import { blank } from './blank.ts';
 /**
  * Shared pieces of the repository's own lint rules (hearsay-tools/cezarion#2416): the repository
  * root, a finding, and the blanked text the standalone scanners of some rules still read. Every
- * rule runs in oxlint as an AST rule (`ast-rule.ts`). `docs/sdlc/lint.md` lists the rules and how
- * to add one.
+ * rule runs in oxlint as an AST rule (`ast-rule.ts`). Register rules in `plugin.ts` and `.oxlintrc.json`.
  */
 
 /** The repository root, for data a rule reads from the repository itself. */

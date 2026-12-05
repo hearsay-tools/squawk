@@ -112,7 +112,7 @@ function heightToken(texts: readonly string[]): string | undefined {
 
 /**
  * Blocks call-site height overrides on the cockpit's buttons: the `size` prop is the one size
- * contract (docs/areas/web-ui.md § Button sizes, hearsay-tools/squawk#4550). A class string held in
+ * contract (hearsay-tools/squawk#4550). A class string held in
  * a constant of the same file counts as written at the call site.
  */
 export const buttonSizeOverride: AstRule = {
@@ -125,7 +125,7 @@ export const buttonSizeOverride: AstRule = {
   create(report): Visitors {
     const scopes: Scope[] = [];
     const message = (tag: string, override: string) =>
-      `Do not set a button height ("${override}") on <${tag}>; pick a size (default, sm, icon, icon-sm, block) from docs/areas/web-ui.md § Button sizes → ${OWNER}`;
+      `Do not set a button height ("${override}") on <${tag}>; pick a size (default, sm, icon, icon-sm, block) in ${OWNER}`;
     // A parameter, or a binding whose value the rule cannot read, still shadows an outer constant:
     // it enters the scope with no class strings, so the lookup stops there.
     const enter = (node: EsNode) => {

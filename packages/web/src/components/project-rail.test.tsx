@@ -336,7 +336,7 @@ describe('ProjectRail expand toggle (#711)', () => {
     setViewport(1440)
     renderRail()
     // Tailwind compiles `motion-reduce:` into a prefers-reduced-motion query, so this class is
-    // the whole proof (docs/areas/web-ui.md § Accessibility rules).
+    // the whole proof (Accessibility rules).
     expect(nav().className).toContain('motion-reduce:transition-none')
   })
 })

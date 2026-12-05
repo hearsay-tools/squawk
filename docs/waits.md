@@ -152,5 +152,4 @@ the new spelling.
 The adapters are bundled for Claude (including `claude-cli`), Codex, OpenCode,
 Pi, OMP and Antigravity (through its private `squawk` MCP bridge). Internal socket/capability environment values are runtime wiring,
 not settings to create or share. If the tool is unavailable or denied, its error
-is surfaced while ordinary tasks continue. See [the CI-wait protocol](../AGENT_PROTOCOL.md#ci-wait-tool-contract-474)
-for the owners of the limits and the harness evidence required before a runner ships.
+is surfaced while ordinary tasks continue.

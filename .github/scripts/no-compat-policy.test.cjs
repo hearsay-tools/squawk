@@ -1,6 +1,6 @@
 'use strict';
 
-// Squawk makes no compatibility promise (AGENTS.md, Changing what already works).
+// Squawk makes no compatibility promise (AGENTS.md).
 // The old BACKWARD_COMPATIBILITY.md policy file, and comments that cite it or call
 // something a "protected surface", made agents add aliases, fallbacks and
 // compatibility paragraphs. This test keeps the file deleted and its citations out
@@ -47,7 +47,7 @@ function isHistory(file) {
 test('no compatibility policy file is tracked', () => {
   const files = git(['ls-files', '-z']).split('\0').filter(file => POLICY_FILE.test(file));
   assert.deepEqual(files, [], [
-    'Squawk makes no compatibility promise (AGENTS.md, Changing what already works).',
+    'Squawk makes no compatibility promise (AGENTS.md).',
     'Mark a breaking change with `!` in the PR title; keep no compatibility policy file.',
   ].join('\n'));
 });
@@ -58,7 +58,7 @@ test('live docs and code do not cite a compatibility policy', () => {
     .filter(Boolean)
     .filter(line => !isHistory(line.slice(0, line.indexOf(':'))));
   assert.deepEqual(hits, [], [
-    'Squawk makes no compatibility promise (AGENTS.md, Changing what already works).',
+    'Squawk makes no compatibility promise (AGENTS.md).',
     'State the behavior and its reason instead, e.g. "old bookmarks use this flat URL".',
   ].join('\n'));
 });

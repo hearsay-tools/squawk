@@ -66,7 +66,7 @@ export function useLiveTransport() {
  * True when this document holds a live workspace SSE connection to the main server and therefore
  * receives `hosts-changed` push events instead of polling `GET /api/v1/hosts` every 30 s.
  *
- * Under a host prefix (`/h/<hostId>`), `docs/areas/realtime-events.md` mandates finite HTTP reads
+ * Under a host prefix (`/h/<hostId>`), host-prefix transport rules require finite HTTP reads
  * rather than opening a second permanent SSE stream per remote-host tab, so host-prefixed tabs
  * keep the 30 s finite read (plus 3 s offline recovery polling and immediate gateway-error checks).
  */
@@ -87,7 +87,7 @@ export function useMainHealth(enabled: boolean) {
     ...(isHostPrefixed() ? { networkMode: 'always' as const } : {}),
     staleTime: HOSTS_REFRESH_MS,
     refetchOnWindowFocus: enabled ? 'always' : false,
-    // Only mounted under `/h/<hostId>`, where finite HTTP reads apply (`docs/areas/realtime-events.md`).
+    // Only mounted under `/h/<hostId>`, where finite HTTP reads apply.
     refetchInterval: liveRefetchInterval(enabled && pageActive ? HOSTS_REFRESH_MS : false),
   })
 }

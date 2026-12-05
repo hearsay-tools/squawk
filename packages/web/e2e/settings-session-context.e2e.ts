@@ -65,7 +65,7 @@ const contrastOf = (selector: string) => browser.evaluate(contrastSampleExpressi
 
 describe('settings → session context', () => {
   for (const variant of contrastQaVariants.filter((v) => v.density === 'comfortable')) {
-    // Rule: docs/areas/web-ui.md § Touch and phone rules and § Accessibility rules (contrast).
+    // Rule: Touch and phone rules and § Accessibility rules (contrast).
     it(`${variant.id}: shows the server's problems, fits the viewport, sized targets, AA text`, () => {
       open()
       applyContrastQaVariant(browser, variant)

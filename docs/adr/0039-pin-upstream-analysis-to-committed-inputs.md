@@ -3,8 +3,7 @@
 **Partly retired.** The upstream ledger and its weekly scan are removed
 (hearsay-tools/squawk#3724), so the dedicated upstream ref, the ledger and the scan's
 reachability check no longer exist. The pinning rule stays: a tool whose report names a
-commit resolves it once and pins every later Git call to it, as
-[docs/areas/git-worktree.md](../areas/git-worktree.md) states.
+commit resolves it once and pins every later Git call to it.
 
 Upstream scans append decisions to a canonical YAML ledger and derive Markdown from it.
 Fetch upstream into a dedicated ref instead of adding a remote that could change repository

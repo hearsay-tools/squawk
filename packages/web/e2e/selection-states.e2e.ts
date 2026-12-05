@@ -119,9 +119,8 @@ function checkNavSelection(variant: ContrastQaVariant, { base, projectId, nav: n
     browser.moveTo(0, 0)
     if (mobile) {
       browser.click('[data-slot="mobile-top-bar"] button')
-      // Reproduction: selection-states-reproduction.md (2026-09-29 mobile ultra hover).
-      // The compact row is ready before the drawer finishes sliding; sample pointer
-      // coordinates only once its frame has settled.
+      // The compact row is ready before the drawer finishes sliding (2026-09-29 mobile
+      // ultra hover reproduction); sample pointer coordinates only once its frame has settled.
       browser.waitForStable(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().left ?? null`, { holdMs: 150, matcher: value => value === 0 })
     }
     browser.waitForFunction(`document.querySelector(${JSON.stringify(container + ready)})?.getBoundingClientRect().width > 0`)
@@ -388,7 +387,7 @@ describe('selection and control states (#171)', () => {
       browser.screenshot(`${artifacts}/states-composer-${variant.id}.png`, { viewport: true })
     })
   }
-  // Rule: docs/areas/web-ui.md § Accessibility rules (contrast, focus).
+  // Rule: Accessibility rules (contrast, focus).
   it('keeps the same selection cue in the multi-project navigation', () => {
     const home = Home.sandbox(join(root, '.cez-home'))
     const config = JSON.parse(new HomeStore(home).read(home.workspaceConfig))

@@ -151,9 +151,7 @@ npm or git (owner decision 1); ADR 0065 records the amendment.
 - **Make the API stable now.** Rejected by the owner. Only this team writes plugins while the
   folder is host-only, and the first outside runners still find gaps in the kit.
 
-Implementation and reader rules: [plugins](../plugins.md), [runners area](../areas/runners.md),
-[CLI area](../areas/cli.md), [HTTP API area](../areas/http-api.md),
-[AGENT_PROTOCOL.md § 10](../../AGENT_PROTOCOL.md#10-adding-a-new-runner-the-387-pi-checklist), and
+Implementation and reader rules: [plugins](../plugins.md), [AGENT_PROTOCOL.md](../../AGENT_PROTOCOL.md), and
 the spec's [implementation record](../../.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md#implementation-record).
 
 Coverage under `packages/cezar/src/`: `boot.test.ts`, `plugin/api.test.ts`,

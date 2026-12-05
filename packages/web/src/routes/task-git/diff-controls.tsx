@@ -111,7 +111,7 @@ export function MarkdownPreviewHint() {
 /** The wrap switch on its own: the diff toolbars and the Files viewer header share one button.
  *  `labelled` adds the visible "Wrap" text the desktop diff toolbars show and takes the `default`
  *  size beside the toolbar's other 36px controls; the Files viewer header keeps the `icon-sm`
- *  square (docs/areas/web-ui.md § Button sizes). */
+ *  square (Button sizes). */
 export function WrapToggle({ wrap, onWrapChange, className = 'rounded-lg', disabled = false, labelled = false }: {
   wrap: boolean
   onWrapChange: (wrap: boolean) => void
