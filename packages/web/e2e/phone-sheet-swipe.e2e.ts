@@ -76,6 +76,26 @@ const pull = (x: number, y: number, dy: number, whileDown?: string) =>
     { stepMs: 120, whileDown },
   )
 
+/** A touch stream with input times `gapMs` apart, whatever the protocol's own latency: each
+ *  event carries its `timestamp`, which the page reads as the event's `timeStamp`. */
+async function flick(points: ReadonlyArray<{ x: number; y: number }>, gapMs: number): Promise<void> {
+  const url = browser.url()
+  await browser.withCdp(async (request) => {
+    const { targetInfos } = await request('Target.getTargets')
+    const target = targetInfos.find((info: { type: string; url: string }) => info.type === 'page' && info.url === url)
+    const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
+    const start = Date.now() / 1000
+    const touch = (type: string, index: number, point?: { x: number; y: number }) => request('Input.dispatchTouchEvent', {
+      type, timestamp: start + (index * gapMs) / 1000,
+      touchPoints: point ? [{ x: Math.round(point.x), y: Math.round(point.y), id: 1 }] : [],
+    }, sessionId)
+    await touch('touchStart', 0, points[0])
+    for (const [index, point] of points.slice(1).entries()) await touch('touchMove', index + 1, point)
+    await touch('touchEnd', points.length)
+    await request('Target.detachFromTarget', { sessionId })
+  })
+}
+
 describe('swipe down to close a phone bottom sheet', () => {
   it('shows the grabber; light and dark screenshots', async () => {
     for (const theme of ['light', 'dark']) {
@@ -100,6 +120,16 @@ describe('swipe down to close a phone bottom sheet', () => {
     expect(offset).toBeGreaterThan(40)
     browser.waitForFunction(`document.querySelector('${SHEET}') === null`)
     expect(browser.url()).toBe(path)
+  })
+
+  it('a short fast flick closes the sheet', async () => {
+    const sheet = await openMore()
+    const x = sheet.cx
+    const y = sheet.top + 12
+    // 20% of the height, under the 30% threshold, in three moves 16ms apart (input time): a fling.
+    const dy = sheet.height * 0.2
+    await flick([{ x, y }, { x, y: y + dy / 3 }, { x, y: y + (2 * dy) / 3 }, { x, y: y + dy }], 16)
+    browser.waitForFunction(`document.querySelector('${SHEET}') === null`)
   })
 
   it('a short slow pull snaps back to where the sheet rests', async () => {

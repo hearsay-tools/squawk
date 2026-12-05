@@ -155,7 +155,7 @@ export function useSwipeToClose({ enabled, open, onClose }: {
       y0: event.clientY,
       height: box.height > 0 ? box.height : 320,
       axis: null,
-      samples: [{ y: event.clientY, t: Date.now() }],
+      samples: [{ y: event.clientY, t: event.timeStamp }],
     }
   }
 
@@ -169,7 +169,7 @@ export function useSwipeToClose({ enabled, open, onClose }: {
       holdPointer(event)
       swallowUntil.current = Infinity
     }
-    g.samples.push({ y: event.clientY, t: Date.now() })
+    g.samples.push({ y: event.clientY, t: event.timeStamp })
     if (g.samples.length > 8) g.samples.shift()
     setState({ offset: Math.max(0, dy), phase: 'dragging' })
   }
@@ -182,7 +182,7 @@ export function useSwipeToClose({ enabled, open, onClose }: {
     if (g.axis !== 'down') return
     swallowUntil.current = Date.now() + SUPPRESS_CLICK_MS
     const offset = Math.max(0, event.clientY - g.y0)
-    if (released && shouldClose(g, offset, event.clientY)) {
+    if (released && shouldClose(g, offset, event.clientY, event.timeStamp)) {
       setState({ offset, phase: 'closing' })
       onCloseRef.current()
     } else {
@@ -231,10 +231,10 @@ function holdPointer(event: React.PointerEvent<HTMLElement>) {
   }
 }
 
-/** Past CLOSE_RATIO of the height, or a downward fling over the last FLING_WINDOW_MS. */
-function shouldClose(g: Gesture, offset: number, y: number): boolean {
+/** Past CLOSE_RATIO of the height, or a downward fling over the last FLING_WINDOW_MS. Speed is
+ *  read from the events' own input times, so a busy main thread never slows a real flick. */
+function shouldClose(g: Gesture, offset: number, y: number, now: number): boolean {
   if (offset >= CLOSE_RATIO * g.height) return true
-  const now = Date.now()
   const from = g.samples.find((sample) => now - sample.t <= FLING_WINDOW_MS && sample.t < now)
   if (!from || offset < FLING_MIN_PX) return false
   return (y - from.y) / (now - from.t) >= FLING_PX_PER_MS
