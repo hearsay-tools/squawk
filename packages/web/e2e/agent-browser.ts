@@ -764,10 +764,13 @@ export class AgentBrowser {
    *  state that exists only under a held finger. Its sample is returned. The finger lifts
    *  whatever happens; if the expression never matches within 5s (a held finger cannot wait the
    *  full default timeout), it fails the way `waitForValue` does: a failure bundle, then a
-   *  `WaitForValueError` naming the expression and its last sample. */
+   *  `WaitForValueError` naming the expression and its last sample.
+   *
+   *  `whileHeld` runs once `whileDown` matched (or after the last move), before the finger lifts:
+   *  a screenshot of a state that exists only under a held finger. */
   async touchDrag(
     points: ReadonlyArray<{ x: number; y: number }>,
-    { stepMs = 40, whileDown }: { stepMs?: number; whileDown?: string | undefined } = {},
+    { stepMs = 40, whileDown, whileHeld }: { stepMs?: number; whileDown?: string | undefined; whileHeld?: (() => void) | undefined } = {},
   ): Promise<unknown> {
     if (points.length < 2) throw new Error('touchDrag needs a start and at least one move')
     const matched = (value: unknown) => value !== null && value !== undefined && value !== false
@@ -794,6 +797,7 @@ export class AgentBrowser {
             await new Promise((done) => setTimeout(done, 50))
           }
         }
+        whileHeld?.()
       } finally {
         await touch('touchEnd')
       }

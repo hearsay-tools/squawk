@@ -122,8 +122,8 @@ function mainRegionProps(taskRoute: boolean, sessionLayoutOwned: boolean) {
   return {
     'data-session-layout': locked ? '' : undefined,
     className: locked
-      ? 'row-start-3 min-h-0 min-w-0 overflow-hidden'
-      : 'row-start-3 min-h-0 overflow-y-auto overscroll-contain',
+      ? 'col-start-1 row-start-3 min-h-0 min-w-0 overflow-hidden'
+      : 'col-start-1 row-start-3 min-h-0 overflow-y-auto overscroll-contain',
   }
 }
 
@@ -312,6 +312,7 @@ export function AppShell({
               </MobileRunBarSlotContext.Provider>
             </SessionLayoutOwnerContext.Provider>
           </main>
+          {/* Phone only: pull to refresh, and the left-edge swipe (back or the drawer). */}
           <ShellGestures mainRef={mainRef} columnRef={columnRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
 
           <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
