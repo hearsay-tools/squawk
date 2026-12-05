@@ -262,10 +262,18 @@ describe('cockpit app shell', () => {
     const handle = '[data-slot="sidebar-resize-handle"]'
 
     browser.goto(baseUrl + scoped(OVERFLOW_PATHS[last]!))
-    expect(browser.waitForValue(
-      `document.querySelector('${trigger}')?.getAttribute('aria-label') ?? null`,
-      value => value === `More views: ${last}`,
-    )).toBe(`More views: ${last}`)
+    // Wait for project forge and health capabilities to settle before widening: Reports already
+    // sits in overflow while `/api/v1/projects` is still in flight, before GitHub joins the strip.
+    const initial = waitForSettledSample(browser, `(() => {
+      const el = document.querySelector('${nav}')
+      const more = document.querySelector('${trigger}')?.getAttribute('aria-label') ?? null
+      if (!el || window.__cezIdle !== true || !more) return null
+      return {
+        labels: Array.from(el.querySelectorAll('a')).map(a => a.getAttribute('aria-label')),
+        more,
+      }
+    })()`)
+    expect(initial).toEqual({ labels: expectedNavLabels(), more: `More views: ${last}` })
 
     try {
       browser.evaluate(`document.querySelector('${handle}').focus()`)
