@@ -13,7 +13,7 @@
 .new-task-submission [data-slot='composer-actions'] { grid-row: 4; width: 100%; }
 .new-task-submission kbd { display: none; }
 /* Composer controls share the `default` Button height: 36px on desktop; the touch floor in
-   styles/accessibility.css lifts every control to 44px (docs/areas/web-ui.md § Button sizes). */
+   styles/accessibility.css lifts every control to 44px (Button sizes). */
 .new-task-submission [data-slot='mode-seg'] { display: flex; width: 100%; height: 36px; }
 .new-task-submission [data-slot='mode-seg'] button { flex: 1; height: 30px; }
 .new-task-agent-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

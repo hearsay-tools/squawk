@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { describe, expect, it } from 'vitest';
 import { mayHold, NAME_ESCAPE, sourceFiles } from './service-sources.testkit.ts';
+import { RunStore } from './store.ts';
 
 /**
  * A caller of the run store takes a port from `runs/ports.ts`, never a `Pick<RunStore, …>` or a
@@ -109,5 +110,42 @@ describe('run store ports', () => {
       return mayHoldPortBypass(source) ? portBypasses(source, relative(src, path)) : [];
     });
     expect(found).toEqual([]);
+  });
+
+  it('adds no forwarding methods or callable fields to RunStore; put new operations on narrow topic stores', () => {
+    const ALLOWED_METHODS = [
+      'ackInboxInputs', 'addStep', 'buildRun', 'change', 'claimInboxInputs', 'clearExpiredInboxClaims',
+      'close', 'commitAgentInputs', 'commitAgentInputsUnconfirmed', 'commitAutoResumeWithdrawal',
+      'commitConversation', 'commitDelegation', 'commitDestroyRetry', 'commitHumanMessageBesideWaits',
+      'commitOutcome', 'commitRootFinishIntent', 'commitWait', 'commitWaitRegistration',
+      'commitWorkerContinuation', 'compactConversation', 'compactLedger', 'createOwnedRun', 'createRun',
+      'defaultWorkspace', 'getRun', 'isUnreadable', 'liveReadSnapshot', 'move', 'plannedWorktreePath',
+      'publishExecutionEnded', 'redactPatch', 'releaseInboxInputs', 'requeueAwaitingReadInputs',
+      'updateRun', 'updateStep', 'writeRun',
+    ];
+    const actual = Object.getOwnPropertyNames(RunStore.prototype)
+      .filter((name) => name !== 'constructor' && typeof Object.getOwnPropertyDescriptor(RunStore.prototype, name)?.value === 'function')
+      .sort();
+    expect(actual).toEqual(ALLOWED_METHODS);
+
+    // Also guard against callable instance fields (`forward = (...) => ...`) declared on `class RunStore`.
+    const storeAst = parse(readFileSync(join(import.meta.dirname, 'store.ts'), 'utf8'), {
+      sourceType: 'module',
+      plugins: ['typescript'],
+    });
+    const callableFields: string[] = [];
+    for (const stmt of storeAst.program.body) {
+      const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+      if (decl?.type !== 'ClassDeclaration' || decl.id?.name !== 'RunStore') continue;
+      for (const member of decl.body.body) {
+        if (member.type !== 'ClassProperty' || member.accessibility === 'private') continue;
+        const val = member.value?.type;
+        const ann = member.typeAnnotation?.type === 'TSTypeAnnotation' ? member.typeAnnotation.typeAnnotation.type : undefined;
+        if (val === 'ArrowFunctionExpression' || val === 'FunctionExpression' || ann === 'TSFunctionType') {
+          callableFields.push(member.key.type === 'Identifier' ? member.key.name : '<computed>');
+        }
+      }
+    }
+    expect(callableFields).toEqual([]);
   });
 });

@@ -1,163 +1,36 @@
-# AGENTS.md — working in this repository
+# AGENTS.md
 
-Squawk runs parallel coding agents through a local CLI and browser cockpit. Use `hsq`. Each task runs a workflow on one registered runner (`packages/cezar/src/runners/`), or a mix per step, in its own git worktree; it ends at a review gate (never auto-merges) and can be pushed as a draft PR through `gh`. Everything is local: no accounts, no database server, no cloud. Project state lives in `.ai/squawk/` (`.ai/cezar/` until moved): one SQLite run store (`runs.db`, `node:sqlite`) plus JSON, NDJSON and Markdown. The stack stays deliberately small: strict TypeScript (ESM, Node 24.21.0+), Hono + SSE, Zod at every boundary, YAML workflows, and a React 19 + Vite + Tailwind v4 + shadcn/ui cockpit compiled to static assets.
+### Issue and PR citations
 
-Architecture decisions live in [docs/adr/](docs/adr/). Consult the relevant records before changing a mechanism.
+Repository: `hearsay-tools/squawk` (upstream `open-mercato/cezar`). Always pass `hearsay-tools/squawk` in `gh` and API calls; never write bare `#N` citations (`hearsay-tools/squawk#N`).
 
-This file holds what every task needs. New agent rules go in the narrowest doc their tasks already read ([docs/sdlc/friction.md § Where a new agent rule goes](docs/sdlc/friction.md#where-a-new-agent-rule-goes)); this file gains at most a pointer. `.github/scripts/agents-md-budget.test.cjs` holds this file to a byte limit that only goes down.
+### Zero config
 
-## Issue and PR citations
+Require no config file, wizard, external DB, or cloud service; degrade quietly on missing tools or read-only home. `.env` is never auto-loaded. Opt-in `HSQ_*` for exposure/cost; automations and workers are opt-out.
 
-This fork is `hearsay-tools/squawk` (was `hearsay-tools/cezarion`; old citations stay
-valid); upstream is `open-mercato/cezar`. Use `hearsay-tools/squawk` in `gh`, API and
-board calls: list, search and URL lookups miss the old name. Both trackers reuse
-numbers, so never infer the tracker. Cite `hearsay-tools/squawk#N` /
-`open-mercato/cezar#N`, `fork #N` / `upstream #N`, or a qualified GitHub link. An old
-bare `#N` is legacy; CI's `Check issue citations` step fails a change that adds one.
-Commit, then run `npm run prepr`. An archive under a
-`> Historical source:` note keeps upstream's bare citations. A verbatim upstream
-commit title keeps its upstream numbers.
+**No compatibility promise:** Change or remove commands, flags, routes, env vars, URLs, or internal formats without aliases or deprecation windows (mark breaks with `!` in PR title). Exception: upgrades must still open or migrate saved runs, transcripts, and home config.
 
-## Zero config
+### Validation
 
-Squawk requires no user-created config file or setting to work. Every capability is discovered from what is already there — the repo, the environment, `gh`, the running processes — or it degrades quietly. The project's `config.json` is optional and every key has a working default; `.env` is never auto-loaded.
+Use `npm run lint`, `npm run typecheck`, Squeal verdicts (`squeal start` if dormant, then `squeal run tests <paths> --wait 60000`; fall back to focused Vitest only when Squeal is not installed or unavailable), and `npm run prepr` before opening a PR. Document any bounded sleep in wait-discipline tests with `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
 
-State may be **written**, never **required**. User state uses the [platform roots](docs/migration.md#home-directories). Squawk rebuilds deleted state. User-authored, migrated or repaired state is configuration and needs a reason. The registry retains `config.json.bak`, so deleting only `config.json` restores it. See [migration and rollback](docs/migration.md) before resetting a home.
+### Architecture
 
-Practical rules:
-
-- Core and built-ins discover or default; anything needing config or extra deps is an external plugin.
-- Features that widen exposure or cost use opt-in `HSQ_*` flags (`CEZ_*` fallback). [Automations](docs/areas/automations.md)
-  and [workers](docs/adr/0058-task-workers.md) are opt-out.
-- A missing dependency, an absent peer, a read-only home: degrade to a smaller working cockpit, never fail the boot.
-- Prefer a proxy-free, daemon-free mechanism; otherwise keep it invisible: no process to manage, port to remember, or file to edit.
-- Never trade a working default for a knob.
-- Adding, renaming, or removing an `HSQ_*`/`CEZ_*` env var — or changing what its default does — MUST update `.env.example` in the same commit (and the docs/configuration.md table if user-facing). `npm run lint` checks source reads against `.env.example`, the env contract.
-
-## Changing what already works
-
-Follow [CODE_REVIEW.md § Changing working behavior](CODE_REVIEW.md#changing-working-behavior)
-when replacing working behavior or changing a shared name, value or default.
-Use the case tables in [the spec template](.ai/specs/TEMPLATE.md#case-tables).
-
-Squawk makes no compatibility promise. Change or remove any command, flag, route, env var,
-URL or format. Add no alias, fallback, deprecation window or compatibility note unless the
-issue asks. Exception: an upgrade still opens or migrates saved runs, transcripts and home
-config. Mark a break with `!` in the PR title.
-
-## Repository layout
-
-Four pnpm workspaces under a `private` root. Read
-[`docs/areas/packages.md`](docs/areas/packages.md) before you add a dependency, move code
-between packages or import across them.
-
-| Path | Package | What it is |
-| --- | --- | --- |
-| `packages/cezar` | `@wjarka/cezarion` | Service/CLI workspace; publishes as `@hearsay-tools/squawk` with the cockpit in `web/dist` |
-| `packages/contract` | `@open-mercato/cezar-contract` | Every HTTP request and response as a zod schema; Node-free |
-| `packages/api-client` | `@open-mercato/cezar-api-client` | The typed client over `AppType`; Node-free; the service imports it only in tests |
-| `packages/web` | `@open-mercato/cezar-web` | The cockpit SPA, built into `packages/cezar/web/dist` |
-
-## Shared helpers
-
-- **Shell quoting.** To build a POSIX shell word, use `shellQuote` from
-  `packages/cezar/src/core/shell-env.ts`; `JSON.stringify` is not shell quoting, because `$()`
-  and backticks still expand inside double quotes. Scripts in `.ai/scripts/` and root `scripts/`
-  can import it from `packages/cezar/dist/core/shell-env.js` after a build, or keep a local copy
-  with a test that runs its output through `sh` and checks that spaces, apostrophes, dollar
-  signs, `$()` and backticks stay literal.
-
-## Task routing
-
-Before changing or reviewing an area, read its *Read first* files; each doc holds its rules.
-
-| When the task involves… | Read first |
-| --- | --- |
-| CLI entry, `serve`/`run`/`init` subcommands, flags | [`docs/areas/cli.md`](docs/areas/cli.md) |
-| Remote hosts (`hsq host`, gateway, `/h/<hostId>`) | [`docs/areas/hosts.md`](docs/areas/hosts.md) |
-| Agent runners / backends, parity matrices | [`docs/areas/runners.md`](docs/areas/runners.md), then `AGENT_PROTOCOL.md` |
-| HTTP server, API routes, request/response shapes (any new field, route or payload) | [`docs/areas/http-api.md`](docs/areas/http-api.md) |
-| Real-time events (live UI signals, replacing polls) | [`docs/areas/realtime-events.md`](docs/areas/realtime-events.md) |
-| Workspace registry / per-user state | [`docs/areas/workspace-registry.md`](docs/areas/workspace-registry.md) |
-| Project-scoped routes & contexts (`/api/v1/p/:projectId`, `/p/:projectId`) | [`docs/areas/project-routes.md`](docs/areas/project-routes.md) |
-| Git / worktree logic, stacked/overlapping branches | [`docs/areas/git-worktree.md`](docs/areas/git-worktree.md) |
-| GitHub integration (issues/PRs tab, draft PRs) | [`docs/areas/github.md`](docs/areas/github.md) |
-| Automations (GitHub polls and schedules) | [`docs/areas/automations.md`](docs/areas/automations.md) |
-| Workflows (YAML chains, steps, retries) | [`docs/areas/workflows.md`](docs/areas/workflows.md) |
-| Run search (project tasks, All tasks, archived pages and ⌘K) | [`docs/areas/run-search.md`](docs/areas/run-search.md) |
-| Pending asks (`squawk_ask`, the ask card, new ask fields) | [`docs/areas/pending-asks.md`](docs/areas/pending-asks.md) |
-| Skills (Markdown playbooks, team repos) | [`docs/areas/skills.md`](docs/areas/skills.md) |
-| Runs store / state persistence | [`docs/areas/runs-store.md`](docs/areas/runs-store.md) |
-| Task handoff journal (`HSQ_HANDOFF_FILE`, `CEZ_HANDOFF_FILE` fallback) | [`docs/areas/handoff-journal.md`](docs/areas/handoff-journal.md) |
-| Web UI (cockpit) | [`docs/areas/web-ui.md`](docs/areas/web-ui.md) |
-| Agent config files (Settings → Agent config) | [`docs/areas/agent-config.md`](docs/areas/agent-config.md) |
-| Cockpit e2e specs, the browser seam, a flaky shard | [`packages/web/e2e/README.md`](packages/web/e2e/README.md) |
-| Feature specs / design history | `.ai/specs/` says why a design was chosen. Code, tests and ADRs win; a plan binds until its work ends |
-
-## Validation
-
-In a fresh task worktree, run `pnpm install --frozen-lockfile` unless `worktreeSetup` already did.
-
-- Squeal runs the unit tests after each edit.
-  Read its verdicts. For a verdict now: `squeal run tests <paths> --wait 60000`.
-  A brief or parent that says "run the focused tests" means this. One test:
-  `squeal status --wait 60000 <file> --check '<name>'` (exit 1: failed; else read the
-  listed checks). A failure's diff, stack and console output:
-  `squeal why '<check>' --include-logs` (names from `squeal failures <file>`). A failure
-  you think load caused: `squeal retry <file> --reason load`. With no daemon, run
-  `squeal start`. Never run a test runner by hand; a
-  [red proof](docs/sdlc/regression-proof.md) uses `squeal proof`. Exception: a
-  documented measurement or reproduction tool, not a verdict. Follow the
-  [wait bound](docs/sdlc/ci.md#squeal-wait-bound).
-- CI owns the final gate and full-suite runs.
-- In a unit test, wait on the product's own signal. A timeout is only a hang guard, with a
-  `// bound: <reason>` comment at the call site. A test that proves something did not happen
-  uses fake timers or states at the call site why it needs real time.
-- `npm run typecheck`: no build or `dist` writes; after a build: `npm run typecheck:package`.
-- Packaged CLI E2E (`npm run test:package`) runs only in CI. Parity and browser specs run in
-  CI; to debug one: `squeal run tests|browser <paths> --wait 60000` and the
-  [e2e guide](packages/web/e2e/README.md).
-
-### Before opening a PR
-
-Finish the reader sweep for every shared name, value or default the change alters. Then run
-`npm run prepr` ([the gate](docs/sdlc/ci.md#before-the-pr)), the code-quality check and the
-auto-merge decision that the Dev flow bindings name.
-
-## Related documents
-
-Read the matching document before you:
-
-- change a runner, the event streams or a parity matrix: `AGENT_PROTOCOL.md` (§6 mapper
-  capabilities, §7 session and lifecycle, the new-runner checklist);
-- apply a label, claim an issue, pass the QA gate or change the process itself: `SDLC.md`;
-- review a change or assign a severity: `CODE_REVIEW.md`;
-- change what the `om-*` pipeline skills read (base branch, validation commands, labels):
-  `.ai/agentic.config.json`;
-- investigate CI or change a workflow: [`docs/sdlc/ci.md`](docs/sdlc/ci.md).
+Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, `kebab-filenames`, strict TS7, and Vitest guards. Never pass `JSON.stringify` into shell commands in `scripts/` or `.ai/scripts/` either (use `shellQuote` or argv arrays).
 
 ### Dev flow bindings
 
-Concrete values for this repo. Match rows by label; update values in place.
-
 | Binding | Value |
-|---|---|
-| Product vision | `VISION.md` |
-| Code conventions | `CONVENTIONS.md` |
+| --- | --- |
 | Default branch | `main` |
-| Branching model | GitHub flow — feature branches off `main`, pull requests based on `main` |
-| Code host | GitHub |
-| CI provider | GitHub Actions |
-| Issue tracker | GitHub Issues |
-| Stack | TypeScript (Node ≥24.21.0), pnpm workspaces (npm script metadata retained); Hono + Zod server; React 19 + Vite + Tailwind v4 cockpit |
-| Verification | Local: Squeal when installed and validating, otherwise focused npm checks. Full gate in CI: `npm run typecheck`, `npm test -- --shard=N/8 --maxWorkers=4` (N=1..8), `npm run test:unit`, `npm run build`, `npm run test:package`, `npm run test:e2e` |
-| Automated reviewer | CodeRabbit, Codex apps; threads block merge. `.github/scripts/review-apps.cjs` says if one can come. |
+| Code host / Tracker / CI | GitHub (`hearsay-tools/squawk`) / GitHub Issues / GitHub Actions |
+| Verification | Local: Squeal, else focused npm checks. Full gate in CI: `npm run typecheck`, `npm test -- --shard=N/8 --maxWorkers=4` (N=1..8), `npm run test:unit`, `npm run build`, `npm run test:package`, `npm run test:e2e` |
 | Commit convention | Conventional Commits |
-| Specs and plans | `.ai/specs/` (tracked; new files are `YYYY-MM-DD-<slug>.md`, and plans end in `-plan.md`) |
-| Board | **Cezarion**, org `hearsay-tools`, project #1. Open PRs ready: no `--draft`. For same-repository PRs targeting `main`, `pr-readiness.yml` syncs existing PR and closing-linked issue cards and never changes draft state: a ready PR whose head has passing required checks, no unresolved review thread and no `pre-pr-review` label → In review; anything else, a human's draft too → In progress. Never move the card to In review by hand. After a manual thread change, dispatch `PR Readiness` with `pr_number`. Board sync skips without project access and never moves Done cards back. The initial claim still moves the issue to In progress. |
-| Auto-merge | Read `.ai/skills/auto-merge/SKILL.md` before you open a pull request into `main`, and after each push, CI result, review round or draft/ready change on one you opened with the `auto-merge` label. It decides whether the PR merges without owner review; every merge it makes is a squash. |
-| Code quality | Read `.ai/skills/check-code-quality/SKILL.md` for file/function/module quality stats and before opening a pull request. Locally, its complexity gate checks changed functions; CI reports CRAP. |
-| Design track label | An issue labeled `friction-design` takes `/dev-flow`'s Design Track, even when Direct or Micro fits; read labels before the design gate. [docs/sdlc/friction.md § Handling automations](docs/sdlc/friction.md#handling-automations). |
-| Task orchestrator | Squawk |
+| Board | **Cezarion**, org `hearsay-tools`, project #1. Open PRs ready (no `--draft`). |
+| Auto-merge | `.ai/skills/auto-merge/check.mjs` & `arm-check.mjs` (every merge is a squash). |
+| Code quality | `.ai/skills/check-code-quality/scripts/complexity-gate.mjs` |
 | SDLC feedback | `apptension/toolkit-dev` |
-| Friction inbox | Post friction findings, never file them: [docs/sdlc/friction.md § Friction inbox](docs/sdlc/friction.md#friction-inbox) |
+| Friction inbox | `node .github/scripts/friction-inbox.cjs post <file>` ([docs/sdlc/friction.md](docs/sdlc/friction.md#friction-inbox)) |
+| Delivery skills | `.ai/skills/auto-merge/SKILL.md`, `.ai/skills/land-pr/SKILL.md`, `.ai/skills/check-code-quality/SKILL.md`, `.ai/skills/campaign/SKILL.md` |
+| Runner protocol | `AGENT_PROTOCOL.md` |
+| Product vision | `VISION.md` |

@@ -1918,7 +1918,6 @@
     "packages/web/src/components/task-table.test.tsx": 490,
     "packages/web/src/lib/status-semantics.test.ts": 20,
     "packages/web/src/lib/task-model.test.ts": 25,
-    "packages/web/src/routes/activity/activity-margin-arcs.test.tsx": 74,
     "packages/web/src/routes/activity/activity-queue-model.test.ts": 17,
     "packages/web/src/routes/activity/activity-triage-drawer.test.tsx": 1860,
     "packages/web/src/routes/new-task-quick-prompts.test.tsx": 233,

@@ -67,12 +67,9 @@ function peer(status: RunRecord['status'] = RUN_STATUS.running, provisioned = tr
   return run.id;
 }
 
-/** `squawk_wait` kind `task` for peers from the run's live session. */
+/** Parked task wait (`via: 'task_wait'`) for peers from the run's live session. */
 async function waitOnPeers(runId: string, peerIds: string[], timeoutSeconds = 600): Promise<TaskWaitEntry> {
-  const registered = await handlers(runId).registerWait({ kind: WAIT_KIND.task, ids: peerIds, timeout_seconds: timeoutSeconds }, 'squawk_wait', new AbortController().signal);
-  expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
-  if (!('wait' in registered)) throw new Error('peer wait not registered');
-  return registered.wait as TaskWaitEntry;
+  return manager.registerTaskWait(runId, { ids: peerIds, timeoutSeconds }, 'task_wait');
 }
 
 /** A parent parked on a peer wait for one peer. */
@@ -117,8 +114,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     const { run, release } = await heldParent();
     const b = peer();
     store.updateRun(run.id, { allowMessaging: false });
-    const registered = await handlers(run.id).registerWait({ kind: WAIT_KIND.task, ids: [b], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
-    expect(registered.answer).toMatchObject({ ok: false, code: 'messaging_off', message: MESSAGING_OFF });
+    expect(() => manager.registerTaskWait(run.id, { ids: [b], timeoutSeconds: 600 }, 'task_wait')).toThrow(expect.objectContaining({ message: MESSAGING_OFF }));
     expect(store.getRun(run.id)?.waits ?? []).toEqual([]);
     release();
   });
@@ -322,8 +318,8 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     const { run, release } = await heldParent();
     const w = await worker(run.id);
     for (const id of [randomUUID(), run.id, w.id]) {
-      const { answer } = await handlers(run.id).registerWait({ kind: WAIT_KIND.task, ids: [peer(), id] }, 'squawk_wait', new AbortController().signal);
-      expect(answer).toMatchObject({ ok: false, code: 'denied_scope' });
+      expect(() => manager.registerTaskWait(run.id, { ids: [peer(), id], timeoutSeconds: 600 }, 'task_wait'))
+        .toThrow(expect.objectContaining({ code: 'denied_scope' }));
     }
     expect(store.getRun(run.id)?.waits ?? []).toEqual([]);
     release();
@@ -334,12 +330,12 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     const [b, c] = [peer(), peer()];
     const first = await waitOnPeers(run.id, [b, c]);
     expect((await waitOnPeers(run.id, [c, b])).id).toBe(first.id);
-    const changed = await handlers(run.id).registerWait({ kind: WAIT_KIND.task, ids: [c, b], timeout_seconds: 30 }, 'squawk_wait', new AbortController().signal);
-    expect(changed.answer).toMatchObject({ ok: false, effect: 'refused', code: 'duplicate_deadline', retained_wait: { wait_id: first.id, deadline: first.deadline } });
+    expect(() => manager.registerTaskWait(run.id, { ids: [c, b], timeoutSeconds: 30 }, 'task_wait'))
+      .toThrow(expect.objectContaining({ code: 'duplicate_deadline', retainedWait: expect.objectContaining({ id: first.id, deadline: first.deadline }) }));
     release();
   });
 
-  it('squawk_wait kind request registers a request wait, and kind task takes ids only', async () => {
+  it('squawk_wait kind request registers a request wait, and kind task is rejected', async () => {
     const { service, callerFor } = conversations();
     const { run, release } = await heldParent();
     const b = peer();

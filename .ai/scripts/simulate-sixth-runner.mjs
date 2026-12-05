@@ -37,7 +37,7 @@
 // `squeal status --wait 60000 <files>` until it gives a verdict. That is how hearsay-tools/squawk#3900's D2a ran it. Without
 // Squeal, CI's command runs the same files: `npm test -- <files>`.
 // The lint rule `mock-scenario-boundary` flags the copied fixture mock: a built-in runner's mock
-// script must import `mock-scenario.mjs` (AGENT_PROTOCOL.md §10 item 8). The exit check leaves lint out.
+// script must import `mock-scenario.mjs`. The exit check leaves lint out.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';

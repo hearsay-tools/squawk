@@ -42,7 +42,7 @@ export interface AgentRunSpec {
    * session where a runner keeps them separate from subagent messaging, for this
    * invocation only. Native subagents stay. Adapters map this intent; absent preserves
    * ordinary harness settings. Custom tools and unrestricted shell are not
-   * hard-isolated. See AGENT_PROTOCOL.md's D1 (hearsay-tools/cezarion#2279). */
+   * hard-isolated (hearsay-tools/cezarion#2279). */
   restrictCrossSessionMessaging?: boolean;
   /** A bookkeeping call, such as the task namer: start the harness with as little of the user's
    *  and the project's setup as the runner can turn off (hooks, plugins, extensions, skills,

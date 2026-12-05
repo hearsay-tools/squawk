@@ -7,14 +7,14 @@ import { Link } from '@/lib/project-router'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { cn } from '@/lib/utils'
 
-import { ActivityWorkers, hoverHandlers, LineText } from './activity-card'
+import { ActivityWorkers, LineText } from './activity-card'
+import type { BehindRecord } from './activity-flow-model'
+import { activityTaskHref, BehindRows, OpenPeerLinks, ProjectBadge } from './activity-flow-parts'
 import { fullTimeOf, since, span } from './activity-format'
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
-import { groupByProject, peerUnblocksText, type DecisionKind, type DecisionRecord } from './activity-queue-model'
+import { groupByProject, type DecisionKind, type DecisionRecord } from './activity-queue-model'
 import { RunShape, TONE_INK } from './activity-tone'
-import { PeerLinks } from './peer-links'
-import type { OnHover } from './use-wait-highlight'
 
 /**
  * Top-tier Attention queue for Live Activity (hearsay-tools/squawk#4376): human-blocking
@@ -31,17 +31,10 @@ const LEFT_ACCENT: Record<DecisionKind, string> = {
   failed: 'border-l-danger',
 }
 
-export const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
 
 export const EMPTY_REQUESTS: readonly ActivityRequest[] = []
 export const EMPTY_WAITS: readonly PeerWait[] = []
 export const EMPTY_INDEX: ReadonlyMap<string, RunEntry> = new Map()
-
-export function activityTaskHref(projectId: string, runId: string, global: boolean): string {
-  return global
-    ? `/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(runId)}`
-    : `/tasks/${encodeURIComponent(runId)}`
-}
 
 export interface ActivityListSharedProps {
   requestsByProject: ReadonlyMap<string, readonly ActivityRequest[]>
@@ -52,13 +45,13 @@ export interface ActivityListSharedProps {
   global: boolean
   grouped: boolean
   projectOrder: readonly string[]
-  linkedIds: ReadonlySet<string>
   motion?: MotionState
-  onHover?: OnHover
 }
 
 export interface ActivityQueueProps extends ActivityListSharedProps {
   items: readonly DecisionRecord[]
+  /** By run id: the tasks that wait behind a row. */
+  behind: ReadonlyMap<string, readonly BehindRecord[]>
   selectedRunId?: string | undefined
   onTriage: (record: DecisionRecord, trigger: HTMLButtonElement | null) => void
 }
@@ -100,9 +93,8 @@ interface DecisionRowProps {
   now: number
   global: boolean
   selected: boolean
-  linked: boolean
+  behind: readonly BehindRecord[] | undefined
   motion: MotionState
-  onHover?: OnHover | undefined
   onTriage: (record: DecisionRecord, trigger: HTMLButtonElement | null) => void
 }
 
@@ -165,9 +157,8 @@ function DecisionRow({
   now,
   global,
   selected,
-  linked,
+  behind,
   motion,
-  onHover,
   onTriage,
 }: DecisionRowProps) {
   const runners = useRunners().data
@@ -177,7 +168,6 @@ function DecisionRow({
     task.model,
     task.currentStepId ? `step ${task.currentStepId}` : undefined,
   ].filter(Boolean).join(' · ')
-  const unblocks = peerUnblocksText(record.runId, requests, waits, index)
   const href = activityTaskHref(record.projectId, record.runId, global)
   const workerCtx = { now, titleOf: (runId: string) => index.get(runId)?.title ?? 'Unreadable task' }
   const hasWorkers = task.workers.length > 0
@@ -190,13 +180,10 @@ function DecisionRow({
       data-decision-kind={record.kind}
       data-rung={task.rung}
       data-selected={selected ? 'true' : undefined}
-      data-linked={linked ? 'true' : undefined}
-      {...hoverHandlers(record.runId, onHover)}
       className={cn(
         'relative grid min-w-0 grid-cols-1 items-center gap-3 rounded-xl border border-card-edge border-l-[3px] bg-card px-4 py-3 shadow-card transition-colors md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-4',
         LEFT_ACCENT[record.kind],
         selected && 'border-accent-text bg-accent-strong/[0.06]',
-        linked && 'outline-2 outline-offset-1 outline-message-peer-accent',
         record.runId in motion.entering && 'activity-card-enter',
       )}
     >
@@ -209,12 +196,7 @@ function DecisionRow({
           <h3 className="min-w-0 text-[14px] font-semibold text-foreground md:truncate">
             <DecisionTitleLink href={href} title={task.title} global={global} />
           </h3>
-          <span
-            data-slot="activity-project-badge"
-            className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-          >
-            {record.projectName}
-          </span>
+          {global ? <ProjectBadge name={record.projectName} /> : null}
           {record.ageSince ? (
             <span
               data-slot="activity-age"
@@ -228,22 +210,8 @@ function DecisionRow({
         <p data-slot="activity-main" className={cn('break-words text-[13px] leading-relaxed', PREVIEW_TONE[record.kind])}>
           {record.blockingReason}
         </p>
-        {meta || unblocks ? (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-            {meta ? <span>{meta}</span> : null}
-            {unblocks ? <span data-slot="activity-unblocks" className="font-medium text-message-peer-accent">· {unblocks}</span> : null}
-          </div>
-        ) : null}
-        <PeerLinks
-          runId={record.runId}
-          requests={requests}
-          waits={waits}
-          index={index}
-          link={global ? RouterLink : Link}
-          pathOf={(runId) => (global ? `/p/${encodeURIComponent(record.projectId)}/tasks/${encodeURIComponent(runId)}` : `/tasks/${encodeURIComponent(runId)}`)}
-          className="mt-1 flex flex-col gap-0.5 md:hidden"
-          linkClassName={PEER_LINK}
-        />
+        {meta ? <p className="text-xs text-muted-foreground">{meta}</p> : null}
+        <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="mt-1" />
       </div>
       <div className="flex items-center gap-2 max-md:w-full">
         <DecisionAction record={record} href={href} global={global} selected={selected} onTriage={onTriage} />
@@ -263,6 +231,11 @@ function DecisionRow({
         </div>
       ) : null}
       <LineText texts={lineTexts(record.runId, requests, index, waits)} />
+      {behind && behind.length > 0 ? (
+        <div className="min-w-0 md:col-span-2">
+          <BehindRows holderId={record.runId} projectId={record.projectId} behind={behind} requests={requests} waits={waits} index={index} ctx={workerCtx} global={global} />
+        </div>
+      ) : null}
     </article>
   )
 }
@@ -276,10 +249,9 @@ export function ActivityQueue({
   global,
   grouped,
   projectOrder,
+  behind,
   selectedRunId,
-  linkedIds,
   motion = EMPTY_MOTION,
-  onHover,
   onTriage,
 }: ActivityQueueProps) {
   if (items.length === 0) return null
@@ -296,9 +268,8 @@ export function ActivityQueue({
           now={now}
           global={global}
           selected={selectedRunId === record.runId}
-          linked={linkedIds.has(record.runId)}
+          behind={behind.get(record.runId)}
           motion={motion}
-          onHover={onHover}
           onTriage={onTriage}
         />
       ))}

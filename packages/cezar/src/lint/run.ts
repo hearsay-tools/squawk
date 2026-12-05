@@ -11,6 +11,8 @@ import { promisify } from 'node:util';
 import { readExemptions, scanRootImports } from './contract-root-import.ts';
 import { baselineFile as contrastBaselineFile, readContrastBaseline, scan as scanContrast, paletteSurfaces } from './card-2-contrast.ts';
 import { fileLengthProblems } from './file-length.ts';
+import { contractShimProblems } from './contract-shims.ts';
+import { kebabFilenameProblems } from './kebab-filenames.ts';
 import { RULES } from './plugin.ts';
 import { compareSetters, readSetterBaseline, scanSetters, WEB_SRC } from './raw-query-setter.ts';
 import { readReaders, readsResumeTime } from './run-fact-reader.ts';
@@ -28,7 +30,7 @@ import { repoRoot } from './source-rule.ts';
  * fails closed. It runs oxlint with the `cez` plugin, then the checks that need the whole
  * repository: an exemption, a reader-list entry or
  * a baseline entry that no longer names a match is stale and must go. Any tool, plugin or parse
- * error is a failure, never a pass. `docs/sdlc/lint.md` describes each rule.
+ * error is a failure, never a pass. `plugin.ts` registers each oxlint rule.
  */
 
 /** The directories oxlint reads. Each rule narrows them to its own scope (`applies`). */
@@ -190,7 +192,7 @@ export function waitProblems(): string[] {
 }
 
 export function repositoryProblems(): string[] {
-  return [...staleEntries(), ...layerMapProblems(), ...staleProductEnvReads(), ...fileLengthProblems(), ...guardianCssProblems(), ...externalTestHomeProblems()];
+  return [...staleEntries(), ...layerMapProblems(), ...staleProductEnvReads(), ...fileLengthProblems(), ...kebabFilenameProblems(), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems()];
 }
 
 async function lintProblems(withOxlint: boolean): Promise<string[]> {
@@ -209,7 +211,7 @@ if (import.meta.main) {
   const problems = await (repositoryOnly ? lintWithoutOxlint() : lint()).catch((error: unknown) => [`lint failed: ${error instanceof Error ? error.message : String(error)}`]);
   for (const problem of problems) console.error(problem);
   if (problems.length > 0) {
-    console.error(`\n${problems.length} lint problem(s). Rules and fixes: docs/sdlc/lint.md`);
+    console.error(`\n${problems.length} lint problem(s). Rules: packages/cezar/src/lint/plugin.ts and packages/cezar/src/lint/run.ts`);
     process.exitCode = 1;
   } else {
     console.log(repositoryOnly ? 'lint: repository checks passed' : `lint: ${RULES.length} cez rules passed`);

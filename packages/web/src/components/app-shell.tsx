@@ -251,7 +251,7 @@ export function AppShell({
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
   const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb)
-  const sidebarWorkspace = desktopWorkspaceScope(pathname, currentProjectId, sidebarProjectId, mobileProjects, repo)
+  const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
 
   return (
     // The Sheet root renders no DOM of its own — it is the context that lets the top bar's menu
@@ -310,7 +310,7 @@ export function AppShell({
             </SessionLayoutOwnerContext.Provider>
           </main>
 
-          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace !== null} repo={repo} />
+          <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
         </div>
       </div>
     </Sheet>
@@ -402,27 +402,15 @@ type NavProps = {
    *  Defaults to true so presentational mounts keep the project chrome. */
   hasProjects?: boolean | undefined
   needsYou?: boolean | undefined
-  /** Non-null on a global route: the sidebar names the workspace and labels its project list. */
-  workspace?: DesktopWorkspaceScope | null | undefined
+  /** A global route: the sidebar names the workspace and lists workspace pages, not a project's views. */
+  workspace?: boolean | undefined
 }
 
-/** The desktop sidebar on a global route (hearsay-tools/squawk#4881). */
-type DesktopWorkspaceScope = {
-  /** The project whose views and tasks the sidebar still offers as shortcuts; null when unknown. */
-  shortcutProject: string | null
-}
-
-/** Non-null on a global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`). */
-function desktopWorkspaceScope(
-  pathname: string,
-  currentProjectId: string | null,
-  sidebarProjectId: string | undefined,
-  mobileProjects: MobileProjectNav | null | undefined,
-  repo: RepoChip | null,
-): DesktopWorkspaceScope | null {
-  if (currentProjectId !== null || globalRouteFallbackLabel(pathname) === null) return null
-  const listed = mobileProjects?.projects.find((project) => project.id === sidebarProjectId)?.name
-  return { shortcutProject: listed ?? repo?.name ?? null }
+/** True on a global route (`/tasks`, `/activity`, `/tools`, `/settings/global/*`): the desktop
+ *  sidebar names the workspace (hearsay-tools/squawk#4881) and offers no project's views, since the
+ *  rail beside it already switches projects (hearsay-tools/squawk#4947). */
+function isDesktopWorkspaceRoute(pathname: string, currentProjectId: string | null): boolean {
+  return currentProjectId === null && globalRouteFallbackLabel(pathname) !== null
 }
 
 /**
@@ -718,9 +706,8 @@ function SidebarContent({
       </div>
 
       {sessionScope ? <div className="shrink-0 px-3 pt-2">{sessionScope}</div> : null}
-      {hasProjects && workspace ? <SidebarProjectShortcuts project={workspace.shortcutProject} /> : null}
-      {/* On a global route the tabs link into the shortcut project, so none of them is the page. */}
-      {hasProjects ? <SidebarViewTabs items={items} activeTo={workspace ? null : activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
+      {/* A global route has no project views: the rail switches projects (hearsay-tools/squawk#4947). */}
+      {hasProjects && !workspace ? <SidebarViewTabs items={items} activeTo={activeTo} needsYou={needsYou} onNavigate={onNavigate} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
@@ -735,16 +722,6 @@ function SidebarContent({
       {/* The workspace nav lists Tools, so its footer does not repeat it. */}
       <SidebarFooter toolsMenu={workspace && hasProjects && !sidebarList ? null : toolsMenu} release={release} />
     </div></SidebarNavigationScope>
-  )
-}
-
-/** On a global route, the label that says the views and tasks below belong to one project. */
-function SidebarProjectShortcuts({ project }: { project: string | null }) {
-  return (
-    <div data-slot="sidebar-project-shortcuts" className="flex min-w-0 items-center gap-1.5 px-[15px] pt-3 text-xs text-soft-foreground">
-      <span className="shrink-0 font-medium">Project shortcuts</span>
-      {project ? <><span aria-hidden="true">·</span><span data-slot="sidebar-project-shortcuts-name" className="truncate font-medium text-muted-foreground">{project}</span></> : null}
-    </div>
   )
 }
 
@@ -905,12 +882,15 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
             variant="ghost"
             aria-label={menuButtonLabel(elsewhere)}
             onClick={(event) => onTrigger(event.currentTarget)}
-            // 64×44: the icon at the left, the other projects' badge on the right like a small
-            // rail mark. 44px tall is the minimum touch target.
-            className="relative w-[64px] shrink-0 justify-start rounded-md p-0 pl-[10px] text-foreground"
+            // 44 wide, and 44 tall on touch (the touch-target floor), down from 64: the icon at
+            // the left and the other projects' badge right against its edge, so the badge reads as
+            // the icon's and no longer floats toward the project avatar (hearsay-tools/squawk#4945).
+            className="w-[44px] shrink-0 justify-start rounded-md p-0 pl-[4px] text-foreground"
           >
-            <MenuIcon className="size-[20px]" aria-hidden="true" />
-            <MenuButtonBadge elsewhere={elsewhere} />
+            <span data-slot="mobile-menu-icon" className="relative flex">
+              <MenuIcon className="size-[20px]" aria-hidden="true" />
+              <MenuButtonBadge elsewhere={elsewhere} />
+            </span>
           </Button>
         </SheetTrigger>
         {workspace ? (

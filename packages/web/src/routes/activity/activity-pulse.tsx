@@ -1,0 +1,162 @@
+import { ArrowUpRightIcon, MessageSquareIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+import { StatusDot } from '@/components/status-dot'
+import { Link } from '@/lib/project-router'
+import { cn } from '@/lib/utils'
+
+import type { ActivityFlow } from './activity-flow-model'
+import type { Readability } from './activity-model'
+import type { MotionState } from './activity-motion'
+
+/**
+ * The summary band of the Activity page (docs/areas/web-ui.md, "Activity view"): one count for
+ * each section, in the page's order, and one bar chart of the tool calls of every agent in the
+ * last 30 seconds. The counts are a polite live region; the sections are not.
+ */
+
+const IDLE_TEXT: Record<Readability, string> = {
+  all: 'Nothing active',
+  some: 'Nothing active in the projects that could be read',
+  none: 'No activity could be read',
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
+
+/** A count. A new `bump` key replays the bump. */
+function Count({ value, bump, className }: { value: number; bump: number | undefined; className?: string }) {
+  return (
+    <strong key={bump ?? 'still'} data-bump={bump === undefined ? undefined : 'true'} className={cn('font-semibold text-foreground tabular-nums', bump !== undefined && 'activity-bump', className)}>
+      {value}
+    </strong>
+  )
+}
+
+function Cell({ chip, icon, count, label, sub, bump, quiet }: { chip: string; icon: ReactNode; count: number; label: string; sub: string | undefined; bump: number | undefined; quiet: boolean }) {
+  return (
+    <li data-slot="activity-chip" data-chip={chip} className="flex min-w-0 flex-col justify-center px-4 py-3 md:min-w-[9.5rem] md:px-5">
+      <span className="flex items-center gap-2 text-[26px] leading-tight">
+        <span className="inline-flex size-[12px] items-center justify-center">{icon}</span>
+        <Count value={count} bump={bump} className={cn(quiet && 'text-muted-foreground')} />
+      </span>
+      <span className="text-[12.5px] font-medium text-foreground">{label}</span>
+      {sub ? <span className="text-xs text-muted-foreground">{sub}</span> : null}
+    </li>
+  )
+}
+
+const EMPTY_RATE: readonly number[] = Array.from({ length: 30 }, () => 0)
+
+/** One bar for each of the last 30 seconds, as high as the tool calls every agent started in it. */
+function PulseBars({ rate: counted }: { rate: readonly number[] }) {
+  // A view with no task has no buckets: the window is still 30 seconds, all empty.
+  const rate = counted.length > 0 ? counted : EMPTY_RATE
+  const calls = rate.reduce((sum, n) => sum + n, 0)
+  const peak = Math.max(4, ...rate)
+  return (
+    <li data-slot="activity-pulse-bars" aria-live="off" className="col-span-full flex min-w-0 flex-col justify-center gap-1 px-4 py-3 md:col-span-1 md:px-5">
+      <span role="img" aria-label={`${calls} tool ${plural(calls, 'call', 'calls')} by all agents in the last ${rate.length} s`} className="flex h-9 items-end gap-[3px]">
+        {rate.map((n, second) => (
+          <i
+            key={second}
+            className="h-full min-w-[2px] flex-1 origin-bottom rounded-t-[2px] bg-status-running transition-transform duration-700 ease-linear motion-reduce:transition-none"
+            style={{ transform: `scaleY(${Math.max(0.04, n / peak)})` }}
+          />
+        ))}
+      </span>
+      <span aria-hidden="true" className="flex justify-between gap-2 text-xs text-muted-foreground">
+        <span>Tool calls · last {rate.length} s</span>
+        <b className="font-semibold text-foreground tabular-nums">{calls}</b>
+      </span>
+    </li>
+  )
+}
+
+export interface ActivityPulseProps {
+  flow: ActivityFlow
+  openRequests: number
+  inReview: number
+  tasksTo: string
+  bumps?: MotionState['bumps']
+  readable?: Readability
+}
+
+/** The counts that have no section of their own: the open requests and the tasks in review. */
+function PulseFacts({ openRequests, inReview, tasksTo, bumps }: Required<Pick<ActivityPulseProps, 'openRequests' | 'inReview' | 'tasksTo' | 'bumps'>>) {
+  if (openRequests === 0 && inReview === 0) return null
+  return (
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-1.5 text-xs text-muted-foreground md:px-5">
+      {openRequests > 0 ? (
+        <li data-slot="activity-chip" data-chip="Open requests" className="inline-flex items-center gap-[7px]">
+          <MessageSquareIcon aria-hidden="true" className="size-3.5 text-message-peer-accent" />
+          <Count value={openRequests} bump={bumps.openRequests?.key} /> {plural(openRequests, 'open request', 'open requests')}
+        </li>
+      ) : null}
+      {inReview > 0 ? (
+        <li data-slot="activity-chip" data-chip="Needs review">
+          <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
+            <StatusDot tone="info" aria-hidden="true" />
+            <Count value={inReview} bump={bumps.inReview?.key} /> {plural(inReview, 'needs review', 'need review')}
+            <ArrowUpRightIcon aria-hidden="true" className="size-3 text-soft-foreground" />
+          </Link>
+        </li>
+      ) : null}
+    </ul>
+  )
+}
+
+/** What the first cell says under its count. */
+function needsSub(needs: number, behind: number): string | undefined {
+  if (needs === 0) return 'Nothing waits for you'
+  return behind > 0 ? `${behind} ${plural(behind, 'task waits', 'tasks wait')} behind` : undefined
+}
+
+export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {}, readable = 'all' }: ActivityPulseProps) {
+  const needs = flow.attention.length
+  // A task that waits for two decisions is behind both rows and counts once.
+  const behind = new Set(flow.attention.flatMap((item) => (flow.behind.get(item.runId) ?? []).map((entry) => entry.task.runId))).size
+  const idle = needs + flow.outside.length + flow.cards.length + openRequests + inReview === 0
+  if (idle) {
+    return (
+      <div data-slot="activity-summary" role="group" aria-live="polite" aria-label="Summary">
+        <p data-slot="activity-summary-idle" className="px-2 py-1 text-xs text-muted-foreground">{IDLE_TEXT[readable]}</p>
+      </div>
+    )
+  }
+  const lines = flow.cards.length
+  return (
+    <div data-slot="activity-summary" role="group" aria-live="polite" aria-label="Summary" className="overflow-hidden rounded-xl border border-card-edge bg-card shadow-card">
+      <ul className="grid grid-cols-3 divide-x divide-border md:grid-cols-[auto_auto_auto_minmax(12rem,1fr)]">
+        <Cell
+          chip="Needs you"
+          icon={<StatusDot tone={needs > 0 ? 'pending' : 'neutral'} shape={needs > 0 ? 'filled' : 'ring'} aria-hidden="true" />}
+          count={needs}
+          label={plural(needs, 'Needs you', 'Need you')}
+          sub={needsSub(needs, behind)}
+          bump={bumps.needsYou?.key}
+          quiet={needs === 0}
+        />
+        <Cell
+          chip="Waiting outside"
+          icon={<StatusDot tone="neutral" shape="ring" aria-hidden="true" />}
+          count={flow.outside.length}
+          label="Waiting outside"
+          sub={undefined}
+          bump={bumps.waiting?.key}
+          quiet={flow.outside.length === 0}
+        />
+        <Cell
+          chip="Agents working"
+          icon={<span className={cn('inline-flex size-[12px] items-center justify-center', flow.agents > 0 && 'activity-pulse')} data-tone="running"><StatusDot tone={flow.agents > 0 ? 'running' : 'neutral'} shape={flow.agents > 0 ? 'filled' : 'ring'} aria-hidden="true" /></span>}
+          count={flow.agents}
+          label={plural(flow.agents, 'Agent working', 'Agents working')}
+          sub={lines > 0 ? `on ${lines} ${plural(lines, 'line', 'lines')} of work` : undefined}
+          bump={bumps.activeWorkers?.key ?? bumps.working?.key}
+          quiet={flow.agents === 0}
+        />
+        <PulseBars rate={flow.rate} />
+      </ul>
+      <PulseFacts openRequests={openRequests} inReview={inReview} tasksTo={tasksTo} bumps={bumps} />
+    </div>
+  )
+}

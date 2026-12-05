@@ -14,6 +14,7 @@ import {
   pageShellDensity,
 } from '@/components/page-shell'
 import { OptionSelect } from '@/components/option-select'
+import { useActiveProjectIdentity } from '@/components/sidebar-project-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
@@ -41,6 +42,7 @@ export function SkillsRoute() {
   const refresh = useRereadSkills(runner, query.account)
   const skills = query.data ?? []
   const matches = searchSkills(skills, search)
+  const projectName = useActiveProjectIdentity().name
   const density = query.isPending ? 'full' : pageShellDensity(matches.length)
   return (
     <TablePage
@@ -50,6 +52,7 @@ export function SkillsRoute() {
       bodyClassName="gap-5"
       header={{
         title: 'Skills',
+        scope: projectName,
         subtitle: 'The skills each agent loads in this project, as its runner reports them.',
         secondaryActions: (
           <PageShellActionButton

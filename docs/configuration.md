@@ -32,7 +32,7 @@ automatically; your workflows and skills stay committable. See [run history reco
 Settings that belong to *you* rather than to a repo — the parallel cap
 (`maxParallel`, default **2**), the per-task memory ceiling and the checkout
 root — live once in `<config>/config.json`, alongside the
-[project registry](areas/workspace-registry.md#multiple-projects-one-cockpit), and are edited from
+project registry, and are edited from
 **Settings → Resources** and **Settings → Projects**. A `maxParallel` left over
 in a repo's `.ai/cezar/config.json` is imported into the workspace file the
 first time Squawk boots there, and ignored afterwards.
@@ -161,7 +161,7 @@ contents until the host operator runs `hsq remote-settings enable`
 
 ### Remote hosts
 
-A remote host needs no setting in `config.json` and no environment variable of its own. Add one with `hsq host add <ssh-alias>` (saved in `<config>/hosts.json`). See [Remote hosts](areas/hosts.md) and [Remote access](remote-access.md#remote-execution-hosts-hsq-host).
+A remote host needs no setting in `config.json` and no environment variable of its own. Add one with `hsq host add <ssh-alias>` (saved in `<config>/hosts.json`). See [Remote access](remote-access.md#remote-execution-hosts-hsq-host).
 
 ---
 

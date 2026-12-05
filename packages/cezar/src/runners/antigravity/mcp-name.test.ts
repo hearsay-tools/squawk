@@ -1,3 +1,5 @@
+import '../../delegation/task-spawn.testkit.ts';
+import '../../features/automations/agent-tools.testkit.ts';
 import '../../ci-wait/tools.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
@@ -15,9 +17,18 @@ import { antigravityTool } from './tool-normalization.ts';
 sealTestRunners(antigravityRunner);
 const dirs: string[] = [];
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
-const tools = squawkToolDefinitions({ HSQ_PREVIEW: '1', HSQ_AUTOMATIONS: '1' });
+const FULL_SESSION_ENV: NodeJS.ProcessEnv = {
+  HSQ_PREVIEW: '1',
+  HSQ_AUTOMATIONS: '1',
+  HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+  HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
+};
+const tools = squawkToolDefinitions(FULL_SESSION_ENV);
 
 it('keeps every fully qualified Squawk tool name within the native 64-character limit', () => {
+  expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
+    'squawk_wait', 'task_start', 'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list',
+  ]));
   const qualified = tools.map(tool => `mcp_${ANTIGRAVITY_MCP_NAME}_${tool.name}`);
   expect(Math.max(...qualified.map(name => name.length))).toBeLessThanOrEqual(64);
   for (const name of qualified) expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);

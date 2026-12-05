@@ -309,7 +309,7 @@ and recovery notices are resolved.
 Skills now come from the selected runner's own list for the task's account and folder.
 Use the runner's own skill tools or track its native project folders. Squawk no longer
 reads its former skill-source folders, fetches team repositories, installs worktree
-copies or injects playbook bodies. See [Skills](areas/skills.md).
+copies or injects playbook bodies.
 
 Existing `config.json` files with `skillsRepos` still load; that unknown key is ignored.
 Existing `ui-state.json` files with `disabledTeamSkills` also load with that key ignored.

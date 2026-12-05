@@ -87,8 +87,8 @@ test('every listed runner-id reader still holds its anchor in this checkout', ()
 
 test('AGENT_PROTOCOL.md § Removing a runner names exactly the listed readers', () => {
   const protocol = readFileSync(join(repoRoot, 'AGENT_PROTOCOL.md'), 'utf8');
-  const section = /^## 10a\. Removing a runner\n([\s\S]*?)^## /m.exec(protocol)?.[1];
-  assert.ok(section, 'AGENT_PROTOCOL.md has a "## 10a. Removing a runner" section');
+  const section = protocol.split(/^## Removing a runner\n/m)[1]?.split(/\n## /)[0];
+  assert.ok(section, 'AGENT_PROTOCOL.md has a "## Removing a runner" section');
   const named = new Set([...section.matchAll(/`((?:packages)\/[^`]+\.tsx?)`/g)].map(match => match[1]));
   assert.deepEqual([...named].sort(), [...new Set(RUNNER_ID_READERS.map(entry => entry.file))].sort());
 });

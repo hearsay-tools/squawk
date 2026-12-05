@@ -12,7 +12,7 @@ function firstToken(text: string): string | undefined {
 function check(report: Report, node: EsNode, text: string | undefined): void {
   const token = text === undefined ? undefined : firstToken(text);
   if (token) {
-    report(node, `"${token}" sizes a touch target in spacing units, which shrink with Compact and Ultra density; use the -tap size (${token.replace(/-11(!?)$/, '-tap$1')}) from docs/areas/web-ui.md § Touch and phone rules → ${OWNER}`);
+    report(node, `"${token}" sizes a touch target in spacing units, which shrink with Compact and Ultra density; use the -tap size (${token.replace(/-11(!?)$/, '-tap$1')}) in ${OWNER}`);
   }
 }
 

@@ -1,3 +1,4 @@
+import '../../delegation/task-spawn.testkit.ts';
 import '../../features/automations/agent-tools.testkit.ts';
 import '../../ci-wait/tools.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
@@ -143,6 +144,29 @@ describe('ompTools', () => {
   it('squawkTools admits schedule tools by default and honors CEZ_AUTOMATIONS=0', () => {
     expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: {} }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
     expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
+  });
+
+  // hearsay-tools/squawk#4808: task_* session tools match GET /api/v1/tools and gate on task credentials.
+  it('squawkTools admits session task_* tools only when task credentials are present', () => {
+    const withCreds = ompTools(explicitToolGrant(['Read']), {
+      squawkTools: true,
+      env: {
+        CEZ_AUTOMATIONS: '0',
+        HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+        HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
+      },
+    }).tools;
+    expect(withCreds).toEqual([
+      'read',
+      'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done',
+      'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result',
+      'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start',
+    ]);
+    const withoutCreds = ompTools(explicitToolGrant(['Read']), {
+      squawkTools: true,
+      env: { CEZ_AUTOMATIONS: '0' },
+    }).tools;
+    expect(withoutCreds).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
   });
 
   it('bashAllowlist drops bash; squawkTools appends the Squawk tools', () => {

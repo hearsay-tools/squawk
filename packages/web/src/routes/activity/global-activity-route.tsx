@@ -15,10 +15,11 @@ import { useProjectOrder } from '@/lib/use-project-order'
 
 import {
   ActivityHeaderActions,
-  SummaryChips,
   activityHeaderProps,
 } from './activity-header'
-import { projectNotice, readability, summarize } from './activity-model'
+import { buildFlow } from './activity-flow-model'
+import { projectNotice, readability } from './activity-model'
+import { ActivityPulse } from './activity-pulse'
 import { ActivitySupervisionView } from './activity-supervision-view'
 import { groupProjects, inRailOrder } from './global-model'
 import { IdleLine, ProjectPanel } from './global-panel'
@@ -27,10 +28,9 @@ import { useServerNow } from './use-server-now'
 import './activity-motion.css'
 
 /**
- * `/activity`, the global supervision decision queue (hearsay-tools/squawk#4376):
- * flat priority-sorted Attention queue and compact Working rows across every loaded project
- * (each item carrying its project badge) with an explicit `Group by project` toggle, inline
- * triage drawer, collapsible margin arcs, unloaded/unavailable project notices, and the idle line.
+ * `/activity`: the Activity page across every loaded project, ordered by who holds the work
+ * (docs/areas/web-ui.md, "Activity view"), with an explicit `Group by project` toggle,
+ * unloaded/unavailable project notices and the idle line.
  */
 
 const WORKSPACE = { kind: 'workspace' } as const
@@ -58,6 +58,7 @@ export function GlobalActivityRoute() {
     () => groups.panels.filter((project) => projectNotice(project) !== undefined),
     [groups.panels],
   )
+  const flow = React.useMemo(() => buildFlow(activeProjects), [activeProjects])
   const projectOrder = React.useMemo(() => ordered.map((project) => project.projectId), [ordered])
   const { motion, feed, paused, reduced } = useActivityMotion(activity.data, 'workspace')
 
@@ -98,7 +99,16 @@ export function GlobalActivityRoute() {
         ) : undefined
       }
     >
-      {snapshot ? <SummaryChips summary={summarize(snapshot)} tasksTo="/tasks" bumps={motion.bumps} readable={readability(snapshot)} /> : null}
+      {snapshot ? (
+        <ActivityPulse
+          flow={flow}
+          openRequests={snapshot.reduce((sum, project) => sum + project.requests.length, 0)}
+          inReview={snapshot.reduce((sum, project) => sum + project.inReview, 0)}
+          tasksTo="/tasks"
+          bumps={motion.bumps}
+          readable={readability(snapshot)}
+        />
+      ) : null}
       {/* The header and the scope switch stay while the snapshot loads: the user can switch away. */}
       {activity.isPending ? <p data-slot="activity-loading" role="status" className="text-xs text-muted-foreground">Loading activity…</p> : null}
       {activity.isError && !snapshot ? (
@@ -122,14 +132,13 @@ export function GlobalActivityRoute() {
       {activeProjects.length > 0 || feed.length > 0 ? (
         <ActivitySupervisionView
           projects={activeProjects}
+          flow={flow}
           now={now}
           global
           grouped={grouped}
           projectOrder={projectOrder}
           motion={motion}
           feed={feed}
-          still={reduced}
-          paused={paused}
         />
       ) : null}
       {noticeProjects.length > 0 ? (

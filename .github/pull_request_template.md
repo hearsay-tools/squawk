@@ -4,7 +4,7 @@
      an author's Agent context comment follows. Otherwise omit that marker.
 -->
 
-Closes hearsay-tools/cezarion#<number>
+Closes hearsay-tools/squawk#<number>
 
 ## Summary
 

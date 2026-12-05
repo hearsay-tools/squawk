@@ -17,7 +17,7 @@ import { openSessionActivityRow } from './session-activity'
 // fixture-server starts: 1
 
 // Real layout regression: jsdom cannot resolve density, clipping, or hit testing.
-// Rules: docs/areas/web-ui.md § Touch and phone rules and § Accessibility rules.
+// Covers minimum touch-target sizing (44px on coarse pointers), phone layout fit, and keyboard focus/contrast accessibility.
 let browser: AgentBrowser
 let baseUrl: string
 let project: string

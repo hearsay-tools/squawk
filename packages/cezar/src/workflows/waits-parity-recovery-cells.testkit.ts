@@ -29,11 +29,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       store.commitDelegation([{ id: run.id, delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] } }]);
       await until(wire.held);
       const w = await worker(run.id, undefined, 'fixture');
-      const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
-      expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
-      if (!('wait' in registered)) throw Error('registration refused');
-      const wait = registered.wait;
+      const wait = manager.registerTaskWait(run.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
       wire.release();
       await until(() => store.eventLog.readEvents(run.id).some(event => event.type === 'error'));
       await until(() => !manager.isActive(run.id));
@@ -47,10 +43,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
 
     it(`${runner} U9w clean close with a worker wait open leaves the run recoverable and the next resolution delivers`, async () => {
       const { p, w } = await parentWithWorker(runner);
-      const tools = manager.squawkToolHandlers(p.id, toolGenerationOf(p.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
-      if (!('wait' in registered)) throw Error('registration refused');
-      const wait = registered.wait;
+      const wait = manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
       sessionOf(p.id).end();
       await until(() => !manager.isActive(p.id));
       // A clean close is not a failure: the park and its wait survive it (it was an error before 3a).
@@ -69,7 +62,8 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     async function messageWakeWithoutSession(opening = 'Worker progress u14m') {
       const f = await conversingParent(runner);
       const failure = persistentWakeFailure(root, runner, { opening, unread: true });
-      await parentTurn(f.p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      manager.registerTaskWait(f.p.id, { ids: [f.w.id], timeoutSeconds: 600 }, 'task_wait');
+      await parentTurn(f.p.id, 'wait on worker', () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       sessionOf(f.p.id).end();
       await until(() => !manager.isActive(f.p.id));
       return { ...f, failure };
@@ -125,7 +119,8 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
 
     it(`${runner} U14i an idle close while a message waits for admission charges no failed delivery, and the next admission delivers it`, async () => {
       const f = await conversingParent(runner);
-      await parentTurn(f.p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      manager.registerTaskWait(f.p.id, { ids: [f.w.id], timeoutSeconds: 600 }, 'task_wait');
+      await parentTurn(f.p.id, 'wait on worker', () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       expect(manager.isActive(f.p.id)).toBe(true);
       // Every slot is taken: the scheduler refuses the message's wake admission.
       const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
@@ -174,7 +169,8 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
      *  restarted: upgrade-on-read and recovery decide what wakes it. */
     async function restartLegacyParked(legacy: (wait: TaskWaitEntry) => Record<string, unknown>, inputs: (parentId: string, workerId: string, wait: TaskWaitEntry) => unknown[], completion = false) {
       const { p, w } = await parentWithWorker(runner);
-      await parentTurn(p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
+      manager.registerTaskWait(p.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
+      await parentTurn(p.id, 'wait on worker', () => parkedOn(p.id, workerWaits(p.id)[0]));
       const wait = workerWaits(p.id)[0]!;
       if (wait.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${wait.kind}`);
       store.persistence.flush();

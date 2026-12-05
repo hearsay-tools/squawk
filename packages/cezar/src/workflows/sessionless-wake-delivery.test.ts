@@ -115,14 +115,14 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
         resolveWait = () => fireTimer(wait.id);
       } else if (kind === 'worker') {
         const w = await worker(run.id, undefined, 'claude');
-        const wait = await openWait(run.id, { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 });
+        const wait = manager.registerTaskWait(run.id, { ids: [w.id], timeoutSeconds: 600 }, 'task_wait');
         waitId = wait.id;
         expected = `Worker wait ${wait.id}`;
         resolveWait = () => fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
       } else if (kind === 'peer') {
         const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
         await until(() => store.getRun(peer.id)?.status === 'waiting');
-        const wait = await openWait(run.id, { kind: WAIT_KIND.task, ids: [peer.id], timeout_seconds: 600 });
+        const wait = manager.registerTaskWait(run.id, { ids: [peer.id], timeoutSeconds: 600 }, 'task_wait');
         waitId = wait.id;
         expected = `Peer wait ${wait.id}`;
         resolveWait = () => {

@@ -120,12 +120,14 @@ describe('rootNow: a root that is not active work but has live workers (D8)', ()
 describe('workerLine', () => {
   it('uses the short form of the state table', () => {
     const line = workerLine(worker({ tool: { title: 'Read workflows/run.ts', toolKind: 'read', status: TOOL_STATUS.running, startedAt: iso(-1_000) } }), ctx)
-    expect(line).toEqual({ verb: 'Running', tone: 'running', main: 'Read workflows/run.ts', mono: true })
+    expect(line).toEqual({ verb: 'Running', tone: 'running', main: 'Read workflows/run.ts', mono: true, since: iso(-1_000) })
   })
 
   it('says "Asks parent" with the question, tinted, while the worker asks its parent', () => {
     const line = workerLine(worker({ status: RUN_STATUS.waiting, rung: 'waiting-on-workers' }), ctx, 'Keep 5 cards or show 7?')
     expect(line).toMatchObject({ verb: 'Asks parent', main: '“Keep 5 cards or show 7?”', asks: true })
+    const parked = worker({ status: RUN_STATUS.waiting, rung: 'waiting-on-workers', wait: { kind: ACTIVITY_WAIT_KIND.workers, since: iso(-640_000), detail: { owed: 1, total: 1, settled: 0, recipientRunIds: [] } } })
+    expect(workerLine(parked, ctx, 'Keep 5 cards?').since).toBe(iso(-640_000))
   })
 
   it.each([

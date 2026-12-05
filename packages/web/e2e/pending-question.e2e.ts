@@ -246,7 +246,7 @@ describe.each([
 
     const marker = '[data-slot="ask-go-to-question"]'
     const box = browser.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(marker)}).getBoundingClientRect(); return { w: r.width, h: r.height } })()`) as { w: number; h: number }
-    // An `sm` Button: 32px on desktop, 44×44 on a phone (docs/areas/web-ui.md § Button sizes).
+    // An `sm` Button: 32px on desktop, 44×44 on a phone (Button sizes).
     const minTarget = width < 768 ? 44 : 32
     expect(box.w).toBeGreaterThanOrEqual(minTarget)
     expect(box.h).toBeGreaterThanOrEqual(minTarget)
@@ -263,7 +263,7 @@ describe.each([
     expect(browser.count('[data-slot="ask-card"][data-resolved="false"]')).toBe(1)
   })
 
-  // Rule: docs/areas/web-ui.md § Touch and phone rules and § Accessibility rules (contrast).
+  // Rule: Touch and phone rules and § Accessibility rules (contrast).
   it('keeps 44×44 mobile targets and readable contrast in light and dark themes', () => {
     const measure = (selector: string, requireTouchSize: boolean) => {
       const box = browser.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { w: r.width, h: r.height } })()`) as { w: number; h: number }

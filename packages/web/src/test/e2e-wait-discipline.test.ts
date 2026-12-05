@@ -428,7 +428,7 @@ describe('the cockpit suite', () => {
       entries.map((e) => `  ${e.file} [${e.rule}] ×${e.count}: ${e.site}`).join('\n')
     expect(
       added,
-      `New wait-discipline sites (see packages/web/e2e/README.md). Give each a wait rather than adding it to ${baselinePath}:\n${describeSites(added)}`,
+      `New wait-discipline sites (see packages/web/src/test/e2e-wait-discipline.ts). Give each a wait rather than adding it to ${baselinePath}:\n${describeSites(added)}`,
     ).toEqual([])
     expect(
       stale,

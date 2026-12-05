@@ -65,11 +65,16 @@ export function MobileTabBar({
   const moreActive = activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo)
   const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
+  // The active tab: an accent bar on the bar's top edge and the selected fill behind its icon
+  // (hearsay-tools/squawk#4945), not only brighter ink. Both are the cockpit's own: the accent is
+  // the line tabs' underline, the fill the sidebar's selected row.
   const tabClass = (active: boolean) =>
     cn(
       'relative flex h-full min-h-tap min-w-tap flex-1 flex-col items-center justify-center gap-[3px] text-xs leading-none focus-visible:outline-2 focus-visible:outline-ring',
       active ? 'font-semibold text-foreground' : 'font-medium text-soft-foreground',
     )
+  const indicator = (active: boolean) => active ? <span aria-hidden="true" data-slot="mobile-tab-indicator" className="absolute inset-x-[22%] top-0 h-[3px] rounded-b-[3px] bg-accent-strong" /> : null
+  const iconClass = (active: boolean) => cn('flex h-[26px] w-[48px] items-center justify-center rounded-full', active && 'bg-sidebar-row-selected')
 
   return (
     <>
@@ -86,10 +91,13 @@ export function MobileTabBar({
               aria-current={active ? 'page' : undefined}
               className={tabClass(active)}
             >
-              <span className="relative">
-                <Icon aria-hidden="true" className="size-[21px]" />
-                {/* 6px below the bar's top border, so the counter does not touch it. */}
-                {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring="border-sidebar" countClassName="-top-[3px] -right-[12px]" dotClassName="-right-[5px] -bottom-[2px]" /> : null}
+              {indicator(active)}
+              <span data-slot="mobile-tab-icon" className={iconClass(active)}>
+                <span className="relative flex">
+                  <Icon aria-hidden="true" className="size-[21px]" />
+                  {/* 6px below the bar's top border, so the counter does not touch it. */}
+                  {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName="-top-[3px] -right-[12px]" dotClassName="-right-[5px] -bottom-[2px]" /> : null}
+                </span>
               </span>
               {item.label}
             </Link>
@@ -105,7 +113,8 @@ export function MobileTabBar({
           onClick={() => setMoreOpen(true)}
           className={tabClass(moreActive)}
         >
-          <span className="relative">
+          {indicator(moreActive)}
+          <span data-slot="mobile-tab-icon" className={iconClass(moreActive)}>
             <EllipsisIcon aria-hidden="true" className="size-[21px]" />
           </span>
           More

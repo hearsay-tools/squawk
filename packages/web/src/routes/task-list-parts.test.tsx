@@ -1,9 +1,9 @@
 import { unifiedTableColumns } from '@/lib/task-columns'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TaskControlStrip, TaskColumnsPopover, TaskHeaderStatus } from './task-list-parts'
+import { TaskControlStrip, TaskColumnsPopover, taskListHeader, useTaskHeaderScope } from './task-list-parts'
 
 afterEach(cleanup)
 
@@ -68,19 +68,42 @@ describe('TaskColumnsPopover', () => {
   })
 })
 
-describe('TaskHeaderStatus separator', () => {
-  const separator = () => document.querySelector('[data-slot="tasks-scope-separator"]')
-
-  it('draws the dot after the scope, between the scope and the tabs, never before it', () => {
-    render(<TaskHeaderStatus scope="2 projects"><span>tabs</span></TaskHeaderStatus>)
-    const scope = document.querySelector('[data-slot="tasks-project-scope"]')
-    expect(scope?.nextElementSibling).toBe(separator())
-    expect(scope?.previousElementSibling).toBeNull()
-    expect(scope?.parentElement?.className).toContain('whitespace-nowrap')
+describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
+  it('passes the scope words to PageShell\'s suffix, desktop only, and mounts the tabs when ready', () => {
+    const header = taskListHeader({ title: 'All tasks', scope: { scope: '2 projects', ready: true }, status: <span>tabs</span> })
+    expect(header.scope).toBe('2 projects')
+    expect(header.scopeSlot).toBe('tasks-project-scope')
+    expect(header.hideScopeOnMobile).toBe(true)
+    render(<>{header.status}</>)
+    expect(document.querySelector('[data-slot="tasks-header-status"]')?.textContent).toBe('tabs')
+    expect(document.querySelector('[data-slot="tasks-scope-separator"]')).toBeNull()
   })
 
-  it('draws no dot when nothing follows the scope', () => {
-    render(<TaskHeaderStatus scope="2 projects">{null}</TaskHeaderStatus>)
-    expect(separator()).toBeNull()
+  it('holds a placeholder of the row\'s height instead of the tabs while the scope is pending', () => {
+    const header = taskListHeader({ title: 'Project tasks', scope: { scope: undefined, ready: false }, status: <span>tabs</span> })
+    render(<>{header.status}</>)
+    const status = document.querySelector('[data-slot="tasks-header-status"]')!
+    expect(status.getAttribute('aria-busy')).toBe('true')
+    expect(status.textContent).toBe('')
+    // The placeholder holds the row's height, so the tabs do not shift the header when they mount.
+    expect(status.className.split(' ')).toEqual(expect.arrayContaining(['min-h-tap', 'md:min-h-8']))
+  })
+})
+
+describe('useTaskHeaderScope', () => {
+  it('keeps a label that arrives after the tabs mounted out, until the header is shown again', () => {
+    const { result, rerender } = renderHook(
+      ({ scope, shown }: { scope: string | null; shown: boolean }) => useTaskHeaderScope(scope, false, shown),
+      { initialProps: { scope: null as string | null, shown: true } },
+    )
+    expect(result.current).toEqual({ scope: undefined, ready: true })
+    // The label arrives after the tabs mounted without one: it would move them, so it stays out.
+    rerender({ scope: '2 projects', shown: true })
+    expect(result.current).toEqual({ scope: undefined, ready: true })
+    // An error view hides the header; the retry shows it again, as a fresh mount, with the label.
+    rerender({ scope: null, shown: false })
+    expect(result.current.ready).toBe(false)
+    rerender({ scope: '2 projects', shown: true })
+    expect(result.current).toEqual({ scope: '2 projects', ready: true })
   })
 })

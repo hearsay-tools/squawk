@@ -40,7 +40,7 @@ const clockText = () => /\d{2}:\d{2}:\d{2}/.exec(document.querySelector('[data-s
 const chip = (label: string) => document.querySelector(`[data-chip="${label}"]`)?.textContent
 
 describe('ProjectActivityRoute', () => {
-  // Rule: docs/areas/web-ui.md § Activity view (live region).
+  // Rule: Activity view (live region).
   it('reads the project snapshot over HTTP and renders the header, chips and cards', async () => {
     const tasks = [
       run({ runId: 'a', title: 'Porting upstream SSE', status: RUN_STATUS.waiting, rung: 'waiting-on-workers', wait: { kind: ACTIVITY_WAIT_KIND.workers, since: iso(-1_000), detail: { owed: 1, total: 1, settled: 0, replies: true, recipientRunIds: ['b'] } } }),
@@ -60,32 +60,29 @@ describe('ProjectActivityRoute', () => {
     // The legend lives in a subtle header trigger button, and project grouping is an explicit toggle.
     expect(document.querySelector('[data-slot="activity-legend"]')?.tagName).toBe('BUTTON')
     expect(document.querySelector('[data-slot="activity-group-toggle"]')?.getAttribute('aria-pressed')).toBe('false')
-    expect(chip('Needs you')).toBe('1 Needs you')
-    expect(chip('Working')).toBe('1 Working')
-    expect(chip('Waiting')).toBe('1 Waiting')
-    expect(chip('Queued')).toBe('1 Queued')
-    expect(chip('Active workers')).toBe('1 Active workers')
-    expect(chip('Open requests')).toBe('1 Open requests')
-    expect(chip('Needs review')).toBe('3 Needs review')
-    expect(screen.getByRole('link', { name: /3 Needs review/ }).getAttribute('href')).toBe('/p/cezarion/')
+    // One count for each section, in the page's order: the question, the queued task, and the
+    // running task with its one live worker, under the task that waits for its reply.
+    expect(chip('Needs you')).toBe('1Needs you')
+    expect(chip('Waiting outside')).toBe('1Waiting outside')
+    expect(chip('Agents working')).toBe('2Agents workingon 1 line of work')
+    expect(chip('Open requests')).toBe('1 open request')
+    expect(chip('Needs review')).toBe('3 need review')
+    expect(screen.getByRole('link', { name: /3 need review/ }).getAttribute('href')).toBe('/p/cezarion/')
     expect(document.querySelector('[data-slot="activity-summary"]')?.getAttribute('aria-live')).toBe('polite')
     expect(document.querySelectorAll('[data-activity-card]')).toHaveLength(4)
     expect(document.querySelectorAll('[data-slot="activity-decision"]')).toHaveLength(1)
     expect(document.querySelector('[data-slot="activity-attention"]')?.textContent).toContain('Replies, permissions, reviews and failures')
-    expect(document.querySelectorAll('[data-slot="activity-working-row"]')).toHaveLength(3)
+    expect(Array.from(document.querySelectorAll('[data-slot="activity-stage"] > section')).map((section) => section.getAttribute('aria-label')))
+      .toEqual(['Needs your decision', 'Waiting outside', 'Agents at work'])
+    expect(document.querySelector('[data-slot="activity-outside-row"]')?.getAttribute('data-activity-card')).toBe('d')
+    // The task that waits for a reply is a stop above the task that owes it, in one card.
+    const card = document.querySelector('[data-slot="activity-flow-card"]')!
+    expect(document.querySelectorAll('[data-slot="activity-flow-card"]')).toHaveLength(1)
+    expect(card.getAttribute('data-flow-card')).toBe('a')
+    expect(card.querySelector('[data-activity-card="a"] [data-activity-card="b"] [data-slot="activity-worker"]')?.getAttribute('data-run')).toBe('w')
     // Before the registry answers, the scope Select holds the current project.
     expect(selectedValue('Activity scope')).toBe('cezarion')
     expect(screen.getByRole('combobox', { name: 'Activity scope' }).textContent).toContain('cezarion')
-  })
-
-  // Rule: hearsay-tools/squawk#4664 — the title takes the free width; the status column stays a bounded, aligned track.
-  it('gives a working row a flexible title track beside a bounded status track', async () => {
-    fetchMock.mockImplementation(async () => jsonResponse(snapshot(project({ name: 'cezarion', tasks: [run({ runId: 'a', title: 'A long working task title' })] }))))
-    renderRoute()
-    await screen.findByText('A long working task title')
-    const grid = document.querySelector('[data-slot="activity-working-row"] > div')!
-    expect(grid.className).toContain('md:grid-cols-[14px_minmax(0,1fr)_minmax(0,min(18rem,32%))_auto_auto]')
-    expect(grid.className).not.toContain('1.25fr')
   })
 
   it('says so when the snapshot cannot be read, with a retry', async () => {
@@ -135,23 +132,23 @@ describe('ProjectActivityRoute', () => {
     expect((await screen.findByText(notice)).getAttribute('data-slot')).toBe('activity-project-notice')
     expect(screen.queryByText('No active work in this project.')).toBeNull()
     // Its zero counts are unknown, so the summary never calls it idle (hearsay-tools/squawk#4585).
-    expect(screen.getByRole('list', { name: 'Summary' }).textContent).toBe('No activity could be read')
+    expect(screen.getByRole('group', { name: 'Summary' }).textContent).toBe('No activity could be read')
   })
 
   it('shows an empty project with its review chip and no cards', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(snapshot(project({ inReview: 2 }))))
     renderRoute()
     expect(await screen.findByText('No active work in this project.')).toBeTruthy()
-    expect(chip('Needs review')).toBe('2 Needs review')
-    expect(chip('Needs you')).toBeUndefined()
+    expect(chip('Needs review')).toBe('2 need review')
+    expect(chip('Needs you')).toBe('0Need youNothing waits for you')
     expect(screen.queryByText('Nothing active')).toBeNull()
   })
 
-  // Rule: hearsay-tools/squawk#4585 — zero counters are left out; with all at zero one line says so.
+  // Rule: hearsay-tools/squawk#4585 — with every count at zero, one line says so.
   it('says nothing is active when every counter is zero, with no review link', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(snapshot(project())))
     renderRoute()
-    const summary = await screen.findByRole('list', { name: 'Summary' })
+    const summary = await screen.findByRole('group', { name: 'Summary' })
     expect(summary.textContent).toBe('Nothing active')
     expect(within(summary).queryByRole('link')).toBeNull()
     expect(document.querySelectorAll('[data-slot="activity-chip"]')).toHaveLength(0)

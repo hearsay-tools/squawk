@@ -198,7 +198,7 @@ export function serve(overrides: {
   saveWorkflow?: Array<{ status: number; body: unknown }>
   /** Agent accounts (spec 2026-07-29-agent-profiles). Omitted answers a 404, which is how every
    *  pre-existing test here keeps a composer with no account pill at all. */
-  agentProfiles?: AgentProfilesResponse
+  agentProfiles?: AgentProfilesResponse | (() => Promise<Response>)
   /** `GET /api/v1/projects`. Omitted answers a 404 — no registry, so no task webhook (#589). */
   projects?: unknown
 } = {}) {
@@ -267,7 +267,7 @@ export function serve(overrides: {
     {
       method: 'GET',
       path: '/api/v1/workspace/agent-profiles',
-      respond: () => (data.agentProfiles ? jsonResponse(data.agentProfiles) : undefined),
+      respond: () => (data.agentProfiles ? answerFixture(data.agentProfiles) : undefined),
     },
   ]
   vi.stubGlobal(

@@ -46,9 +46,9 @@ P1a-2 (hearsay-tools/cezarion#2810) removes the `cezarHomeDir` shim and every
 compatibility default. CLI entry and operator subcommand dispatch resolve a Home
 once, then pass it through stores, runtime contexts, skills, installers, managed
 updates, remote settings and preview paths. Task subcommands still receive none.
-The process scripts listed in `docs/sdlc/lint.md` resolve once at their existing
-environment boundary. The source lint rule allows resolution only in `home/`,
-`index.ts` and `subcommands.ts`; OS-user readers have a shrink-only reasoned list.
+Process scripts resolve once at their existing environment boundary. The source lint rule
+(`packages/cezar/src/lint/home-boundary.ts`) allows resolution only in `home/`,
+`index.ts`, `subcommands.ts`, and `built-in-cli-commands.ts`; OS-user readers have a shrink-only reasoned list.
 
 P2a-1 (hearsay-tools/cezarion#2931) gives `Home` five kind roots: `config`,
 `state`, `data`, `cache`, `runtime`. `root` aliases `config`; install markers and
@@ -85,7 +85,7 @@ P2a-2 (hearsay-tools/cezarion#2932) routes HomeStore through the shared
 `home/file-location.ts` map. The marker and cockpit leases stay in config.
 Per-file short locks and version logs use the file's config or state root.
 Recovery lists live files and deleted-file journals across both roots and keeps
-HomeFile keys unchanged. See the [registry rules](../areas/workspace-registry.md#split-home-roots-staged).
+HomeFile keys unchanged.
 
 With an injected Home, backups of both kinds use `Home.backups` in state.
 The legacy path-only backup helper still derives its write directory from the

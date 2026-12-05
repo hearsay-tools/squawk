@@ -70,8 +70,8 @@ deadline. A checks wait and a merge wait on the same PR are two waits.
 The agent asks you with `squawk_ask`, a card of one to four questions in the ask
 format. A question with two to four options shows them as choices; a question without
 options is open, and the card shows a text box for your answer. The task reads Needs
-you once the turn ends, and your next message answers it. `squawk_wait` takes PR, task, request,
-process and timer waits only (`kind: "task"` waits on supervised workers or peer tasks with `ids`, `mode` and `for`), and points an agent that asks it for a human wait to `squawk_ask`. External clients wait on tasks through the server-held `POST /api/v1/p/:projectId/runs/wait` route (`for`: `attention` and/or `settled`; `mode`: `one`, `any` or `all`), which evaluates targets with the same `matchTaskWait` rules. A run
+you once the turn ends, and your next message answers it. `squawk_wait` takes PR, request,
+process and timer waits only, and points an agent that asks it for a human wait to `squawk_ask`. Tasks wait on supervised workers or peer tasks with `task_wait` (or `hsq task wait`), which holds `POST /api/v1/p/:projectId/runs/wait` briefly and parks a task actor (`timeoutSeconds` 1–7,200, default 600) when the hold ends unmatched; external clients use the same route (`for`: `attention` and/or `settled`; `mode`: `one`, `any` or `all`), which evaluates targets with the same `matchTaskWait` rules and never parks. A run
 has one question to you at a time, and the agent cannot cancel it once you have seen
 it. A native question opens the same kind of wait. When the work is
 done and verified, the agent calls `squawk_done` (an optional `summary`), and the task
@@ -152,5 +152,4 @@ the new spelling.
 The adapters are bundled for Claude (including `claude-cli`), Codex, OpenCode,
 Pi, OMP and Antigravity (through its private `squawk` MCP bridge). Internal socket/capability environment values are runtime wiring,
 not settings to create or share. If the tool is unavailable or denied, its error
-is surfaced while ordinary tasks continue. See [the CI-wait protocol](../AGENT_PROTOCOL.md#ci-wait-tool-contract-474)
-for the owners of the limits and the harness evidence required before a runner ships.
+is surfaced while ordinary tasks continue.

@@ -54,6 +54,22 @@ function renderStrip(ui: ReactElement) {
   return { ...view, rerenderStrip: (next: ReactElement) => view.rerender(wrap(next)) }
 }
 
+/** Holds the provider status open until the test releases it, or fails it (a 4xx: no retry). */
+function stubPendingProviders() {
+  let settle: (response: Response) => void = () => {}
+  const status = new Promise<Response>((resolve) => { settle = resolve })
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input)
+    if (path === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
+    if (path === '/api/v1/providers/status') return status
+    return json({})
+  }))
+  return {
+    load: () => settle(json({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] })),
+    fail: () => settle(new Response('{"error":"down"}', { status: 400, headers: { 'content-type': 'application/json' } })),
+  }
+}
+
 describe('ReviewStrip', () => {
   it('shows the evidence and the gate exits, without the Review changes link', () => {
     stubFetch()
@@ -91,7 +107,7 @@ describe('ReviewStrip', () => {
     stubFetch()
     renderStrip(<ReviewStrip run={reviewRun({ diffStat: { files: 1, adds: 1, dels: 0 } })} />)
     expect(document.querySelector('[data-slot="review-evidence"]')?.className).toContain('max-md:hidden')
-    // A Button size reaches 44px on touch by itself (docs/areas/web-ui.md § Button sizes); the
+    // A Button size reaches 44px on touch by itself (Button sizes); the
     // row's floor only covers plain buttons.
     expect(screen.getByRole('button', { name: 'Accept' }).dataset.buttonSize).toBe('sm')
   })
@@ -116,5 +132,38 @@ describe('ReviewStrip', () => {
 
     rerenderStrip(<ReviewStrip key="r1" run={reviewRun()} />)
     expect(screen.getByLabelText<HTMLTextAreaElement>('Notes for the agent').value).toBe('notes for r1')
+  })
+
+  it('keeps the dock to one row while providers load and names the wait for screen readers', async () => {
+    const providers = stubPendingProviders()
+    renderStrip(<ReviewStrip run={reviewRun()} />)
+    const sendBack = screen.getByRole('button', { name: 'Send back' }) as HTMLButtonElement
+    const guidance = document.getElementById('review-provider-guidance')
+    // No visible line above Send back (hearsay-tools/squawk#4944): the reason is screen-reader only.
+    expect(guidance?.className).toBe('sr-only')
+    expect(guidance?.textContent).toBe('Checking agent providers…')
+    expect(screen.queryByRole('link', { name: 'Configure providers' })).toBeNull()
+    expect(sendBack.disabled).toBe(true)
+    expect(sendBack.getAttribute('aria-describedby')).toBe('review-provider-guidance')
+    expect(sendBack.getAttribute('aria-busy')).toBe('true')
+    expect(sendBack.title).toBe('Checking agent providers…')
+
+    providers.load()
+    await waitFor(() => expect(sendBack.disabled).toBe(false))
+    expect(document.getElementById('review-provider-guidance')).toBeNull()
+    expect(sendBack.getAttribute('aria-busy')).toBeNull()
+    expect(sendBack.getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('shows the failed provider check as a visible line with its way out', async () => {
+    const providers = stubPendingProviders()
+    renderStrip(<ReviewStrip run={reviewRun()} />)
+    providers.fail()
+    const link = await screen.findByRole('link', { name: 'Configure providers' })
+    const guidance = document.getElementById('review-provider-guidance')
+    expect(guidance?.className).not.toContain('sr-only')
+    expect(guidance?.textContent).toContain('Provider authentication could not be verified.')
+    expect(guidance?.contains(link)).toBe(true)
+    expect((screen.getByRole('button', { name: 'Send back' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
