@@ -31,8 +31,10 @@ import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { fakeRunManager, type FakeRunManager } from '../server/fake-run-manager.testkit.ts';
+import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { createSessionRunsRouter } from '../server/session-runs-mount.ts';
+import { startServer } from '../server/start-server.ts';
 import { ContinuationChecks } from '../workflows/continuation-admission.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
 
@@ -404,13 +406,18 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       }
     }
 
-    // Own child reads succeed; active child acknowledge returns acknowledged: false.
+    // Own child reads succeed and never trigger orphaned execution settlement; active child acknowledge does.
+    const settleSpy = vi.spyOn(harness.manager, 'settleOrphanedWorkerExecution');
     expect((await harness.request('GET', `/api/v1/runs/${child.id}`)).status).toBe(200);
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/history-context`)).status).toBe(200);
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/diff`)).status).toBe(200);
+    expect((await harness.request('GET', `/api/v1/runs/${child.id}/result`)).status).toBe(200);
+    expect(settleSpy).not.toHaveBeenCalled();
     const activeAck = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge`);
     expect(activeAck.status).toBe(200);
+    expect(settleSpy).toHaveBeenCalledWith(child.id);
     expect(taskResultAcknowledgeResponseSchema.parse(await activeAck.json())).toMatchObject({ acknowledged: false, result: { settled: false } });
+    settleSpy.mockClear();
 
     // Settle child with a final text event: GET /result stays strictly read-only.
     harness.store.eventLog.appendEvent(child.id, { type: 'text', text: 'line1\nline2\nline3' });
@@ -431,6 +438,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const readRes = await harness.request('GET', `/api/v1/runs/${child.id}/result`);
     expect(readRes.status).toBe(200);
     expect(taskResultSchema.parse(await readRes.json())).toMatchObject({ taskId: child.id, settled: true });
+    expect(settleSpy).not.toHaveBeenCalled();
     expect(harness.store.getRun(harness.parent.id)?.workerAcknowledgements).toBeUndefined();
 
     // Direct supervisor POST /result/acknowledge commits acknowledgement (idempotent on repeat).
@@ -614,24 +622,22 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(parked2.status).toBe(200);
     expect(await parked2.json()).toMatchObject({ done: false, parked: true, waitId, deduplicated: true });
 
-    // Revoking and reissuing the caller's credential mid-hold refuses parking on the replacement session (403).
+    // Revoking and reissuing the caller's credential after holdTaskWait subscribes refuses parking on the replacement session (403).
     const callsBeforeRevoke = registerSpy.mock.calls.length;
     const oldToken = harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
-    const revokeTimer = setTimeout(() => {
-      // bound: replace the session credential while holdSeconds=1 is pending
+    const origSubscribe = harness.store.lifecycle.subscribe.bind(harness.store.lifecycle);
+    vi.spyOn(harness.store.lifecycle, 'subscribe').mockImplementationOnce((handlers) => {
+      const unsubscribe = origSubscribe(handlers);
       harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
-    }, 100);
-    try {
-      const revokedMidHold = await harness.request('POST', '/api/v1/runs/wait', {
-        token: oldToken,
-        body: { ids: [child.id], mode: 'one', for: ['settled'], timeoutSeconds: 120, holdSeconds: 1 },
-      });
-      expect(revokedMidHold.status).toBe(403);
-      expect(await revokedMidHold.json()).toMatchObject({ code: 'denied_scope' });
-      expect(registerSpy.mock.calls.length).toBe(callsBeforeRevoke);
-    } finally {
-      clearTimeout(revokeTimer);
-    }
+      return unsubscribe;
+    });
+    const revokedMidHold = await harness.request('POST', '/api/v1/runs/wait', {
+      token: oldToken,
+      body: { ids: [child.id], mode: 'one', for: ['settled'], timeoutSeconds: 120, holdSeconds: 1 },
+    });
+    expect(revokedMidHold.status).toBe(403);
+    expect(await revokedMidHold.json()).toMatchObject({ code: 'denied_scope' });
+    expect(registerSpy.mock.calls.length).toBe(callsBeforeRevoke);
     // Reissue harness.token? Refresh token via a fresh credential for the remaining assertions on this harness.
     const freshToken = harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
     harness.store.redaction.registerSessionSecret(freshToken);
@@ -704,7 +710,11 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(existsSync(ws.path)).toBe(true);
     expect(harness.store.getRun(child.id)).toBeDefined();
 
-    // Task actor with ?discardWork=1 removes worktree/branch, keeps row (removedHistory: false), writes workerAcknowledgements.
+    // Task actor with ?discardWork=1 removes worktree/branch, preserves teardownWarning, keeps row (removedHistory: false), writes workerAcknowledgements.
+    writeFileSync(
+      join(projectPaths(harness.root).write, 'config.json'),
+      JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(7)"'], timeoutSeconds: 10 } }),
+    );
     const removed = await harness.request('DELETE', `/api/v1/runs/${child.id}?discardWork=1`);
     expect(removed.status).toBe(200);
     expect(taskRemoveResultSchema.parse(await removed.json())).toMatchObject({
@@ -712,6 +722,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       removedWorktree: true,
       removedHistory: false,
       state: 'complete',
+      teardownWarning: expect.stringMatching(/exited 7/),
     });
     expect(existsSync(ws.path)).toBe(false);
     expect(harness.store.getRun(child.id)).toBeDefined();
@@ -760,6 +771,80 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     // Unmatched paths under /api/v1/delegation/* do not fall through into /api/v1's 403 catch-all.
     const unknownDelegation = await harness.request('GET', '/api/v1/delegation/does-not-exist/extra');
     expect(unknownDelegation.status).toBe(404);
+  });
+
+  it('normalizes operator POST /runs workspace choices into worktree + request hash and rejects task-actor-only fields', async () => {
+    const cockpit = createApp({
+      home: harness.home,
+      repoRoot: harness.root,
+      store: harness.store,
+      manager: harness.manager,
+      version: 'test',
+      bootProjectId: 'project',
+      providerAuth: connectedProviderAuth(),
+    });
+    const postRun = (body: Record<string, unknown>) => cockpit.request('http://127.0.0.1/api/v1/runs', {
+      method: 'POST',
+      headers: { host: '127.0.0.1', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const idempotentSpy = vi.spyOn(harness.manager, 'startRunIdempotent');
+    const reqId = randomUUID();
+    const projectRes = await postRun({ workflow: 'quick-task', task: 'run in tree', workspace: 'project', clientRequestId: reqId });
+    expect(projectRes.status).toBe(201);
+    expect(idempotentSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ worktree: false }),
+      expect.objectContaining({ id: reqId }),
+    );
+    expect((await postRun({ workflow: 'quick-task', task: 'run in tree', workspace: 'project', clientRequestId: reqId })).status).toBe(200);
+    expect((await postRun({ workflow: 'quick-task', task: 'run in tree', workspace: 'owned', clientRequestId: reqId })).status).toBe(409);
+
+    const startSpy = vi.spyOn(harness.manager, 'startRun');
+    const ownedRes = await postRun({ workflow: 'quick-task', task: 'run isolated', workspace: 'owned' });
+    expect(ownedRes.status).toBe(201);
+    expect(startSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ worktree: true }));
+
+    for (const bad of [
+      { workflow: 'quick-task', task: 'shared', workspace: 'shared' },
+      { workflow: 'quick-task', task: 'conflict', workspace: 'project', worktree: true },
+      { workflow: 'quick-task', task: 'conflict2', workspace: 'owned', worktree: false },
+      { workflow: 'quick-task', task: 'base', baseline: 'HEAD' },
+      { workflow: 'quick-task', task: 'ctx', context: { text: 'extra' } },
+    ]) {
+      const res = await postRun(bad);
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+  });
+
+  it('closes CoreSessionController on server close even when no DelegationController is supplied', async () => {
+    let markClosed!: () => void;
+    const closed = new Promise<void>(resolve => { markClosed = resolve; });
+    const closeSpy = vi.fn(async () => { markClosed(); });
+    const coreOnly = {
+      ...harness.controller,
+      close: closeSpy,
+      attachProject: vi.fn(() => () => {}),
+      armDestroyRetries: vi.fn(),
+      cleanupFor: vi.fn(() => undefined),
+    } as unknown as CoreSessionController;
+    const server = startServer({
+      home: harness.home,
+      repoRoot: harness.root,
+      store: harness.store,
+      manager: harness.manager,
+      version: 'test',
+      bootProjectId: 'project',
+      sessionController: coreOnly,
+    }, 0);
+    await new Promise<void>(resolve => {
+      if (server.listening) resolve();
+      else server.once('listening', () => resolve());
+    });
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await closed;
+    expect(closeSpy).toHaveBeenCalledOnce();
   });
 });
 

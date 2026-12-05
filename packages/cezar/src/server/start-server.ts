@@ -157,7 +157,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);
-    archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void deps.delegation?.close().finally(() => deps.sessionController?.close());
+    archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.delegation?.close()).catch(() => undefined).finally(() => { void deps.sessionController?.close().catch(() => undefined); });
     socketHub.close();
     previewSockets.close();
     void deps.previewHost?.close().catch(() => undefined);

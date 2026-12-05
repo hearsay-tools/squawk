@@ -40,9 +40,20 @@ export type TaskCleanupProject = { home: Home; id: string; root: string; store: 
  *  instead of refusing to (hearsay-tools/squawk#3553). */
 export type DestroyOptions = { discardWork?: boolean | undefined };
 
+/** Cleanup outcome returned by `TaskCleanupPort.request`, preserving any `worktreeTeardown` warning. */
+export type TaskCleanupResult = WorkerDestroyResult & {
+  teardownWarning?: string | undefined;
+};
+
+/** Strip `teardownWarning` for legacy `/api/v1/delegation` and `worker-destroy` responses. */
+export function toLegacyWorkerDestroyResult(result: TaskCleanupResult): WorkerDestroyResult {
+  const { teardownWarning: _teardownWarning, ...legacy } = result;
+  return legacy;
+}
+
 /** One registered project's destroy state and retry lifecycle. */
 export type TaskCleanupPort = {
-  request(workerId: string, check: () => RunRecord, options?: DestroyOptions): Promise<WorkerDestroyResult>;
+  request(workerId: string, check: () => RunRecord, options?: DestroyOptions): Promise<TaskCleanupResult>;
   retryDueAt?(workerId: string): string | undefined;
   armAfterRecovery(): void;
   detach(): void;
@@ -61,7 +72,7 @@ function workspaceDirectoryRemoved(workspace: Pick<WorkerWorkspace, 'kind'>, rem
   return workspace.kind === 'owned-isolated' && !remaining.includes('worktree');
 }
 
-function toWorkerDestroyResult(result: TaskRemovalResult): WorkerDestroyResult {
+function toTaskCleanupResult(result: TaskRemovalResult): TaskCleanupResult {
   return {
     workerId: result.runId,
     state: result.state,
@@ -69,6 +80,7 @@ function toWorkerDestroyResult(result: TaskRemovalResult): WorkerDestroyResult {
     ...(result.deleted ? { deleted: result.deleted } : {}),
     ...(result.work ? { work: result.work } : {}),
     ...(result.error ? { error: result.error } : {}),
+    ...(result.teardownWarning ? { teardownWarning: result.teardownWarning } : {}),
   };
 }
 
@@ -169,7 +181,7 @@ export class TaskCleanup implements TaskCleanupPort {
     });
   }
 
-  request(workerId: string, check: () => RunRecord, options: DestroyOptions = {}): Promise<WorkerDestroyResult> {
+  request(workerId: string, check: () => RunRecord, options: DestroyOptions = {}): Promise<TaskCleanupResult> {
     const refusal = this.project.store.retention.fallbackDeleteError(workerId, 'worktree');
     if (refusal) return Promise.reject(new DelegationPolicyError('incompatible_state', refusal));
     return this.destroySerialized(this.project, workerId, check, options);
@@ -294,7 +306,7 @@ export class TaskCleanup implements TaskCleanupPort {
       this.destroyRetryDue.get(project.id)?.delete(workerId);
       this.scheduleDestroyRetry(project, workerId);
     };
-    let result: WorkerDestroyResult;
+    let result: TaskCleanupResult;
     // The answer budget starts when the request arrives, so time queued behind another attempt counts.
     const requestedAt = this.now();
     try {
@@ -359,7 +371,7 @@ export class TaskCleanup implements TaskCleanupPort {
   /** One full destroy attempt; the caller holds the worker's `task-remove:<projectId>:<workerId>` key.
    *  Delegates the seven verified-removal phases to core `workspaces/task-removal.ts`. */
   private async destroyAttempt(project: TaskCleanupProject, workerId: string, check: () => RunRecord, mode: 'manual' | 'scheduled',
-    startedAt: number, options?: DestroyOptions): Promise<WorkerDestroyResult> {
+    startedAt: number, options?: DestroyOptions): Promise<TaskCleanupResult> {
     const assertAttached = () => {
       if (this.projects.get(project.id) !== project) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
     };
@@ -476,7 +488,7 @@ export class TaskCleanup implements TaskCleanupPort {
         takeTerminationBlocker: id => project.manager.takeWorkerTerminationBlocker(id),
         beforeGitRemoval,
       });
-      return toWorkerDestroyResult(outcome);
+      return toTaskCleanupResult(outcome);
     } catch (error) {
       recordFailure(error);
       throw error;

@@ -124,7 +124,7 @@ export type DelegationManager = Pick<RunManager,
 
 export type DelegationProject = { home: Home; id: string; root: string; store: RunStore; manager: DelegationManager };
 
-import type { DestroyOptions, TaskCleanupFactory as WorkerCleanupFactory, TaskCleanupPort as WorkerCleanupPort } from '../workspaces/task-cleanup.ts';
+import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupFactory as WorkerCleanupFactory, type TaskCleanupPort as WorkerCleanupPort } from '../workspaces/task-cleanup.ts';
 export type { DestroyOptions, WorkerCleanupFactory, WorkerCleanupPort };
 
 /**
@@ -904,7 +904,7 @@ export class DelegationService {
   }
   async destroy(caller: Caller, params: WorkerParams, options: DestroyOptions = {}) {
     const { project, worker } = this.target(caller, params, 'destroy');
-    return this.cleanupFor(project).request(worker.id, () => this.target(caller, params, 'destroy').worker, options);
+    return toLegacyWorkerDestroyResult(await this.cleanupFor(project).request(worker.id, () => this.target(caller, params, 'destroy').worker, options));
   }
   /** Existing human HTTP authority, bound to its resolved project; never mint a pretend agent caller. */
   async destroyForHuman(projectId: string, workerId: string, options: DestroyOptions = {}) {
@@ -916,7 +916,7 @@ export class DelegationService {
       return worker;
     };
     check();
-    return this.cleanupFor(project).request(workerId, check, options);
+    return toLegacyWorkerDestroyResult(await this.cleanupFor(project).request(workerId, check, options));
   }
 }
 

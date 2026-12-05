@@ -61,7 +61,7 @@ import {
 import { summaryPage } from '../runs/task-summary.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
-import type { DestroyOptions, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import type { ProjectContext } from './project-context.ts';
 import { holdTaskWait } from './task-wait.ts';
 
@@ -115,9 +115,7 @@ export function getTaskActorRun(
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  project.manager.settleOrphanedWorkerExecution(id);
-  const current = project.store.getRun(id) ?? target!;
-  return projectRun(current, project.manager.finishBlockedReason(current.id) ?? null);
+  return projectRun(target!, project.manager.finishBlockedReason(target!.id) ?? null);
 }
 
 export async function getTaskActorHistoryContext(project: ProjectContext, caller: Caller, id: string) {
@@ -151,9 +149,7 @@ export async function getTaskActorResult(
     }));
   }
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  project.manager.settleOrphanedWorkerExecution(id);
-  const current = project.store.getRun(id) ?? target;
-  const result = await readPublicTaskResult(project.root, project.store, current, {
+  const result = await readPublicTaskResult(project.root, project.store, target!, {
     isActive: project.manager.isActive(id) || project.store.claims.runOwnership(id) === 'foreign',
     includeDiff,
     ...(includeDiff ? { maxChars } : {}),
@@ -490,6 +486,7 @@ export async function removeTaskActorRun(
     ...(result.remaining.length ? { remaining: result.remaining } : {}),
     ...(retryAt ? { retryAt } : {}),
     ...(result.error ? { error: result.error } : {}),
+    ...(result.teardownWarning ? { teardownWarning: result.teardownWarning } : {}),
   };
   return { status: result.state === 'incomplete' ? 409 : 200, body };
 }
@@ -512,6 +509,6 @@ export async function destroyWorkerForOperator(
   if (!cleanup) {
     throw new DelegationPolicyError('unavailable_transport', 'Worker cleanup is unavailable');
   }
-  const result = await cleanup.request(id, check, options);
+  const result = toLegacyWorkerDestroyResult(await cleanup.request(id, check, options));
   return { status: result.state === 'incomplete' ? 409 : 200, body: result };
 }

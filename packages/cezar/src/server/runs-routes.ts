@@ -85,6 +85,7 @@ import {
   clientRequestOf,
   launchRun,
   modelLockRefusal,
+  normalizeOperatorStartOptions,
   notifyRefusal,
   providerGateRefusal,
   replayedRun,
@@ -309,13 +310,16 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
 
     .post('/runs', jsonZodValidator(createRunInputSchema, { runners: { ids: ['runner', 'steps.*.runner'] } }), async (c) => {
       const project = c.get('project');
-      const body = c.req.valid('json');
+      const parsedBody = c.req.valid('json');
       if (isTaskActor(c.get('actor'))) {
         try {
-          const started = await startSupervisedTask(project, c.get('caller')!, body, { models: modelCatalog, providers: providerStatus }, await c.req.text());
+          const started = await startSupervisedTask(project, c.get('caller')!, parsedBody, { models: modelCatalog, providers: providerStatus }, await c.req.text());
           return started.status === 200 ? c.json(started.run, 200) : c.json(started.run, 201);
         } catch (error) { return taskFailure(c, error); }
       }
+      const normalized = normalizeOperatorStartOptions(parsedBody);
+      if ('error' in normalized) return c.json({ error: normalized.error }, normalized.status);
+      const body = normalized.body;
       const { id: projectId, root: repoRoot, manager, store } = project;
       const clientRequest = clientRequestOf(body);
       if (clientRequest) {
