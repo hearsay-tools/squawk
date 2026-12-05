@@ -931,8 +931,11 @@ describe('ThreadView', () => {
       undefined,
       { repo: { root: '/repo', branch: 'main', remote: 'git@github.com:open-mercato/cezar.git' } },
     )
+    // Before health arrives the chip is a bare number; the project's repository makes it a link.
     await waitFor(() => {
-      expect(document.querySelector('[data-slot="dock-references"] [data-slot="issue-chip"]')).not.toBeNull()
+      expect(document.querySelector('[data-slot="dock-references"] [data-slot="issue-chip"]')?.getAttribute('href')).toBe(
+        'https://github.com/open-mercato/cezar/issues/524',
+      )
     })
     const dock = document.querySelector('[data-slot="dock-references"]')
     expect(dock?.querySelector('[data-slot="issue-chip"]')?.textContent).toContain('#524')
@@ -985,7 +988,21 @@ describe('ThreadView', () => {
     )
     const dock = document.querySelector('[data-slot="dock-references"]')
     expect(dock?.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#900')
+    expect(dock?.querySelector('[data-slot="pr-chip"]')?.getAttribute('href')).toBe('https://github.com/open-mercato/cezar/pull/900')
     expect(dock?.querySelector('[data-slot="issue-chip"]')).toBeNull()
+  })
+
+  it('a PR known only by a URL without a number keeps a PR chip above the composer', () => {
+    phone()
+    renderView(
+      <ThreadView
+        run={run('done', { pullRequestUrl: 'https://forge.example/o/r/merge/abc' })}
+        thread={reduceThread(EVENTS)}
+      />,
+    )
+    expect(document.querySelector('[data-slot="dock-references"] [data-slot="pr-chip"]')?.getAttribute('href')).toBe(
+      'https://forge.example/o/r/merge/abc',
+    )
   })
 
   it('desktop shows only another repository\'s references above the composer: the tab strip has the rest', async () => {

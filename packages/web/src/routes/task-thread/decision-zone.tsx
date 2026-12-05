@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { Composer } from '@/components/composer/composer'
+import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceList } from '@/components/reference-overflow'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
@@ -11,9 +12,9 @@ import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
-import { isOwnRepoReference } from '@/lib/tasks-table'
+import { isOwnRepoReference, taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
-import { cn } from '@/lib/utils'
+import { cn, isHttpUrl } from '@/lib/utils'
 
 import { AskCard, type AskCardFold } from './ask-card'
 import type { useAskAnswer } from './ask-answer'
@@ -326,10 +327,18 @@ const SETTLED: readonly ApiRun['status'][] = ['done', 'cancelled', 'failed']
 function DockReferences({ run, phone }: { run: ApiRun; phone: boolean }) {
   const { referenceProjectId, repoBase, references: all, requests } = useRunReferenceRequests(run)
   const references = phone ? all : all.filter((reference) => !isOwnRepoReference(reference, repoBase))
-  if (references.length === 0) return null
+  // A forge whose PR URL ends in no number has no numbered reference; it keeps a plain PR chip.
+  const prUrl = taskPrUrl(run)
+  const urlOnlyPr = prUrl !== undefined && isHttpUrl(prUrl) && !all.some((reference) => reference.url === prUrl) ? prUrl : undefined
+  if (references.length === 0 && urlOnlyPr === undefined) return null
   return (
     <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={requests}>
-      <div data-slot="dock-references" className="ms-auto flex min-w-0 flex-1 justify-end px-1">
+      {/* Touch: each chip keeps its 22px look and gets a 44px tall tap area. */}
+      <div
+        data-slot="dock-references"
+        className="ms-auto flex min-w-0 flex-1 items-center justify-end gap-1 px-1 no-hover:[&_a]:relative no-hover:[&_a]:after:absolute no-hover:[&_a]:after:inset-x-0 no-hover:[&_a]:after:-inset-y-[11px] no-hover:[&_a]:after:content-['']"
+      >
+        {urlOnlyPr !== undefined ? <ReferenceChip reference={{ kind: 'PR', url: urlOnlyPr }} taskTitle={runTitle(run)} /> : null}
         <ReferenceList
           references={references}
           maxVisible={3}

@@ -13,7 +13,7 @@ import { assistantWidthExpression } from './transcript-measurements'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
-import { expectedRowCount, largeThreadEvents, largeThreadTailText } from './fixtures/make-large-thread'
+import { expectedRowCount, largeThreadEvents, LARGE_THREAD_TAIL } from './fixtures/make-large-thread'
 import recordJson from './fixtures/thread-run.record.json'
 // fixture-server starts: 1
 
@@ -40,8 +40,7 @@ const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e
 const sessionId = `e2e-thread-scroll-${process.pid}`
 
 const TURNS = 250
-const TAIL = largeThreadTailText(TURNS)
-const ROWS = expectedRowCount(TURNS) // 1252 — comfortably past the ~300 threshold
+const ROWS = expectedRowCount(TURNS) // 1253 — comfortably past the ~300 threshold
 
 const RUN_ID = 'aaaaaaaa-1111-4222-8333-bbbbbbbbcccc'
 const REVIEW_ID = 'aaaaaaaa-1111-4222-8333-bbbbbbbbeeee'
@@ -157,7 +156,7 @@ function openThread(query = '', runId = RUN_ID) {
   })()`)
   browser.waitForFunction(`document.querySelector('[data-slot="history-fallback"]') !== null`)
   browser.waitForFunction(
-    `document.querySelector('[data-slot="thread-rows"]') !== null && document.body.textContent.includes(${JSON.stringify(TAIL)})`,
+    `document.querySelector('[data-slot="thread-rows"]') !== null && document.body.textContent.includes(${JSON.stringify(LARGE_THREAD_TAIL)})`,
   )
   // Rendering the last message precedes virtua's measurement/arrival-scroll settlement.
   // Its scrollTo retries measurements until 150 ms idle; start reader interactions only
@@ -177,7 +176,7 @@ function captureScrollState(name: string) {
   const state = browser.evaluate(`(() => {
     const main = ${MAIN}; return { url: location.href, top: main.scrollTop, height: main.scrollHeight, viewport: main.clientHeight,
       loading: !!document.querySelector('[data-slot="centered-state"]'), fallback: !!document.querySelector('[data-slot="history-fallback"]'),
-      rows: document.querySelectorAll('[data-slot="thread-row"]').length, tail: document.body.textContent.includes(${JSON.stringify(TAIL)}),
+      rows: document.querySelectorAll('[data-slot="thread-row"]').length, tail: document.body.textContent.includes(${JSON.stringify(LARGE_THREAD_TAIL)}),
       pill: !!document.querySelector('[data-slot="jump-to-latest"]'), text: main.textContent.slice(0, 3000),
       requests: performance.getEntriesByType('resource').map(e => ({ name: e.name, duration: e.duration })) };
   })()`)
@@ -292,7 +291,7 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     browser.click('[data-slot="jump-to-latest"]')
     // A full replay remains mounted during Jump; an empty view is also geometrically at bottom.
     try {
-      browser.waitForFunction(`document.querySelector('[data-slot="history-fallback"]') !== null && document.querySelector('[data-slot="thread-rows"]') !== null && document.body.textContent.includes(${JSON.stringify(TAIL)})`)
+      browser.waitForFunction(`document.querySelector('[data-slot="history-fallback"]') !== null && document.querySelector('[data-slot="thread-rows"]') !== null && document.body.textContent.includes(${JSON.stringify(LARGE_THREAD_TAIL)})`)
     } catch (error) {
       captureScrollState('thread-jump-timeout')
       throw error

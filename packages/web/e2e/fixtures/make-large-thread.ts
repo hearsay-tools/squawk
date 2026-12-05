@@ -75,7 +75,7 @@ export function largeThreadEvents(turnCount: number): Array<Line & { seq: number
   lines.push(
     { type: 'session.ended', reason: 'end_turn', stepId: 'task' },
     { type: 'step-end', stepId: 'task', status: STEP_STATUS.done },
-    { type: 'lifecycle', message: 'goal achieved — session closed' },
+    { type: 'lifecycle', message: 'session closed by user' },
   )
 
   const start = Date.parse('2026-07-14T20:00:00.000Z')
@@ -92,12 +92,9 @@ export function largeThreadEvents(turnCount: number): Array<Line & { seq: number
 export function expectedRowCount(turnCount: number): number {
   const leading = 1 /* task bubble */ + 2 /* lifecycle + worktree notes */
   const perTurn = 5 // user bubble + assistant message + tool card + `$ …` note + turn-time (#941)
-  // The closing 'goal achieved' lifecycle line draws no row.
-  return leading + perTurn * turnCount - 1 /* turn 1 has no user bubble */
+  const trailing = 1 // the closing lifecycle line
+  return leading + perTurn * turnCount - 1 /* turn 1 has no user bubble */ + trailing
 }
 
-/** Text of the transcript's last rendered row before the closing turn-time: the last turn's
- *  `$ …` note. A test waits for it to know the tail is on screen. */
-export function largeThreadTailText(turnCount: number): string {
-  return `$ git log --oneline -${turnCount}`
-}
+/** Text of the transcript's last row. A test waits for it to know the whole replay is on screen. */
+export const LARGE_THREAD_TAIL = 'session closed by user'
