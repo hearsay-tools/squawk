@@ -265,10 +265,3 @@
 .activity-pulse[data-tone='success']::after {
   background: var(--success);
 }
-
-/* On a phone the Activity controls take one full-width row under the title (hearsay-tools/squawk#4585). */
-@media (width < 48rem) {
-  :is([data-route='activity'], [data-route='activity-global']) :is([data-slot='page-shell-header-actions'], [data-slot='page-header-secondary']) {
-    flex: 1 1 100%;
-  }
-}

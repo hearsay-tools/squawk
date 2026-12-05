@@ -175,6 +175,7 @@ export function activityHeaderProps({
     scope: name,
     subtitle: now === undefined ? undefined : <LiveClock now={now} updatedAt={updatedAt} stale={stale} />,
     secondaryActions: scopeSwitch,
+    fullWidthActionsOnMobile: true,
   }
 }
 
