@@ -34,7 +34,7 @@ function Count({ value, bump, className }: { value: number; bump: number | undef
 
 function Cell({ chip, icon, count, label, sub, bump, quiet }: { chip: string; icon: ReactNode; count: number; label: string; sub: string | undefined; bump: number | undefined; quiet: boolean }) {
   return (
-    <li data-slot="activity-chip" data-chip={chip} className="flex min-w-0 flex-col justify-center px-4 py-3 md:min-w-[9.5rem] md:px-5">
+    <li data-slot="activity-chip" data-chip={chip} className="flex min-w-0 flex-col justify-start px-4 py-3 md:min-w-[9.5rem] md:px-5">
       <span className="flex items-center gap-2 text-[26px] leading-tight">
         <span className="inline-flex size-[12px] items-center justify-center">{icon}</span>
         <Count value={count} bump={bump} className={cn(quiet && 'text-muted-foreground')} />
