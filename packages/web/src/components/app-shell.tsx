@@ -25,6 +25,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { visibleNavItems, type NavItem } from '@/components/nav-items'
 import { isTaskPathname, isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
+import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
 import { SIDEBAR_SELECTED_CLASS } from '@/components/nav-row-styles'
 import {
@@ -195,6 +196,8 @@ export function AppShell({
   const [runBarSlot, setRunBarSlot] = React.useState<HTMLElement | null>(null)
   const mobileNavTrigger = React.useRef<HTMLButtonElement | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
+  const columnRef = React.useRef<HTMLDivElement>(null)
+  const goBack = useShellBack()
   const routeOwnsArrival = routeOwnsScrollArrival(pathname)
   const scrollKey = scrollArrivalKey(pathname, useIsDesktop())
 
@@ -288,7 +291,7 @@ export function AppShell({
           }
         }} />
 
-        <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
+        <div ref={columnRef} className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
           <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={scopedSignal(mobileProjects, { kind: 'drawer', except: currentProjectId })} onTrigger={(button) => { mobileNavTrigger.current = button }} />
           <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
 
@@ -309,6 +312,7 @@ export function AppShell({
               </MobileRunBarSlotContext.Provider>
             </SessionLayoutOwnerContext.Provider>
           </main>
+          <ShellGestures mainRef={mainRef} columnRef={columnRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
 
           <ShellComposerRow showTabBar={showTabBar && hasProjects} items={items} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
         </div>
@@ -935,20 +939,25 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
 }
 
 /**
- * The pushed screen's bar: back, then whatever the routed view publishes into the slot (a task's
- * title, state line and run actions — see `mobile-run-bar.tsx`).
+ * Back from a pushed screen, for its Back button and its edge swipe.
  *
  * Back returns to where the user came from when the app has in-app history (react-router's
  * `history.state.idx` counts entries pushed by this session), and falls to the Tasks list when the
  * screen was opened cold — a deep link or a reload — where `navigate(-1)` would leave the app.
  */
-function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }) {
+function useShellBack(): () => void {
   const navigate = useNavigate()
-  const goBack = () => {
+  return () => {
     const idx = (window.history.state as { idx?: unknown } | null)?.idx
     if (typeof idx === 'number' && idx > 0) navigate(-1)
     else navigate('/')
   }
+}
+
+/** The pushed screen's bar: back, then whatever the routed view publishes into the slot (a task's
+ *  title, state line and run actions — see `mobile-run-bar.tsx`). */
+function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }) {
+  const goBack = useShellBack()
   return (
     <header
       data-slot="mobile-top-bar"
