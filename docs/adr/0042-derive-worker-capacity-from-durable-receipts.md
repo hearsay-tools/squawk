@@ -18,6 +18,6 @@ completion remain distinct. First durable request settlement wins, apart from th
 reply amendment after timeout. Review is readiness rather than request completion. Waits observe
 these outcomes without turning any progress message into a reply.
 
-Implementation: [capacity.ts](../../packages/cezar/src/delegation/capacity.ts), [service.ts](../../packages/cezar/src/delegation/service.ts), [conversations.ts](../../packages/cezar/src/delegation/conversations.ts).
+Implementation: [task-capacity.ts](../../packages/cezar/src/runs/task-capacity.ts), [service.ts](../../packages/cezar/src/features/conversations/service.ts), [conversations.ts](../../packages/cezar/src/features/conversations/conversations.ts).
 
-Coverage: [capacity.test.ts](../../packages/cezar/src/delegation/capacity.test.ts), [conversations.test.ts](../../packages/cezar/src/delegation/conversations.test.ts).
+Coverage: [task-capacity.test.ts](../../packages/cezar/src/runs/task-capacity.test.ts), [conversations.test.ts](../../packages/cezar/src/features/conversations/conversations.test.ts).

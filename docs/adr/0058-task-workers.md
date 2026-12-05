@@ -110,13 +110,13 @@ could no longer see or bound in one place what one task started. A flat family k
 cleanup, and one grant level is enough for the case that asked for it: a worker that starts its
 own review round.
 
-Implementation: [policy.ts](../../packages/cezar/src/delegation/policy.ts),
-[service.ts](../../packages/cezar/src/delegation/service.ts),
-[conversation-send.ts](../../packages/cezar/src/delegation/conversation-send.ts),
-[provision.ts](../../packages/cezar/src/delegation/provision.ts),
+Implementation: [task-actor-policy.ts](../../packages/cezar/src/core/task-actor-policy.ts),
+[features/workers/index.ts](../../packages/cezar/src/features/workers/index.ts),
+[features/conversations/conversation-send.ts](../../packages/cezar/src/features/conversations/conversation-send.ts),
+[core/session-controller.ts](../../packages/cezar/src/core/session-controller.ts),
 [wait-registry.ts](../../packages/cezar/src/workflows/run/wait-registry.ts).
 
-Coverage: [task-access.test.ts](../../packages/cezar/src/delegation/task-access.test.ts),
-[provision.test.ts](../../packages/cezar/src/delegation/provision.test.ts),
+Coverage: [task-access.test.ts](../../packages/cezar/src/features/workers/task-access.test.ts),
+[provision.test.ts](../../packages/cezar/src/features/workers/provision.test.ts),
 [patch-run.test.ts](../../packages/cezar/src/server/patch-run.test.ts),
 [peer-waits.test.ts](../../packages/cezar/src/workflows/peer-waits.test.ts).

@@ -172,7 +172,7 @@ describe('launch system prompt at both sites (#1632)', () => {
     const webhooks = agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(await registryEntry(projectId, repoRoot, testHome())));
     const snap = launchRunSnapshot(store, runId)!;
     return [
-      EXTRA, workersInstructions(snap, 'claude', true), conversationsInstructions(snap, 'claude', true), automationsPrompt(automationCliCommand()), webhooks!,
+      EXTRA, automationsPrompt(automationCliCommand()), workersInstructions(snap, 'claude', true), webhooks!, conversationsInstructions(snap, 'claude', true),
       artifactInstructions(spec.env?.CEZ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
     ];
   }
