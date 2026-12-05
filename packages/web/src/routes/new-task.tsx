@@ -66,9 +66,9 @@ import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } f
 import { PlanReview } from './plan-review'
 import './new-task.css'
 
-/** What the composer says and does in each run mode (`Start | Plan first`, #383). */
 const TASK_PLACEHOLDER = 'Describe a task for the agent — / for skills…'
 
+/** What the composer says and does in each run mode (`Start | Plan first`, #383). */
 const COMPOSER_MODE = {
   start: {
     note: 'Start immediately with the selected configuration.',
