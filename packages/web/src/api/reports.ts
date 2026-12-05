@@ -32,6 +32,18 @@ export function useReports(q: string, filter: ReportsFilter = {}) {
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => fence.read(q, () => getReports(scope, q, pageParam, signal, runId)),
     getNextPageParam: page => page.nextCursor ?? undefined,
+    // Keep the previous search's pages on screen while the next query loads within the same
+    // project and task filter so typing never tears down the list or preview iframe.
+    placeholderData: (previous, previousQuery) => {
+      if (!previousQuery) return undefined
+      const [prevScope, prevResource, , prevFilter] = previousQuery.queryKey as [
+        unknown,
+        unknown,
+        unknown,
+        { runId?: string } | undefined,
+      ]
+      return prevScope === scope && prevResource === 'reports' && prevFilter?.runId === runId ? previous : undefined
+    },
     staleTime: 0,
     refetchOnWindowFocus: true,
     enabled,

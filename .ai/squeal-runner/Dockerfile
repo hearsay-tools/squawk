@@ -5,7 +5,7 @@
 # (Agent37 mounts the instance's persistent disk over `/home/node` at runtime).
 FROM ubuntu:26.04
 
-ARG AGENT_BROWSER_VERSION=0.39.4
+ARG AGENT_BROWSER_VERSION=0.43.0
 
 USER root
 

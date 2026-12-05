@@ -77,6 +77,36 @@ export function ReportsRoute() {
   return <ReportsShelf />
 }
 
+const isShelfLoading = (isPending: boolean, isPlaceholderData: boolean, count: number, q: string): boolean =>
+  isPending || (isPlaceholderData && count === 0 && !q)
+
+function ReportsEmptyState({ q, onClear }: { q: string; onClear: () => void }) {
+  return (
+    <PageShellEmptyState
+      icon={<FileTextIcon />}
+      title={q ? 'No matching reports' : 'No published reports yet'}
+      description={q ? 'Try a different keyword or clear the search filter.' : (
+        <>
+          Publish an HTML snapshot with{' '}
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            {productCommand()} artifact publish
+          </code>{' '}
+          to list it here.
+        </>
+      )}
+      actions={q ? (
+        <Button data-slot="reports-clear-search" variant="outline" onClick={onClear}>
+          Clear search
+        </Button>
+      ) : (
+        <Button variant="outline" asChild>
+          <Link to="/new">Start a task</Link>
+        </Button>
+      )}
+    />
+  )
+}
+
 function ReportsShelf() {
   const location = useLocation()
   const navigationType = useNavigationType()
@@ -99,7 +129,7 @@ function ReportsShelf() {
   const showPreview = useSplitCapacity(contentRef)
 
   useLayoutEffect(() => {
-    if (!result.data || restored.current === key) return
+    if (!result.data || result.isPlaceholderData || restored.current === key) return
     const saved = positions.get(key)
     if (!saved || !scroller.current || navigationType !== 'POP') { restored.current = key; return }
     const row = scroller.current.querySelector<HTMLAnchorElement>(`[data-report-id="${saved.row}"]`)
@@ -115,7 +145,7 @@ function ReportsShelf() {
     restored.current = key
     scroller.current.scrollTop = row ? saved.scroll : 0
     row?.focus({ preventScroll: true })
-  }, [key, result.data, result.hasNextPage, result.isFetchingNextPage, result.isFetchNextPageError, result.fetchNextPage, navigationType])
+  }, [key, result.data, result.isPlaceholderData, result.hasNextPage, result.isFetchingNextPage, result.isFetchNextPageError, result.fetchNextPage, navigationType])
 
   const search = (value: string) => write(current => {
     if (value) current.set('q', value.slice(0, REPORTS_QUERY_MAX))
@@ -126,7 +156,8 @@ function ReportsShelf() {
 
   const reportPreviewKey = (report: Report) => `${report.runId}\0${report.groupKey || report.id}`
   const selected = (previewKey ? reports.find(report => reportPreviewKey(report) === previewKey) : undefined) ?? reports[0] ?? null
-  const density = result.isPending ? 'full' : pageShellDensity(reports.length)
+  const showLoading = isShelfLoading(result.isPending, result.isPlaceholderData, reports.length, q)
+  const density = showLoading ? 'full' : pageShellDensity(reports.length)
 
   return (
     <SplitPage
@@ -149,7 +180,7 @@ function ReportsShelf() {
         />
       </div>
 
-      {result.isPending ? (
+      {showLoading ? (
         <div ref={scroller} data-slot="reports-list" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <p role="status" className="py-4 text-sm text-muted-foreground">Loading reports…</p>
         </div>
@@ -163,28 +194,7 @@ function ReportsShelf() {
         </div>
       ) : reports.length === 0 ? (
         <div ref={scroller} data-slot="reports-list" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <PageShellEmptyState
-            icon={<FileTextIcon />}
-            title={q ? 'No matching reports' : 'No published reports yet'}
-            description={q ? 'Try a different keyword or clear the search filter.' : (
-              <>
-                Publish an HTML snapshot with{' '}
-                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-                  {productCommand()} artifact publish
-                </code>{' '}
-                to list it here.
-              </>
-            )}
-            actions={q ? (
-              <Button data-slot="reports-clear-search" variant="outline" onClick={() => search('')}>
-                Clear search
-              </Button>
-            ) : (
-              <Button variant="outline" asChild>
-                <Link to="/new">Start a task</Link>
-              </Button>
-            )}
-          />
+          <ReportsEmptyState q={q} onClear={() => search('')} />
         </div>
       ) : (
         <PageShellSplitPane
@@ -257,7 +267,7 @@ function ReportsShelf() {
                   )
                 })}
               </ul>
-              {result.hasNextPage ? (
+              {result.hasNextPage && !result.isPlaceholderData ? (
                 <div className="mt-4">
                   <Button variant="outline" disabled={result.isFetchingNextPage} onClick={() => void result.fetchNextPage()}>
                     Load more reports
