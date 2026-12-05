@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { ACTIVITY_WAIT_KIND, RUN_STATUS, iso, project, request, run } from './activity.testkit'
-import { peerWaits, runIndex } from './activity-model'
-import { groupByProject, isAttentionTask, newAttentionAnnouncement, partitionActivity, peerUnblocksText } from './activity-queue-model'
+import { ACTIVITY_WAIT_KIND, RUN_STATUS, iso, project, run } from './activity.testkit'
+import { groupByProject, isAttentionTask, newAttentionAnnouncement, partitionActivity } from './activity-queue-model'
 
 describe('activity-queue-model', () => {
   it('partitions human-blocking tasks into Attention and live non-blocking tasks into Working', () => {
@@ -63,17 +62,6 @@ describe('activity-queue-model', () => {
       ['beta', ['b1']],
       ['alpha', ['a1']],
     ])
-  })
-
-  it('summarizes peer tasks unblocked by answering an Attention item', () => {
-    const blocker = run({ runId: 'r1', title: 'API contract', status: RUN_STATUS.waiting, rung: 'needs-you' })
-    const sender = run({ runId: 'r2', title: 'Schema migration', status: RUN_STATUS.waiting, rung: 'waiting-on-workers' })
-    const waiter = run({
-      runId: 'r3', title: 'Schema rollout', status: RUN_STATUS.waiting, rung: 'waiting-on-workers',
-      wait: { kind: ACTIVITY_WAIT_KIND.peers, since: iso(-10_000), deadline: iso(60_000), detail: { peerRunIds: ['r1'] } },
-    })
-    const proj = project({ tasks: [blocker, sender, waiter], requests: [request({ senderRunId: 'r2', recipientRunId: 'r1' })] })
-    expect(peerUnblocksText('r1', proj.requests, peerWaits(proj.tasks), runIndex(proj))).toBe('Unblocks Schema migration + Schema rollout')
   })
 
   it('announces newly arriving Attention items only after mount', () => {

@@ -211,12 +211,14 @@ export interface WorkerLine {
   mono?: true
   /** Tinted in the family tone: the worker asks its parent. */
   asks?: true
+  /** When this state began: the base of the tile's time in state. */
+  since?: string
 }
 
 export function workerLine(worker: ActivityWorker, ctx: NowContext, askText?: string): WorkerLine {
   if (askText !== undefined && isLiveStatus(worker.status)) return { verb: 'Asks parent', tone: toneOf(worker), main: `“${askText}”`, asks: true }
   const box = workerBox(worker, ctx)
-  return { verb: box.verb, tone: box.tone, main: box.main, ...(box.mono ? { mono: true as const } : {}) }
+  return { verb: box.verb, tone: box.tone, main: box.main, ...(box.mono ? { mono: true as const } : {}), ...(box.since ? { since: box.since } : {}) }
 }
 
 function workerBox(worker: ActivityWorker, ctx: NowContext): NowBox {

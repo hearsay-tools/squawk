@@ -28,7 +28,7 @@ const A1 = run({ runId: 'a1', title: 'Porting upstream SSE' })
 const A2 = run({ runId: 'a2', title: 'Fixing flaky shard', status: RUN_STATUS.waiting, rung: 'needs-you', wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-60_000), detail: { reason: 'question', question: 'Retry the shard?' } } })
 const G1 = run({ runId: 'g1', title: 'Adding verdict schema', workers: [worker({ runId: 'g1-w1' }), worker({ runId: 'g1-w2' }), worker({ runId: 'g1-w3', status: RUN_STATUS.done, rung: 'done' })] })
 const ALPHA_PEER = request({ senderRunId: 'a1', recipientRunId: 'a2' })
-// A request whose other end is not a pill of its panel: it has no arc anywhere.
+// A request whose other end is in another project.
 const GAMMA_AWAY = request({ senderRunId: 'g1', recipientRunId: 'a1', recipientTitle: 'Porting upstream SSE' })
 
 const SNAPSHOT = snapshot(
@@ -106,19 +106,17 @@ describe('GlobalActivityRoute', () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
-    const summary = screen.getByRole('list', { name: 'Summary' })
+    const summary = screen.getByRole('group', { name: 'Summary' })
     expect(summary.getAttribute('aria-live')).toBe('polite')
     expect(within(summary).getAllByRole('link')).toHaveLength(1)
-    for (const label of ['Needs you', 'Working', 'Active workers', 'Open requests']) {
+    for (const label of ['Needs you', 'Waiting outside', 'Agents working', 'Open requests']) {
       const counter = summary.querySelector(`[data-chip="${label}"]`)!
       expect(counter.tagName).toBe('LI')
       expect(counter.getAttribute('tabindex')).toBeNull()
       expect(counter.className).not.toMatch(/rounded-full|shadow-card|border-card-edge|bg-card/)
       expect(counter.querySelector('a, button, [role="button"]')).toBeNull()
     }
-    const review = within(summary).getByRole('link', { name: /Needs review/ })
-    expect(review.className).toContain('rounded-full')
-    expect(review.getAttribute('href')).toBe('/tasks')
+    expect(within(summary).getByRole('link', { name: /need review/ }).getAttribute('href')).toBe('/tasks')
   })
 
   it('shows unloaded and unavailable notice panels in rail order and groups active tasks when toggled', async () => {
@@ -148,23 +146,21 @@ describe('GlobalActivityRoute', () => {
     expect(panel('eps').textContent).toContain('The run store is locked by another process.')
   })
 
-  it('counts every project in the summary chips and leaves out a zero', async () => {
+  it('counts every project in the summary band', async () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
-    expect(chip('Needs you')).toBe('1 Needs you')
-    expect(chip('Working')).toBe('2 Working')
-    expect(chip('Active workers')).toBe('2 Active workers')
-    expect(chip('Open requests')).toBe('2 Open requests')
-    expect(chip('Needs review')).toBe('3 Needs review')
-    expect(screen.getByRole('link', { name: /3 Needs review/ }).getAttribute('href')).toBe('/tasks')
-    // A counter at zero is left out.
-    expect(chip('Waiting')).toBeUndefined()
-    expect(chip('Queued')).toBeUndefined()
+    expect(chip('Needs you')).toBe('1Needs you')
+    expect(chip('Waiting outside')).toBe('0Waiting outside')
+    // Two running tasks and two live workers, in one card each.
+    expect(chip('Agents working')).toBe('4Agents workingon 2 lines of work')
+    expect(chip('Open requests')).toBe('2 open requests')
+    expect(chip('Needs review')).toBe('3 need review')
+    expect(screen.getByRole('link', { name: /3 need review/ }).getAttribute('href')).toBe('/tasks')
     expect(selectedValue(SCOPE)).toBe('')
   })
 
-  it('leads with Attention decisions carrying project identity and compact Working rows with worker trees', async () => {
+  it('leads with Attention decisions carrying project identity, then the agents at work with their worker tiles', async () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
@@ -189,14 +185,6 @@ describe('GlobalActivityRoute', () => {
     }
   })
 
-  it('draws a margin arc only between two rows of the same project', async () => {
-    serve()
-    renderRoute()
-    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    await waitFor(() => expect(document.querySelector(`path[data-request="${ALPHA_PEER.requestId}"]`)).not.toBeNull())
-    expect(document.querySelector(`path[data-request="${GAMMA_AWAY.requestId}"]`)).toBeNull()
-  })
-
   it('links each row to its task with the text form of its peer requests', async () => {
     serve()
     renderRoute()
@@ -206,7 +194,7 @@ describe('GlobalActivityRoute', () => {
     expect(lineText(row('a1'))).toEqual(['Waiting for a reply from Fixing flaky shard'])
     expect(lineText(row('a2'))).toEqual(['Porting upstream SSE waits for your reply'])
     expect(lineText(row('g1'))).toEqual(['Waiting for a reply from Porting upstream SSE'])
-    // The narrow layout names the peer on the sender row instead of the arc.
+    // The sender names the task that owes it a reply.
     expect(within(row('a1')).getByRole('link', { name: '→ Fixing flaky shard' }).getAttribute('href')).toBe('/p/alpha/tasks/a2')
   })
 
@@ -229,7 +217,7 @@ describe('GlobalActivityRoute', () => {
   ])('with zero counts, says so when %s', async (_name, projects, text) => {
     serve({ body: snapshot(...projects) })
     renderRoute()
-    await waitFor(() => expect(screen.getByRole('list', { name: 'Summary' }).textContent).toBe(text))
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Summary' }).textContent).toBe(text))
   })
 
   it('says when there is no project to show', async () => {

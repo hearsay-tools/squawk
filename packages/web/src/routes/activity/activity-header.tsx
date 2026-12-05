@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, BotIcon, FolderKanbanIcon, InfoIcon, MessageSquareIcon } from 'lucide-react'
+import { FolderKanbanIcon, InfoIcon, Link2Icon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 
@@ -12,14 +12,11 @@ import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
 import { agoOf, fullTimeOf, since } from './activity-format'
-import type { ActivitySummary, Readability } from './activity-model'
-import type { MotionState } from './activity-motion'
 import { Heartbeat } from './now-box-view'
 
 /**
- * The activity view's header and summary chips (spec 2026-11-05-live-activity-view, "Header" and
- * "Summary chips"). The chips are a polite live region; the cards are not. A chip whose count
- * changed bumps.
+ * The activity view's header (spec 2026-11-05-live-activity-view, "Header"). The summary band is
+ * `ActivityPulse`.
  */
 
 const ALL_PROJECTS = ''
@@ -100,16 +97,13 @@ export function ActivityLegendTrigger() {
           <div className={row}><Heartbeat rate={[0, 2, 5, 1, 3, 0, 4, 2]} className="w-[34px]" /><span>Heartbeat: tool calls, last 30 s</span></div>
           <div className={row}>
             <svg aria-hidden="true" viewBox="0 0 34 10" className="h-2.5 w-[34px] shrink-0">
-              <path d="M2 5h30" strokeWidth={2} strokeDasharray="6 4" className="stroke-message-peer-accent" />
+              <path d="M2 5h30" strokeWidth={1.5} strokeDasharray="4 7" className="stroke-status-running" />
             </svg>
-            <span>Open peer request (task → task)</span>
+            <span>Line: the task above waits for what is below</span>
           </div>
           <div className={row}>
-            <svg aria-hidden="true" viewBox="0 0 34 10" className="h-2.5 w-[34px] shrink-0">
-              <path d="M2 5h24" strokeWidth={2.2} strokeLinecap="round" strokeDasharray="0 6" className="stroke-message-peer-accent opacity-80" />
-              <circle cx="29.5" cy="5" r="3" strokeWidth={1.6} className="fill-card stroke-message-peer-accent" />
-            </svg>
-            <span>Waiting for a peer to write</span>
+            <span className="inline-flex h-4 w-[34px] shrink-0 items-center justify-center rounded border border-dashed border-control-border"><Link2Icon aria-hidden="true" className="size-3" /></span>
+            <span>Dashed row: the task is drawn in another card</span>
           </div>
         </div>
       </PopoverContent>
@@ -190,61 +184,5 @@ export function ActivityQuickLinks({ primary = false }: { primary?: boolean }) {
         <Link to="/">View tasks</Link>
       </Button>
     </>
-  )
-}
-
-/** A chip's count. A new `bump` key replays the bump. */
-function Count({ value, bump }: { value: number; bump: number | undefined }) {
-  return (
-    <strong key={bump ?? 'still'} data-bump={bump === undefined ? undefined : 'true'} className={cn('font-semibold text-foreground tabular-nums', bump !== undefined && 'activity-bump')}>
-      {value}
-    </strong>
-  )
-}
-
-function Chip({ icon, count, label, bump }: { icon: ReactNode; count: number; label: string; bump: number | undefined }) {
-  if (count === 0) return null
-  return (
-    <li data-slot="activity-chip" data-chip={label} className="inline-flex items-center gap-[7px] px-2 py-1 text-xs text-muted-foreground">
-      {icon}
-      <Count value={count} bump={bump} /> {label}
-    </li>
-  )
-}
-
-const SUMMARY_KEYS = ['needsYou', 'working', 'waiting', 'queued', 'activeWorkers', 'openRequests', 'inReview'] as const
-
-const IDLE_TEXT: Record<Readability, string> = {
-  all: 'Nothing active',
-  some: 'Nothing active in the projects that could be read',
-  none: 'No activity could be read',
-}
-
-/** The counters leave out every zero; with nothing to count, one line says so, and says when a
- *  project could not be read, because its zero counts are unknown (hearsay-tools/squawk#4585). */
-export function SummaryChips({ summary, tasksTo, bumps = {}, readable = 'all' }: { summary: ActivitySummary; tasksTo: string; bumps?: MotionState['bumps']; readable?: Readability }) {
-  const bump = (chip: keyof ActivitySummary) => bumps[chip]?.key
-  const idle = SUMMARY_KEYS.every((key) => summary[key] === 0)
-  return (
-    <ul data-slot="activity-summary" aria-live="polite" aria-label="Summary" className="flex flex-wrap gap-x-2 gap-y-1">
-      {idle ? <li data-slot="activity-summary-idle" className="px-2 py-1 text-xs text-muted-foreground">{IDLE_TEXT[readable]}</li> : null}
-      <Chip icon={<StatusDot tone="pending" aria-hidden="true" />} count={summary.needsYou} label="Needs you" bump={bump('needsYou')} />
-      <Chip icon={<StatusDot tone="running" aria-hidden="true" />} count={summary.working} label="Working" bump={bump('working')} />
-      <Chip icon={<StatusDot tone="running" shape="ring" aria-hidden="true" />} count={summary.waiting} label="Waiting" bump={bump('waiting')} />
-      <Chip icon={<StatusDot tone="neutral" shape="ring" aria-hidden="true" />} count={summary.queued} label="Queued" bump={bump('queued')} />
-      <Chip icon={<BotIcon aria-hidden="true" className="size-3.5" />} count={summary.activeWorkers} label="Active workers" bump={bump('activeWorkers')} />
-      <Chip icon={<MessageSquareIcon aria-hidden="true" className="size-3.5 text-message-peer-accent" />} count={summary.openRequests} label="Open requests" bump={bump('openRequests')} />
-      {summary.inReview > 0 ? (
-        <li data-slot="activity-chip" data-chip="Needs review">
-          {/* The one chip that leads somewhere: it opens the task list. The queue below also lists
-              review and failed work, so its count can exceed "Needs you". The arrow and the hover border say it is a link, not a count. */}
-          <Link to={tasksTo} className="inline-flex items-center gap-[7px] rounded-full border border-card-edge bg-card px-[11px] py-[5px] text-xs text-muted-foreground shadow-card transition-colors hover:border-accent-text/40 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap">
-            <StatusDot tone="info" aria-hidden="true" />
-            <Count value={summary.inReview} bump={bump('inReview')} /> Needs review
-            <ArrowUpRightIcon aria-hidden="true" className="size-3 text-soft-foreground" />
-          </Link>
-        </li>
-      ) : null}
-    </ul>
   )
 }

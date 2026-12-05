@@ -120,7 +120,7 @@ describe('rootNow: a root that is not active work but has live workers (D8)', ()
 describe('workerLine', () => {
   it('uses the short form of the state table', () => {
     const line = workerLine(worker({ tool: { title: 'Read workflows/run.ts', toolKind: 'read', status: TOOL_STATUS.running, startedAt: iso(-1_000) } }), ctx)
-    expect(line).toEqual({ verb: 'Running', tone: 'running', main: 'Read workflows/run.ts', mono: true })
+    expect(line).toEqual({ verb: 'Running', tone: 'running', main: 'Read workflows/run.ts', mono: true, since: iso(-1_000) })
   })
 
   it('says "Asks parent" with the question, tinted, while the worker asks its parent', () => {
