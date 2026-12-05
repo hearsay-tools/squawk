@@ -12,7 +12,7 @@ import { workerRows, type FlowBranch, type FlowCard, type FlowWaiter } from './a
 import { activityTaskHref, FinishedCount, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
 import { askOf, lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
-import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, PEER_LINK } from './activity-queue'
+import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps, PEER_LINK } from './activity-queue'
 import { RunShape, TONE_FILL, TONE_INK, ToneWord } from './activity-tone'
 import { isLiveStatus, rootNow, workerLine, type NowContext } from './now-box'
 import { Heartbeat } from './now-box-view'
@@ -387,19 +387,11 @@ function Card({ card, flow }: { card: FlowCard; flow: FlowContext }) {
   )
 }
 
-export interface ActivityFlowProps {
+export interface ActivityFlowProps extends ActivityListSharedProps {
   cards: readonly FlowCard[]
   /** The agents that run a turn now: the section's count. */
   agents: number
   home: ReadonlyMap<string, number>
-  requestsByProject: ReadonlyMap<string, readonly ActivityRequest[]>
-  waitsByProject: ReadonlyMap<string, readonly PeerWait[]>
-  indexByProject: ReadonlyMap<string, ReadonlyMap<string, RunEntry>>
-  now: number
-  global: boolean
-  grouped: boolean
-  projectOrder: readonly string[]
-  motion?: MotionState
 }
 
 export function ActivityFlow({ cards, agents, home, requestsByProject, waitsByProject, indexByProject, now, global, grouped, projectOrder, motion = EMPTY_MOTION }: ActivityFlowProps) {

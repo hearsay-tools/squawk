@@ -7,7 +7,7 @@ import type { BehindRecord, OutsideRecord } from './activity-flow-model'
 import { BehindRows, ProjectBadge, SectionHeading, StateAge, TaskTitleLink } from './activity-flow-parts'
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, passedChecks, type MotionState } from './activity-motion'
-import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS } from './activity-queue'
+import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-queue'
 import { NOW_ICON, RunShape, TONE_INK } from './activity-tone'
 import { rootNow, type NowBox, type NowContext } from './now-box'
 import { CheckSegments } from './now-box-view'
@@ -84,17 +84,9 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
   )
 }
 
-export interface ActivityOutsideProps {
+export interface ActivityOutsideProps extends ActivityListSharedProps {
   items: readonly OutsideRecord[]
   behind: ReadonlyMap<string, readonly BehindRecord[]>
-  requestsByProject: ReadonlyMap<string, readonly ActivityRequest[]>
-  waitsByProject: ReadonlyMap<string, readonly PeerWait[]>
-  indexByProject: ReadonlyMap<string, ReadonlyMap<string, RunEntry>>
-  now: number
-  global: boolean
-  grouped: boolean
-  projectOrder: readonly string[]
-  motion?: MotionState
 }
 
 export function ActivityOutside({ items, behind, requestsByProject, waitsByProject, indexByProject, now, global, grouped, projectOrder, motion = EMPTY_MOTION }: ActivityOutsideProps) {
