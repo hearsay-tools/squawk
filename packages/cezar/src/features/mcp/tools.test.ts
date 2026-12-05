@@ -1,16 +1,17 @@
 // real-clock: exercises real loopback HTTP cockpit waits, heartbeats, and static fixture timestamps
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { toRunSummary } from '@open-mercato/cezar-contract/runs';
+import { taskRemoveResultSchema, toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { taskResultSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { makeRunRecord, RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { makeHumanWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
@@ -124,7 +125,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
   const call = async (name: string, args: Record<string, unknown> = {}) =>
     parseToolResult(await client.callTool({ name, arguments: args }));
 
-  it('advertises server metadata, instructions, project_list, and all 11 task_* tools', async () => {
+  it('advertises server metadata, instructions, project_list, and all 12 task_* tools', async () => {
     expect(client.getServerVersion()?.name).toBe(MCP_SERVER_NAME);
     expect(client.getInstructions()).toContain('project_list');
     expect(client.getInstructions()).toContain('attention');
@@ -139,6 +140,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
       'task_result',
       'task_wait',
       'task_stop',
+      'task_remove',
       'task_finish',
       'task_archive',
       'task_list',
@@ -177,6 +179,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     ['task_result', { id: 'run-1' }],
     ['task_wait', { ids: ['run-1'] }],
     ['task_stop', { id: 'run-1' }],
+    ['task_remove', { id: 'run-1' }],
     ['task_finish', { id: 'run-1' }],
     ['task_archive', { id: 'run-1' }],
     ['task_list', {}],
@@ -648,5 +651,88 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     } finally {
       await customClient.close();
     }
+  });
+
+  it('task_remove deletes worktree and history by default, returns TaskRemoveResult + project, enforces allowedProject, and refuses active runs', async () => {
+    execFileSync('git', ['init', '-q', '-b', 'main', harness.repoRoot]);
+    writeFileSync(join(harness.repoRoot, '.gitignore'), '.ai/\n');
+    writeFileSync(join(harness.repoRoot, 'base.txt'), 'base\n');
+    execFileSync('git', ['-C', harness.repoRoot, 'add', '.gitignore', 'base.txt']);
+    execFileSync('git', ['-C', harness.repoRoot, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+
+    const project = harness.projectId;
+    const activeStarted = await call('task_start', { project, task: 'active' });
+    expect(activeStarted.isError).toBe(false);
+    const activeId = activeStarted.data.id as string;
+    const activeRefusal = await call('task_remove', { project, id: activeId });
+    expect(activeRefusal.isError).toBe(true);
+    expect(activeRefusal.data.code).toBe('refused');
+
+    const rec = harness.store.createRun({ title: 'remove-me', workflow: 'quick-task', task: 'remove', steps: [] });
+    const wt = await createWorktree(harness.repoRoot, rec.id, 'main');
+    writeFileSync(join(wt.path, 'dirty.txt'), 'uncommitted\n');
+    setRunStatus(harness.store, rec.id, RUN_STATUS.done, {
+      finishedAt: '2026-12-01T10:00:00.000Z',
+      worktreePath: wt.path,
+      branch: wt.branch,
+      baseBranch: 'main',
+      workspace: undefined,
+    });
+
+    const removed = await call('task_remove', { project, id: rec.id });
+    expect(removed.isError).toBe(false);
+    expect(removed.data.project).toBe(project);
+    const { project: _proj, ...payload } = removed.data;
+    expect(taskRemoveResultSchema.parse(payload)).toEqual({
+      id: rec.id,
+      state: 'complete',
+      removedWorktree: true,
+      removedHistory: true,
+    });
+    expect(existsSync(wt.path)).toBe(false);
+    expect(harness.store.getRun(rec.id)).toBeUndefined();
+
+    // Scoped bearer token refuses task_remove on another project.
+    const scopedServer = createOrchestratorMcpServer({ origin: harness.origin, allowedProject: 'other-project' });
+    const [scT, ssT] = InMemoryTransport.createLinkedPair();
+    const scopedClient = new Client({ name: 'scoped-remove', version: '1.0.0' });
+    await Promise.all([scopedServer.connect(ssT), scopedClient.connect(scT)]);
+    try {
+      const denied = parseToolResult(await scopedClient.callTool({ name: 'task_remove', arguments: { project, id: activeId } }));
+      expect(denied.isError).toBe(true);
+      expect(denied.data.code).toBe('forbidden');
+    } finally {
+      await scopedClient.close();
+    }
+  });
+
+  it('supports workspace on task_start (operator-only owned|project) and askSeq/model/effort on task_send', async () => {
+    const project = harness.projectId;
+    const projectMode = await call('task_start', { project, task: 'in place', workspace: 'project' });
+    expect(projectMode.isError).toBe(false);
+    expect(harness.store.getRun(projectMode.data.id as string)?.worktree).toBe(false);
+
+    // Outside MCP stays operator-only: shared workspace is rejected as invalid_input.
+    const sharedRejected = await call('task_start', { project, task: 'shared', workspace: 'shared' });
+    expect(sharedRejected.isError).toBe(true);
+    expect(sharedRejected.data.code).toBe('invalid_input');
+
+    // task_send rejects model/effort without resume: true.
+    const noResume = await call('task_send', { project, id: projectMode.data.id as string, text: 'hi', model: 'opus' });
+    expect(noResume.isError).toBe(true);
+    expect(noResume.data.code).toBe('invalid_input');
+
+    // task_send forwards askSeq and reports stale_question on mismatch.
+    const askId = projectMode.data.id as string;
+    harness.store.commitWait(askId, makeHumanWait({ id: randomUUID() }));
+    setRunStatus(harness.store, askId, RUN_STATUS.waiting);
+    harness.store.eventLog.appendEvent(askId, {
+      type: 'ask.requested',
+      requestId: 'ask-mcp-1',
+      questions: [{ header: 'Check', question: 'Proceed?' }],
+    });
+    const stale = await call('task_send', { project, id: askId, text: 'Yes', askSeq: 999 });
+    expect(stale.isError).toBe(true);
+    expect(stale.data.code).toBe('stale_question');
   });
 });

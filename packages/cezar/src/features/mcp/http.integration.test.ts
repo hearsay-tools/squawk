@@ -8,6 +8,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../../core/runner-registry.ts';
@@ -327,6 +328,10 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
       expect(otherStart.isError).toBe(true);
       expect(otherStart.data).toMatchObject({ code: 'forbidden' });
 
+      const otherRemove = await callTool(client, 'task_remove', { project: cockpit.projectB, id: 'some-run' });
+      expect(otherRemove.isError).toBe(true);
+      expect(otherRemove.data).toMatchObject({ code: 'forbidden' });
+
       const allList = await callTool(client, 'task_list', { project: 'all' });
       expect(allList.isError).toBe(true);
       expect(allList.data).toMatchObject({ code: 'forbidden' });
@@ -380,6 +385,17 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
       const listed = await callTool(client, 'task_list', { project: cockpit.projectA });
       expect(listed.isError).toBe(false);
       expect((listed.data.runs as Array<{ id: string }>).map((r) => r.id)).toContain(id);
+
+      const removed = await callTool(client, 'task_remove', { project: cockpit.projectA, id });
+      expect(removed.isError).toBe(false);
+      expect(removed.data.project).toBe(cockpit.projectA);
+      const { project: _removedProject, ...removePayload } = removed.data;
+      expect(taskRemoveResultSchema.parse(removePayload)).toMatchObject({
+        id,
+        state: 'complete',
+        removedHistory: true,
+      });
+      expect(cockpit.storeA.getRun(id)).toBeUndefined();
     } finally {
       await client.close();
     }
