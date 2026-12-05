@@ -172,3 +172,7 @@
 }
 [data-slot="wb-yaml-toggle"] svg { margin-inline-end: 0; }
 [data-slot="wb-description"] { field-sizing: content; padding: 9px 12px; font-size: 13px; line-height: 20px; color: var(--foreground); }
+/* Phone steps card (hearsay-tools/squawk#4946): last in the file, after the 19px frame geometry. */
+@media (max-width: 767px) {
+  [data-slot="wb-main"] { padding: 15px; }
+}

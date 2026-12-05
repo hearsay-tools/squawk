@@ -406,7 +406,7 @@ export function FileEditor({
   }, [fileQuery.data?.version, fileQuery.data])
 
   return (
-    <div data-slot="settings-config-editor" data-reports-dirty="" className="flex flex-col gap-2 md:gap-3">
+    <div data-slot="settings-config-editor" data-reports-dirty="" className="flex flex-col gap-3">
       {/* The scope sits beside the heading, so the file's reach shows before its contents. */}
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm">Configuration file</h3>
