@@ -37,6 +37,8 @@ type PreviewStop = (request: PreviewStopRequest, signal: AbortSignal) => Promise
 /** The session's trusted callbacks: run identity comes from here, never from the model's arguments. */
 export type SquawkToolHandlers = {
   tools?: Record<string, (input: unknown, signal: AbortSignal) => Promise<unknown>>;
+  /** Per-session environment (host feature flags plus this session's credential env). */
+  readonly env?: NodeJS.ProcessEnv | undefined;
   /** `via` names the tool that opened the wait. */
   registerWait: (request: SquawkWaitRequestInput, via: WaitVia, signal: AbortSignal) => Promise<WaitRegistration>;
   /** `squawk_ask` (hearsay-tools/cezarion#1234): opens the run's human wait with its card. */
@@ -113,10 +115,20 @@ export class CiToolController {
     }
   }
 
-  provision(handlers: SquawkToolHandlers): CiToolSession {
+  provision(handlers: SquawkToolHandlers, sessionEnv?: Readonly<Record<string, string>>): CiToolSession {
     if (this.closed) throw new ToolsUnavailableError('the tool controller was closed', socketRoot());
     const token = randomBytes(32).toString('hex');
-    const capability: Capability = { ...handlers, lifetime: new AbortController(), env: { ...process.env } };
+    // Session credentials belong to this session only: strip any outer task env inherited via process.env
+    // before overlaying the per-session env from launch parts so GET /api/v1/tools matches squawkToolNames(spec.env).
+    const capabilityEnv: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of [
+      'CEZ_DELEGATION_URL', 'HSQ_DELEGATION_URL',
+      'CEZ_DELEGATION_TOKEN', 'HSQ_DELEGATION_TOKEN',
+      'CEZ_PROJECT_ID', 'HSQ_PROJECT_ID',
+      'CEZ_COCKPIT_URL', 'HSQ_COCKPIT_URL',
+    ]) delete capabilityEnv[key];
+    if (sessionEnv) Object.assign(capabilityEnv, sessionEnv);
+    const capability: Capability = { ...handlers, lifetime: new AbortController(), env: capabilityEnv };
     this.capabilities.set(token, capability);
     const entry = fileURLToPath(new URL('./mcp.js', import.meta.url));
     // Source execution uses tsx already installed by the developer; installed artifacts use plain Node.

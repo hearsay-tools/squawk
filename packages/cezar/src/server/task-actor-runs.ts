@@ -490,7 +490,7 @@ export async function waitTaskActorRuns(
   const wait = project.manager.registerTaskWait(
     caller.runId,
     { ids: body.ids, mode: body.mode, for: currentScope.for, timeoutSeconds: body.timeoutSeconds },
-    currentScope.relation === 'peer' ? 'cez-message-wait' : 'cez-worker-wait',
+    'task_wait',
     currentScope.relation,
   );
   const deduplicated = beforeWaitIds.has(wait.id);

@@ -120,10 +120,10 @@ the jobs feature, the launch prompt has no such part and `squawk_wait` names no 
 `hsq mcp [--url <origin>] [--repo <dir>]` and `hsq mcp token <create|list|revoke>` are the
 bundled MCP feature (`features/mcp/`), registered through `SquawkPluginApi.registerCliCommand`
 and `SquawkPluginApi.registerHttpRoute` (spec `2026-11-27-orchestrator-mcp-server`,
-hearsay-tools/squawk#4401 and hearsay-tools/squawk#4402). It exposes `project_list` and the 11
+hearsay-tools/squawk#4401 and hearsay-tools/squawk#4402). It exposes `project_list` and the 12
 `task_*` tools (`task_start`, `task_send`, `task_status`, `task_log`, `task_diff`, `task_result`, `task_wait`,
-`task_stop`, `task_finish`, `task_archive`, `task_list`) over MCP stdio and stateless Streamable
-HTTP (`POST /api/v1/mcp`) by reusing the shared operations in `task-cli/operations.ts`. Every
+`task_stop`, `task_remove`, `task_finish`, `task_archive`, `task_list`) over MCP stdio and stateless Streamable
+HTTP (`POST /api/v1/mcp`) by reusing the shared catalog in `task-cli/task-tools.ts` and operations in `task-cli/operations.ts` (sessions expose the 10-tool task-actor subset without `project`, `project_list`, `task_finish`, or `task_archive`, registering `task_start` with the task-spawn gate; hearsay-tools/squawk#4808). Every
 `task_*` tool requires an explicit `project` (`task_list` also accepts `'all'` unless restricted
 by a project-scoped bearer token) with no `bootProject` fallback. `stdout` carries only JSON-RPC
 frames in stdio mode; diagnostics go to `stderr`. Starting `hsq mcp` or `hsq mcp token` inside a Squawk task (`HSQ_TASK_ID` / `CEZ_TASK_ID` set) is
@@ -206,7 +206,7 @@ Discovery's missing-cockpit hint uses the preferred command.
 
 ## Dependency wait bounds
 
-`squawk_wait` (`kind: "task"` and `kind: "request"`), `hsq worker wait` and `hsq message wait`
+`task_wait`, `squawk_wait` (`kind: "request"`), `hsq worker wait` and `hsq message wait`
 accept task (supervised worker or peer) and request deadlines of 1–7,200 seconds, default 600.
 Ordinary `hsq message request` deadlines use the same range; a settled worker resume request can
 reach 86,400 seconds. Timeout refusals name the accepted range. A wait does not extend a request
@@ -337,7 +337,7 @@ heartbeats, retrying transient `503`/transport drops with `500 ms → 1 s → 2 
 `log --follow` checks terminal status on its SSE stream) — for `--autonomous` runs,
 or a bot that wants an outcome. `--for` is repeatable or comma-separated (e.g.
 `--for attention,settled`), and `--until` is removed with no alias. `wait` defaults to
-`--mode any` (matching MCP `task_wait`, `POST /runs/wait`, and `squawk_wait`), and also
+`--mode any` (matching MCP `task_wait`, `POST /runs/wait`, and parked task waits), and also
 accepts `--mode one` (requires exactly 1 id) and `--mode all`:
 
 ```bash

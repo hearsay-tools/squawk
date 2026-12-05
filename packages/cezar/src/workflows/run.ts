@@ -631,7 +631,7 @@ export class RunManager {
   registerTaskWait(
     runId: string,
     request: { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: Array<'attention' | 'settled' | 'message'>; timeoutSeconds: number },
-    via: 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait' = 'cez-worker-wait',
+    via: 'task_wait' | 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait' = 'task_wait',
     expectedRelation?: 'supervised' | 'peer',
   ): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerTaskWait(runId, request, via, expectedRelation); }
   cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }

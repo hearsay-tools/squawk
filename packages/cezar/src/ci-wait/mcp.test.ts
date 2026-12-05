@@ -64,23 +64,23 @@ describe('squawk-session MCP server instructions', () => {
     }
   });
 
-  // hearsay-tools/cezarion#1235: the worker kind is advertised through the MCP tool listing, with the contract's bounds.
-  it('lists the task and request fields of squawk_wait with their bounds', async () => {
+  // hearsay-tools/squawk#4808: kind "task" moved to task_wait; squawk_wait advertises request fields with their bounds.
+  it('lists the request fields of squawk_wait with their bounds and omits task fields', async () => {
     const { client, close } = await connect({});
     try {
       const wait = (await client.listTools()).tools.find(tool => tool.name === 'squawk_wait')!;
       const properties = wait.inputSchema.properties as Record<string, any>;
-      expect(properties.kind.enum).toEqual(['pr', 'task', 'request', 'timer', 'process']);
+      expect(properties.kind.enum).toEqual(['pr', 'request', 'timer', 'process']);
       expect(properties.worker_ids).toBeUndefined();
       expect(properties.peer_ids).toBeUndefined();
-      for (const [key, kind] of [['ids', 'task'], ['request_ids', 'request']]) {
-        expect(properties[key!]).toMatchObject({ type: 'array', minItems: 1, maxItems: 32 });
-        expect(properties[key!].description).toMatch(new RegExp(`^kind "${kind}":`));
-      }
-      expect(properties.for).toMatchObject({ type: 'array', minItems: 1, maxItems: 3 });
+      expect(properties.ids).toBeUndefined();
+      expect(properties.for).toBeUndefined();
+      expect(properties.request_ids).toMatchObject({ type: 'array', minItems: 1, maxItems: 32 });
+      expect(properties.request_ids.description).toMatch(/^kind "request":/);
       expect(properties.mode.enum).toEqual(['one', 'any', 'all']);
-      expect(properties.timeout_seconds.description).toMatch(/kind "task" or "request": 1–7200, default 600/);
-      expect(wait.description).toMatch(/kind "task"/);
+      expect(properties.timeout_seconds.description).toMatch(/kind "request": 1–7200, default 600/);
+      expect(wait.description).not.toMatch(/kind "task"/);
+      expect(wait.description).toMatch(/task_wait/);
       expect((await client.listTools()).tools.find(tool => tool.name === 'squawk_cancel_wait')!.description).toMatch(/task/);
     } finally { await close(); }
   });

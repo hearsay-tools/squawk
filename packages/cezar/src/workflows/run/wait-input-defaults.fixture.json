@@ -5,12 +5,11 @@
       "type": "string",
       "enum": [
         "pr",
-        "task",
         "request",
         "timer",
         "process"
       ],
-      "description": "\"pr\" waits for a GitHub pull request: its checks or its merge (see `until`); \"task\" waits for supervised workers or peer tasks (see `for`); \"request\" waits for replies to requests you sent; \"timer\" wakes you after `seconds`; \"process\" wakes you when a background command ends."
+      "description": "\"pr\" waits for a GitHub pull request: its checks or its merge (see `until`); \"request\" waits for replies to requests you sent; \"timer\" wakes you after `seconds`; \"process\" wakes you when a background command ends."
     },
     "operation_id": {
       "type": "string",
@@ -53,17 +52,6 @@
       "pattern": "^[0-9a-f]{40}$",
       "description": "kind \"pr\": optional. Right after you push, pass the pushed commit (`git rev-parse HEAD`): the wait watches it while GitHub still shows the previous head, for up to 60 seconds."
     },
-    "ids": {
-      "minItems": 1,
-      "maxItems": 32,
-      "type": "array",
-      "items": {
-        "type": "string",
-        "format": "uuid",
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-      },
-      "description": "kind \"task\": the supervised workers or peer root tasks to wait for (1–32 unique task ids; find peers with `hsq message tasks`). All ids must share one relation (supervised or peer)."
-    },
     "mode": {
       "type": "string",
       "enum": [
@@ -71,21 +59,7 @@
         "any",
         "all"
       ],
-      "description": "kind \"task\" or \"request\": \"any\" wakes you when one selected id matches (default), \"all\" when every one has, \"one\" takes exactly one id."
-    },
-    "for": {
-      "minItems": 1,
-      "maxItems": 3,
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": [
-          "settled",
-          "attention",
-          "message"
-        ]
-      },
-      "description": "kind \"task\": optional conditions to wait for (subset of \"settled\", \"attention\", \"message\"). Defaults to [\"settled\"] for supervised workers (\"message\" is not allowed) and [\"message\", \"settled\"] for peers."
+      "description": "kind \"request\": \"any\" wakes you when one selected id matches (default), \"all\" when every one has, \"one\" takes exactly one id."
     },
     "request_ids": {
       "minItems": 1,
@@ -103,7 +77,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 7200,
-      "description": "The deadline in seconds. kind \"pr\": 1–7200, default 1800. kind \"task\" or \"request\": 1–7200, default 600 (the default shown is the pr one). kind \"process\": 1–7200, default 1800."
+      "description": "The deadline in seconds. kind \"pr\": 1–7200, default 1800. kind \"request\": 1–7200, default 600 (the default shown is the pr one). kind \"process\": 1–7200, default 1800."
     },
     "seconds": {
       "type": "integer",

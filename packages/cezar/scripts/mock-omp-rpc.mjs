@@ -68,10 +68,13 @@ if (typeof flags.get('--tools') === 'string') {
   // Tools a user setting disabled (`todo.enabled: false`, `lsp.enabled: false`, ...) are built-ins
   // missing from the session, exactly like the settings-gated ones.
   const disabled = (process.env.CEZ_MOCK_OMP_DISABLED_TOOLS ?? '').split(',').filter(Boolean);
+  const hasTaskSession = Boolean(productEnv('DELEGATION_URL') && productEnv('DELEGATION_TOKEN'));
+  const TASK_SESSION_TOOLS = ['task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start'];
   const registered = (name) => (BUILTIN_TOOLS.includes(name) && !GATED_TOOLS.has(name) && !disabled.includes(name))
     || mcpTools.includes(name)
     || (extensions.length > 0 && (['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && productEnv('PREVIEW') === '1')
-      || ((name === 'squawk_schedule_task' || name === 'squawk_scheduled_tasks' || name === 'squawk_automation') && productEnv('AUTOMATIONS') !== '0')));
+      || ((name === 'squawk_schedule_task' || name === 'squawk_scheduled_tasks' || name === 'squawk_automation') && productEnv('AUTOMATIONS') !== '0')
+      || (hasTaskSession && TASK_SESSION_TOOLS.includes(name))));
   // Mirrors v18.4.11 `emt()`: every missing name in ONE error, unknown names first, then the
   // built-ins this session lacks, each line singular for one name.
   const missing = tools.filter((name) => !registered(name));

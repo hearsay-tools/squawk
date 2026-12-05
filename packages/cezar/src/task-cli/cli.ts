@@ -1,6 +1,5 @@
 import { commandText } from '../home/command.ts';
 import { hasNonEmptyProductEnv, inTaskContext, productEnv, productEnvValues } from '../core/product-env.ts';
-import { sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -21,7 +20,7 @@ import { openUrl } from '../open-url.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
 import { discoverCockpit, type DiscoverOptions } from './discovery.ts';
-import { cockpitForSession, TaskCliError, threadUrl, type Cockpit, type FetchFn } from './http.ts';
+import { resolveSessionCockpit, TaskCliError, threadUrl, type Cockpit, type FetchFn } from './http.ts';
 import {
   archiveFinishedTasks,
   archiveTask,
@@ -792,35 +791,6 @@ function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
   return inTaskContext(env)
     || hasNonEmptyProductEnv('DELEGATION_URL', env)
     || hasNonEmptyProductEnv('DELEGATION_TOKEN', env);
-}
-
-function parseOptionalOrigin(raw: string | undefined): string | undefined {
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Bind strictly to the private session controller + bearer token; fail closed without a valid token. */
-function resolveSessionCockpit(env: NodeJS.ProcessEnv, fetchImpl?: FetchFn): Cockpit {
-  let apiOrigin: string;
-  let token: string;
-  try {
-    apiOrigin = sessionEndpoint(productEnv('DELEGATION_URL', env)).origin;
-    token = sessionBearerToken(productEnv('DELEGATION_TOKEN', env));
-  } catch (error) {
-    throw new TaskCliError(EXIT.refused, {
-      code: 'unauthenticated',
-      error: error instanceof Error ? error.message : 'Task session credential is missing or invalid',
-    });
-  }
-  const projectId = productEnv('PROJECT_ID', env)?.trim() || 'default';
-  const cockpitOrigin = parseOptionalOrigin(productEnv('COCKPIT_URL', env));
-  return cockpitForSession(apiOrigin, token, projectId, fetchImpl, cockpitOrigin);
 }
 
 function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {

@@ -536,50 +536,45 @@ describe('task and request wait entries', () => {
   });
 });
 
-describe('squawk_wait task and request requests', () => {
-  it.each([
-    { kind: WAIT_KIND.task, ids: [W1] },
-    { kind: WAIT_KIND.request, request_ids: [R1] },
-  ])('accepts a two-hour $kind wait and refuses the next second', request => {
+describe('squawk_wait request requests and removed task kind', () => {
+  it('accepts a two-hour request wait and refuses the next second', () => {
+    const request = { kind: WAIT_KIND.request, request_ids: [R1] };
     expect(squawkWaitRequestSchema.parse({ ...request, timeout_seconds: 7200 })).toMatchObject({ timeout_seconds: 7200 });
     expect(squawkWaitRequestSchema.safeParse({ ...request, timeout_seconds: 7201 }).success).toBe(false);
   });
 
-  it('squawk_wait task and request: mode one needs one id; timeout defaults to 600; for accepts unique subset', () => {
-    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.task, ids: [W1] })).toEqual({ kind: WAIT_KIND.task, ids: [W1], timeout_seconds: 600 });
-    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.task, ids: [W1, W2], mode: 'all', for: ['attention', 'settled'], timeout_seconds: 1800 }))
-      .toMatchObject({ mode: 'all', for: ['attention', 'settled'], timeout_seconds: 1800 });
+  it('squawk_wait request: mode one needs one id; timeout defaults to 600', () => {
     expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.request, request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], mode: 'all', timeout_seconds: 1800 }))
       .toMatchObject({ mode: 'all', timeout_seconds: 1800 });
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], timeout_seconds: 0 }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], mode: 'one' }).success).toBe(true);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1, W2], mode: 'one' }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1], timeout_seconds: 0 }).success).toBe(false);
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'], mode: 'one' }).success).toBe(false);
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1], mode: 'one' }).success).toBe(true);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], for: [] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], for: ['settled', 'settled'] }).success).toBe(false);
   });
 
-  it('drops kind worker and kind peer from squawk_wait with no aliases', () => {
-    for (const removed of [{ kind: 'worker', worker_ids: [W1] }, { kind: 'peer', peer_ids: [W1] }]) {
+  it('drops kind task, worker, and peer from squawk_wait with no aliases', () => {
+    for (const removed of [
+      { kind: WAIT_KIND.task, ids: [W1] },
+      { kind: WAIT_KIND.task, ids: [W1], mode: 'any', for: ['settled'], timeout_seconds: 600 },
+      { kind: 'worker', worker_ids: [W1] },
+      { kind: 'peer', peer_ids: [W1] },
+    ]) {
       const result = squawkWaitRequestSchema.safeParse(removed);
       expect(result.success).toBe(false);
       if (!result.success) expect(result.error.issues[0]?.path).toEqual(['kind']);
     }
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, request_ids: [R1] }).success).toBe(false);
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, ids: [W1] }).success).toBe(false);
     expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.request, request_ids: [R1] })).toEqual({ kind: WAIT_KIND.request, request_ids: [R1], timeout_seconds: 600 });
   });
 
-  it('bounds task ids to 1..32 unique UUIDs and rejects stray fields', () => {
+  it('bounds request_ids to 1..32 unique UUIDs and rejects stray fields', () => {
     const ids = Array.from({ length: 33 }, (_, i) => `99999999-9999-4999-8999-${String(i).padStart(12, '0')}`);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: ids.slice(0, 32) }).success).toBe(true);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1, W1] }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], mode: 'some' }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], seconds: 60 }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: ids.slice(0, 32) }).success).toBe(true);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: ids }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1, R1] }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1], mode: 'some' }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1], seconds: 60 }).success).toBe(false);
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 60, ids: [W1] }).success).toBe(false);
   });
 });
@@ -971,15 +966,14 @@ describe('worker wait guard selection', () => {
 });
 
 describe('wait guard outputs', () => {
-  it.each(['task', 'request'] as const)('names the mode error for a multi-id %s request', kind => {
-    const target = kind === 'task' ? { ids: [W1, W2] } : { request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'] };
-    const result = squawkWaitRequestSchema.safeParse({ kind, ...target, mode: 'one' });
+  it('names the mode error for a multi-id request wait', () => {
+    const target = { request_ids: [R1, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'] };
+    const result = squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, ...target, mode: 'one' });
     expect(result.error?.issues).toContainEqual({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
     for (const mode of [undefined, 'all', 'any']) {
-      expect(squawkWaitRequestSchema.safeParse({ kind, ...target, mode }).success).toBe(true);
+      expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, ...target, mode }).success).toBe(true);
     }
-    const single = kind === 'task' ? { ids: [W1] } : { request_ids: [R1] };
-    expect(squawkWaitRequestSchema.safeParse({ kind, ...single, mode: 'one' }).success).toBe(true);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.request, request_ids: [R1], mode: 'one' }).success).toBe(true);
   });
 
   it('counts only matching outcomes, including fully answered and sparse streamed entries', () => {
@@ -1222,7 +1216,7 @@ describe('open plugin waits', () => {
   });
 
   it.each([
-    { kind: WAIT_KIND.pr, pr: 'bad' }, { kind: WAIT_KIND.task, ids: [] },
+    { kind: WAIT_KIND.pr, pr: 'bad' },
     { kind: WAIT_KIND.request, request_ids: [] },
     { kind: WAIT_KIND.timer, seconds: 0 }, { kind: WAIT_KIND.process, pid: -1 },
   ])('does not admit invalid built-in requests through the plugin arm: %j', (request) => {
@@ -1233,5 +1227,11 @@ describe('open plugin waits', () => {
       expect(result.error.issues).toEqual(builtIn.error.issues);
     }
     expect(squawkWaitRequestSchema.safeParse({ ...request, extra: 'plugin field' }).success).toBe(false);
+  });
+
+  it('does not admit reserved kind task through the plugin arm', () => {
+    const result = squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.task, ids: [W1], extra: 'plugin field' });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.path).toEqual(['kind']);
   });
 });

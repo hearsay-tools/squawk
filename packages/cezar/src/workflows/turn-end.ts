@@ -70,9 +70,9 @@ export type TurnEndDecision =
 export const AUTONOMOUS_NUDGE =
   'Continue working autonomously until the task is fully complete. Do not ask me for confirmation or clarification — make reasonable assumptions and proceed. When everything is done, end the session with your done signal.';
 
-/** The no-wait nudge. It names the wait kinds `squawk_wait` takes. */
+/** The no-wait nudge. It names the wait kinds `squawk_wait` takes, plus `task_wait`. */
 export const NO_WAIT_NUDGE =
-  'Your turn ended without a wait or done. Call squawk_ask if you need the user, squawk_wait (pr, task, request, timer or process) if you are waiting on something, or squawk_done if the task is complete. If you owe the user a reply, write it in the same turn.';
+  'Your turn ended without a wait or done. Call squawk_ask if you need the user, squawk_wait (pr, request, timer or process) or task_wait if you are waiting on something, or squawk_done if the task is complete. If you owe the user a reply, write it in the same turn.';
 
 /** Appended to a nudge in a session whose done completes a workflow step, not the task
  *  (hearsay-tools/cezarion#1620). Appended, so the nudge keeps its opening words. */

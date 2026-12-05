@@ -49,13 +49,13 @@ type RegistrationRequest = {
   process: Extract<SquawkWaitRequest, { kind: 'process' }>;
 };
 /** `handler`: the registered row's own `registerRequest` serves the request. */
-type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; task: 'handler'; request: 'handler'; human: 'none'; subagent: 'none'; plugin: 'none' };
+type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; task: 'none'; request: 'handler'; human: 'none'; subagent: 'none'; plugin: 'none' };
 
-/** A task wait the CLI or `squawk_wait` names. */
+/** A task wait the CLI or `task_wait` names. */
 export type TaskListRequest = { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number };
 /** A request wait the CLI or `squawk_wait` names. */
 export type RequestListRequest = { requestIds: string[]; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number };
-type TaskListVia = 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
+type TaskListVia = 'task_wait' | 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
 type RequestListVia = 'squawk_wait' | 'cez-worker-wait';
 
 export type TaskWaitEntryRequest = {
