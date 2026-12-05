@@ -147,8 +147,11 @@ describe('ProjectRail layout', () => {
   it('names each collapsed bottom item in a tooltip on keyboard focus, not a native title (hearsay-tools/squawk#4947)', async () => {
     // Radix positions the tooltip with a ResizeObserver, which jsdom lacks.
     vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    // Wide enough for the expand toggle.
+    setViewport(1440)
     renderRail()
     const items: [Element, string][] = [
+      [screen.getByRole('button', { name: 'Expand projects' }), 'Expand projects'],
       [screen.getByRole('link', { name: 'All projects' }), 'All projects'],
       [screen.getByRole('link', { name: 'All activity' }), 'All activity'],
       [screen.getByRole('link', { name: 'Global settings' }), 'Global settings'],
@@ -163,6 +166,13 @@ describe('ProjectRail layout', () => {
       fireEvent.blur(item)
       await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     }
+    // Activating the theme toggle still cycles the theme and closes its tooltip.
+    const theme = items.at(-1)![0] as HTMLElement
+    fireEvent.focus(theme)
+    await screen.findByRole('tooltip')
+    fireEvent.click(theme)
+    expect(theme.getAttribute('data-theme-pref')).toBe('system')
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
     vi.unstubAllGlobals()
   })
 

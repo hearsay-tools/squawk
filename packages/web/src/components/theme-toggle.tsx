@@ -20,7 +20,7 @@ const LABEL: Record<Theme, string> = { light: 'light', dark: 'dark', system: 'sy
 /** Other button props pass through, before its own: a tooltip trigger wrapping it hands over its
  *  handlers and ref, and its slot name stays `theme-toggle`. Its name shows in that tooltip (the
  *  rail's), so the button carries no native `title`. */
-export function ThemeToggle({ className, showLabel = false, labelClassName, ...rest }: { className?: string | undefined; showLabel?: boolean; labelClassName?: string } & Omit<React.ComponentPropsWithRef<'button'>, 'className' | 'children'>) {
+export function ThemeToggle({ className, showLabel = false, labelClassName, onClick, ...rest }: { className?: string | undefined; showLabel?: boolean; labelClassName?: string } & Omit<React.ComponentPropsWithRef<'button'>, 'className' | 'children'>) {
   const { theme, setTheme } = useTheme()
   const next = NEXT_THEME[theme]
   const Icon = SunMoonIcon
@@ -33,7 +33,11 @@ export function ThemeToggle({ className, showLabel = false, labelClassName, ...r
       data-slot="theme-toggle"
       data-theme-pref={theme}
       aria-label={`Theme: ${LABEL[theme]}. Switch to ${LABEL[next]}.`}
-      onClick={() => setTheme(next)}
+      onClick={(event) => {
+        // A wrapping tooltip trigger closes its tooltip on click: keep its handler.
+        onClick?.(event)
+        setTheme(next)
+      }}
     >
       <Icon aria-hidden="true" />
       {showLabel ? <span className={labelClassName}>Theme · {theme.charAt(0).toUpperCase() + theme.slice(1)}</span> : null}
