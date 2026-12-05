@@ -24,13 +24,17 @@ When qualified: open the PR ready with the `auto-merge` label and include an `##
 
 ## 2. Track review rounds and arm
 
-Mark every open review round on GitHub (`open` / `blocked` / `clean` via `node .github/scripts/pre-pr-review.cjs <verb> --pr <n>`).
+Mark every open review round on GitHub (`open` / `blocked` / `clean` via `node .github/scripts/pre-pr-review.cjs <verb> --pr <n>`). `pre-pr-review.cjs` only updates the label and banner — merge-queue admission checks review threads, not that label.
 
-Arm `gh pr merge --auto --match-head-commit <sha>` (no `--squash`; the merge queue squashes) ONLY when BOTH hold on the current head `<sha>`:
+If a later review round reports a finding scored 5 or more, or a review thread opens on an already-armed PR:
+1. Run `gh pr merge <n> --disable-auto` (clears the auto-merge request only; a PR already in the merge queue stays queued).
+2. Query `isInMergeQueue` and `id` via GraphQL. If `isInMergeQueue` is `true` for a head this task armed, dequeue it via `dequeuePullRequest(input: {id: "<PR node id>"})` and verify `isInMergeQueue` is `false` before fixing or pushing. Never dequeue an entry you did not arm (leave owner-queued entries alone).
+
+Arm `gh pr merge <n> --auto --match-head-commit <sha>` (no `--squash`; the merge queue squashes) ONLY when BOTH hold on the current head `<sha>`:
 1. Reviewer round has no finding scored 5 or more (list <= 4 findings in PR body).
 2. `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints `ARM <sha>`.
 
-Before pushing to an armed PR, run `gh pr merge --disable-auto` first; re-arm only after re-checking the new head.
+Before pushing to an armed PR, run `gh pr merge <n> --disable-auto` first (and dequeue only if this task armed the queued head); re-arm only after re-checking the new head.
 
 ## 3. Merge queue boundaries
 
