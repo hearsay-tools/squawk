@@ -125,7 +125,8 @@ describe('mobile top bar title', () => {
     const title = slot('mobile-route-title', bar)
     expect(title?.textContent).toBe(expectedTitle)
     expect(title?.className).not.toContain('sr-only')
-    expect(sidebar().textContent).toContain('demo')
+    // The rail switches projects: the sidebar offers no one project's shortcuts (hearsay-tools/squawk#4947).
+    expect(sidebar().textContent).not.toContain('Project shortcuts')
   })
 
   it('uses breadcrumb scope and page label on global routes when supplied', () => {

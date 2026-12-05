@@ -1,4 +1,5 @@
 // real-clock: exercises real loopback HTTP fetch, git worktrees, and holdTaskWait timers
+import '../delegation/task-spawn.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import '../features/webhooks/capability.testkit.ts';
@@ -17,8 +18,6 @@ import { makeHumanWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@op
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../core/runner-registry.ts';
 import { CoreSessionController } from '../core/session-controller.ts';
-import { sealTaskSpawnGates, taskSpawnGatesSealed } from '../core/task-spawn-registry.ts';
-import { registerDelegationTaskSpawnGate } from '../delegation/provision.ts';
 import { workspaceKinds } from '../delegation/workspace-kinds.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -37,11 +36,6 @@ import { discoverCockpit } from './discovery.ts';
 import { cockpitForSession, TaskCliError } from './http.ts';
 import { getTaskResult, getTaskSummary } from './operations.ts';
 import { taskCliFixture } from './cli.testkit.ts';
-
-if (!taskSpawnGatesSealed()) {
-  registerDelegationTaskSpawnGate();
-  sealTaskSpawnGates();
-}
 
 describe('cez task', () => {
   const ctx = taskCliFixture();

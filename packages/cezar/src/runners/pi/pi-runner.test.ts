@@ -1,3 +1,4 @@
+import '../../delegation/task-spawn.testkit.ts';
 import '../../features/automations/agent-tools.testkit.ts';
 import '../../ci-wait/tools.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
@@ -1136,6 +1137,24 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
     expect(on[on.indexOf('--tools') + 1]!.split(',')).toEqual(expect.arrayContaining(['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']));
     const off = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { CEZ_AUTOMATIONS: '0' } });
     expect(off[off.indexOf('--tools') + 1]!.split(',')).not.toContain('squawk_schedule_task');
+  });
+
+  // hearsay-tools/squawk#4808: Pi tool lists match squawkToolNames(spec.env) with and without task credentials.
+  it('admits session task_* tools in --tools only when task credentials are present', () => {
+    const credEnv: Record<string, string> = {
+      CEZ_AUTOMATIONS: '0',
+      HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
+      HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
+    };
+    const withCreds = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: credEnv });
+    expect(withCreds[withCreds.indexOf('--tools') + 1]!.split(',')).toEqual(['read', ...squawkToolNames(credEnv)]);
+    expect(withCreds[withCreds.indexOf('--tools') + 1]!.split(',')).toEqual(expect.arrayContaining([
+      'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result',
+      'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start',
+    ]));
+    const withoutCreds = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { CEZ_AUTOMATIONS: '0' } });
+    expect(withoutCreds[withoutCreds.indexOf('--tools') + 1]!.split(',')).toEqual(['read', ...squawkToolNames({ CEZ_AUTOMATIONS: '0' })]);
+    expect(withoutCreds[withoutCreds.indexOf('--tools') + 1]!.split(',')).not.toContain('task_wait');
   });
 
   it('treats a bashAllowlist on the default list as narrowed: --tools without bash', () => {

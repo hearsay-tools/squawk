@@ -35,6 +35,9 @@ export const taskWaitHttpRequestSchema = z.object({
   /** Per-request hold window for proxy-safe bounded long-poll (default 25 s). */
   holdSeconds: z.number().int().min(1).max(TASK_WAIT_HTTP_MAX_HOLD_SECONDS).default(TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS),
 }).strict().superRefine((req, ctx) => {
+  if (new Set(req.ids).size !== req.ids.length) {
+    ctx.addIssue({ code: 'custom', message: 'ids must be unique', path: ['ids'] });
+  }
   if (req.mode === 'one' && req.ids.length !== 1) {
     ctx.addIssue({ code: 'custom', message: 'one mode requires exactly one id', path: ['mode'] });
   }

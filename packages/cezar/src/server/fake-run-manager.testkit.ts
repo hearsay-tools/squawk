@@ -236,6 +236,8 @@ export class FakeRunManager implements ProjectRunManager {
   }
 
   reconcileWorkerWaits(): void {}
+  reconcileTaskWaits(): void {}
+  activeWaitTurnId(): string | undefined { return undefined; }
   deliverConversationInput(): void {}
 
   registerWorkerWait(...[parentId]: Method<'registerWorkerWait'>): never { return this.#refuseWait(parentId); }

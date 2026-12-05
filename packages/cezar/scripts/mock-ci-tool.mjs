@@ -174,7 +174,10 @@ export async function toolPrompt(backend, wire, text) {
     if (args.wait_id === 'last') args.wait_id = last;
     if (name === 'squawk_automation' && args.id === 'last') args.id = lastAutomation;
     const result = await probeSquawkTool(backend, wire, name, args);
-    try { last = JSON.parse(result.response.content[0].text.split('\n')[0]).wait_id ?? last; } catch { /* a refusal names no wait */ }
+    try {
+      const parsed = JSON.parse(result.response.content[0].text.split('\n')[0]);
+      last = parsed.wait_id ?? parsed.waitId ?? last;
+    } catch { /* a refusal names no wait */ }
     if (name === 'squawk_automation') {
       try { lastAutomation = JSON.parse(result.response.content[0].text.split('\n')[0]).automation?.id ?? lastAutomation; } catch { /* a refusal names no automation */ }
     }

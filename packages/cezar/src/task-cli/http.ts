@@ -1,4 +1,5 @@
-import { boundedText } from '../core/session-http.ts';
+import { productEnv } from '../core/product-env.ts';
+import { boundedText, sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
 import { commandText } from '../home/command.ts';
 /**
  * The loopback HTTP half of `cez task` (#504, spec 2026-09-24-cez-task-cli): plain `fetch`
@@ -63,6 +64,49 @@ export function cockpitForSession(
     actor: 'task',
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   };
+}
+
+function parseOptionalOrigin(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when `env` carries both a valid loopback session endpoint and a valid 43-char session bearer token. */
+export function hasTaskSessionCredential(env: NodeJS.ProcessEnv = process.env): boolean {
+  const url = productEnv('DELEGATION_URL', env);
+  const token = productEnv('DELEGATION_TOKEN', env);
+  if (!url || !token) return false;
+  try {
+    sessionEndpoint(url);
+    sessionBearerToken(token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Bind strictly to the private session controller + bearer token; fail closed without a valid token. */
+export function resolveSessionCockpit(env: NodeJS.ProcessEnv, fetchImpl?: FetchFn): Cockpit {
+  let apiOrigin: string;
+  let token: string;
+  try {
+    apiOrigin = sessionEndpoint(productEnv('DELEGATION_URL', env)).origin;
+    token = sessionBearerToken(productEnv('DELEGATION_TOKEN', env));
+  } catch (error) {
+    throw new TaskCliError(2, {
+      code: 'unauthenticated',
+      error: error instanceof Error ? error.message : 'Task session credential is missing or invalid',
+    });
+  }
+  const projectId = productEnv('PROJECT_ID', env)?.trim() || 'default';
+  const cockpitOrigin = parseOptionalOrigin(productEnv('COCKPIT_URL', env));
+  return cockpitForSession(apiOrigin, token, projectId, fetchImpl, cockpitOrigin);
 }
 
 export function threadUrl(cockpit: Cockpit, runId: string): string {

@@ -139,10 +139,11 @@ describe('session provisioning', () => {
     expect(instructions).toContain('Messages wake you and close no wait');
     expect(instructions).toContain('cancel-wait <wait-id> stops one wait');
   });
-  // hearsay-tools/cezarion#1995, hearsay-tools/squawk#4704: the peer wait and the request/task kinds are taught where the request wait is.
-  it('teaches the peer wait and squawk_wait kinds request and task', async () => {
+  // hearsay-tools/cezarion#1995, hearsay-tools/squawk#4704, hearsay-tools/squawk#4808: peer wait teaches task_wait and request wait keeps squawk_wait kind request.
+  it('teaches the peer wait with task_wait and squawk_wait kind request', async () => {
     const { instructions } = (await provision())!;
-    expect(instructions).toMatch(/wait --peer <task-id> \[--peer <another-task-id>\] --timeout-seconds <1-7200> \(or squawk_wait with kind "task"\)/);
+    expect(instructions).toMatch(/wait --peer <task-id> \[--peer <another-task-id>\] --timeout-seconds <1-7200> \(or task_wait,/);
+    expect(instructions).toContain('end your turn only when parked');
     expect(instructions).toContain('(or squawk_wait with kind "request") to register a request wait');
     expect(instructions).toContain("except a named peer's message to a peer wait");
   });

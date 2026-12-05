@@ -77,6 +77,17 @@ export interface WaitResult {
 
 export const TASK_WAIT_PARKED_MESSAGE = 'Wait registered and parked. End your turn now; Squawk will wake you when it resolves or its deadline passes.';
 
+export function parkedWaitFields(waited: WaitResult, options: { includeMessage?: boolean } = {}) {
+  if (!waited.parked) return {};
+  return {
+    parked: true as const,
+    ...(waited.waitId !== undefined ? { waitId: waited.waitId } : {}),
+    ...(waited.deadline !== undefined ? { deadline: waited.deadline } : {}),
+    ...(waited.deduplicated ? { deduplicated: true as const } : {}),
+    ...(options.includeMessage && waited.message !== undefined ? { message: waited.message } : {}),
+  };
+}
+
 function entryFor(id: string, run: RunSummary | undefined): WaitEntry {
   if (!run) return { id, status: 'missing', matched: false };
   return {
@@ -229,6 +240,8 @@ export interface WaitForRunsOptions {
   timeoutMs: number;
   /** Optional per-request hold window override (capped at `CLI_WAIT_CHUNK_SECONDS`). */
   holdSeconds?: number | undefined;
+  /** Return `{ timedOut: true }` after the first unmatched hold instead of re-holding (MCP `task_wait`, Decision 3.2). */
+  singleHold?: boolean | undefined;
   signal?: AbortSignal | undefined;
   onHeartbeat?: ((elapsedMs: number, entries: readonly WaitEntry[]) => void | Promise<void>) | undefined;
   heartbeatMs?: number | undefined;
@@ -308,9 +321,10 @@ async function attemptWaitChunk(args: {
   remainingMs: number;
   deadline: number;
   consecutiveFailures: number;
+  singleHold: boolean;
   signal: AbortSignal | undefined;
 }): Promise<ChunkAttempt> {
-  const { cockpit, body, requestTimeoutMs, remainingMs, deadline, consecutiveFailures, signal } = args;
+  const { cockpit, body, requestTimeoutMs, remainingMs, deadline, consecutiveFailures, singleHold, signal } = args;
   const chunkStart = Date.now();
   let result: HttpResult;
   try {
@@ -324,11 +338,14 @@ async function attemptWaitChunk(args: {
     throwIfAborted(signal, 'wait');
     if (error instanceof TaskCliError && !error.retryable) throw error;
     if (Date.now() >= deadline || (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs))) return { kind: 'timed-out' };
+    if (singleHold) throw error;
     const next = await waitReconnectBackoff(error, deadline, consecutiveFailures, signal);
     return next === 'timed-out' ? { kind: 'timed-out' } : { kind: 'retry', consecutiveFailures: next };
   }
   if (result.status === 503) {
-    const next = await waitReconnectBackoff(unavailableFrom503(result), deadline, consecutiveFailures, signal);
+    const unavailable = unavailableFrom503(result);
+    if (singleHold) throw unavailable;
+    const next = await waitReconnectBackoff(unavailable, deadline, consecutiveFailures, signal);
     return next === 'timed-out' ? { kind: 'timed-out' } : { kind: 'retry', consecutiveFailures: next };
   }
   return { kind: 'ok', chunk: parseWaitChunk(result) };
@@ -336,10 +353,12 @@ async function attemptWaitChunk(args: {
 
 /**
  * Holds a client wait on the server via `POST /runs/wait` in proxy-safe bounded long-poll chunks
- * (E3 S4, spec `.ai/specs/2026-12-02-task-waits.md` Decision 3): 15 s chunks when `onHeartbeat` is
- * set (MCP `task_wait`), 25 s chunks for CLI, with `holdSeconds * 1000 + 10_000` per-request HTTP
- * timeout, `heartbeatMs` interval preserved, direct `AbortSignal` wiring, and bounded reconnect
- * backoff (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
+ * (E3 S4, spec `.ai/specs/2026-12-02-task-waits.md` Decision 3; E6 Decision 3.2): 25 s chunks for
+ * CLI and `singleHold` callers (MCP `task_wait`, which returns `{ timedOut: true }` after the first
+ * unmatched hold while still emitting `heartbeatMs` progress notifications), or 15 s chunks for
+ * multi-chunk callers with `onHeartbeat`, with `holdSeconds * 1000 + 10_000` per-request HTTP
+ * timeout, direct `AbortSignal` wiring, and bounded reconnect backoff
+ * (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
  *
  * For a task actor (`cockpit.actor === 'task'`), the server registers a parked wait when the short
  * hold ends unmatched and returns `{ parked: true, waitId, deadline }`, ending the loop at once.
@@ -350,11 +369,15 @@ export async function waitForRuns(
   options: WaitForRunsOptions,
 ): Promise<WaitResult> {
   const isTask = cockpit.actor === 'task';
+  const singleHold = options.singleHold === true || isTask;
   let effectiveFor: WaitFor[] = options.for !== undefined ? [...options.for] : [...DEFAULT_WAIT_FOR];
   const maxTimeoutSeconds = isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
   const waitStartedAt = Date.now();
   const deadline = waitStartedAt + options.timeoutMs;
-  const chunkSeconds = Math.min(options.holdSeconds ?? (options.onHeartbeat ? HEARTBEAT_WAIT_CHUNK_SECONDS : CLI_WAIT_CHUNK_SECONDS), CLI_WAIT_CHUNK_SECONDS);
+  const chunkSeconds = Math.min(
+    options.holdSeconds ?? (singleHold || !options.onHeartbeat ? CLI_WAIT_CHUNK_SECONDS : HEARTBEAT_WAIT_CHUNK_SECONDS),
+    CLI_WAIT_CHUNK_SECONDS,
+  );
   let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown', matched: false }));
   const timedOut = (): WaitResult => ({ exitCode: 3, for: effectiveFor, runs: entries, timedOut: true });
   const heartbeat = startWaitHeartbeat(options, waitStartedAt, () => entries);
@@ -372,6 +395,7 @@ export async function waitForRuns(
         remainingMs,
         deadline,
         consecutiveFailures,
+        singleHold,
         signal: options.signal,
       });
       if (attempt.kind === 'timed-out') return timedOut();
@@ -385,6 +409,7 @@ export async function waitForRuns(
       if (chunk.done) {
         return { exitCode: waitExitCode(entries, options.mode), for: [...chunk.for], runs: entries, timedOut: false };
       }
+      if (singleHold) return timedOut();
     }
   } finally {
     if (heartbeat !== undefined) clearInterval(heartbeat);

@@ -37,6 +37,8 @@ type PreviewStop = (request: PreviewStopRequest, signal: AbortSignal) => Promise
 /** The session's trusted callbacks: run identity comes from here, never from the model's arguments. */
 export type SquawkToolHandlers = {
   tools?: Record<string, (input: unknown, signal: AbortSignal) => Promise<unknown>>;
+  /** Per-session environment (host feature flags plus this session's credential env). */
+  readonly env?: NodeJS.ProcessEnv | undefined;
   /** `via` names the tool that opened the wait. */
   registerWait: (request: SquawkWaitRequestInput, via: WaitVia, signal: AbortSignal) => Promise<WaitRegistration>;
   /** `squawk_ask` (hearsay-tools/cezarion#1234): opens the run's human wait with its card. */
@@ -113,10 +115,29 @@ export class CiToolController {
     }
   }
 
-  provision(handlers: SquawkToolHandlers): CiToolSession {
+  provision(handlers: SquawkToolHandlers, sessionEnv?: Readonly<Record<string, string>>): CiToolSession {
     if (this.closed) throw new ToolsUnavailableError('the tool controller was closed', socketRoot());
     const token = randomBytes(32).toString('hex');
-    const capability: Capability = { ...handlers, lifetime: new AbortController(), env: { ...process.env } };
+    // Session credentials belong to this session only: strip any outer task env inherited via process.env
+    // before overlaying the per-session env from launch parts so GET /api/v1/tools matches squawkToolNames(spec.env).
+    const capabilityEnv: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of [
+      'CEZ_DELEGATION_URL', 'HSQ_DELEGATION_URL',
+      'CEZ_DELEGATION_TOKEN', 'HSQ_DELEGATION_TOKEN',
+      'CEZ_PROJECT_ID', 'HSQ_PROJECT_ID',
+      'CEZ_COCKPIT_URL', 'HSQ_COCKPIT_URL',
+    ]) delete capabilityEnv[key];
+    if (sessionEnv) {
+      for (const key of Object.keys(sessionEnv)) {
+        const suffix = key.replace(/^(?:CEZ|HSQ)_/, '');
+        if (suffix !== key) {
+          delete capabilityEnv[`CEZ_${suffix}`];
+          delete capabilityEnv[`HSQ_${suffix}`];
+        }
+      }
+      Object.assign(capabilityEnv, sessionEnv);
+    }
+    const capability: Capability = { ...handlers, lifetime: new AbortController(), env: capabilityEnv };
     this.capabilities.set(token, capability);
     const entry = fileURLToPath(new URL('./mcp.js', import.meta.url));
     // Source execution uses tsx already installed by the developer; installed artifacts use plain Node.
@@ -203,8 +224,11 @@ export function ciToolRoutes(capabilities: Map<string, Capability>) {
       const input = c.req.valid('json');
       try {
         const handler = capability.tools?.[tool.name];
-        const result = handler ? await handler(input, capability.lifetime.signal) : await tool.handle(capability, input, capability.lifetime.signal);
-        if (!tool.committedReceipt) capability.lifetime.signal.throwIfAborted();
+        const signal = !handler && tool.name === 'task_wait'
+          ? AbortSignal.any([capability.lifetime.signal, c.req.raw.signal])
+          : capability.lifetime.signal;
+        const result = handler ? await handler(input, signal) : await tool.handle(capability, input, signal);
+        if (!tool.committedReceipt) signal.throwIfAborted();
         return c.json(result);
       } catch (error) {
         return capability.lifetime.signal.aborted

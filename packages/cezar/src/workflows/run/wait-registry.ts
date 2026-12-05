@@ -122,7 +122,7 @@ export class WaitRegistry {
   registerTaskWait(
     runId: string,
     request: { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number },
-    via: 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait',
+    via: 'task_wait' | 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait',
     expectedRelation?: TaskWaitRelation,
   ): DeadlinedTaskWaitEntry {
     return WAIT_KINDS.task.registerTask(this.port, runId, request, via, undefined, expectedRelation);

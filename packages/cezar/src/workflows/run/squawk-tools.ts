@@ -124,7 +124,13 @@ export interface CiSessionHost {
 }
 
 /** Provision the same capability and descriptor on every start, Continue and recovered launch. */
-export async function provisionCiSession(context: RunModuleContext, host: CiSessionHost, runId: string, state: ActiveRun) {
+export async function provisionCiSession(
+  context: RunModuleContext,
+  host: CiSessionHost,
+  runId: string,
+  state: ActiveRun,
+  sessionEnv?: Readonly<Record<string, string>>,
+) {
   state.liveSession.revokeCiTools?.();
   state.liveSession.clearCiRevoker();
   state.liveSession.beginCiGeneration(randomUUID());
@@ -134,7 +140,7 @@ export async function provisionCiSession(context: RunModuleContext, host: CiSess
   // which fails this launch; no session runs without the lifecycle tools.
   const controller = await host.ciResources().controller();
   if (context.disposed() || state.liveSession.cancelled || host.active.get(runId) !== state) return;
-  const provisioned = host.decorateSession(controller.provision(host.squawkToolHandlers(runId, generation)), runId);
+  const provisioned = host.decorateSession(controller.provision(host.squawkToolHandlers(runId, generation), sessionEnv), runId);
   state.liveSession.installCiRevoker(provisioned.revoke);
   return provisioned;
 }

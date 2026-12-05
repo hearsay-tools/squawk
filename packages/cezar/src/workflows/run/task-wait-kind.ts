@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  BuiltInSquawkWaitRequest as SquawkWaitRequest,
   DeadlinedTaskWaitEntry,
   TaskWaitEntry,
   TaskWaitRelation,
@@ -12,20 +11,17 @@ import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-
 import { commandText } from '../../home/command.ts';
 import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
 import {
-  delegationWaitRefusal,
   peerTaskWaitOf,
   resolveTaskWaitScope,
   waitCapacityPolicyError,
 } from '../wait-scope.ts';
 import { executionBlockedByRootFinish, familyOf, historyDeletionPending, rootFinishRequested } from './run-guards.ts';
 import { reconcileTaskWait, taskRevisionOf } from './task-wait-reconcile.ts';
-import { builtInWaitInputs } from './wait-input-descriptors.ts';
 import {
   registerWaitKind,
   type WaitKindRegistration,
   type WaitLifecycle,
   type WaitRegistryPort,
-  type WaitRequestContext,
   type WaitWatchContext,
 } from './wait-kind-registry.ts';
 import {
@@ -45,8 +41,7 @@ import { repeatRegistration, type RegistrationIdentity } from './wait-registrati
  * `reconcileTaskWait` implementation, and zero `delegation/` imports.
  */
 
-type TaskWaitRequest = Extract<SquawkWaitRequest, { kind: 'task' }>;
-type TaskListVia = 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
+type TaskListVia = 'task_wait' | 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
 const TASK_ENDS_WAITS = ['squawk_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
 
 function taskWaitBuilder(
@@ -211,29 +206,6 @@ function cancelPeerTaskWait(port: WaitRegistryPort, runId: string, waitId: strin
   return peerTaskWaitOf(port.store.getRun(runId), waitId);
 }
 
-function registerTaskRequest(request: TaskWaitRequest, context: WaitRequestContext): TaskWaitEntry {
-  if (!context.run.delegation || context.run.delegation.role === 'invalid') context.refuse('denied_scope');
-  try {
-    return registerTaskWait(
-      context.port,
-      context.runId,
-      {
-        ids: request.ids,
-        ...(request.mode === undefined ? {} : { mode: request.mode }),
-        ...(request.for === undefined ? {} : { for: request.for }),
-        timeoutSeconds: request.timeout_seconds,
-      },
-      'squawk_wait',
-      context.registration,
-    );
-  } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && (error.code === 'duplicate_deadline' || error.code === 'capacity' || error.code === 'persistence')) {
-      throw error;
-    }
-    return context.refuse(delegationWaitRefusal(error, () => context.host.executionBlockedByRootFinish(context.run)));
-  }
-}
-
 /** Arm a family-reconcile deadline timer for a supervised `task` or `request` wait. */
 export function armFamilyWaitDeadline(context: WaitWatchContext, firstDelay?: number): void {
   const deadline = 'deadline' in context.wait ? context.wait.deadline : undefined;
@@ -347,19 +319,17 @@ function buildTaskWaitRow(): BuiltInWaitKindRow<'task'> {
     entry: taskWaitBuilder,
     completionEntry: taskCompletionWaitEntry,
     duplicate: () => false,
-    canonicalize: (request) => {
-      if (request.kind === 'task' && request.mode === undefined) request.mode = 'any';
-    },
+    canonicalize: () => {},
     repeatTimeout: (wait) => 'timeoutSeconds' in wait ? wait.timeoutSeconds : undefined,
-    requestedTimeout: (request) => 'timeout_seconds' in request ? request.timeout_seconds : undefined,
+    requestedTimeout: () => undefined,
     duplicateTask: identicalTaskWait,
     registerTask: registerTaskWait,
     registerCompletion: registerTaskCompletionWait,
     cancelPeer: cancelPeerTaskWait,
     answerKind: () => 'task',
     hasDeadline: (wait) => 'deadline' in wait && wait.deadline !== undefined,
-    registration: 'handler',
-    requestKinds: ['task'],
+    registration: 'none',
+    requestKinds: [],
     delegation: true,
     userAnswers: isUserAnsweredKind('task'),
     holdsConversationInput: false,
@@ -396,9 +366,7 @@ export function registerTaskWaitKind(): void {
   taskRegistration ??= {
     ...buildTaskWaitRow(),
     kind: 'task',
-    inputs: builtInWaitInputs('task'),
     lifecycle: taskWatch,
-    registerRequest: (request, context) => registerTaskRequest(request as TaskWaitRequest, context),
     awaitsTask: (wait, taskId) => {
       const task = wait as TaskWaitEntry;
       return task.relation === 'supervised' && task.ids.includes(taskId);

@@ -66,8 +66,8 @@ async function besideWait(runId: string, kind: 'peer' | 'worker') {
     manager.registerWorkerListWait(runId, { workerIds: [child.id], timeoutSeconds: 600 }, 'squawk_wait');
   } else {
     const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', steps: [], runner: 'claude' });
-    const result = await manager.squawkToolHandlers(runId, toolGenerationOf(runId)).registerWait({ kind: WAIT_KIND.task, ids: [peer.id] }, 'squawk_wait', new AbortController().signal);
-    expect(result.answer.ok).toBe(true);
+    const entry = manager.registerTaskWait(runId, { ids: [peer.id], timeoutSeconds: 600 }, 'task_wait');
+    expect(entry.kind).toBe(WAIT_KIND.task);
   }
 }
 const entryOf = (runId: string, waitId: string): Wait | undefined => store.getRun(runId)?.waits?.find(wait => wait.id === waitId);

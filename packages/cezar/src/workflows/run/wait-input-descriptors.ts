@@ -14,11 +14,9 @@ const descriptions: Record<string, string> = {
   wake_on_conflict: 'kind "pr": Default true for "checks" and "merge". Set false when your work depends on another PR merging and you want to ignore its conflicts. "merge_or_blocked" always reports conflicts, regardless of this setting. With "checks", a conflicting PR may have no checks, ending as no_checks or deadline.',
   checks: 'kind "pr" with until "checks": "required" (default) waits on the checks GitHub requires for this PR (branch protection or rulesets) and takes the outcome from them; with no required check on the PR it waits on every check, and the result says so. A check the base branch requires that has not started on the head keeps either mode waiting. "all" waits on every check. The result names each check outside the scope that is still pending or failed.',
   head_sha: 'kind "pr": optional. Right after you push, pass the pushed commit (`git rev-parse HEAD`): the wait watches it while GitHub still shows the previous head, for up to 60 seconds.',
-  ids: 'kind "task": the supervised workers or peer root tasks to wait for (1–32 unique task ids; find peers with `hsq message tasks`). All ids must share one relation (supervised or peer).',
-  for: 'kind "task": optional conditions to wait for (subset of "settled", "attention", "message"). Defaults to ["settled"] for supervised workers ("message" is not allowed) and ["message", "settled"] for peers.',
   request_ids: 'kind "request": the requests you sent, to a worker, your parent or a peer task, to wait for a reply to (1–32 unique ids).',
-  mode: 'kind "task" or "request": "any" wakes you when one selected id matches (default), "all" when every one has, "one" takes exactly one id.',
-  timeout_seconds: 'The deadline in seconds. kind "pr": 1–7200, default 1800. kind "task" or "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
+  mode: 'kind "request": "any" wakes you when one selected id matches (default), "all" when every one has, "one" takes exactly one id.',
+  timeout_seconds: 'The deadline in seconds. kind "pr": 1–7200, default 1800. kind "request": 1–7200, default 600 (the default shown is the pr one). kind "process": 1–7200, default 1800.',
   seconds: 'kind "timer": seconds until the wake (60–7200).',
   get pid() {
     return jobs() ? 'kind "process": the PID of the background command: the `pid` the job start command printed.'
@@ -29,7 +27,7 @@ const descriptions: Record<string, string> = {
   },
   note: 'kind "timer" or "process": what to re-check, handed back to you at the wake.',
 };
-const kindDescriptions = '"pr" waits for a GitHub pull request: its checks or its merge (see `until`); "task" waits for supervised workers or peer tasks (see `for`); "request" waits for replies to requests you sent; "timer" wakes you after `seconds`; "process" wakes you when a background command ends.'.split('; ');
+const kindDescriptions = '"pr" waits for a GitHub pull request: its checks or its merge (see `until`); "request" waits for replies to requests you sent; "timer" wakes you after `seconds`; "process" wakes you when a background command ends.'.split('; ');
 
 /** Built-in request order and shared-field precedence stay identical to the shipped schema. */
 export function builtInWaitInputs(kind: string): WaitInputDescriptor[] {
