@@ -53,6 +53,8 @@ export interface ThreadNote {
   /** A task-webhook hand-off line (#589), or a sent agent report (#1576) — rendered with the send
    *  glyph, not the dim bullet. */
   icon?: 'handoff' | undefined
+  /** The `squawk_done` summary: rendered folded, under a "Done summary" disclosure. */
+  summary?: true | undefined
   /** Other failure sources carrying the same cause folded into this entry (hearsay-tools/squawk#4018). */
   details?: ThreadFailureDetail[] | undefined
 }
@@ -216,10 +218,8 @@ export interface ThreadReduceOptions {
 }
 
 /** What the strip under the thread says. Pure so the mapping is table-testable. */
-export type ThreadFooter =
-  | { state: 'waiting' }
-  | { state: 'closed'; label: string; tone: 'dim' | 'danger' }
-  | null
+/** The danger line under a failed transcript that does not already show the failure. */
+export type ThreadFooter = { label: string } | null
 
 /**
  * The plan the dock shows: the LATEST snapshot across all turns (full-replacement semantics —
@@ -269,22 +269,9 @@ function threadCoversFailure(thread: ThreadState | undefined, error: string): bo
 }
 
 export function threadFooter(status: RunStatus, error?: string, thread?: ThreadState): ThreadFooter {
-  switch (status) {
-    case 'waiting':
-      return { state: 'waiting' }
-    case 'failed': {
-      const showError = error !== undefined && error !== '' && !threadCoversFailure(thread, error)
-      return { state: 'closed', tone: 'danger', label: showError ? `Session failed — ${error}` : 'Session failed' }
-    }
-    case 'review':
-      return { state: 'closed', tone: 'dim', label: 'Session closed — waiting for your review' }
-    case 'done':
-    case 'cancelled':
-      return { state: 'closed', tone: 'dim', label: 'Session closed' }
-    default:
-      // queued/running: the stream itself is the status.
-      return null
-  }
+  // Every other status is the header's to say: a closed or live session gets no footer line.
+  if (status !== 'failed' || error === undefined || error === '' || threadCoversFailure(thread, error)) return null
+  return { label: `Session failed — ${error}` }
 }
 
 // ---- the fold -----------------------------------------------------------------------------
