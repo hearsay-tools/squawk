@@ -73,7 +73,8 @@ function PullIndicator({ pull }: { pull: PullState }) {
           />
         </div>
       </div>
-      <div role="status" className="sr-only">{refreshing ? 'Refreshing' : ''}</div>
+      {/* A plain polite live region: the shell's banners own the `status` role. */}
+      <div aria-live="polite" className="sr-only">{refreshing ? 'Refreshing' : ''}</div>
     </>
   )
 }
