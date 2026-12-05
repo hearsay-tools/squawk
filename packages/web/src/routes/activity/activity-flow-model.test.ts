@@ -112,11 +112,11 @@ describe('buildFlow', () => {
     expect(flow.outside.map((row) => row.runId)).toEqual(['empty'])
   })
 
-  it('points from a held row to the tasks with an open request to it, and they keep their own rows', () => {
+  it('points from a held row to the tasks with an open request to it, and they keep their own place', () => {
     const tasks = [asks('ask'), run({ runId: 'runner' }), ciWait('pr')]
     const requests = [request({ senderRunId: 'runner', recipientRunId: 'ask' }), request({ senderRunId: 'pr', recipientRunId: 'ask' })]
     const flow = buildFlow([project({ tasks, requests })])
-    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'runner' }), placed: 'work' }, { task: expect.objectContaining({ runId: 'pr' }), placed: 'row' }])
+    expect(flow.behind.get('ask')).toEqual([{ task: expect.objectContaining({ runId: 'runner' }), placed: 'work' }, { task: expect.objectContaining({ runId: 'pr' }), placed: 'elsewhere' }])
     expect(cardsOf(flow)).toEqual(['runner'])
     expect(flow.outside.map((row) => row.runId)).toEqual(['pr'])
   })

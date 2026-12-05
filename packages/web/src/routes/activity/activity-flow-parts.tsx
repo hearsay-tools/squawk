@@ -85,7 +85,7 @@ export function FinishedCount({ task, held }: { task: ActivityRun; held?: (runId
   )
 }
 
-const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
+const PEER_LINK = 'relative z-[1] text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:min-w-tap max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-tap pointer-coarse:min-w-tap pointer-coarse:items-center'
 
 /** The open peer requests a task sent and the peers it waits for, as text links to those tasks. */
 export function OpenPeerLinks({ runId, projectId, requests, waits, index, global, className }: { runId: string; projectId: string; requests: readonly ActivityRequest[]; waits: readonly PeerWait[]; index: ReadonlyMap<string, RunEntry>; global: boolean; className?: string }) {
@@ -142,7 +142,7 @@ export function BehindRows({ holderId, projectId, behind, requests, waits, index
               <RunShape run={task} role="root" />
               <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
               {placed ? (
-                <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'has its own row'}</span>
+                <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'shown elsewhere on this page'}</span>
               ) : (
                 <>
                   <span className="min-w-0 md:truncate">

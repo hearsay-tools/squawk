@@ -347,6 +347,7 @@ function WaiterStop({ waiter, flow }: { waiter: FlowWaiter; flow: FlowContext })
     <div data-activity-card={waiter.task.runId} data-activity-row={waiter.task.runId} data-rung={waiter.task.rung} className="min-w-0">
       <LineText texts={lineTexts(waiter.task.runId, flow.requests, flow.index, flow.waits)} />
       <StopRow task={waiter.task} flow={flow} />
+      <div className="ml-6 empty:hidden"><SentRequests runId={waiter.task.runId} flow={flow} /></div>
     </div>
   )
 }

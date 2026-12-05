@@ -33,10 +33,11 @@ export interface FlowCard {
 }
 
 /** A task that waits behind a held row. `placed`: its full row is somewhere else, under Agents at
- *  work (`work`) or as a row of its own (`row`). */
+ *  work (`work`) or in another place on the page (`elsewhere`): its own outside row, or behind
+ *  another held row. */
 export interface BehindRecord {
   task: ActivityRun
-  placed: false | 'work' | 'row'
+  placed: false | 'work' | 'elsewhere'
 }
 
 export interface OutsideRecord {
@@ -170,10 +171,10 @@ function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<str
     const waiters = waitersBehind(holder.runId, waitersOf, graph.forest)
     const direct = waiters.length
     // A task with an open request to the holder waits for its reply, but does other things too:
-    // it keeps its own row, and the holder's list points to it.
+    // it keeps its own place, and the holder's list points to it.
     for (const sender of requestSenders(holder.runId, project, graph.roots)) {
       if (waiters.some((entry) => entry.task.runId === sender.runId)) continue
-      waiters.push({ task: sender, placed: graph.forest.has(sender.runId) ? 'work' : 'row' })
+      waiters.push({ task: sender, placed: graph.forest.has(sender.runId) ? 'work' : 'elsewhere' })
     }
     if (waiters.length > 0) behind.set(holder.runId, waiters)
     for (const waiter of waiters.slice(0, direct)) listed.add(waiter.task.runId)
