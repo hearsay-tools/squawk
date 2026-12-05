@@ -7,15 +7,14 @@ import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { currentUrl, expandRow, GITHUB, ISSUE_139, ISSUE_142, jsonResponse, renderAt, rows, stubFetch } from './github.testkit'
 
 // The GitHub list's narrows live in the URL (hearsay-tools/squawk#4390): a reload, a copied link
-// and Back keep the search text, the labels, the assignees and the board.
+// and Back keep the search text and the labels.
 
 const DATA = {
   ...GITHUB,
   viewerLogin: 'alice',
-  projects: [{ id: 'P1', title: 'Delivery', url: 'https://github.com/users/acme/projects/1' }],
   issues: [
-    { ...ISSUE_142, assignees: ['alice'], projectIds: ['P1'] },
-    { ...ISSUE_139, labels: ['bug'], assignees: ['bob'], projectIds: [] },
+    { ...ISSUE_142, assignees: ['alice'] },
+    { ...ISSUE_139, labels: ['bug'], assignees: ['bob'] },
   ],
 }
 
@@ -37,27 +36,27 @@ afterEach(() => {
 describe('GitHub filters in the URL', () => {
   it('applies every narrow a reloaded URL carries and shows it in the controls', async () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
-    renderAt('/github?q=login&label=bug&label=auth&assignee=alice&board=P1')
+    renderAt('/github?q=login&label=bug&label=auth')
     await waitFor(() => expect(listed()).toEqual(['142']))
     expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search issues' }).value).toBe('login')
     expect(screen.getByRole('button', { name: 'Labels · 2' })).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Assigned to me' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('combobox', { name: 'Project board' }).getAttribute('data-value')).toBe('P1')
   })
 
   it('writes each control to the URL and Clear filters removes them all', async () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
-    renderAt('/github?filter=all')
-    fireEvent.click(await screen.findByRole('button', { name: 'Assigned to me' }))
-    await waitFor(() => expect(query().getAll('assignee')).toEqual(['alice']))
+    renderAt('/github?filter=assigned')
+    fireEvent.click(await screen.findByRole('button', { name: 'Labels' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'bug' }))
+    await waitFor(() => expect(query().getAll('label')).toEqual(['bug']))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search issues' }), { target: { value: ' session ' } })
     // bound: the search box writes `q` after its 250 ms pause
     await waitFor(() => expect(query().get('q')).toBe('session'), { timeout: 2000 })
     expect(listed()).toEqual(['142'])
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    await waitFor(() => expect(currentUrl()).toBe('/github?filter=all'))
+    // The narrows go; the sidebar filter is the list on screen and stays.
+    await waitFor(() => expect(currentUrl()).toBe('/github?filter=assigned'))
     expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search issues' }).value).toBe('')
-    await waitFor(() => expect(listed()).toHaveLength(2))
+    await waitFor(() => expect(listed()).toEqual(['142']))
   })
 
   it('replaces the search text when the URL changes from outside the box', async () => {
@@ -73,15 +72,15 @@ describe('GitHub filters in the URL', () => {
 
   it('carries the narrows into the detail and Back links, and drops them on the tab links', async () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
-    renderAt('/github?filter=all&label=bug&board=P1')
+    renderAt('/github?filter=all&label=auth')
     await waitFor(() => expect(listed()).toEqual(['142']))
     const summary = await expandRow('142')
     expect(summary.querySelector('[data-action="gh-row-open"]')?.getAttribute('href'))
-      .toBe('/github/issues/142?filter=all&label=bug&board=P1')
+      .toBe('/github/issues/142?filter=all&label=auth')
     expect(screen.getByRole('link', { name: /Pull requests ·/ }).getAttribute('href')).toBe('/github/prs')
     fireEvent.click(summary.querySelector<HTMLElement>('[data-action="gh-row-open"]')!)
     await waitFor(() => expect(document.querySelector('[data-slot="gh-back"]')?.getAttribute('href'))
-      .toBe('/github?filter=all&label=bug&board=P1'))
+      .toBe('/github?filter=all&label=auth'))
   })
 
   it('drops a search write still waiting when the user leaves for the other tab', async () => {
@@ -111,11 +110,11 @@ describe('GitHub filters in the URL', () => {
     expect(currentUrl()).toBe('/github')
   })
 
-  it('keeps the board in the URL while GitHub is unavailable', async () => {
+  it('keeps the narrows in the URL while GitHub is unavailable', async () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ available: false, reason: 'gh is offline', issues: [], prs: [] }) })
-    renderAt('/github?board=P1')
+    renderAt('/github?label=bug')
     await screen.findByText('GitHub is unavailable here')
-    expect(currentUrl()).toBe('/github?board=P1')
+    expect(currentUrl()).toBe('/github?label=bug')
   })
 
   it.each([
@@ -132,12 +131,5 @@ describe('GitHub filters in the URL', () => {
     }
     await waitFor(() => expect(currentUrl()).toBe('/github?filter=all'))
     expect(document.querySelector('[data-slot="gh-tabs"]')).not.toBeNull()
-  })
-
-  it('drops a board the payload no longer links from the URL', async () => {
-    stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
-    renderAt('/github?board=GONE&label=bug')
-    await waitFor(() => expect(currentUrl()).toBe('/github?label=bug'))
-    expect(listed()).toEqual(['142', '139'])
   })
 })

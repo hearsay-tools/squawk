@@ -116,6 +116,13 @@ function renderView(
   }
 }
 
+/** A phone viewport: no media query matches. The phone header measures itself, and jsdom has
+ *  no ResizeObserver. */
+function phone() {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }))
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+}
+
 const run = (status: RunStatus, extra: Partial<ApiRun> = {}): ApiRun =>
   ({
     finishBlocked: null,
@@ -168,6 +175,7 @@ describe('ThreadView', () => {
   })
 
   it('an issue-subject closed run links its DISCOVERED issue URL, never the incidental PR (#526)', () => {
+    phone()
     const issueRun = run('done', {
       markerRefs: { issue: 524 },
       referencedIssueUrl: 'https://github.com/o/r/issues/524',
@@ -176,10 +184,10 @@ describe('ThreadView', () => {
     })
     renderView(<ThreadView run={issueRun} thread={reduceThread([line(1, 'done')])} />)
 
-    const issueLink = document.querySelector('[data-slot="issue-link"]')
-    expect(issueLink?.getAttribute('href')).toBe('https://github.com/o/r/issues/524')
-    // Defect B: the incidental PR is not linked in the footer.
-    expect(document.querySelector('[data-slot="thread-footer"] [data-slot="pr-link"]')).toBeNull()
+    const dock = document.querySelector('[data-slot="dock-references"]')
+    expect(dock?.querySelector('[data-slot="issue-chip"]')?.getAttribute('href')).toBe('https://github.com/o/r/issues/524')
+    // Defect B: the incidental PR is not linked above the composer.
+    expect(dock?.querySelector('[data-slot="pr-chip"]')).toBeNull()
   })
 
   it('renders the task as the leading user bubble and the v1 reply as another', () => {
@@ -890,9 +898,10 @@ describe('ThreadView', () => {
     expect(document.querySelector('[data-slot="queued-hint"]')).toBeNull()
   })
 
-  it('done → the closed footer; failed → the danger footer carrying the run error', () => {
+  it('done → no footer and no empty dock line; failed → the danger footer carrying the run error', () => {
     renderView(<ThreadView run={run('done')} thread={reduceThread(EVENTS)} />)
-    expect(document.querySelector('[data-slot="thread-footer"]')?.textContent).toBe('Session closed')
+    expect(document.querySelector('[data-slot="thread-footer"]')).toBeNull()
+    expect(document.querySelector('[data-slot="dock-references"]')).toBeNull()
     cleanup()
 
     renderView(<ThreadView run={run('failed', { error: 'checks failed' })} thread={reduceThread(EVENTS)} />)
@@ -903,11 +912,12 @@ describe('ThreadView', () => {
   /**
    * #526 at the surface the user actually reported: run `6ab44452` (`om-prepare-issue`) created
    * issue #524, declared `CEZ:ISSUE` and no `CEZ:PR`, and had one incidental PR (#454) scraped
-   * out of its duplicate-search output. The footer linked #454 and never linked #524. Asserting
+   * out of its duplicate-search output. The session linked #454 and never linked #524. Asserting
    * on the rendered anchors — not just the helpers — is what makes deleting or miswiring the
    * JSX fail.
    */
   it('an issue-subject closed run SYNTHESIZES its issue link from the project repo (#526)', async () => {
+    phone()
     renderView(
       <ThreadView
         run={run('done', {
@@ -921,15 +931,15 @@ describe('ThreadView', () => {
       undefined,
       { repo: { root: '/repo', branch: 'main', remote: 'git@github.com:open-mercato/cezar.git' } },
     )
+    // Before health arrives the chip is a bare number; the project's repository makes it a link.
     await waitFor(() => {
-      expect(document.querySelector('[data-slot="issue-link"]')).not.toBeNull()
+      expect(document.querySelector('[data-slot="dock-references"] [data-slot="issue-chip"]')?.getAttribute('href')).toBe(
+        'https://github.com/open-mercato/cezar/issues/524',
+      )
     })
-    const footer = document.querySelector('[data-slot="thread-footer"]')
-    expect(footer?.querySelector('[data-slot="issue-link"]')?.getAttribute('href')).toBe(
-      'https://github.com/open-mercato/cezar/issues/524',
-    )
-    expect(footer?.querySelector('[data-slot="issue-link"]')?.textContent).toContain('Issue')
-    expect(footer?.querySelector('[data-slot="pr-link"]')).toBeNull()
+    const dock = document.querySelector('[data-slot="dock-references"]')
+    expect(dock?.querySelector('[data-slot="issue-chip"]')?.textContent).toContain('#524')
+    expect(dock?.querySelector('[data-slot="pr-chip"]')).toBeNull()
   })
 
   /**
@@ -939,6 +949,7 @@ describe('ThreadView', () => {
    * repository, which is #526's defect wearing a different hat.
    */
   it('a task in a non-boot project synthesizes no issue link — health names the wrong repo (#526)', async () => {
+    phone()
     const issueRun = run('done', { markerRefs: { issue: 524 } })
     const health = {
       bootProject: 'cezar',
@@ -948,9 +959,7 @@ describe('ThreadView', () => {
     // Control — unscoped IS the boot project, so health's remote really is this task's repo.
     renderView(<ThreadView run={issueRun} thread={reduceThread(EVENTS)} />, undefined, health)
     await waitFor(() => {
-      expect(document.querySelector('[data-slot="issue-link"]')?.getAttribute('href')).toBe(
-        'https://github.com/open-mercato/cezar/issues/524',
-      )
+      expect(document.querySelector('[data-slot="dock-references"] [data-slot="issue-chip"]')?.textContent).toContain('#524')
     })
     cleanup()
 
@@ -964,10 +973,11 @@ describe('ThreadView', () => {
     )
     // Health HAS arrived under this scope — the missing link is a refusal, not a slow render.
     await waitFor(() => expect(queryClient.getQueryData(queryKeys.health)).toBeDefined())
-    expect(document.querySelector('[data-slot="issue-link"]')).toBeNull()
+    expect(document.querySelector('[data-slot="dock-references"] [data-slot="issue-chip"]')).toBeNull()
   })
 
   it('a PR-subject closed run still gets its PR link and no invented issue link (#526)', () => {
+    phone()
     renderView(
       <ThreadView
         run={run('done', { pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/900' })}
@@ -976,11 +986,63 @@ describe('ThreadView', () => {
       undefined,
       { repo: { root: '/repo', branch: 'main', remote: 'git@github.com:open-mercato/cezar.git' } },
     )
-    const footer = document.querySelector('[data-slot="thread-footer"]')
-    expect(footer?.querySelector('[data-slot="pr-link"]')?.getAttribute('href')).toBe(
-      'https://github.com/open-mercato/cezar/pull/900',
+    const dock = document.querySelector('[data-slot="dock-references"]')
+    expect(dock?.querySelector('[data-slot="pr-chip"]')?.textContent).toContain('#900')
+    expect(dock?.querySelector('[data-slot="pr-chip"]')?.getAttribute('href')).toBe('https://github.com/open-mercato/cezar/pull/900')
+    expect(dock?.querySelector('[data-slot="issue-chip"]')).toBeNull()
+  })
+
+  it('a PR known only by a URL without a number keeps a PR chip above the composer', () => {
+    phone()
+    renderView(
+      <ThreadView
+        run={run('done', { pullRequestUrl: 'https://forge.example/o/r/merge/abc' })}
+        thread={reduceThread(EVENTS)}
+      />,
     )
-    expect(footer?.querySelector('[data-slot="issue-link"]')).toBeNull()
+    expect(document.querySelector('[data-slot="dock-references"] [data-slot="pr-chip"]')?.getAttribute('href')).toBe(
+      'https://forge.example/o/r/merge/abc',
+    )
+  })
+
+  it('desktop shows only another repository\'s references above the composer: the tab strip has the rest', async () => {
+    const health = { repo: { root: '/repo', branch: 'main', remote: 'git@github.com:open-mercato/cezar.git' } }
+    const { queryClient } = renderView(
+      <ThreadView
+        run={run('done', { pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/900' })}
+        thread={reduceThread(EVENTS)}
+      />,
+      undefined,
+      health,
+    )
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.health)).toBeDefined())
+    expect(document.querySelector('[data-slot="dock-references"]')).toBeNull()
+    cleanup()
+
+    renderView(
+      <ThreadView
+        run={run('done', { pullRequestUrl: 'https://github.com/other/repo/pull/7' })}
+        thread={reduceThread(EVENTS)}
+      />,
+      undefined,
+      health,
+    )
+    await waitFor(() => {
+      expect(document.querySelector('[data-slot="dock-references"] [data-slot="pr-chip"]')?.getAttribute('href')).toBe(
+        'https://github.com/other/repo/pull/7',
+      )
+    })
+  })
+
+  it('a running phone session shows no references above the composer', () => {
+    phone()
+    renderView(
+      <ThreadView
+        run={run('running', { pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/900' })}
+        thread={reduceThread(EVENTS)}
+      />,
+    )
+    expect(document.querySelector('[data-slot="dock-references"]')).toBeNull()
   })
 
   it('running → no footer (the stream itself is the status), and no invented empty state', () => {
@@ -2221,7 +2283,7 @@ describe('folded provider failure in thread (hearsay-tools/squawk#4018)', () => 
     expect(document.querySelector('[data-slot="assistant-message"]')).toBeNull()
     // Run and session status still show failed.
     expect(document.querySelector('[data-slot="pill"]')?.textContent?.toLowerCase()).toContain('failed')
-    expect(document.querySelector('[data-slot="thread-footer"]')?.textContent).toBe('Session failed')
+    expect(document.querySelector('[data-slot="thread-footer"]')).toBeNull()
 
     // Expanding details makes the other folded sources reachable from the single failure entry.
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))

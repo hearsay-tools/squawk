@@ -2,7 +2,7 @@ import './github-layout.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
-import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { Navigate } from '@/lib/project-router'
@@ -28,7 +28,6 @@ import { cn } from '@/lib/utils'
 import { useAutomationsAvailable } from '@/lib/capabilities'
 
 import { IssueLinkedTasks } from './issue-linked-tasks'
-import { IssueFilters } from './issue-filters'
 import { allLabels, labelDotStyle } from './github-filter'
 import { GithubFilterScreen } from './github-filter-screen'
 import { GithubLoading } from './github-loading'
@@ -127,8 +126,8 @@ export function GithubRoute({
   // The list state, each hook reading what the ones above it derived. Every one of them must sit
   // ABOVE the early returns, so the open set is derived from the payload rather than from the
   // post-filter rows, and each request and effect keeps its place.
-  const filters = useGithubListFilters(view, gh, filterParam)
-  const sidebar = useGithubSidebarFilter(view, gh, filterParam, filters.isAssignedFilter)
+  const filters = useGithubListFilters(filterParam)
+  const sidebar = useGithubSidebarFilter(view, gh, filterParam)
   const search = useGithubCrossStateSearch(view, gh, filters, sidebar)
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
   const exact = useExactGithubItem(view, gh, selection.selectedNumber, sidebar, selection.remoteDetail)
@@ -258,14 +257,7 @@ export function GithubRoute({
     >
       <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
         <GithubTabs view={view} isDesktop={isDesktop} gh={gh} onSaveView={saveGithubView} />
-        <GithubFilterToolbar
-          view={view}
-          gh={gh}
-          filters={filters}
-          labelOptions={labelOptions}
-          labelColors={labelColors}
-          searchPayload={search.searchPayload}
-        />
+        <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
       </header>
       <GithubListPane
         view={view}
@@ -458,17 +450,19 @@ function GithubUnavailable({ reason, refreshing, onRetry }: {
   )
 }
 
-/** The Issues / Pull requests tabs with their open totals. */
+/** The Issues / Pull requests tabs with their open totals. Desktop only: a phone changes the list
+ *  on the filter screen, which holds both groups, and its header names the list, so the tabs
+ *  would be a second place for the same choice. */
 function GithubTabs({ view, isDesktop, gh, onSaveView }: {
   view: GithubView
   isDesktop: boolean
   gh: GithubData
   onSaveView: (next: GithubView) => void
 }) {
+  if (!isDesktop) return null
   return (
     <div data-slot="gh-tabs" className="flex min-h-tap flex-wrap items-center gap-3">
-      {/* On a phone the bare `/github` is the filter screen, so the Issues tab names `all`. */}
-      <TabLink to={isDesktop ? '/github' : '/github?filter=all'} active={view === 'issues'} onClick={() => onSaveView('issues')}>
+      <TabLink to="/github" active={view === 'issues'} onClick={() => onSaveView('issues')}>
         Issues · {gh.issuesTotal ?? gh.issues.length}
       </TabLink>
       <TabLink to="/github/prs" active={view === 'prs'} onClick={() => onSaveView('prs')}>
@@ -478,18 +472,17 @@ function GithubTabs({ view, isDesktop, gh, onSaveView }: {
   )
 }
 
-/** The search box and the label, assignee and board narrows. */
-function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, searchPayload }: {
+/** The search box and the label narrow, on one line at every width: two controls cannot
+ *  overflow a phone. Clear filters joins them only while a narrow is on. */
+function GithubFilterToolbar({ view, filters, labelOptions, labelColors }: {
   view: GithubView
-  gh: GithubData
   filters: GithubListFilters
   labelOptions: readonly string[]
   labelColors: Record<string, string>
-  searchPayload: GithubSearchData | null
 }) {
   return (
-    <div data-slot="gh-filter-toolbar" className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-0 basis-full md:flex-1 md:basis-auto">
+    <div data-slot="gh-filter-toolbar" className="flex items-center gap-2">
+      <div className="relative min-w-0 flex-1">
         <SearchIcon size={16}
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -504,30 +497,24 @@ function GithubFilterToolbar({ view, gh, filters, labelOptions, labelColors, sea
           className="min-h-tap w-full rounded-md border border-card-edge bg-card shadow-card py-1 pr-2.5 pl-8 text-[13px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
       </div>
-      {/* On a phone the narrows are one row that scrolls sideways, so the list starts right under
-          the search box. The padding keeps the focus rings inside the scroller. */}
-      <div
-        data-slot="gh-filter-narrows"
-        className="flex items-center gap-2 max-md:-m-1 max-md:min-w-0 max-md:basis-[calc(100%+0.5rem)] max-md:overflow-x-auto max-md:p-1 max-md:[scrollbar-width:none] md:contents"
+      <LabelFilter
+        options={labelOptions}
+        colors={labelColors}
+        selected={filters.labelFilter}
+        onChange={filters.setLabelFilter}
+      />
+      {/* A phone has no room for the words beside the search box, so it draws the cross alone and
+          only while there is a narrow to clear; a desktop keeps the disabled button in place. */}
+      <button
+        type="button"
+        disabled={!filters.narrowing}
+        data-slot="gh-clear-filters"
+        className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-40 max-md:px-0 max-md:disabled:hidden"
+        onClick={filters.clearFilters}
       >
-        <LabelFilter
-          options={labelOptions}
-          colors={labelColors}
-          selected={filters.labelFilter}
-          onChange={filters.setLabelFilter}
-        />
-        {view === 'issues' ? <IssueFilters data={{ ...gh, issues: [...gh.issues, ...(searchPayload?.items ?? [])] }} assignees={filters.effectiveAssignees} projectId={filters.activeProject}
-          onAssigneesChange={filters.changeAssignees} onProjectChange={filters.setProjectFilter} /> : null}
-        <button
-          type="button"
-          disabled={!filters.filtering}
-          data-slot="gh-clear-filters"
-          className="min-h-tap min-w-tap rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-40 max-md:shrink-0 max-md:disabled:hidden"
-          onClick={filters.clearFilters}
-        >
-          Clear filters
-        </button>
-      </div>
+        <XIcon size={16} aria-hidden="true" className="size-4 md:hidden" />
+        <span className="max-md:sr-only">Clear filters</span>
+      </button>
     </div>
   )
 }

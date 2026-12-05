@@ -26,10 +26,10 @@ export function filterGithubItems(
   opts: {
     query?: string
     labels?: readonly string[]
+    /** The GitHub sidebar's predicates (#622): assignee logins (any of them), author login, and
+     *  number sets for the task join and the search-backed PR filters. An empty `includeNumbers`
+     *  is an answer ("nothing"), not absence. */
     assignees?: readonly string[]
-    projectId?: string | undefined
-    /** The GitHub sidebar's predicates (#622): author login, and number sets for the task join and
-     *  the search-backed PR filters. An empty `includeNumbers` is an answer ("nothing"), not absence. */
     author?: string
     includeNumbers?: ReadonlySet<number>
     excludeNumbers?: ReadonlySet<number>
@@ -45,7 +45,6 @@ export function filterGithubItems(
     if (opts.author !== undefined && item.author.toLowerCase() !== opts.author.toLowerCase()) return false
     if (opts.includeNumbers && !opts.includeNumbers.has(item.number)) return false
     if (opts.excludeNumbers?.has(item.number)) return false
-    if (opts.projectId && item.projectIds !== undefined && !item.projectIds.includes(opts.projectId)) return false
     if (query === '') return true
     if (idOnly) return String(item.number).includes(numeric)
     const haystack = `#${item.number} ${item.title} ${item.author} ${item.body ?? ''}`.toLowerCase()

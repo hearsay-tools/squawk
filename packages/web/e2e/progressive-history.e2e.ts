@@ -9,7 +9,7 @@ import { seedRuns, recordedRun } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
-import { largeThreadEvents } from './fixtures/make-large-thread'
+import { largeThreadEvents, LARGE_THREAD_TAIL } from './fixtures/make-large-thread'
 import recordJson from './fixtures/thread-run.record.json'
 import { waitForStatus } from './poll'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -446,7 +446,7 @@ describe('progressive long-session history', () => {
       `(() => { const m = document.querySelector('[data-slot="thread-transcript"]'); return Math.abs(m.scrollHeight - m.clientHeight - m.scrollTop) < 2 })()`,
     )
     browser.waitForFunction(`document.querySelector('[data-slot="jump-to-latest"]') === null`)
-    expect(browser.evaluate(`document.body.textContent.includes('goal achieved — session closed')`)).toBe(true)
+    expect(browser.evaluate(`document.body.textContent.includes(${JSON.stringify(LARGE_THREAD_TAIL)})`)).toBe(true)
   })
 
   it('switches between cached and live-tail threads without a near-zero destination frame', () => {

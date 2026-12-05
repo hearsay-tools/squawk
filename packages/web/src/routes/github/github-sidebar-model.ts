@@ -57,8 +57,8 @@ export function parseGithubFilter(view: GithubListView, raw: string | null): Git
 }
 
 /** The list narrows the URL carries beside `?filter=` (hearsay-tools/squawk#4390): the search
- *  text, each label, each assignee and the board. A reload or a copied link keeps them. */
-export const GITHUB_NARROW_KEYS = ['q', 'label', 'assignee', 'board'] as const
+ *  text and each label. A reload or a copied link keeps them. */
+export const GITHUB_NARROW_KEYS = ['q', 'label'] as const
 
 /** The URL's narrows as a query string, for links that stay on the same list. Empty values drop. */
 export function githubListNarrows(params: URLSearchParams): string {

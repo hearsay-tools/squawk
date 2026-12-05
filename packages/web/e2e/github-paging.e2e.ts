@@ -91,8 +91,8 @@ describe('GitHub list paging (#1183)', () => {
       (value) => Boolean(value?.owner && value.last),
       { failure: `row #${LAST} never mounted while scrolling ${owner}` },
     )
-    // The tab names the repository's exact total, not the loaded rows.
-    expect(sample.label).toBe(`Issues · ${TOTAL}`)
+    // The desktop tab names the repository's exact total, not the loaded rows; a phone list has no tabs.
+    expect(sample.label).toBe(viewport === PHONE ? null : `Issues · ${TOTAL}`)
     // The virtualizer keeps only a window of rows in the DOM.
     expect(sample.mounted).toBeLessThan(TOTAL)
   }, 60_000)
