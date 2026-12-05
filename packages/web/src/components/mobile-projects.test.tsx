@@ -130,10 +130,15 @@ describe('mobile top bar', () => {
     const button = menuButton()
     expect(button.getAttribute('aria-label')).toBe('Open projects. Elsewhere: 1 needs you, 1 failed, 2 working, 1 finished')
     expect(badge(button)).toEqual(['amber:1', 'dot:red'])
-    // Counter at the top-right and dot below it: both on the right, clear of the menu icon at
-    // the left. The offsets and the 64x44 button, under every density, resolve in mobile-projects.e2e.ts.
-    expect(button.querySelector('[data-slot="attention-count"]')?.className).toContain('right-[4px]')
-    expect(button.querySelector('[data-slot="attention-dot"]')?.className).toContain('right-[8px]')
+    // Both parts hang on the menu icon itself, not on a wide button's far edge, so they cannot
+    // float toward the project avatar (hearsay-tools/squawk#4945). The geometry, under every
+    // density, resolves in mobile-projects.e2e.ts.
+    const icon = button.querySelector('[data-slot="mobile-menu-icon"]') as HTMLElement
+    expect(icon.querySelector('svg')).not.toBeNull()
+    expect(icon.querySelector('[data-slot="attention-count"]')?.className).toContain('-right-[20px]')
+    expect(icon.querySelector('[data-slot="attention-dot"]')?.className).toContain('-right-[13px]')
+    expect(button.className.split(' ')).toContain('w-[44px]')
+    expect(button.className).not.toContain('w-[64px]')
   })
 
   it('caps the menu button counter at 9+', () => {

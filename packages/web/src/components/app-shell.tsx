@@ -882,12 +882,15 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
             variant="ghost"
             aria-label={menuButtonLabel(elsewhere)}
             onClick={(event) => onTrigger(event.currentTarget)}
-            // 64×44: the icon at the left, the other projects' badge on the right like a small
-            // rail mark. 44px tall is the minimum touch target.
-            className="relative w-[64px] shrink-0 justify-start rounded-md p-0 pl-[10px] text-foreground"
+            // 44 wide, and 44 tall on touch (the touch-target floor), down from 64: the icon at
+            // the left and the other projects' badge right against its edge, so the badge reads as
+            // the icon's and no longer floats toward the project avatar (hearsay-tools/squawk#4945).
+            className="w-[44px] shrink-0 justify-start rounded-md p-0 pl-[4px] text-foreground"
           >
-            <MenuIcon className="size-[20px]" aria-hidden="true" />
-            <MenuButtonBadge elsewhere={elsewhere} />
+            <span data-slot="mobile-menu-icon" className="relative flex">
+              <MenuIcon className="size-[20px]" aria-hidden="true" />
+              <MenuButtonBadge elsewhere={elsewhere} />
+            </span>
           </Button>
         </SheetTrigger>
         {workspace ? (
