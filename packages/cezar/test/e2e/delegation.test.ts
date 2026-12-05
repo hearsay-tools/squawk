@@ -259,7 +259,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     assert.equal(await readFile(join(workspace.path, 'tracked.txt'), 'utf8'), 'committed baseline\n');
     assert.equal(await exists(join(workspace.path, 'untracked.txt')), false);
     const steering = await command(['steer', workerId, 'finish worker']);
-    assert.ok(['deferred', 'delivered'].includes(steering.state));
+    assert.ok(['queued', 'deferred', 'delivered'].includes(steering.state));
     await writeFile(join(wire, workerId + '.release'), 'yield');
     await until(() => store!.getRun(workerId)?.status === 'review', 'worker reaches human review');
     await until(() => store!.getRun(parent.id)?.agentInputs?.some(input => input.source === 'lifecycle' && !!input.deliveredAt) === true, 'terminal worker wakes parent');

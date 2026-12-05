@@ -31,6 +31,7 @@ import {
   workerWaitResultSchema,
 } from '@open-mercato/cezar-contract/delegation';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { completionWaitEntry, workerCompletionWaitProjection } from '@open-mercato/cezar-contract/waits';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { CoreSessionController, type SessionProject, type SessionRunManager } from '../core/session-controller.ts';
@@ -42,8 +43,6 @@ import { registeredTaskSpawnWorkspaces, taskSpawnGatesSealed } from '../core/tas
 import { coreWorkerWorkspacePort } from '../workspaces/core-workspace-port.testkit.ts';
 import { discoveredRunners, type HostDiscovery } from '../discovery/choices.ts';
 import { workerDestroyView, workerObservation } from '../runs/delegation-state.ts';
-import { openWaits } from '../workflows/waits.ts';
-import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { familyRecordOf } from '../runs/task-rights.ts';
 import type { FakeRunManager } from './fake-run-manager.testkit.ts';
 import type { Home } from '../home/home.ts';
@@ -305,13 +304,9 @@ export class TaskSessionClient {
     const record = project.store.getRun(workerId)!;
     const obs = workerObservation(record, project.store.taskExecutions.readTaskExecution(workerId));
     const hold = usageLimitHoldOf(record);
-    const openCompletion = openWaits(record).find(entry => entry.via === 'completion');
-    const completionWait = openCompletion ? {
-      id: openCompletion.id,
-      kind: openCompletion.kind,
-      workerIds: WAIT_KINDS.task?.is(openCompletion) ? openCompletion.ids : [],
-      requestIds: WAIT_KINDS.request?.is(openCompletion) ? openCompletion.requestIds : [],
-    } : undefined;
+    const parent = project.store.getRun(caller.runId);
+    const completion = parent ? completionWaitEntry(parent.waits, workerId) : undefined;
+    const completionWait = completion && parent ? workerCompletionWaitProjection(completion, parent) : undefined;
     const d = record.delegation?.role === 'worker' ? record.delegation : undefined;
     const destroy = workerDestroyView(record);
     const inputs = d?.context?.inputs ?? [];

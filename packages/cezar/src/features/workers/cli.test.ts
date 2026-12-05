@@ -552,6 +552,22 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ text: 'Fix the result' });
     expect(json()).toMatchObject({ code: 'incompatible_state' });
   });
+  it('surfaces a foreign-ownership 409 refusal on worker destroy instead of unavailable_transport', async () => {
+    const workerId = randomUUID();
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({ code: 'incompatible_state', error: 'Run is owned by another Squawk process' }),
+      { status: 409, headers: { 'content-type': 'application/json' } },
+    ));
+    expect(await runWorkerCommand(['destroy', workerId], env)).toBe(1);
+    expect(json()).toEqual({ code: 'incompatible_state', error: 'Run is owned by another Squawk process' });
+    fetchMock.mockResolvedValueOnce(new Response(
+      JSON.stringify({ id: workerId, state: 'incomplete', removedWorktree: false, removedHistory: false, remaining: ['worktree'], error: 'busy' }),
+      { status: 409, headers: { 'content-type': 'application/json' } },
+    ));
+    expect(await runWorkerCommand(['destroy', workerId], env)).toBe(1);
+    expect(json()).toMatchObject({ id: workerId, state: 'incomplete', remaining: ['worktree'] });
+  });
   it('routes both request wait forms through the real private wait endpoint', async () => {
     const requestId = randomUUID();
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({

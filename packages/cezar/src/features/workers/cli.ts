@@ -486,9 +486,12 @@ async function executeWorkerRequest(
     }
     const data = await boundedJson(response);
     if (operation === 'destroy' && response.status === 409) {
-      const { output, exitCode } = spec.transform(data, 409);
-      print(output);
-      return exitCode;
+      const removed = taskRemoveResultSchema.safeParse(data);
+      const legacy = removed.success ? undefined : workerDestroyResultSchema.safeParse(data);
+      if (removed.success || legacy?.success) {
+        print(removed.success ? removed.data : legacy!.data);
+        return 1;
+      }
     }
     if (!response.ok) {
       print(delegationErrorResponseSchema.parse(data));
