@@ -7,10 +7,10 @@ import { Link } from '@/lib/project-router'
 import { activityPath } from './activity-route'
 
 /**
- * The row above an agent inside the Activity tab (hearsay-tools/squawk#4712, frames G2 and G3 of
- * the task-page spec): `Activity` back to the list, the agent's name and its state, and an
+ * The row above an agent inside the Overview tab (hearsay-tools/squawk#4712, frames G2 and G3 of
+ * the task-page spec): `Overview` back to the list, the agent's name and its state, and an
  * optional action at the end (a supervised task's `Open task`). The browser's Back does the same
- * as `Activity`, because the agent has its own route.
+ * as `Overview`, because the agent has its own route.
  */
 export function ActivityBackRow({ runId, icon, name, state, action }: {
   runId: string
@@ -25,7 +25,7 @@ export function ActivityBackRow({ runId, icon, name, state, action }: {
       <Button asChild variant="ghost" size="sm" className="shrink-0">
         <Link to={activityPath(runId)} data-slot="activity-back">
           <ArrowLeftIcon size={16} aria-hidden="true" />
-          Activity
+          Overview
         </Link>
       </Button>
       {/* In a narrow pane or on a phone the state moves under the name before the name truncates. */}

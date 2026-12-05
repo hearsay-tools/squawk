@@ -104,10 +104,10 @@ describe('PreviewSplit panes (hearsay-tools/squawk#4695)', () => {
     expect(screen.getByRole('separator', { name })).toBeTruthy()
   })
 
-  it('names the divider after the Activity side tab, apart from Changes and Preview (hearsay-tools/squawk#4726)', () => {
-    render(<Split kind="activity" pane={<p>activity pane</p>} />)
-    expect(screen.getByText('activity pane').closest('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('activity')
-    expect(screen.getByRole('separator', { name: 'Resize activity' })).toBeTruthy()
+  it('names the divider after the Overview side tab, apart from Changes and Preview (hearsay-tools/squawk#4726)', () => {
+    render(<Split kind="overview" pane={<p>overview pane</p>} />)
+    expect(screen.getByText('overview pane').closest('[data-slot="preview-pane"]')?.getAttribute('data-kind')).toBe('overview')
+    expect(screen.getByRole('separator', { name: 'Resize overview' })).toBeTruthy()
   })
 
   it.each([

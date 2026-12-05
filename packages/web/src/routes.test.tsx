@@ -290,11 +290,11 @@ describe('scoped route map (/p/:projectId)', () => {
     expect(screen.queryByRole('heading', { name: 'Loading task…' })).toBeNull()
   })
 
-  // hearsay-tools/squawk#4726: the Activity tab owns every sub-path, so slices 8 and 9 add their
+  // hearsay-tools/squawk#4726: the Overview tab owns every sub-path, so slices 8 and 9 add their
   // agent views without a route of their own.
-  it('the Activity tab route accepts sub-paths', () => {
-    for (const path of ['/tasks/abc123/activity', '/tasks/abc123/activity/agent/x', '/tasks/abc123/activity/worker/w1']) {
-      expect(matchProjectRoute(`/p/${BOOT}${path}`)?.pattern).toBe('/tasks/:id/activity/*')
+  it('the Overview tab route accepts sub-paths', () => {
+    for (const path of ['/tasks/abc123/overview', '/tasks/abc123/overview/agent/x', '/tasks/abc123/overview/worker/w1']) {
+      expect(matchProjectRoute(`/p/${BOOT}${path}`)?.pattern).toBe('/tasks/:id/overview/*')
     }
   })
 

@@ -64,7 +64,7 @@ function setup(initial: WorkerInspection[], destroyResponse: (workerId: string) 
   render(
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="sample">
-        <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}/activity`]}>
+        <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}/overview`]}>
           <Roster run={rootOf(initial)} />
         </MemoryRouter>
       </ProjectScopeProvider>

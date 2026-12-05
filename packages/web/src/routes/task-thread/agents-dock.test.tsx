@@ -102,11 +102,11 @@ describe('AgentList — row interaction', () => {
     expect(rows()[0]!.querySelector('a, button')).toBeNull()
   })
 
-  it("rows link to the agent's view inside Activity once a route is passed (hearsay-tools/squawk#4712)", () => {
+  it("rows link to the agent's view inside Overview once a route is passed (hearsay-tools/squawk#4712)", () => {
     const onOpen = vi.fn()
-    render(<MemoryRouter><AgentList agents={[agent({ id: 'agent 42' })]} agentHref={(id) => `/tasks/r1/activity/agent/${encodeURIComponent(id)}`} onOpen={onOpen} /></MemoryRouter>)
+    render(<MemoryRouter><AgentList agents={[agent({ id: 'agent 42' })]} agentHref={(id) => `/tasks/r1/overview/agent/${encodeURIComponent(id)}`} onOpen={onOpen} /></MemoryRouter>)
     const link = rows()[0]!.querySelector('a')!
-    expect(link.getAttribute('href')).toBe('/tasks/r1/activity/agent/agent%2042')
+    expect(link.getAttribute('href')).toBe('/tasks/r1/overview/agent/agent%2042')
     // A link to a view, not a control that opens a dialog.
     expect(link.hasAttribute('aria-haspopup')).toBe(false)
     fireEvent.click(link)

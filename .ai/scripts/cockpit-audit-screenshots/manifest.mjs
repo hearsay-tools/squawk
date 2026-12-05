@@ -94,7 +94,7 @@ export const SHOTS = Object.freeze([
   shot(44, 'global-tasks-mobile', '/tasks', 'tasks', 'dark', 'mobile', 'Global multi-project tasks list on mobile dark'),
   shot(45, 'task-thread-review-mobile', `${P}/tasks/${RUN_IDS.review}`, 'task-detail', 'dark', 'mobile', 'Review task thread with completed workflow steps on mobile dark'),
   shot(46, 'task-question-mobile', `${P}/tasks/${RUN_IDS.waiting}/question`, 'task-detail', 'dark', 'mobile', 'Task Question tab with pending human ask on mobile dark'),
-  shot(47, 'task-activity-mobile', `${P}/tasks/${RUN_IDS.parent}/activity`, 'task-detail', 'dark', 'mobile', 'Task Activity tab showing parent and worker activity on mobile dark'),
+  shot(47, 'task-activity-mobile', `${P}/tasks/${RUN_IDS.parent}/overview`, 'task-detail', 'dark', 'mobile', 'Task Overview tab showing parent and worker activity on mobile dark'),
   shot(48, 'task-files-mobile', `${P}/tasks/${RUN_IDS.review}/files?path=src/auth/token-rotation.ts`, 'task-git', 'dark', 'mobile', 'Review task file browser on mobile dark'),
   shot(49, 'task-commits-mobile', `${P}/tasks/${RUN_IDS.review}/commits`, 'task-git', 'dark', 'mobile', 'Review task commits list on mobile dark'),
   shot(50, 'activity-project-mobile', `${P}/activity`, 'activity', 'dark', 'mobile', 'Project live activity view on mobile dark'),

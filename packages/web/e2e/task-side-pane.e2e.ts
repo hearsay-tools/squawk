@@ -177,7 +177,7 @@ afterAll(async () => {
 type Page = {
   path: string
   current: string[]
-  main: 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'item' | 'report' | null
+  main: 'session' | 'overview' | 'changes' | 'commits' | 'files' | 'preview' | 'item' | 'report' | null
   side: string | null
   switch: string | null
   saved: { pane: string | null; tab: string | null }
@@ -186,7 +186,7 @@ type Page = {
 const PAGE = `(() => {
   const q = s => document.querySelector(s);
   const main = q('[data-slot="task-main"] [data-route="task-thread"]') ? 'session'
-    : q('[data-slot="task-main"] [data-route="task-activity"]') ? 'activity'
+    : q('[data-slot="task-main"] [data-route="task-overview"]') ? 'overview'
     : q('[data-slot="task-main"] [data-route="task-changes"]') ? 'changes'
     : q('[data-slot="task-main"] [data-route="task-commits"]') ? 'commits'
     : q('[data-slot="task-main"] [data-route="task-files"]') ? 'files'
@@ -214,7 +214,7 @@ const open = (id: string, width: number, saved: { pane?: string; tab?: string } 
   browser.setViewport(width, width < 768 ? 844 : 900)
   browser.goto(`${base}${path(id)}`)
   browser.evaluate(`(() => {
-    localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab'); localStorage.removeItem('cez.preview.pane-width.activity');
+    localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab'); localStorage.removeItem('cez.preview.pane-width.overview');
     ${saved.pane ? `localStorage.setItem('cez-side-pane', ${JSON.stringify(saved.pane)});` : ''}
     ${saved.tab ? `localStorage.setItem('cez-side-tab', ${JSON.stringify(saved.tab)});` : ''}
   })()`)
@@ -398,7 +398,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     const names = browser.waitForValue<string[] | null>(`(() => { const links = [...document.querySelectorAll('[data-slot="run-tabs"] > a')]; return links.length ? links.map(a => a.getAttribute('aria-label') ?? a.textContent.trim()) : null })()`,
       // The report's tab joins when the task's report list has loaded.
       value => value?.length === 7)
-    expect(names).toEqual(['Session', 'Activity', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173', expect.stringMatching(/^Report/)])
+    expect(names).toEqual(['Session', 'Overview', expect.stringMatching(/^Changes/), 'Commits', 'Files', 'Preview :5173', expect.stringMatching(/^Report/)])
     // On Session the pill opens the popover.
     expect(pill('trigger')).toBe('trigger')
     popoverOpens()
@@ -407,14 +407,14 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'changes', side: null, switch: 'false', saved: { pane: null, tab: null } })
     expect(pill('trigger')).toBe('trigger')
     popoverOpens()
-    browser.click(tab(WALK, 'activity'))
-    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    browser.click(tab(WALK, 'overview'))
+    expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'overview', side: null, switch: 'false', saved: { pane: null, tab: null } })
     expect(pill('chip')).toBe('chip')
     expect(browser.waitForValue(`document.querySelector('[data-slot="activity-page"] [data-slot="run-activity-dock"][data-presentation="board"]') !== null`)).toBe(true)
     shoot('activity-page-1440')
     // A sub-path is the Activity tab with its list.
-    browser.goto(`${base}${path(WALK, 'activity/agent/x')}`)
-    expectPage({ path: path(WALK, 'activity/agent/x'), current: ['activity'], main: 'activity', side: null, switch: 'false', saved: { pane: null, tab: null } })
+    browser.goto(`${base}${path(WALK, 'overview/agent/x')}`)
+    expectPage({ path: path(WALK, 'overview/agent/x'), current: ['overview'], main: 'overview', side: null, switch: 'false', saved: { pane: null, tab: null } })
   })
 
   it('shows Activity beside Session with the switch on, keeps Session mounted, and the pill is the static chip only while Activity shows', () => {
@@ -423,18 +423,18 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     markSession()
     expect(pill('trigger')).toBe('trigger')
     popoverOpens()
-    browser.click(tab(WALK, 'activity'))
-    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    browser.click(tab(WALK, 'overview'))
+    expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'session', side: 'overview', switch: 'true', saved: { pane: 'on', tab: 'overview' } })
     expect(sameSession()).toBe(true)
     expect(pill('chip')).toBe('chip')
-    expect(browser.waitForValue(`document.querySelector('[data-slot="side-pane"][data-tab="activity"]')?.hasAttribute('data-scroll-root') ?? null`)).toBe(true)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="side-pane"][data-tab="overview"]')?.hasAttribute('data-scroll-root') ?? null`)).toBe(true)
     // Activity first opens at the pane's minimum width.
-    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize activity')
+    expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-label') ?? null`)).toBe('Resize overview')
     expect(browser.waitForValue(`document.querySelector('${DIVIDER}')?.getAttribute('aria-valuenow') ?? null`)).toBe('30')
     shoot('session-and-activity-1440')
     // Session's tab shows the saved side tab, Activity.
     browser.click(tab(WALK))
-    expectPage({ path: path(WALK), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    expectPage({ path: path(WALK), current: ['overview'], main: 'session', side: 'overview', switch: 'true', saved: { pane: 'on', tab: 'overview' } })
     expect(sameSession()).toBe(true)
     browser.click(tab(WALK, 'changes'))
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
@@ -444,8 +444,8 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   })
 
   it('keeps the width of Activity apart from Changes and Preview, and across a reload', () => {
-    open(WALK, 1440, { pane: 'on', tab: 'activity' })
-    expectPage({ path: path(WALK), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    open(WALK, 1440, { pane: 'on', tab: 'overview' })
+    expectPage({ path: path(WALK), current: ['overview'], main: 'session', side: 'overview', switch: 'true', saved: { pane: 'on', tab: 'overview' } })
     const width = () => browser.waitForValue<string | null>(`document.querySelector('${DIVIDER}')?.getAttribute('aria-valuenow') ?? null`, value => value !== null)
     const start = Number(width())
     browser.evaluate(`document.querySelector('${DIVIDER}').focus()`)
@@ -458,8 +458,8 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     browser.click(tab(WALK, 'preview'))
     expectPage({ path: path(WALK, 'preview'), current: ['preview'], main: 'session', side: 'preview', switch: 'true', saved: { pane: 'on', tab: 'preview' } })
     expect(width()).toBe(changes)
-    browser.goto(`${base}${path(WALK, 'activity')}`)
-    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'session', side: 'activity', switch: 'true', saved: { pane: 'on', tab: 'activity' } })
+    browser.goto(`${base}${path(WALK, 'overview')}`)
+    expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'session', side: 'overview', switch: 'true', saved: { pane: 'on', tab: 'overview' } })
     expect(width()).toBe(String(start + 2))
     browser.click(tab(WALK, 'changes'))
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
@@ -468,12 +468,12 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
 
   it.each(['off', 'on'] as const)('a subagent row opens the agent inside Activity with the switch %s; the back row and Back return to the list (hearsay-tools/squawk#4712)', mode => {
     const on = mode === 'on'
-    open(AGENTS, 1440, on ? { pane: 'on' } : {}, 'activity')
+    open(AGENTS, 1440, on ? { pane: 'on' } : {}, 'overview')
     const list: Page = {
-      path: path(AGENTS, 'activity'), current: ['activity'], main: on ? 'session' : 'activity', side: on ? 'activity' : null,
-      switch: on ? 'true' : 'false', saved: { pane: on ? 'on' : null, tab: on ? 'activity' : null },
+      path: path(AGENTS, 'overview'), current: ['overview'], main: on ? 'session' : 'overview', side: on ? 'overview' : null,
+      switch: on ? 'true' : 'false', saved: { pane: on ? 'on' : null, tab: on ? 'overview' : null },
     }
-    const agent: Page = { ...list, path: path(AGENTS, `activity/agent/${SECOND_AGENT}`) }
+    const agent: Page = { ...list, path: path(AGENTS, `overview/agent/${SECOND_AGENT}`) }
     expectPage(list)
     if (on) markSession()
     clickSubagentRow()
@@ -495,14 +495,14 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     if (on) expect(sameSession()).toBe(true)
 
     // A refresh of the agent's route shows the same agent: the URL is its one source.
-    browser.goto(`${base}${path(AGENTS, `activity/agent/${SECOND_AGENT}`)}`)
+    browser.goto(`${base}${path(AGENTS, `overview/agent/${SECOND_AGENT}`)}`)
     expectPage(agent)
     agentShown(on ? 'side' : 'main')
   })
 
-  it('shows /tasks/:id/activity on the whole page at 1024px with the saved choice on, and no switch', () => {
-    open(WALK, 1024, { pane: 'on', tab: 'activity' }, 'activity')
-    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
+  it('shows /tasks/:id/overview on the whole page at 1024px with the saved choice on, and no switch', () => {
+    open(WALK, 1024, { pane: 'on', tab: 'overview' }, 'overview')
+    expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'overview', side: null, switch: null, saved: { pane: 'on', tab: 'overview' } })
     expect(pill('chip')).toBe('chip')
     // The lazy review strip and the Activity content, before the shot.
     browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null && document.querySelector('[data-slot="activity-page"] [data-slot="run-activity-dock"]') !== null`)
@@ -516,8 +516,8 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     browser.click('[data-slot="run-activity-trigger-mobile"]')
     browser.waitForFunction(`document.querySelector('${POPOVER}') !== null`)
     dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: '[data-slot="run-activity-trigger-mobile"]' })
-    browser.click(tab(WALK, 'activity'))
-    expectPage({ path: path(WALK, 'activity'), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: null, tab: null } })
+    browser.click(tab(WALK, 'overview'))
+    expectPage({ path: path(WALK, 'overview'), current: ['overview'], main: 'overview', side: null, switch: null, saved: { pane: null, tab: null } })
     const layout = waitForSettledSample<{ tabs: number; page: number } | null>(browser, `(() => {
       const tabs = document.querySelector('[data-slot="run-tabs"]'), page = document.querySelector('[data-slot="activity-page"]');
       if (!tabs || !page || !page.querySelector('[data-slot="run-activity-dock"]')) return null;
@@ -529,8 +529,8 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
   })
 
   it('at 390px a subagent row opens the agent as a page under the header, with the back row (hearsay-tools/squawk#4712)', () => {
-    open(AGENTS, 390, {}, 'activity')
-    const agent: Page = { path: path(AGENTS, `activity/agent/${SECOND_AGENT}`), current: ['activity'], main: 'activity', side: null, switch: null, saved: { pane: null, tab: null } }
+    open(AGENTS, 390, {}, 'overview')
+    const agent: Page = { path: path(AGENTS, `overview/agent/${SECOND_AGENT}`), current: ['overview'], main: 'overview', side: null, switch: null, saved: { pane: null, tab: null } }
     // A row is a tap target: at least 44 px tall on a phone (`touch:min-h-tap`).
     for (const height of clickSubagentRow()) expect(height).toBeGreaterThanOrEqual(44)
     expectPage(agent)
@@ -547,7 +547,7 @@ describe('the Activity tab (hearsay-tools/squawk#4726)', () => {
     settleVisual(browser, AGENT_VIEW, { idle: true })
     shoot('agent-page-390')
     browser.click('[data-slot="activity-back"]')
-    expectPage({ ...agent, path: path(AGENTS, 'activity') })
+    expectPage({ ...agent, path: path(AGENTS, 'overview') })
   })
 })
 
@@ -767,8 +767,8 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
   })
 
   it.each([1024, 390] as const)('takes the whole page at %ipx with no switch, and the saved values stay', width => {
-    open(ITEMS, width, { pane: 'on', tab: 'activity' }, `pr/${PR}`)
-    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'item', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
+    open(ITEMS, width, { pane: 'on', tab: 'overview' }, `pr/${PR}`)
+    expectPage({ path: path(ITEMS, `pr/${PR}`), current: [`pr/${PR}`], main: 'item', side: null, switch: null, saved: { pane: 'on', tab: 'overview' } })
     expect(waitItem(PR_TITLE, 'main')).toMatchObject({ place: 'main', text: true })
     if (width === 1024) {
       settleVisual(browser, '[data-route="task-github-item"]', { idle: true })
@@ -777,8 +777,8 @@ describe('a linked PR or issue (hearsay-tools/squawk#4727)', () => {
   })
 
   it.each([1024, 390] as const)('takes the whole page for the issue at %ipx with no switch, and the saved values stay', width => {
-    open(ITEMS, width, { pane: 'on', tab: 'activity' }, `issue/${ISSUE}`)
-    expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'item', side: null, switch: null, saved: { pane: 'on', tab: 'activity' } })
+    open(ITEMS, width, { pane: 'on', tab: 'overview' }, `issue/${ISSUE}`)
+    expectPage({ path: path(ITEMS, `issue/${ISSUE}`), current: [`issue/${ISSUE}`], main: 'item', side: null, switch: null, saved: { pane: 'on', tab: 'overview' } })
     expect(waitItem(ISSUE_BODY, 'main')).toMatchObject({ place: 'main', text: true })
   })
 })
