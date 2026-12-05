@@ -1,0 +1,172 @@
+import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import { jsonResponse } from '@/test/fetch-routes'
+
+import { buildFlow } from './activity-flow-model'
+import { ActivityPulse } from './activity-pulse'
+import { ActivitySupervisionView } from './activity-supervision-view'
+import { ACTIVITY_WAIT_KIND, NOW, RUN_STATUS, TOOL_STATUS, iso, project, rate, run, worker } from './activity.testkit'
+
+// Rule: docs/areas/web-ui.md § Activity view (sections by who holds the work).
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({ error: 'not found' }, 404)))
+  // jsdom has no scrollIntoView; the link rows call it.
+  Element.prototype.scrollIntoView = vi.fn()
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const peers = (...peerRunIds: string[]) => ({ kind: ACTIVITY_WAIT_KIND.peers, since: iso(-11 * 60_000), deadline: iso(600_000), detail: { peerRunIds } })
+const waiting = (runId: string, title: string, over: Partial<ActivityRun> = {}): ActivityRun => run({ runId, title, status: RUN_STATUS.waiting, rung: 'waiting-on-workers', ...over })
+
+const TASKS: ActivityRun[] = [
+  waiting('ask', 'Move plugin homes', { rung: 'needs-you', wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-60_000), detail: { reason: 'question', question: 'Move at once?' } } }),
+  waiting('docs-ask', 'Plugin loader docs', { wait: peers('ask') }),
+  waiting('pr', 'Rename the tab', { rung: 'waiting-for-ci', wait: { kind: ACTIVITY_WAIT_KIND.pr, since: iso(-26 * 60_000), deadline: iso(600_000), detail: { number: 4943, target: 'checks' } } }),
+  waiting('changelog', 'Changelog entry', { wait: peers('pr') }),
+  run({ runId: 'solo', title: 'Audit the docs', rate: rate(2, 1), tool: { title: 'npm run lint', toolKind: 'execute', status: TOOL_STATUS.running, startedAt: iso(-3_000) } }),
+  waiting('epic', 'Fix the epic', { wait: peers('coord') }),
+  waiting('coord', 'Coordinate the slices', {
+    wait: peers('wave'),
+    workers: [worker({ runId: 's3', title: 'Rename the tools' }), worker({ runId: 'old1', status: RUN_STATUS.done, rung: 'done' }), worker({ runId: 'old2', status: RUN_STATUS.failed, rung: 'failed' })],
+  }),
+  waiting('notes', 'Release notes', { wait: peers('wave') }),
+  waiting('wave', 'Test cleanup wave', { workers: Array.from({ length: 8 }, (_, at) => worker({ runId: `slice-${at}`, title: `Slice ${at}` })) }),
+]
+
+function renderView(tasks: readonly ActivityRun[] = TASKS, global = false) {
+  const projects = [project({ projectId: 'acme', name: 'acme', tasks: [...tasks] })]
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={['/activity']}>
+        <ActivityPulse flow={buildFlow(projects)} openRequests={0} inReview={0} tasksTo="/" />
+        <ActivitySupervisionView projects={projects} now={NOW} global={global} grouped={false} projectOrder={['acme']} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`) as HTMLElement
+const cardOf = (headId: string) => document.querySelector(`[data-flow-card="${headId}"]`) as HTMLElement
+const chip = (label: string) => document.querySelector(`[data-chip="${label}"]`)?.textContent
+
+describe('Activity sections', () => {
+  it('orders the sections by who holds the work and counts each in the band', () => {
+    renderView()
+    expect(Array.from(document.querySelectorAll('[data-slot="activity-stage"] > section')).map((section) => section.getAttribute('aria-label')))
+      .toEqual(['Needs your decision', 'Waiting outside', 'Agents at work'])
+    expect(chip('Needs you')).toBe('1Needs you1 task waits behind')
+    expect(chip('Waiting outside')).toBe('1Waiting outside')
+    // The solo task, the coordinator's one live worker and the wave's eight.
+    expect(chip('Agents working')).toBe('10Agents workingon 3 lines of work')
+    expect(slot('activity-working-count').textContent).toBe('10')
+    expect(within(slot('activity-pulse-bars')).getByRole('img').getAttribute('aria-label')).toBe('3 tool calls by all agents in the last 30 s')
+  })
+
+  it('lists the tasks that wait behind a question and behind an outside wait, each with what it waits for', () => {
+    renderView()
+    const behindAsk = document.querySelector('[data-slot="activity-decision"] [data-behind="ask"]') as HTMLElement
+    expect(within(behindAsk).getByText('1 task waits').tagName).toBe('B')
+    const waiter = behindAsk.querySelector('[data-activity-card="docs-ask"]') as HTMLElement
+    expect(within(waiter).getByRole('link', { name: 'Plugin loader docs' }).getAttribute('href')).toMatch(/\/tasks\/docs-ask$/)
+    expect(waiter.querySelector('[data-slot="activity-verb"]')?.textContent).toBe('Waiting for a peer')
+    expect(waiter.querySelector('[data-slot="activity-age"]')?.textContent).toBe('11m')
+
+    const outside = document.querySelector('[data-slot="activity-outside-row"][data-activity-card="pr"]') as HTMLElement
+    expect(outside.querySelector('[data-slot="activity-verb"]')?.textContent).toBe('Waiting for CI')
+    expect(outside.querySelector('[data-behind="pr"] [data-activity-card="changelog"]')).not.toBeNull()
+    // A task that only waits has no row of its own.
+    expect(document.querySelectorAll('[data-activity-card="docs-ask"], [data-activity-card="changelog"]')).toHaveLength(2)
+  })
+
+  it('draws a running task with no workers as one tile: its tool, its heartbeat and its time in state', () => {
+    renderView()
+    const tile = within(cardOf('solo')).getByRole('heading', { level: 3, name: 'Audit the docs' }).closest('[data-slot="activity-flow-tile"]') as HTMLElement
+    expect(tile.getAttribute('data-activity-card')).toBe('solo')
+    expect(tile.querySelector('[data-slot="activity-verb"]')?.textContent).toBe('Running')
+    expect(tile.querySelector('[data-slot="activity-main"]')?.textContent).toBe('npm run lint')
+    expect(tile.querySelector('[data-slot="activity-heartbeat"]')).not.toBeNull()
+    expect(tile.querySelector('[data-slot="activity-age"]')?.textContent).toBe('3s')
+  })
+
+  it('nests a chain under its one waiter, with worker tiles and the settled count on the stop', () => {
+    renderView()
+    const epic = cardOf('epic')
+    const coord = epic.querySelector('[data-activity-card="epic"] [data-activity-card="coord"]') as HTMLElement
+    expect(coord.querySelector('[data-slot="activity-worker"]')?.getAttribute('data-run')).toBe('s3')
+    expect(coord.querySelector('[data-slot="activity-finished"]')?.textContent).toBe('1 done · 1 failed')
+    expect(epic.querySelector('[data-slot="activity-flow-stop"] [data-slot="activity-verb"]')?.textContent).toBe('Waiting for a peer')
+    // No step id and, inside one project, no project badge.
+    expect(epic.textContent).not.toContain('step ')
+    expect(epic.querySelector('[data-slot="activity-project-badge"]')).toBeNull()
+  })
+
+  it('draws a task with two waiters once, with a link row in each other card', () => {
+    renderView()
+    const wave = cardOf('wave')
+    // The waiter with nothing else is a stop of the shared card; the one drawn above is a link.
+    expect(wave.querySelector('[data-activity-card="notes"]')).not.toBeNull()
+    const waiterLink = wave.querySelector('[data-slot="activity-flow-waiter-link"]') as HTMLElement
+    expect(waiterLink.textContent).toBe('Coordinate the slicesalso waits for this · shown above')
+    const awaited = cardOf('epic').querySelector('[data-slot="activity-flow-link"]') as HTMLElement
+    expect(awaited.textContent).toBe('Test cleanup wave· 8 agents workingshown below')
+    expect(document.querySelectorAll('[data-activity-card="wave"]')).toHaveLength(1)
+
+    // Pointing at a link marks the full row it stands for; a click goes there.
+    const home = document.querySelector('[data-flow-home="wave"]') as HTMLElement
+    expect(home.className).not.toContain('outline-message-peer-accent')
+    fireEvent.pointerEnter(awaited)
+    expect(home.className).toContain('outline-message-peer-accent')
+    fireEvent.pointerLeave(awaited)
+    expect(home.className).not.toContain('outline-message-peer-accent')
+    fireEvent.click(awaited)
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(within(home).getByRole('link', { name: 'Test cleanup wave' }))
+  })
+
+  it('folds the worker tiles past six behind one button', () => {
+    renderView()
+    const wave = cardOf('wave')
+    expect(wave.querySelectorAll('[data-slot="activity-worker"]')).toHaveLength(6)
+    fireEvent.click(within(wave).getByRole('button', { name: '+2 more agents' }))
+    expect(wave.querySelectorAll('[data-slot="activity-worker"]')).toHaveLength(8)
+    expect(within(wave).getByRole('button', { name: 'Show fewer' }).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('folds the tasks behind a row past three', () => {
+    const many = [TASKS[0]!, ...['a', 'b', 'c', 'd'].map((id) => waiting(`behind-${id}`, `Waiter ${id}`, { wait: peers('ask') }))]
+    renderView(many)
+    const behind = document.querySelector('[data-behind="ask"]') as HTMLElement
+    expect(behind.querySelector('[data-slot="activity-behind-count"]')?.textContent).toBe('4 tasks wait')
+    expect(behind.querySelectorAll('li[data-activity-card]')).toHaveLength(3)
+    fireEvent.click(within(behind).getByRole('button', { name: 'Show all 4' }))
+    expect(behind.querySelectorAll('li[data-activity-card]')).toHaveLength(4)
+  })
+
+  it('names the project on each row in the global view', () => {
+    renderView(TASKS, true)
+    expect(cardOf('solo').querySelector('[data-slot="activity-project-badge"]')?.textContent).toBe('acme')
+    expect(screen.getByRole('link', { name: 'Audit the docs' }).getAttribute('href')).toBe('/p/acme/tasks/solo')
+    // A nested task and a waiter stop are full task rows too.
+    expect(cardOf('epic').querySelectorAll('[data-slot="activity-flow-stop"] [data-slot="activity-project-badge"]')).toHaveLength(2)
+    expect(cardOf('wave').querySelectorAll('[data-slot="activity-flow-stop"] [data-slot="activity-project-badge"]')).toHaveLength(2)
+  })
+
+  it('counts a cancelled worker as cancelled, not as done', () => {
+    renderView([waiting('coord', 'Coordinate', { workers: [worker({ runId: 'live' }), worker({ runId: 'ok', status: RUN_STATUS.done, rung: 'done' }), worker({ runId: 'stopped', status: RUN_STATUS.cancelled, rung: 'cancelled' })] })])
+    expect(slot('activity-finished').textContent).toBe('1 done · 1 cancelled')
+  })
+
+  it('shows a 30-second window of bars when no task is on the view', () => {
+    render(<MemoryRouter><ActivityPulse flow={buildFlow([project()])} openRequests={0} inReview={1} tasksTo="/" /></MemoryRouter>)
+    expect(within(slot('activity-pulse-bars')).getByRole('img').getAttribute('aria-label')).toBe('0 tool calls by all agents in the last 30 s')
+  })
+})
