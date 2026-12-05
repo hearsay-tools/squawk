@@ -38,6 +38,7 @@ import {
   denyTaskScope,
 } from '../core/task-actor-policy.ts';
 import { revalidateRetainedWorkerResult } from '../delegation/results.ts';
+import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../delegation/service.ts';
 import { workspaceKindOf } from '../delegation/workspace-kinds.ts';
 import type { Home } from '../home/home.ts';
 import { workerObservation } from '../runs/delegation-state.ts';
@@ -276,6 +277,7 @@ export async function readTaskSummaryPage(
     if (caller) throw new DelegationPolicyError('incompatible_state', 'Task has no final message yet');
     return { status: 409, body: { error: 'Task has no final message yet' } };
   }
+  const page = summaryPage(message.text, query.offset, query.limit);
   return {
     status: 200,
     body: taskSummaryPageSchema.parse({
@@ -283,7 +285,8 @@ export async function readTaskSummaryPage(
       revision: taskExecutionRevision(target!),
       source: message.source,
       seq: message.seq,
-      ...summaryPage(message.text, query.offset, query.limit),
+      ...page,
+      nextOffset: page.nextOffset ?? null,
     }),
   };
 }
@@ -309,10 +312,13 @@ export function sendTaskActorMessage(
   project: ProjectContext,
   caller: Caller,
   id: string,
-  body: { text: string; askSeq?: number | undefined },
+  body: { text: string; images?: readonly unknown[] | undefined; askSeq?: number | undefined },
 ): { status: 200; body: MessageResponse } | { status: 409; body: { code: 'stale_question'; error: string } } {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
+  if (body.images?.length) {
+    throw new DelegationPolicyError('invalid_input', 'Task actors cannot attach images to messages; send text only');
+  }
   if (project.store.redaction.containsSessionSecret(body.text)) {
     throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
   }
@@ -370,13 +376,18 @@ export function continueTaskActorRun(
   if (agentModelsLocked(project.root, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
     throw new DelegationPolicyError('incompatible_state', AGENT_MODELS_LOCKED_ERROR);
   }
+  const needsFreshSession = freshWorkerSession(target!);
+  const text = needsFreshSession
+    ? (body.text ? `${FRESH_SESSION_NOTICE}\n${body.text}` : FRESH_SESSION_NOTICE)
+    : body.text;
   const result = project.manager.continueRun(
     id,
     {
-      text: body.text,
+      text,
       images: body.images?.map(toPastedContent),
       model: body.model,
       effort: body.effort,
+      ...(needsFreshSession ? { freshSession: true as const } : {}),
     },
     true,
   );

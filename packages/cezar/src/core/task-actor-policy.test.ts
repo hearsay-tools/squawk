@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
@@ -21,6 +21,7 @@ import type { Caller } from './session-credentials.ts';
 import { isTaskActor, isTaskActorRouteAllowed, OPERATOR_ACTOR, taskActorFromCaller } from './task-actor-policy.ts';
 import { sealTaskSpawnGates, taskSpawnGatesSealed } from './task-spawn-registry.ts';
 import { DelegationController, registerDelegationTaskSpawnGate } from '../delegation/provision.ts';
+import { FRESH_SESSION_NOTICE } from '../delegation/service.ts';
 import { workspaceKinds } from '../delegation/workspace-kinds.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
 import { copyServiceRepository } from '../delegation/service.testkit.ts';
@@ -32,6 +33,7 @@ import type { RunRecord, RunStore } from '../runs/store.ts';
 import { fakeRunManager, type FakeRunManager } from '../server/fake-run-manager.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { createSessionRunsRouter } from '../server/session-runs-mount.ts';
+import { ContinuationChecks } from '../workflows/continuation-admission.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
@@ -325,11 +327,25 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     });
     expect(sharedOk.status).toBe(201);
 
-    // Payload mismatch on same clientRequestId returns 409 conflict.
+    // Payload mismatch on same clientRequestId returns 409 conflict (including autonomous mode changes).
     const mismatch = await harness.request('POST', '/api/v1/runs', {
       body: { workflow: 'quick-task', task: 'different task', clientRequestId: reqId, baseline: 'HEAD' },
     });
     expect(mismatch.status).toBe(409);
+
+    const autoReqId = randomUUID();
+    const autoCreated = await harness.request('POST', '/api/v1/runs', {
+      body: { workflow: 'quick-task', task: 'auto child', clientRequestId: autoReqId, baseline: 'HEAD', autonomous: true },
+    });
+    expect(autoCreated.status).toBe(201);
+    const autoReplay = await harness.request('POST', '/api/v1/runs', {
+      body: { workflow: 'quick-task', task: 'auto child', clientRequestId: autoReqId, baseline: 'HEAD', autonomous: true },
+    });
+    expect(autoReplay.status).toBe(200);
+    const autoConflict = await harness.request('POST', '/api/v1/runs', {
+      body: { workflow: 'quick-task', task: 'auto child', clientRequestId: autoReqId, baseline: 'HEAD', autonomous: false },
+    });
+    expect(autoConflict.status).toBe(409);
 
     // With allowWorkers turned off, exact replay still succeeds (200), while a new spawn is refused (409).
     harness.store.updateRun(harness.parent.id, { allowWorkers: false });
@@ -399,6 +415,14 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(summaryRes.status).toBe(200);
     expect(taskSummaryPageSchema.parse(await summaryRes.json())).toMatchObject({ text: 'line1\nline2', nextOffset: 3 });
 
+    const finalPageRes = await harness.request('GET', `/api/v1/runs/${child.id}/summary?offset=3&limit=2`);
+    expect(finalPageRes.status).toBe(200);
+    expect(taskSummaryPageSchema.parse(await finalPageRes.json())).toMatchObject({ text: 'line3', nextOffset: null });
+
+    const singlePageRes = await harness.request('GET', `/api/v1/runs/${child.id}/summary?offset=1&limit=10`);
+    expect(singlePageRes.status).toBe(200);
+    expect(taskSummaryPageSchema.parse(await singlePageRes.json())).toMatchObject({ text: 'line1\nline2\nline3', nextOffset: null });
+
     const readRes = await harness.request('GET', `/api/v1/runs/${child.id}/result`);
     expect(readRes.status).toBe(200);
     expect(taskResultSchema.parse(await readRes.json())).toMatchObject({ taskId: child.id, settled: true });
@@ -444,8 +468,18 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     setRunStatus(harness.store, child.id, RUN_STATUS.running);
     vi.spyOn(harness.manager, 'sendMessage').mockReturnValue(true);
 
-    // Steer running worker succeeds; secret is rejected; unrelated is denied.
+    // Steer running worker succeeds; attachments and secrets are rejected; unrelated is denied.
     expect((await harness.request('POST', `/api/v1/runs/${child.id}/messages`, { body: { text: 'check edge cases' } })).status).toBe(200);
+    const attachedSteer = await harness.request('POST', `/api/v1/runs/${child.id}/messages`, {
+      body: { text: 'with file', images: [{ mediaType: 'text/plain', data: 'aGk=' }] },
+    });
+    expect(attachedSteer.status).toBe(400);
+    expect(await attachedSteer.json()).toMatchObject({ code: 'invalid_input' });
+    const attachedAsk = await harness.request('POST', `/api/v1/runs/${child.id}/messages`, {
+      body: { text: 'with file', askSeq: 7, images: [{ mediaType: 'text/plain', data: 'aGk=' }] },
+    });
+    expect(attachedAsk.status).toBe(400);
+    expect(await attachedAsk.json()).toMatchObject({ code: 'invalid_input' });
     expect((await harness.request('POST', `/api/v1/runs/${child.id}/messages`, { body: { text: harness.token } })).status).toBe(400);
     expect((await harness.request('POST', `/api/v1/runs/${unrelated.id}/messages`, { body: { text: 'nope' } })).status).toBe(403);
 
@@ -466,6 +500,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
 
     // Clear Finish pending, settle child: steer refused (409); continue bumps revision on same runner and rejects runner change.
     harness.patchParentDelegation({ finishRequestedAt: undefined });
+    harness.store.updateStep(child.id, child.steps[0]!.id, { status: STEP_STATUS.done, sessionId: 'sess-1' });
     setRunStatus(harness.store, child.id, RUN_STATUS.done);
     expect((await harness.request('POST', `/api/v1/runs/${child.id}/messages`, { body: { text: 'too late' } })).status).toBe(409);
 
@@ -475,7 +510,53 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const continueSpy = vi.spyOn(harness.manager, 'continueRun').mockReturnValue({ ok: true });
     const continued = await harness.request('POST', `/api/v1/runs/${child.id}/continue`, { body: { text: 'do round 2', model: 'sonnet', effort: 'low' } });
     expect(continued.status).toBe(200);
-    expect(continueSpy).toHaveBeenCalledOnce();
+    expect(continueSpy).toHaveBeenCalledWith(child.id, {
+      text: 'do round 2',
+      images: undefined,
+      model: 'sonnet',
+      effort: 'low',
+    }, true);
+
+    // Failed worker without a recorded session receives freshSession: true + FRESH_SESSION_NOTICE and passes real ContinuationChecks.
+    const failedChild = await harness.spawnChild();
+    setRunStatus(harness.store, failedChild.id, RUN_STATUS.failed);
+    const freshRes = await harness.request('POST', `/api/v1/runs/${failedChild.id}/continue`, { body: { text: 'retry failed' } });
+    expect(freshRes.status).toBe(200);
+    const freshCall = continueSpy.mock.calls.at(-1);
+    expect(freshCall?.[0]).toBe(failedChild.id);
+    expect(freshCall?.[1]).toMatchObject({
+      text: `${FRESH_SESSION_NOTICE}\nretry failed`,
+      freshSession: true,
+    });
+    const makeChecks = (opts: NonNullable<typeof freshCall>[1]) => new ContinuationChecks(
+      failedChild.id,
+      harness.root,
+      opts ?? {},
+      true,
+      undefined,
+      {
+        active: () => false,
+        autosaveBlocker: () => undefined,
+        reclaiming: () => false,
+        run: () => harness.store.getRun(failedChild.id),
+        historyDeletionPending: () => false,
+        parentStatus: parentId => harness.store.getRun(parentId)?.status,
+        identity: () => undefined,
+        identityStepId: () => undefined,
+        continuedStep: () => undefined,
+        beforeFinalStep: () => false,
+        waitingStepIndex: () => -1,
+        pendingFallback: () => false,
+        pendingAsk: () => false,
+        rootFinishing: () => false,
+        ciStepIndex: () => -1,
+        untouched: () => false,
+        sessionId: step => step?.sessionId,
+      },
+      harness.home,
+    ).prepare();
+    expect(makeChecks(freshCall?.[1])).toMatchObject({ ok: true });
+    expect(makeChecks({ text: 'retry failed' })).toEqual({ ok: false, error: 'no agent session to resume' });
 
     // Cancel own child succeeds; cancel unrelated returns 403.
     const cancelSpy = vi.spyOn(harness.manager, 'requestWorkerStop');

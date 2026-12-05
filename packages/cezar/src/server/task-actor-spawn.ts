@@ -87,6 +87,7 @@ function spawnHash(body: ParsedCreateRunInput, choice: keyof typeof WORKSPACE_CH
     ...(effortPin === undefined ? {} : { effort: effortPin }),
     ...(body.workflow === undefined ? {} : { workflow: body.workflow }),
     ...(body.steps === undefined ? {} : { steps: body.steps }),
+    ...(body.autonomous === undefined ? {} : { autonomous: body.autonomous }),
     ...(choice === 'isolated' ? {} : { workspace: choice }),
   })).digest('hex');
 }
