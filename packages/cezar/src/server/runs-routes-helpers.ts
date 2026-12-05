@@ -1,5 +1,5 @@
 import type { Context, Next } from 'hono';
-import type { ApiRun, RunSummary } from '@open-mercato/cezar-contract';
+import type { ApiRun, RunSummary, TaskRemoveResult } from '@open-mercato/cezar-contract';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { loadConfig } from '../config.ts';
@@ -16,10 +16,12 @@ import { isTaskActor } from '../core/task-actor-policy.ts';
 import type { Home } from '../home/home.ts';
 import type { PreviewHost } from '../preview/host.ts';
 import type { RunRecord } from '../runs/store.ts';
+import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 import type { TaskCleanupFactory, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
+import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import type { ProjectContext } from './project-context.ts';
 import { adoptFallbackControl } from './project-run-files.ts';
 import { continueRunProviders } from './provider-action-gate.ts';
@@ -235,4 +237,47 @@ export function removeOperatorWorkspace(
     previewHost,
     ...opts,
   });
+}
+
+export async function deleteOperatorRun(
+  project: ProjectApiEnv['Variables']['project'],
+  id: string,
+  discardWork: boolean,
+  home: Home,
+  previewHost: PreviewHost | undefined,
+): Promise<{ status: 200; body: TaskRemoveResult } | { status: 404 | 409; body: { error: string } }> {
+  const fallbackError = project.store.retention.fallbackDeleteError(id, 'record');
+  if (fallbackError) return { status: 409, body: { error: fallbackError } };
+  const checkout = admitOperatorRemoval(project, id, 'record');
+  if ('status' in checkout) return checkout;
+  const { run, release } = checkout;
+  try {
+    let teardownWarning: string | undefined;
+    let removedWorktree = false;
+    if (run.delegation?.role !== 'worker') {
+      const outcome = await removeOperatorWorkspace(project, id, home, previewHost, {
+        captureResult: false, recordSurvives: false, skipRecordUpdate: true, discardWork,
+      });
+      if (outcome.state !== 'complete') {
+        return { status: 409, body: { error: outcome.error ?? 'worktree cleanup incomplete — retry deletion' } };
+      }
+      teardownWarning = outcome.teardownWarning;
+      removedWorktree = Boolean(run.worktreePath) || run.workspace?.kind === 'owned';
+    }
+    if (supervisorIdOf(run) !== undefined) project.manager.retirePendingQuestionNotice?.(id);
+    if (!project.store.retention.deleteRun(id)) {
+      return { status: 409, body: { error: 'history cleanup incomplete — retry deletion' } };
+    }
+    await deletePlainWorkspaceReceipts(project.root, run);
+    return {
+      status: 200,
+      body: {
+        id,
+        state: 'complete',
+        removedWorktree,
+        removedHistory: true,
+        ...(teardownWarning ? { teardownWarning } : {}),
+      },
+    };
+  } finally { release(); }
 }

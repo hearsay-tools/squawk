@@ -42,7 +42,7 @@ import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../delegation/service.
 import { workspaceKindOf } from '../delegation/workspace-kinds.ts';
 import type { Home } from '../home/home.ts';
 import { workerObservation } from '../runs/delegation-state.ts';
-import { deriveRunContextEvents } from '../runs/event-history.ts';
+import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
 import {
@@ -62,6 +62,9 @@ import { summaryPage } from '../runs/task-summary.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import { SHARED_NO_DIFF } from '../workspaces/shared-workspace-core.ts';
+import { verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { collectChanges, type ChangesPayload } from './git-changes.ts';
 import type { ProjectContext } from './project-context.ts';
 import { holdTaskWait } from './task-wait.ts';
 
@@ -118,6 +121,13 @@ export function getTaskActorRun(
   return projectRun(target!, project.manager.finishBlockedReason(target!.id) ?? null);
 }
 
+export async function getTaskActorHistory(project: ProjectContext, caller: Caller, id: string, cursor?: string) {
+  const actorRun = project.store.getRun(caller.runId);
+  const target = project.store.getRun(id);
+  authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
+  return readRunHistoryPage(project.store.claims.sourceDataDir(id), id, cursor);
+}
+
 export async function getTaskActorHistoryContext(project: ProjectContext, caller: Caller, id: string) {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
@@ -162,13 +172,27 @@ function commitRetainedAckResponse(
   familyId: string,
   id: string,
   evidence: Awaited<ReturnType<typeof revalidateRetainedWorkerResult>>,
-  options?: { retainOnParent?: boolean },
+  options: { retainOnParent?: boolean; includeDiff?: boolean; maxChars?: number } = {},
 ): TaskResultAcknowledgeResponse {
   const diffSnapshot = project.store.workerResults.readWorkerResultDiff(familyId, id);
-  const committed = project.store.workerResults.commitWorkerResult(familyId, evidence, diffSnapshot, options);
+  const committed = project.store.workerResults.commitWorkerResult(
+    familyId,
+    evidence,
+    diffSnapshot,
+    options.retainOnParent ? { retainOnParent: true } : undefined,
+  );
+  const committedDiff = diffSnapshot === undefined
+    ? undefined
+    : project.store.workerResults.readWorkerResultDiff(familyId, id) ?? project.store.redaction.redactText(diffSnapshot);
+  const includeDiff = options.includeDiff === true;
   const publicResult = toPublicTaskResult(
-    workerResultToStoredTaskResult(committed, diffSnapshot),
-    { source: 'stored', ...(diffSnapshot === undefined ? {} : { diffSnapshot }) },
+    workerResultToStoredTaskResult(committed, committedDiff),
+    {
+      source: 'stored',
+      ...(committedDiff === undefined ? {} : { diffSnapshot: committedDiff }),
+      includeDiff,
+      ...(includeDiff ? { maxChars: options.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS } : {}),
+    },
   );
   return taskResultAcknowledgeResponseSchema.parse({
     taskId: id,
@@ -183,7 +207,10 @@ export async function acknowledgeTaskActorResult(
   project: ProjectContext,
   caller: Caller,
   id: string,
+  query: TaskResultQuery = {},
 ): Promise<TaskResultAcknowledgeResponse> {
+  const includeDiff = query.includeDiff === '1';
+  const maxChars = query.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS;
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   const familyOf = () => familyRecordOf(project.store.getRun(caller.runId), runId => project.store.getRun(runId));
@@ -201,7 +228,7 @@ export async function acknowledgeTaskActorResult(
       currentFamily && project.store.workerResults.readDeletedWorkerResult(currentFamily.id, id),
       currentFamily,
     );
-    return commitRetainedAckResponse(project, currentFamily!.id, id, evidence);
+    return commitRetainedAckResponse(project, currentFamily!.id, id, evidence, { includeDiff, maxChars });
   }
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
   assertTaskWriteAllowed(project, id);
@@ -217,21 +244,24 @@ export async function acknowledgeTaskActorResult(
     if (!project.store.retention.canDeleteRun(id)) {
       throw new DelegationPolicyError('incompatible_state', 'Worker history changed during collection');
     }
-    return commitRetainedAckResponse(project, family.id, id, evidence, { retainOnParent: true });
+    return commitRetainedAckResponse(project, family.id, id, evidence, { retainOnParent: true, includeDiff, maxChars });
   }
   const snapshot = structuredClone(target);
+  const executionBefore = project.store.taskExecutions.readTaskExecution(id);
   const built = await buildWorkerTaskResult(project.root, project.store, snapshot);
   const currentActor = project.store.getRun(caller.runId);
   const currentTarget = project.store.getRun(id);
   authorizeTaskOperation(caller, currentActor, currentTarget, project.id, 'inspect');
+  const executionAfter = project.store.taskExecutions.readTaskExecution(id);
   if (
     workerRevision(currentTarget!) !== workerRevision(snapshot)
     || currentTarget!.status !== snapshot.status
     || JSON.stringify(currentTarget!.delegation) !== JSON.stringify(snapshot.delegation)
+    || JSON.stringify(executionAfter) !== JSON.stringify(executionBefore)
   ) {
     throw new DelegationPolicyError('incompatible_state', 'Worker changed during collection; acknowledge the current execution again');
   }
-  const observation = workerObservation(currentTarget!, project.store.taskExecutions.readTaskExecution(id));
+  const observation = workerObservation(currentTarget!, executionAfter);
   const acknowledge = caller.runId === supervisorIdOf(currentTarget!) && observation.settled;
   const committed = project.store.workerResults.commitWorkerResult(
     family.id,
@@ -239,9 +269,14 @@ export async function acknowledgeTaskActorResult(
     built.diffSnapshot,
     { acknowledge },
   );
-  const publicResult = toPublicTaskResult(workerResultToStoredTaskResult(committed, built.diffSnapshot), {
-    source: 'live',
-    ...(built.diffSnapshot === undefined ? {} : { diffSnapshot: built.diffSnapshot }),
+  const committedDiff = built.diffSnapshot === undefined
+    ? undefined
+    : project.store.workerResults.readWorkerResultDiff(family.id, id) ?? project.store.redaction.redactText(built.diffSnapshot);
+  const publicResult = toPublicTaskResult(workerResultToStoredTaskResult(committed, committedDiff), {
+    source: built.source,
+    ...(committedDiff === undefined ? {} : { diffSnapshot: committedDiff }),
+    includeDiff,
+    ...(includeDiff ? { maxChars } : {}),
   });
   return taskResultAcknowledgeResponseSchema.parse({
     taskId: id,
@@ -293,6 +328,30 @@ export async function getTaskActorDiff(project: ProjectContext, caller: Caller, 
   authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
   const diff = await workspaceKindOf(target!).readDiff(project.root, target!);
   return diff.diff;
+}
+
+export async function getTaskActorChanges(project: ProjectContext, caller: Caller, id: string): Promise<ChangesPayload> {
+  const actorRun = project.store.getRun(caller.runId);
+  const target = project.store.getRun(id);
+  authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
+  if (target!.delegation?.role !== 'worker' || !ownsDirectory(target!.delegation.workspace)) {
+    throw new DelegationPolicyError('unavailable_diff', SHARED_NO_DIFF);
+  }
+  let workspace;
+  try {
+    workspace = await verifyOwnedWorkspace(project.root, target!);
+  } catch {
+    throw new DelegationPolicyError('unavailable_diff', 'Owned worker diff unavailable: resource missing, unverified or unreadable');
+  }
+  const result = await collectChanges(workspace.path, workspace.baselineSha, {
+    taskBranch: workspace.branch,
+    runStartedAt: target!.startedAt,
+    beforeLiveIndex: () => 'private diff index unavailable',
+  });
+  if (!result.ok) {
+    throw new DelegationPolicyError('unavailable_diff', result.error);
+  }
+  return result.changes;
 }
 
 export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: string): { cancelled: true } {
