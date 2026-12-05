@@ -38,26 +38,11 @@ describe('flattenGithubPages', () => {
     expect(flat.issues.map((i) => [i.number, i.title])).toEqual([[3, 'Issue 3'], [2, 'Issue 2'], [1, 'Issue 1']])
     expect(flat.prs.map((p) => p.number)).toEqual([9])
     expect(flat).toMatchObject({ issuesTotal: 4, prsTotal: 1, viewerLogin: 'me', labelColors: { bug: 'f00', ui: '0f0' }, issuesNextCursor: null, commentsDeferred: true })
-    expect(flat.projectsGeneration).toBeUndefined()
   })
 
   it('takes page 1 availability and is undefined with no pages', () => {
     expect(flattenGithubPages([])).toBeUndefined()
     expect(flattenGithubPages([{ available: false, reason: 'offline', issues: [], prs: [] }])).toMatchObject({ available: false, reason: 'offline' })
-  })
-
-  it('project state stays refreshing while any page refreshes', () => {
-    const board = { id: 'P', title: 'B', url: 'u' }
-    expect(flattenGithubPages([
-      page({ projectsState: 'ready', projects: [board] }),
-      page({ projectsState: 'refreshing' }),
-      page({ projectsState: 'unavailable', projectsReason: 'denied' }),
-    ])).toMatchObject({ projectsState: 'refreshing', projects: [board] })
-    expect(flattenGithubPages([
-      page({ projectsState: 'ready' }),
-      page({ projectsState: 'unavailable', projectsReason: 'denied', projects: [board] }),
-    ])).toMatchObject({ projectsState: 'unavailable', projectsReason: 'denied', projects: [board] })
-    expect(flattenGithubPages([page({ projectsState: 'ready' }), page({ projectsState: 'ready' })])?.projectsState).toBe('ready')
   })
 })
 
@@ -90,12 +75,8 @@ describe('reconcileGithubHead', () => {
     expect((next as GithubData[])[1]).toBe(loaded[1])
   })
 
-  it('carries page 1 project membership while the new head is still refreshing', () => {
-    const withBoards = [page({ issues: [issue(5, { projectIds: ['P'] })], projectsState: 'ready' })]
-    const head = page({ issues: [issue(5)], projectsState: 'refreshing' })
-    const [patched] = reconcileGithubHead(withBoards, head) as GithubData[]
-    expect(patched!.issues[0]!.projectIds).toEqual(['P'])
-    const otherRepo = page({ repo: 'o/other', issues: [issue(5)], projectsState: 'refreshing' })
-    expect((reconcileGithubHead(withBoards, otherRepo) as GithubData[])[0]!.issues[0]!.projectIds).toBeUndefined()
+  it('a head with one page loaded replaces it in place', () => {
+    const head = page({ issues: [issue(6), issue(5)], issuesTotal: 7 })
+    expect(reconcileGithubHead([loaded[0]!], head)).toEqual([head])
   })
 })

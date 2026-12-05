@@ -5,7 +5,6 @@ import {
   githubCommentCountsQuerySchema,
   githubItemParamsSchema,
   githubListQuerySchema,
-  githubProjectsQuerySchema,
   githubSearchQuerySchema,
   REFERENCE_STATUS_MAX,
 } from '@open-mercato/cezar-contract/github';
@@ -77,12 +76,6 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         }));
       },
     )
-    .get('/github/projects', queryZodValidator(githubProjectsQuerySchema), async (c) => {
-      const { generation } = c.req.valid('query');
-      const forge = await projectForge(c.get('project').root);
-      if (!forge?.client.projects) return c.json({ generation, state: 'unavailable' as const, reason: missingForgeAbility(forge, 'list projects') });
-      return c.json(await forge.client.projects(generation));
-    })
     .get('/github/comments/:kind/:number', queryZodValidator(refreshQuery), async (c) => {
       const parsed = commentsParams.safeParse({
         kind: c.req.param('kind'),

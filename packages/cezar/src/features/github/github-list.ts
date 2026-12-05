@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { GITHUB_SEARCH_MAX, type GithubProject, type GithubProjectsData } from '@open-mercato/cezar-contract/github';
+import { GITHUB_SEARCH_MAX } from '@open-mercato/cezar-contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { gh, githubContext, parseOwnerName, type GithubContext } from '../../server/github-cli.ts';
 import { forgettingNameOnMiss, resolveRepoHandle } from '../../server/github-repo-handle.ts';
-import { fetchIssueProjects, fetchRepositoryProjects, fetchViewerLogin } from './github-filters.ts';
+import { fetchViewerLogin } from './github-filters.ts';
 import {
   CACHE_MS,
   firstLine,
@@ -113,42 +112,13 @@ export async function fetchListConnection(
 
 let listRequestOrder = 0;
 const listRefreshOrder = new Map<string, number>();
-const listCache = new Map<string, {
-  contextKey: string; order: number; at: number; limit: number; data: GithubData; projects: Promise<GithubProjectsData>;
-}>();
+const listCache = new Map<string, { contextKey: string; order: number; at: number; limit: number; data: GithubData }>();
 const LIST_CACHE_MAX = 50;
-const projectGenerations = new Map<string, string>();
-const repositoryProjectsCache = new Map<string, { at: number; projects: Promise<GithubProject[]> }>();
-
-function dropListEntry(key: string): void {
-  const generation = listCache.get(key)?.data.projectsGeneration;
-  if (generation && projectGenerations.get(generation) === key) projectGenerations.delete(generation);
-  listCache.delete(key);
-}
 
 export function evictGithubListCaches(contextKey: string): void {
   listCache.forEach((entry, key) => {
-    if (entry.contextKey === contextKey) dropListEntry(key);
+    if (entry.contextKey === contextKey) listCache.delete(key);
   });
-  repositoryProjectsCache.delete(contextKey);
-}
-
-function discoverRepositoryProjects(contextKey: string, refresh: boolean, start: () => Promise<GithubProject[]>): Promise<GithubProject[]> {
-  const hit = repositoryProjectsCache.get(contextKey);
-  if (!refresh && hit && Date.now() - hit.at < CACHE_MS) return hit.projects;
-  const projects = start();
-  const entry = { at: Date.now(), projects };
-  repositoryProjectsCache.delete(contextKey);
-  repositoryProjectsCache.set(contextKey, entry);
-  projects.catch(() => {
-    if (repositoryProjectsCache.get(contextKey) === entry) repositoryProjectsCache.delete(contextKey);
-  });
-  while (repositoryProjectsCache.size > LIST_CACHE_MAX) {
-    const oldest = repositoryProjectsCache.keys().next().value;
-    if (oldest === undefined) break;
-    repositoryProjectsCache.delete(oldest);
-  }
-  return projects;
 }
 
 export const GH_MAX_LIMIT = 1000;
@@ -180,17 +150,8 @@ function rememberListRefresh(contextKey: string, order: number, key: string): vo
     listRefreshOrder.delete(oldest);
   }
   for (const [cached, entry] of [...listCache]) {
-    if (entry.contextKey === contextKey && cached !== key) dropListEntry(cached);
+    if (entry.contextKey === contextKey && cached !== key) listCache.delete(cached);
   }
-}
-
-function githubProjectGraphql(repoRoot: string, context: GithubContext): GraphqlRunner {
-  const deadline = Date.now() + 15_000;
-  return (query, variables) => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return Promise.reject(new Error('Project lookup timed out'));
-    return gh(repoRoot, ghGraphqlArgs(query, variables), Math.min(remaining, 8_000), undefined, context);
-  };
 }
 
 function recordLabelColor(labelColors: Record<string, string>, label: { name: string; color: string }): void {
@@ -233,21 +194,12 @@ function flattenGithubPr(pr: ListNode, recordColor: (label: { name: string; colo
   };
 }
 
-function applyPreviousProjectIds(issues: GithubItem[], previous: GithubData | undefined): void {
-  for (const issue of issues) {
-    const known = previous?.issues.find((row) => row.number === issue.number)?.projectIds;
-    if (known !== undefined) issue.projectIds = known;
-  }
-}
-
 function githubListData(input: {
   repo: string;
   issues: GithubItem[];
   prs: GithubItem[];
   labelColors: Record<string, string>;
   viewerLogin: string | undefined;
-  generation: string;
-  previous: GithubData | undefined;
   issuesTotal: number;
   prsTotal: number;
   issuesNextCursor: string | null;
@@ -261,9 +213,6 @@ function githubListData(input: {
     prs: input.prs,
     labelColors: input.labelColors,
     ...(input.viewerLogin ? { viewerLogin: input.viewerLogin } : {}),
-    projectsState: 'refreshing',
-    projectsGeneration: input.generation,
-    ...(input.previous?.projects ? { projects: input.previous.projects } : {}),
     issuesTotal: input.issuesTotal,
     prsTotal: input.prsTotal,
     issuesNextCursor: input.issuesNextCursor,
@@ -272,51 +221,15 @@ function githubListData(input: {
   };
 }
 
-function applyReadyProjectMembership(current: ListCacheHit, metadata: Extract<GithubProjectsData, { state: 'ready' }>): void {
-  current.data = {
-    ...current.data,
-    projectsState: metadata.state,
-    projects: metadata.projects,
-    issues: current.data.issues.map((issue) => ({ ...issue, projectIds: metadata.membership?.[issue.number] ?? [] })),
-  };
-}
-
-function attachProjectMetadata(
-  projectLookup: ReturnType<typeof fetchIssueProjects>,
-  generation: string,
-  key: string,
-): Promise<GithubProjectsData> {
-  return projectLookup.then((result): GithubProjectsData => {
-    const metadata: GithubProjectsData = 'membership' in result
-      ? { generation, state: 'ready', projects: result.projects, membership: result.membership }
-      : { generation, state: 'unavailable', reason: result.projectsReason };
-    const current = listCache.get(key);
-    if (current?.data.projectsGeneration === generation) {
-      if (metadata.state === 'ready') applyReadyProjectMembership(current, metadata);
-      else current.data = { ...current.data, projectsState: metadata.state, projectsReason: metadata.reason };
-    }
-    return metadata;
-  });
-}
-
-function storeGithubPage(
-  key: string,
-  contextKey: string,
-  order: number,
-  capped: number,
-  data: GithubData,
-  projects: Promise<GithubProjectsData>,
-  generation: string,
-): void {
+function storeGithubPage(key: string, contextKey: string, order: number, capped: number, data: GithubData): void {
   if ((listCache.get(key)?.order ?? -1) < order && order >= (listRefreshOrder.get(contextKey) ?? 0)) {
-    dropListEntry(key);
-    listCache.set(key, { contextKey, order, at: Date.now(), limit: capped, data, projects });
-    projectGenerations.set(generation, key);
+    listCache.delete(key);
+    listCache.set(key, { contextKey, order, at: Date.now(), limit: capped, data });
   }
   while (listCache.size > LIST_CACHE_MAX) {
     const oldest = listCache.keys().next().value;
     if (oldest === undefined) break;
-    dropListEntry(oldest);
+    listCache.delete(oldest);
   }
 }
 
@@ -326,24 +239,16 @@ async function loadGithubPage(
   capped: number,
   page: GithubPageRequest,
   key: string,
-  hit: ListCacheHit | undefined,
   order: number,
-  refresh: boolean,
 ): Promise<GithubData> {
   const timeout = capped > 100 ? 30_000 : 15_000;
   const ownerName = await resolveRepoHandleStrict(repoRoot, context);
   if (!ownerName) return { available: false, reason: 'Could not resolve this repository on GitHub.', issues: [], prs: [] };
   const runGraphql: GraphqlRunner = (query, variables) =>
     forgettingNameOnMiss(repoRoot, () => gh(repoRoot, ghGraphqlArgs(query, variables), timeout, undefined, context));
-  const projectGraphql = githubProjectGraphql(repoRoot, context);
   const firstPage = isFirstGithubPage(page);
-  const issueSide = fetchListConnection(runGraphql, ownerName.owner, ownerName.name, 'issues', capped, page.issuesCursor, page.issuesDone);
-  const projectLookup = fetchIssueProjects(projectGraphql, ownerName.owner, ownerName.name,
-    async () => (await issueSide).nodes.map((node) => node.number),
-    () => discoverRepositoryProjects(context.key, refresh,
-      () => fetchRepositoryProjects(projectGraphql, ownerName.owner, ownerName.name)));
   const [issuesPage, prsPage, viewerLogin] = await Promise.all([
-    issueSide,
+    fetchListConnection(runGraphql, ownerName.owner, ownerName.name, 'issues', capped, page.issuesCursor, page.issuesDone),
     fetchListConnection(runGraphql, ownerName.owner, ownerName.name, 'pullRequests', capped, page.prsCursor, page.prsDone),
     firstPage
       ? fetchViewerLogin((query) => gh(repoRoot, ghGraphqlArgs(query), 8_000, undefined, context))
@@ -353,24 +258,18 @@ async function loadGithubPage(
   const recordColor = (label: { name: string; color: string }) => recordLabelColor(labelColors, label);
   const issues = issuesPage.nodes.map((issue) => flattenGithubIssue(issue, recordColor));
   const prs = prsPage.nodes.map((pr) => flattenGithubPr(pr, recordColor));
-  const previous = hit?.data.repo === `${ownerName.owner}/${ownerName.name}` ? hit.data : undefined;
-  applyPreviousProjectIds(issues, previous);
-  const generation = randomUUID();
   const data = githubListData({
     repo: `${ownerName.owner}/${ownerName.name}`,
     issues,
     prs,
     labelColors,
     viewerLogin,
-    generation,
-    previous,
     issuesTotal: issuesPage.totalCount,
     prsTotal: prsPage.totalCount,
     issuesNextCursor: issuesPage.nextCursor,
     prsNextCursor: prsPage.nextCursor,
   });
-  const projects = attachProjectMetadata(projectLookup, generation, key);
-  storeGithubPage(key, context.key, order, capped, data, projects, generation);
+  storeGithubPage(key, context.key, order, capped, data);
   return data;
 }
 
@@ -385,20 +284,10 @@ export async function fetchGithub(repoRoot: string, refresh = false, limit = 30,
   const order = ++listRequestOrder;
   if (refresh && isFirstGithubPage(page)) rememberListRefresh(context.key, order, key);
   try {
-    return await loadGithubPage(repoRoot, context, capped, page, key, hit, order, refresh);
+    return await loadGithubPage(repoRoot, context, capped, page, key, order);
   } catch (err) {
     return { available: false, reason: ghFailureReason(err), issues: [], prs: [] };
   }
-}
-
-/** Bounded lookup already started by the list. Never launch work for an expired generation. */
-export async function fetchGithubProjects(repoRoot: string, generation: string): Promise<GithubProjectsData> {
-  const key = projectGenerations.get(generation);
-  const entry = key === undefined ? undefined : listCache.get(key);
-  if (!entry || entry.contextKey !== githubContext(repoRoot).key || entry.data.projectsGeneration !== generation) {
-    return { generation, state: 'unavailable', reason: 'Project metadata expired. Refresh to try again.' };
-  }
-  return entry.projects;
 }
 
 /** Hits per search. */
@@ -551,7 +440,7 @@ export async function searchGithubItems(
       }
       if (hit) {
         const item = await finishViewHit(repoRoot, kind, number, hit, labelColors);
-        return await hydrateSearchProjects(repoRoot, kind, { available: true, items: [item], labelColors });
+        return { available: true, items: [item], labelColors };
       }
     }
     const handle =
@@ -580,12 +469,12 @@ export async function searchGithubItems(
       try { return new URL(hit.url).pathname.toLowerCase() !== `${prefix}${hit.number}`; }
       catch { return true; }
     })) return { available: false, reason: 'GitHub returned results outside this repository. Remove repository qualifiers and try again.', items: [] };
-    return await hydrateSearchProjects(repoRoot, kind, {
+    return {
       available: true,
       items: hits.map((hit) => toSearchItem(kind, hit, labelColors)),
       truncated: hits.length >= capped,
       labelColors,
-    });
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const reason = /ENOENT/.test(message)
@@ -593,24 +482,6 @@ export async function searchGithubItems(
       : firstLine(message);
     return { available: false, reason, items: [] };
   }
-}
-
-async function hydrateSearchProjects(
-  repoRoot: string, kind: 'issue' | 'pr', data: ForgeSearchData,
-): Promise<ForgeSearchData> {
-  if (kind !== 'issue' || data.items.length === 0) return data;
-  const handle = await resolveRepoHandle(repoRoot);
-  if (!handle) return { ...data, projectsReason: 'Project boards unavailable for this repository.' };
-  const deadline = Date.now() + 15_000;
-  const run: GraphqlRunner = (query, variables) => {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return Promise.reject(new Error('Project lookup timed out'));
-    const args = ghGraphqlArgs(query, variables);
-    return gh(repoRoot, args, Math.min(remaining, 8_000));
-  };
-  const projects = await fetchIssueProjects(run, handle.owner, handle.name, data.items.map(item => item.number));
-  if ('projectsReason' in projects) return { ...data, projectsReason: projects.projectsReason };
-  return { ...data, items: data.items.map(item => ({ ...item, projectIds: projects.membership[item.number] ?? [] })) };
 }
 
 function mockGithubPage(limit: number, page: GithubPageRequest): GithubData {

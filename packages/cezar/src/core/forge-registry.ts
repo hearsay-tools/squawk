@@ -13,7 +13,6 @@ import type {
   GithubItem,
   GithubItemResponse,
   GithubPrMergeState,
-  GithubProjectsData,
   GithubRefStatusData,
   GithubSearchData,
 } from '@open-mercato/cezar-contract/github';
@@ -186,7 +185,6 @@ export interface ForgeProjectClientOptional {
   discoverRepository?(signal?: AbortSignal): Promise<RepoHandleDiscovery>;
   resolveRepository?(signal?: AbortSignal): Promise<{ owner: string; name: string } | null>;
   list?(options?: ForgeListOptions): Promise<GithubData>;
-  projects?(generation: string): Promise<GithubProjectsData>;
   item?(kind: 'issue' | 'pr', number: number, options?: { refresh?: boolean }): Promise<GithubItemResponse>;
   issueComments?(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;
   commentCounts?(kind: 'issue' | 'pr', numbers: number[], options?: { refresh?: boolean }): Promise<GithubCommentCountsData>;

@@ -36,7 +36,6 @@ export const githubItemSchema = z.object({
   comments: z.number(),
   /** Issues only; absent on older servers. */
   assignees: z.array(z.string()).optional(),
-  projectIds: z.array(z.string()).optional(),
   /** PRs only. */
   isDraft: z.boolean().optional(),
   additions: z.number().optional(),
@@ -73,13 +72,6 @@ export type GithubItemResponse = z.infer<typeof githubItemResponseSchema>;
  * NOT a discriminated union, unlike its siblings: `fetchGithub` always answers the full record and
  * merely flips `available`, so an unavailable payload still carries `issues: []` / `prs: []`.
  */
-export const githubProjectSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  url: z.string(),
-});
-export type GithubProject = z.infer<typeof githubProjectSchema>;
-
 export const githubDataSchema = z.object({
   available: z.boolean(),
   /** Why it is unavailable (`gh` missing, no remote, offline…). Never an error — a hint. */
@@ -92,11 +84,6 @@ export const githubDataSchema = z.object({
   /** Repo-wide label name → 6-hex color (no `#`); lets chips tint like GitHub. Additive. */
   labelColors: z.record(z.string(), z.string()).optional(),
   viewerLogin: z.string().optional(),
-  /** Repository-linked Projects v2. Absent when lookup is unavailable; [] means none. */
-  projects: z.array(githubProjectSchema).optional(),
-  projectsReason: z.string().optional(),
-  projectsState: z.enum(['refreshing', 'ready', 'unavailable']).optional(),
-  projectsGeneration: z.string().optional(),
   /** Exact open totals per connection (hearsay-tools/cezarion#1183); absent on older servers. */
   issuesTotal: z.number().int().nonnegative().optional(),
   prsTotal: z.number().int().nonnegative().optional(),
@@ -205,8 +192,6 @@ export type GithubSearchQuery = z.infer<typeof githubSearchQuerySchema>;
 
 export const githubSearchDataSchema = z.object({
   available: z.boolean(),
-  /** Membership is unknown when lookup fails; never substitute empty projectIds. */
-  projectsReason: z.string().optional(),
   /** Why it could not search (`gh` missing, no remote, rate-limited…). A hint, never an error. */
   reason: z.string().optional(),
   /** The same rows the list ships. `checks` is always `null` here — hydrated lazily through
@@ -448,20 +433,3 @@ export const githubPrChangesDataSchema = z.discriminatedUnion('available', [
   z.object({ available: z.literal(false), reason: z.string() }),
 ]);
 export type GithubPrChangesData = z.infer<typeof githubPrChangesDataSchema>;
-
-/** Follow-up for the exact list generation; awaiting it never delays the list. */
-export const githubProjectsQuerySchema = z.object({ generation: z.string().uuid() });
-export const githubProjectsDataSchema = z.discriminatedUnion('state', [
-  z.object({
-    generation: z.string().uuid(),
-    state: z.literal('ready'),
-    projects: z.array(githubProjectSchema),
-    membership: z.record(z.string(), z.array(z.string())),
-  }),
-  z.object({
-    generation: z.string().uuid(),
-    state: z.literal('unavailable'),
-    reason: z.string(),
-  }),
-]);
-export type GithubProjectsData = z.infer<typeof githubProjectsDataSchema>;

@@ -2000,41 +2000,18 @@ describe('searchGithubItems (#730)', () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(['4507', 'payment'])('hydrates fork filter metadata for %s issue searches', async query => {
+  it.each(['4507', 'payment'])('delivers assignees for %s issue searches without a board lookup', async query => {
     const argvs = ghSpy(argv => {
       if (argv[1] === 'repos/{owner}/{repo}/issues/4507') return '0';
       if (argv[0] === 'repo') return 'owner/n';
-      if (argv[0] === 'api') {
-        const query = argv.find(a => a.startsWith('query=')) ?? '';
-        if (query.includes('projectsV2')) return JSON.stringify({ data: { repository: { projectsV2: {
-          nodes: [{ id: 'P2', title: 'Delivery', url: 'https://github.com/users/owner/projects/2' }],
-          pageInfo: { hasNextPage: false, endCursor: null },
-        } } } });
-        return JSON.stringify({ data: { repository: { i4507: { projectItems: {
-          nodes: [{ project: { id: 'P2' } }], pageInfo: { hasNextPage: false, endCursor: null },
-        } } } } });
-      }
       const fields = argv[argv.indexOf('--json') + 1]?.split(',') ?? [];
       const hit = searchHit({ url: 'https://github.com/owner/n/issues/4507',
         ...(fields.includes('assignees') ? { assignees: [{ login: 'Alice' }] } : {}) });
       return JSON.stringify(argv[0] === 'search' ? [hit] : hit);
     });
     const result = await searchGithubItems('/repo/fork-metadata', 'issue', query);
-    expect(result.items[0]).toMatchObject({ assignees: ['Alice'], projectIds: ['P2'] });
-    expect(argvs.filter(argv => argv[0] === 'api').some(argv => argv.some(a => a.includes('issue(number:4507)')))).toBe(true);
-  });
-
-  it('keeps membership unknown when project lookup fails, without discarding issue hits', async () => {
-    ghSpy(argv => {
-      if (argv[0] === 'repo') return 'owner/n';
-      if (argv[0] === 'api') return new Error('INSUFFICIENT_SCOPES read:project');
-      return JSON.stringify([searchHit({ url: 'https://github.com/owner/n/issues/4507', assignees: [{ login: 'alice' }] })]);
-    });
-    const result = await searchGithubItems('/repo/fork-no-projects', 'issue', 'payment');
-    expect(result.available).toBe(true);
-    expect(result.items).toHaveLength(1);
-    expect(result.items[0]?.projectIds).toBeUndefined();
-    expect(result).toHaveProperty('projectsReason', expect.stringContaining('read access'));
+    expect(result.items[0]).toMatchObject({ assignees: ['Alice'] });
+    expect(argvs.some(argv => argv.includes('graphql'))).toBe(false);
   });
 
   it('rejects foreign repository hits before attaching local metadata', async () => {
@@ -3611,45 +3588,6 @@ describe('refNumberFromUrl', () => {
     expect(refNumberFromUrl('https://example.com/')).toBeNull();
     expect(refNumberFromUrl('')).toBeNull();
     expect(refNumberFromUrl('https://github.com/o/r/pull/0')).toBeNull();
-  });
-});
-
-describe('asynchronous list project metadata (#662)', () => {
-  afterEach(() => vi.unstubAllEnvs());
-  it('delivers the list while memberships are pending, then hydrates the cached generation', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
-    let finishMembership!: () => void;
-    execFileMock.mockImplementation((...args: unknown[]) => {
-      const argv = args[1] as string[];
-      const cb = args.at(-1) as (e: unknown, r: unknown) => void;
-      const send = (value: unknown) => cb(null, { stdout: JSON.stringify(value), stderr: '' });
-      const query = argv.join(' ');
-      if (argv[0] === 'repo') return cb(null, { stdout: 'owner/async', stderr: '' });
-      if (listSide(argv) === 'issues') return cb(null, { stdout: listReply('issues', [listNode(1, { title: 'One', author: null, createdAt: '', url: 'https://github.com/owner/async/issues/1' })]), stderr: '' });
-      if (listSide(argv) === 'pullRequests') return cb(null, { stdout: listReply('pullRequests', []), stderr: '' });
-      if (query.includes('projectsV2')) return send({ data: { repository: { projectsV2: { nodes: [{ id: 'P1', title: 'Board', url: 'https://github.com/orgs/owner/projects/1' }], pageInfo: { hasNextPage: false, endCursor: null } } } } });
-      if (query.includes('projectItems')) {
-        finishMembership = () => send({ data: { repository: { i1: { projectItems: { nodes: [{ project: { id: 'P1' } }], pageInfo: { hasNextPage: false, endCursor: null } } } } } });
-        return;
-      }
-      send({});
-    });
-    const pending = fetchGithub('/repo/async-662', true);
-    let delivered = false;
-    void pending.then(() => { delivered = true; });
-    await vi.waitFor(() => expect(finishMembership).toBeTypeOf('function'), { timeout: HANG_GUARD_MS });
-    try {
-      // Membership is held open until the `finally`, so a response that waited on it could never be delivered:
-      // any bound fails that, and this one only has to outlast a loaded host.
-      await vi.waitFor(() => expect(delivered).toBe(true), { timeout: HANG_GUARD_MS });
-      const initial = await pending;
-      expect(initial).toMatchObject({ projectsState: 'refreshing', issues: [{ number: 1 }] });
-      expect(initial.issues[0]?.projectIds).toBeUndefined();
-    } finally { finishMembership(); }
-    await vi.waitFor(async () => {
-      const hydrated = await fetchGithub('/repo/async-662');
-      expect(hydrated).toMatchObject({ projectsState: 'ready', issues: [{ projectIds: ['P1'] }] });
-    }, { timeout: HANG_GUARD_MS });
   });
 });
 
