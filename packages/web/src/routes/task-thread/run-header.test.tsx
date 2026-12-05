@@ -531,7 +531,7 @@ describe('actions hit their endpoints', () => {
   it('Delete surfaces teardownWarning as a danger toast while navigating home (E4 D3)', async () => {
     const warning = 'worktree teardown failed: `docker compose down` exited 1'
     stubFetch({
-      '/api/v1/runs/r1': () => jsonResponse({ deleted: true, teardownWarning: warning }),
+      '/api/v1/runs/r1': () => jsonResponse({ id: 'r1', state: 'complete', removedWorktree: true, removedHistory: true, teardownWarning: warning }),
     })
     renderHeader(run('done'))
     fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))

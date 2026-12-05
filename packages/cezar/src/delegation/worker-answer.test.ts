@@ -12,7 +12,7 @@ import { openCompletionRequests } from './completion-obligations.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
 import { runWorkerCommand } from './cli.ts';
 import { fixture } from './service.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

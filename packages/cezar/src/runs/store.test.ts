@@ -1,5 +1,5 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { piRunner } from '../runners/pi/definition.ts';

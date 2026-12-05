@@ -13,7 +13,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { createOwnedWorkspace } from '../workspaces/workspace.ts';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';

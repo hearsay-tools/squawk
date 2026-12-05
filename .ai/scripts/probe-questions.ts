@@ -1,6 +1,6 @@
 import { registerBuiltInWaitKinds, sealBuiltInWaitKinds } from '../../packages/cezar/src/built-in-wait-kinds.ts';
 import { registerBuiltInTools, sealBuiltInTools } from '../../packages/cezar/src/built-in-tools.ts';
-import { spawnCapacityRefusal } from '../../packages/cezar/src/delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../../packages/cezar/src/runs/task-capacity.ts';
 import { resolveHome } from '../../packages/cezar/src/home/resolve.ts';
 import { setRunStatus } from '../../packages/cezar/src/runs/run-store.testkit.ts';
 // Manual real-harness probe for #505 PR B: a worker's CEZ:ASK question travels to its

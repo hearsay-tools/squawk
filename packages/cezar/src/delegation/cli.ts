@@ -51,21 +51,13 @@ import { discoveryRequestSchema, discoveredTasksSchema } from '@open-mercato/cez
 
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
+import { boundedJson, delegationEndpoint } from '../core/session-http.ts';
 import { gitSync } from '../git-command.ts';
-
-/** Accept exactly the endpoint format minted by this installation's private listener. */
-export function delegationEndpoint(value: string | undefined): URL {
-  if (!value) throw new Error('Delegation endpoint absent');
-  const url = new URL(value);
-  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || Number(url.port) < 1 ||
-    url.username || url.password || url.search || url.hash || url.pathname !== '/api/v1/delegation') throw new Error('Invalid delegation endpoint');
-  return url;
-}
+export { boundedJson, delegationEndpoint } from '../core/session-http.ts';
 
 const conversationOperationSchema = z.enum(['list', 'send', 'progress', 'follow-up', 'reply', 'conversation', 'inbox', 'cancel-request', 'wait-requests']);
 const responseSchemas = { tasks: discoveredTasksSchema, list: workerListResultSchema, send: conversationSendResultSchema, progress: conversationSendResultSchema, 'follow-up': conversationSendResultSchema, reply: conversationSendResultSchema, conversation: conversationInspectResultSchema, 'cancel-request': requestOutcomeSchema, 'wait-requests': workerWaitResultSchema, collect: workerCollectedResultSchema, summary: workerSummaryPageSchema, spawn: workerSpawnResultSchema, inspect: workerInspectionSchema, steer: workerSteerResultSchema, answer: workerAnswerResultSchema,
   stop: workerStopResultSchema, destroy: workerDestroyResultSchema, diff: workerDiffSchema, wait: delegationWaitResultSchema, 'cancel-wait': delegationCancelWaitResultSchema };
-const RESPONSE_BYTES = 3_145_728;
 const CLI_FLAG: Record<string, string> = {
   requestId: '--request-id', baseline: '--baseline', workspace: '--workspace', backend: '--runner', model: '--model', effort: '--effort', workflow: '--workflow', skill: '--skill',
   timeoutSeconds: '--timeout-seconds', offset: '--offset', limit: '--limit', mode: '--mode', kind: '--kind', id: '--id', context: '--context', askSeq: '--ask',
@@ -219,22 +211,6 @@ function formatWorkerCliError(error: unknown, argv: string[]): string {
     return `${argv0 ?? 'worker'} has extra argument ${unknown?.[1] ?? 'flag'}`;
   }
   return 'Invalid worker command arguments';
-}
-export async function boundedJson(response: Response): Promise<unknown> {
-  if (Number(response.headers.get('content-length')) > RESPONSE_BYTES) { await response.body?.cancel(); throw Error('Response too large'); }
-  const reader = response.body?.getReader();
-  if (!reader) throw Error('Empty response');
-  let size = 0; const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.length;
-      if (size > RESPONSE_BYTES) { await reader.cancel(); throw Error('Response too large'); }
-      chunks.push(next.value);
-    }
-  } finally { reader.releaseLock(); }
-  return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
 }
 
 /** A failed Writable emits `error` as well as reporting through its callback. */

@@ -26,13 +26,10 @@ const commands: Array<[string, string[]]> = [
 it.each(commands)('%s %j initializes process services before its handler', async (command, args) => {
   await freshCliBoot();
   const slots = await import('./runs/removal-slots.ts');
-  const executions = await import('./runs/worker-executions-registry.ts');
   const runners = await import('./core/runner-registry.ts');
   const { BUILT_IN_RUNNER_IDS } = await import('./core/built-in-runner-ids.testkit.ts');
   const check = () => {
     expect(slots.runSlotsSealed()).toBe(true);
-    expect(executions.workerExecutionsRegistered()).toBe(true);
-    expect(executions.workerExecutionsSealed()).toBe(true);
     expect(runners.registeredRunners().map(runner => runner.id)).toEqual([...BUILT_IN_RUNNER_IDS]);
   };
   if (['migrate', 'server-migrate', 'migrate-project', 'discover', 'task', 'worker', 'backup', 'remote-settings'].includes(command)) {
@@ -83,13 +80,10 @@ it('built-in registration leaves sealing to the boot boundary', async () => {
   await import('./cli-boot.testkit.ts');
   const builtIn = await import('./built-in-run-slots.ts');
   const slots = await import('./runs/removal-slots.ts');
-  const executions = await import('./runs/worker-executions-registry.ts');
   builtIn.registerBuiltInRunSlots();
   expect(slots.runSlotsSealed()).toBe(false);
-  expect(executions.workerExecutionsSealed()).toBe(false);
   builtIn.sealBuiltInRunSlots();
   builtIn.registerBuiltInRunSlots();
   builtIn.sealBuiltInRunSlots();
   expect(slots.runSlotsSealed()).toBe(true);
-  expect(executions.workerExecutionsSealed()).toBe(true);
 });

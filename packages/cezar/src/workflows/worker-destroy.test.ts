@@ -30,7 +30,7 @@ import { DelegationService } from '../delegation/service.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { HANG_GUARD_MS, until, gate, root, store, manager, parent, releases, worker, workspace, destroy, useWorkerDestroyFixture, replaceWorkerDestroyManager } from './worker-destroy.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';

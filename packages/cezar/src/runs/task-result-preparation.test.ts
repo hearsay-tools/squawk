@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { createWorktree } from '../git-worktree.ts';

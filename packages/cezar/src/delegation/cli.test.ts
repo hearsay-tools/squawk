@@ -16,7 +16,7 @@ import '../core/every-runner.testkit.ts';
 import { fixture } from './service.testkit.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
 import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 
 // Every test spawns real worker worktrees through git. Alone at load 91 they take 0.25-1.2 s

@@ -16,7 +16,7 @@ import { removeWorktree } from '../git-worktree.ts';
 import { RunStore } from '../runs/store.ts';
 import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { readPersistedRuns, readPersistedText, seedRuns } from '../runs/run-store.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners();

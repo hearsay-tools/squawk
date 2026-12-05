@@ -1,4 +1,4 @@
-import { spawnCapacityRefusal } from '../src/delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../src/runs/task-capacity.ts';
 import { setRunStatus } from '../src/runs/run-store.testkit.ts';
 /** Repro fixture for #657: 12 archiveable parents, 48 owned workers, 200 review rows.
  * Run only against an empty scratch repository:

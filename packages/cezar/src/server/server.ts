@@ -50,7 +50,7 @@ import { type CloneRunner } from './checkout.ts';
 import { type CommandRunner } from './create-project.ts';
 import { createWorkspaceRunFeed } from './workspace-run-feed.ts';
 import { ProjectContexts, type ProjectContext, type ProjectRunManager, type RunManagerFactory } from './project-context.ts';
-
+import type { CoreSessionController } from '../core/session-controller.ts';
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
 import type { PreviewHost } from '../preview/host.ts';
@@ -86,7 +86,7 @@ export interface ServerDeps extends ActivityServerDeps {
   /** CLI lifetime ownership, shared with secondary project contexts. */
   ownership?: CockpitOwnership;
   /** Same-process optional private listener; attached to managers before recovery. Without it, `workerCleanup` lets the fallback service destroy workers. */
-  delegation?: DelegationController; workerCleanup?: WorkerCleanupFactory;
+  delegation?: DelegationController; sessionController?: CoreSessionController; workerCleanup?: WorkerCleanupFactory;
   /** Boot project root. Absent when the server starts with `--no-project`. */
   repoRoot?: string | undefined;
   /** Boot project run store. Required whenever `repoRoot` is set. */
@@ -837,7 +837,7 @@ export function createApp(deps: ServerDeps) {
   const runsRoutes = createRunsRoutes({
     home: deps.home,
     projectForge: resolveProjectForge,
-    delegation: deps.delegation,
+    delegation: deps.delegation, sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
     previewHost: deps.previewHost,
     capabilities,

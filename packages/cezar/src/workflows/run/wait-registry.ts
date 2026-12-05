@@ -11,7 +11,7 @@ import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
-import { type AskErrorCode, type WaitErrorCode, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { type AskErrorCode, type WaitErrorCode, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry, type TaskWaitFor, type TaskWaitRelation } from '@open-mercato/cezar-contract/waits';
 import { squawkAskRequestSchema, builtInSquawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
@@ -116,6 +116,16 @@ export class WaitRegistry {
   /** `hsq message wait --peer`, registered on the core `task` row with `expectedRelation: 'peer'`. */
   registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry {
     return WAIT_KINDS.task.registerTask(this.port, runId, { ids: request.peerIds, timeoutSeconds: request.timeoutSeconds }, via, registration, 'peer');
+  }
+
+  /** Unified task wait (`POST /runs/wait` for task actors, E6 Decision 1 & P2). */
+  registerTaskWait(
+    runId: string,
+    request: { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number },
+    via: 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait',
+    expectedRelation?: TaskWaitRelation,
+  ): DeadlinedTaskWaitEntry {
+    return WAIT_KINDS.task.registerTask(this.port, runId, request, via, undefined, expectedRelation);
   }
 
   /** `hsq message cancel-wait` on a peer `task` wait, through its row; a settled one comes back as it is. */

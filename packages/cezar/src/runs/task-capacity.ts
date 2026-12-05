@@ -1,6 +1,6 @@
 import type { WorkerCapacity } from '@open-mercato/cezar-contract';
-import type { RunRecord } from '../runs/store.ts';
-import { grantsOf, hasSpawnRoom, receiptsOf, supervisedReceipts, type Lookup } from '../runs/task-rights.ts';
+import type { RunRecord } from './store.ts';
+import { grantsOf, hasSpawnRoom, receiptsOf, supervisedReceipts, type Lookup } from './task-rights.ts';
 
 /**
  * Fixed resource capacity and lifetime creation ceiling. Verified destroy reclaims capacity;

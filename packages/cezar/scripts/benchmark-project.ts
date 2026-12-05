@@ -23,7 +23,7 @@ export async function benchmarkProject(prefix: string, opts: { createRunner: Run
   const home = benchmarkHome((await import('../src/home/resolve.ts')).resolveHome({ purpose: 'cli' }));
   const { DelegationService } = await import('../src/delegation/service.ts');
   const { acquireCiResources } = await import('../src/ci-wait/resources.ts');
-  const { workerCleanups } = await import('../src/delegation/worker-cleanup.ts');
+  const { workerCleanups } = await import('../src/workspaces/task-cleanup.ts');
   const { WorkspaceSemaphore } = await import('../src/workspace/semaphore.ts');
   const root = mkdtempSync(join(tmpdir(), prefix));
   git(root, 'init', '-q', '-b', 'main');

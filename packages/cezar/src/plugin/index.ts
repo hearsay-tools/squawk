@@ -79,5 +79,10 @@ export type {
   CompletionObligationContext,
   CompletionObligationDefinition,
 } from '../core/completion-obligation-registry.ts';
+export type {
+  TaskSpawnGateContext,
+  TaskSpawnGateDefinition,
+  TaskSpawnGateRefusal,
+} from '../core/task-spawn-registry.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';

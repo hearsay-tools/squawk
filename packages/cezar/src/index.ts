@@ -79,10 +79,10 @@ async function runCommand(
   await prepareCommandRuntime('run');
   const { runHeadless, defaultHeadlessDeps } = await import('./headless-run.ts');
   const { openStore } = await import('./project-commands.ts');
-  const { workerCleanups } = await import('./delegation/worker-cleanup.ts');
+  const { taskCleanups } = await import('./workspaces/task-cleanup.ts');
   const stopHint = hintRunningCockpit(repoRoot);
   try {
-    await runHeadless(home, repoRoot, task, workflowName, model, access, { ...defaultHeadlessDeps, initWorkspace, openStore, onTerminal, workerCleanup: workerCleanups() });
+    await runHeadless(home, repoRoot, task, workflowName, model, access, { ...defaultHeadlessDeps, initWorkspace, openStore, onTerminal, workerCleanup: taskCleanups() });
   } finally {
     stopHint();
   }
@@ -129,7 +129,7 @@ main({
     const { RunStore } = await import('./runs/store.ts');
     const { RunStoreOpenError } = await import('./runs/store-open-error.ts');
     const { projectPaths } = await import('./project-paths.ts');
-    const { workerCleanups } = await import('./delegation/worker-cleanup.ts');
+    const { taskCleanups } = await import('./workspaces/task-cleanup.ts');
     /**
      * The boot project's store for `serve`. One that cannot open does not stop the
      * cockpit: the boot project answers every route with the reason (`RunStore.unavailable`), the
@@ -144,7 +144,7 @@ main({
         return RunStore.unavailable(projectPaths(repoRoot).write, error);
       }
     };
-    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnName, readOwnVersion, workerCleanup: workerCleanups() }, options);
+    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnName, readOwnVersion, workerCleanup: taskCleanups() }, options);
   },
 }).catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));

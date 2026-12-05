@@ -16,7 +16,6 @@ import { HARNESS_ADAPTERS, waitFor } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { readPid, requirePid } from '../pid-file.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
-import '../delegation/worker-executions.testkit.ts';
 
 // bound: native mock turns and real saves use the same 30 s per-step guard as R24/R25
 // (hearsay-tools/cezarion#1322); their measured pinned-load startup exceeded 10 s.

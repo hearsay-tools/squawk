@@ -7,7 +7,7 @@ import { CountedLifecycle } from '../activity/activity.testkit.ts';
 import { publishRunWrite, snapshotRun } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { DelegationProject } from './service.ts';
-import { WorkerCleanup } from './worker-cleanup.ts';
+import { WorkerCleanup } from '../workspaces/task-cleanup.ts';
 
 /** A worker whose launch failed before its first step: failed, with no step started. */
 const failedWorker = (): RunRecord => makeRunRecord({
@@ -19,7 +19,7 @@ const failedWorker = (): RunRecord => makeRunRecord({
 /** A project whose store holds `run`, with the worker execution phase `phase`, over a lifecycle. */
 function cleanupOf(run: RunRecord, phase: () => string) {
   const lifecycle = new CountedLifecycle();
-  const store = { lifecycle, getRun: () => run, workerExecutions: { readWorkerExecution: () => ({ phase: phase() }) }, queries: { listWorkerIds: () => [] } };
+  const store = { lifecycle, getRun: () => run, taskExecutions: { readTaskExecution: () => ({ phase: phase() }) }, queries: { listWorkerIds: () => [] } };
   const project = { id: 'project', store } as unknown as DelegationProject;
   // The release runs off the publish; its first step is a serialized operation keyed by the worker,
   // which never settles here: the test counts releases, not destroys.

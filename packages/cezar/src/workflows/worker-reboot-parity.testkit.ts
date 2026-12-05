@@ -19,8 +19,7 @@ import { processStartToken } from '../core/process-stat.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
 import { DelegationService } from '../delegation/service.ts';
 import { manager, store, root, worker, until, semaphore, executions, bookkeeping, reopenRuntime, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
-import { workerCleanups } from '../delegation/worker-cleanup.ts';
-import { workerExecutionsOf } from '../delegation/worker-executions.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 export function registerGroup(settleVia: keyof typeof GROUPS) {
 describe.runIf(process.platform === 'linux')('R43 reboot orphan settlement (hearsay-tools/cezarion#738)', { timeout: 30_000 }, () => {
@@ -160,7 +159,7 @@ describe.runIf(process.platform === 'linux')('R43 reboot orphan settlement (hear
     const scratch = agentTmpDir(join(root, '.ai/cezar'), w.id);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'old task scratch');
     // A process in the worker's scope holds its scratch; one outside it holds nothing (ADR 0032).
-    const scoped = await groupHolder(scratch); workerExecutionsOf(store).scopes.spawnScope(w.id).started(scoped.pid);
+    const scoped = await groupHolder(scratch); store.taskExecutions.scopes.spawnScope(w.id).started(scoped.pid);
     const holder = await readableHolder(scratch);
     try {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

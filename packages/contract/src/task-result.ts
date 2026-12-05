@@ -181,6 +181,37 @@ export const taskResultSchema = z.object({
 }).strict();
 export type TaskResult = z.infer<typeof taskResultSchema>;
 
+/** `POST /runs/:id/result/acknowledge` response (task-actor-only, idempotent; E6 Decision 1). */
+export const taskResultAcknowledgeResponseSchema = z.object({
+  taskId: taskResultIdSchema,
+  revision: z.number().int().nonnegative(),
+  acknowledged: z.boolean(),
+  observedAt: z.iso.datetime(),
+  result: taskResultSchema,
+}).strict();
+export type TaskResultAcknowledgeResponse = z.infer<typeof taskResultAcknowledgeResponseSchema>;
+
+/** `GET /runs/:id/summary` query parameters (`runs/task-summary.ts`). */
+export const taskSummaryQuerySchema = z.object({
+  offset: z.string().max(16).regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1)).optional(),
+  limit: z.string().max(16).regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(2_000)).optional(),
+}).strict();
+export type TaskSummaryQuery = z.infer<typeof taskSummaryQuerySchema>;
+
+/** `GET /runs/:id/summary` paginated final-message response (`runs/task-summary.ts`). */
+export const taskSummaryPageSchema = z.object({
+  taskId: taskResultIdSchema,
+  revision: z.number().int().nonnegative(),
+  source: z.enum(['assistant', 'failure']),
+  seq: z.number().int().nonnegative(),
+  totalLines: z.number().int().positive(),
+  offset: z.number().int().positive(),
+  lineCount: z.number().int().nonnegative(),
+  text: z.string(),
+  nextOffset: z.number().int().positive().nullable(),
+}).strict();
+export type TaskSummaryPage = z.infer<typeof taskSummaryPageSchema>;
+
 const storedArtifactItemBase = {
   ...publicArtifactItemBase,
   path: z.string().max(8192).optional(),

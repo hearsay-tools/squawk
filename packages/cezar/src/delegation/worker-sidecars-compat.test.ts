@@ -7,8 +7,6 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { RunStore } from '../runs/store.ts';
 import { readWorkerIdentity } from '../core/execution-identity.ts';
-import { workerExecutionsOf } from './worker-executions.ts';
-import './worker-executions.testkit.ts';
 
 // The accepted identity binds a codex and a claude account; its schema reads each one's account layout from the registry.
 
@@ -57,9 +55,9 @@ describe('saved worker sidecar files', () => {
       scratchCleanup: { resourceId: '9a4f2e6c-1b73-4d58-a0e9-5c3d8b7f1e26', path: `/home/worker/project/.ai/squawk/worktrees/${ID}` } });
     expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toEqual({ generation: GENERATION, controller: { pid: 4242, startToken: 'linux:123456' },
       processes: [{ pid: 4243, startToken: 'linux:123460', pgid: 4243 }, { pid: 4250, startToken: 'linux:123470' }] });
-    expect(workerExecutionsOf(store).readWorkerScope(ID)).toEqual(scope);
+    expect(store.taskExecutions.readWorkerScope(ID)).toEqual(scope);
     expect(store.taskExecutions.readTaskScope(ID)).toEqual(scope);
-    expect(workerExecutionsOf(store).scopes).toBe(store.taskExecutions.scopes);
+    expect(store.taskExecutions.scopes).toBe(store.taskExecutions.scopes);
   });
 
   it('reads a process record of another generation as unknown, and a missing one as absent', () => {
@@ -67,7 +65,7 @@ describe('saved worker sidecar files', () => {
     rmSync(sidecar('processes'));
     rmSync(sidecar('scope'));
     expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toBe('absent');
-    expect(workerExecutionsOf(store).readWorkerScope(ID)).toBe('absent');
+    expect(store.taskExecutions.readWorkerScope(ID)).toBe('absent');
   });
 
   it('refuses a record that others may read', () => {
@@ -75,7 +73,7 @@ describe('saved worker sidecar files', () => {
     expect(readWorkerIdentity(store.workerExecutions, ID)).toBeUndefined();
     expect(store.workerExecutions.readWorkerExecution(ID)).toBeUndefined();
     expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toBe('unknown');
-    expect(workerExecutionsOf(store).readWorkerScope(ID)).toBe('unknown');
+    expect(store.taskExecutions.readWorkerScope(ID)).toBe('unknown');
   });
 
   it('refuses a record that is a symbolic link', () => {
@@ -91,13 +89,13 @@ describe('saved worker sidecar files', () => {
       expect(readWorkerIdentity(store.workerExecutions, ID)).toBeUndefined();
       expect(store.workerExecutions.readWorkerExecution(ID)).toBeUndefined();
       expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toBe('unknown');
-      expect(workerExecutionsOf(store).readWorkerScope(ID)).toBe('unknown');
+      expect(store.taskExecutions.readWorkerScope(ID)).toBe('unknown');
     } finally { rmSync(elsewhere, { recursive: true, force: true }); }
   });
 
   it('writes a scope record with the same bytes', () => {
     rmSync(sidecar('scope'));
-    workerExecutionsOf(store).writeWorkerScope(ID, scope);
+    store.taskExecutions.writeWorkerScope(ID, scope);
     expect(readFileSync(sidecar('scope'), 'utf8')).toBe(readFileSync(join(FIXTURES, `${ID}.scope.json`), 'utf8'));
   });
 });

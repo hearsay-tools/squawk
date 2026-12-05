@@ -22,7 +22,7 @@ import {
   workerListEntrySchema,
 } from '@open-mercato/cezar-contract/delegation';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

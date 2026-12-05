@@ -46,7 +46,9 @@ export async function startSessionTransport(): Promise<SessionTransport> {
   let app = new Hono();
   const rebuild = () => {
     const next = new Hono();
-    for (const [prefix, routes] of mounts) next.route(prefix, routes);
+    // Mount longer prefixes first so `/api/v1/delegation` and `/api/v1/p/:projectId` match before `/api/v1`.
+    const ordered = [...mounts.entries()].sort(([a], [b]) => b.length - a.length || a.localeCompare(b));
+    for (const [prefix, routes] of ordered) next.route(prefix, routes);
     app = next;
   };
   const dispatch = (request: Request): Response | Promise<Response> => app.fetch(request);

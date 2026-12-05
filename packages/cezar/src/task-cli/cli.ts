@@ -12,7 +12,6 @@ import {
 } from '@open-mercato/cezar-contract/task-result';
 import {
   TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
-  taskWaitHttpForSchema,
   taskWaitHttpModeSchema,
 } from '@open-mercato/cezar-contract/task-wait';
 import { openUrl } from '../open-url.ts';
@@ -405,7 +404,7 @@ function oneOf<T extends string>(value: Values[string], flag: string, allowed: r
   return value as T;
 }
 
-const WAIT_FOR_VALUES: readonly WaitFor[] = taskWaitHttpForSchema.options;
+const WAIT_FOR_VALUES: readonly WaitFor[] = ['attention', 'settled'];
 
 function waitFor(values: Values): WaitFor[] {
   const raw = values.for;

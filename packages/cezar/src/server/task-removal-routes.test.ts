@@ -71,14 +71,20 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     return { rec: store.getRun(rec.id)!, wt };
   }
 
-  it('DELETE /runs/:id runs failing worktreeTeardown, warns, returns 200 { deleted: true, teardownWarning }, and removes history (D3)', async () => {
+  it('DELETE /runs/:id runs failing worktreeTeardown, warns, returns 200 TaskRemoveResult with teardownWarning, and removes history (D3)', async () => {
     const { rec, wt } = await seedPlainWorktreeTask();
     writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(7)"'] } }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true, teardownWarning: expect.stringMatching(/^worktree teardown failed:.*exited 7/) });
+    expect(await res.json()).toEqual({
+      id: rec.id,
+      state: 'complete',
+      removedWorktree: true,
+      removedHistory: true,
+      teardownWarning: expect.stringMatching(/^worktree teardown failed:.*exited 7/),
+    });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('worktree teardown failed:'));
     expect(existsSync(wt.path)).toBe(false);
     expect(store.getRun(rec.id)).toBeUndefined();
@@ -152,7 +158,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     await foreignExited;
     const retryRes = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(retryRes.status).toBe(200);
-    expect(await retryRes.json()).toEqual({ deleted: true });
+    expect(await retryRes.json()).toEqual({ id: rec.id, state: 'complete', removedWorktree: true, removedHistory: true });
     expect(existsSync(wt.path)).toBe(false);
     expect(store.getRun(rec.id)).toBeUndefined();
   });
@@ -167,7 +173,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true });
+    expect(await res.json()).toEqual({ id: rec.id, state: 'complete', removedWorktree: false, removedHistory: true });
     await exited;
     expect(isPidAlive(child.pid!)).toBe(false);
     expect(existsSync(join(repoRoot, 'base.txt'))).toBe(true);
@@ -183,7 +189,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true });
+    expect(await res.json()).toEqual({ id: rec.id, state: 'complete', removedWorktree: true, removedHistory: true });
     expect(existsSync(wt.path)).toBe(false);
     expect(store.getRun(rec.id)).toBeUndefined();
   });
@@ -197,7 +203,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     });
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true });
+    expect(await res.json()).toEqual({ id: rec.id, state: 'complete', removedWorktree: true, removedHistory: true });
     expect(store.getRun(rec.id)).toBeUndefined();
     expect(() => execFileSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: repoRoot })).toThrow();
   });
@@ -233,7 +239,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ deleted: true });
+    expect(await res.json()).toEqual({ id: rec.id, state: 'complete', removedWorktree: true, removedHistory: true });
     expect(store.getRun(rec.id)).toBeUndefined();
     expect(existsSync(owned.path)).toBe(false);
     expect(existsSync(loc)).toBe(false);

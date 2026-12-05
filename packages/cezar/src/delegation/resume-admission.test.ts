@@ -10,7 +10,6 @@ import { setHostScope } from '../task-scope/task-scopes.ts';
 import { fixture } from './service-engine.testkit.ts';
 import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 import { processStartToken } from '../core/process-stat.ts';
-import { workerExecutionsOf } from './worker-executions.ts';
 
 sealTestRunners();
 
@@ -35,7 +34,7 @@ describe('resume with worker services (hearsay-tools/squawk#3901)', () => {
     const run = f.store.getRun(workerId)!;
     const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId);
     const workspace = await ensureOwnedWorkspace(f.root, run);
-    const scope = workerExecutionsOf(f.store).scopes.spawnScope(workerId);
+    const scope = f.store.taskExecutions.scopes.spawnScope(workerId);
     const [command, args] = scope.command(process.execPath, ['-e', "console.log('ready'); setInterval(() => {}, 1000)"]);
     sleeper = spawn(command, args, { cwd: workspace.path, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
     await new Promise(resolve => sleeper!.stdout!.once('data', resolve));

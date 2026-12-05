@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { processesWithCwdUnder } from './delegation/process-liveness.ts';
+import { processesWithCwdUnder } from './core/process-liveness.ts';
 import { processPredatesCurrentBoot } from './core/process-ownership.ts';
 import { describeProcesses, processStartToken, recordedProcessLive } from './core/process-stat.ts';
 

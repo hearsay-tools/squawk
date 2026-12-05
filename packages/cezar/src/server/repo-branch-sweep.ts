@@ -13,7 +13,7 @@
  * through the owned-workspace removal, which a receipt-owned branch needs.
  * `worktreeRetention: 0` ("keep every worktree") turns it off with retention. Never throws.
  */
-import { releaseEndedWorkerBranches, type FamilyEndStore } from '../delegation/family-end.ts';
+import { releaseEndedWorkerBranches, type FamilyEndStore } from '../workspaces/family-branch-cleanup.ts';
 import { claimRepoGitMutation } from './repo-pull.ts';
 import { classifyBranches, classifyInputFor, deleteBranches, projectBranchForge, type BranchForge, type ClassifyProject, type DeleteBranchesResult } from './repo-branches.ts';
 
