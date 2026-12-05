@@ -1,14 +1,14 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationSendRequest } from '@open-mercato/cezar-contract/conversations';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { RunRecord } from '../runs/store.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { WORKERS_OFF } from './policy.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
 import { fixture } from './service-engine.testkit.ts';
-import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

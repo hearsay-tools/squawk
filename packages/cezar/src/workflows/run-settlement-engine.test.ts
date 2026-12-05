@@ -16,7 +16,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import { worktreeDiff } from '../git-worktree.ts';
 import { TaskScratchCleanup } from '../runs/scratch-cleanup.ts';
-import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
+import { attachConversationReconciler } from '../features/conversations/conversation-reconciler.ts';
 
 sealTestRunners();
 

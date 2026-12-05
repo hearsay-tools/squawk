@@ -64,6 +64,8 @@ export interface CoreSessionControllerOptions {
   buildTaskRoutes?: TaskActorRoutesBuilder | undefined;
   /** Optional override for feature session routes (defaults to registered `SessionRouteDefinition`s when sealed). */
   sessionRoutes?: readonly SessionRouteDefinition[] | undefined;
+  /** Optional host discovery source exposed to session routes that validate model pins. */
+  discovery?: ReturnType<NonNullable<SessionRouteHost['discovery']>> | undefined;
   /** Initial URL prefix advertised to sessions via `HSQ_DELEGATION_URL` (default `/api/v1`). */
   sessionUrlPrefix?: string | undefined;
 }
@@ -130,6 +132,7 @@ export class CoreSessionController {
   private transport?: SessionTransport | undefined;
   private readonly cleanupFactory?: TaskCleanupFactory | undefined;
   private readonly withAdmission?: SessionAdmissionFn | undefined;
+  private readonly discovery?: ReturnType<NonNullable<SessionRouteHost['discovery']>> | undefined;
   private readonly projects = new Map<string, {
     project: SessionProject;
     cleanup?: TaskCleanupPort | undefined;
@@ -147,6 +150,7 @@ export class CoreSessionController {
   constructor(options: CoreSessionControllerOptions = {}) {
     this.cleanupFactory = options.cleanup;
     this.withAdmission = options.withAdmission;
+    this.discovery = options.discovery;
     this.sessionUrlPrefix = normalizePrefix(options.sessionUrlPrefix ?? '/api/v1');
   }
 
@@ -219,6 +223,7 @@ export class CoreSessionController {
     const host: SessionRouteHost = {
       projectFor: projectId => this.projectFor(projectId),
       serialized: (key, operation) => this.serialized(key, operation),
+      discovery: () => this.discovery,
     };
     for (const definition of definitions) {
       const app = new Hono<SessionRouteEnv>()

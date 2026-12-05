@@ -1,4 +1,5 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,10 +9,10 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 
-import { gitCommonDir } from '../workspaces/workspace-git.ts';
+import { gitCommonDir } from '../../workspaces/workspace-git.ts';
 
 
-import { withWorktreeMutation } from '../git-worktree-lock.ts';
+import { withWorktreeMutation } from '../../git-worktree-lock.ts';
 
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 

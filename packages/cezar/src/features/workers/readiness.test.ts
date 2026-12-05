@@ -3,15 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { WorkerCollectedResult } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import type { RunRecord } from '../runs/store.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import type { Caller } from '../core/session-credentials.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
-import { collectWorkerEvidence } from './results.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import type { Caller } from '../../core/session-credentials.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import { parentReadiness } from '../../workflows/run/supervisor-readiness.ts';
+import { buildWorkerTaskResult as collectWorkerEvidence } from '../../runs/task-result-builder.ts';
 import { fixture } from './service.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

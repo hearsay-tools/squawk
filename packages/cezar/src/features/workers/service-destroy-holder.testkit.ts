@@ -1,5 +1,7 @@
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
-import '../built-in-run-slots.testkit.ts';
+import './boot.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
+import '../../core-registries.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -8,20 +10,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { testHome } from '../home/test-home.testkit.ts';
-import { workerDestroyView } from '../runs/delegation-state.ts';
-import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import type { RunRecord, RunStore } from '../runs/store.ts';
-import { registerRunner } from '../core/runner-registry.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { unused } from '../workflows/unused.testkit.ts';
-import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
-import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { DelegationService, type DelegationManager, type WorkerCleanupFactory } from './service.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { workerDestroyView } from '../../runs/delegation-state.ts';
+import { openTestRunStore } from '../../runs/run-store-open.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
+import { registerRunner } from '../../core/runner-registry.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { unused } from '../../workflows/unused.testkit.ts';
+import type { DelegationExecutionSettings } from '../../workflows/run/types.ts';
+import { CredentialRegistry, type Caller } from '../../core/session-credentials.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import type { RunManager as DelegationManager } from '../../workflows/run.ts';
+import type { TaskCleanupFactory as WorkerCleanupFactory } from '../../workspaces/task-cleanup.ts';
+import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 
 /**
  * The destroy path of `DelegationService` over a real store, Git repository and `workerCleanups`,

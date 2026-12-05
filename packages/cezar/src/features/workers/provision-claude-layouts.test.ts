@@ -1,19 +1,20 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import '../core/created-runners.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { agentEnvForStep, workerStep } from '../workflows/run/launch-context.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import '../../core/created-runners.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { agentEnvForStep, workerStep } from '../../workflows/run/launch-context.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentRunSpec } from '../core/agent-runner.ts';
+import type { AgentRunSpec } from '../../core/agent-runner.ts';
 import { join } from 'node:path';
-import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
-import { agentHomeDir, claudeStateFilePath } from '../paths.ts';
-import { buildChildEnv } from '../core/agent-env.ts';
+import { mergeWriteAgentAccounts } from '../../workspace/agent-accounts.ts';
+import { agentHomeDir, claudeStateFilePath } from '../../paths.ts';
+import { buildChildEnv } from '../../core/agent-env.ts';
 import { provisionWorkflowFixture, delegationToken, until, PROVISION_ROWS } from './provision-workflows.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
 

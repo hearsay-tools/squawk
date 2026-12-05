@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentTmpDir, agentTmpDirMayExist, agentTmpEnv, removeAgentTmpDir } from './agent-tmpdir.ts';
 import { store, root, worker, reopenStore, useScratchCleanupFixture } from './scratch-cleanup.testkit.ts';
-import { groupHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
+import { groupHolder, readableHolder } from '../task-scope/non-dumpable.testkit.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { TaskScratchCleanup } from './scratch-cleanup.ts';
 import { claimJob, jobPaths } from '../features/jobs/job.ts';

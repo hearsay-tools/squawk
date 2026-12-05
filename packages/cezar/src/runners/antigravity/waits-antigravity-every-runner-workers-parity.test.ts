@@ -1,3 +1,4 @@
+import '../../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { describeWaitParity } from '../../workflows/waits-parity-workers-fold.testkit.ts';
 import { AntigravityRunner } from './antigravity-runner.ts';

@@ -1,4 +1,5 @@
-import '../delegation/task-spawn.testkit.ts';
+import '../features/conversations/boot.testkit.ts';
+import '../features/workers/task-spawn.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
 import './tools.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';

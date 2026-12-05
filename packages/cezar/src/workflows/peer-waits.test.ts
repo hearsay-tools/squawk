@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
@@ -13,7 +14,7 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wa
 import type { RunRecord } from '../runs/store.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { IDLE_TIMEOUT_MS, MAX_AUTO_CONTINUES } from './run.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';

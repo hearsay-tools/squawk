@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { createRunner } from '../core/runner-registry.ts';
-import type { DelegationController } from '../delegation/provision.ts';
+import type { CoreSessionController } from '../core/session-controller.ts';
 import { Home } from '../home/home.ts';
 import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import type { PreviewHost } from '../preview/host.ts';
@@ -83,9 +83,9 @@ describe('restart shutdown', () => {
     const closingDelegation = new Promise<void>(resolve => { delegationClosing = resolve; });
     let finishDelegation!: () => void;
     const delegationClosed = new Promise<void>(resolve => { finishDelegation = resolve; });
-    const delegation = { close: () => { delegationClosing(); return delegationClosed; } } as unknown as DelegationController;
+    const sessionController = { close: () => { delegationClosing(); return delegationClosed; } } as unknown as CoreSessionController;
     const server = startServer({ home: testHome(), repoRoot: bootRoot, bootProjectId: bootId, store, manager: {} as RunManager,
-      version: '0.0.0-test', contexts, previewHost, delegation }, 0);
+      version: '0.0.0-test', contexts, previewHost, sessionController }, 0);
     const sockets: WebSocket[] = [];
     let shutDown = false;
     try {

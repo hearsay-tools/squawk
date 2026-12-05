@@ -1,3 +1,5 @@
+import '../features/workers/boot.testkit.ts';
+import '../features/conversations/boot.testkit.ts';
 import '../features/automations/launch-part.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
 import '../features/webhooks/launch-part.testkit.ts';
@@ -27,7 +29,8 @@ import { agentWebhooks } from '../workspace/webhooks.ts';
 import type { RunManager } from './run.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 import { registeredLaunchParts } from '../core/launch-registry.ts';
-import { delegationInstructions } from '../delegation/provision.ts';
+import { workersInstructions } from '../features/workers/launch-part.ts';
+import { conversationsInstructions } from '../features/conversations/launch-part.ts';
 import { launchRunSnapshot } from './run/launch-context.ts';
 import type { WorkflowDef } from './types.ts';
 
@@ -167,9 +170,9 @@ describe('launch system prompt at both sites (#1632)', () => {
   /** The system parts, as the spec's own environment and tools make them. */
   async function tail(spec: AgentRunSpec, runId: string, handoffInjected = true): Promise<string[]> {
     const webhooks = agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(await registryEntry(projectId, repoRoot, testHome())));
-    const delegation = delegationInstructions(launchRunSnapshot(store, runId)!, 'claude', true);
+    const snap = launchRunSnapshot(store, runId)!;
     return [
-      EXTRA, delegation, automationsPrompt(automationCliCommand()), webhooks!,
+      EXTRA, workersInstructions(snap, 'claude', true), conversationsInstructions(snap, 'claude', true), automationsPrompt(automationCliCommand()), webhooks!,
       artifactInstructions(spec.env?.CEZ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
     ];
   }
@@ -177,7 +180,8 @@ describe('launch system prompt at both sites (#1632)', () => {
   it('a fresh step and a Continue compose every system part in order', async () => {
     const partIds = registeredLaunchParts().map(part => part.id);
     expect(partIds.indexOf('core:session-credential')).toBeGreaterThanOrEqual(0);
-    expect(partIds.indexOf('core:session-credential')).toBeLessThan(partIds.indexOf('delegation:instructions'));
+    expect(partIds.indexOf('core:session-credential')).toBeLessThan(partIds.indexOf('workers'));
+    expect(partIds.indexOf('workers')).toBeLessThan(partIds.indexOf('conversations'));
     const [runId, opening, continued] = await startAndContinue();
     expect(opening.env?.CEZ_DELEGATION_TOKEN).toBe('session-token-1');
     expect(continued.env?.CEZ_DELEGATION_TOKEN).toBe('session-token-2');

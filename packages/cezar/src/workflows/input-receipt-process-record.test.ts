@@ -1,5 +1,5 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { ABSENT_PROCESS_PID } from '../delegation/process-enumeration.testkit.ts';
+import { ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { createActiveRun } from './active-run.ts';
 import { sessionResultWithReceipts, type InputReceiptsHost, type InputReceiptSteps } from './run/input-receipts.ts';

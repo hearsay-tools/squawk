@@ -1,11 +1,12 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 // hearsay-tools/squawk#3553: an explicit destroy of a worker that holds work refuses before it
 // changes anything; `discardWork` deletes the work, and the pending destroy keeps that approval.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { projectPaths } from '../project-paths.ts';
+import { projectPaths } from '../../project-paths.ts';
 import { betweenAttempts, cadence, destroyOf, f, settled, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 
 sealTestRunners();

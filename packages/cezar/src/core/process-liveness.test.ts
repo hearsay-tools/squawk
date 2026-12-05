@@ -1,4 +1,4 @@
-import { ABSENT_PROCESS_PID } from './process-enumeration.testkit.ts';
+import { ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
 import childProcess, { spawn } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { hasLinuxPython, singleThreadZombie, threadHoldingPort } from '../linux-zombie.testkit.ts';
-import { nonDumpableHolder } from './non-dumpable.testkit.ts';
+import { nonDumpableHolder } from '../task-scope/non-dumpable.testkit.ts';
 import { processesWithCwdUnder } from '../core/process-liveness.ts';
 import { parseProcStat, processStartToken, recordedProcessLive, describeProcesses } from '../core/process-stat.ts';
 import { recordedHolders } from '../runs/task-resource-holders.ts';

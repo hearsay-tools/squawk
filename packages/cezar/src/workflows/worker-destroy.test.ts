@@ -25,7 +25,7 @@ import * as runners from '../core/runner-registry.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { HANG_GUARD_MS, until, gate, root, store, manager, parent, releases, worker, workspace, destroy, useWorkerDestroyFixture, replaceWorkerDestroyManager } from './worker-destroy.testkit.ts';

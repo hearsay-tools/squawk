@@ -6,8 +6,8 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-fac
 import { recordedDirectory } from '../runs/shared-hosts.ts';
 import { completionWorkerIds, familyWorkers, holdsCompletionGate, supervisedWorkers } from '../runs/supervised.ts';
 import { runRelationships } from '../server/run-relationships.ts';
-import { reconcileConversationState } from '../delegation/conversations.ts';
-import { openCompletionRequests } from '../delegation/completion-obligations.ts';
+import { reconcileConversationState } from '../features/conversations/conversations.ts';
+import { openCompletionRequests } from '../features/conversations/completion-obligations.ts';
 import { settledParentRefusalError } from './continuation-admission.ts';
 import { workerQuestionRouting } from './question-routing.ts';
 import { assertOwnedWorkerWaitScope, assertRequestWaitScope } from './wait-scope.ts';

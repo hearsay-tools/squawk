@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { afterEach, expect, vi } from 'vitest';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient } from '../server/task-session-client.testkit.ts';
 import { bookkeeping, delegatingParent, eventCheckpoint, fixtureUpdateRun, manager, parent, restart, root, store, until, useWorkerWaitFixture, worker } from './worker-wait-claude.testkit.ts';
 import { setRunStatus, hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
@@ -43,7 +43,7 @@ export async function steeringParent(task = 'mock:hold') {
     return p;
   }
 
-export async function parentAtLastSlot(service: DelegationService, callerFor: (id: string) => import('../core/session-credentials.ts').Caller, parentId: string) {
+export async function parentAtLastSlot(service: TaskSessionClient, callerFor: (id: string) => import('../core/session-credentials.ts').Caller, parentId: string) {
     const now = new Date().toISOString();
     fixtureUpdateRun(parentId, { agentInputs: Array.from({ length: 31 }, () => ({ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: parentId, text: 'queued', createdAt: now })) });
     const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner: 'claude', steps: [] });
@@ -83,10 +83,10 @@ export async function askedPair(parentTask = 'mock:hold'): Promise<{
   askSeq: number;
   questionId: string;
   answerInputId: string;
-  service: DelegationService;
+  service: TaskSessionClient;
   parentCaller: Caller;
   workerCaller: Caller;
-  reply: (text: string, id?: string) => ReturnType<DelegationService['answer']>;
+  reply: (text: string, id?: string) => ReturnType<TaskSessionClient['answer']>;
   close: () => void;
 }> {
     const { p, service, callerFor, close } = await delegatingParent({ task: parentTask, permissions: ['spawn', 'wait', 'steer'] });
@@ -151,7 +151,7 @@ export async function replyAfterRestart(holdResources = false) {
     let releaseHolder: (() => Promise<void>) | undefined;
     try {
       const parentCaller = credentials.authenticate(credentials.issue('project', f.p.id, randomUUID()))!;
-      const service = new DelegationService();
+      const service = new TaskSessionClient();
       service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       // Recovery resumes the parent; the worker's session stays closed on its pending question.
       await until(() => ['running', 'waiting'].includes(store.getRun(f.p.id)?.status ?? '') && store.getRun(f.w.id)?.status === 'waiting');

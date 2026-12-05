@@ -1,4 +1,4 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,10 +7,10 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { agentTmpDir } from '../runs/agent-tmpdir.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { projectPaths } from '../project-paths.ts';
-import { runWorktreeTeardown } from '../workspaces/worktree-teardown.ts';
+import { agentTmpDir } from '../../runs/agent-tmpdir.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { runWorktreeTeardown } from '../../workspaces/worktree-teardown.ts';
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, fakeManager, useHolderFixture } from './service-destroy-holder.testkit.ts';
 
 sealTestRunners();

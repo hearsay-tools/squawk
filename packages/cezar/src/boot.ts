@@ -89,16 +89,12 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealActivityRequestReaders } = await import('./core/activity-requests-registry.ts');
   const { sealSessionRoutes } = await import('./core/session-route-registry.ts');
   const { sealFamilyReconcileParticipants } = await import('./core/family-reconcile-registry.ts');
-  const { registerDelegationCompletionObligations } = await import('./delegation/completion-obligations.ts');
-  const { registerDelegationTaskSpawnGate } = await import('./delegation/provision.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
   registerBuiltInLaunchParts();
   registerBuiltInStepKinds();
   registerBuiltInTools();
   registerBuiltInWaitKinds();
-  registerDelegationCompletionObligations();
-  registerDelegationTaskSpawnGate();
   await (bundledRunnersLoad ??= bundledRunnersDir === undefined
     ? loader.loadBundledRunners()
     : loader.loadBundledRunners(bundledRunnersDir, { allowEmpty: true }));

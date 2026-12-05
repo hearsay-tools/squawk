@@ -1,20 +1,21 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { codexRunner } from '../runners/codex/definition.ts';
+import '../workers/boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { codexRunner } from '../../runners/codex/definition.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { runPersistence } from '../runs/run-store-open.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { runPersistence } from '../../runs/run-store-open.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStore } from '../runs/store.ts';
+import { RunStore } from '../../runs/store.ts';
 import { fixture } from './service-engine.testkit.ts';
-import { FRESH_SESSION_NOTICE } from './service.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
+import { FRESH_SESSION_NOTICE } from '../../runs/delegation-state.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 

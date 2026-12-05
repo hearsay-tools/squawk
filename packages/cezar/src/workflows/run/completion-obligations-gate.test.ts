@@ -62,7 +62,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     const inputTimers = await import('./input-timers.ts');
     clearIdle = inputTimers.clearIdleTimer;
     const registry = await import('../../core/completion-obligation-registry.ts');
-    const delegationObligations = await import('../../delegation/completion-obligations.ts');
+    const delegationObligations = await import('../../features/conversations/completion-obligations.ts');
     const completionGate = await import('./completion-gate.ts');
     const runFinish = await import('./run-finish.ts');
     const runSettlement = await import('./run-settlement.ts');

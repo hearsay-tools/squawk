@@ -1,23 +1,23 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 import { workerCollectedResultSchema } from '@open-mercato/cezar-contract/delegation';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { runPersistence } from '../runs/run-store-open.testkit.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { runPersistence } from '../../runs/run-store-open.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync, rmSync, fsyncSync, fstatSync, readdirSync, openSync, closeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { onTestFinished, beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { fixture } from './service.testkit.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
-import { removeWorktree } from '../git-worktree.ts';
-import { RunStore } from '../runs/store.ts';
-import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
-import { readPersistedRuns, readPersistedText, seedRuns } from '../runs/run-store.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { removeWorktree } from '../../git-worktree.ts';
+import { RunStore } from '../../runs/store.ts';
+import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
+import { readPersistedRuns, readPersistedText, seedRuns } from '../../runs/run-store.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { onRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners();
 

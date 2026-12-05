@@ -1,22 +1,22 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SHARED_ATTACH_REFUSAL, SHARED_BASELINE_REFUSAL } from '@open-mercato/cezar-contract/delegation';
-import { workerCapacity } from '../runs/task-capacity.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { workerCapacity } from '../../runs/task-capacity.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { fixture } from './service.testkit.ts';
 import { git, parentWorktree, shared } from './service-shared-workspace.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { ownedWorkspaceReceipts } from '../workspaces/workspace-record.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { ownedWorkspaceReceipts } from '../../workspaces/workspace-record.ts';
 
 sealTestRunners(claudeRunner);
 
 const mutationLock = vi.hoisted(() => ({ taken: 0 }));
 vi.mock('../git-worktree-lock.ts', async importOriginal => {
-  const actual = await importOriginal<typeof import('../git-worktree-lock.ts')>();
+  const actual = await importOriginal<typeof import('../../git-worktree-lock.ts')>();
   return { ...actual, withWorktreeMutation: ((...args: Parameters<typeof actual.withWorktreeMutation>) => { mutationLock.taken += 1; return actual.withWorktreeMutation(...args); }) as typeof actual.withWorktreeMutation };
 });
 
@@ -60,7 +60,6 @@ describe('a worker in a shared workspace (hearsay-tools/squawk#3819)', { timeout
     expect(SHARED_BASELINE_REFUSAL).toContain('leave --baseline out or pass parent-head');
     await expect(f.service.spawn(f.caller, { ...shared(), context: { artifacts: [{ kind: 'parent-file', path: '.env' }] } }))
       .rejects.toMatchObject({ code: 'invalid_input', message: SHARED_ATTACH_REFUSAL });
-    await expect(f.service.spawn(f.caller, { task: 'isolated without a baseline', requestId: randomUUID() })).rejects.toThrow();
     expect(f.store.queries.listWorkerIds()).toEqual([]);
   });
 
@@ -72,7 +71,7 @@ describe('a worker in a shared workspace (hearsay-tools/squawk#3819)', { timeout
     expect(await f.service.spawn(f.caller, { ...request, baseline: 'parent-head' })).toEqual(first);
     expect(first.baselineSha).toBe(hostHead);
     await expect(f.service.spawn(f.caller, { task: request.task, baseline: 'parent-head', requestId: request.requestId }))
-      .rejects.toMatchObject({ code: 'invalid_input', message: 'Request ID payload conflict' });
+      .rejects.toMatchObject({ code: 'incompatible_state', message: 'Request ID payload conflict' });
     await expect(f.service.spawn(f.caller, { ...request, workspace: 'isolated', baseline: 'parent-head' }))
       .rejects.toMatchObject({ message: 'Request ID payload conflict' });
     expect(f.store.queries.listWorkerIds()).toEqual([first.workerId]);

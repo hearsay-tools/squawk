@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { workerCancelWaitRequestSchema } from '@open-mercato/cezar-contract/delegation';
 import { hostDiscoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
+import { capabilitiesSealed, registeredCapabilities } from '../core/capability-registry.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import type { Home } from '../home/home.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
@@ -45,7 +46,7 @@ export function createSessionRunsRouter(deps: SessionRunsMountDeps): TaskActorRo
       home: deps.home,
       sessionController,
       workerCleanup: deps.workerCleanup,
-      conversationsAvailable: deps.conversationsAvailable ?? true,
+      conversationsAvailable: deps.conversationsAvailable ?? (capabilitiesSealed() && registeredCapabilities().some(cap => cap.name === 'conversations')),
       capabilities: SESSION_ONLY_CAPABILITIES,
       modelCatalog: deps.modelCatalog,
       providerStatus: deps.providerStatus,

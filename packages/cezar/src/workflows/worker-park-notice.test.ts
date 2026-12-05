@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../core/created-runners.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -14,7 +15,7 @@ import {
   parkNoticeId,
   parkNoticeSkippedProjectionId,
 } from './run/supervisor-notices.ts';
-import { projectConversationEvents } from '../delegation/conversations.ts';
+import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { CONVERSATION_ARCHIVE_THRESHOLD } from '../runs/conversation-compaction.ts';
 import { conversationOf as conversationState } from '../runs/task-rights.ts';
 import { messagesPrompt } from './monitoring-turn.testkit.ts';

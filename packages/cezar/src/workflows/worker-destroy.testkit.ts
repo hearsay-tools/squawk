@@ -6,7 +6,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { createFixtureManager, fixtureWorkSettled, drainFixtureManagers } from './fixture-manager.testkit.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

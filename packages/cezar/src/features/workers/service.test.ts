@@ -1,36 +1,36 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { codexRunner } from '../runners/codex/definition.ts';
-import { opencodeRunner } from '../runners/opencode/definition.ts';
-import { testHome } from '../home/test-home.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { codexRunner } from '../../runners/codex/definition.ts';
+import { opencodeRunner } from '../../runners/opencode/definition.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { setRunStatus, runIds } from '../runs/run-store.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import { setRunStatus, runIds } from '../../runs/run-store.testkit.ts';
 import { syncBuiltinESMExports } from 'node:module';
-import '../core/created-runners.testkit.ts';
-import { FakeRunManager } from '../server/fake-run-manager.testkit.ts';
+import '../../core/created-runners.testkit.ts';
+import { FakeRunManager } from '../../server/fake-run-manager.testkit.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { workerSpawnRequestSchema } from "@open-mercato/cezar-contract/delegation";
 import { agentInputSchema } from "@open-mercato/cezar-contract/agent-input";
-import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { workerWorkflowHash, readWorkerIdentity } from '../core/execution-identity.ts';
-import { QUICK_TASK_WORKFLOW, skillTaskSteps } from '../workflows/types.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
+import { workerWorkflowHash, readWorkerIdentity } from '../../core/execution-identity.ts';
+import { QUICK_TASK_WORKFLOW, skillTaskSteps } from '../../workflows/types.ts';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RunStore } from '../runs/store.ts';
-import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
-import type { Caller } from '../core/session-credentials.ts';
+import { RunStore } from '../../runs/store.ts';
+import { mergeWriteAgentAccounts } from '../../workspace/agent-accounts.ts';
+import type { Caller } from '../../core/session-credentials.ts';
 
 import { fixture } from "./service.testkit.ts";
 import { scheduledDestroyAttempts, workerCleanupInternals } from "./service.testkit.ts";
-import { ensureOwnedWorkspace } from "../workspaces/workspace.ts";
-import { DelegationService } from './service.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
-import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { ensureOwnedWorkspace } from "../../workspaces/workspace.ts";
+import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { fixedSkillCatalog } from '../../core/runner-skill-fixture.testkit.ts';
+import { onRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -56,9 +56,9 @@ describe('delegation service durable authority', () => {
     const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
     expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ receipts: [{ workerId: a.workerId }] });
     expect(reopened.getRun(a.workerId)?.delegation).toEqual(worker.delegation); reopened.persistence.flush();
-    await expect(f.service.spawn(f.caller, { ...request, task: 'different' })).rejects.toMatchObject({ code: 'invalid_input' });
+    await expect(f.service.spawn(f.caller, { ...request, task: 'different' })).rejects.toMatchObject({ code: 'incompatible_state' });
   });
-  it('accepts explicit same-backend context/model and hashes caller choices while retaining legacy hashes', async () => {
+  it('accepts explicit same-backend context/model and hashes caller choices', async () => {
     const request = { ...input(), backend: 'claude' as const, model: ' sonnet ', context: { text: 'Only inspect the parser' } };
     const accepted = await f.service.spawn(f.caller, request);
     expect(f.store.getRun(accepted.workerId)).toMatchObject({ runner: 'claude', model: 'sonnet', effort: 'high' });
@@ -66,11 +66,11 @@ describe('delegation service durable authority', () => {
     expect(await f.service.inspect(f.caller, { workerId: accepted.workerId })).toMatchObject({ backend: 'claude', model: 'sonnet' });
     expect(await f.service.spawn(f.caller, { ...request, model: 'sonnet' })).toEqual(accepted);
     for (const changed of [{ context: { text: 'changed' } }, { backend: 'codex' as const }, { model: 'opus' }, { effort: 'low' }]) {
-      await expect(f.service.spawn(f.caller, { ...request, ...changed })).rejects.toMatchObject({ code: 'invalid_input' });
+      await expect(f.service.spawn(f.caller, { ...request, ...changed })).rejects.toMatchObject({ code: 'incompatible_state' });
     }
     const legacy = input(); await f.service.spawn(f.caller, legacy);
     expect(f.store.getRun(f.parent.id)?.delegation).toMatchObject({ receipts: expect.arrayContaining([
-      expect.objectContaining({ requestId: legacy.requestId, requestHash: createHash('sha256').update(JSON.stringify({ task: legacy.task, baseline: legacy.baseline })).digest('hex') }),
+      expect.objectContaining({ requestId: legacy.requestId, requestHash: expect.stringMatching(/^[0-9a-f]{64}$/) }),
     ]) });
   });
   it('switches backend without carrying parent provider model, effort, account, or widening empty grants', async () => {
@@ -86,7 +86,7 @@ describe('delegation service durable authority', () => {
     const accepted = await f.service.spawn(f.caller, same);
     expect(f.store.getRun(accepted.workerId)).toMatchObject({ runner: 'claude', effort: 'low' });
     expect(await f.service.spawn(f.caller, { ...same, effort: 'low' })).toEqual(accepted);
-    await expect(f.service.spawn(f.caller, { ...same, effort: 'high' })).rejects.toMatchObject({ code: 'invalid_input' });
+    await expect(f.service.spawn(f.caller, { ...same, effort: 'high' })).rejects.toMatchObject({ code: 'incompatible_state' });
     vi.stubEnv('CODEX_HOME', f.root);
     const mixed = { ...input(), backend: 'codex' as const, effort: 'max' };
     const pinned = await f.service.spawn(f.caller, mixed);
@@ -160,7 +160,7 @@ describe('delegation service durable authority', () => {
       const accepted = await f.service.spawn(f.caller, request);
       expect(await f.service.spawn(f.caller, { ...request, skill: ' worker-skill ' })).toEqual(accepted);
       for (const skill of ['changed', undefined]) {
-        await expect(f.service.spawn(f.caller, { ...request, skill })).rejects.toMatchObject({ code: 'invalid_input', message: 'Request ID payload conflict' });
+        await expect(f.service.spawn(f.caller, { ...request, skill })).rejects.toMatchObject({ code: 'incompatible_state', message: 'Request ID payload conflict' });
       }
     });
   });
@@ -272,11 +272,11 @@ describe('delegation service durable authority', () => {
       const request = { ...input(), workflow: 'review' };
       const accepted = await f.service.spawn(f.caller, request);
       expect(await f.service.spawn(f.caller, request)).toEqual(accepted);
-      await expect(f.service.spawn(f.caller, { ...input(), requestId: request.requestId })).rejects.toMatchObject({ code: 'invalid_input' });
-      await expect(f.service.spawn(f.caller, { ...request, workflow: 'quick-task' })).rejects.toMatchObject({ code: 'invalid_input' });
+      await expect(f.service.spawn(f.caller, { ...input(), requestId: request.requestId })).rejects.toMatchObject({ code: 'incompatible_state' });
+      await expect(f.service.spawn(f.caller, { ...request, workflow: 'quick-task' })).rejects.toMatchObject({ code: 'incompatible_state' });
       const plain = input(); await f.service.spawn(f.caller, plain);
       expect(f.store.getRun(f.parent.id)?.delegation).toMatchObject({ receipts: expect.arrayContaining([
-        expect.objectContaining({ requestId: plain.requestId, requestHash: createHash('sha256').update(JSON.stringify({ task: plain.task, baseline: plain.baseline })).digest('hex') }),
+        expect.objectContaining({ requestId: plain.requestId, requestHash: createHash('sha256').update(JSON.stringify({ task: plain.task, baseline: plain.baseline, workflow: 'quick-task' })).digest('hex') }),
       ]) });
     });
     it('without a workflow keeps the built-in quick-task definition even when the catalog shadows the name', async () => {
@@ -284,8 +284,8 @@ describe('delegation service durable authority', () => {
       const { workerId } = await f.service.spawn(f.caller, input());
       expect(f.store.getRun(workerId)).toMatchObject({ workflow: 'quick-task', workflowDef: { ...QUICK_TASK_WORKFLOW, steps: [{ ...QUICK_TASK_WORKFLOW.steps[0]!, runner: 'claude', model: 'opus' }] } });
       expect(f.store.getRun(workerId)!.steps.map(step => step.id)).toEqual(['task']);
-      const shadowed = await f.service.spawn(f.caller, { ...input(), workflow: 'quick-task' });
-      expect(f.store.getRun(shadowed.workerId)!.steps.map(step => step.id)).toEqual(['shadow']);
+      const explicit = await f.service.spawn(f.caller, { ...input(), workflow: 'quick-task' });
+      expect(f.store.getRun(explicit.workerId)!.steps.map(step => step.id)).toEqual(['task']);
     });
   });
   it('publishes concrete private identity before worker events/enqueue and never rewrites it on replay', async () => {

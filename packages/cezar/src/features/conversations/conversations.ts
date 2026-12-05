@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { AgentInput, ConversationMessage, ConversationSendRequest, ConversationState, DelegationState, RequestOutcome } from '@open-mercato/cezar-contract';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
-import { deliveryReceipts } from '../runs/outcome-commit.ts';
-import { ConversationIdInUseError } from '../runs/conversation-identity.ts';
-import type { RunRecord } from '../runs/run-decode.ts';
-import type { RunStore } from '../runs/store.ts';
-import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
-import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup } from '../runs/ports.ts';
-import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../runs/task-rights.ts';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { INBOX_LIMIT } from '../core/uuid-from.ts';
+import { deliveryReceipts } from '../../runs/outcome-commit.ts';
+import { ConversationIdInUseError } from '../../runs/conversation-identity.ts';
+import type { RunRecord } from '../../runs/run-decode.ts';
+import type { RunStore } from '../../runs/store.ts';
+import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
+import type { ConversationLedger, RunAccess, RunEventLog, RunQueries, RunLookup } from '../../runs/ports.ts';
+import { conversationOf, DEFAULT_GRANTS, familyRecordIdOf, familyRecordOf, finishing, historyDeleting, holdsOperation, messageRelation, receiptsOf, type Lookup } from '../../runs/task-rights.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
+import { INBOX_LIMIT } from '../../core/uuid-from.ts';
 import { activeLedgerHasRoom, openRequestsFull } from './questions.ts';
 
 /**
@@ -64,7 +64,7 @@ function familyRecipientSettlement(root: RunRecord, request: ConversationMessage
 /** Repair observation only; replay never inserts agent inputs or starts execution. A ledger whose
  *  history is being deleted projects nothing: its events would recreate deleted transcripts
  *  (hearsay-tools/cezarion#1990 review). */
-export function projectConversationEvents(store: import('../runs/store.ts').RunStore, root: RunRecord): void {
+export function projectConversationEvents(store: import('../../runs/store.ts').RunStore, root: RunRecord): void {
   const state = conversationOf(root);
   if (!state || historyDeleting(root)) return;
   const outcomes = new Map(state.outcomes.map(outcome => [outcome.requestId, outcome]));

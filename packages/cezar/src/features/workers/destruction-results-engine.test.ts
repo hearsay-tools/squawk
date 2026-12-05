@@ -1,8 +1,9 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { createFixtureManager } from '../workflows/fixture-claude.testkit.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import { createFixtureManager } from '../../workflows/fixture-claude.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,9 +20,9 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { RunStore } from '../runs/store.ts';
-import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { RunStore } from '../../runs/store.ts';
+import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

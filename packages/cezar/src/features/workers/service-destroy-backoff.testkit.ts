@@ -1,8 +1,9 @@
+import './boot.testkit.ts';
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
-import '../built-in-run-slots.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 
 import { syncBuiltinESMExports } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -13,11 +14,12 @@ import { afterEach, beforeEach, expect, vi } from 'vitest';
 
 import { fixture } from './service.testkit.ts';
 import type { fixture as engineFixture } from './service-engine.testkit.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 
-import { workerDestroyView } from '../runs/delegation-state.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import type { DelegationService, WorkerCleanupFactory } from './service.ts';
+import { workerDestroyView } from '../../runs/delegation-state.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import type { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
+import type { TaskCleanupFactory as WorkerCleanupFactory } from '../../workspaces/task-cleanup.ts';
 
 /** The fixture a backoff test builds: `FakeRunManager` by default, the engine's when a test passes it. */
 type BackoffFixture = ReturnType<typeof fixture> | ReturnType<typeof engineFixture>;

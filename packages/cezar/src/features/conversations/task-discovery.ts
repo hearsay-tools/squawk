@@ -1,10 +1,10 @@
 import type { DiscoveredTasks, DiscoveryRequest } from '@open-mercato/cezar-contract/discovery';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
-import type { RunStore } from '../runs/store.ts';
-import { conversationOf, finishing, grantsOf, historyDeleting, isRootTask } from '../runs/task-rights.ts';
-import { requireMessagingAllowed } from './policy.ts';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
+import type { RunStore } from '../../runs/store.ts';
+import { conversationOf, finishing, grantsOf, historyDeleting, isRootTask } from '../../runs/task-rights.ts';
+import { requireMessagingAllowed } from '../../core/task-actor-policy.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { conversationCapacity } from './questions.ts';
 
 /** Read stored summaries too: review and terminal peers must remain discoverable. */

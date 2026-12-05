@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { fixtureRunner } from '../runners/fixture/definition.testkit.ts';
-import type { LaunchPartContext } from '../core/launch-registry.ts';
-import { coreSessionCredentialLaunchPart } from '../core/session-credential-launch-part.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { fixtureRunner } from '../../runners/fixture/definition.testkit.ts';
+import type { LaunchPartContext } from '../../core/launch-registry.ts';
+import { coreSessionCredentialLaunchPart } from '../../core/session-credential-launch-part.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { launchRunSnapshot } from '../../workflows/run/launch-context.ts';
 import { fixture } from './service.testkit.ts';
-import { delegationInstructionsLaunchPart } from './provision.ts';
-import { rootDelegation } from './service.ts';
+import { DEFAULT_GRANTS } from '../../runs/task-rights.ts';
+import { conversationsLaunchPart } from '../conversations/launch-part.ts';
+import { workersLaunchPart } from './launch-part.ts';
 
 const noSubagentsRunner = {
   ...fixtureRunner,
@@ -42,15 +43,14 @@ describe('delegation:instructions nativeSubagents guidance', () => {
       },
       run: launchRunSnapshot(f.store, runId),
       ensureRootDelegation: () => {
-        if (!f.store.getRun(runId)?.delegation) f.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
+        if (!f.store.getRun(runId)?.delegation) f.store.commitDelegation([{ id: runId, delegation: { role: 'root', permissions: [...DEFAULT_GRANTS.root.operate], receipts: [] } }]);
       },
     };
     const credential = await coreSessionCredentialLaunchPart.contribute(context);
-    const instructions = await delegationInstructionsLaunchPart.contribute({
-      ...context,
-      env: Object.freeze({ ...context.env, ...credential?.env }),
-    });
-    return { instructions: instructions?.prompt ?? '' };
+    const enriched = { ...context, env: Object.freeze({ ...context.env, ...credential?.env }) };
+    const workers = await workersLaunchPart.contribute(enriched);
+    const conversations = await conversationsLaunchPart.contribute(enriched);
+    return { instructions: [workers?.prompt, conversations?.prompt].filter(Boolean).join('\n\n') };
   };
 
   it('omits native subagent recommendations when the active runner declares nativeSubagents: none', async () => {

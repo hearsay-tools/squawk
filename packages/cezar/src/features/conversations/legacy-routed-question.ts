@@ -1,7 +1,7 @@
 import type { RequestOutcome } from '@open-mercato/cezar-contract';
-import { uuidFrom } from '../core/uuid-from.ts';
-import type { RunStore } from '../runs/store.ts';
-import { historyDeleting } from '../runs/task-rights.ts';
+import { uuidFrom } from '../../core/uuid-from.ts';
+import type { RunStore } from '../../runs/store.ts';
+import { historyDeleting } from '../../runs/task-rights.ts';
 import { projectConversationEvents } from './conversations.ts';
 
 /**

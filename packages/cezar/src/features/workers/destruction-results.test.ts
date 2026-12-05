@@ -1,11 +1,12 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { workerExecutionStopped } from '../workflows/run/run-guards.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { spawnCapacityRefusal } from '../../runs/task-capacity.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { workerExecutionStopped } from '../../workflows/run/run-guards.ts';
 import { workerCollectedResultSchema } from '@open-mercato/cezar-contract/delegation';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { runPersistence } from '../runs/run-store-open.testkit.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { runPersistence } from '../../runs/run-store-open.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,12 +15,12 @@ import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 
 import { fixture, scheduledDestroyAttempts } from './service.testkit.ts';
 import { completedWorker, DISCARD, interruptParentDeletion } from './destruction-results.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { planOwnedWorkspace } from '../workspaces/workspace.ts';
-import { RunStore } from '../runs/store.ts';
-import { RunDatabase, RUNS_IMPORT_COMPLETE_KEY } from '../runs/run-database.ts';
-import { encodeRunRow } from '../runs/run-row.ts';
-import { readPersistedRuns, seedRuns, runIds } from '../runs/run-store.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { planOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { RunStore } from '../../runs/store.ts';
+import { RunDatabase, RUNS_IMPORT_COMPLETE_KEY } from '../../runs/run-database.ts';
+import { encodeRunRow } from '../../runs/run-row.ts';
+import { readPersistedRuns, seedRuns, runIds } from '../../runs/run-store.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

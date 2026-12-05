@@ -117,12 +117,12 @@ it('assembles shared context options and keeps prepare/recovery side effects in 
   const order: string[] = [];
   const detach = vi.fn();
   const serverHooks = [{ id: 'test-store-hook', onProjectStoreOpened: () => { order.push('store-opened'); } }];
-  const delegation = {
+  const sessionController = {
     attachProject: () => { order.push('delegation'); return detach; },
-    service: { armDestroyRetries: () => { order.push('destroy retries'); } },
+    armDestroyRetries: () => { order.push('destroy retries'); },
   };
   const list = vi.fn();
-  createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners }, delegation, serverHooks }, {
+  createWorkspaceProjectContexts({ home: testHome(), manager: { createRunner: noRunners }, sessionController, serverHooks }, {
     listProjects: list,
     addressManager: () => { order.push('address'); },
   });

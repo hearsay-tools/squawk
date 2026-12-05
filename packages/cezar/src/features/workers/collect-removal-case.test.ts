@@ -1,12 +1,13 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { retainAutosaveCleanup, clearAutosaveCleanup } from '../autosave-cleanup.ts';
-import { runPersistence } from '../runs/run-store-open.testkit.ts';
+import { retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
+import { runPersistence } from '../../runs/run-store-open.testkit.ts';
 import { completedWorker, DISCARD } from './destruction-results.testkit.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

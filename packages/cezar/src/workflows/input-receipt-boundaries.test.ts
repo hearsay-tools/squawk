@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { ABSENT_PROCESS_PID, OTHER_ABSENT_PROCESS_PID } from '../delegation/process-enumeration.testkit.ts';
-import { fixture as ownedFixture } from '../delegation/service-engine.testkit.ts';
+import { ABSENT_PROCESS_PID, OTHER_ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
+import { fixture as ownedFixture } from '../features/workers/service-engine.testkit.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { randomUUID } from 'node:crypto';

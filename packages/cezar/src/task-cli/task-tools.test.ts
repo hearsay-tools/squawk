@@ -1,5 +1,5 @@
 // real-clock: exercises real loopback HTTP, session IPC, SQLite run store, and parked task wait timers
-import '../delegation/task-spawn.testkit.ts';
+import '../features/workers/task-spawn.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { execFileSync } from 'node:child_process';
@@ -27,7 +27,7 @@ import { squawkToolNames } from '../ci-wait/tools.ts';
 import type { AgentEvent, AgentRunner, AgentSession } from '../core/agent-runner.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { CoreSessionController } from '../core/session-controller.ts';
-import { workspaceKinds } from '../delegation/workspace-kinds.ts';
+import { workspaceKinds } from '../features/workers/workspace-kinds.ts';
 import { createOrchestratorMcpServer } from '../features/mcp/tools.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';

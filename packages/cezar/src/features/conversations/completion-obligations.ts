@@ -1,14 +1,14 @@
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
-import { commandText } from '../home/command.ts';
+import { commandText } from '../../home/command.ts';
 import {
   registerCompletionObligation,
   type CompletionObligationDefinition,
-} from '../core/completion-obligation-registry.ts';
-import type { RunStore } from '../runs/store.ts';
-import { holdsCompletionGate } from '../runs/supervised.ts';
-import { familyRecordOf } from '../runs/task-rights.ts';
-import { openWaits } from '../workflows/waits.ts';
-import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
+} from '../../core/completion-obligation-registry.ts';
+import type { RunStore } from '../../runs/store.ts';
+import { holdsCompletionGate } from '../../runs/supervised.ts';
+import { familyRecordOf } from '../../runs/task-rights.ts';
+import { openWaits } from '../../workflows/waits.ts';
+import { WAIT_KINDS } from '../../workflows/run/wait-kinds.ts';
 import { rootsAwaitingPeer } from './conversations.ts';
 
 export const CONVERSATIONS_OPEN_REQUESTS_OBLIGATION_ID = 'conversations:open-requests';

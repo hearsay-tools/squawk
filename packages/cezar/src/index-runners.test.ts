@@ -6,13 +6,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
 
-// Cold processes prove metadata and HTTP/file commands never evaluate the service graph.
+// Cold processes prove metadata and built-in HTTP/file commands never evaluate the service graph.
 it.each([
   ['--version'], ['-v'],
-  ...['artifact', 'message', 'backup', 'remote-settings'].map(command => [command, '--help']),
-].map(argv => ({ argv, status: 0 })).concat(
-  ['list', 'inspect', 'collect', 'wait'].map(operation => ({ argv: ['worker', operation], status: 1 })),
-))('keeps the service and runner modules unloaded for $argv', ({ argv, status }) => {
+  ...['artifact', 'backup', 'remote-settings'].map(command => [command, '--help']),
+].map(argv => ({ argv, status: 0 })))('keeps the service and runner modules unloaded for $argv', ({ argv, status }) => {
   const entry = new URL('./index.ts', import.meta.url).href;
   const script = `
     import { registerHooks } from 'node:module';
@@ -68,11 +66,12 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
       projects: [{ root: '/project', agentProfile: { claude: 'work' } }] });
     // The boot loads every bundled feature, so their parts are in the tables cli-boot seals.
     await import('./packages/cezar/src/features/automations/boot.testkit.ts');
+    await import('./packages/cezar/src/features/conversations/boot.testkit.ts');
     await import('./packages/cezar/src/features/hosts/cli-command.testkit.ts');
     await import('./packages/cezar/src/features/jobs/jobs.testkit.ts');
     await import('./packages/cezar/src/features/mcp/cli-command.testkit.ts');
     await import('./packages/cezar/src/features/webhooks/boot.testkit.ts');
-    await import('./packages/cezar/src/delegation/task-spawn.testkit.ts');
+    await import('./packages/cezar/src/features/workers/boot.testkit.ts');
     await import('./packages/cezar/src/cli-boot.testkit.ts');
     const env = { HSQ_URL: 'http://127.0.0.1:1' };
     assert.equal(await runSubcommand(['remote-settings', 'status'], env,

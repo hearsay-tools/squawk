@@ -4,7 +4,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { WORKER_OPERATIONS, MESSAGE_OPERATIONS } from './delegation/cli.ts';
+import { WORKER_OPERATIONS } from './features/workers/cli.ts';
+import { MESSAGE_OPERATIONS } from './features/conversations/cli.ts';
 import { OPERATIONS as TASK_OPERATIONS } from './task-cli/cli.ts';
 import { AUTOMATION_COMMANDS } from './features/automations/automation-cli.ts';
 import { WEBHOOK_COMMANDS } from './features/webhooks/cli.ts';
@@ -14,9 +15,10 @@ import { BACKUP_COMMANDS } from './home/backup-args.ts';
 import { PROJECTS_SUBCOMMANDS } from './workspace/projects-cli.ts';
 import { DISCOVER_KINDS } from './discovery/cli.ts';
 import { REMOTE_SETTINGS_COMMANDS } from './remote-settings-cli.ts';
-import { delegationInstructions } from './delegation/provision.ts';
+import { workersInstructions } from './features/workers/launch-part.ts';
+import { conversationsInstructions } from './features/conversations/launch-part.ts';
 import { launchRunSnapshot } from './workflows/run/launch-context.ts';
-import { fixture } from './delegation/service.testkit.ts';
+import { fixture } from './features/workers/service.testkit.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -73,7 +75,8 @@ describe('CLI references in skills, docs and shipped text', () => {
     afterEach(async () => { await f?.close(); f = undefined; });
     it('names only verbs the CLI accepts', () => {
       f = fixture();
-      const instructions = delegationInstructions(launchRunSnapshot(f.store, f.parent.id)!, undefined, true);
+      const snap = launchRunSnapshot(f.store, f.parent.id)!;
+      const instructions = `${workersInstructions(snap, undefined, true)}\n${conversationsInstructions(snap, undefined, true)}`;
       expect(instructions.match(BUNDLED)?.length).toBeGreaterThan(10);
       expect(unknownVerbs('delegation prompt', instructions, BUNDLED)).toEqual([]);
     });

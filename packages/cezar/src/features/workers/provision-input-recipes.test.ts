@@ -1,6 +1,7 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 
-import '../core/created-runners.testkit.ts';
+import '../../core/created-runners.testkit.ts';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -9,7 +10,7 @@ import { join } from 'node:path';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 import { provisionWorkflowFixture, until, PROVISION_ROWS } from './provision-workflows.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
 

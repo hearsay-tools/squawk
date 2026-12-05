@@ -14,7 +14,7 @@ import {
   providerStatusResponseSchema,
   runnerModelCatalogResponseSchema,
 } from '@open-mercato/cezar-contract/workspace';
-import { boundedJson, delegationEndpoint } from '../core/session-http.ts';
+import { boundedJson, sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
 import { discoverCockpit, type DiscoverOptions } from '../task-cli/discovery.ts';
 import { fetchJson, invalidResponse, refuse, TaskCliError, type Cockpit } from '../task-cli/http.ts';
 import { discoveredRunners } from './catalog.ts';
@@ -46,9 +46,9 @@ Catalogs describe host default accounts, not every named account or spawn policy
 /** Discovery through the session's own controller. A failure never escapes to another cockpit. */
 async function sessionDiscovery(env: NodeJS.ProcessEnv, request: z.infer<typeof discoveryRequestSchema>, schema: z.ZodType, print: (value: unknown) => void): Promise<number> {
   try {
-    const endpoint = delegationEndpoint(productEnv('DELEGATION_URL', env));
-    const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(productEnv('DELEGATION_TOKEN', env));
-    const response = await fetch(`${endpoint.href}/discover`, { method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(45_000) });
+    const endpoint = sessionEndpoint(productEnv('DELEGATION_URL', env));
+    const token = sessionBearerToken(productEnv('DELEGATION_TOKEN', env));
+    const response = await fetch(`${endpoint.origin}/api/v1/discover`, { method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(45_000) });
     const data = await boundedJson(response);
     if (!response.ok) { print(delegationErrorResponseSchema.parse(data)); return 2; }
     print(schema.parse(data)); return 0;

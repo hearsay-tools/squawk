@@ -360,20 +360,20 @@ export async function getTaskActorChanges(project: ProjectContext, caller: Calle
   return result.changes;
 }
 
-export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: string): { cancelled: true } {
+export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: string): { cancelled: true; state: 'stopping' | 'terminated' } {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'stop');
   assertTaskWriteAllowed(project, id);
-  project.manager.requestWorkerStop(id);
-  return { cancelled: true };
+  const result = project.manager.requestWorkerStop(id);
+  return { cancelled: true, state: result.state };
 }
 
 export function sendTaskActorMessage(
   project: ProjectContext,
   caller: Caller,
   id: string,
-  body: { text: string; images?: readonly unknown[] | undefined; askSeq?: number | undefined },
+  body: { text: string; images?: readonly unknown[] | undefined; askSeq?: number | undefined; answerInputId?: string | undefined },
 ): { status: 200; body: MessageResponse } | { status: 409; body: { code: 'stale_question'; error: string } } {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
@@ -390,6 +390,7 @@ export function sendTaskActorMessage(
       text: body.text,
       source: 'parent',
       askSeq: body.askSeq,
+      ...(body.answerInputId === undefined ? {} : { answerInputId: body.answerInputId }),
     });
     if (!result.ok) {
       if (result.code === 'stale_question') return { status: 409, body: { code: 'stale_question', error: result.error } };
@@ -548,14 +549,16 @@ export async function waitTaskActorRuns(
 
 /** Cancel a task actor's supervised or peer task wait (`POST /runs/cancel-wait`). */
 export function cancelTaskActorWait(
-  project: ProjectContext,
+  project: Pick<ProjectContext, 'id' | 'store'> & { manager: Pick<ProjectContext['manager'], 'cancelPeerWait' | 'cancelWorkerWait'> },
   caller: Caller,
   waitId: string,
 ) {
   const sender = project.store.getRun(caller.runId);
   authorizeTaskCancelWait(caller, sender, project.id);
   const entries = [...sender?.waits ?? [], ...sender?.lastWaits ?? []];
-  if ((WAIT_KINDS.task?.select(entries) ?? []).some(entry => entry.id === waitId && entry.relation === 'peer')) {
+  const ownTaskWait = (WAIT_KINDS.task?.select(entries) ?? []).find(entry => entry.id === waitId);
+  if (!ownTaskWait) denyTaskScope();
+  if (ownTaskWait.relation === 'peer') {
     return { wait: peerWaitView(project.manager.cancelPeerWait(caller.runId, waitId)) };
   }
   return { wait: project.manager.cancelWorkerWait(caller.runId, waitId) };

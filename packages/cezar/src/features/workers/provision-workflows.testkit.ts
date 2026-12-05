@@ -1,28 +1,31 @@
-import '../built-in-launch-parts.testkit.ts';
-import '../built-in-wait-kinds.testkit.ts';
+import './boot.testkit.ts';
+import '../../built-in-launch-parts.testkit.ts';
+import '../../built-in-wait-kinds.testkit.ts';
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
-import '../built-in-run-slots.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import type { Caller } from '../core/session-credentials.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { createFixtureManager, fixtureWork, managerDisposed } from '../workflows/fixture-manager.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import type { Caller } from '../../core/session-credentials.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { openTestRunStore } from '../../runs/run-store-open.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import { createFixtureManager, fixtureWork, managerDisposed } from '../../workflows/fixture-manager.testkit.ts';
 import { type WorkerSpawnRequest } from '@open-mercato/cezar-contract/delegation';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { onTestFinished, afterEach, beforeEach, expect, vi } from 'vitest';
-import type { AgentRunResult, AgentRunSpec, AgentSession, AgentEvent } from '../core/agent-runner.ts';
-import * as runners from '../core/runner-registry.ts';
-import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
-import { RunStore } from '../runs/store.ts';
+import type { AgentRunResult, AgentRunSpec, AgentSession, AgentEvent } from '../../core/agent-runner.ts';
+import * as runners from '../../core/runner-registry.ts';
+import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
+import { RunStore } from '../../runs/store.ts';
 import { join } from 'node:path';
 import { fixture, waitForOwnedWork } from './service-engine.testkit.ts';
-import { DelegationController } from './provision.ts';
-import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
+import type { CoreSessionController, SessionRunManager } from '../../core/session-controller.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { startTaskSessionController, TaskSessionClient } from '../../server/task-session-client.testkit.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
-import type { RunManager } from '../workflows/run.ts';
+import { mergeWriteAgentAccounts } from '../../workspace/agent-accounts.ts';
+import type { RunManager } from '../../workflows/run.ts';
 export { PROVISION_ROWS } from './provision-rows.testkit.ts';
 
 export function delegationToken(spec: AgentRunSpec): string {
@@ -38,11 +41,16 @@ type AcceptedIdentityWorker = {
   parent: ReturnType<RunManager['startRun']>;
   caller: Caller;
   request: WorkerSpawnRequest;
-  child: Awaited<ReturnType<DelegationController['service']['spawn']>>;
+  child: Awaited<ReturnType<TaskSessionClient['spawn']>>;
+};
+
+type ProvisionController = Omit<CoreSessionController, 'attachProject'> & {
+  service: TaskSessionClient;
+  attachProject: (project: { home: import('../../home/home.ts').Home; id: string; root: string; store: RunStore; manager: RunManager | import('../../server/project-context.ts').ProjectRunManager }) => () => void;
 };
 
 export function provisionWorkflowFixture() {
-  let f: ReturnType<typeof fixture>, controller: DelegationController;
+  let f: ReturnType<typeof fixture>, controller: ProvisionController;
   const toolSessions = new Map<string, { manager: RunManager; generation: string }>();
   function observeTools(manager: RunManager) {
     const handlers = manager.squawkToolHandlers.bind(manager);
@@ -66,7 +74,17 @@ export function provisionWorkflowFixture() {
       const session: AgentSession = { result, get open() { return open; }, sendMessage: () => open, sendAgentMessage: () => open ? Promise.resolve() : false, discardQueuedMessages: () => {}, holdsHumanInput: () => false, interrupt: finish, end: finish };
       sessions.push({ spec, session, emit: event => emit?.(event), finish }); return session;
     } }));
-    controller = await DelegationController.start(); controller.attachProject({ home: testHome(), id: 'project', root: f.root, manager: f.manager, store: f.store });
+    const raw = await startTaskSessionController();
+    const attach = raw.attachProject.bind(raw);
+    controller = Object.assign(raw, {
+      service: f.service,
+      attachProject: (project: { home: import('../../home/home.ts').Home; id: string; root: string; store: RunStore; manager: RunManager | import('../../server/project-context.ts').ProjectRunManager }) => {
+        const detachSession = attach({ ...project, dataDir: projectPaths(project.root).write, manager: project.manager as unknown as SessionRunManager });
+        const detachClient = f.service.registerProject({ ...project, manager: project.manager as unknown as RunManager });
+        return () => { detachClient(); detachSession(); };
+      },
+    });
+    controller.attachProject({ home: testHome(), id: 'project', root: f.root, manager: f.manager, store: f.store });
   });
   afterEach(async () => {
     for (const manager of recoveredManagers) {
@@ -94,7 +112,7 @@ export function provisionWorkflowFixture() {
     await f.holdAdmission();
     prepare?.(parent.id);
     const request = { task: 'child', baseline: 'HEAD', requestId: randomUUID(), ...spawnInputs };
-    const child = await controller.service.spawn(caller, request);
+    const child = await f.service.spawn(caller, request);
     await acceptedBeforeLaunch(child.workerId);
     return { home, parent, caller, request, child };
   }

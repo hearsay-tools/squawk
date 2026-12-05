@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runMessageCommand, runWorkerCommand } from './cli.ts';
+import { runMessageCommand } from './cli.ts';
+import { runWorkerCommand } from '../workers/cli.ts';
 
 const env = { CEZ_DELEGATION_URL: 'http://127.0.0.1:12345/api/v1/delegation', CEZ_DELEGATION_TOKEN: 'a'.repeat(43) };
 describe('message CLI transport effects', () => {

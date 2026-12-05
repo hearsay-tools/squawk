@@ -1,5 +1,5 @@
-import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
-import { registrationGroups } from '../core/registration-coverage.testkit.ts';
+import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
+import { registrationGroups } from '../../core/registration-coverage.testkit.ts';
 
 /** The provision matrix rows and the files that register them. Apart from the provision fixture,
  *  so the registration guard reads them without loading the run engine. */

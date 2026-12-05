@@ -1,5 +1,6 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
+import './boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 
 import { existsSync } from 'node:fs';
 
@@ -7,11 +8,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 
 import { fixture, scheduledDestroyAttempts, workerCleanupInternals } from './service.testkit.ts';
-import { WORKTREE_LOCK_BUSY_PREFIX } from '../workspaces/workspace-removal.ts';
-import { DelegationService } from './service.ts';
+import { WORKTREE_LOCK_BUSY_PREFIX } from '../../workspaces/workspace-removal.ts';
+import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
 
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

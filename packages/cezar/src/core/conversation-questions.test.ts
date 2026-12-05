@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { expect, it } from 'vitest';
 import { questionAnswerInputId, questionNoticeId } from '../workflows/run/worker-questions.ts';

@@ -1,4 +1,4 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture } from './service.testkit.ts';
 import { parentFileSnapshotPath, prepareWorkerContext, verifyWorkerContext } from './context.ts';
-import { ensureOwnedWorkspace, planOwnedWorkspace } from '../workspaces/workspace.ts';
+import { ensureOwnedWorkspace, planOwnedWorkspace } from '../../workspaces/workspace.ts';
 import type { WorkerSpawnRequest } from '@open-mercato/cezar-contract';
 
 sealTestRunners();

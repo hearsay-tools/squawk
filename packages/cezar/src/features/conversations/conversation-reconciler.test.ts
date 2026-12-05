@@ -1,11 +1,12 @@
-import '../built-in-wait-kinds.testkit.ts';
-import '../built-in-run-slots.testkit.ts';
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { setRunStatus, seedWaits } from '../runs/run-store.testkit.ts';
-import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
-import { createRunner } from '../core/runner-registry.ts';
+import './boot.testkit.ts';
+import '../../built-in-wait-kinds.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { setRunStatus, seedWaits } from '../../runs/run-store.testkit.ts';
+import { acquireInertCiResources } from '../../ci-wait/inert-ci-resources.testkit.ts';
+import { createRunner } from '../../core/runner-registry.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { ConversationMessage } from '@open-mercato/cezar-contract/conversations';
@@ -15,13 +16,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStore } from '../runs/store.ts';
-import { RunManager } from '../workflows/run.ts';
-import { FamilyReconciler, type FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
-import { boundaryOrderFixture } from '../workflows/run/boundary-order.testkit.ts';
-import { unused } from '../workflows/unused.testkit.ts';
+import { RunStore } from '../../runs/store.ts';
+import { RunManager } from '../../workflows/run.ts';
+import { FamilyReconciler, type FamilyReconcileParticipant } from '../../workflows/run/family-reconciler.ts';
+import { boundaryOrderFixture } from '../../workflows/run/boundary-order.testkit.ts';
+import { unused } from '../../workflows/unused.testkit.ts';
+import { CoreSessionController, type SessionRunManager } from '../../core/session-controller.ts';
+import { projectPaths } from '../../project-paths.ts';
 import { attachConversationReconciler } from './conversation-reconciler.ts';
-import { DelegationController } from './provision.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -108,11 +110,11 @@ describe('conversation reconciler participant', () => {
     second();
     second();
 
-    const controller = await DelegationController.start();
+    const controller = await CoreSessionController.start();
     try {
-      const a = controller.attachProject({ home: testHome(), id: 'p', root, store, manager });
+      const a = controller.attachProject({ home: testHome(), id: 'p', root, dataDir: projectPaths(root).write, store, manager: manager as unknown as SessionRunManager });
       // Re-attaching the same project id detaches the previous participant first.
-      const b = controller.attachProject({ home: testHome(), id: 'p', root, store, manager });
+      const b = controller.attachProject({ home: testHome(), id: 'p', root, dataDir: projectPaths(root).write, store, manager: manager as unknown as SessionRunManager });
       a();
       b();
     } finally {
@@ -121,10 +123,10 @@ describe('conversation reconciler participant', () => {
   });
 
   it('acts as a no-op when no participant is attached and lets ordinary tasks run', async () => {
-    const controller = await DelegationController.start();
+    const controller = await CoreSessionController.start();
     await controller.close();
     // Closed controller does not attach.
-    const noop = controller.attachProject({ home: testHome(), id: 'p', root, store, manager });
+    const noop = controller.attachProject({ home: testHome(), id: 'p', root, dataDir: projectPaths(root).write, store, manager: manager as unknown as SessionRunManager });
     noop();
 
     const sender = createRoot(RUN_STATUS.waiting);
@@ -264,9 +266,8 @@ describe('conversation reconciler participant', () => {
       createRunner,
       home: testHome(),
     });
-    const controller = await DelegationController.start();
+    detach = attachConversationReconciler({ store, manager });
     try {
-      detach = controller.attachProject({ home: testHome(), id: 'restarted', root, store, manager });
       await manager.recover();
 
       const afterRecover = store.getRun(sender.id)?.delegation;
@@ -285,7 +286,6 @@ describe('conversation reconciler participant', () => {
     } finally {
       detach?.();
       detach = undefined;
-      await controller.close();
     }
   });
 

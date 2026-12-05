@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SHARED_ATTACH_REFUSAL } from '@open-mercato/cezar-contract/delegation';
-import type { RunRecord } from '../runs/store.ts';
+import type { RunRecord } from '../../runs/store.ts';
 import { workspaceKinds } from './workspace-kinds.ts';
 
 const shared = workspaceKinds.shared;

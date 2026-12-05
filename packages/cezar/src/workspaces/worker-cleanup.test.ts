@@ -6,8 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CountedLifecycle } from '../activity/activity.testkit.ts';
 import { publishRunWrite, snapshotRun } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { DelegationProject } from './service.ts';
-import { WorkerCleanup } from '../workspaces/task-cleanup.ts';
+import { WorkerCleanup, type TaskCleanupProject } from './task-cleanup.ts';
 
 /** A worker whose launch failed before its first step: failed, with no step started. */
 const failedWorker = (): RunRecord => makeRunRecord({
@@ -20,7 +19,7 @@ const failedWorker = (): RunRecord => makeRunRecord({
 function cleanupOf(run: RunRecord, phase: () => string) {
   const lifecycle = new CountedLifecycle();
   const store = { lifecycle, getRun: () => run, taskExecutions: { readTaskExecution: () => ({ phase: phase() }) }, queries: { listWorkerIds: () => [] } };
-  const project = { id: 'project', store } as unknown as DelegationProject;
+  const project = { id: 'project', store } as unknown as TaskCleanupProject;
   // The release runs off the publish; its first step is a serialized operation keyed by the worker,
   // which never settles here: the test counts releases, not destroys.
   const serialized = vi.fn(() => new Promise<never>(() => undefined)) as unknown as ConstructorParameters<typeof WorkerCleanup>[2];

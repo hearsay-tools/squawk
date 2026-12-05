@@ -1,18 +1,19 @@
-import '../built-in-run-slots.testkit.ts';
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { codexRunner } from '../runners/codex/definition.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { openTestRunStore, runPersistence } from '../runs/run-store-open.testkit.ts';
-import '../core/created-runners.testkit.ts';
-import { createFixtureManager } from '../workflows/fixture-manager.testkit.ts';
+import './boot.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { codexRunner } from '../../runners/codex/definition.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { openTestRunStore, runPersistence } from '../../runs/run-store-open.testkit.ts';
+import '../../core/created-runners.testkit.ts';
+import { createFixtureManager } from '../../workflows/fixture-manager.testkit.ts';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { provisionWorkflowFixture, until, PROVISION_ROWS } from './provision-workflows.testkit.ts';
-import { patchWorkerIdentity, readWorkerIdentity, type AcceptedWorkerIdentity } from '../core/execution-identity.ts';
+import { patchWorkerIdentity, readWorkerIdentity, type AcceptedWorkerIdentity } from '../../core/execution-identity.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 

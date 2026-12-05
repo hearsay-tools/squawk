@@ -1,5 +1,5 @@
 // real-clock: exercises real loopback HTTP fetch, git worktrees, and holdTaskWait timers
-import '../delegation/task-spawn.testkit.ts';
+import '../features/workers/boot.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { execFileSync } from 'node:child_process';
@@ -23,11 +23,10 @@ import { sealTestRunners } from './runner-registry.testkit.ts';
 import { CoreSessionController } from './session-controller.ts';
 import type { Caller } from './session-credentials.ts';
 import { isTaskActor, isTaskActorRouteAllowed, OPERATOR_ACTOR, taskActorFromCaller } from './task-actor-policy.ts';
-import { DelegationController } from '../delegation/provision.ts';
-import { FRESH_SESSION_NOTICE } from '../delegation/service.ts';
-import { workspaceKinds } from '../delegation/workspace-kinds.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
-import { copyServiceRepository } from '../delegation/service.testkit.ts';
+import { FRESH_SESSION_NOTICE } from '../runs/delegation-state.ts';
+import { workspaceKinds } from '../features/workers/workspace-kinds.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
+import { copyServiceRepository } from '../features/workers/service.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
@@ -829,28 +828,44 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(harness.store.getRun(child.id)).toBeUndefined();
   });
 
-  it('shares one loopback listener and bearer token between CoreSessionController /runs* and DelegationController /delegation/*', async () => {
-    const delegation = await DelegationController.start(taskCleanups(), harness.controller);
-    extraClosers.push(() => delegation.close());
-    delegation.attachProject({
+  it('shares one loopback listener and bearer token between /runs* and registered /conversations/* routes, and retires /delegation/*', async () => {
+    const { conversationsSessionRoute } = await import('../features/conversations/routes.ts');
+    const shared = await CoreSessionController.start({
+      cleanup: taskCleanups(),
+      sessionRoutes: [conversationsSessionRoute],
+      buildTaskRoutes: createSessionRunsRouter({
+        home: harness.home,
+        modelCatalog: { get: async () => ({ runner: 'claude', status: 'unavailable', source: 'cache', stale: false, models: [], updatedAt: FIXED_TIME }) },
+        providerStatus: () => connectedProviderAuth().status(),
+        workerCleanup: taskCleanups(),
+        conversationsAvailable: true,
+      }),
+    });
+    extraClosers.push(() => shared.close());
+    shared.attachProject({
       id: 'project',
       root: harness.root,
+      dataDir: projectPaths(harness.root).write,
       store: harness.store,
       manager: harness.manager,
       home: harness.home,
     });
-
-    expect(delegation.url).toBe(`${harness.controller.origin}/api/v1/delegation`);
-    expect(harness.controller.sessionUrl).toBe(`${harness.controller.origin}/api/v1/delegation`);
-
-    const viaRuns = await harness.request('GET', '/api/v1/runs');
-    const viaDelegation = await harness.request('GET', '/api/v1/delegation/list');
+    const token = shared.credentials.issue('project', harness.parent.id, randomUUID());
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const viaRuns = await fetch(`${shared.origin}/api/v1/runs`, { headers });
+    const viaConversations = await fetch(`${shared.origin}/api/v1/conversations/tasks`, {
+      method: 'POST', headers, body: JSON.stringify({ kind: 'tasks' }),
+    });
     expect(viaRuns.status).toBe(200);
-    expect(viaDelegation.status).toBe(200);
+    expect(viaConversations.status).toBe(200);
 
-    // Unmatched paths under /api/v1/delegation/* do not fall through into /api/v1's 403 catch-all.
-    const unknownDelegation = await harness.request('GET', '/api/v1/delegation/does-not-exist/extra');
-    expect(unknownDelegation.status).toBe(404);
+    // Unmatched paths under /api/v1/conversations/* return 404 (do not fall through to /api/v1's 403).
+    const unknownConv = await fetch(`${shared.origin}/api/v1/conversations/does-not-exist`, { headers });
+    expect(unknownConv.status).toBe(404);
+
+    // Retired /api/v1/delegation/* is denied on the task-actor listener.
+    const retired = await fetch(`${shared.origin}/api/v1/delegation/list`, { headers });
+    expect(retired.status).toBe(403);
   });
 
   it('normalizes operator POST /runs workspace choices into worktree + request hash and rejects task-actor-only fields', async () => {
@@ -960,12 +975,13 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(settleSpy).toHaveBeenCalledWith(worker.id);
   });
 
-  it('serves POST /runs/cancel-wait and POST /discover on CoreSessionController for authorized task actors', async () => {
+  it('serves POST /runs/cancel-wait and POST /discover on CoreSessionController with strict scope and operator isolation', async () => {
     const worker = await harness.spawnChild();
     const waitId = randomUUID();
-    const entry = {
+    const otherWaitId = randomUUID();
+    const makeWait = (id: string) => ({
       kind: WAIT_KIND.task,
-      id: waitId,
+      id,
       source: WAIT_SOURCE.agent,
       via: WAIT_VIA.task_wait,
       registeredAt: FIXED_TIME,
@@ -979,19 +995,20 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       relation: 'supervised' as const,
       revisions: [{ taskId: worker.id, revision: 0 }],
       outcomes: [],
-    };
-    harness.store.commitWait(harness.parent.id, entry);
-    vi.spyOn(harness.manager, 'cancelWorkerWait').mockReturnValue({
+    });
+    harness.store.commitWait(harness.parent.id, makeWait(waitId));
+    harness.store.commitWait(worker.id, makeWait(otherWaitId));
+    const cancelSpy = vi.spyOn(harness.manager, 'cancelWorkerWait').mockReturnValue({
       id: waitId,
       mode: 'one',
       workerIds: [worker.id],
-      registeredAt: FIXED_TIME,
       deadline: WAIT_DEADLINE,
       phase: 'wake-pending',
       reason: 'cancelled',
       outcomes: [],
     });
 
+    // Allowed: cancelling a wait registered on the caller's own run.
     const cancelled = await harness.request('POST', '/api/v1/runs/cancel-wait', {
       body: { waitId },
     });
@@ -1001,11 +1018,91 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       reason: 'cancelled',
     });
 
+    // Denied: another run's wait id and unknown wait id fail closed with 403 denied_scope.
+    cancelSpy.mockClear();
+    const otherRunCancel = await harness.request('POST', '/api/v1/runs/cancel-wait', {
+      body: { waitId: otherWaitId },
+    });
+    expect(otherRunCancel.status).toBe(403);
+    expect(await otherRunCancel.json()).toMatchObject({ code: 'denied_scope' });
+    expect(cancelSpy).not.toHaveBeenCalled();
+
+    const unknownCancel = await harness.request('POST', '/api/v1/runs/cancel-wait', {
+      body: { waitId: randomUUID() },
+    });
+    expect(unknownCancel.status).toBe(403);
+    expect(await unknownCancel.json()).toMatchObject({ code: 'denied_scope' });
+
+    // Denied: caller without the wait permission cannot cancel a wait.
+    const workerToken = harness.controller.credentials.issue('project', worker.id, randomUUID());
+    const workerRecord = harness.store.getRun(worker.id)!;
+    const workerDelegation = workerRecord.delegation as Extract<NonNullable<RunRecord['delegation']>, { role: 'worker' }>;
+    setRunStatus(harness.store, worker.id, RUN_STATUS.running, {
+      delegation: { ...workerDelegation, permissions: [] },
+    });
+    const workerCancel = await harness.request('POST', '/api/v1/runs/cancel-wait', {
+      token: workerToken,
+      body: { waitId: otherWaitId },
+    });
+    expect(workerCancel.status).toBe(403);
+    expect(await workerCancel.json()).toMatchObject({ code: 'denied_scope' });
+
+    // Allowed: read-only host discovery returns no secrets, tokens, or env values.
     const discovered = await harness.request('POST', '/api/v1/discover', {
       body: { kind: 'runners' },
     });
     expect(discovered.status).toBe(200);
-    expect(await discovered.json()).toMatchObject({ scope: 'host-default-account' });
+    const discoveryBody = await discovered.json() as Record<string, unknown>;
+    expect(discoveryBody).toEqual({ scope: 'host-default-account', runners: [] });
+    expect(JSON.stringify(discoveryBody)).not.toContain(harness.token);
+
+    // Denied: caller without spawn grant is refused with 403 denied_scope.
+    const workerWithoutGrant = harness.store.getRun(worker.id)!;
+    const { spawnGrant: _removed, ...withoutGrant } = workerWithoutGrant.delegation as Record<string, unknown>;
+    setRunStatus(harness.store, worker.id, RUN_STATUS.running, { delegation: withoutGrant as RunRecord['delegation'] });
+    const workerDiscover = await harness.request('POST', '/api/v1/discover', {
+      token: workerToken,
+      body: { kind: 'runners' },
+    });
+    expect(workerDiscover.status).toBe(403);
+    expect(await workerDiscover.json()).toMatchObject({ code: 'denied_scope' });
+
+    // Denied: allowWorkers: false refuses discovery with 409 incompatible_state.
+    harness.store.updateRun(harness.parent.id, { allowWorkers: false });
+    const workersOffDiscover = await harness.request('POST', '/api/v1/discover', {
+      body: { kind: 'runners' },
+    });
+    expect(workersOffDiscover.status).toBe(409);
+    expect(await workersOffDiscover.json()).toMatchObject({ code: 'incompatible_state' });
+    harness.store.updateRun(harness.parent.id, { allowWorkers: true });
+
+    // Operator behavior unchanged: cockpit does not expose either task-actor route (404).
+    const cockpit = createApp({
+      home: harness.home,
+      repoRoot: harness.root,
+      store: harness.store,
+      manager: harness.manager,
+      version: 'test',
+      bootProjectId: 'project',
+      providerAuth: connectedProviderAuth(),
+    });
+    expect((await cockpit.request('http://127.0.0.1/api/v1/runs/cancel-wait', {
+      method: 'POST',
+      headers: { host: '127.0.0.1', 'content-type': 'application/json' },
+      body: JSON.stringify({ waitId }),
+    })).status).toBe(404);
+    expect((await cockpit.request('http://127.0.0.1/api/v1/discover', {
+      method: 'POST',
+      headers: { host: '127.0.0.1', 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'runners' }),
+    })).status).toBe(404);
+
+    // Allowlist check: only POST /runs/cancel-wait and POST /discover join the allowlist; other verbs stay denied.
+    expect(isTaskActorRouteAllowed('POST', '/api/v1/runs/cancel-wait')).toBe(true);
+    expect(isTaskActorRouteAllowed('PUT', '/api/v1/runs/cancel-wait')).toBe(false);
+    expect((await harness.request('GET', '/api/v1/runs/cancel-wait')).status).toBe(403);
+    expect(isTaskActorRouteAllowed('POST', '/api/v1/discover')).toBe(true);
+    expect(isTaskActorRouteAllowed('GET', '/api/v1/discover')).toBe(false);
   });
 });
 
@@ -1014,7 +1111,7 @@ describe('task actor spawn without a registered task-spawn gate', () => {
     vi.resetModules();
     const registry = await import('./task-spawn-registry.ts');
     registry.sealTaskSpawnGates();
-    const { authorizeTaskSpawn } = await import('./task-actor-policy.ts');
+    const { authorizeTaskSpawn, authorizeTaskSpawnReplay } = await import('./task-actor-policy.ts');
     const { CredentialRegistry } = await import('./session-credentials.ts');
     const root = mkdtempSync(join(tmpdir(), 'cez-no-gate-'));
     const store = openTestRunStore(projectPaths(root).write, { keepLive: true });
@@ -1027,6 +1124,8 @@ describe('task actor spawn without a registered task-spawn gate', () => {
       const token = creds.issue('project', parent.id, randomUUID());
       const caller = creds.authenticate(token)!;
       expect(() => authorizeTaskSpawn(caller, store.getRun(parent.id)!, 'project', id => store.getRun(id), 'owned-isolated'))
+        .toThrow(/Worker scope denied/);
+      expect(() => authorizeTaskSpawnReplay(caller, store.getRun(parent.id)!, 'project'))
         .toThrow(/Worker scope denied/);
       creds.close();
     } finally {

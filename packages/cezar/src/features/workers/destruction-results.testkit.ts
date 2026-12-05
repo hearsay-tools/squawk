@@ -1,17 +1,17 @@
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
-import '../built-in-run-slots.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import type { RunRecord, RunStore } from '../runs/store.ts';
-import type { ProjectRunManager } from '../server/project-context.ts';
-import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
-import type { Caller } from '../core/session-credentials.ts';
-import type { DelegationService } from './service.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { ProjectRunManager } from '../../server/project-context.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
+import type { Caller } from '../../core/session-credentials.ts';
+import type { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 
 type Fixture = { root: string; store: RunStore; parent: RunRecord; caller: Caller; service: DelegationService; manager: Pick<ProjectRunManager, 'requestWorkerStop'> };
 

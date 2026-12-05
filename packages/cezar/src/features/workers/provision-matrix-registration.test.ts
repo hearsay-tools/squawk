@@ -1,3 +1,4 @@
+import './boot.testkit.ts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PROVISION_ROWS, PROVISION_TEST_FILES, provisionMatrixCounts } from './provision-rows.testkit.ts';

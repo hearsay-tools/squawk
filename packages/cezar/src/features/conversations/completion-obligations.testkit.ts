@@ -1,5 +1,5 @@
-import { completionObligationsSealed, sealCompletionObligations } from './core/completion-obligation-registry.ts';
-import { registerDelegationCompletionObligations } from './delegation/completion-obligations.ts';
+import { completionObligationsSealed, sealCompletionObligations } from '../../core/completion-obligation-registry.ts';
+import { registerDelegationCompletionObligations } from './completion-obligations.ts';
 
 if (!completionObligationsSealed()) {
   registerDelegationCompletionObligations();

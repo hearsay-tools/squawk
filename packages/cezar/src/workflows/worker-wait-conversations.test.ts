@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

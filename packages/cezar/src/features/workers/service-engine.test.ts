@@ -1,28 +1,29 @@
-import '../built-in-run-slots.testkit.ts';
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
-import { codexRunner } from '../runners/codex/definition.ts';
-import { opencodeRunner } from '../runners/opencode/definition.ts';
-import { testHome } from '../home/test-home.testkit.ts';
+import './boot.testkit.ts';
+import '../../built-in-run-slots.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { codexRunner } from '../../runners/codex/definition.ts';
+import { opencodeRunner } from '../../runners/opencode/definition.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { syncBuiltinESMExports } from 'node:module';
-import '../core/created-runners.testkit.ts';
-import { createFixtureManager } from '../workflows/fixture-manager.testkit.ts';
+import '../../core/created-runners.testkit.ts';
+import { createFixtureManager } from '../../workflows/fixture-manager.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RunStore } from '../runs/store.ts';
+import { RunStore } from '../../runs/store.ts';
 
 import { fixture } from "./service-engine.testkit.ts";
 import { seedWorkerWait } from "./service.testkit.ts";
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { fixedSkillCatalog } from '../../core/runner-skill-fixture.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -94,7 +95,7 @@ describe('delegation service durable authority', () => {
     const next = { id: seedWorkerWait(f.store, f.parent.id, [workerId]) };
     setRunStatus(f.store, f.parent.id, RUN_STATUS.queued);
     expect(await f.service.cancelWait(f.caller, { waitId })).toEqual(old);
-    await expect(f.service.cancelWait(f.caller, { waitId: randomUUID() })).rejects.toMatchObject({ code: 'incompatible_state' });
+    await expect(f.service.cancelWait(f.caller, { waitId: randomUUID() })).rejects.toMatchObject({ code: 'denied_scope' });
     expect(f.store.getRun(f.parent.id)?.waits).toEqual([expect.objectContaining({ id: next.id, kind: WAIT_KIND.task, phase: WAIT_PHASE.open })]);
   });
 });

@@ -43,7 +43,6 @@ import type { ContentBlock } from '../core/agent-runner.ts';
 import { resumeCommand } from '../core/runner-cli.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { registeredRunnerId, resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
-import type { DelegationController } from '../delegation/provision.ts';
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isTaskActor, isTaskActorRouteAllowed } from '../core/task-actor-policy.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
@@ -141,7 +140,6 @@ export interface RunsRouteDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
-  delegation?: DelegationController | undefined;
   sessionController?: CoreSessionController | undefined;
   workerCleanup?: TaskCleanupFactory | undefined;
   conversationsAvailable?: boolean | undefined;
@@ -176,7 +174,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     runSearchLabels,
   } = deps;
 
-  deps.delegation?.service?.setDiscovery?.({ models: modelCatalog, providers: providerStatus });
   const resolveCleanup = createCleanupResolver(deps.sessionController, deps.workerCleanup);
 
   return new Hono<ProjectApiEnv>()

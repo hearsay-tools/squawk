@@ -3,8 +3,8 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { ConversationMessage } from '@open-mercato/cezar-contract';
-import { type RunRecord } from '../runs/store.ts';
-import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
+import { type RunRecord } from '../../runs/store.ts';
+import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
 import { reconcileConversationState } from './conversations.ts';
 const now = '2026-09-08T20:00:00.000Z';
 /** The store's `getRun` over a fixed set of runs. */
@@ -65,7 +65,7 @@ describe('conversation settlement', () => {
       appendEvent: (id: string) => {
         if (id === worker.id) throw new RunWriteRefusedError(id, 'fallback', 'read only under .ai/squawk/');
         projected.push(id);
-      } } } as unknown as import('../runs/store.ts').RunStore;
+      } } } as unknown as import('../../runs/store.ts').RunStore;
     projectConversationEvents(store, root);
     expect(projected).toEqual([root.id]);
   });
@@ -79,7 +79,7 @@ describe('conversation settlement', () => {
       deliveredAt: '2026-09-08T20:00:01.000Z', consumedAt: '2026-09-08T20:00:05.000Z' }];
     const store = { getRun: (id: string) => [root, worker].find(run => run.id === id), eventLog: { readEvents: (id: string) => eventsOf(id),
       hasProjection: (id: string, projectionId: string) => eventsOf(id).some(event => event.projectionId === projectionId),
-      appendEvent: (id: string, event: Record<string, unknown>) => { eventsOf(id).push(event); } } } as unknown as import('../runs/store.ts').RunStore;
+      appendEvent: (id: string, event: Record<string, unknown>) => { eventsOf(id).push(event); } } } as unknown as import('../../runs/store.ts').RunStore;
     projectConversationEvents(store, root); projectConversationEvents(store, root);
     const consumed = [...byRun.values()].flat().filter(event => event.type === 'conversation-message' && event.delivery === 'consumed');
     expect(consumed).toHaveLength(2); // one per participant

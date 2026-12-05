@@ -1,18 +1,23 @@
-import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
+import '../conversations/boot.testkit.ts';
+import './boot.testkit.ts';
+import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import '../core/every-runner.testkit.ts';
+import '../../core/every-runner.testkit.ts';
 import { fixture } from './service.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import type { LaunchPartContext } from '../core/launch-registry.ts';
-import { coreSessionCredentialLaunchPart } from '../core/session-credential-launch-part.ts';
-import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
-import { bundledWorkerInvocation, delegationInstructionsLaunchPart, DelegationController } from './provision.ts';
-import { rootDelegation } from './service.ts';
-import { buildChildEnv } from '../core/agent-env.ts';
-import * as transport from '../core/session-transport.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import type { LaunchPartContext } from '../../core/launch-registry.ts';
+import { coreSessionCredentialLaunchPart } from '../../core/session-credential-launch-part.ts';
+import { launchRunSnapshot } from '../../workflows/run/launch-context.ts';
+import { CoreSessionController, type SessionRunManager } from '../../core/session-controller.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { DEFAULT_GRANTS } from '../../runs/task-rights.ts';
+import { conversationsLaunchPart } from '../conversations/launch-part.ts';
+import { bundledCliInvocation, workersLaunchPart } from './launch-part.ts';
+import { buildChildEnv } from '../../core/agent-env.ts';
+import * as transport from '../../core/session-transport.ts';
 
 describe('session provisioning', () => {
   let f: ReturnType<typeof fixture>;
@@ -35,20 +40,19 @@ describe('session provisioning', () => {
       },
       run: launchRunSnapshot(f.store, id),
       ensureRootDelegation: () => {
-        if (!f.store.getRun(id)?.delegation) f.store.commitDelegation([{ id, delegation: rootDelegation() }]);
+        if (!f.store.getRun(id)?.delegation) f.store.commitDelegation([{ id, delegation: { role: 'root', permissions: [...DEFAULT_GRANTS.root.operate], receipts: [] } }]);
       },
     };
     const credential = await coreSessionCredentialLaunchPart.contribute(context);
-    const instructions = await delegationInstructionsLaunchPart.contribute({
-      ...context,
-      env: Object.freeze({ ...context.env, ...credential?.env }),
-    });
-    if (!credential && !instructions) return undefined;
+    const enriched = { ...context, env: Object.freeze({ ...context.env, ...credential?.env }) };
+    const workers = await workersLaunchPart.contribute(enriched);
+    const conversations = await conversationsLaunchPart.contribute(enriched);
+    if (!credential && !workers && !conversations) return undefined;
     return {
-      env: { ...credential?.env, ...instructions?.env },
-      instructions: instructions?.prompt ?? '',
-      restrictCrossSessionMessaging: credential?.restrictCrossSessionMessaging === true || instructions?.restrictCrossSessionMessaging === true,
-      revoke: () => { credential?.revoke?.(); instructions?.revoke?.(); },
+      env: { ...credential?.env, ...workers?.env, ...conversations?.env },
+      instructions: [workers?.prompt, conversations?.prompt].filter(Boolean).join('\n\n'),
+      restrictCrossSessionMessaging: credential?.restrictCrossSessionMessaging === true || workers?.restrictCrossSessionMessaging === true || conversations?.restrictCrossSessionMessaging === true,
+      revoke: () => { credential?.revoke?.(); workers?.revoke?.(); conversations?.revoke?.(); },
     };
   };
   it('delegation emits matching controller authority aliases', async () => {
@@ -99,8 +103,8 @@ describe('session provisioning', () => {
     const discoverIdx = instructions.search(/Only when a task requires a different runner, model or effort, use .* discover runners, then .* discover models --runner=<name> before choosing one\./);
     expect(inheritIdx).toBeGreaterThanOrEqual(0);
     expect(discoverIdx).toBeGreaterThan(inheritIdx);
-    const normalized = (['worker', 'discover', 'message'] as const).reduce(
-      (acc, cmd) => acc.replaceAll(bundledWorkerInvocation(cmd), `<${cmd}>`),
+    const normalized = (['worker', 'discover', 'task'] as const).reduce(
+      (acc, cmd) => acc.replaceAll(bundledCliInvocation(cmd), `<${cmd}>`),
       instructions,
     );
     for (const runner of BUILT_IN_RUNNER_IDS) expect(normalized).not.toMatch(new RegExp(`\\b${runner}\\b`, 'i'));
@@ -222,10 +226,10 @@ describe('session provisioning', () => {
   });
   it('always starts the listener; one failed listener leaves ordinary execution unprovisioned and logs once without secrets', async () => {
     const listen = vi.spyOn(transport, 'startSessionTransport'); const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubEnv('CEZ_DELEGATION', '0'); const on = await DelegationController.start(); expect(listen).toHaveBeenCalledTimes(1); expect(on.url).toBeDefined(); await on.close();
+    vi.stubEnv('CEZ_DELEGATION', '0'); const on = await CoreSessionController.start(); expect(listen).toHaveBeenCalledTimes(1); expect(on.url).toBeDefined(); await on.close();
     listen.mockRejectedValue(Error('unavailable'));
-    const broken = await DelegationController.start();
-    broken.attachProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: f.manager });
+    const broken = await CoreSessionController.start();
+    broken.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
     expect(broken.url).toBeUndefined(); expect(warn).toHaveBeenCalledTimes(1); await broken.close();
   });
   // hearsay-tools/cezarion#2784: the per-task switches decide what a root session is taught and issued.
@@ -260,7 +264,8 @@ describe('session provisioning', () => {
       // The endpoint without a token: discovery refuses rather than reach the cockpit.
       expect(session).toMatchObject({ restrictCrossSessionMessaging: true, env: { CEZ_DELEGATION_URL: 'http://127.0.0.1:12345/api/v1/delegation' } });
       expect(session.env).not.toHaveProperty('CEZ_DELEGATION_TOKEN');
-      expect(session.instructions).toContain(`Squawk workers and task messaging are off for this task`);
+      expect(session.instructions).toContain('Squawk workers are off for this task');
+      expect(session.instructions).toContain('Task messaging is off for this task');
       expect(session.instructions).toContain('they reach you at your next session');
       expect(session.instructions).not.toMatch(/index\.[jt]s' message/);
       expect(f.store.getRun(run.id)?.delegation).toBeUndefined();

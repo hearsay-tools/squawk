@@ -9,7 +9,7 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/ceza
 import { TaskOrphans } from './run/task-orphans.ts';
 import { fixtureWork } from './fixture-manager.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import { nonDumpableHolder } from '../delegation/non-dumpable.testkit.ts';
+import { nonDumpableHolder } from '../task-scope/non-dumpable.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ import * as runners from '../core/runner-registry.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import { until, root, store, manager, parent, releases, worker, workspace, useWorkerDestroyFixture } from './worker-destroy.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';

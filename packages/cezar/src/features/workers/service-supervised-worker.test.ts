@@ -1,5 +1,6 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
+import '../conversations/boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { realpathSync, writeFileSync } from 'node:fs';
@@ -7,20 +8,20 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import type { AgentRunResult, AgentRunSpec } from '../core/agent-runner.ts';
-import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
-import * as runners from '../core/runner-registry.ts';
-import '../core/created-runners.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { supervisedReceipts } from '../runs/task-rights.ts';
-import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
-import { ownLimitRefusal, workerCapacity } from '../runs/task-capacity.ts';
-import type { Caller } from '../core/session-credentials.ts';
-import { NO_SPAWN_GRANT, WORKERS_OFF } from './policy.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import type { AgentRunResult, AgentRunSpec } from '../../core/agent-runner.ts';
+import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
+import * as runners from '../../core/runner-registry.ts';
+import '../../core/created-runners.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { supervisedReceipts } from '../../runs/task-rights.ts';
+import { parentReadiness } from '../../workflows/run/supervisor-readiness.ts';
+import { ownLimitRefusal, workerCapacity } from '../../runs/task-capacity.ts';
+import type { Caller } from '../../core/session-credentials.ts';
+import { NO_SPAWN_GRANT, WORKERS_OFF } from '../../core/task-actor-policy.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';
 import { workerCleanupInternals } from './service.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -138,7 +139,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     const request = plain();
     const first = await f.service.spawn(W.w, request);
     expect(await f.service.spawn(W.w, request)).toEqual(first);
-    await expect(f.service.spawn(W.w, { ...request, task: 'another task' })).rejects.toMatchObject({ code: 'invalid_input', message: 'Request ID payload conflict' });
+    await expect(f.service.spawn(W.w, { ...request, task: 'another task' })).rejects.toMatchObject({ code: 'incompatible_state', message: 'Request ID payload conflict' });
     const rootsOwn = await f.service.spawn(f.caller, { ...request, workspace: 'shared' });
     expect(rootsOwn.workerId).not.toBe(first.workerId);
     expect(run(rootsOwn.workerId).delegation).toMatchObject({ workspace: { hostRunId: f.parent.id } });
@@ -236,7 +237,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     const W = await supervisor();
     const C = await child(W.w);
     const cleanup = [...workerCleanupInternals(f.service)][0]!;
-    const project = (Reflect.get(f.service, 'projects') as Map<string, Parameters<typeof cleanup.destroyAttempt>[0]>).get('project')!;
+    const project = Reflect.get(cleanup, 'project') as Parameters<typeof cleanup.destroyAttempt>[0];
     const tick = (id: string) => (Reflect.get(cleanup, 'destroyTick') as (project: unknown, workerId: string) => Promise<void>).call(cleanup, project, id);
     const destroyOf = (id: string) => { const record = run(id).delegation; return record?.role === 'worker' ? record.destroy : undefined; };
     // Both destroys are pending, as after a restart during an incomplete cleanup.
@@ -255,7 +256,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     const W = await supervisor();
     const C = await child(W.w);
     const cleanup = [...workerCleanupInternals(f.service)][0]!;
-    const project = (Reflect.get(f.service, 'projects') as Map<string, Parameters<typeof cleanup.destroyAttempt>[0]>).get('project')!;
+    const project = Reflect.get(cleanup, 'project') as Parameters<typeof cleanup.destroyAttempt>[0];
     expect(await cleanup.destroyAttempt(project, W.id, () => f.store.getRun(W.id)!, 'scheduled')).toMatchObject({ state: 'incomplete' });
     const requested = run(C.id).delegation;
     expect(requested?.role === 'worker' && requested.destroy).toMatchObject({ phase: 'requested', remaining: ['process'] });

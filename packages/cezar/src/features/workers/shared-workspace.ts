@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto';
 import { SHARED_ATTACH_REFUSAL } from '@open-mercato/cezar-contract/delegation';
 import type { SharedWorkerWorkspace, WorkerInput, WorkerInputRecipe } from '@open-mercato/cezar-contract';
-import { spawnGit } from '../git-command.ts';
-import { writeWorkerDataFile } from '../workspaces/workspace-data.ts';
+import { spawnGit } from '../../git-command.ts';
+import { writeWorkerDataFile } from '../../workspaces/workspace-data.ts';
 import { baselineBlob, baselineFileHash, canonicalFile, invalidContext, parentFileSnapshotPath, readBoundedContextFile,
   refuseContext, verifyWorkerContext, type WorkspaceContextSources } from './context.ts';
 

@@ -1,8 +1,10 @@
-import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
-import { productIdentity } from '../home/identity.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import '../conversations/boot.testkit.ts';
+import './boot.testkit.ts';
+import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
+import { productIdentity } from '../../home/identity.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { requestOutcomeSchema } from '@open-mercato/cezar-contract/conversations';
-import { SHARED_ATTACH_REFUSAL, ISOLATED_BASELINE_REFUSAL, SHARED_BASELINE_REFUSAL } from '@open-mercato/cezar-contract/delegation';
+import { SHARED_ATTACH_REFUSAL, SHARED_BASELINE_REFUSAL } from '@open-mercato/cezar-contract/delegation';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -11,28 +13,33 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runWorkerCommand, runMessageCommand } from './cli.ts';
-import '../core/every-runner.testkit.ts';
+import { runWorkerCommand } from './cli.ts';
+import { runMessageCommand } from '../conversations/cli.ts';
+import '../../core/every-runner.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
-import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
+import type { CoreSessionController, SessionRunManager } from '../../core/session-controller.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { startTaskSessionController } from '../../server/task-session-client.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { fixedSkillCatalog } from '../../core/runner-skill-fixture.testkit.ts';
 
 // Every test spawns real worker worktrees through git. Alone at load 91 they take 0.25-1.2 s
 // (the transport round trips, with `wait`'s ~1 s, are the slowest); the Node 24.15 floor shard
 // runs them about 4x slower, where two of them passed 5 s (hearsay-tools/cezarion#974).
 describe('bundled worker CLI', { timeout: 20_000 }, () => {
-  let f: ReturnType<typeof fixture>, transport: SessionTransport, url: string;
+  let f: ReturnType<typeof fixture>, controller: CoreSessionController, url: string;
   let output: ReturnType<typeof vi.spyOn>, env: NodeJS.ProcessEnv;
   beforeEach(async () => {
     f = fixture(workerCleanups());
-    transport = await startSessionTransport();
-    url = transport.mount(DELEGATION_ROUTE_PREFIX, createDelegationRoutes(f.service, f.credentials)).url;
-    env = { CEZ_DELEGATION_URL: url, CEZ_DELEGATION_TOKEN: f.token };
+    controller = await startTaskSessionController({ cleanup: workerCleanups() });
+    controller.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
+    url = controller.url!;
+    const token = controller.credentials.issue('project', f.parent.id, randomUUID());
+    env = { CEZ_DELEGATION_URL: url, CEZ_DELEGATION_TOKEN: token };
     output = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
-  afterEach(async () => { await transport?.close(); await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+  afterEach(async () => { await controller?.close(); await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   const json = () => JSON.parse(String(output.mock.calls.at(-1)?.[0]));
   it('lists owned workers through the private transport and rejects extra arguments', async () => {
     expect(await runWorkerCommand(['list'], env)).toBe(0);
@@ -42,17 +49,11 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(await runWorkerCommand(['list', '--help'], {})).toBe(0);
     expect(output.mock.calls.at(-1)?.[0]).toContain(("cez worker list").replace("cez", productIdentity().command));
   });
-  it('follows every list page and emits one complete worker list', async () => {
-    const spawned = await f.service.spawn(f.caller, { task: 'work', baseline: 'parent-head', requestId: randomUUID() });
-    const inspection = await f.service.inspect(f.caller, { workerId: spawned.workerId });
-    const entry = { workerId: inspection.workerId, parentRunId: inspection.parentRunId,
-      status: inspection.status, workspace: inspection.workspace, revision: 0, settled: false, destroyed: false };
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(JSON.stringify({ workers: [entry], nextOffset: 32 })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ workers: [{ ...entry, workerId: randomUUID() }] })));
+  it('lists owned workers from GET /runs', async () => {
+    const first = await f.service.spawn(f.caller, { task: 'work 1', baseline: 'parent-head', requestId: randomUUID() });
+    const second = await f.service.spawn(f.caller, { task: 'work 2', baseline: 'parent-head', requestId: randomUUID() });
     expect(await runWorkerCommand(['list'], env)).toBe(0);
-    expect(json().workers).toHaveLength(2);
-    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([`${url}/list`, `${url}/list?offset=32`]);
+    expect(json().workers.map((w: { workerId: string }) => w.workerId).sort()).toEqual([first.workerId, second.workerId].sort());
   });
   it('preserves JSON usage for no args', async () => {
     expect(await runWorkerCommand([], env)).toBe(1);
@@ -236,7 +237,11 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     const id = randomUUID();
     await f.service.send(worker, { id, recipientRunId: f.parent.id, kind: 'progress', text: 'Replay me', timeoutSeconds: 600 });
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(((_chunk: string, callback?: (error?: Error | null) => void) => { callback?.(); return true; }) as typeof process.stdout.write);
-    const failedAck = vi.spyOn(f.service, 'ackInbox').mockRejectedValue(Error('disk unavailable'));
+    const realFetch = globalThis.fetch;
+    const failedAck = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      if (String(input).endsWith('/inbox/ack')) return Promise.reject(Error('disk unavailable'));
+      return realFetch(input, init);
+    });
     expect(await runMessageCommand(['inbox'], env)).toBe(1);
     expect(f.store.getRun(f.parent.id)?.agentInputs?.find(input => input.id === id)?.deliveredAt).toBeUndefined();
     failedAck.mockRestore();
@@ -288,15 +293,15 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(json()).toMatchObject({ state: 'incomplete', remaining: ['process', 'worktree', 'branch'] });
     expect(JSON.stringify(output.mock.calls)).not.toContain(f.token);
   });
-  it('sends destroy --discard-work as discardWork, and a plain destroy without it (hearsay-tools/squawk#3553)', async () => {
+  it('sends destroy --discard-work as discardWork=1, and a plain destroy without it (hearsay-tools/squawk#3553)', async () => {
     const real = globalThis.fetch;
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => real(url, init));
     const workerId = randomUUID();
-    const destroyBody = () => JSON.parse(String(fetchMock.mock.calls.filter(([url]) => String(url).endsWith(`${workerId}/destroy`)).at(-1)?.[1]?.body));
+    const destroyCall = () => fetchMock.mock.calls.filter(([reqUrl, init]) => init?.method === 'DELETE' && String(reqUrl).includes(`/runs/${workerId}`)).at(-1)?.[0];
     await runWorkerCommand(['destroy', workerId], env);
-    expect(destroyBody()).toEqual({});
+    expect(String(destroyCall())).toBe(`${url}/runs/${workerId}`);
     await runWorkerCommand(['destroy', workerId, '--discard-work'], env);
-    expect(destroyBody()).toEqual({ discardWork: true });
+    expect(String(destroyCall())).toBe(`${url}/runs/${workerId}?discardWork=1`);
     expect(await runWorkerCommand(['stop', workerId, '--discard-work'], env)).toBe(1);
     expect(json().error).toMatch(/--discard-work/);
   });
@@ -331,21 +336,23 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(String(output.mock.calls.at(-1)?.[0])).toContain('--workflow');
   });
   it('spawns into a shared workspace with --workspace shared, and refuses --baseline or --attach with it (hearsay-tools/squawk#3819)', async () => {
-    const spawn = vi.spyOn(f.service, 'spawn');
+    const real = globalThis.fetch;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((reqUrl, init) => real(reqUrl, init));
     expect(await runWorkerCommand(['spawn', '--workspace', 'shared', '--request-id', randomUUID(), 'review'], env)).toBe(0);
-    expect(spawn.mock.calls[0]?.[1]).toMatchObject({ workspace: 'shared', task: 'review' });
-    expect(spawn.mock.calls[0]?.[1].baseline).toBeUndefined();
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(firstBody).toMatchObject({ workspace: 'shared', task: 'review' });
+    expect(firstBody.baseline).toBeUndefined();
     expect(f.store.getRun(json().workerId)?.delegation).toMatchObject({ workspace: { kind: 'shared' } });
     expect(await runWorkerCommand(['spawn', '--workspace', 'shared', '--baseline', 'main', '--request-id', randomUUID(), 'review'], env)).toBe(1);
     expect(json()).toEqual({ code: 'invalid_input', error: `spawn refused: ${SHARED_BASELINE_REFUSAL}` });
     expect(await runWorkerCommand(['spawn', '--workspace', 'shared', '--attach', 'no-such-file', '--request-id', randomUUID(), 'review'], env)).toBe(1);
     expect(json()).toEqual({ code: 'invalid_input', error: `spawn refused: ${SHARED_ATTACH_REFUSAL}` });
-    expect(await runWorkerCommand(['spawn', '--request-id', randomUUID(), 'work'], env)).toBe(1);
-    // The server refuses: which workspace a spawn with no --workspace gets depends on the caller's grant.
-    expect(json()).toEqual({ code: 'invalid_input', error: ISOLATED_BASELINE_REFUSAL });
+    expect(await runWorkerCommand(['spawn', '--request-id', randomUUID(), 'work'], env)).toBe(0);
+    // POST /runs defaults an isolated worker's baseline to parent-head when omitted.
+    expect(f.store.getRun(json().workerId)?.delegation).toMatchObject({ workspace: { kind: 'owned-isolated' } });
     expect(await runWorkerCommand(['spawn', '--workspace', 'nope', '--baseline', 'parent-head', '--request-id', randomUUID(), 'work'], env)).toBe(1);
     expect(json()).toEqual({ code: 'invalid_input', error: 'spawn has invalid --workspace' });
-    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     await runWorkerCommand(['spawn', '--help'], {});
     const help = String(output.mock.calls.at(-1)?.[0]);
     expect(help).toContain('[--baseline <ref> | --workspace shared]');
@@ -354,9 +361,10 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
   });
   it('sends an explicit skill through the spawn transport', async () => {
     f.manager.setSkillCatalog(fixedSkillCatalog([{ id: 'worker-skill', name: 'Worker skill', scope: 'repo', path: join(f.root, '.agents/skills/worker-skill/SKILL.md') }]));
-    const spawn = vi.spyOn(f.service, 'spawn');
+    const real = globalThis.fetch;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((reqUrl, init) => real(reqUrl, init));
     expect(await runWorkerCommand(['spawn', '--baseline', 'parent-head', '--request-id', randomUUID(), '--skill', 'worker-skill', 'work'], env)).toBe(0);
-    expect(spawn.mock.calls[0]?.[1]).toMatchObject({ skill: 'worker-skill' });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).steps).toEqual([expect.objectContaining({ skill: 'worker-skill' })]);
     expect(f.store.getRun(json().workerId)?.workflowDef?.steps[0]?.skill).toBe('worker-skill');
     await runWorkerCommand(['spawn', '--help'], {});
     expect(String(output.mock.calls.at(-1)?.[0])).toContain('--skill');
@@ -429,11 +437,12 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
       { runner, flags: ['--runner', runner] },
       { runner, flags: ['--backend', runner] },
       { runner, flags: ['--runner', runner, '--backend', runner] },
-    ]))('$flags fills the spawn request backend with $runner', async ({ runner, flags }) => {
-      const spawn = vi.spyOn(f.service, 'spawn');
+    ]))('$flags fills the spawn request runner with $runner', async ({ runner, flags }) => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ code: 'invalid_input', error: 'stub' }), { status: 400 }));
       await runWorkerCommand(spawnArgs(flags), env);
-      expect(spawn.mock.calls[0]?.[1]).toMatchObject({ backend: runner });
-      expect(spawn.mock.calls[0]?.[1]).not.toHaveProperty('runner');
+      const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(sent).toMatchObject({ runner });
+      expect(sent).not.toHaveProperty('backend');
     });
     it.each([
       { flags: ['--runner', 'bogus'], error: 'spawn has invalid --runner' },
@@ -467,16 +476,14 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     // Guard: passes with or without #632. The flag says runner; the persisted output field keeps
     // its historical name `backend`.
     // The fixture binds a claude account only; another runner would need that runner's host login.
-    it('keeps the backend field in inspect and collect output', async () => {
+    it('returns the runner field in inspect and collect output', async () => {
       const code = await runWorkerCommand(['spawn', '--baseline', 'parent-head', '--request-id', randomUUID(), '--backend', 'claude', 'work'], env);
       expect(code, JSON.stringify(json())).toBe(0);
       const { workerId } = json();
       expect(await runWorkerCommand(['inspect', workerId], env)).toBe(0);
-      expect(json()).toMatchObject({ backend: 'claude' });
-      expect(json()).not.toHaveProperty('runner');
+      expect(json()).toMatchObject({ runner: 'claude' });
       expect(await runWorkerCommand(['collect', workerId], env)).toBe(0);
-      expect(json()).toMatchObject({ backend: 'claude' });
-      expect(json()).not.toHaveProperty('runner');
+      expect(json()).toMatchObject({ runner: 'claude' });
     });
   });
   it.each([
@@ -500,45 +507,45 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     }
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ messages: [], outcomes: [] })));
     expect(await runMessageCommand(['conversation', recipientRunId], env)).toBe(0);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/conversation`);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/conversations/conversation`);
     expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toEqual({ recipientRunId });
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ requestId, status: requestOutcomeSchema.shape.status.enum.cancelled, observedAt: new Date().toISOString() })));
     expect(await runMessageCommand(['cancel-request', requestId], env)).toBe(0);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/cancel-request`);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/conversations/cancel-request`);
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ secret: 'unrecognized' })));
     expect(await runMessageCommand(['conversation', recipientRunId], env)).toBe(1);
     expect(json().code).toBe('unavailable_transport');
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ code: 'incompatible_state', error: 'test' }), { status: 409 }));
     await runMessageCommand(['wait', '--request', requestId, '--mode', 'one'], env);
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/wait`);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${url}/conversations/wait`);
     expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ requestIds: [requestId], mode: 'one' });
     for (const args of [['request', recipientRunId, 'text'], ['reply', recipientRunId, 'text', '--id', id], ['request', recipientRunId, 'text', '--id', id, '--request-id', requestId], ['wait', recipientRunId, '--request', requestId]]) {
       expect(await runMessageCommand(args, env)).toBe(1); expect(json().code).toBe('invalid_input');
     }
   });
 
-  it('passes explicit --resume intent and returns a refused delivery as nonzero with its instruction', async () => {
+  it('routes worker resume through POST /runs/:id/continue and returns refusal as nonzero', async () => {
     const recipientRunId = randomUUID(), id = randomUUID();
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const body = JSON.parse(String(init?.body));
-      return new Response(JSON.stringify({ message: { id: body.id, recipientRunId, senderRunId: f.parent.id,
-        // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
-        kind: 'request', text: body.text, createdAt: new Date().toISOString(), requestHash: 'a'.repeat(64),
-        state: 'continuation-required', instruction: 'Worker finished; use cez worker resume' }, delivery: 'not-delivered', effect: 'refused' }));
-    });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
+      JSON.stringify({ code: 'incompatible_state', error: 'Worker is still running' }),
+      { status: 409 },
+    ));
     expect(await runWorkerCommand(['resume', recipientRunId, 'Fix the result', '--id', id], env)).toBe(1);
-    expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toMatchObject({ resume: true });
-    expect(json().message.instruction).toContain('worker resume');
-    expect(json().effect).toBe('refused');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${url}/runs/${recipientRunId}/continue`);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ text: 'Fix the result' });
+    expect(json()).toMatchObject({ code: 'incompatible_state' });
   });
   it('routes both request wait forms through the real private wait endpoint', async () => {
     const requestId = randomUUID();
-    const waitRequests = vi.spyOn(f.service, 'waitRequests').mockResolvedValue({ wait: { id: randomUUID(), workerIds: [], requestIds: [requestId], phase: 'registered', deadline: new Date(Date.now() + 600_000).toISOString(), outcomes: [] }, instruction: 'End your turn' });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      wait: { id: randomUUID(), workerIds: [], requestIds: [requestId], phase: 'registered', deadline: new Date(Date.now() + 600_000).toISOString(), outcomes: [] },
+      instruction: 'End your turn',
+    })));
     for (const args of [['wait', '--request', requestId], ['wait', '--request='+requestId]]) {
       expect(await runMessageCommand(args, env)).toBe(0);
       expect(json()).toMatchObject({ wait: { requestIds: [requestId] } });
     }
-    expect(waitRequests).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it.each([
     ['worker', ['wait', randomUUID()]],

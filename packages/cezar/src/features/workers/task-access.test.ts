@@ -1,16 +1,17 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import '../conversations/boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationSendRequest } from '@open-mercato/cezar-contract/conversations';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { RunRecord } from '../runs/store.ts';
-import { RunStore } from '../runs/store.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { RunStore } from '../../runs/store.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { WORKERS_OFF } from './policy.ts';
-import { MESSAGING_OFF } from '../core/delegation-error.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
+import { MESSAGING_OFF } from '../../core/delegation-error.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

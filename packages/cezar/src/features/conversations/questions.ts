@@ -1,8 +1,8 @@
-import { commandText } from '../home/command.ts';
+import { commandText } from '../../home/command.ts';
 import { createHash } from 'node:crypto';
 import type { AgentInput, AskRequest, ConversationCapacity, ConversationMessage, ConversationState } from '@open-mercato/cezar-contract';
-import { formatAskRequestLines } from '../core/ask.ts';
-import { INBOX_LIMIT, uuidFrom } from '../core/uuid-from.ts';
+import { formatAskRequestLines } from '../../core/ask.ts';
+import { INBOX_LIMIT, uuidFrom } from '../../core/uuid-from.ts';
 
 /** A worker's question travels to its owning parent as a conversation request (#505). Its ID
  * derives from the worker and the ask's event seq, so routing it again after a restart finds

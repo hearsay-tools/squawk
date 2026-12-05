@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runRelationshipsSchema, type WorkerSpawnResult } from '@open-mercato/cezar-contract/delegation';
 import { createApp } from './server.ts';
 import { runRelationships } from './run-relationships.ts';
-import { fixture } from '../delegation/service.testkit.ts';
+import { fixture } from '../features/workers/service.testkit.ts';
 import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();

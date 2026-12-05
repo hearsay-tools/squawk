@@ -1,31 +1,31 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { AgentRunResult, AgentRunSpec } from '../core/agent-runner.ts';
-import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
-import * as runners from '../core/runner-registry.ts';
-import { clearAutosaveCleanup, retainAutosaveCleanup } from '../autosave-cleanup.ts';
-import '../core/created-runners.testkit.ts';
-import { ensureDataGitignore } from '../data-gitignore.ts';
-import { projectPaths } from '../project-paths.ts';
-import { isReclaimable, reclaimWorktree } from '../runs/retention.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { workerCapacity } from '../runs/task-capacity.ts';
-import { releaseEndedWorkerBranches } from '../workspaces/family-branch-cleanup.ts';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import type { AgentRunResult, AgentRunSpec } from '../../core/agent-runner.ts';
+import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
+import * as runners from '../../core/runner-registry.ts';
+import { clearAutosaveCleanup, retainAutosaveCleanup } from '../../autosave-cleanup.ts';
+import '../../core/created-runners.testkit.ts';
+import { ensureDataGitignore } from '../../data-gitignore.ts';
+import { projectPaths } from '../../project-paths.ts';
+import { isReclaimable, reclaimWorktree } from '../../runs/retention.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { workerCapacity } from '../../runs/task-capacity.ts';
+import { releaseEndedWorkerBranches } from '../../workspaces/family-branch-cleanup.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 import { git, parentWorktree, shared } from './service-shared-workspace.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
 const mutationLock = vi.hoisted(() => ({ taken: 0 }));
 vi.mock('../git-worktree-lock.ts', async importOriginal => {
-  const actual = await importOriginal<typeof import('../git-worktree-lock.ts')>();
+  const actual = await importOriginal<typeof import('../../git-worktree-lock.ts')>();
   return { ...actual, withWorktreeMutation: ((...args: Parameters<typeof actual.withWorktreeMutation>) => { mutationLock.taken += 1; return actual.withWorktreeMutation(...args); }) as typeof actual.withWorktreeMutation };
 });
 

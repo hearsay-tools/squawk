@@ -1,12 +1,12 @@
-import { gitSync } from '../git-command.ts';
+import { gitSync } from '../../git-command.ts';
 import { randomUUID } from 'node:crypto';
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import type { RunRecord, RunStore } from '../runs/store.ts';
-import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { DelegationExecutionSettings } from '../../workflows/run/types.ts';
 
 export const git = (cwd: string, ...args: string[]) => gitSync(args, { cwd, stdio: 'pipe' }).trim();
 export const shared = () => ({ task: 'review the change', workspace: 'shared' as const, requestId: randomUUID() });

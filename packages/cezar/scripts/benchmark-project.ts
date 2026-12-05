@@ -21,7 +21,7 @@ export async function benchmarkProject(prefix: string, opts: { createRunner: Run
   const { RunStore } = await import('../src/runs/store.ts');
   const { RunManager } = await import('../src/workflows/run.ts');
   const home = benchmarkHome((await import('../src/home/resolve.ts')).resolveHome({ purpose: 'cli' }));
-  const { DelegationService } = await import('../src/delegation/service.ts');
+  const { TaskSessionClient } = await import('../src/server/task-session-client.testkit.ts');
   const { acquireCiResources } = await import('../src/ci-wait/resources.ts');
   const { workerCleanups } = await import('../src/workspaces/task-cleanup.ts');
   const { WorkspaceSemaphore } = await import('../src/workspace/semaphore.ts');
@@ -35,7 +35,7 @@ export async function benchmarkProject(prefix: string, opts: { createRunner: Run
   const store = RunStore.open(dataDir, { keepLive: true });
   const manager = new RunManager(store, root, { home, createRunner: opts.createRunner,
     semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: opts.maxParallel } }), acquireCiResources });
-  const service = new DelegationService(workerCleanups());
+  const service = new TaskSessionClient(workerCleanups());
   const detach = service.registerProject({ id: 'bench', root, store, manager, home });
   return { root, sha, dataDir, store, manager, service, detach };
 }

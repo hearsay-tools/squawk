@@ -1,15 +1,15 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
-import { scopeFixtureProcesses } from './process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

@@ -6,18 +6,18 @@ import type {
   RequestWaitEntry,
 } from '@open-mercato/cezar-contract';
 import { hasRequestDeadline } from '@open-mercato/cezar-contract/waits';
-import { isUserAnsweredKind, waitInputId } from '../runs/wait-helpers.ts';
-import { conversationOf, familyRecordOf } from '../runs/task-rights.ts';
-import { familyOf } from '../workflows/run/run-guards.ts';
-import { armFamilyWaitDeadline, assertCanRegisterTaskWait } from '../workflows/run/task-wait-kind.ts';
-import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
+import { isUserAnsweredKind, waitInputId } from '../../runs/wait-helpers.ts';
+import { conversationOf, familyRecordOf } from '../../runs/task-rights.ts';
+import { familyOf } from '../../workflows/run/run-guards.ts';
+import { armFamilyWaitDeadline, assertCanRegisterTaskWait } from '../../workflows/run/task-wait-kind.ts';
+import { builtInWaitInputs } from '../../workflows/run/wait-input-descriptors.ts';
 import {
   registerWaitKind,
   type WaitKindRegistration,
   type WaitLifecycle,
   type WaitRegistryPort,
   type WaitRequestContext,
-} from '../workflows/run/wait-kind-registry.ts';
+} from '../../workflows/run/wait-kind-registry.ts';
 import {
   ENDS_WAITS,
   WAIT_KINDS,
@@ -26,9 +26,9 @@ import {
   waitSelectors,
   type BuiltInWaitKindRow,
   type RequestListRequest,
-} from '../workflows/run/wait-kinds.ts';
-import { repeatRegistration, type RegistrationIdentity } from '../workflows/run/wait-registration.ts';
-import { assertRequestWaitScope, delegationWaitRefusal, waitCapacityPolicyError } from '../workflows/wait-scope.ts';
+} from '../../workflows/run/wait-kinds.ts';
+import { repeatRegistration, type RegistrationIdentity } from '../../workflows/run/wait-registration.ts';
+import { assertRequestWaitScope, delegationWaitRefusal, waitCapacityPolicyError } from '../../workflows/wait-scope.ts';
 
 /**
  * The `request` wait kind of delegation (E3, spec `2026-12-02-task-waits.md` Decision 2).
@@ -231,8 +231,8 @@ export const REQUEST_WAIT_ROW: BuiltInWaitKindRow<'request'> = {
 
 let requestRegistration: WaitKindRegistration | undefined;
 
-/** Register the `request` wait kind. A stable reference keeps repeated boot calls idempotent. */
-export function registerRequestWaitKind(): void {
+/** Build or return the stable `request` wait-kind registration for `SquawkPluginApi.registerWaitKind`. */
+export function requestWaitKindRegistration(): WaitKindRegistration {
   requestRegistration ??= {
     ...REQUEST_WAIT_ROW,
     kind: 'request',
@@ -248,5 +248,10 @@ export function registerRequestWaitKind(): void {
       return wait.requestIds.some(id => messages.find(message => message.id === id)?.recipientRunId === taskId);
     },
   };
-  registerWaitKind(requestRegistration);
+  return requestRegistration;
+}
+
+/** Register the `request` wait kind. A stable reference keeps repeated boot calls idempotent. */
+export function registerRequestWaitKind(): void {
+  registerWaitKind(requestWaitKindRegistration());
 }

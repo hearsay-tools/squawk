@@ -1,7 +1,12 @@
 import type { ConversationState } from '@open-mercato/cezar-contract';
-import type { RunRecord, RunStore } from '../runs/store.ts';
-import type { RunManager } from '../workflows/run.ts';
-import type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
+import type {
+  FamilyReconcileParticipantDefinition,
+  FamilyReconcileParticipantHandle,
+  FamilyReconcileProject,
+} from '../../core/family-reconcile-registry.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { RunManager } from '../../workflows/run.ts';
+import type { FamilyReconcileContext, FamilyReconcileParticipant } from '../../workflows/run/family-reconciler.ts';
 import {
   projectConversationEvents,
   reconcileConversationState,
@@ -30,12 +35,12 @@ function earliestOpenRequestDeadline(state: ConversationState | undefined): numb
 }
 
 /**
- * Attach per-project conversation reconciliation to `project.manager` (`FamilyReconcileParticipant`).
+ * Create a per-project conversation reconcile participant handle (`FamilyReconcileParticipant`).
  * Commits conversation outcomes and projects events during each family reconcile pass before core
  * request-wait evaluation, discovers peer roots awaiting a settled/deleted run, and owns one
- * `request-deadline` timer per root (disposed on `detach` and on `store.closed`).
+ * `request-deadline` timer per root (disposed on `dispose` and on `store.closed`).
  */
-export function attachConversationReconciler(project: ConversationReconcilerProject): () => void {
+export function createConversationReconciler(project: FamilyReconcileProject): FamilyReconcileParticipantHandle {
   const timers = new Map<string, NodeJS.Timeout>();
   let disposed = false;
 
@@ -61,8 +66,8 @@ export function attachConversationReconciler(project: ConversationReconcilerProj
       // This root's own family by name: it may have no live member left by its deadline
       // (hearsay-tools/cezarion#779), which the pass over live families would skip.
       try {
-        project.manager.reconcileWorkerWaits(rootId);
-        project.manager.reconcileWorkerWaits();
+        project.reconcileWorkerWaits(rootId);
+        project.reconcileWorkerWaits();
       } catch {
         // A failed disk checkpoint retains the obligation; retry on a bounded 1 s delay.
         if (!disposed) armDeadline(rootId, RETRY_DELAY_MS);
@@ -102,7 +107,6 @@ export function attachConversationReconciler(project: ConversationReconcilerProj
     },
   };
 
-  const unregisterParticipant = project.manager.setFamilyReconcileParticipant(participant);
   const unsubscribeLifecycle = project.store.lifecycle.subscribe({
     'run.deleted': ({ runId }) => {
       clearTimer(runId);
@@ -113,10 +117,31 @@ export function attachConversationReconciler(project: ConversationReconcilerProj
     },
   });
 
+  return {
+    participant,
+    dispose() {
+      disposed = true;
+      clearAllTimers();
+      unsubscribeLifecycle();
+    },
+  };
+}
+
+/** Attach per-project conversation reconciliation directly to `project.manager` (for focused tests). */
+export function attachConversationReconciler(project: ConversationReconcilerProject): () => void {
+  const handle = createConversationReconciler({
+    store: project.store,
+    reconcileWorkerWaits: familyRootId => project.manager.reconcileWorkerWaits(familyRootId),
+  });
+  const unregisterParticipant = project.manager.setFamilyReconcileParticipant(handle.participant);
   return () => {
-    disposed = true;
-    clearAllTimers();
-    unsubscribeLifecycle();
+    handle.dispose?.();
     unregisterParticipant();
   };
 }
+
+/** Family-reconcile participant registered by `features/conversations/index.ts`. */
+export const conversationsReconcileParticipant: FamilyReconcileParticipantDefinition = {
+  id: 'conversations:reconciler',
+  create: createConversationReconciler,
+};

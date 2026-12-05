@@ -1,6 +1,6 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { fakeRunManager } from '../server/fake-run-manager.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { fakeRunManager } from '../../server/fake-run-manager.testkit.ts';
 
 import { existsSync } from 'node:fs';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
@@ -10,11 +10,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { workerCleanupInternals } from './service.testkit.ts';
 
-import { DelegationService } from './service.ts';
+import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
 
 import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 
 sealTestRunners();

@@ -1,13 +1,13 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './server.ts';
-import { fixture } from '../delegation/service.testkit.ts';
+import { fixture } from '../features/workers/service.testkit.ts';
 import { ownedWorkspace, workerDestroyResultSchema } from '@open-mercato/cezar-contract/delegation';
 import { workerCleanups } from '../workspaces/task-cleanup.ts';
 

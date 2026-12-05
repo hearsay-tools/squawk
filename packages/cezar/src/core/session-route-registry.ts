@@ -8,6 +8,8 @@
  * When sealed with none, only core `/runs*` routes mount. Register first, seal at `boot.ts`, read.
  */
 import type { Hono } from 'hono';
+import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
+import type { RunnerModelCatalog } from './runner-model-catalog.ts';
 import type { Caller } from './session-credentials.ts';
 import type { SessionProject } from './session-controller.ts';
 import { createKeyedRegistry } from './registry.ts';
@@ -24,6 +26,7 @@ export interface SessionRouteEnv {
 export interface SessionRouteHost {
   projectFor(projectId: string): SessionProject | undefined;
   serialized<T>(key: string, operation: () => Promise<T>): Promise<T>;
+  discovery?(): { models: Pick<RunnerModelCatalog, 'get'>; providers(): Promise<ProviderStatusResponse> } | undefined;
 }
 
 /** A feature route group mounted on `CoreSessionController`'s private loopback listener. */

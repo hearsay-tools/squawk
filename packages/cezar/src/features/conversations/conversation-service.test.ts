@@ -1,21 +1,22 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import '../workers/boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { runPersistence } from '../runs/run-store-open.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { runPersistence } from '../../runs/run-store-open.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { admissionRefusal } from '../runs/worker-execution.ts';
+import { admissionRefusal } from '../../runs/worker-execution.ts';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStore } from '../runs/store.ts';
+import { RunStore } from '../../runs/store.ts';
 import { fixture } from './service.testkit.ts';
-import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
+import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { projectConversationEvents } from './conversations.ts';
 import { conversationSendResultSchema, conversationSendEffectSchema, requestOutcomeSchema, conversationInspectResultSchema, conversationStateSchema, inboxReceiptRequestSchema, inboxReceiptResultSchema, inboxReserveResultSchema } from '@open-mercato/cezar-contract/conversations';
 import { inboxClaimSchema } from '@open-mercato/cezar-contract/agent-input';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
-import { readPersistedText } from '../runs/run-store.testkit.ts';
+import { readPersistedText } from '../../runs/run-store.testkit.ts';
 
 sealTestRunners();
 

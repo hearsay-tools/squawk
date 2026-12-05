@@ -1,22 +1,22 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { chmodSync, existsSync, mkdirSync, rmdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { RunStore } from '../runs/store.ts';
-import { RunManager } from '../workflows/run.ts';
-import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
-import { createRunner } from '../core/runner-registry.ts';
-import { testHome } from '../home/test-home.testkit.ts';
-import { DelegationService } from './service.ts';
-import { workerCleanups } from '../workspaces/task-cleanup.ts';
-import { workerCapacity } from '../runs/task-capacity.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { RunStore } from '../../runs/store.ts';
+import { RunManager } from '../../workflows/run.ts';
+import { acquireInertCiResources } from '../../ci-wait/inert-ci-resources.testkit.ts';
+import { createRunner } from '../../core/runner-registry.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { workerCapacity } from '../../runs/task-capacity.ts';
 import { cadence, destroyOf, f, input, linux, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';
-import { claudeRunner } from '../runners/claude/definition.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
-import type { RunRecord } from '../runs/store.ts';
+import type { RunRecord } from '../../runs/store.ts';
 
 const calls: string[] = [];
 const workspace: WorkerWorkspace = {
@@ -11,7 +11,7 @@ const context = { inputs: [] };
 const run = { id: workspace.ownerRunId, delegation: { role: 'worker', permissions: [], parentRunId: 'parent', workspace, context } } as unknown as RunRecord;
 const request = { repoRoot: '/repo', dataDir: '/repo/.ai/squawk', run, parentCwd: '/parent' };
 
-vi.mock('../workspaces/workspace.ts', () => ({
+vi.mock('../../workspaces/workspace.ts', () => ({
   planOwnedWorkspace: vi.fn(async (...args: unknown[]) => { calls.push(`plan ${JSON.stringify(args)}`); return workspace; }),
   ensureOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`ensure ${repoRoot} ${record.id}`); return workspace; }),
   verifyOwnedWorkspace: vi.fn(async (repoRoot: string, record: RunRecord) => { calls.push(`verify ${repoRoot} ${record.id}`); return workspace; }),
@@ -23,14 +23,14 @@ vi.mock('./context.ts', () => ({
   verifyWorkerContext: vi.fn(async (options: unknown) => { calls.push(`verify-context ${JSON.stringify(options)}`); }),
   placeWorkerAttachments: vi.fn(async (options: unknown) => { calls.push(`place ${JSON.stringify(options)}`); }),
 }));
-vi.mock('../workspaces/owned-workspace-release.ts', () => ({
+vi.mock('../../workspaces/owned-workspace-release.ts', () => ({
   releaseThenRemoveOwnedWorkspace: vi.fn(async (...args: unknown[]) => { calls.push('remove'); return { workerId: workspace.ownerRunId, state: 'complete', remaining: [], args }; }),
 }));
-vi.mock('../workspaces/worktree-teardown.ts', () => ({
+vi.mock('../../workspaces/worktree-teardown.ts', () => ({
   runWorktreeTeardown: vi.fn(async (...args: unknown[]) => { calls.push(`teardown ${JSON.stringify(args)}`); return 'teardown failed'; }),
 }));
 const runGit = vi.hoisted(() => vi.fn());
-vi.mock('../git-command.ts', () => ({ runGit }));
+vi.mock('../../git-command.ts', () => ({ runGit }));
 
 const { workerWorkspacePort, workspaceKind, workspaceKindOf, workspaceKinds } = await import('./workspace-kinds.ts');
 const isolated = workspaceKinds['owned-isolated'];

@@ -1,13 +1,15 @@
-import '../core/every-runner.testkit.ts';
-import { openTestRunStore, runPersistence } from '../runs/run-store-open.testkit.ts';
+import '../conversations/boot.testkit.ts';
+import './boot.testkit.ts';
+import '../../core/every-runner.testkit.ts';
+import { openTestRunStore, runPersistence } from '../../runs/run-store-open.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { provisionWorkflowFixture, delegationToken, until, PROVISION_ROWS } from './provision-workflows.testkit.ts';
-import { readWorkerIdentity } from '../core/execution-identity.ts';
+import { readWorkerIdentity } from '../../core/execution-identity.ts';
 
 // Git worktrees + a live RunManager contend under full-suite workers. until() is already 15s;
 // the default 5s testTimeout / 10s hookTimeout cannot finish those waits. Teardown still cancels
@@ -40,7 +42,8 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       // hearsay-tools/cezarion#2784: both switches off issue no credential; the governed-session cross-session controls stay.
       expect(spec.restrictCrossSessionMessaging).toBe(true);
       expect(spec.env?.CEZ_DELEGATION_TOKEN).toBeUndefined();
-      expect(spec.systemPrompt).toContain(`Squawk workers and task messaging are off for this task`);
+      expect(spec.systemPrompt).toContain('Squawk workers are off for this task');
+      expect(spec.systemPrompt).toContain('Task messaging is off for this task');
     } else {
       expect(spec.restrictCrossSessionMessaging).toBe(true);
       expect(spec.systemPrompt).toContain('cezar');

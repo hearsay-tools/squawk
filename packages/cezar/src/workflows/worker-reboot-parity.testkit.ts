@@ -1,6 +1,6 @@
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
-import { ABSENT_PROCESS_PID } from '../delegation/process-enumeration.testkit.ts';
+import { ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { ownedWorkspace, workerCollectedResultSchema } from '@open-mercato/cezar-contract/delegation';
@@ -12,12 +12,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GROUPS } from './worker-reboot-rows.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import { groupHolder, nonDumpableHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
+import { groupHolder, nonDumpableHolder, readableHolder } from '../task-scope/non-dumpable.testkit.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { agentTmpDir } from '../runs/agent-tmpdir.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
-import { DelegationService } from '../delegation/service.ts';
+import { TaskSessionClient } from '../server/task-session-client.testkit.ts';
 import { manager, store, root, worker, until, semaphore, executions, bookkeeping, reopenRuntime, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
 import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
@@ -73,7 +73,7 @@ describe.runIf(process.platform === 'linux')('R43 reboot orphan settlement (hear
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const credentials = new CredentialRegistry();
     const caller = credentials.authenticate(credentials.issue('project', p.id, 'test'))!;
-    let service = new DelegationService(workerCleanups(settleVia === 'destroy' ? { terminationTimeoutMs: 100 } : {})); let detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
+    let service = new TaskSessionClient(workerCleanups(settleVia === 'destroy' ? { terminationTimeoutMs: 100 } : {})); let detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
     let holderClosed = false;
     try {
       expect(await service.collect(caller, { workerId: twin.id })).toMatchObject({ settled: true, status: workerCollectedResultSchema.shape.status.enum.done });
@@ -101,7 +101,7 @@ describe.runIf(process.platform === 'linux')('R43 reboot orphan settlement (hear
       // cleanup releases every resource on its next wake while the holder still runs.
       detach(); manager.dispose(); store.persistence.flush(); reopenRuntime();
       await manager.recover();
-      service = new DelegationService(workerCleanups()); detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
+      service = new TaskSessionClient(workerCleanups()); detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       service.armDestroyRetries('project');
       await vi.advanceTimersByTimeAsync(60_000);
       expect(existsSync(scratch)).toBe(false);

@@ -10,6 +10,7 @@ import { readAgentModelSettings } from '../agent-config/models.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { parseDelegationEffort } from '../core/effort.ts';
 import { acceptedWorkerIdentitySchema, workerContextHash, workerWorkflowHash } from '../core/execution-identity.ts';
+import { resolveRunnerSkill } from '../core/runner-skill-reference.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskSpawn,
@@ -312,6 +313,20 @@ export function startSupervisedTask(
     authorizeTaskSpawn(caller, actorRun, project.id, id => project.store.getRun(id), kindId);
     const catalog = await resolveTaskWorkflow(project.root, body);
     const resolvedSteps = await resolveSteps(project, actorRun.id, body, catalog, discovery);
+    for (const { step, settings } of resolvedSteps) {
+      if (step.skill === undefined) continue;
+      const list = await project.manager.runnerSkills({
+        runner: settings.runner,
+        cwd: project.root,
+        accountHome: settings.accountBinding?.homePath,
+      });
+      const resolved = resolveRunnerSkill(
+        list.skills,
+        { id: step.skill },
+        { runner: settings.runner, account: settings.agentProfile, cwd: project.root },
+      );
+      if (resolved.error !== undefined) throw new DelegationPolicyError('invalid_input', resolved.error);
+    }
     const hostDirectory = actorRun.id === family.id ? resolvedSteps[0]!.settings.cwd : recordedDirectory(actorRun, project.root);
     const baselineSha = await resolveWorkerBaseline(project.root, hostDirectory, body.baseline ?? 'parent-head');
     const workspaces = registeredTaskSpawnWorkspaces();

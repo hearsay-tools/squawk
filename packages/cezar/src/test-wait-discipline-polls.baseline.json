@@ -20,7 +20,7 @@
       "count": 1
     },
     {
-      "file": "delegation/non-dumpable.testkit.ts",
+      "file": "task-scope/non-dumpable.testkit.ts",
       "rule": "poll-deadline",
       "site": "while (pidExists(pid) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));",
       "count": 1

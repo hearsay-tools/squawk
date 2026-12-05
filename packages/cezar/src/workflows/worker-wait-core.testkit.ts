@@ -16,8 +16,8 @@ import { runnersUnderTest } from '../core/runners-under-test.testkit.ts';
  * text, which is how a no-wait nudge's extra turn shows up (hearsay-tools/cezarion#1292).
  * The helpers that need no fixture live in `worker-wait-timeline.testkit.ts`; this module re-exports them.
  */
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
-import { ABSENT_PROCESS_PID } from '../delegation/process-enumeration.testkit.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
+import { ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -31,11 +31,11 @@ import { formatTimeline, terminal, until, waitOf, workerEntryOf } from './worker
 export { deliveredBesideWorkerMessages, formatTimeline, lastWaitOf, terminal, until, waitOf, workerEntryOf } from './worker-wait-timeline.testkit.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
-import { DelegationService } from '../delegation/service.ts';
-import { collectWorkerEvidence } from '../delegation/results.ts';
+import { buildWorkerTaskResult } from '../runs/task-result-builder.ts';
+import { TaskSessionClient } from '../server/task-session-client.testkit.ts';
+import { registeredTaskSpawnWorkspaces, taskSpawnGatesSealed } from '../core/task-spawn-registry.ts';
+import { coreWorkerWorkspacePort } from '../workspaces/core-workspace-port.testkit.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
-import { workerWorkspacePort } from '../delegation/workspace-kinds.ts';
-import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { MAX_AUTO_CONTINUES, RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
@@ -87,14 +87,11 @@ async function settleTrackedWork(): Promise<void> {
   while (work.pending.size) await Promise.allSettled([...work.pending.keys()]);
 }
 
-let detachConversationReconciler: (() => void) | undefined;
 export const bookkeeping: Promise<unknown>[] = [];
 export const executions: Promise<unknown>[] = [];
 export function track() {
   observeWaitTimers(manager, store);
-  manager.setWorkerWorkspaces(workerWorkspacePort);
-  detachConversationReconciler?.();
-  detachConversationReconciler = attachConversationReconciler({ store, manager });
+  if (!taskSpawnGatesSealed() || !registeredTaskSpawnWorkspaces()) manager.setWorkerWorkspaces(coreWorkerWorkspacePort);
   const handlers = manager.squawkToolHandlers.bind(manager);
   vi.spyOn(manager, 'squawkToolHandlers').mockImplementation((id, generation) => {
     toolGenerations.set(id, generation);
@@ -180,7 +177,6 @@ export function useWorkerWaitFixture(options: { processScope?: false; nudgeReply
       // store beneath execution/bookkeeping. Keep every cleanup attempt independent.
       const sessions = [...work.liveSessions];
       for (const session of sessions) cleanup(() => session.interrupt());
-      cleanup(() => { detachConversationReconciler?.(); detachConversationReconciler = undefined; });
       cleanup(() => manager.dispose());
       await Promise.allSettled(sessions.map(session => session.result));
       for (const pending of [executions, bookkeeping]) {
@@ -326,7 +322,7 @@ export function parent(task = 'mock:hold', runner: string = 'claude') {
  *  A restart needs a new registration for its new store/manager, not this old service. */
 export async function delegatingParent(options: { permissions: WorkerOperation[]; task?: string; runner?: string }) {
   const p = await startParent(options.task ?? 'mock:hold', options.runner ?? 'claude', [...options.permissions]);
-  const service = new DelegationService();
+  const service = new TaskSessionClient();
   const detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
   const credentials = new CredentialRegistry();
   const callers = new Map<string, Caller>();
@@ -409,7 +405,7 @@ export async function restart(fakeClock = false, diskCheckpoint?: readonly unkno
   for (const id of store.queries.listRunIds()) manager.cancel(id);
   await until(() => store.queries.listRunIds().every(id => !manager.isActive(id)));
   await Promise.all(executions.splice(0));
-  await Promise.all(bookkeeping.splice(0)); detachConversationReconciler?.(); detachConversationReconciler = undefined; manager.dispose(); store.close(); checkpoint('restart-stopped');
+  await Promise.all(bookkeeping.splice(0)); manager.dispose(); store.close(); checkpoint('restart-stopped');
   seedRuns(join(root, '.ai/cezar'), disk);
   // The store reads a worker record only when no other user can read or write it.
   for (const [path, content] of [...workerRecords, ...events ?? []]) writeFileSync(path, content, { mode: 0o600 });
@@ -432,7 +428,7 @@ export function fixtureUpdateRun(id: string, patch: NonNullable<Parameters<typeo
 }
 export async function collect(id: string) {
   const run = store.getRun(id)!;
-  const evidence = await collectWorkerEvidence(root, store, run);
+  const evidence = await buildWorkerTaskResult(root, store, run);
   return store.workerResults.commitWorkerResult(
     run.delegation?.role === 'worker' ? run.delegation.parentRunId : '',
     evidence.result,

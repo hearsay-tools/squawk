@@ -10,6 +10,7 @@ import type { TaskWaitFor, TaskWaitRelation } from '@open-mercato/cezar-contract
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../runs/store.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from '../runs/task-capacity.ts';
+export { NO_SPAWN_GRANT };
 import {
   familyRecordOf,
   finishing,

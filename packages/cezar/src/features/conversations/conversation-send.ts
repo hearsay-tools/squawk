@@ -1,17 +1,17 @@
-import { commandText } from '../home/command.ts';
+import { commandText } from '../../home/command.ts';
 import type { AgentInput, ConversationMessage, ConversationSendRequest, RequestOutcome } from '@open-mercato/cezar-contract';
-import type { ConversationLedger } from '../runs/ports.ts';
-import { acceptedRequest } from '../runs/conversation-ledger.ts';
+import type { ConversationLedger } from '../../runs/ports.ts';
+import { acceptedRequest } from '../../runs/conversation-ledger.ts';
 import { MAX_CONVERSATION_REQUEST_SECONDS } from '@open-mercato/cezar-contract/conversations';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
-import type { RunRecord } from '../runs/store.ts';
-import type { DelegationProject } from './service.ts';
-import { finishing } from '../runs/task-rights.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import type { ConversationProject } from './service.ts';
+import { finishing } from '../../runs/task-rights.ts';
 import { notDeliveredInstruction, type ResolvedPair } from './conversations.ts';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
+import { DelegationPolicyError } from '../../core/delegation-error.ts';
 
-export type ConversationPair = { project: DelegationProject } & ResolvedPair;
+export type ConversationPair = { project: ConversationProject } & ResolvedPair;
 
 /** The accepted request a reply or follow-up names, from root `rootId`'s ledger, and its outcome. */
 export function sendRequestContext(ledger: ConversationLedger, rootId: string, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord) {

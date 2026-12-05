@@ -1,5 +1,6 @@
-import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
+import '../workers/boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,9 +13,9 @@ import {
 } from '@open-mercato/cezar-contract/conversations';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { RunRecord } from '../runs/store.ts';
-import { RunStore } from '../runs/store.ts';
-import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
+import type { RunRecord } from '../../runs/store.ts';
+import { RunStore } from '../../runs/store.ts';
+import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
 import { fixture } from './service.testkit.ts';
 import { projectConversationEvents } from './conversations.ts';
 

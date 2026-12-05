@@ -53,7 +53,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   const schema = waitToolDefinition.inputSchema;
   expect(schema).toEqual(flatWaitInputSchema());
   expect(agentToolMetadata(agentTool('squawk_wait')!).inputSchema).toEqual(schema);
-  expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'request', 'timer', 'process', 'fixture'] });
+  expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'timer', 'process', 'fixture'] });
   expect(schema.properties.target).toEqual({ type: 'string', description: 'The fixture target.' });
   expect(schema.properties.timeout_seconds).toMatchObject({ minimum: 1, maximum: 7200, default: 1800 });
   expect(schema.properties.seconds).toMatchObject({ minimum: 60, maximum: 7200 });
@@ -61,7 +61,10 @@ it('imports the tool catalog before registration, then builds its schema lazily 
 
 it('keeps the shipped flat schema exactly equal to the pre-registry schema', async () => {
   const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
+  const { registerWaitKind } = await import('./wait-kind-registry.ts');
+  const { requestWaitKindRegistration } = await import('../../features/conversations/request-wait-kind.ts');
   registerBuiltInWaitKinds();
+  registerWaitKind(requestWaitKindRegistration());
   sealBuiltInWaitKinds();
   const { flatWaitInputSchema } = await import('../../ci-wait/tool-catalog.ts');
   const { default: baseline } = await import('./wait-input-defaults.fixture.json');
