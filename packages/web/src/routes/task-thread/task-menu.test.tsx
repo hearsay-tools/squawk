@@ -1,0 +1,256 @@
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { FileTextIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { useRef } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { Toaster, resetToasts } from '@/components/ui/toaster'
+
+import { TaskMenu, afterDoneSummary, taskSettingsItem, type TaskMenuGroup } from './task-menu'
+
+/** The task menu (hearsay-tools/squawk#4962): one list of action items in two containers, with
+ *  the task's settings behind one row. The items a task shows are pinned in run-header.test.tsx. */
+// real-clock: createdAt is fixture data; no assertion reads a date.
+
+afterEach(() => {
+  act(() => resetToasts())
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const run = (extra: Partial<ApiRun> = {}): ApiRun => ({
+  id: 'r1',
+  title: 'Fix flaky e2e shard',
+  workflow: 'quick-task',
+  task: 'Fix it',
+  status: RUN_STATUS.running,
+  createdAt: '2026-09-25T12:00:00.000Z',
+  tokensUsed: 0,
+  archived: false,
+  steps: [],
+  ...extra,
+})
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+/** Answers every PATCH with the run plus the patch, and records the patch bodies. */
+function servePatches(answer: (body: unknown) => Response = (body) => json({ ...run(), ...(body as object) })) {
+  const patches: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== 'PATCH') return json({})
+    const body = JSON.parse(init.body as string) as unknown
+    patches.push(body)
+    return answer(body)
+  }))
+  return patches
+}
+
+function Harness({ desktop, groups, task = run() }: { desktop: boolean; groups: (task: ApiRun) => TaskMenuGroup[]; task?: ApiRun }) {
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  return (
+    <QueryClientProvider client={createQueryClient()}>
+      <TaskMenu desktop={desktop} run={task} groups={groups(task)} triggerRef={trigger} title="Fix flaky e2e shard" />
+      <Toaster />
+    </QueryClientProvider>
+  )
+}
+
+const notes = vi.fn()
+const remove = vi.fn()
+const rename = vi.fn()
+const groups = (task: ApiRun): TaskMenuGroup[] => [
+  [
+    { key: 'rename-task', label: 'Rename', icon: PencilIcon, afterClose: rename },
+    { key: 'notes', label: 'Notes / handoff', icon: FileTextIcon, onSelect: notes },
+  ],
+  [],
+  [taskSettingsItem(task)],
+  [{ key: 'delete-task', label: 'Delete task…', icon: Trash2Icon, destructive: true, onSelect: remove }],
+]
+
+const kebab = () => screen.getByRole('button', { name: 'Run actions' })
+const openDesktop = () => {
+  fireEvent.pointerDown(kebab(), { button: 0 })
+  return within(document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement)
+}
+const openPhone = () => {
+  fireEvent.click(kebab())
+  return within(document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement)
+}
+const labels = (selector: string) => [...document.querySelectorAll(selector)].map((row) => row.querySelector('span')?.textContent)
+
+describe('afterDoneSummary', () => {
+  it.each([
+    [{}, undefined],
+    [{ archiveWhenDone: true }, 'Archive on'],
+    [{ autoMergePr: true }, 'Auto-merge on'],
+    [{ archiveWhenDone: true, autoMergePr: true }, 'Archive, auto-merge on'],
+  ] as const)('names the After Done settings that are on: %j', (settings, summary) => {
+    expect(afterDoneSummary(settings)).toBe(summary)
+  })
+})
+
+describe('the task menu at desktop width', () => {
+  it('lists the items in order, and an empty group leaves no divider', () => {
+    servePatches()
+    render(<Harness desktop groups={groups} />)
+    const menu = openDesktop()
+    expect(labels('[data-slot="run-actions-menu"] [role="menuitem"]')).toEqual(['Rename', 'Notes / handoff', 'Task settings…', 'Delete task…'])
+    // Four groups, one of them empty: two dividers between the three that show.
+    expect(menu.getAllByRole('separator')).toHaveLength(2)
+    expect(document.querySelector('[data-slot="run-actions-sheet"]')).toBeNull()
+  })
+
+  it('holds no switch, check item, heading or help text', () => {
+    servePatches()
+    render(<Harness desktop groups={groups} task={run({ autoMergePr: true })} />)
+    const menu = openDesktop()
+    expect(menu.queryAllByRole('menuitemcheckbox')).toHaveLength(0)
+    expect(menu.queryAllByRole('switch')).toHaveLength(0)
+    expect(document.querySelector('[data-slot="run-actions-menu"] p, [data-slot="dropdown-menu-label"]')).toBeNull()
+  })
+
+  it('colours only a destructive item red', () => {
+    servePatches()
+    render(<Harness desktop groups={groups} />)
+    openDesktop()
+    const variants = [...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].map((row) => row.getAttribute('data-variant'))
+    expect(variants).toEqual(['default', 'default', 'default', 'destructive'])
+  })
+
+  it('names the After Done settings that are on beside "Task settings"', () => {
+    servePatches()
+    render(<Harness desktop groups={groups} task={run({ autoMergePr: true })} />)
+    const row = openDesktop().getByRole('menuitem', { name: /Task settings/ })
+    expect(row.querySelector('[data-slot="task-menu-meta"]')?.textContent).toBe('Auto-merge on')
+  })
+
+  it('opens the settings in a dialog, saves a switch, and returns focus to the menu button', async () => {
+    const patches = servePatches()
+    render(<Harness desktop groups={groups} />)
+    fireEvent.click(openDesktop().getByRole('menuitem', { name: /Task settings/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Task settings' }))
+    expect(dialog.getAllByRole('switch').map((control) => control.getAttribute('aria-checked'))).toEqual(['false', 'false', 'true', 'true'])
+    // The session note describes both access switches, after each switch's own help.
+    const note = document.querySelector('[data-slot="task-access-session-note"]') as HTMLElement
+    for (const name of ['Allow Squawk workers', 'Allow task messaging']) {
+      expect(dialog.getByRole('switch', { name }).getAttribute('aria-describedby')?.split(' ')[1]).toBe(note.id)
+    }
+    fireEvent.click(dialog.getByRole('switch', { name: 'Auto-merge PR' }))
+    await waitFor(() => expect(patches).toEqual([{ autoMergePr: true }]))
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Task settings' }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Task settings' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(kebab()))
+  })
+
+  it('shows a refused save as a toast', async () => {
+    servePatches(() => json({ error: 'The task is finished.' }, 409))
+    render(<Harness desktop groups={groups} />)
+    fireEvent.click(openDesktop().getByRole('menuitem', { name: /Task settings/ }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Task settings' })).getByRole('switch', { name: 'Archive when Done' }))
+    expect(await screen.findByText(/The task is finished\./)).toBeTruthy()
+  })
+
+  it('shows a worker the After Done settings only', async () => {
+    servePatches()
+    const worker = run({ delegation: { role: 'worker', parentRunId: 'p1' } as ApiRun['delegation'] })
+    render(<Harness desktop groups={groups} task={worker} />)
+    fireEvent.click(openDesktop().getByRole('menuitem', { name: /Task settings/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Task settings' }))
+    expect(dialog.getAllByRole('switch').map((control) => control.getAttribute('aria-labelledby')).length).toBe(2)
+    expect(dialog.queryByRole('switch', { name: 'Allow Squawk workers' })).toBeNull()
+    expect(document.querySelector('[data-slot="task-access-session-note"]')).toBeNull()
+  })
+
+  it('runs an item', () => {
+    servePatches()
+    render(<Harness desktop groups={groups} />)
+    fireEvent.click(openDesktop().getByRole('menuitem', { name: 'Notes / handoff' }))
+    expect(notes).toHaveBeenCalledOnce()
+  })
+})
+
+describe('the task menu on a phone', () => {
+  it('opens as a bottom sheet with the same items and the task title', () => {
+    servePatches()
+    render(<Harness desktop={false} groups={groups} />)
+    const menu = openPhone()
+    const sheet = document.querySelector('[data-slot="run-actions-sheet"]') as HTMLElement
+    expect(sheet.getAttribute('role')).toBe('dialog')
+    expect(sheet.querySelector('[data-slot="task-menu-task"]')?.textContent).toBe('Fix flaky e2e shard')
+    expect(labels('[data-slot="run-actions-menu"] [role="menuitem"]')).toEqual(['Rename', 'Notes / handoff', 'Task settings', 'Delete task…'])
+    expect(menu.getAllByRole('separator')).toHaveLength(2)
+    expect(menu.queryAllByRole('switch')).toHaveLength(0)
+  })
+
+  it('runs an item and closes the sheet', async () => {
+    servePatches()
+    render(<Harness desktop={false} groups={groups} />)
+    fireEvent.click(openPhone().getByRole('menuitem', { name: 'Delete task…' }))
+    expect(remove).toHaveBeenCalledOnce()
+    await waitFor(() => expect(document.querySelector('[data-slot="run-actions-sheet"]')).toBeNull())
+  })
+
+  it('runs an after-close action once the sheet has closed', async () => {
+    servePatches()
+    rename.mockClear()
+    render(<Harness desktop={false} groups={groups} />)
+    fireEvent.click(openPhone().getByRole('menuitem', { name: 'Rename' }))
+    await waitFor(() => expect(rename).toHaveBeenCalledOnce())
+    expect(document.querySelector('[data-slot="run-actions-sheet"]')).toBeNull()
+  })
+
+  it('moves between rows with the arrow keys, Home and End', () => {
+    servePatches()
+    render(<Harness desktop={false} groups={groups} />)
+    const menu = openPhone()
+    const rows = menu.getAllByRole('menuitem')
+    rows[0]!.focus()
+    const list = document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(rows[1])
+    fireEvent.keyDown(list, { key: 'End' })
+    expect(document.activeElement).toBe(rows[3])
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(rows[0])
+    fireEvent.keyDown(list, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(rows[3])
+    fireEvent.keyDown(list, { key: 'Home' })
+    expect(document.activeElement).toBe(rows[0])
+  })
+
+  it('opens the settings as a second page, saves a switch, and goes back to the menu', async () => {
+    const patches = servePatches()
+    render(<Harness desktop={false} groups={groups} />)
+    fireEvent.click(openPhone().getByRole('menuitem', { name: 'Task settings' }))
+    const sheet = within(document.querySelector('[data-slot="run-actions-sheet"]') as HTMLElement)
+    const back = sheet.getByRole('button', { name: 'Back to task actions' })
+    await waitFor(() => expect(document.activeElement).toBe(back))
+    expect(sheet.queryByRole('menu')).toBeNull()
+    fireEvent.click(sheet.getByRole('switch', { name: 'Allow task messaging' }))
+    await waitFor(() => expect(patches).toEqual([{ allowMessaging: false }]))
+    fireEvent.click(back)
+    await waitFor(() => expect(document.activeElement).toBe(sheet.getByRole('menuitem', { name: 'Task settings' })))
+  })
+
+  it('starts on the menu page each time it opens', async () => {
+    servePatches()
+    render(<Harness desktop={false} groups={groups} />)
+    fireEvent.click(openPhone().getByRole('menuitem', { name: 'Task settings' }))
+    fireEvent.keyDown(document.querySelector('[data-slot="run-actions-sheet"]') as HTMLElement, { key: 'Escape' })
+    await waitFor(() => expect(document.querySelector('[data-slot="run-actions-sheet"]')).toBeNull())
+    expect(openPhone().getByRole('menuitem', { name: 'Task settings' })).toBeTruthy()
+  })
+
+  it('closes when the window crosses to desktop width', async () => {
+    servePatches()
+    const view = render(<Harness desktop={false} groups={groups} />)
+    openPhone()
+    view.rerender(<Harness desktop groups={groups} />)
+    await waitFor(() => expect(document.querySelector('[data-slot="run-actions-sheet"], [data-slot="run-actions-menu"]')).toBeNull())
+  })
+})

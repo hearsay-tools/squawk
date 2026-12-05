@@ -219,6 +219,18 @@ const actionBar = () => {
   }
   return within(document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement)
 }
+/** The menu's rows by visible text, in order. */
+const menuRows = () => [...document.querySelectorAll('[data-slot="run-actions-menu"] [role^="menuitem"]')].map(el => el.textContent?.trim())
+/** The menu's `data-action` keys, one list per group. */
+const menuGroups = () => [...document.querySelectorAll('[data-slot="run-actions-menu"] [role="group"]')]
+  .map(group => [...group.querySelectorAll('[role^="menuitem"]')].map(el => el.getAttribute('data-action')))
+/** The task's settings sit behind the menu's "Task settings…" row, in a dialog (hearsay-tools/squawk#4962). */
+const openSettings = async () => {
+  fireEvent.click(actionBar().getByRole('menuitem', { name: /^Task settings…/ }))
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog.getAttribute('data-slot')).toBe('task-settings-dialog')
+  return within(dialog.querySelector('[data-slot="task-settings"]') as HTMLElement)
+}
 
 it.each([true, false])('shows the automatic reason only for its matching archive event: %s', automatic => {
   stubFetch()
@@ -343,20 +355,35 @@ describe('action bar visibility per status (the legacy rules, rendered)', () => 
     { status: RUN_STATUS.running, visible: ['Notes / handoff', 'Pin task'] },
     { status: RUN_STATUS.waiting, visible: ['Notes / handoff', 'Pin task'] },
     // Terminal folded into the Open in… menu — it shows whenever the session can be resumed.
-    { status: RUN_STATUS.review, visible: ['Notes / handoff', 'Open in…', 'Copy resume command', 'Pin task', 'Delete task…'] },
-    { status: RUN_STATUS.done, visible: ['Notes / handoff', 'Open in…', 'Copy resume command', 'Pin task', 'Delete task…'] },
-    { status: RUN_STATUS.failed, visible: ['Notes / handoff', 'Open in…', 'Copy resume command', 'Pin task', 'Delete task…'] },
-    { status: RUN_STATUS.cancelled, visible: ['Notes / handoff', 'Open in…', 'Copy resume command', 'Pin task', 'Delete task…'] },
+    // That chooser holds the resume command, so the menu does not repeat it (hearsay-tools/squawk#4962).
+    { status: RUN_STATUS.review, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.done, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.failed, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.cancelled, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
   ]
 
   it.each(matrix)('$status → $visible', ({ status, visible }) => {
     stubFetch()
     renderHeader(run(status))
     actionBar()
-    const names = [...document.querySelectorAll('[data-slot="run-actions-menu"] [role^="menuitem"]')].map(el => el.textContent?.trim())
-    const settings = ['Archive when Done', 'Auto-merge PR', `Allow Squawk workers`, 'Allow task messaging']
+    // The settings are one row, above the group that removes the task.
+    const settings = ['Task settings…']
     const deleteIndex = visible.indexOf('Delete task…')
-    expect(names).toEqual(deleteIndex < 0 ? [...visible, ...settings] : [...visible.slice(0, deleteIndex), ...settings, ...visible.slice(deleteIndex)])
+    expect(menuRows()).toEqual(deleteIndex < 0 ? [...visible, ...settings] : [...visible.slice(0, deleteIndex), ...settings, ...visible.slice(deleteIndex)])
+  })
+
+  it('holds actions only: plain rows in groups, no checkbox, heading or help text', () => {
+    stubFetch()
+    renderHeader(run('done'))
+    actionBar()
+    const menu = document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement
+    expect(menuGroups()).toEqual([['notes', 'pin-run'], ['open-in'], ['task-settings'], ['delete-task']])
+    expect(menu.querySelectorAll('[role="menuitemcheckbox"], [role="switch"], p, [data-slot="dropdown-menu-label"]')).toHaveLength(0)
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(3)
+    // Every row leads with its icon; only the action that deletes is red.
+    for (const row of menu.querySelectorAll('[role="menuitem"]')) expect(row.querySelector('svg')).not.toBeNull()
+    expect([...menu.querySelectorAll('[data-variant="destructive"]')].map(el => el.getAttribute('data-action'))).toEqual(['delete-task'])
+    expect(menu.textContent).not.toMatch(/Archive when Done|Auto-merge PR|Allow Squawk workers|Allow task messaging/)
   })
 
   it('VS Code is absent everywhere — the open-in-editor endpoint does not exist yet (R5)', () => {
@@ -379,12 +406,12 @@ describe('Mark unread (#775)', () => {
   const readDone = (extra: Partial<ApiRun> = {}) =>
     run('done', { finishedAt: FINISHED_AT, seenAt: SEEN_AT, ...extra })
 
-  it('offers the control for a read, finished run — between Open in… and Pin', () => {
+  it('offers the control for a read, finished run — after Pin, closing the first group', () => {
     stubFetch()
     renderHeader(readDone())
     actionBar()
-    const names = [...document.querySelectorAll('[data-slot="run-actions-menu"] [role^="menuitem"]')].map(el => el.textContent?.trim())
-    expect(names).toEqual(['Notes / handoff', 'Open in…', 'Copy resume command', 'Mark unread', 'Pin task', 'Archive when Done', 'Auto-merge PR', `Allow Squawk workers`, 'Allow task messaging', 'Delete task…'])
+    expect(menuRows()).toEqual(['Notes / handoff', 'Pin task', 'Mark unread', 'Open in…', 'Task settings…', 'Delete task…'])
+    expect(menuGroups()[0]).toEqual(['notes', 'pin-run', 'mark-unread'])
   })
 
   it.each([
@@ -458,7 +485,7 @@ describe('actions hit their endpoints', () => {
   it('Pin → POST /pin with the flipped flag, and reads Unpin once pinned (#935)', async () => {
     const sent = stubFetch()
     renderHeader(run('done'))
-    fireEvent.click(actionBar().getByRole('menuitemcheckbox', { name: 'Pin task' }))
+    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Pin task' }))
     await waitFor(() => {
       expect(sent.find((r) => r.path === '/api/v1/runs/r1/pin')?.body).toEqual({ pinned: true })
     })
@@ -466,7 +493,7 @@ describe('actions hit their endpoints', () => {
     cleanup()
     const unpinning = stubFetch()
     renderHeader(run('done', { pinned: true, pinnedAt: '2026-08-29T10:00:00.000Z' }))
-    fireEvent.click(actionBar().getByRole('menuitemcheckbox', { name: 'Unpin task' }))
+    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Unpin task' }))
     await waitFor(() => {
       expect(unpinning.find((r) => r.path === '/api/v1/runs/r1/pin')?.body).toEqual({ pinned: false })
     })
@@ -475,8 +502,8 @@ describe('actions hit their endpoints', () => {
   it('an archived run offers no pin at all — archiving retires it (#935)', () => {
     stubFetch()
     renderHeader(run('done', { archived: true }))
-    expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Pin task' })).toBeNull()
-    expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Unpin task' })).toBeNull()
+    expect(actionBar().queryByRole('menuitem', { name: /^(Pin|Unpin) task$/ })).toBeNull()
+    expect(document.querySelector('[data-slot="run-actions-menu"] [data-action="pin-run"]')).toBeNull()
   })
 
   it('a worker header offers neither Pin task nor Unpin task', () => {
@@ -498,8 +525,8 @@ describe('actions hit their endpoints', () => {
         },
       }),
     )
-    expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Pin task' })).toBeNull()
-    expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Unpin task' })).toBeNull()
+    expect(actionBar().queryByRole('menuitem', { name: /^(Pin|Unpin) task$/ })).toBeNull()
+    expect(document.querySelector('[data-slot="run-actions-menu"] [data-action="pin-run"]')).toBeNull()
   })
 
   it('Pin is in the mobile kebab too', async () => {
@@ -507,7 +534,7 @@ describe('actions hit their endpoints', () => {
     renderHeader(run('running'))
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Run actions' }))
     const menu = within(await screen.findByRole('menu'))
-    expect(menu.getByRole('menuitemcheckbox', { name: 'Pin task', checked: false })).not.toBeNull()
+    expect(menu.getByRole('menuitem', { name: 'Pin task' }).getAttribute('data-action')).toBe('pin-run')
   })
 
   it('Delete confirms, DELETEs, and navigates home', async () => {
@@ -869,13 +896,39 @@ it('confirms archive before retiring an active-list task', async () => {
   await waitFor(() => expect(sent.find(r => r.path.endsWith('/archive'))?.body).toEqual({ archived: true }))
 })
 
-it('copies the resumable command directly from the task actions menu', async () => {
-  stubFetch()
-  const writeText = vi.fn(() => Promise.resolve())
-  vi.stubGlobal('navigator', { clipboard: { writeText } })
-  renderHeader(run('done'))
-  fireEvent.click(actionBar().getByRole('menuitem', { name: 'Copy resume command' }))
-  await waitFor(() => expect(writeText).toHaveBeenCalledWith('claude --resume sess-1'))
+describe('Copy resume command in the task actions menu (hearsay-tools/squawk#4962)', () => {
+  it('copies the resumable command directly from the menu when "Open in…" is absent', async () => {
+    // Codex is not installed here and the run has no worktree, so nothing can open this task.
+    stubFetch()
+    const writeText = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    renderHeader(run('done', { runner: 'codex', cliResumeCommand: 'codex resume sess-1' }))
+    const copy = await actionBar().findByRole('menuitem', { name: 'Copy resume command' })
+    expect(copy.getAttribute('data-action')).toBe('copy-resume-command')
+    expect(actionBar().queryByRole('menuitem', { name: 'Open in…' })).toBeNull()
+    expect(menuGroups()).toEqual([['notes', 'pin-run'], ['copy-resume-command'], ['task-settings'], ['delete-task']])
+    fireEvent.click(copy)
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('codex resume sess-1'))
+  })
+
+  it('leaves the command to the chooser when "Open in…" is offered', async () => {
+    const sent = stubFetch()
+    renderHeader(run('done'))
+    // Once the provider status and the runners list have answered, the session is still resumable here.
+    await waitFor(() => expect(sent.some(r => r.path === '/api/v1/providers/status') && sent.some(r => r.path === RUNNERS_PATH)).toBe(true))
+    await act(async () => {})
+    expect(actionBar().getByRole('menuitem', { name: 'Open in…' }).getAttribute('data-action')).toBe('open-in')
+    expect(actionBar().queryByRole('menuitem', { name: 'Copy resume command' })).toBeNull()
+    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Open in…' }))
+    const chooser = await screen.findByRole('region', { name: 'Open task worktree in…' })
+    expect(within(chooser).getByRole('button', { name: 'Copy resume command' })).toBeTruthy()
+  })
+
+  it('offers neither row while the engine still drives the session', () => {
+    stubFetch()
+    renderHeader(run('running'))
+    expect(actionBar().queryByRole('menuitem', { name: /Open in…|Copy resume command/ })).toBeNull()
+  })
 })
 
 /**
@@ -1280,7 +1333,7 @@ describe('completion settings', () => {
   it.each(['queued', 'running', 'waiting', 'review', 'done', 'failed', 'cancelled'] as const)('lets a %s task opt in with a scoped PATCH', async status => {
     const sent = stubFetch()
     renderHeader(run(status), undefined, 'session', 'sample')
-    const archive = actionBar().getByRole('menuitemcheckbox', { name: 'Archive when Done' })
+    const archive = (await openSettings()).getByRole('switch', { name: 'Archive when Done' })
     expect(archive.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(archive)
     await waitFor(() => expect(sent.find(request => request.method === 'PATCH')).toMatchObject({
@@ -1291,18 +1344,42 @@ describe('completion settings', () => {
   it('sends an explicit false to disable saved auto-merge', async () => {
     const sent = stubFetch()
     renderHeader(run('done', { autoMergePr: true, archiveWhenDone: true }))
-    const merge = actionBar().getByRole('menuitemcheckbox', { name: 'Auto-merge PR' })
+    const merge = (await openSettings()).getByRole('switch', { name: 'Auto-merge PR' })
     expect(merge.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(merge)
     await waitFor(() => expect(sent.find(request => request.method === 'PATCH')?.body).toEqual({ autoMergePr: false }))
   })
 
+  it.each([
+    [{}, undefined],
+    [{ archiveWhenDone: true }, 'Archive on'],
+    [{ autoMergePr: true }, 'Auto-merge on'],
+    [{ archiveWhenDone: true, autoMergePr: true }, 'Archive, auto-merge on'],
+  ] as const)('names the After Done settings that are on, on the settings row: %j', (saved, summary) => {
+    stubFetch()
+    renderHeader(run('done', saved))
+    const row = actionBar().getByRole('menuitem', { name: /^Task settings…/ })
+    expect(row.getAttribute('data-action')).toBe('task-settings')
+    expect(row.querySelector('[data-slot="task-menu-meta"]')?.textContent).toBe(summary)
+  })
+
+  it('opens the settings in a dialog beside the menu, with the After Done and Task access switches', async () => {
+    stubFetch()
+    renderHeader(run('done'))
+    const settings = await openSettings()
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Task settings' })).toBeTruthy()
+    expect(settings.getAllByRole('switch').map(control => control.getAttribute('aria-labelledby')).map(id => document.getElementById(id!)?.textContent))
+      .toEqual(['Archive when Done', 'Auto-merge PR', 'Allow Squawk workers', 'Allow task messaging'])
+  })
+
   it('surfaces PATCH errors and keeps the saved setting', async () => {
     stubFetch({ '/api/v1/runs/r1': () => jsonResponse({ error: 'Cannot save completion settings' }, 409) })
     renderHeader(run('done', { autoMergePr: true }))
-    fireEvent.click(actionBar().getByRole('menuitemcheckbox', { name: 'Auto-merge PR' }))
+    const settings = await openSettings()
+    fireEvent.click(settings.getByRole('switch', { name: 'Auto-merge PR' }))
     expect(await screen.findByText('Cannot save completion settings')).toBeTruthy()
-    expect(actionBar().getByRole('menuitemcheckbox', { name: 'Auto-merge PR' }).getAttribute('aria-checked')).toBe('true')
+    expect(settings.getByRole('switch', { name: 'Auto-merge PR' }).getAttribute('aria-checked')).toBe('true')
   })
 
   it('renders completion work beside the task title without changing its Done status', () => {
@@ -1316,20 +1393,23 @@ describe('completion settings', () => {
 })
 
 describe('task access settings (hearsay-tools/cezarion#2784)', () => {
-  it('shows a legacy run without the fields as allowed', () => {
+  it('shows a legacy run without the fields as allowed', async () => {
     stubFetch()
     renderHeader(run('done'))
-    expect(actionBar().getByRole('menuitemcheckbox', { name: `Allow Squawk workers` }).getAttribute('aria-checked')).toBe('true')
-    expect(actionBar().getByRole('menuitemcheckbox', { name: 'Allow task messaging' }).getAttribute('aria-checked')).toBe('true')
+    const settings = await openSettings()
+    expect(settings.getByRole('switch', { name: `Allow Squawk workers` }).getAttribute('aria-checked')).toBe('true')
+    expect(settings.getByRole('switch', { name: 'Allow task messaging' }).getAttribute('aria-checked')).toBe('true')
   })
 
   it.each(['queued', 'running', 'waiting', 'review', 'done', 'failed', 'cancelled'] as const)('lets a %s task turn workers off with a scoped PATCH', async status => {
     const sent = stubFetch()
     renderHeader(run(status), undefined, 'session', 'sample')
-    const workers = actionBar().getByRole('menuitemcheckbox', { name: `Allow Squawk workers` })
+    const workers = (await openSettings()).getByRole('switch', { name: `Allow Squawk workers` })
     expect(workers.getAttribute('aria-describedby')).toBeTruthy()
     const described = workers.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ')
     expect(described.trim()).not.toBe('')
+    // When a change reaches a running agent is said once, under both switches.
+    expect(document.querySelector('[data-slot="task-settings"] [data-slot="task-access-session-note"]')?.textContent).toMatch(/next session/)
     fireEvent.click(workers)
     await waitFor(() => expect(sent.find(request => request.method === 'PATCH')).toMatchObject({
       path: '/api/v1/p/sample/runs/r1', body: { allowWorkers: false },
@@ -1339,7 +1419,7 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
   it('turns saved-off messaging back on with an explicit true', async () => {
     const sent = stubFetch()
     renderHeader(run('done', { allowMessaging: false }))
-    const messaging = actionBar().getByRole('menuitemcheckbox', { name: 'Allow task messaging' })
+    const messaging = (await openSettings()).getByRole('switch', { name: 'Allow task messaging' })
     expect(messaging.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(messaging)
     await waitFor(() => expect(sent.find(request => request.method === 'PATCH')?.body).toEqual({ allowMessaging: true }))
@@ -1348,17 +1428,22 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
   it('surfaces PATCH errors and keeps the saved setting', async () => {
     stubFetch({ '/api/v1/runs/r1': () => jsonResponse({ error: 'Cannot save task access' }, 409) })
     renderHeader(run('done'))
-    fireEvent.click(actionBar().getByRole('menuitemcheckbox', { name: `Allow Squawk workers` }))
+    const settings = await openSettings()
+    fireEvent.click(settings.getByRole('switch', { name: `Allow Squawk workers` }))
     expect(await screen.findByText('Cannot save task access')).toBeTruthy()
-    expect(actionBar().getByRole('menuitemcheckbox', { name: `Allow Squawk workers` }).getAttribute('aria-checked')).toBe('true')
+    expect(settings.getByRole('switch', { name: `Allow Squawk workers` }).getAttribute('aria-checked')).toBe('true')
   })
 
-  it('hides both items for an owned worker', () => {
+  it('hides both switches for an owned worker', async () => {
     stubFetch()
     renderHeader(workerRun())
-    expect(actionBar().queryByRole('menuitemcheckbox', { name: `Allow Squawk workers` })).toBeNull()
-    expect(actionBar().queryByRole('menuitemcheckbox', { name: 'Allow task messaging' })).toBeNull()
-    expect(actionBar().getByRole('menuitemcheckbox', { name: 'Archive when Done' })).toBeTruthy()
+    const settings = await openSettings()
+    expect(settings.queryByRole('switch', { name: `Allow Squawk workers` })).toBeNull()
+    expect(settings.queryByRole('switch', { name: 'Allow task messaging' })).toBeNull()
+    expect(document.querySelector('[data-slot="task-access-session-note"]')).toBeNull()
+    expect(settings.getAllByRole('switch')).toHaveLength(2)
+    expect(settings.getByRole('switch', { name: 'Archive when Done' })).toBeTruthy()
+    expect(settings.getByRole('switch', { name: 'Auto-merge PR' })).toBeTruthy()
   })
 })
 

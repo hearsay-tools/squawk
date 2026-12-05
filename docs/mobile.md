@@ -35,6 +35,12 @@ come back to the cockpit after you switch apps or lock the phone, it updates its
 live stream. If the page looks out of date, reload it. A reload never runs a task
 again.
 
+## Task actions
+
+On a task, tap **⋯** to open its actions as a sheet at the bottom of the screen:
+rename, notes, pin, webhook hand-off, archive and delete. **Task settings** in
+that sheet holds what happens after Done and what the task's agents may do.
+
 ## Limits
 
 - No push notifications.

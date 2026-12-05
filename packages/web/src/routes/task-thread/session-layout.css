@@ -68,7 +68,10 @@
 .session-composer [data-slot='composer-toolbar']:has([data-folded]) > [data-slot='session-controls'] { grid-column: 2; grid-row: 1; align-self: center; }
 .session-composer [data-slot='composer-toolbar']:has([data-folded]) > [data-slot='composer-footer-start'] { grid-column: 1; grid-row: 1; }
 .session-composer [data-slot='composer-toolbar']:has([data-folded]) > [data-slot='composer-submit-row'] { grid-column: 3; grid-row: 1; }
-[data-slot='run-actions-menu'] [role^='menuitem'] { min-block-size: 44px; }
+/* A finger needs 44px; a mouse menu keeps the dropdown's own row height. */
+@media (width < 48rem), (any-pointer: coarse) {
+  [data-slot='run-actions-menu'] [role^='menuitem'] { min-block-size: 44px; }
+}
 
 /* #478/#460: desktop starts at 768px, but a resized 420px sidebar can leave the dock
  * only 348px. Query the dock itself so the pill tracks share its actual width. */

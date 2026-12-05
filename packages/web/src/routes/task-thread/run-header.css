@@ -5,8 +5,6 @@
   [data-slot='notes-panel'], .task-action-panel { padding: 18px; }
 }
 
-[data-slot='run-actions-menu'] [role^='menuitem'] > svg { display: none; }
-
 @media (hover: hover) and (pointer: fine) {
   [data-slot='parent-task-link']:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 0.2em; }
 }

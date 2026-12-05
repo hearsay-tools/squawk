@@ -107,7 +107,12 @@ const openActions = async () => {
   fireEvent.pointerDown(await within(titleRow()).findByRole('button', { name: 'Run actions' }), { button: 0 })
   return within(await screen.findByRole('menu'))
 }
-const handOffItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: 'Hand off to webhook…' })
+// The first webhook row also carries the webhook names, so its accessible name starts with the label.
+const handOffItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: /^Hand off to webhook…/ })
+const noteItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: /^Send a note…/ })
+const webhookRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="run-actions-menu"] [data-action^="handoff"]')]
+/** The webhook names at the end of a webhook row; their tooltip holds the destinations. */
+const webhookMeta = (item: HTMLElement | null) => item?.querySelector<HTMLElement>('[data-slot="task-menu-meta"]') ?? null
 const projectsRead = (sent: ReturnType<typeof serve>) => sent.some((r) => r.path === '/api/v1/projects')
 
 describe('Hand off in the run actions menu', () => {
@@ -117,7 +122,7 @@ describe('Hand off in the run actions menu', () => {
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
     const menu = await openActions()
     expect(handOffItem(menu)).toBeNull()
-    expect(document.querySelector('[data-slot="handoff-menu-label"]')).toBeNull()
+    expect(webhookRows()).toEqual([])
   })
 
   it('leaves the title row with the title, the status and the menu: no Hand off button, no Notifying chip', async () => {
@@ -133,7 +138,10 @@ describe('Hand off in the run actions menu', () => {
     const sent = serve(WEBHOOK)
     renderHeader(run())
     const menu = await openActions()
-    expect(menu.getByText('Webhook · Team bot').getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
+    expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff'])
+    const names = webhookMeta(handOffItem(menu))
+    expect(names?.textContent).toBe('Team bot')
+    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
     fireEvent.click(handOffItem(menu)!)
 
     // The dialog renders beside the menu, so it stays open after the menu closes.
@@ -210,11 +218,16 @@ describe('A run that notifies', () => {
     await waitFor(() => expect(mark()).not.toBeNull())
     const menu = await openActions()
     expect(handOffItem(menu)).toBeNull()
-    expect(menu.getByRole('menuitem', { name: 'Send a note…' })).toBeTruthy()
-    expect(menu.getByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
-    const label = menu.getByText('Webhook · Team bot')
-    expect(label.textContent).not.toContain('bot.example')
-    expect(label.getAttribute('title')).toContain('bot.example/hooks/cez')
+    expect(noteItem(menu)).not.toBeNull()
+    const stop = menu.getByRole('menuitem', { name: 'Stop notifying' })
+    expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff-note', 'handoff-stop'])
+    // Stopping deletes nothing, so only "Delete task…" is red.
+    expect(stop.getAttribute('data-variant')).toBe('default')
+    // The names sit on the first webhook row only.
+    const names = webhookMeta(noteItem(menu))
+    expect(names?.textContent).toBe('Team bot')
+    expect(names?.getAttribute('title')).toContain('bot.example/hooks/cez')
+    expect(webhookMeta(stop)).toBeNull()
   })
 
   it.each(['session', 'changes', 'commits', 'files'] as const)('shows the mark and the menu items on the %s tab', async (tab) => {
@@ -228,7 +241,7 @@ describe('A run that notifies', () => {
     const sent = serve(WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
-    fireEvent.click((await openActions()).getByRole('menuitem', { name: 'Send a note…' }))
+    fireEvent.click(noteItem(await openActions())!)
     const dialog = within(await screen.findByRole('dialog'))
     const noteDescription = document.querySelector('[data-slot="dialog-description"]')
     expect(noteDescription?.textContent).not.toContain('bot.example')
@@ -247,13 +260,13 @@ describe('A run that notifies', () => {
     serve(WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
-    fireEvent.click((await openActions()).getByRole('menuitem', { name: 'Send a note…' }))
+    fireEvent.click(noteItem(await openActions())!)
     let dialog = within(await screen.findByRole('dialog'))
     fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'PR is green' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Send note' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    fireEvent.click((await openActions()).getByRole('menuitem', { name: 'Send a note…' }))
+    fireEvent.click(noteItem(await openActions())!)
     dialog = within(await screen.findByRole('dialog'))
     expect((dialog.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('')
   })
@@ -274,9 +287,11 @@ describe('A run that notifies', () => {
     const notifying = await screen.findByRole('img', { name: 'Notifying Team bot and Ops pager' })
     expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
     const menu = await openActions()
-    expect(menu.getByText('Webhook · Team bot and Ops pager').getAttribute('title')).toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
+    const names = webhookMeta(noteItem(menu))
+    expect(names?.textContent).toBe('Team bot and Ops pager')
+    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
     expect(menu.queryByText(/Reports/)).toBeNull()
-    fireEvent.click(menu.getByRole('menuitem', { name: 'Send a note…' }))
+    fireEvent.click(noteItem(menu)!)
     await screen.findByRole('dialog')
     expect(document.querySelector('[data-slot="dialog-description"]')?.textContent).toContain('Team bot and Ops pager get this note')
   })
@@ -293,9 +308,12 @@ describe('A run that notifies', () => {
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
     expect(await screen.findByRole('img', { name: 'Notifying' })).toBeTruthy()
     const menu = await openActions()
-    expect(menu.getByText('Webhook')).toBeTruthy()
-    expect(menu.queryByRole('menuitem', { name: 'Send a note…' })).toBeNull()
-    fireEvent.click(menu.getByRole('menuitem', { name: 'Stop notifying' }))
+    // A removed webhook leaves "Stop notifying" alone, with no webhook to name.
+    expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff-stop'])
+    expect(noteItem(menu)).toBeNull()
+    const stop = menu.getByRole('menuitem', { name: 'Stop notifying' })
+    expect(webhookMeta(stop)).toBeNull()
+    fireEvent.click(stop)
     await waitFor(() => expect(sent.some((r) => r.path.endsWith('/notify'))).toBe(true))
   })
 
@@ -306,14 +324,14 @@ describe('A run that notifies', () => {
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
     const menu = await openActions()
     await waitFor(() => expect(handOffItem(menu)).toBeNull())
-    expect(document.querySelector('[data-slot="handoff-menu-label"]')).toBeNull()
+    expect(webhookRows()).toEqual([])
     view.unmount()
 
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(sent.filter((r) => r.path === '/api/v1/health').length).toBeGreaterThanOrEqual(2))
     const notifyingMenu = await openActions()
     await waitFor(() => expect(notifyingMenu.queryByRole('menuitem', { name: 'Stop notifying' })).toBeNull())
-    expect(document.querySelector('[data-slot="handoff-menu-label"]')).toBeNull()
+    expect(webhookRows()).toEqual([])
     expect(mark()).toBeNull()
   })
 })

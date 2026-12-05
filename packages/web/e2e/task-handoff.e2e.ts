@@ -228,7 +228,8 @@ describe('Hand off to webhook', () => {
     openPhoneMenu('mobile')
     const trigger = browser.waitForStable<{ top: number; bottom: number; width: number; height: number }>(`(() => {
       const el = document.querySelector(${JSON.stringify(menuHandoff)});
-      if (!el || el.closest('[data-slot="run-actions-menu"]').getAnimations().some(a => a.playState === 'running')) return null;
+      // On a phone the menu is a bottom sheet (hearsay-tools/squawk#4962): measure once it has slid in.
+      if (!el || el.closest('[data-slot="run-actions-sheet"]').getAnimations().some(a => a.playState === 'running')) return null;
       el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight ? { top: r.top, bottom: r.bottom, width: r.width, height: r.height } : null;

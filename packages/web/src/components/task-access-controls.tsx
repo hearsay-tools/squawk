@@ -24,13 +24,15 @@ const ROWS = [
 ] as const
 
 /** The per-task Squawk access switches (hearsay-tools/cezarion#2784). Both default on. */
-export function TaskAccessControls({ allowWorkers, allowMessaging, onChange, disabled = false, embedded = false }: {
+export function TaskAccessControls({ allowWorkers, allowMessaging, onChange, disabled = false, embedded = false, describedBy }: {
   allowWorkers: boolean
   allowMessaging: boolean
   onChange: (patch: TaskAccessPatch) => void
   disabled?: boolean
   /** Share the host's settings card while retaining an accessible group name. */
   embedded?: boolean
+  /** The id of a note that applies to both switches; each switch names it after its own help. */
+  describedBy?: string | undefined
 }) {
   const id = useId()
   const values = { allowWorkers, allowMessaging }
@@ -46,7 +48,7 @@ export function TaskAccessControls({ allowWorkers, allowMessaging, onChange, dis
               {embedded ? <span id={`${id}-${row.slot}-help`} className="completion-control-help">{row.help}</span> : null}
             </span>
             <Switch id={`${id}-${row.slot}`} className="completion-switch shrink-0" checked={values[row.key]} disabled={disabled}
-              aria-labelledby={`${id}-${row.slot}-label`} aria-describedby={`${id}-${row.slot}-help`}
+              aria-labelledby={`${id}-${row.slot}-label`} aria-describedby={describedBy ? `${id}-${row.slot}-help ${describedBy}` : `${id}-${row.slot}-help`}
               onCheckedChange={(value) => onChange({ [row.key]: value })} />
           </label>
           {!embedded ? <p id={`${id}-${row.slot}-help`} className="text-xs break-words text-muted-foreground">{row.help}</p> : null}
