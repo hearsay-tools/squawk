@@ -756,95 +756,64 @@ describe('cross-state search fallback (#730)', () => {
   })
 })
 
-describe('cross-state search preserves fork filters', () => {
-  const boards = [{ id: 'P1', title: 'First', url: 'https://github.com/users/acme/projects/1' },
-    { id: 'P2', title: 'Delivery', url: 'https://github.com/users/acme/projects/2' }]
-  const listData = { ...GITHUB, viewerLogin: 'alice', projects: boards, issues: [
-    { ...ISSUE_142, title: 'payment open', assignees: ['bob'], projectIds: ['P1'] },
-    { ...ISSUE_139, assignees: ['alice'], projectIds: ['P2'] },
+describe('cross-state search keeps the sidebar filter', () => {
+  const listData = { ...GITHUB, viewerLogin: 'alice', issues: [
+    { ...ISSUE_142, title: 'payment open', assignees: ['bob'] },
+    { ...ISSUE_139, assignees: ['alice'] },
   ] }
   const remote = [
-    { ...ISSUE_142, number: 901, title: 'payment first', url: 'https://github.com/acme/demo/issues/901', labels: ['bug'], assignees: ['Alice'], projectIds: ['P1'] },
-    { ...ISSUE_142, number: 902, title: 'payment second', url: 'https://github.com/acme/demo/issues/902', labels: ['bug'], assignees: ['bob'], projectIds: ['P2'] },
-    { ...ISSUE_142, number: 903, title: 'payment third', url: 'https://github.com/acme/demo/issues/903', labels: ['bug'], assignees: ['alice'], projectIds: ['P2'] },
-    { ...ISSUE_142, number: 904, title: 'payment fourth', url: 'https://github.com/acme/demo/issues/904', labels: ['enhancement'], assignees: ['alice'], projectIds: ['P2'] },
+    { ...ISSUE_142, number: 901, title: 'payment first', url: 'https://github.com/acme/demo/issues/901', labels: ['bug'], assignees: ['Alice'] },
+    { ...ISSUE_142, number: 902, title: 'payment second', url: 'https://github.com/acme/demo/issues/902', labels: ['bug'], assignees: ['bob'] },
+    { ...ISSUE_142, number: 903, title: 'payment third', url: 'https://github.com/acme/demo/issues/903', labels: ['enhancement'], assignees: ['alice'] },
   ]
+  const unknownAssignees = { ...remote[0], assignees: undefined }
   const hits = () => document.querySelector('[data-slot="gh-search-hits"]')
   const hitTitles = () => Array.from(hits()?.querySelectorAll('li') ?? []).map(row => row.textContent).join('|')
-  const pickBoard = async (title: string) => {
-    Element.prototype.scrollIntoView = vi.fn()
-    Element.prototype.hasPointerCapture = vi.fn(() => false)
-    const trigger = await screen.findByRole('combobox', { name: 'Project board' })
-    fireEvent.keyDown(trigger, { key: 'Enter' })
-    fireEvent.click(await screen.findByRole('option', { name: title }))
-    return trigger
-  }
 
-  it('uses the full local narrow to trigger search, then ANDs labels and board with OR assignees', async () => {
+  it('searches when Assigned to me leaves no local match, then ANDs the filter with the labels', async () => {
     stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse(listData),
       'GET /api/v1/github/search?kind=issue&q=payment': () => jsonResponse({ available: true, items: remote }),
     })
-    renderAt('/github')
-    await pickBoard('Delivery')
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'payment' } })
+    renderAt('/github?filter=assigned')
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'payment' } })
     await waitFor(() => expect(hits()).not.toBeNull())
-    expect(hitTitles()).not.toContain('payment first')
-    fireEvent.click(screen.getByRole('button', { name: 'Assigned to me' }))
+    expect(hitTitles()).toContain('payment first')
     expect(hitTitles()).not.toContain('payment second')
-    fireEvent.click(screen.getByRole('button', { name: /Assignee/ }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'bob' }))
-    fireEvent.keyDown(screen.getByRole('checkbox', { name: 'bob' }), { key: 'Escape' })
+    expect(hitTitles()).toContain('payment third')
     fireEvent.click(screen.getByRole('button', { name: /Labels/ }))
     fireEvent.click(await screen.findByRole('option', { name: 'bug' }))
-    expect(hitTitles()).toContain('payment second')
-    expect(hitTitles()).toContain('payment third')
-    expect(hitTitles()).not.toContain('payment fourth')
+    expect(hitTitles()).toContain('payment first')
+    expect(hitTitles()).not.toContain('payment third')
   })
 
-  it('refresh retries an incomplete search without losing the active filter', async () => {
+  it('reports hits without assignee data, keeps the query, and a refresh retries the search', async () => {
     let attempts = 0
     stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse(listData),
       'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(listData),
       'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse(++attempts === 1
-        ? { available: true, items: [{ ...remote[0], projectIds: undefined }], projectsReason: 'Project board lookup timed out.' }
+        ? { available: true, items: [unknownAssignees] }
         : { available: true, items: [remote[2]] }),
     })
-    renderAt('/github')
-    await pickBoard('Delivery')
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'remote' } })
-    await screen.findByText(/Cannot apply the selected filters/)
+    renderAt('/github?filter=assigned')
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'remote' } })
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-empty"]')?.textContent).toContain('Assignee data is incomplete.'))
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('remote')
+    expect(hits()).toBeNull()
+    expect(document.querySelector('[data-slot="gh-empty"]')?.textContent).not.toContain('open, closed or merged')
     fireEvent.click(screen.getByTitle('Refresh from GitHub'))
     await waitFor(() => expect(hitTitles()).toContain('payment third'))
-    expect(screen.getByRole('combobox', { name: 'Project board' }).getAttribute('data-value')).toBe('P2')
   })
 
-  it('does not claim exhaustive absence when filters discard a truncated search window', async () => {
+  it('does not claim exhaustive absence when the filter discards a truncated search window', async () => {
     stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse(listData),
-      'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse({ available: true, items: [remote[0]], truncated: true }),
+      'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse({ available: true, items: [remote[1]], truncated: true }),
     })
-    renderAt('/github')
-    await pickBoard('Delivery')
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'remote' } })
+    renderAt('/github?filter=assigned')
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'remote' } })
     await waitFor(() => expect(document.querySelector('[data-slot="gh-empty"]')?.textContent).toContain('first matches'))
-    expect(document.querySelector('[data-slot="gh-empty"]')?.textContent).not.toContain('open, closed or merged')
-  })
-
-  it('reports incomplete search board metadata without clearing query or selected board', async () => {
-    stubFetch({
-      'GET /api/v1/github?limit=50': () => jsonResponse(listData),
-      'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse({ available: true,
-        items: [{ ...remote[0], projectIds: undefined }], projectsReason: 'Project board lookup timed out.' }),
-    })
-    renderAt('/github')
-    await pickBoard('Delivery')
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'remote' } })
-    await waitFor(() => expect(document.querySelector('[data-slot="gh-empty"]')?.textContent).toContain('Project board lookup timed out.'))
-    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('remote')
-    expect(screen.getByRole('combobox', { name: 'Project board' }).getAttribute('data-value')).toBe('P2')
-    expect(hits()).toBeNull()
     expect(document.querySelector('[data-slot="gh-empty"]')?.textContent).not.toContain('open, closed or merged')
   })
 })

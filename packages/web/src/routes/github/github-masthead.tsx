@@ -6,7 +6,7 @@ import { PageShellActionButton, type PageShellHeaderProps } from '@/components/p
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 import type { GithubView } from './github'
-import { ACTIVE_FILTER_LABEL, ISSUE_ROWS, PR_ROWS, type GithubFilter } from './github-sidebar-model'
+import { ACTIVE_FILTER_LABEL, type GithubFilter } from './github-sidebar-model'
 
 type GithubPageActionsProps = {
   automationsAvailable: boolean
@@ -30,8 +30,10 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
 }): PageShellHeaderProps {
   return {
     headerSlot: 'gh-masthead',
-    title: isDesktop ? (view === 'issues' ? 'Issues' : 'Pull requests') : 'GitHub',
-    scope: isDesktop ? ACTIVE_FILTER_LABEL[activeFilter] : undefined,
+    // The list names itself at every width: on a phone the header is the only place that says
+    // which of the filter screen's rows is open.
+    title: view === 'issues' ? 'Issues' : 'Pull requests',
+    scope: ACTIVE_FILTER_LABEL[activeFilter],
     scopeSlot: 'gh-title-qualifier',
     subtitle: gh.repo ? (
       <span className="block min-w-0 truncate">
@@ -43,16 +45,11 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
     ) : undefined,
     secondaryActions: <GithubPageActions {...actions} compact={!isDesktop} />,
     headerExtra: listInUrl && n === undefined ? (
-      <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center gap-3 md:hidden">
+      <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center md:hidden">
         <Link to="/github" data-slot="gh-back-filters" className="inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
           Back to filters
         </Link>
-        {activeFilter !== 'all' ? (
-          <span data-slot="gh-active-filter" className="truncate text-xs text-muted-foreground">
-            {[...ISSUE_ROWS, ...PR_ROWS].find((row) => row.id === activeFilter)?.label}
-          </span>
-        ) : null}
       </div>
     ) : undefined,
   }

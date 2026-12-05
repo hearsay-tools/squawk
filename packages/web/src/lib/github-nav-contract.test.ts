@@ -19,7 +19,7 @@ function surfaceReady(pathname: string, html: string): boolean {
 }
 
 describe('githubSurfaceReadyJs', () => {
-  it('is not ready while the github route is loading without tabs', () => {
+  it('is not ready while the github route is loading', () => {
     expect(surfaceReady(ISSUES, `<div data-route="github"></div>`)).toBe(false)
   })
 
@@ -48,6 +48,11 @@ describe('githubSurfaceReadyJs', () => {
         `<div data-route="github"><div data-slot="gh-tabs"><a href="${ISSUES}">Issues · 3</a><a href="${PRS}">Pull requests · 2</a></div></div>`,
       ),
     ).toBe(true)
+  })
+
+  it('is ready on a list without tabs, which a phone renders, once its filter toolbar is there', () => {
+    expect(surfaceReady(ISSUES, `<div data-route="github"><div data-slot="gh-filter-toolbar"></div></div>`)).toBe(true)
+    expect(surfaceReady(ISSUES, `<div data-slot="gh-filter-toolbar"></div>`)).toBe(false)
   })
 
   it('is ready on a detail page, which renders no tabs', () => {

@@ -1,55 +1,47 @@
 import type { ReactNode } from 'react'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { GithubData } from '@open-mercato/cezar-api-client'
 
 import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 
-import { GITHUB } from './github.testkit'
+import type { GithubFilter } from './github-sidebar-model'
 import { useGithubListFilters, type GithubFilterParam } from './use-github-filters'
 
-// The router lands a URL write in a transition, so a payload can render before the write does.
-// The URL here changes only when the test says so: the write that drops a stale board stays
-// pending while the next payload renders (hearsay-tools/squawk#4528).
+// The hook reads the URL through `GithubFilterParam`, so the URL here is whatever the test says.
 
-const BOARD = { id: 'P1', title: 'Delivery', url: 'https://github.com/users/acme/projects/1' }
-const linked: GithubData = { ...GITHUB, projects: [BOARD] }
-const unlinked: GithubData = { ...GITHUB, projects: undefined }
-
-function filterParam(board: string, writeNarrows: (update: SearchParamsUpdate) => void): GithubFilterParam {
+function filterParam(filter: GithubFilter | null, search: string, writeNarrows: (update: SearchParamsUpdate) => void): GithubFilterParam {
+  const params = new URLSearchParams(search)
   return {
-    rawFilterParam: 'all', filter: 'all', activeFilter: 'all', setFilterParam: () => {},
-    narrows: board === '' ? '' : `board=${board}`,
-    url: { query: '', labels: [], assignees: [], board },
+    rawFilterParam: filter, filter, activeFilter: filter ?? 'all', setFilterParam: () => {},
+    narrows: search,
+    url: { query: params.get('q') ?? '', labels: params.getAll('label') },
     writeNarrows,
   }
 }
 
 const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={['/github']}>{children}</MemoryRouter>
+const filters = (filter: GithubFilter | null, search: string, writeNarrows = vi.fn<(update: SearchParamsUpdate) => void>()) =>
+  renderHook(() => useGithubListFilters(filterParam(filter, search, writeNarrows)), { wrapper }).result
 
-describe('the board narrow', () => {
-  it('keeps a stale board dropped while its URL removal is still on its way', () => {
+describe('useGithubListFilters', () => {
+  it('counts text and labels as narrows, and a sidebar filter as filtering only', () => {
+    expect(filters('all', '').current).toMatchObject({ narrowing: false, filtering: false })
+    expect(filters('assigned', '').current).toMatchObject({ narrowing: false, filtering: true })
+    expect(filters('all', 'label=bug').current).toMatchObject({ narrowing: true, filtering: true, labelFilter: ['bug'] })
+    expect(filters(null, 'q=login').current).toMatchObject({ narrowing: true, filtering: true, query: 'login' })
+  })
+
+  it('reads no narrow from the assignee and board keys', () => {
+    expect(filters('all', 'assignee=bob&board=P1').current).toMatchObject({ narrowing: false, filtering: false })
+  })
+
+  it('Clear filters removes the narrows and leaves the sidebar filter and other keys', () => {
     const writeNarrows = vi.fn<(update: SearchParamsUpdate) => void>()
-    const { result, rerender } = renderHook(
-      ({ gh, board }: { gh: GithubData; board: string }) => useGithubListFilters('issues', gh, filterParam(board, writeNarrows)),
-      { wrapper, initialProps: { gh: linked, board: 'P1' } },
-    )
-    expect(result.current.activeProject).toBe('P1')
-
-    rerender({ gh: unlinked, board: 'P1' })
-    expect(result.current.activeProject).toBe('')
-    const removal = writeNarrows.mock.calls.at(-1)?.[0]
-    expect(removal?.(new URLSearchParams('filter=all&board=P1')).toString()).toBe('filter=all')
-
-    // The next refresh links the board again before the router lands the removal.
-    rerender({ gh: linked, board: 'P1' })
-    expect(result.current.activeProject).toBe('')
-
-    // The removal lands; choosing the board again applies it.
-    rerender({ gh: linked, board: '' })
-    expect(result.current.activeProject).toBe('')
-    rerender({ gh: linked, board: 'P1' })
-    expect(result.current.activeProject).toBe('P1')
+    const result = filters('assigned', 'q=login&label=bug', writeNarrows)
+    act(() => result.current.clearFilters())
+    const update = writeNarrows.mock.calls.at(-1)?.[0]
+    expect(update?.(new URLSearchParams('origin=direct&filter=assigned&q=login&label=bug')).toString()).toBe('origin=direct&filter=assigned')
+    expect(result.current.query).toBe('')
   })
 })

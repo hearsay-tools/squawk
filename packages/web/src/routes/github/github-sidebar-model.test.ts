@@ -63,8 +63,8 @@ describe('githubFilterPath', () => {
 
 describe('githubListNarrows', () => {
   it('keeps only the narrow keys, in key order, and drops empty values', () => {
-    const params = new URLSearchParams('board=P1&filter=assigned&label=bug&tab=x&q=two words&label=&label=ui&assignee=bob')
-    expect(githubListNarrows(params)).toBe('q=two+words&label=bug&label=ui&assignee=bob&board=P1')
+    const params = new URLSearchParams('filter=assigned&label=bug&tab=x&q=two words&label=&label=ui&assignee=bob')
+    expect(githubListNarrows(params)).toBe('q=two+words&label=bug&label=ui')
     expect(githubListNarrows(new URLSearchParams('filter=all'))).toBe('')
   })
 })

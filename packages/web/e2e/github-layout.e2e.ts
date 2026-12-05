@@ -8,23 +8,6 @@ import type { GitHubFixture, GithubPayload } from './github-fixture'
 
 const sessionId = `e2e-ghl-${process.pid}`
 const REVIEW_PHONE = { width: 360, height: 640 }
-// Below md the narrows are one row that scrolls sideways (`gh-filter-narrows`). Focus or a click
-// may scroll that row, so the picker's place is measured in the row's content, not on the screen.
-const NARROWS_SCROLL = `(document.querySelector('[data-slot="gh-filter-narrows"]')?.scrollLeft ?? 0)`
-
-/** Click a narrow as a user does on a phone: swipe the row sideways until the control shows, then
- *  tap. A click on a control outside the viewport would make the browser centre it and scroll the
- *  page too, which the geometry samples would read as a layout move. */
-function clickInNarrows(selector: string): void {
-  waitForSettledSample<boolean>(browser, `(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el) return null;
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const r = el.getBoundingClientRect();
-    return r.left >= 0 && r.right <= innerWidth;
-  })()`, inView => inView)
-  browser.click(selector)
-}
 
 let browser: GitHubFixture['browser']
 let baseUrl: GitHubFixture['baseUrl']
@@ -35,9 +18,10 @@ let rememberGithubView: GitHubFixture['rememberGithubView']
 let waitForGitHubSurface: GitHubFixture['waitForGitHubSurface']
 let openGitHub: GitHubFixture['openGitHub']
 let clickGitHubTab: GitHubFixture['clickGitHubTab']
+let openGitHubFilter: GitHubFixture['openGitHubFilter']
 
 beforeAll(async () => {
-  ({ browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab } = await createGitHubFixture(sessionId))
+  ({ browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab, openGitHubFilter } = await createGitHubFixture(sessionId))
 })
 
 beforeEach(async () => {
@@ -116,7 +100,7 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
 
-    // On a phone the issue filters push the first row below the fold: scroll, settle, then click.
+    // Scroll the row into view, settle, then click.
     clickInView(browser, `[data-slot="gh-row"][data-number="${first.number}"]`)
     expect(waitForSettledSample(browser, ROW_SUMMARY(first.number))).toEqual({
       expanded: true, insideList: true, actionsTall: true, overflow: false,
@@ -133,8 +117,7 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
     browser.click('[data-slot="gh-back"]')
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(view === 'issues' ? '/github' : '/github/prs'))}`)
     expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
-    // Back lands on the row the detail was opened from, still open, not on the top of the page.
-    // On a phone the issue filters push that row below the fold of a list read from the top.
+    // Back lands on the row the detail was opened from, still open and in view.
     expect(waitForSettledSample(browser, `(() => {
       const row = document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]');
       if (!row) return null;
@@ -201,16 +184,13 @@ describe('the GitHub tab against the live dry-run server', () => {
         };
         document.querySelector('a[href="${scoped('/github')}"]').click();
       })()`)
-      if (viewport === REVIEW_PHONE) {
-        // A phone lands on the filter index (#622); All issues pushes the list under test.
-        browser.waitForFunction(`document.querySelector('[data-slot="github-filter-screen"] [data-gh-filter="all"]') !== null`)
-        browser.click('[data-slot="github-filter-screen"] [data-gh-filter="all"]')
-      }
-      waitForGitHubSurface(scoped('/github'))
+      const phone = viewport === REVIEW_PHONE
+      // A phone lands on the filter index (#622) and has no tabs: each list opens from its row there.
+      if (!phone) waitForGitHubSurface(scoped('/github'))
 
       for (const view of ['issues', 'prs'] as const) {
-        const path: '/github' | '/github/prs' = view === 'issues' ? '/github' : '/github/prs'
-        clickGitHubTab(path)
+        if (phone) openGitHubFilter(view === 'issues' ? 'all' : 'all-prs')
+        else clickGitHubTab(view === 'issues' ? '/github' : '/github/prs')
         browser.waitForFunction(
           `document.querySelector('[data-slot="gh-row"]')?.getAttribute('data-kind') === ${JSON.stringify(view === 'issues' ? 'issue' : 'pr')}
              && document.querySelector('[data-slot="gh-row"]').textContent.includes(${JSON.stringify(longTitle)})`,
@@ -455,22 +435,11 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
   )).toBe('Review this issue and keep this draft')
 }, 90_000)
 
-/** The issue board filter: a combobox trigger whose listbox mounts only while open. */
-const BOARD_PICKER = '[role="combobox"][aria-label="Project board"]'
-
-// #721: a metadata refresh used to insert a full-width status paragraph into the wrapping filter
-// controls, pushing the board picker and the list down and then back up. A DOM assertion cannot see
-// that, so a frame-by-frame sampler records the geometry across the whole delayed refresh.
-it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(viewport => ['light', 'dark'].flatMap(theme => ['ready', 'unavailable'].map(outcome => ({ ...viewport, theme, outcome })))))('keeps filter geometry still while project boards refresh then settle as $outcome at $width / $theme (#721)', async ({ width, height, theme, outcome }) => {
+// A refresh changes only the header's Refresh button. One sample per animation frame, across the
+// whole delayed refresh, proves the toolbar, its controls and the list stay where they are.
+it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport => (['issues', 'prs'] as const).map(view => ({ ...viewport, view }))))('keeps the $view filter toolbar and the list still while a refresh starts and ends at $width', async ({ width, height, view }) => {
   expect(forgeAvailable).toBe(true)
   const gh = await api<GithubPayload>('/api/v1/github')
-  const generation = '00000000-0000-4000-8000-000000000721'
-  const projects = [{ id: 'P1', title: 'Delivery', url: 'https://github.com/orgs/mock/projects/1' }]
-  const base = { ...gh, projectsState: 'ready', projects, issues: gh.issues.map(issue => ({ ...issue, projectIds: ['P1'] })) }
-  const refreshing = { ...base, projectsState: 'refreshing', projectsGeneration: generation }
-  const settled = outcome === 'ready'
-    ? { generation, state: 'ready', projects, membership: {} }
-    : { generation, state: 'unavailable', reason: 'Project lookup failed because GitHub rate limited the metadata request.' }
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${scoped('/')}`)
   browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
@@ -478,204 +447,54 @@ it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(view
     const nativeFetch = window.fetch;
     window.fetch = (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof Request ? input.url : String(input), location.href);
-      const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (url.pathname.endsWith('/github/projects')) return new Promise(resolve => { window.__finishProjects = () => resolve(json(${JSON.stringify(settled)})); });
-      if (url.pathname.endsWith('/github')) return Promise.resolve(json(url.searchParams.get('refresh') === '1' ? ${JSON.stringify(refreshing)} : ${JSON.stringify(base)}));
-      return nativeFetch(input, init);
+      const json = () => new Response(${JSON.stringify(JSON.stringify(gh))}, { status: 200, headers: { 'content-type': 'application/json' } });
+      if (!url.pathname.endsWith('/github')) return nativeFetch(input, init);
+      if (url.searchParams.get('refresh') !== '1') return Promise.resolve(json());
+      return new Promise(resolve => { window.__finishRefresh = () => resolve(json()); });
     };
-    history.pushState(null, '', '${scoped('/github?filter=all')}'); dispatchEvent(new PopStateEvent('popstate'));
+    history.pushState(null, '', '${scoped(view === 'issues' ? '/github?filter=all' : '/github/prs?filter=all-prs')}'); dispatchEvent(new PopStateEvent('popstate'));
   })()`)
-  browser.waitForFunction(`document.querySelector('${BOARD_PICKER}') !== null`)
-  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.width = 'wide'`)
-  // One sample per animation frame of everything the refresh must not move.
+  browser.waitForFunction(`document.querySelector('[data-slot="gh-filter-toolbar"]') !== null && document.querySelector('[data-slot="gh-row"]') !== null`)
+  settleVisual(browser, '[data-route="github"]', { idle: true })
   browser.evaluate(`(() => {
     const seen = new Set();
     window.__geometry = seen;
     window.__geometrySamples = 0;
-    const box = (el, dx = 0) => { const r = el.getBoundingClientRect(); return [r.top, r.left + dx, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
+    const box = (el) => { const r = el.getBoundingClientRect(); return [r.top, r.left, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
     const tick = () => {
       const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
-      const picker = document.querySelector('${BOARD_PICKER}');
-      const list = document.querySelector('[data-slot="gh-list"]');
       const search = document.querySelector('[data-slot="gh-search"]');
-      if (toolbar && picker && list && search) seen.add(JSON.stringify({ toolbar: box(toolbar), picker: box(picker, ${NARROWS_SCROLL}), list: box(list), search: box(search) }));
+      const labels = document.querySelector('[data-slot="gh-label-filter"]');
+      const list = document.querySelector('[data-slot="gh-list"]');
+      if (toolbar && search && labels && list) seen.add(JSON.stringify({ toolbar: box(toolbar), search: box(search), labels: box(labels), listTop: Math.round(list.getBoundingClientRect().top * 10) / 10 }));
       window.__geometrySamples++;
       window.__geometryFrame = requestAnimationFrame(tick);
     };
     tick();
   })()`)
-  const status = `document.querySelector('[data-slot="gh-filter-toolbar"] [role="status"]')?.textContent ?? ''`
-  browser.click('[data-slot="gh-refresh"]')
-  browser.waitForFunction(`(${status}).includes('Refreshing project boards')`)
-  // The full text is one tap away and wraps instead of truncating; opening it must not move anything either.
-  clickInNarrows('[aria-label="Project board status"]')
-  const readPopover = `(() => {
-    const el = document.querySelector('[data-slot="gh-issue-status"]');
-    if (!el) return null;
-    const r = el.getBoundingClientRect(), style = getComputedStyle(el);
-    return { text: el.textContent, lines: Math.round(el.clientHeight / parseFloat(style.lineHeight)), clipped: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1, inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
-  })()`
-  const refreshingPopover = browser.waitForValue<{ text: string; lines: number; clipped: boolean; inside: boolean }>(readPopover, value => Boolean(value?.text.includes('Refreshing project boards')))
   browser.waitForFunction('window.__geometrySamples >= 3')
-  settleVisual(browser, '[data-slot="gh-filter-toolbar"]', { theme, width: 'wide' })
-  // The delayed /github/projects request must have reached the interceptor before it can be released.
-  browser.waitForFunction("typeof window.__finishProjects === 'function'")
-  browser.evaluate('window.__finishProjects()')
-  browser.waitForFunction(outcome === 'ready'
-    ? `!(${status}).includes('Refreshing project boards')`
-    : `(${status}).includes('rate limited')`)
-  if (outcome === 'ready') browser.waitForFunction(`document.activeElement?.matches('${BOARD_PICKER}')`)
-  settleVisual(browser, '[data-route="github"]', { theme, width: 'wide' })
-  const facts = browser.evaluate(`(() => {
-    cancelAnimationFrame(window.__geometryFrame);
-    const samples = [...window.__geometry].map(sample => JSON.parse(sample));
-    return {
-      distinct: samples.length,
-      toolbar: new Set(samples.map(s => s.toolbar)).size,
-      picker: new Set(samples.map(s => s.picker)).size,
-      list: new Set(samples.map(s => s.list)).size,
-      search: new Set(samples.map(s => s.search)).size,
-      pageOverflow: document.documentElement.scrollWidth > innerWidth,
-      pickerValue: document.querySelector('${BOARD_PICKER}').textContent.trim(),
-      rows: document.querySelectorAll('[data-slot="gh-row"]').length,
-      focusOnPicker: document.activeElement?.matches('${BOARD_PICKER}') === true,
-    };
-  })()`) as { distinct: number; toolbar: number; picker: number; list: number; search: number; pageOverflow: boolean; pickerValue: string; rows: number; focusOnPicker: boolean }
-  browser.screenshot(`${artifactsDir}/github-refresh-geometry-${width}-${theme}-${outcome}.png`, { viewport: true })
-  expect(facts).toMatchObject({ distinct: 1, toolbar: 1, picker: 1, list: 1, search: 1, pageOverflow: false })
-  expect(facts.rows).toBeGreaterThan(0)
-  // Success dismisses the open status popover; focus must land on a visible control, not <body>.
-  if (outcome === 'ready') expect(facts.focusOnPicker).toBe(true)
-  expect(refreshingPopover).toMatchObject({ clipped: false, inside: true })
-  if (width === 360) expect(refreshingPopover.lines).toBeGreaterThan(2)
-  if (outcome === 'unavailable') {
-    const unavailablePopover = browser.waitForValue<{ text: string; lines: number; clipped: boolean; inside: boolean }>(readPopover, value => Boolean(value?.text.includes('rate limited')))
-    expect(unavailablePopover).toMatchObject({ clipped: false, inside: true })
-    if (width === 360) expect(unavailablePopover.lines).toBeGreaterThan(2)
-  }
-  browser.setViewport(DESKTOP.width, DESKTOP.height)
-}, 90_000)
-
-// Review of #721: with NO cached boards the picker used to be sized by its option text, so
-// "Loading boards…" -> "Boards unavailable" (or long board names) moved the picker and search.
-it.each([{ width: 1440, height: 900 }, { width: 360, height: 640 }].flatMap(viewport => ['light', 'dark'].flatMap(theme => ['unavailable', 'long names'].map(outcome => ({ ...viewport, theme, outcome })))))('keeps filter geometry still without cached boards, settling as $outcome at $width / $theme (#721)', async ({ width, height, theme, outcome }) => {
-  expect(forgeAvailable).toBe(true)
-  const gh = await api<GithubPayload>('/api/v1/github')
-  const generation = '00000000-0000-4000-8000-000000000722'
-  const projects = [
-    { id: 'P1', title: 'Delivery roadmap for the entire platform engineering organisation', url: 'https://github.com/orgs/mock/projects/1' },
-    { id: 'P2', title: 'Q4', url: 'https://github.com/orgs/mock/projects/2' },
-  ]
-  const loading = { ...gh, projects: undefined, projectsState: 'refreshing', projectsGeneration: generation }
-  const settled = outcome === 'long names'
-    ? { generation, state: 'ready', projects, membership: {} }
-    : { generation, state: 'unavailable', reason: 'Project lookup failed.' }
-  browser.setViewport(width, height)
-  browser.goto(`${baseUrl}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
-  browser.evaluate(`(() => {
-    const nativeFetch = window.fetch;
-    window.fetch = (input, init) => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof Request ? input.url : String(input), location.href);
-      const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (url.pathname.endsWith('/github/projects')) return new Promise(resolve => { window.__finishProjects = () => resolve(json(${JSON.stringify(settled)})); });
-      if (url.pathname.endsWith('/github')) return Promise.resolve(json(${JSON.stringify(loading)}));
-      return nativeFetch(input, init);
-    };
-    history.pushState(null, '', '${scoped('/github?filter=all')}'); dispatchEvent(new PopStateEvent('popstate'));
-  })()`)
-  browser.waitForFunction(`document.querySelector('${BOARD_PICKER}') !== null`)
-  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.width = 'wide'`)
-  browser.evaluate(`(() => {
-    const seen = new Set();
-    window.__geometry = seen;
-    window.__geometrySamples = 0;
-    const box = (el, dx = 0) => { const r = el.getBoundingClientRect(); return [r.top, r.left + dx, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
-    const tick = () => {
-      const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
-      const picker = document.querySelector('${BOARD_PICKER}');
-      const list = document.querySelector('[data-slot="gh-list"]');
-      const search = document.querySelector('[data-slot="gh-search"]');
-      if (toolbar && picker && list && search) seen.add(JSON.stringify({ toolbar: box(toolbar), picker: box(picker, ${NARROWS_SCROLL}), list: box(list), search: box(search) }));
-      window.__geometrySamples++;
-      window.__geometryFrame = requestAnimationFrame(tick);
-    };
-    tick();
-  })()`)
-  browser.waitForFunction(`document.querySelector('${BOARD_PICKER}')?.textContent.includes('Loading boards') && window.__geometrySamples >= 3`)
-  settleVisual(browser, '[data-slot="gh-filter-toolbar"]', { theme, width: 'wide' })
-  // The delayed /github/projects request must have reached the interceptor before it can be released.
-  browser.waitForFunction("typeof window.__finishProjects === 'function'")
-  browser.evaluate('window.__finishProjects()')
-  // The board picker lists its boards only while open, so the closed trigger says which state
-  // settled: enabled on "All boards" once boards arrived, disabled on "Boards unavailable".
-  browser.waitForFunction(outcome === 'long names'
-    ? `(() => { const picker = document.querySelector('${BOARD_PICKER}'); return picker && !picker.disabled && picker.textContent.trim() === 'All boards'; })()`
-    : `(() => { const picker = document.querySelector('${BOARD_PICKER}'); return picker && picker.disabled && picker.textContent.trim() === 'Boards unavailable'; })()`)
-  settleVisual(browser, '[data-route="github"]', { theme, width: 'wide' })
-  const facts = browser.evaluate(`(() => {
-    cancelAnimationFrame(window.__geometryFrame);
-    const samples = [...window.__geometry].map(sample => JSON.parse(sample));
-    return {
-      distinct: samples.length,
-      pageOverflow: document.documentElement.scrollWidth > innerWidth,
-    };
-  })()`) as { distinct: number; pageOverflow: boolean }
-  browser.screenshot(`${artifactsDir}/github-no-boards-geometry-${width}-${theme}-${outcome.replace(' ', '-')}.png`, { viewport: true })
-  expect(facts).toEqual({ distinct: 1, pageOverflow: false })
-  if (outcome === 'long names') {
-    // The boards list only while the picker is open: the long name is offered there, and opening
-    // the list moves neither the picker nor the toolbar and search around it.
-    const boxes = `(() => {
-      const box = (selector, dx = 0) => { const r = document.querySelector(selector).getBoundingClientRect(); return [r.top, r.left + dx, r.width, r.height].map(n => Math.round(n * 10) / 10).join(','); };
-      return { toolbar: box('[data-slot="gh-filter-toolbar"]'), picker: box('${BOARD_PICKER}', ${NARROWS_SCROLL}), search: box('[data-slot="gh-search"]') };
-    })()`
-    const before = browser.evaluate(boxes) as { toolbar: string; picker: string; search: string }
-    clickInNarrows(BOARD_PICKER)
-    const open = browser.waitForStable<Record<string, unknown> | null>(`(() => {
-      if (!document.querySelector('[data-slot="select-item"][data-board="P1"]')?.textContent.includes('Delivery roadmap')) return null;
-      return { ...${boxes}, pageOverflow: document.documentElement.scrollWidth > innerWidth };
-    })()`, { holdMs: 200, matcher: (value) => value !== null })
-    expect(open).toEqual({ ...before, pageOverflow: false })
-    dismissWithEscape(browser, { content: '[data-slot="select-content"]', focus: BOARD_PICKER })
-  }
-  browser.setViewport(DESKTOP.width, DESKTOP.height)
-}, 90_000)
-
-// Review of #721: a CLOSED status button holding keyboard focus is hidden by success; focus must be
-// handed to a visible control before that, and focus that was elsewhere must stay where it was.
-it.each([1440, 360].flatMap(width => ['status button', 'search'].map(focus => ({ width, focus }))))('hands focus on from the closed status button but leaves other focus alone at $width ($focus) (#721)', async ({ width, focus }) => {
-  expect(forgeAvailable).toBe(true)
-  const gh = await api<GithubPayload>('/api/v1/github')
-  const generation = '00000000-0000-4000-8000-000000000723'
-  const projects = [{ id: 'P1', title: 'Delivery', url: 'https://github.com/orgs/mock/projects/1' }]
-  const base = { ...gh, projectsState: 'ready', projects, issues: gh.issues.map(issue => ({ ...issue, projectIds: ['P1'] })) }
-  const refreshing = { ...base, projectsState: 'refreshing', projectsGeneration: generation }
-  browser.setViewport(width, width === 360 ? 640 : 900)
-  browser.goto(`${baseUrl}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
-  browser.evaluate(`(() => {
-    const nativeFetch = window.fetch;
-    window.fetch = (input, init) => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof Request ? input.url : String(input), location.href);
-      const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (url.pathname.endsWith('/github/projects')) return new Promise(resolve => { window.__finishProjects = () => resolve(json(${JSON.stringify({ generation, state: 'ready', projects, membership: {} })})); });
-      if (url.pathname.endsWith('/github')) return Promise.resolve(json(url.searchParams.get('refresh') === '1' ? ${JSON.stringify(refreshing)} : ${JSON.stringify(base)}));
-      return nativeFetch(input, init);
-    };
-    history.pushState(null, '', '${scoped('/github?filter=all')}'); dispatchEvent(new PopStateEvent('popstate'));
-  })()`)
-  browser.waitForFunction(`document.querySelector('${BOARD_PICKER}') !== null`)
   browser.click('[data-slot="gh-refresh"]')
-  browser.waitForFunction(`document.querySelector('[data-slot="gh-filter-toolbar"] [role="status"]')?.textContent.includes('Refreshing project boards')`)
-  const target = focus === 'search' ? '[data-slot="gh-search"]' : '[aria-label="Project board status"]'
-  browser.evaluate(`document.querySelector('${target}').focus()`)
-  browser.waitForFunction(`document.activeElement?.matches('${target}')`)
-  // The delayed /github/projects request must have reached the interceptor before it can be released.
-  browser.waitForFunction("typeof window.__finishProjects === 'function'")
-  browser.evaluate('window.__finishProjects()')
-  browser.waitForFunction(`document.querySelector('${BOARD_PICKER}') && !document.querySelector('[data-slot="gh-filter-toolbar"] [role="status"]').textContent.includes('Refreshing')`)
-  const active = browser.waitForValue(`(() => { const a = document.activeElement; return { body: a === document.body, picker: a?.matches('${BOARD_PICKER}') === true, search: a?.matches('[data-slot="gh-search"]') === true }; })()`, (value: { body: boolean; picker: boolean; search: boolean }) => !value.body && (focus === 'search' ? value.search : value.picker))
-  expect(active).toEqual(focus === 'search' ? { body: false, picker: false, search: true } : { body: false, picker: true, search: false })
+  // The delayed refresh request must have reached the interceptor before it can be released.
+  browser.waitForFunction(`typeof window.__finishRefresh === 'function' && document.querySelector('[data-slot="gh-refresh"]').disabled === true`)
+  const during = browser.evaluate('window.__geometrySamples') as number
+  browser.waitForFunction(`window.__geometrySamples >= ${during + 3}`)
+  browser.evaluate('window.__finishRefresh()')
+  browser.waitForFunction(`document.querySelector('[data-slot="gh-refresh"]').disabled === false`)
+  const after = browser.evaluate('window.__geometrySamples') as number
+  browser.waitForFunction(`window.__geometrySamples >= ${after + 3}`)
+  const facts = browser.evaluate(`(() => {
+    cancelAnimationFrame(window.__geometryFrame);
+    const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
+    return {
+      samples: [...window.__geometry],
+      toolbarOverflow: toolbar.scrollWidth > toolbar.clientWidth,
+      pageOverflow: document.documentElement.scrollWidth > innerWidth,
+      rows: document.querySelectorAll('[data-slot="gh-row"]').length,
+    };
+  })()`) as { samples: string[]; toolbarOverflow: boolean; pageOverflow: boolean; rows: number }
+  browser.screenshot(`${artifactsDir}/github-refresh-geometry-${view}-${width}.png`, { viewport: true })
+  expect(facts.samples).toHaveLength(1)
+  expect(facts).toMatchObject({ toolbarOverflow: false, pageOverflow: false })
+  expect(facts.rows).toBeGreaterThan(0)
   browser.setViewport(DESKTOP.width, DESKTOP.height)
 }, 90_000)

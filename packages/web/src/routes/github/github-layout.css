@@ -49,10 +49,6 @@
 
 [data-slot='gh-merge-box'][data-conflicting='true'] h3 { color: var(--conflict); }
 [data-slot='gh-bypass-warning'] { color: var(--pending-strong); }
-@media (max-width: 767px) {
-  [data-route='github'] [data-slot='gh-tabs'] { gap: 12px; }
-  [data-route='github'] [data-slot='gh-filter-toolbar'] > div:first-child { width: 100%; flex-basis: auto; }
-}
 
 /* Desktop workspace header: full-bleed tab rule aligned to the 36px (md:px-9) page gutter,
    active tab underlined with --accent-text, and compact 34px filter toolbar controls. */

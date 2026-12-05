@@ -180,13 +180,15 @@ describe('Issues filters in the URL', () => {
     expect(numbers()).toEqual([])
   })
 
-  it('editing the assignee selection by hand leaves the assigned preset', async () => {
-    stub({ gh: { ...GITHUB, issues: GITHUB.issues.map((i) => i) } })
+  it('Assigned to me is a sidebar filter only: the list has no assignee control', async () => {
+    stub()
     renderAt('/github?filter=assigned')
     await waitFor(() => expect(numbers()).toEqual([1]))
-    fireEvent.click(screen.getByRole('button', { name: 'Assigned to me' }))
-    await waitFor(() => expect(where()).toBe('/github?filter=all'))
-    expect(numbers()).toEqual([1, 2, 3, 4])
+    expect(screen.queryByRole('button', { name: /Assign/ })).toBeNull()
+    // An `assignee` key in the URL is not a narrow: it changes nothing.
+    cleanup()
+    renderAt('/github?filter=all&assignee=bob')
+    await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
   })
 })
 
@@ -333,12 +335,13 @@ describe('filter list (#622)', () => {
 })
 
 describe('the phone filter screen and entry rules', () => {
-  it('clearing the filter preserves unrelated query keys', async () => {
+  it('Clear filters removes the narrows and keeps the sidebar filter and unrelated query keys', async () => {
     stub()
-    renderAt('/github?origin=direct&filter=assigned')
+    renderAt('/github?origin=direct&filter=assigned&q=issue')
     await waitFor(() => expect(numbers()).toEqual([1]))
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    await waitFor(() => expect(where()).toBe('/github?origin=direct&filter=all'))
+    await waitFor(() => expect(where()).toBe('/github?origin=direct&filter=assigned'))
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Clear filters' }).disabled).toBe(true)
   })
 
   it('bare /github on a phone is the filter screen; a row pushes the list with a way back', async () => {
@@ -357,22 +360,23 @@ describe('the phone filter screen and entry rules', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="github-filter-screen"]')).not.toBeNull())
   })
 
-  it('the phone list header holds the title and an icon Refresh; the narrows share one row', async () => {
+  it('the phone list header names the list and holds an icon Refresh; the search box and Labels share one line', async () => {
     setDesktop(false)
     stub()
-    renderAt('/github?filter=all')
+    renderAt('/github?filter=no-task')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
+    // The header is the one place that says which list is open; the filter screen changes it.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues · No task yet')
+    expect(document.querySelector('[data-slot="gh-tabs"]')).toBeNull()
     const refresh = screen.getByRole('button', { name: 'Refresh from GitHub' })
     expect(refresh.getAttribute('data-slot')).toBe('gh-refresh')
     expect(refresh.textContent).toBe('')
     expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
-    // The repository line stays under the title, and every narrow sits in the one scrolling row.
     expect(document.querySelector('[data-slot="gh-repo"]')).not.toBeNull()
-    const narrows = document.querySelector('[data-slot="gh-filter-narrows"]')!
-    expect(narrows.className).toContain('max-md:overflow-x-auto')
-    for (const slot of ['gh-label-filter', 'gh-assigned-me', 'gh-clear-filters']) {
-      expect(narrows.querySelector(`[data-slot="${slot}"]`)).not.toBeNull()
-    }
+    const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]')!
+    expect(toolbar.className).not.toContain('flex-wrap')
+    expect([...toolbar.querySelectorAll('input, button')].map((control) => control.getAttribute('data-slot')))
+      .toEqual(['gh-search', 'gh-label-filter', 'gh-clear-filters'])
   })
 
   it('an explicit filter bypasses the remembered-tab redirect, bare desktop /github keeps it', async () => {

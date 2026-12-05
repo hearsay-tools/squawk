@@ -35,7 +35,7 @@ export type GithubCrossStateSearch = ReturnType<typeof useGithubCrossStateSearch
 export function useGithubCrossStateSearch(
   view: GithubView,
   gh: GithubData | undefined,
-  { query, labelFilter, effectiveAssignees, activeProject }: GithubListFilters,
+  { query, labelFilter }: GithubListFilters,
   { openItems, narrow, filterGate }: GithubSidebarFilter,
 ) {
   const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS)
@@ -45,10 +45,8 @@ export function useGithubCrossStateSearch(
   // inputs can change the answer; unmemoized it re-filtered that set on every unrelated render,
   // doubling the filtering `items` below already does for the live query (#838).
   const localMatches = useMemo(
-    () => filterGithubItems(openItems, { query: debouncedQuery, labels: labelFilter, ...narrow,
-      ...(view === 'issues' ? { assignees: effectiveAssignees, projectId: activeProject } : {}),
-    }),
-    [openItems, debouncedQuery, labelFilter, view, effectiveAssignees, activeProject, narrow],
+    () => filterGithubItems(openItems, { query: debouncedQuery, labels: labelFilter, ...narrow }),
+    [openItems, debouncedQuery, labelFilter, narrow],
   )
   const querySettled = query.trim() === debouncedQuery.trim()
   // A blocked/loading sidebar filter cannot be applied, so the cross-state fallback is off with it:
@@ -56,7 +54,7 @@ export function useGithubCrossStateSearch(
   const searchWanted = gh?.available === true && !filterGate && querySettled && shouldSearchForge(debouncedQuery, localMatches)
   const forgeSearch = useGithubSearch(view === 'issues' ? 'issue' : 'pr', debouncedQuery, searchWanted)
 
-  const items = filterGithubItems(openItems, { query, labels: labelFilter, ...narrow, ...(view === 'issues' ? { assignees: effectiveAssignees, projectId: activeProject } : {}) })
+  const items = filterGithubItems(openItems, { query, labels: labelFilter, ...narrow })
   // Only the settled query may contribute rows, filter metadata or error states. Disabling the
   // query does not evict its cached data, so never render data solely because it is available.
   const searchPayload = searchWanted && forgeSearch.data?.available ? forgeSearch.data : null
@@ -66,11 +64,9 @@ export function useGithubCrossStateSearch(
   // query text, so without this an open item could occupy both lists at once (#856). "Found on
   // GitHub" only ever means "past the open list", so an overlap is never information.
   const listedNumbers = new Set(items.map((item) => item.number))
-  const metadataFailure = searchMetadataFailure(view, searchPayload, activeProject, effectiveAssignees)
+  const metadataFailure = searchMetadataFailure(searchPayload, narrow.assignees)
   const searchHits = searchPayload && !metadataFailure
-    ? filterGithubItems(searchPayload.items, { labels: labelFilter, ...narrow,
-        ...(view === 'issues' ? { assignees: effectiveAssignees, projectId: activeProject } : {}),
-      }).filter(
+    ? filterGithubItems(searchPayload.items, { labels: labelFilter, ...narrow }).filter(
         (item) => !listedNumbers.has(item.number),
       )
     : []
@@ -80,20 +76,11 @@ export function useGithubCrossStateSearch(
   }
 }
 
-/** Why the search hits cannot be narrowed by the issue filters: the hits lack the board or the
- *  assignee data that the active narrow reads. */
-function searchMetadataFailure(
-  view: GithubView,
-  searchPayload: GithubSearchData | null,
-  activeProject: string,
-  effectiveAssignees: readonly string[],
-): string | null {
-  return view === 'issues' && searchPayload
-    ? activeProject && searchPayload.items.some(item => item.projectIds === undefined)
-      ? searchPayload.projectsReason ?? 'Project board data is incomplete. Refresh to try again.'
-      : effectiveAssignees.length && searchPayload.items.some(item => item.assignees === undefined)
-        ? 'Assignee data is incomplete. Refresh to try again.'
-        : null
+/** Why the search hits cannot be narrowed by "Assigned to me": a hit lacks the assignee data
+ *  that the filter reads. */
+function searchMetadataFailure(searchPayload: GithubSearchData | null, assignees: readonly string[] | undefined): string | null {
+  return assignees?.length && searchPayload?.items.some(item => item.assignees === undefined)
+    ? 'Assignee data is incomplete. Refresh to try again.'
     : null
 }
 
