@@ -26,7 +26,9 @@ export function pageShellDensity(count: number, sparseLimit = 3): PageShellDensi
 export interface PageShellHeaderProps {
   /** Primary page heading rendered in the single `<h1>`. */
   title: ReactNode
-  /** Optional scope qualifier rendered inline after `·` inside `<h1>`. */
+  /** Optional scope qualifier: the one header scope grammar, `Title · scope`. PageShell renders
+   *  the separator and the muted, regular-weight style inside the `<h1>`; callers pass only the
+   *  words (hearsay-tools/squawk#4948). */
   scope?: ReactNode
   /** Optional muted subtitle rendered below `<h1>`. */
   subtitle?: ReactNode
@@ -38,10 +40,13 @@ export interface PageShellHeaderProps {
   secondaryActions?: ReactNode
   /** Optional custom slot name on the outer header wrapper for existing route-specific selectors. */
   headerSlot?: string
-  /** Optional `data-slot` on the inline scope `<span>` (defaults to `page-header-scope`). */
+  /** Optional `data-slot` on the scope suffix `<span>` (defaults to `page-header-scope`); every
+   *  suffix also carries `data-page-header-scope`. */
   scopeSlot?: string
   /** Optional `data-slot` on the subtitle `<p>` (defaults to `page-header-subtitle`). */
   subtitleSlot?: string
+  /** Hide the scope suffix on mobile (`< md`), where the top bar already names the scope. */
+  hideScopeOnMobile?: boolean
   /** Hide subtitle on mobile (`< md`), matching compact task/composer mobile headers when needed. */
   hideSubtitleOnMobile?: boolean
   /** On mobile (`< md`), give the action area its own full-width row under the title, so a row of
@@ -115,6 +120,7 @@ function PageShellHeader({
   scopeSlot = 'page-header-scope',
   subtitleSlot = 'page-header-subtitle',
   hideSubtitleOnMobile = false,
+  hideScopeOnMobile = false,
   fullWidthActionsOnMobile = false,
   headerExtra,
   headerRef,
@@ -136,7 +142,11 @@ function PageShellHeader({
               {scope ? (
                 <>
                   {' '}
-                  <span data-slot={scopeSlot} className="font-normal text-muted-foreground">
+                  <span
+                    data-slot={scopeSlot}
+                    data-page-header-scope=""
+                    className={cn('font-normal text-muted-foreground', hideScopeOnMobile && 'max-md:hidden')}
+                  >
                     · {scope}
                   </span>
                 </>
@@ -235,7 +245,7 @@ export function PageShell({
 
 type NamedTemplateProps = Omit<PageShellProps, 'template'>
 
-/** Named `Table` shell template (`max-w: 84rem`) for Tasks, All tasks, GitHub, Skills, Automations, Git lists. */
+/** Named `Table` shell template (`max-w: 84rem`) for Tasks, All tasks, GitHub, Skills, Automations, Git lists, the 404. */
 export function TablePage(props: NamedTemplateProps) {
   return <PageShell template="Table" {...props} />
 }
@@ -245,7 +255,7 @@ export function SplitPage(props: NamedTemplateProps) {
   return <PageShell template="Split" {...props} />
 }
 
-/** Named `Reading` shell template (`max-w: var(--measure)`) for Task sessions, Automation logs, Archived records, fallbacks. */
+/** Named `Reading` shell template (`max-w: var(--measure)`) for Task sessions, Automation logs, Archived records. */
 export function ReadingPage(props: NamedTemplateProps) {
   return <PageShell template="Reading" {...props} />
 }

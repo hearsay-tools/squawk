@@ -51,52 +51,41 @@ function navComponents(scope: SettingsScope) {
 }
 
 /**
- * The Settings main header (board "Main header"): one line, "<Section> · <project>" — or
- * "· every project" in the global area, the same scope words the sidebar's group labels use.
- * Desktop only; below `md` the route keeps its own "Project settings"/"Global settings" title.
- * One h1 carries both so the page keeps a single heading; `display:none` drops the other
- * from the accessible name.
+ * The Settings main header (board "Main header"): one line in the shared page-header grammar,
+ * "<title> · <project>" — or "· every project" in the global area, the same scope words the
+ * sidebar's group labels use. PageShell renders the scope suffix, as on every other page
+ * (hearsay-tools/squawk#4948). Desktop titles the page with the section; below `md` the title is
+ * the area, "Settings", because the section picker right under it names the section. One h1
+ * carries both titles so the page keeps a single heading; `display:none` drops the other from
+ * the accessible name.
  */
 function useSettingsHeaderProps({
   scope,
   title,
-  mobileTitle,
   description,
 }: {
   scope: SettingsScope
   title: string
-  mobileTitle: string
   description?: string | undefined
 }): PageShellHeaderProps {
   const projectName = useActiveProjectIdentity().name
-  const where = scope === 'global' ? 'every project' : (projectName ?? 'this project')
   return {
     headerSlot: 'settings-main-header',
     title: (
       <>
-        <span className="md:hidden">{mobileTitle}</span>
-        <span className="max-md:hidden">
-          {title}{' '}
-          <span data-slot="page-header-scope" className="font-normal text-soft-foreground">
-            · {where}
-          </span>
-        </span>
+        <span className="md:hidden">Settings</span>
+        <span className="max-md:hidden">{title}</span>
       </>
     ),
+    scope: scope === 'global' ? 'every project' : (projectName ?? 'this project'),
     subtitle: description,
     hideSubtitleOnMobile: true,
-    headerExtra: (
-      <>
-        <span data-slot="settings-mobile-scope" className="mt-1 text-[13px] text-muted-foreground md:hidden">
-          {scope === 'global' ? 'Applies to every project' : where}
+    headerExtra:
+      scope === 'global' ? (
+        <span data-slot="settings-scope-chip" className="sr-only">
+          Global settings
         </span>
-        {scope === 'global' ? (
-          <span data-slot="settings-scope-chip" className="sr-only">
-            Global settings
-          </span>
-        ) : null}
-      </>
-    ),
+      ) : null,
   }
 }
 
@@ -139,7 +128,6 @@ export function SettingsSectionRoute({
     scope,
     title: section.title,
     description: section.description,
-    mobileTitle: scope === 'global' ? 'Global settings' : 'Project settings',
   })
   // Every section, Agent config's file editor too, uses the Form template, so all settings
   // cards share one width.
@@ -181,7 +169,6 @@ export function SettingsIndexRoute() {
   const header = useSettingsHeaderProps({
     scope: 'project',
     title: 'General',
-    mobileTitle: 'Project settings',
   })
   const projectId = useActiveProjectId()
   return (
