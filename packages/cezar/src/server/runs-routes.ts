@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import type { ArchivedRunsResponse, TaskRemoveResult } from '@open-mercato/cezar-contract';
+import type { ArchivedRunsResponse } from '@open-mercato/cezar-contract';
 import { providerForActiveRun } from '@open-mercato/cezar-contract/active-provider';
 import { artifactParamsSchema, fileLinkQuerySchema } from '@open-mercato/cezar-contract/artifacts';
 import { runRelationshipsSchema, workerDestroyRequestSchema, workerEmptyRequestSchema } from '@open-mercato/cezar-contract/delegation';
@@ -56,11 +56,9 @@ import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
 import { readPublicTaskResult } from '../runs/task-result-builder.ts';
-import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
-import { supervisorIdOf } from '../runs/task-rights.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { createDraftPr } from './draft-pr.ts';
@@ -100,6 +98,7 @@ import {
   cancelTaskActorRun,
   continueTaskActorRun,
   destroyWorkerForOperator,
+  getTaskActorChanges,
   getTaskActorDiff,
   getTaskActorHistoryContext,
   getTaskActorResult,
@@ -116,6 +115,7 @@ import {
   checkOperatorContinueGates,
   checkOperatorQueuedMessageBounds,
   createCleanupResolver,
+  deleteOperatorRun,
   FILE_TYPES,
   foldedLength,
   handoffEnv,
@@ -689,14 +689,27 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       },
     )
 
-    .post('/runs/:id/result/acknowledge', paramZodValidator(taskResultParamsSchema), async (c) => {
-      if (!isTaskActor(c.get('actor'))) {
-        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
-      }
-      try {
-        return c.json(await acknowledgeTaskActorResult(c.get('project'), c.get('caller')!, c.req.valid('param').id), 200);
-      } catch (error) { return taskFailure(c, error); }
-    })
+    .post(
+      '/runs/:id/result/acknowledge',
+      paramZodValidator(taskResultParamsSchema),
+      queryZodValidator(taskResultQuerySchema),
+      async (c) => {
+        if (!isTaskActor(c.get('actor'))) {
+          return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+        }
+        try {
+          return c.json(
+            await acknowledgeTaskActorResult(
+              c.get('project'),
+              c.get('caller')!,
+              c.req.valid('param').id,
+              c.req.valid('query'),
+            ),
+            200,
+          );
+        } catch (error) { return taskFailure(c, error); }
+      },
+    )
 
     .get(
       '/runs/:id/summary',
@@ -729,7 +742,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     .get('/runs/:id/changes', async (c) => {
-      const checkout = runCheckout(c.get('project'), c.req.param('id'), 'read', { directory: 'working-directory' });
+      const project = c.get('project');
+      const id = c.req.param('id');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.json(await getTaskActorChanges(project, c.get('caller')!, id)); }
+        catch (error) { return taskFailure(c, error); }
+      }
+      const checkout = runCheckout(project, id, 'read', { directory: 'working-directory' });
       if ('body' in checkout) return c.json(checkout.body, checkout.status);
       const { run, directory: workingDirectory } = checkout;
       const result = await collectChanges(workingDirectory, run.baseBranch ?? 'HEAD', {
@@ -963,37 +982,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return removed.status === 200 ? c.json(removed.body, 200) : c.json(removed.body, 409);
         } catch (error) { return taskFailure(c, error); }
       }
-      const fallbackError = project.store.retention.fallbackDeleteError(id, 'record');
-      if (fallbackError) return c.json({ error: fallbackError }, 409);
-      const checkout = admitOperatorRemoval(project, id, 'record');
-      if ('status' in checkout) return c.json(checkout.body, checkout.status);
-      const { run, release } = checkout;
-      try {
-        let teardownWarning: string | undefined;
-        let removedWorktree = false;
-        if (run.delegation?.role !== 'worker') {
-          const outcome = await removeOperatorWorkspace(project, id, home, previewHost, {
-            captureResult: false, recordSurvives: false, skipRecordUpdate: true, discardWork: discardParam ?? true,
-          });
-          if (outcome.state !== 'complete') {
-            return c.json({ error: outcome.error ?? 'worktree cleanup incomplete — retry deletion' }, 409);
-          }
-          teardownWarning = outcome.teardownWarning;
-          removedWorktree = Boolean(run.worktreePath) || run.workspace?.kind === 'owned';
-        }
-        if (supervisorIdOf(run) !== undefined) project.manager.retirePendingQuestionNotice?.(id);
-        if (!project.store.retention.deleteRun(id)) {
-          return c.json({ error: 'history cleanup incomplete — retry deletion' }, 409);
-        }
-        await deletePlainWorkspaceReceipts(project.root, run);
-        const body: TaskRemoveResult = {
-          id,
-          state: 'complete',
-          removedWorktree,
-          removedHistory: true,
-          ...(teardownWarning ? { teardownWarning } : {}),
-        };
-        return c.json(body, 200);
-      } finally { release(); }
+      const deleted = await deleteOperatorRun(project, id, discardParam ?? true, home, previewHost);
+      return deleted.status === 200 ? c.json(deleted.body, 200) : c.json(deleted.body, deleted.status);
     });
 }

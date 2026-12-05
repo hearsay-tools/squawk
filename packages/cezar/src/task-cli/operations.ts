@@ -440,71 +440,9 @@ export interface GetTaskDiffInput {
   signal?: AbortSignal | undefined;
 }
 
-interface DiffStatFile {
-  path: string;
-  status: string;
-  adds: number;
-  dels: number;
-}
-
-function stripDiffPrefix(raw: string, prefix: 'a/' | 'b/'): string {
-  const unquoted = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
-  return unquoted.startsWith(prefix) ? unquoted.slice(prefix.length) : unquoted;
-}
-
-function parseDiffHeaderPath(line: string): string {
-  const rest = line.slice('diff --git '.length);
-  const split = rest.indexOf(' b/');
-  return split >= 0 ? stripDiffPrefix(rest.slice(split + 1), 'b/') : stripDiffPrefix(rest, 'a/');
-}
-
-function formatDiffStatSummary(files: readonly DiffStatFile[]): string {
-  if (files.length === 0) return '';
-  const totalAdds = files.reduce((sum, file) => sum + file.adds, 0);
-  const totalDels = files.reduce((sum, file) => sum + file.dels, 0);
-  const parts = [`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`];
-  if (totalAdds > 0) parts.push(`${totalAdds} ${totalAdds === 1 ? 'insertion' : 'insertions'}(+)`);
-  if (totalDels > 0) parts.push(`${totalDels} ${totalDels === 1 ? 'deletion' : 'deletions'}(-)`);
-  return parts.join(', ');
-}
-
-function parseUnifiedDiffSection(lines: readonly string[]): DiffStatFile {
-  let path = parseDiffHeaderPath(lines[0]!);
-  let status = 'M';
-  let adds = 0;
-  let dels = 0;
-  let inHunk = false;
-  for (let i = 1; i < lines.length; i += 1) {
-    const line = lines[i]!;
-    if (line.startsWith('@@ ')) { inHunk = true; continue; }
-    if (!inHunk) {
-      if (line.startsWith('new file mode ')) status = 'A';
-      else if (line.startsWith('deleted file mode ')) status = 'D';
-      else if (line.startsWith('rename to ')) { status = 'R'; path = line.slice('rename to '.length); }
-      else if (line.startsWith('+++ ') && line !== '+++ /dev/null') path = stripDiffPrefix(line.slice(4), 'b/');
-      else if (line.startsWith('--- ') && line !== '--- /dev/null' && status === 'D') path = stripDiffPrefix(line.slice(4), 'a/');
-      continue;
-    }
-    if (line.startsWith('+')) adds += 1;
-    else if (line.startsWith('-')) dels += 1;
-  }
-  return { path, status, adds, dels };
-}
-
-function summarizeUnifiedDiff(diff: string): { stat: string; files: DiffStatFile[] } {
-  if (!diff.trim()) return { stat: '', files: [] };
-  const sections: string[][] = [];
-  for (const line of diff.split('\n')) {
-    if (line.startsWith('diff --git ')) sections.push([line]);
-    else if (sections.length > 0) sections[sections.length - 1]!.push(line);
-  }
-  const files = sections.map(parseUnifiedDiffSection);
-  return { stat: formatDiffStatSummary(files), files };
-}
-
 export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Promise<Record<string, unknown>> {
   const path = `/runs/${encodeURIComponent(input.id)}`;
-  if (input.stat && cockpit.actor !== 'task') {
+  if (input.stat) {
     const result = await request(cockpit, `${path}/changes`, { signal: input.signal });
     if (result.status !== 200) refuse(result);
     const changes = changesPayloadSchema.safeParse(result.data);
@@ -518,9 +456,6 @@ export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Pr
   const result = await request(cockpit, `${path}/diff`, { signal: input.signal });
   if (result.status !== 200) refuse(result);
   if (typeof result.data !== 'string') invalidResponse('diff');
-  if (input.stat) {
-    return { id: input.id, ...summarizeUnifiedDiff(result.data) };
-  }
   if (input.maxChars === undefined) return { id: input.id, diff: result.data };
   const truncated = result.data.length > input.maxChars;
   return {
@@ -555,17 +490,24 @@ async function fetchTaskResult(cockpit: Cockpit, input: GetTaskResultInput): Pro
   return parsed.success ? parsed.data : invalidResponse('result');
 }
 
+export interface AcknowledgeTaskResultOptions {
+  includeDiff?: boolean | undefined;
+  maxChars?: number | undefined;
+  signal?: AbortSignal | undefined;
+}
+
 export async function acknowledgeTaskResult(
   cockpit: Cockpit,
   id: string,
-  signal?: AbortSignal,
+  options: AcknowledgeTaskResultOptions = {},
 ): Promise<TaskResultAcknowledgeResponse> {
   if (!taskResultIdSchema.safeParse(id).success) {
     throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${id}'` });
   }
-  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/result/acknowledge`, {
+  const query = taskResultQuery({ id, includeDiff: options.includeDiff, maxChars: options.maxChars });
+  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/result/acknowledge${query}`, {
     method: 'POST',
-    signal,
+    signal: options.signal,
   });
   if (result.status !== 200) refuse(result);
   const parsed = taskResultAcknowledgeResponseSchema.safeParse(result.data);
@@ -580,16 +522,15 @@ export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput)
     throw new TaskCliError(64, { code: 'invalid_input', error: `maxChars must be an integer from 1 to ${TASK_RESULT_DIFF_MAX_CHARS}` });
   }
   if (cockpit.actor !== 'task') return fetchTaskResult(cockpit, input);
-  // Task actor: post /result/acknowledge first so an orphaned worker settles and any settled
-  // revision is acknowledged atomically, returning the exact revision that was acknowledged.
-  const ack = await acknowledgeTaskResult(cockpit, input.id, input.signal);
-  if (!input.includeDiff) return ack.result;
-  const withDiff = await fetchTaskResult(cockpit, input);
-  const sameObservation = withDiff.revision === ack.result.revision
-    && withDiff.status === ack.result.status
-    && withDiff.settled === ack.result.settled
-    && withDiff.outcome === ack.result.outcome;
-  return sameObservation ? { ...ack.result, diff: withDiff.diff } : ack.result;
+  // Task actor: one POST /result/acknowledge settles any orphaned worker, commits the snapshot
+  // (plus workerAcknowledgements when settled), and projects the requested diff from that same
+  // committed snapshot on the server.
+  const ack = await acknowledgeTaskResult(cockpit, input.id, {
+    includeDiff: input.includeDiff,
+    maxChars: input.maxChars,
+    signal: input.signal,
+  });
+  return ack.result;
 }
 
 export interface GetTaskSummaryInput {
