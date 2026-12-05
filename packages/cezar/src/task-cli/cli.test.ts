@@ -812,7 +812,7 @@ describe('cez task', () => {
       expect(discoveries).toBe(0);
     });
 
-    it('settles an orphaned worker whose processes died after recovery when the supervisor runs hsq task result (#469)', async () => {
+    it('settles an orphaned worker whose processes died after recovery when the supervisor runs hsq task result', async () => {
       const session = await startSessionFixture({ realManager: true });
       const lines: string[] = [];
       const runInSession = (argv: string[]) => runTaskCommand(argv, session.env, { stdout: (line) => lines.push(line) });

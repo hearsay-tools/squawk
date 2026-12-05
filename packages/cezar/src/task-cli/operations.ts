@@ -517,7 +517,7 @@ export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput)
   if (cockpit.actor !== 'task') return initial;
   // Task actor: always post /result/acknowledge so a settled direct child records
   // workerAcknowledgements (Decision 1 Read) AND an orphaned child whose processes died after
-  // recovery settles before returning (#469; acknowledge commits only when settled).
+  // recovery settles before returning (acknowledge settles orphans and commits only when settled).
   const ack = await acknowledgeTaskResult(cockpit, input.id, input.signal);
   if (!initial.settled && ack.result.settled) {
     return input.includeDiff ? fetchTaskResult(cockpit, input) : ack.result;
