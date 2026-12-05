@@ -135,7 +135,12 @@ describe('task thread', () => {
     const resting = browser.waitForValue(probe, (v) => v !== null) as Probe
     expect(resting).toMatchObject({ stackFits: true, titleVisible: true, pencil: false })
     browser.click('[data-slot="mobile-top-bar"] [aria-label="Run actions"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-action="rename-task"]') !== null`)
+    // The menu is a bottom sheet (hearsay-tools/squawk#4962): a click reaches its rows once it has slid in.
+    browser.waitForFunction(`(() => {
+      const sheet = document.querySelector('[data-slot="run-actions-sheet"]')
+      if (!sheet?.querySelector('[data-action="rename-task"]') || sheet.getAnimations().some(a => a.playState === 'running')) return false
+      return Math.abs(sheet.getBoundingClientRect().bottom - innerHeight) < 1
+    })()`)
     browser.click('[data-slot="run-actions-menu"] [data-action="rename-task"]')
     // The popover animates in (zoom/slide): sample only once the geometry has held still.
     const editing = browser.waitForStable<Probe | null>(probe, { holdMs: 400, matcher: (v) => v?.input !== undefined }) as Probe

@@ -78,7 +78,14 @@ const openPhoneMenu = (id: string) => {
   browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(kebab)}) !== null`)
   browser.click(kebab)
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(menuHandoff)}) !== null`)
+  // The phone menu is a bottom sheet that slides in: its rows are below the viewport, and a
+  // click cannot reach them, until the slide ends.
+  browser.waitForFunction(`(() => {
+    const el = document.querySelector(${JSON.stringify(menuHandoff)});
+    const sheet = el?.closest('[data-slot="run-actions-sheet"]');
+    if (!sheet || sheet.getAnimations().some(a => a.playState === 'running')) return false;
+    return Math.abs(sheet.getBoundingClientRect().bottom - window.innerHeight) < 1;
+  })()`)
 }
 
 /** Screenshots are evidence of the settled UI, so they wait out Radix's open/close animations.
