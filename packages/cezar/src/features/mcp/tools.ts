@@ -26,6 +26,7 @@ import {
   listAllProjectsTasks,
   listProjects,
   listTasks,
+  removeTask,
   resolveProjectCockpit,
   sendTaskMessage,
   startTask,
@@ -70,6 +71,7 @@ const taskStartInputSchema = z.object({
   effort: nonEmptyString.optional(),
   autonomous: z.boolean().optional(),
   worktree: z.boolean().optional(),
+  workspace: z.enum(['owned', 'project']).optional(),
   allowWorkers: z.boolean().optional(),
   allowMessaging: z.boolean().optional(),
   archiveWhenDone: z.boolean().optional(),
@@ -81,7 +83,14 @@ const taskSendInputSchema = z.object({
   id: nonEmptyString,
   text: boundedText,
   resume: z.boolean().optional(),
-}).strict();
+  askSeq: z.number().int().nonnegative().optional(),
+  model: nonEmptyString.optional(),
+  effort: nonEmptyString.optional(),
+}).strict().superRefine((args, ctx) => {
+  if ((args.model !== undefined || args.effort !== undefined) && !args.resume) {
+    ctx.addIssue({ code: 'custom', message: 'model and effort require resume: true', path: ['resume'] });
+  }
+});
 
 const taskStatusInputSchema = z.object({
   project: nonEmptyString,
@@ -130,6 +139,12 @@ const taskWaitInputSchema = z.object({
 const taskIdInputSchema = z.object({
   project: nonEmptyString,
   id: nonEmptyString,
+}).strict();
+
+const taskRemoveInputSchema = z.object({
+  project: nonEmptyString,
+  id: nonEmptyString,
+  discardWork: z.boolean().optional(),
 }).strict();
 
 const taskListInputSchema = z.object({
@@ -204,6 +219,7 @@ async function invokeTaskStart(rawArgs: unknown, ctx: ToolCallContext) {
     effort: args.effort,
     autonomous: args.autonomous,
     worktree: args.worktree,
+    workspace: args.workspace,
     allowWorkers: args.allowWorkers,
     allowMessaging: args.allowMessaging,
     archiveWhenDone: args.archiveWhenDone,
@@ -281,6 +297,7 @@ const TOOLS: readonly ToolEntry[] = [
           effort: { type: 'string', minLength: 1, description: 'Reasoning effort override.' },
           autonomous: { type: 'boolean', description: 'Run without parking for interactive input.' },
           worktree: { type: 'boolean', description: 'Run in an isolated git worktree (default true).' },
+          workspace: { type: 'string', enum: ['owned', 'project'], description: 'Workspace mode: "owned" (isolated git worktree, default) or "project" (repo working tree).' },
           allowWorkers: { type: 'boolean', description: 'Allow the task to spawn Squawk workers.' },
           allowMessaging: { type: 'boolean', description: 'Allow peer-task messaging.' },
           archiveWhenDone: { type: 'boolean', description: 'Archive automatically after Done.' },
@@ -303,6 +320,9 @@ const TOOLS: readonly ToolEntry[] = [
           id: TASK_ID_PROP,
           text: { type: 'string', minLength: 1, maxLength: TASK_TEXT_MAX_CHARS, description: 'Message or answer text.' },
           resume: { type: 'boolean', description: 'Reopen a closed/settled session with this text (default false).' },
+          askSeq: { type: 'integer', minimum: 0, description: 'Pending question sequence number to answer (returns stale_question if no longer open).' },
+          model: { type: 'string', minLength: 1, description: 'Model override when reopening with resume: true.' },
+          effort: { type: 'string', minLength: 1, description: 'Reasoning effort override when reopening with resume: true.' },
         },
       },
     },
@@ -314,6 +334,9 @@ const TOOLS: readonly ToolEntry[] = [
         id: args.id,
         text: args.text,
         resume: args.resume ?? false,
+        askSeq: args.askSeq,
+        model: args.model,
+        effort: args.effort,
         signal: ctx.signal,
       }, { closedHintStyle: 'mcp' });
       return {
@@ -505,6 +528,33 @@ const TOOLS: readonly ToolEntry[] = [
     },
   },
   idActionTool('task_stop', 'Cancel a running or queued task.', (cockpit, id, signal) => stopTask(cockpit, id, signal)),
+  {
+    definition: {
+      name: 'task_remove',
+      description: 'Remove a task, deleting its worktree and history (discardWork defaults to true for operators). Returns TaskRemoveResult.',
+      inputSchema: {
+        type: 'object',
+        required: ['project', 'id'],
+        additionalProperties: false,
+        properties: {
+          project: PROJECT_PROP,
+          id: TASK_ID_PROP,
+          discardWork: { type: 'boolean', description: 'Discard uncommitted changes and unlanded commits (default true for operators).' },
+        },
+      },
+    },
+    invoke: async (rawArgs, ctx) => {
+      const args = taskRemoveInputSchema.parse(rawArgs ?? {});
+      assertAllowedProject(args.project, ctx);
+      const cockpit = await resolveProjectCockpit(ctx.origin, args.project, { fetch: ctx.fetch, signal: ctx.signal });
+      const result = await removeTask(cockpit, {
+        id: args.id,
+        discardWork: args.discardWork ?? true,
+        signal: ctx.signal,
+      });
+      return { project: cockpit.projectId, ...result };
+    },
+  },
   idActionTool('task_finish', 'Close a waiting task session as done.', (cockpit, id, signal) => finishTask(cockpit, id, signal)),
   idActionTool('task_archive', 'Archive a task to hide it from default listings.', (cockpit, id, signal) => archiveTask(cockpit, id, true, signal)),
   {

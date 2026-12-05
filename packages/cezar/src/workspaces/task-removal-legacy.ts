@@ -4,6 +4,7 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { TaskWorkspaceRemovalMode, WorkerDestroyResult } from '@open-mercato/cezar-contract';
+import { retainingRef } from '../branch-keepers.ts';
 import { branchesInUse, ownedCleanupProtection } from '../git-worktree.ts';
 import { withWorktreeMutation } from '../git-worktree-lock.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
@@ -143,6 +144,13 @@ async function branchRefSha(repoRoot: string, branch: string): Promise<string | 
   return sha || undefined;
 }
 
+export async function legacyBranchWorkBlocker(repoRoot: string, branch: string): Promise<string | undefined> {
+  const sha = await branchRefSha(repoRoot, branch);
+  if (!sha) return undefined;
+  const witness = await retainingRef(args => workspaceGit(repoRoot, args), sha, new Set([`refs/heads/${branch}`]));
+  return witness ? undefined : `Branch ${branch} has unlanded commits not kept by another branch`;
+}
+
 const LEGACY_BRANCH_GIT_TIMEOUT_MS = 30_000;
 
 async function pruneAndDeleteLegacyBranch(
@@ -150,6 +158,7 @@ async function pruneAndDeleteLegacyBranch(
   branch: string | undefined,
   pruneWorktrees: boolean,
   assertCurrent?: () => void,
+  requireRetainingRef = false,
 ): Promise<string | undefined> {
   if (!pruneWorktrees && !branch) return undefined;
   return withWorktreeMutation(repoRoot, async mutationGit => {
@@ -170,6 +179,22 @@ async function pruneAndDeleteLegacyBranch(
     const inUse = await branchesInUse(args => mutationGit(repoRoot, args, LEGACY_BRANCH_GIT_TIMEOUT_MS));
     if (!inUse) return `branch ${branch} checkout state could not be verified`;
     if (inUse.has(branch)) return `branch ${branch} is checked out or reserved by another worktree`;
+    if (requireRetainingRef) {
+      const witness = await retainingRef(
+        args => mutationGit(repoRoot, args, LEGACY_BRANCH_GIT_TIMEOUT_MS),
+        sha,
+        new Set([ref]),
+      );
+      if (!witness) return `branch ${branch} has unlanded commits not kept by another branch`;
+      assertCurrent?.();
+      const del = await mutationGit(
+        repoRoot,
+        ['--no-replace-objects', 'update-ref', '--no-deref', '--stdin'],
+        LEGACY_BRANCH_GIT_TIMEOUT_MS,
+        `verify ${witness.ref} ${witness.sha}\ndelete ${ref} ${sha}\n`,
+      );
+      return del.ok ? undefined : `branch ${branch} has unlanded commits not kept by another branch`;
+    }
     assertCurrent?.();
     const del = await mutationGit(repoRoot, ['--no-replace-objects', 'update-ref', '--no-deref', '-d', ref, sha], LEGACY_BRANCH_GIT_TIMEOUT_MS);
     return del.ok ? undefined : `branch ${branch} could not be deleted`;
@@ -224,6 +249,39 @@ async function verifyLegacyOutcome(
   return { runId, state: 'complete', remaining: [], deleted };
 }
 
+async function removeLegacyWorktreeAndBranch(
+  repoRoot: string,
+  runId: string,
+  target: LegacyRemovalTarget,
+  options: LegacyRemovalOptions,
+  removeBranch: boolean,
+  pathAbsent: boolean,
+  assertCurrent?: () => void,
+): Promise<string | undefined> {
+  const preserveWork = !options.discardWork;
+  const branch = removeBranch ? target.branch : undefined;
+  if (target.path && !pathAbsent) {
+    await releaseThenRemoveWorktree(
+      { previewHost: options.previewHost },
+      runId,
+      repoRoot,
+      target.path,
+      preserveWork ? undefined : branch,
+      {
+        ...(options.mode === 'reclaim' ? { reclaimOwnedDirectory: true } : {}),
+        ...(preserveWork ? { onlyClean: true } : {}),
+        ...(assertCurrent ? { assertCurrent } : {}),
+      },
+    );
+    if (preserveWork && branch && isPathAbsent(target.path)) {
+      return pruneAndDeleteLegacyBranch(repoRoot, branch, false, assertCurrent, true);
+    }
+    return undefined;
+  }
+  if (target.path) await options.previewHost?.release(runId).catch(() => undefined);
+  return pruneAndDeleteLegacyBranch(repoRoot, branch, Boolean(target.path), assertCurrent, preserveWork);
+}
+
 export async function removeLegacyOwned(
   repoRoot: string,
   runId: string,
@@ -243,27 +301,11 @@ export async function removeLegacyOwned(
   } else {
     const blocked = await checkLegacyProtection(repoRoot, runId, target, options, removeBranch, resources);
     if (blocked) return blocked;
-    if (target.path && !pathAbsent) {
-      await releaseThenRemoveWorktree(
-        { previewHost: options.previewHost },
-        runId,
-        repoRoot,
-        target.path,
-        removeBranch ? target.branch : undefined,
-        {
-          ...(options.mode === 'reclaim' ? { reclaimOwnedDirectory: true, onlyClean: !options.discardWork } : {}),
-          ...(assertCurrent ? { assertCurrent } : {}),
-        },
-      );
-    } else {
-      if (target.path) await options.previewHost?.release(runId).catch(() => undefined);
-      branchError = await pruneAndDeleteLegacyBranch(
-        repoRoot,
-        removeBranch ? target.branch : undefined,
-        Boolean(target.path),
-        assertCurrent,
-      );
+    if (!options.discardWork && removeBranch && target.branch) {
+      const unlanded = await legacyBranchWorkBlocker(repoRoot, target.branch);
+      if (unlanded) return { runId, state: 'incomplete', remaining: resources, error: unlanded };
     }
+    branchError = await removeLegacyWorktreeAndBranch(repoRoot, runId, target, options, removeBranch, pathAbsent, assertCurrent);
   }
   return verifyLegacyOutcome(
     repoRoot,

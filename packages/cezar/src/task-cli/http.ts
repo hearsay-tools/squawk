@@ -29,10 +29,14 @@ export interface Cockpit {
   /** `http://127.0.0.1:<port>` — no trailing slash. */
   origin: string;
   projectId: string;
-  /** `${origin}/api/v1/p/${projectId}` */
+  /** `${origin}/api/v1/p/${projectId}` for operators, or `${origin}/api/v1` for task sessions. */
   api: string;
   /** Optional fetch implementation (defaults to `globalThis.fetch`). */
   fetch?: FetchFn | undefined;
+  /** Session bearer token for authenticated task-actor requests on `CoreSessionController`. */
+  bearerToken?: string | undefined;
+  /** Caller actor kind (`'operator'` when omitted). */
+  actor?: 'operator' | 'task' | undefined;
 }
 
 export function cockpitForProject(origin: string, projectId: string, fetchImpl?: FetchFn): Cockpit {
@@ -40,6 +44,23 @@ export function cockpitForProject(origin: string, projectId: string, fetchImpl?:
     origin,
     projectId,
     api: `${origin}/api/v1/p/${encodeURIComponent(projectId)}`,
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+  };
+}
+
+export function cockpitForSession(
+  apiOrigin: string,
+  bearerToken: string,
+  projectId = 'default',
+  fetchImpl?: FetchFn,
+  cockpitOrigin?: string,
+): Cockpit {
+  return {
+    origin: cockpitOrigin ?? apiOrigin,
+    projectId,
+    api: `${apiOrigin}/api/v1`,
+    bearerToken,
+    actor: 'task',
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   };
 }
@@ -62,6 +83,7 @@ export interface FetchJsonInit {
   responseLimitBytes?: number | undefined;
   signal?: AbortSignal | undefined;
   fetch?: FetchFn | undefined;
+  bearerToken?: string | undefined;
 }
 
 /** One request to an absolute URL. JSON bodies are parsed; anything else comes back as text. */
@@ -75,10 +97,14 @@ export async function fetchJson(url: string, init: FetchJsonInit = {}): Promise<
     init.timeoutMs ?? REQUEST_TIMEOUT_MS,
   );
   try {
+    const headers: Record<string, string> = {
+      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.bearerToken ? { authorization: `Bearer ${init.bearerToken}` } : {}),
+    };
     response = await fetchImpl(url, {
       method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
       redirect: 'error',
-      headers: init.body === undefined ? {} : { 'content-type': 'application/json' },
+      headers,
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       signal: init.signal
         ? AbortSignal.any([timeoutController.signal, init.signal])
@@ -110,16 +136,18 @@ export function request(cockpit: Cockpit, path: string, init: FetchJsonInit = {}
   return fetchJson(`${cockpit.api}${path}`, {
     ...init,
     fetch: init.fetch ?? cockpit.fetch,
+    bearerToken: init.bearerToken ?? cockpit.bearerToken,
     ...(fullRunList ? { responseLimitBytes: Infinity } : {}),
   });
 }
 
-/** The cockpit said no: pass its `{ error, hint? }` through verbatim, exit 2. */
+/** The cockpit said no: pass its `{ code?, error, hint? }` through verbatim, exit 2. */
 export function refuse(result: HttpResult): never {
-  const payload = result.data && typeof result.data === 'object' ? (result.data as { error?: unknown; hint?: unknown }) : undefined;
+  const payload = result.data && typeof result.data === 'object' ? (result.data as { code?: unknown; error?: unknown; hint?: unknown }) : undefined;
+  const code = typeof payload?.code === 'string' && payload.code ? payload.code : 'refused';
   const error = typeof payload?.error === 'string' ? payload.error : `cockpit answered HTTP ${result.status}`;
   const hint = typeof payload?.hint === 'string' ? payload.hint : undefined;
-  throw new TaskCliError(2, { code: 'refused', status: result.status, error, ...(hint ? { hint } : {}) });
+  throw new TaskCliError(2, { code, status: result.status, error, ...(hint ? { hint } : {}) });
 }
 
 /** A response the contract does not describe is a cockpit problem, not a caller problem. */

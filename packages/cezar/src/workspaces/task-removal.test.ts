@@ -31,6 +31,7 @@ import {
   taskRemovalLockKey,
   type TaskRemovalOptions,
 } from './task-removal.ts';
+import { removeLegacyOwned } from './task-removal-legacy.ts';
 import { createOwnedWorkspace, verifyOwnedWorkspace } from './workspace.ts';
 import { liveGitDir } from './workspace-git.ts';
 import { readIdentityFile, readReceipt, receiptLocation } from './workspace-record.ts';
@@ -1147,6 +1148,44 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
       } finally {
         for (const id of trackedRunIds) await store.taskExecutions.scopes.stop(id, 5_000).catch(() => undefined);
       }
+    });
+
+    it('refuses legacy discardWork=false branch deletion atomically if the retaining witness ref moves before update-ref', async () => {
+      const branch = 'cez/legacy-witness-race';
+      const wt = await createWorktree(root, 'legacy-witness-race', 'main');
+      writeFileSync(join(wt.path, 'commit.txt'), 'keep this commit\n');
+      git(wt.path, 'add', 'commit.txt');
+      git(wt.path, 'commit', '-q', '-m', 'unlanded task commit');
+      const commitSha = git(wt.path, 'rev-parse', 'HEAD');
+      git(root, 'branch', branch, commitSha);
+      git(root, 'branch', 'keep-witness', commitSha);
+      git(root, 'worktree', 'remove', '--force', wt.path);
+      git(root, 'branch', '-D', wt.branch);
+
+      let assertCalls = 0;
+      const result = await removeLegacyOwned(
+        root,
+        'legacy-witness-race',
+        { kind: 'legacy-owned', branch },
+        { mode: 'remove', discardWork: false },
+        true,
+        () => {
+          assertCalls += 1;
+          // 1st call runs at lock entry before retainingRef; 2nd runs after retainingRef and before update-ref --stdin.
+          if (assertCalls === 2) git(root, 'branch', '-D', 'keep-witness');
+        },
+      );
+
+      expect(assertCalls).toBe(2);
+      expect(result).toMatchObject({
+        state: 'incomplete',
+        remaining: ['branch'],
+        error: expect.stringContaining('unlanded commits'),
+      });
+      expect(git(root, 'rev-parse', '--verify', `refs/heads/${branch}`)).toBe(commitSha);
+      git(root, 'branch', 'keep-witness', commitSha);
+      expect(await removeLegacyOwned(root, 'legacy-witness-race', { kind: 'legacy-owned', branch }, { mode: 'remove', discardWork: false }, true)).toMatchObject({ state: 'complete', remaining: [] });
+      expect(branchExists(root, branch)).toBe(false);
     });
   });
 });
