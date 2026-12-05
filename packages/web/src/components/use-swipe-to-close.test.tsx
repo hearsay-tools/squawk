@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -7,8 +8,10 @@ import { CLOSE_PHASES, CLOSE_RATIO, SNAP_MS, TOP_AREA_PX, useSwipeToClose } from
 const CLOSE_PHASE = Object.fromEntries(CLOSE_PHASES.map(phase => [phase, phase])) as { [Phase in (typeof CLOSE_PHASES)[number]]: Phase }
 const HEIGHT = 400
 
-function Panel({ onClose, enabled = true }: { onClose: () => void; enabled?: boolean }) {
-  const swipe = useSwipeToClose({ enabled, onClose })
+/** `decline`: the parent hears the close request and keeps the sheet open. */
+function Panel({ onClose, enabled = true, decline = false }: { onClose: () => void; enabled?: boolean; decline?: boolean }) {
+  const [open, setOpen] = useState(true)
+  const swipe = useSwipeToClose({ enabled, open, onClose: () => { onClose(); if (!decline) setOpen(false) } })
   return (
     <div data-testid="sheet" ref={swipe.sheetRef} data-offset={swipe.offset} data-phase={swipe.phase} style={swipe.style} {...swipe.bind}>
       <a href="#row" data-testid="link">row</a>
@@ -85,6 +88,38 @@ describe('useSwipeToClose', () => {
     drag(sheet(), [{ dy: 40 }, { dy: 80 }, { dy: HEIGHT * CLOSE_RATIO + 1 }], { y0: 20 })
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(state().phase).toBe(CLOSE_PHASE.closing)
+  })
+
+  it('pins the close threshold at 30% of the height', () => {
+    expect(CLOSE_RATIO).toBe(0.3)
+    const onClose = vi.fn()
+    render(<Panel onClose={onClose} />)
+    drag(sheet(), [{ dy: 40 }, { dy: 80 }, { dy: HEIGHT * 0.3 - 2 }], { y0: 20 })
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('returns to rest and swipes again when the parent keeps the sheet open', () => {
+    const onClose = vi.fn()
+    render(<Panel onClose={onClose} decline />)
+    drag(sheet(), [{ dy: 80 }, { dy: 200 }], { y0: 10 })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    act(() => vi.advanceTimersByTime(SNAP_MS))
+    expect(state()).toEqual({ offset: 0, phase: CLOSE_PHASE.idle })
+    drag(sheet(), [{ dy: 80 }, { dy: 200 }], { y0: 10 })
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the pull of the first finger when a second finger presses the sheet', () => {
+    const onClose = vi.fn()
+    render(<Panel onClose={onClose} />)
+    drag(sheet(), [{ dy: 30 }, { dy: 60 }], { release: false })
+    fireEvent.pointerDown(sheet(), { pointerId: 2, clientX: 50, clientY: 300, button: 0 })
+    fireEvent.pointerUp(sheet(), { pointerId: 2, clientX: 50, clientY: 300 })
+    advance(100)
+    fireEvent.pointerMove(sheet(), { pointerId: 1, clientX: 100, clientY: 380 })
+    expect(state()).toEqual({ offset: 180, phase: CLOSE_PHASE.dragging })
+    fireEvent.pointerUp(sheet(), { pointerId: 1, clientX: 100, clientY: 380 })
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('snaps back on a slow, short release, with a transition', () => {

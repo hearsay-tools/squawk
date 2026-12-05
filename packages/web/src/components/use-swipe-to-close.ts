@@ -76,7 +76,12 @@ function canStartAt(target: Element, sheet: HTMLElement, inTopArea: boolean): bo
   return true
 }
 
-export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClose: () => void }) {
+export function useSwipeToClose({ enabled, open, onClose }: {
+  enabled: boolean
+  /** Whether the sheet is open. A close request the parent declines leaves it open. */
+  open: boolean
+  onClose: () => void
+}) {
   const [state, setState] = React.useState<CloseState>(IDLE)
   const [node, setNode] = React.useState<HTMLElement | null>(null)
   const reducedMotion = useMediaMatch(REDUCED_MOTION_QUERY)
@@ -125,7 +130,16 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
     return () => node.removeEventListener('touchmove', onTouchMove)
   }, [node])
 
+  // The parent declined the close request (the sheet is still open): return to rest. The
+  // request and the parent's answer commit in the same render, so this never fires on a close.
+  const declined = state.phase === 'closing' && open
+  React.useEffect(() => {
+    if (declined) snapBack()
+  })
+
   const onPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    // A second finger never replaces the pull of the first.
+    if (gesture.current && gesture.current.pointerId !== event.pointerId) return
     swallowUntil.current = 0
     gesture.current = null
     if (!enabled || stateRef.current.phase === 'closing') return

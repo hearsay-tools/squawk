@@ -7,8 +7,9 @@ import { Dialog as SheetPrimitive } from "radix-ui"
 import { PHONE_QUERY, useMediaMatch, useSwipeToClose } from "@/components/use-swipe-to-close"
 import { cn } from "@/lib/utils"
 
-/** Closes the sheet the way Radix does (`onOpenChange(false)`), for gestures inside it. */
-const SheetCloseContext = React.createContext<(() => void) | null>(null)
+/** The sheet's open state, and a close that goes the way Radix's does (`onOpenChange(false)`),
+ *  for gestures inside it. */
+const SheetCloseContext = React.createContext<{ open: boolean; close: () => void } | null>(null)
 
 function Sheet({
   open: openProp,
@@ -24,10 +25,11 @@ function Sheet({
     if (!controlled) setUncontrolledOpen(next)
     onOpenChangeRef.current?.(next)
   }, [controlled])
-  const close = React.useCallback(() => setOpen(false), [setOpen])
+  const open = controlled ? openProp : uncontrolledOpen
+  const value = React.useMemo(() => ({ open, close: () => setOpen(false) }), [open, setOpen])
   return (
-    <SheetCloseContext.Provider value={close}>
-      <SheetPrimitive.Root data-slot="sheet" open={controlled ? openProp : uncontrolledOpen} onOpenChange={setOpen} {...props} />
+    <SheetCloseContext.Provider value={value}>
+      <SheetPrimitive.Root data-slot="sheet" open={open} onOpenChange={setOpen} {...props} />
     </SheetCloseContext.Provider>
   )
 }
@@ -110,11 +112,11 @@ function SheetContent({
   showCloseButton?: boolean
   overlayClassName?: string | undefined
 }) {
-  const close = React.useContext(SheetCloseContext)
+  const sheet = React.useContext(SheetCloseContext)
   const phone = useMediaMatch(PHONE_QUERY)
   const bottom = side === "bottom"
   // Swipe down to close: bottom sheets on the phone layout, inside a `Sheet` that can close them.
-  const swipe = useSwipeToClose({ enabled: bottom && phone && close !== null, onClose: () => close?.() })
+  const swipe = useSwipeToClose({ enabled: bottom && phone && sheet !== null, open: sheet?.open ?? true, onClose: () => sheet?.close() })
   const composedRef = React.useMemo(() => composeRefs(ref, swipe.sheetRef), [ref, swipe.sheetRef])
   const handlers = bottom
     ? (Object.fromEntries(
