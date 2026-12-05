@@ -357,12 +357,17 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   // active comes into view, at either end (a linked item or Preview past the edge, Session back
   // from there). Keyed by the inline tab set and Preview's presence too: a URL-only reference
   // becomes a tab only once `repoBase` resolves, and Preview only once health loads, so the active
-  // link can appear after mount (review g3 #2).
+  // link can appear after mount (review g3 #2). Each active link scrolls into view once: a tab
+  // that joins later leaves the row where the reader put it (hearsay-tools/squawk#4908).
   const activeKey = activeItem ? itemKey(activeItem) : String(tab)
   const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}`
+  const scrolledTab = useRef<Element | null>(null)
   useEffect(() => {
-    if (!scrolls) return
-    tabRowRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    if (!scrolls) { scrolledTab.current = null; return }
+    const current = tabRowRef.current?.querySelector('[aria-current="page"]') ?? null
+    if (!current || current === scrolledTab.current) return
+    scrolledTab.current = current
+    current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [activeKey, tabSignature, scrolls])
   return (
     <div
