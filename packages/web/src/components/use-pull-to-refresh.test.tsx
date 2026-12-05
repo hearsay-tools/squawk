@@ -126,6 +126,17 @@ describe('usePullToRefresh', () => {
     expect(onRefresh).not.toHaveBeenCalled()
   })
 
+  it('drops a pull when a second finger landed outside main: the first lift leaves a finger down', () => {
+    const onRefresh = vi.fn(async () => {})
+    render(<Main onRefresh={onRefresh} />)
+    pull(main(), [{ x: 100, y: 120 }, { x: 100, y: 100 + TRIGGER_PX + 20 }], false)
+    expect(state().phase).toBe('pulling')
+    // The second finger's start went to the header, so main hears only the first finger's end.
+    act(() => void touch(main(), 'touchend', [{ x: 200, y: 20 }]))
+    expect(state()).toEqual({ distance: 0, phase: 'idle', armed: false })
+    expect(onRefresh).not.toHaveBeenCalled()
+  })
+
   it('swallows the click a pull ends with', () => {
     const onClick = vi.fn()
     render(<Main onRefresh={vi.fn(async () => {})} />)
