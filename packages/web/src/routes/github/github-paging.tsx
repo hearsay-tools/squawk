@@ -111,7 +111,7 @@ export type GithubListPaging = ReturnType<typeof useGithubListPaging>
 /**
  * Scroll-driven paging for the route (#1183, port of open-mercato/cezar#1374). The rows virtualize
  * against the element that really scrolls them (the shell's `main`), and the next page loads when the sentinel nears that element's bottom. No automatic
- * paging under a text, label, assignee or board narrow: a narrowed list would keep the sentinel
+ * paging under a text or label narrow: a narrowed list would keep the sentinel
  * in view and crawl every page, so the next page waits for the user's Load more. The
  * list-backed presets keep paging, so their counts read `N+` until a side is done; the
  * search-backed ones never page. A failed page stops the observer too, or the still-visible

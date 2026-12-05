@@ -4,7 +4,7 @@ import { gh } from '../../server/github-cli.ts';
 import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
-import { fetchGithub, fetchGithubProjects, searchGithubItems, viewGithubItem } from './github-list.ts';
+import { fetchGithub, searchGithubItems, viewGithubItem } from './github-list.ts';
 import { fetchPrMergeState, lookupMergedPullRequests, mergePullRequest, readyPullRequest } from './github-mutations.ts';
 import { fetchGithubPrDiff } from './github-pr-diff.ts';
 import { fetchGithubRefStatus, forgetRefStatus, readCachedRefStatuses } from './github-ref-status.ts';
@@ -54,7 +54,6 @@ export {
 } from './github-pr-diff.ts';
 export {
   fetchGithub,
-  fetchGithubProjects,
   fetchListConnection,
   GH_GRAPHQL_PAGE_MAX,
   GH_MAX_LIMIT,
@@ -131,7 +130,6 @@ export function createGithubDriver(repoRoot: string, repoRef: GithubRepoRef | nu
     mergedPullRequests: (identities, signal) => lookupMergedPullRequests(repoRoot, identities, signal),
 
     list: (opts) => fetchGithub(repoRoot, opts?.refresh, opts?.limit, opts),
-    projects: (generation) => fetchGithubProjects(repoRoot, generation),
     item: (kind, number, opts) => fetchGithubItem(repoRoot, kind, number, opts?.refresh),
     comments: (kind, number, opts) => fetchGithubComments(repoRoot, kind, number, opts?.refresh),
     commentCounts: (kind, numbers, opts) => fetchGithubCommentCounts(repoRoot, kind, numbers, opts?.refresh),

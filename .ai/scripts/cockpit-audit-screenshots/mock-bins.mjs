@@ -152,7 +152,6 @@ function fieldValue(flag) {
 function handleGraphql() {
   const query = args.find((a) => a.startsWith('query='))?.slice(6) ?? fieldValue('-f')?.replace(/^query=/, '') ?? '';
   if (query.includes('viewer')) return out({ data: { viewer: { login: 'alex-rivera' } } });
-  if (query.includes('projectsV2')) return out({ data: { repository: { projectsV2: { nodes: [] }, issues: { nodes: [] } } } });
   if (query.includes('pullRequests(')) {
     const nodes = FIXTURE.prs.map((p) => ({
       ...p,

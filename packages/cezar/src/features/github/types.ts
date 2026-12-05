@@ -1,4 +1,4 @@
-import type { GithubData, GithubProjectsData, GithubItemResponse, GithubCommentCountsData } from '@open-mercato/cezar-contract/github';
+import type { GithubData, GithubItemResponse, GithubCommentCountsData } from '@open-mercato/cezar-contract/github';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
 import type { GithubChecksData, GithubRefStatusData, ReferenceStatus, RepoHandleDiscovery } from './github.ts';
 import type {
@@ -156,7 +156,6 @@ export interface ForgeDriver {
   mergedPullRequests(identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
   /** Combined list envelope preserves pagination, totals and quiet degradation. */
   list(opts?: ForgeListOptions): Promise<GithubData>;
-  projects(generation: string): Promise<GithubProjectsData>;
   item(kind: 'issue' | 'pr', number: number, opts?: { refresh?: boolean }): Promise<GithubItemResponse>;
   comments(kind: 'issue' | 'pr', number: number, opts?: { refresh?: boolean }): Promise<ForgeCommentsData>;
   commentCounts(kind: 'issue' | 'pr', numbers: number[], opts?: { refresh?: boolean }): Promise<GithubCommentCountsData>;

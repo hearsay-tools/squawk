@@ -8,7 +8,6 @@ import type {
   GithubMergeResponse,
   GithubPrChangesData,
   GithubPrMergeStateResponse,
-  GithubProjectsData,
   GithubRefStatusData,
   GithubSearchData,
 } from '@open-mercato/cezar-api-client'
@@ -66,12 +65,6 @@ export async function getGithubCommentCounts(
     ),
     '/github/comment-counts',
   )
-}
-
-export async function getGithubProjects(generation: string, opts?: ReadOptions): Promise<GithubProjectsData> {
-  return unwrap(await cez.api.v1.p[':projectId'].github.projects.$get({
-    param: { projectId: queryScope() }, query: { generation },
-  }, init(opts)), '/github/projects')
 }
 
 /** Lazy PR checks glyphs for on-screen rows (#664). The list call no longer ships
