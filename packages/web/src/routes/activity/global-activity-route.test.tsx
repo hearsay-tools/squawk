@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { jsonResponse } from '@/test/fetch-routes'
+import { chooseOption, optionValues, selectedValue } from '@/test/option-select.testkit'
 
 import { ACTIVITY_WAIT_KIND, RUN_STATUS, iso, project, request, run, snapshot, worker } from './activity.testkit'
 import { GlobalActivityRoute } from './global-activity-route'
@@ -73,8 +74,8 @@ function renderRoute(pathname = '/activity', state?: unknown) {
   )
 }
 
-/** The scope switch's link back to a project. */
-const projectLink = (name: string) => within(screen.getByRole('navigation', { name: 'Activity scope' })).getByRole('link', { name })
+/** The scope Select's accessible name. */
+const SCOPE = 'Activity scope'
 const panelIds = () => Array.from(document.querySelectorAll('[data-slot="activity-panel"]')).map((panel) => panel.getAttribute('data-project'))
 const panel = (id: string) => document.querySelector(`[data-slot="activity-panel"][data-project="${id}"]`) as HTMLElement
 const row = (runId: string) => document.querySelector(`[data-activity-row="${runId}"]`) as HTMLElement
@@ -82,49 +83,23 @@ const chip = (label: string) => document.querySelector(`[data-chip="${label}"]`)
 const lineText = (el: HTMLElement) => Array.from(el.querySelectorAll('[data-slot="activity-line-text"] li')).map((li) => li.textContent)
 
 describe('GlobalActivityRoute', () => {
-  it.each(['gamma', 'delta'])('returns to %s after switching to All projects, rather than boot project alpha', async (projectId) => {
-    serve()
-    renderRoute(`/p/${projectId}/activity`)
-    await screen.findByRole('heading', { level: 1, name: `Activity · ${projectId}` })
-
-    fireEvent.click(screen.getByRole('link', { name: 'All projects' }))
-    await screen.findByRole('heading', { level: 1, name: 'Activity · All projects' })
-    // On the global view the project segment reads as the project's name.
-    const back = await waitFor(() => projectLink(projectId))
-    expect(back.getAttribute('href')).toBe(`/p/${projectId}/activity`)
-    fireEvent.click(back)
-    expect(await screen.findByRole('heading', { level: 1, name: `Activity · ${projectId}` })).toBeTruthy()
-    expect(projectLink(projectId).getAttribute('aria-current')).toBe('page')
-  })
-
-  it('restores the originating project from the global history entry', async () => {
-    serve()
-    renderRoute('/activity', { activityProjectId: 'gamma' })
-    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    expect(projectLink('gamma').getAttribute('href')).toBe('/p/gamma/activity')
-  })
-
-  it.each([null, 'gamma', { activityProjectId: 123 }, { activityProjectId: 'removed' }])('keeps the boot fallback for unusable history state %j', async (state) => {
-    serve()
-    renderRoute('/activity', state)
-    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    expect(projectLink('alpha').getAttribute('href')).toBe('/p/alpha/activity')
-  })
-
-  it('offers every registered project and navigates to each project scope', async () => {
+  // Rule: hearsay-tools/squawk#4585 — one scope Select, the same list on the project view and the global one.
+  it('offers All projects and every registered project in one Select on both views, and navigates to each scope', async () => {
     serve()
     renderRoute()
-    await waitFor(() => expect(projectLink('eps')).toBeTruthy())
-    const scope = screen.getByRole('navigation', { name: 'Activity scope' })
-    expect(within(scope).getAllByRole('link')).toHaveLength(6)
+    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
+    const everyScope = ['', 'alpha', 'beta', 'gamma', 'delta', 'eps']
+    await waitFor(async () => expect(await optionValues(SCOPE)).toEqual(everyScope))
+    expect(selectedValue(SCOPE)).toBe('')
     for (const id of ['alpha', 'beta', 'gamma', 'delta', 'eps']) {
-      expect(projectLink(id).getAttribute('href')).toBe(`/p/${id}/activity`)
-      fireEvent.click(projectLink(id))
+      await chooseOption(SCOPE, id)
       expect(await screen.findByRole('heading', { level: 1, name: `Activity · ${id}` })).toBeTruthy()
-      fireEvent.click(screen.getByRole('link', { name: 'All projects' }))
-      await waitFor(() => expect(projectLink('eps')).toBeTruthy())
+      expect(selectedValue(SCOPE)).toBe(id)
+      expect(await optionValues(SCOPE)).toEqual(everyScope)
+      await chooseOption(SCOPE, 'All projects')
+      expect(await screen.findByRole('heading', { level: 1, name: 'Activity · All projects' })).toBeTruthy()
     }
-    expect(within(screen.getByRole('navigation', { name: 'Activity scope' })).getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBe('page')
+    expect(selectedValue(SCOPE)).toBe('')
   })
 
   it('keeps summary counters read-only and visually distinct from review navigation', async () => {
@@ -134,7 +109,7 @@ describe('GlobalActivityRoute', () => {
     const summary = screen.getByRole('list', { name: 'Summary' })
     expect(summary.getAttribute('aria-live')).toBe('polite')
     expect(within(summary).getAllByRole('link')).toHaveLength(1)
-    for (const label of ['Needs you', 'Working', 'Waiting', 'Queued', 'Active workers', 'Open requests']) {
+    for (const label of ['Needs you', 'Working', 'Active workers', 'Open requests']) {
       const counter = summary.querySelector(`[data-chip="${label}"]`)!
       expect(counter.tagName).toBe('LI')
       expect(counter.getAttribute('tabindex')).toBeNull()
@@ -173,7 +148,7 @@ describe('GlobalActivityRoute', () => {
     expect(panel('eps').textContent).toContain('The run store is locked by another process.')
   })
 
-  it('counts every project in the summary chips and offers the scope switch', async () => {
+  it('counts every project in the summary chips and leaves out a zero', async () => {
     serve()
     renderRoute()
     await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
@@ -183,11 +158,10 @@ describe('GlobalActivityRoute', () => {
     expect(chip('Open requests')).toBe('2 Open requests')
     expect(chip('Needs review')).toBe('3 Needs review')
     expect(screen.getByRole('link', { name: /3 Needs review/ }).getAttribute('href')).toBe('/tasks')
-    const scope = screen.getByRole('navigation', { name: 'Activity scope' })
-    expect(within(scope).getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBe('page')
-    expect(within(scope).getByRole('link', { name: 'alpha' }).getAttribute('href')).toBe('/p/alpha/activity')
-    // The project segment reads as the project's name on every view, never as 'This project'.
-    expect(within(scope).queryByRole('link', { name: 'This project' })).toBeNull()
+    // A counter at zero is left out.
+    expect(chip('Waiting')).toBeUndefined()
+    expect(chip('Queued')).toBeUndefined()
+    expect(selectedValue(SCOPE)).toBe('')
   })
 
   it('leads with Attention decisions carrying project identity and compact Working rows with worker trees', async () => {
@@ -200,6 +174,19 @@ describe('GlobalActivityRoute', () => {
     expect(within(row('a2')).getByRole('button', { name: 'Answer' })).toBeTruthy()
     expect(row('a1').querySelector('[data-slot="activity-heartbeat"]')).not.toBeNull()
     expect(row('g1').querySelectorAll('[data-slot="activity-worker"]')).toHaveLength(2)
+  })
+
+  // Rule: hearsay-tools/squawk#4585 — on a phone a long title shows two lines and an ellipsis, inside a 44 px link.
+  it('clamps decision and working row titles to two lines on a phone', async () => {
+    serve()
+    renderRoute()
+    await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
+    for (const runId of ['a2', 'g1']) {
+      const link = within(row(runId)).getByRole('heading', { level: 3 }).querySelector('a')!
+      expect(link.className).toContain('max-md:min-h-tap')
+      expect(link.className).toContain('max-md:min-w-tap')
+      expect(link.querySelector('span')?.className).toContain('max-md:line-clamp-2')
+    }
   })
 
   it('draws a margin arc only between two rows of the same project', async () => {
@@ -231,7 +218,18 @@ describe('GlobalActivityRoute', () => {
     renderRoute()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Activity')
     expect(screen.getByRole('status').textContent).toBe('Loading activity…')
-    expect((await waitFor(() => projectLink('alpha'))).getAttribute('href')).toBe('/p/alpha/activity')
+    await waitFor(async () => expect(await optionValues(SCOPE)).toContain('alpha'))
+  })
+
+  // Rule: hearsay-tools/squawk#4585 — an unread project's zero counts are unknown, never "Nothing active".
+  it.each([
+    ['every project was read', [project({ projectId: 'alpha', name: 'alpha' })], 'Nothing active'],
+    ['one project could not be read', [project({ projectId: 'alpha', name: 'alpha' }), project({ projectId: 'beta', name: 'beta', loaded: false })], 'Nothing active in the projects that could be read'],
+    ['no project could be read', [project({ projectId: 'beta', name: 'beta', loaded: false })], 'No activity could be read'],
+  ])('with zero counts, says so when %s', async (_name, projects, text) => {
+    serve({ body: snapshot(...projects) })
+    renderRoute()
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Summary' }).textContent).toBe(text))
   })
 
   it('says when there is no project to show', async () => {

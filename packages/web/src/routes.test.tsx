@@ -258,9 +258,7 @@ describe('scoped route map (/p/:projectId)', () => {
   it('opens the global activity view without forcing a project redirect', async () => {
     renderAt('/activity')
     expect(screen.getByTestId('location').getAttribute('data-pathname')).toBe('/activity')
-    expect((await screen.findByRole('link', { name: 'All projects' })).getAttribute('aria-current')).toBe('page')
-    // The project segment reads as the project's name here, so find it by where it leads.
-    await waitFor(() => expect(document.querySelector(`[data-slot="activity-scope"] a[href="/p/${BOOT}/activity"]`)).not.toBeNull())
+    expect((await screen.findByRole('combobox', { name: 'Activity scope' })).getAttribute('data-value')).toBe('')
   })
   // Not a ROUTE_CASES row: the flat `/activity` is the global view, never a legacy redirect.
   it(`/p/${BOOT}/activity → activity`, () => {

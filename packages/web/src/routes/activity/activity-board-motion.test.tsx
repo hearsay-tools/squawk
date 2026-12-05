@@ -122,6 +122,6 @@ describe('the board in motion', () => {
     const motion = motionOf({ kind: 'chip-changed', chip: 'working', from: 0, to: 1 })
     render(<QueryClientProvider client={runnersClient}><MemoryRouter><SummaryChips summary={summarize([project({ tasks: [A] })])} tasksTo="/" bumps={motion.bumps} /></MemoryRouter></QueryClientProvider>)
     expect(document.querySelector('[data-chip="Working"] strong')?.classList.contains('activity-bump')).toBe(true)
-    expect(document.querySelector('[data-chip="Queued"] strong')?.classList.contains('activity-bump')).toBe(false)
+    expect(document.querySelectorAll('[data-slot="activity-summary"] .activity-bump')).toHaveLength(1)
   })
 })

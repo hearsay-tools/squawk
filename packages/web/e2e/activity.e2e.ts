@@ -11,6 +11,7 @@ import { createDeliveryControl } from '../../cezar/scripts/mock-delivery-control
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor, waitForStatus } from './poll'
+import { chooseSelectOption } from './settings-control'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -73,7 +74,8 @@ const titles = {
   sender: 'Schema migration',
   recipient: 'API contract review',
   waiter: 'Schema rollout',
-  parent: 'Parser coordinator',
+  // Long enough to wrap past two lines on a phone: the title clamps (hearsay-tools/squawk#4585).
+  parent: 'Parser coordinator that splits the grammar into modules and keeps every legacy entry point working',
   worker: 'Parser worker',
 }
 
@@ -352,10 +354,10 @@ describe('activity view', () => {
     expect(browser.waitForValue<boolean>(`document.querySelector('[data-slot="activity-project-group"][data-project="${project}"]') !== null`))
       .toBe(true)
 
-    browser.click(`[data-slot="activity-scope"] a[href="/p/${project}/activity"]`)
+    chooseSelectOption(browser, '[data-slot="activity-scope"]', project)
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
       .toBe(`/p/${project}/activity`)
-    browser.click('[data-slot="activity-scope"] a[href="/activity"]')
+    chooseSelectOption(browser, '[data-slot="activity-scope"]', '')
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="activity-global"] [data-activity-row="${parentId}"]') ? location.pathname : null`))
       .toBe('/activity')
   })
@@ -445,6 +447,25 @@ describe('activity view', () => {
     expect(mobile.overflow).toBe(false)
     expect(mobile.toggleHeight).toBeGreaterThanOrEqual(44)
     expect(mobile.arcsHidden).toBe(true)
+
+    // hearsay-tools/squawk#4585: the Select, Group and Legend share one row of 44 px controls, and a
+    // long title shows two lines inside a link of at least 44 × 44 px.
+    const phone = browser.waitForValue<{ controls: number[][]; links: number[][]; parentLines: number; clamped: boolean }>(`(() => {
+      const box = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
+      const controls = [...document.querySelectorAll('[data-slot="activity-header-actions"] > *')].map(box);
+      const links = [...document.querySelectorAll('[data-activity-row] h3 a')].map(box);
+      const text = document.querySelector('[data-activity-row="${parentId}"] h3 a > span');
+      if (!text || controls.length !== 3) return null;
+      const line = parseFloat(getComputedStyle(text).lineHeight);
+      return { controls, links, parentLines: Math.round(text.getBoundingClientRect().height / line), clamped: text.scrollHeight > text.clientHeight };
+    })()`)
+    expect(new Set(phone.controls.map(([top]) => top)).size).toBe(1)
+    for (const [, width, height] of [...phone.controls, ...phone.links]) {
+      expect(width).toBeGreaterThanOrEqual(44)
+      expect(height).toBeGreaterThanOrEqual(44)
+    }
+    expect(phone.parentLines).toBe(2)
+    expect(phone.clamped).toBe(true)
     browser.setViewport(1440, 900)
   })
 })

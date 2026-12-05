@@ -32,11 +32,16 @@ Open it in a browser. It runs a scripted 50-second loop with sample data.
 ### Project view (`/p/:projectId/activity`)
 
 **Header.** The title "Activity · <project>", a live indicator with the clock in the
-user's time zone, and the scope switch "This project / All projects".
+user's time zone, and one row of controls: the scope Select ("All projects", then every
+registered project, the same list and place on the project view and the global one), the
+`Group by project` toggle and the Legend icon button (hearsay-tools/squawk#4585).
 
 **Summary chips.** Needs you, Working, Waiting, Queued, Active workers, Open requests
-and In review (a link to Tasks). A count bumps (a short scale animation) when it
-changes.
+and In review (a link to Tasks). A chip whose count is zero does not show; with every
+count at zero the line says "Nothing active"; an unread project's zeros are unknown, so
+then it says "No activity could be read", or "Nothing active in the projects that could be
+read" when some were read (hearsay-tools/squawk#4585). A count bumps
+(a short scale animation) when it changes.
 
 **Task cards.** One card for each active root task. A card shows:
 
@@ -203,16 +208,10 @@ the project view. The summary chips count every project.
 
 ## Navigation
 
-The scope switch keeps the originating project in the global page's browser
-history entry. “This project” returns to that project's Activity page. A direct
-visit to `/activity` keeps the boot-project fallback.
-
-| Case | “This project” target |
-| --- | --- |
-| Project A → All projects → This project | Project A's Activity page, even when A is not the boot project. |
-| Project B → All projects after visiting A | Project B's Activity page. |
-| Reload or Back restores the global history entry | The originating project from that entry, if still registered and available. |
-| Direct `/activity`, invalid history state, or originating project removed/missing | The boot project's Activity page. |
+The scope Select lists "All projects" and every registered project on both views, so
+it needs no history state to lead back to a project: choosing a project opens
+`/p/<id>/activity`, and choosing "All projects" opens `/activity`
+(hearsay-tools/squawk#4585).
 
 - Sidebar view tabs (`packages/web/src/components/nav-items.ts`,
   `sidebar-view-tabs.tsx`): Tasks, **Activity**, GitHub, Skills, Settings, then More.

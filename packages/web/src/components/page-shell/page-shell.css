@@ -131,6 +131,14 @@
   max-width: 100%;
 }
 
+/* `fullWidthActionsOnMobile`: below md the action area and its secondary group take a full row. */
+@media (width < 48rem) {
+  [data-slot='page-shell-header-actions'][data-mobile-full-width],
+  [data-slot='page-shell-header-actions'][data-mobile-full-width] > [data-slot='page-header-secondary'] {
+    flex: 1 1 100%;
+  }
+}
+
 /* Header buttons take the `default` Button size (Button sizes). A header
  * control that is not a Button (the Workflows picker) opts in with `data-page-shell-action` and
  * matches it: 36px, 44px on touch. Sparse and empty states keep the touch floor for their links. */

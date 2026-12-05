@@ -44,6 +44,9 @@ export interface PageShellHeaderProps {
   subtitleSlot?: string
   /** Hide subtitle on mobile (`< md`), matching compact task/composer mobile headers when needed. */
   hideSubtitleOnMobile?: boolean
+  /** On mobile (`< md`), give the action area its own full-width row under the title, so a row of
+   *  controls can stretch across the screen (Activity, hearsay-tools/squawk#4585). */
+  fullWidthActionsOnMobile?: boolean
   /** Optional extra row inside the header (e.g. mobile back-to-filters link). */
   headerExtra?: ReactNode
   /** Optional ref for header DOM measurements. */
@@ -112,6 +115,7 @@ function PageShellHeader({
   scopeSlot = 'page-header-scope',
   subtitleSlot = 'page-header-subtitle',
   hideSubtitleOnMobile = false,
+  fullWidthActionsOnMobile = false,
   headerExtra,
   headerRef,
 }: PageShellHeaderProps) {
@@ -151,7 +155,7 @@ function PageShellHeader({
             ) : null}
           </div>
           {hasActions ? (
-            <div data-slot="page-shell-header-actions">
+            <div data-slot="page-shell-header-actions" data-mobile-full-width={fullWidthActionsOnMobile ? 'true' : undefined}>
               {status ? (
                 <div data-slot="page-header-status" className="flex shrink-0 items-center">
                   {status}

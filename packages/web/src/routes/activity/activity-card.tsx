@@ -267,7 +267,7 @@ export function ActivityCard({ task, requests, waits = NO_WAITS, index, ctx, den
       <CardEffects task={task} motion={motion} glow={box.action !== undefined && !ghost} />
       <header className="flex items-center gap-2">
         <RunShape run={task} role="root" />
-        <h3 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">
+        <h3 className="min-w-0 flex-1 text-[13.5px] font-semibold max-md:line-clamp-2 max-md:break-words md:truncate">
           <Link to={taskPath(task.runId)} className="after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-2 focus-visible:outline-ring">
             {task.title}
           </Link>
