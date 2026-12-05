@@ -9,20 +9,20 @@ import { useActiveProjectId } from '@/lib/project-router'
 import {
   ActivityHeaderActions,
   ActivityQuickLinks,
-  SummaryChips,
   activityHeaderProps,
 } from './activity-header'
 import { ActivityLoading } from './activity-loading'
-import { projectNotice, readability, summarize } from './activity-model'
+import { buildFlow } from './activity-flow-model'
+import { projectNotice, readability } from './activity-model'
+import { ActivityPulse } from './activity-pulse'
 import { ActivitySupervisionView } from './activity-supervision-view'
 import { useActivityMotion } from './use-activity-motion'
 import { useServerNow } from './use-server-now'
 import './activity-motion.css'
 
 /**
- * `/p/:projectId/activity` (hearsay-tools/squawk#4376): live supervision decision queue for
- * one project (`Needs your decision` top queue with inline triage drawer + compact `Working & active`
- * live rows + collapsible margin arcs + explicit project grouping toggle + header legend trigger).
+ * `/p/:projectId/activity` (hearsay-tools/squawk#4376): the Activity page of one
+ * project, ordered by who holds the work (docs/areas/web-ui.md, "Activity view").
  */
 
 export function ProjectActivityRoute() {
@@ -31,8 +31,10 @@ export function ProjectActivityRoute() {
   const projectId = useActiveProjectId()
   const [grouped, setGrouped] = React.useState(false)
   const now = useServerNow(activity.data?.generatedAt, activity.dataUpdatedAt)
-  const { motion, feed, reduced, paused } = useActivityMotion(activity.data, scopeId)
+  const { motion, feed, paused } = useActivityMotion(activity.data, scopeId)
   const project = activity.data?.projects[0]
+  const projects = React.useMemo(() => (project ? [project] : []), [project])
+  const flow = React.useMemo(() => buildFlow(projects), [projects])
 
   if (activity.isPending) return <ActivityLoading />
   const notice = project ? projectNotice(project) : undefined
@@ -86,7 +88,7 @@ export function ProjectActivityRoute() {
         ) : undefined
       }
     >
-      <SummaryChips summary={summarize([project])} tasksTo="/" bumps={motion.bumps} readable={readability([project])} />
+      <ActivityPulse flow={flow} openRequests={project.requests.length} inReview={project.inReview} tasksTo="/" bumps={motion.bumps} readable={readability([project])} />
       {notice ? (
         <p data-slot="activity-project-notice" role="status" className="rounded-xl border border-border bg-card p-5 text-[13px] text-muted-foreground">{notice}</p>
       ) : project.tasks.length === 0 && project.requests.length === 0 && feed.length === 0 ? (
@@ -98,15 +100,14 @@ export function ProjectActivityRoute() {
         />
       ) : (
         <ActivitySupervisionView
-          projects={[project]}
+          projects={projects}
+          flow={flow}
           now={now}
           global={false}
           grouped={grouped}
           projectOrder={[project.projectId]}
           motion={motion}
           feed={feed}
-          still={reduced}
-          paused={paused}
           emptyMessage="No active work in this project."
         />
       )}

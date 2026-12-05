@@ -3,40 +3,37 @@ import type { ActivityProject, ActivityRequest } from '@open-mercato/cezar-api-c
 
 import { ghostsOf } from './activity-board'
 import type { FeedEntry } from './activity-feed'
-import { ActivityMarginArcs, marginArcEdges, peerConnectedIds } from './activity-margin-arcs'
-import { peerWaits, runIndex, type PeerWait, type RunEntry } from './activity-model'
-import { EMPTY_MOTION, waitGhosts, type MotionState } from './activity-motion'
-import { newAttentionAnnouncement, partitionActivity, type DecisionRecord } from './activity-queue-model'
+import { ActivityFlow } from './activity-flow'
+import { buildFlow, type ActivityFlow as Flow } from './activity-flow-model'
+import { peerWaits, runIndex, type RunEntry } from './activity-model'
+import { EMPTY_MOTION, type MotionState } from './activity-motion'
+import { newAttentionAnnouncement, type DecisionRecord } from './activity-queue-model'
 import { ActivityQueue } from './activity-queue'
 import { ActivityRail } from './activity-rail'
 import { ActivityTriageDrawer } from './activity-triage-drawer'
-import { ActivityWorkingList } from './activity-working-list'
-import type { OnHover } from './use-wait-highlight'
+import { ActivityOutside } from './activity-outside'
 
 /**
- * Unified supervision decision queue shared by Project Activity (`/p/:projectId/activity`) and
- * Global Activity (`/activity`) (hearsay-tools/squawk#4376):
- *  - Attention queue (`Needs answer`, `Needs review`, `Failed`, `Needs permission`, `Needs you`)
- *    with unwrapped previews, project identity, and right-hand triage drawer.
- *  - Compact live `Working & active` rows with step, tool/wait summary, heartbeat, elapsed time,
- *    and indented worker tree.
- *  - Collapsible right-margin SVG arcs spanning Attention + Working when open peer requests or
- *    peer waits connect visible rows.
+ * The Activity page's body, shared by Project Activity (`/p/:projectId/activity`) and Global
+ * Activity (`/activity`), ordered by who holds the work (docs/areas/web-ui.md, "Activity view"):
+ *  - `Needs your decision`: the Attention queue with the right-hand triage drawer.
+ *  - `Waiting outside`: tasks that CI, a merge, a timer, a command or a limit starts again.
+ *  - `Agents at work`: one tile for each working agent, under the tasks that wait for it.
  *  - Conditional `Open requests` and `Just now` panels (hidden completely when empty).
  *  - Polite non-shifting announcements when new Attention items arrive.
  */
 
 export interface ActivitySupervisionViewProps {
-  /** Readable projects to render in the queue and working list. */
+  /** Readable projects to render. */
   projects: readonly ActivityProject[]
+  /** `buildFlow(projects)`, when the caller built it already (the routes do, for the summary band). */
+  flow?: Flow | undefined
   now: number
   global: boolean
   grouped: boolean
   projectOrder: readonly string[]
   motion?: MotionState
   feed?: readonly FeedEntry[] | undefined
-  still?: boolean
-  paused?: boolean
   emptyMessage?: string | undefined
 }
 
@@ -48,20 +45,9 @@ function combinedIndex(projects: readonly ActivityProject[]): Map<string, RunEnt
   return index
 }
 
-function collectProjectGhosts(
-  projects: readonly ActivityProject[],
-  motion: MotionState,
-): { requests: ActivityRequest[]; folding: ActivityRequest[]; waits: PeerWait[] } {
-  const requests: ActivityRequest[] = []
-  const folding: ActivityRequest[] = []
-  const waits: PeerWait[] = []
-  for (const project of projects) {
-    const projectGhosts = ghostsOf(project, motion)
-    requests.push(...projectGhosts.requests)
-    folding.push(...projectGhosts.folding)
-    waits.push(...waitGhosts(project.projectId, peerWaits(project.tasks), motion))
-  }
-  return { requests, folding, waits }
+/** The closed requests whose rail entries still fold out. */
+function foldingRequests(projects: readonly ActivityProject[], motion: MotionState): ActivityRequest[] {
+  return projects.flatMap((project) => ghostsOf(project, motion).folding)
 }
 
 interface SelectedTriageRef {
@@ -82,21 +68,6 @@ function resolveTriageSelection(
   return {
     activeDecision: liveDecision ?? selectedRef.snapshot,
     resolvedExternally: liveDecision === null,
-  }
-}
-
-function stageGutterAttrs(gutterWidth: number): {
-  'data-has-arcs': 'true' | undefined
-  style: React.CSSProperties | undefined
-  className: string
-} {
-  if (gutterWidth <= 0) {
-    return { 'data-has-arcs': undefined, style: undefined, className: 'relative flex min-w-0 flex-col gap-6' }
-  }
-  return {
-    'data-has-arcs': 'true',
-    style: { '--activity-arc-gutter': `${gutterWidth}px` } as React.CSSProperties,
-    className: 'relative flex min-w-0 flex-col gap-6 md:pr-(--activity-arc-gutter)',
   }
 }
 
@@ -149,14 +120,13 @@ function restoreTriageFocus(
 
 export function ActivitySupervisionView({
   projects,
+  flow: built,
   now,
   global,
   grouped,
   projectOrder,
   motion = EMPTY_MOTION,
   feed = [],
-  still = false,
-  paused = false,
   emptyMessage,
 }: ActivitySupervisionViewProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null)
@@ -164,7 +134,6 @@ export function ActivitySupervisionView({
   const selectionSeqRef = React.useRef(0)
   const [selectedRef, setSelectedRef] = React.useState<SelectedTriageRef | null>(null)
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
-  const [hover, setHover] = React.useState<{ pointer?: string; focus?: string }>({})
 
   const index = React.useMemo(() => combinedIndex(projects), [projects])
   const indexByProject = React.useMemo(
@@ -179,47 +148,13 @@ export function ActivitySupervisionView({
     () => new Map(projects.map((project) => [project.projectId, peerWaits(project.tasks)] as const)),
     [projects],
   )
-  const { attention, working } = React.useMemo(() => partitionActivity(projects), [projects])
+  const flow = React.useMemo(() => built ?? buildFlow(projects), [built, projects])
+  const { attention } = flow
   // Announce newly arriving Attention items without moving selection or scroll.
   const announcement = useAttentionAnnouncement(attention)
 
   const openRequests = React.useMemo(() => projects.flatMap((project) => project.requests), [projects])
-  const openWaits = React.useMemo(() => projects.flatMap((project) => peerWaits(project.tasks)), [projects])
-
-  const ghosts = React.useMemo(() => collectProjectGhosts(projects, motion), [projects, motion])
-
-  const drawnRequests = React.useMemo(() => [...openRequests, ...ghosts.requests], [openRequests, ghosts.requests])
-  const drawnWaits = React.useMemo(() => [...openWaits, ...ghosts.waits], [openWaits, ghosts.waits])
-
-  const visibleProjects = React.useMemo(
-    () => new Map([
-      ...attention.map((item) => [item.runId, item.projectId] as const),
-      ...working.map((item) => [item.runId, item.projectId] as const),
-    ]),
-    [attention, working],
-  )
-  const { edges, gutterWidth } = React.useMemo(
-    () => marginArcEdges(drawnRequests, drawnWaits, visibleProjects, motion),
-    [drawnRequests, drawnWaits, visibleProjects, motion],
-  )
-
-  const activeHover = hover.pointer ?? hover.focus
-  const linkedIds = React.useMemo(() => {
-    const projectId = activeHover ? visibleProjects.get(activeHover) : undefined
-    return projectId && activeHover
-      ? peerConnectedIds(activeHover, requestsByProject.get(projectId) ?? [], waitsByProject.get(projectId) ?? [])
-      : new Set<string>()
-  }, [activeHover, requestsByProject, visibleProjects, waitsByProject])
-
-  const onHover: OnHover = React.useCallback((source, runId) => {
-    setHover((previous) => {
-      if (previous[source] === runId) return previous
-      const next = { ...previous }
-      if (runId === undefined) delete next[source]
-      else next[source] = runId
-      return next
-    })
-  }, [])
+  const folding = React.useMemo(() => foldingRequests(projects, motion), [projects, motion])
 
   // Track the live Attention item while open, and flag if it leaves Attention externally so the
   // drawer never keeps stale interactive controls mounted for a resolved or cancelled task.
@@ -243,8 +178,7 @@ export function ActivitySupervisionView({
     setSelectedRef((previous) => (previous && (token === undefined || previous.token === token) ? null : previous))
   }, [])
 
-  const layoutKey = `${grouped}:${attention.map((i) => i.runId).join(',')}:${working.map((i) => i.runId).join(',')}:${edges.map((e) => e.id).join(',')}`
-  const isEmpty = attention.length === 0 && working.length === 0
+  const isEmpty = attention.length === 0 && flow.outside.length === 0 && flow.cards.length === 0
 
   return (
     <div ref={rootRef} tabIndex={-1} className="flex min-w-0 flex-col gap-5 outline-none">
@@ -257,22 +191,10 @@ export function ActivitySupervisionView({
         </p>
       ) : null}
       {!isEmpty ? (
-        <div
-          ref={setStageEl}
-          data-slot="activity-stage"
-          {...stageGutterAttrs(gutterWidth)}
-        >
-          <ActivityMarginArcs
-            stage={stageEl}
-            edges={edges}
-            active={activeHover}
-            now={now}
-            layoutKey={layoutKey}
-            motion={motion}
-            paused={paused || still}
-          />
+        <div ref={setStageEl} data-slot="activity-stage" className="relative flex min-w-0 flex-col gap-6">
           <ActivityQueue
             items={attention}
+            behind={flow.behind}
             requestsByProject={requestsByProject}
             waitsByProject={waitsByProject}
             indexByProject={indexByProject}
@@ -281,13 +203,12 @@ export function ActivitySupervisionView({
             grouped={grouped}
             projectOrder={projectOrder}
             selectedRunId={activeDecision?.runId}
-            linkedIds={linkedIds}
             motion={motion}
-            onHover={onHover}
             onTriage={handleTriage}
           />
-          <ActivityWorkingList
-            items={working}
+          <ActivityOutside
+            items={flow.outside}
+            behind={flow.behind}
             requestsByProject={requestsByProject}
             waitsByProject={waitsByProject}
             indexByProject={indexByProject}
@@ -295,15 +216,26 @@ export function ActivitySupervisionView({
             global={global}
             grouped={grouped}
             projectOrder={projectOrder}
-            linkedIds={linkedIds}
             motion={motion}
-            onHover={onHover}
+          />
+          <ActivityFlow
+            cards={flow.cards}
+            agents={flow.agents}
+            home={flow.home}
+            requestsByProject={requestsByProject}
+            waitsByProject={waitsByProject}
+            indexByProject={indexByProject}
+            now={now}
+            global={global}
+            grouped={grouped}
+            projectOrder={projectOrder}
+            motion={motion}
           />
         </div>
       ) : null}
       <ActivityRail
         requests={openRequests}
-        closing={ghosts.folding}
+        closing={folding}
         index={index}
         now={now}
         feed={feed}

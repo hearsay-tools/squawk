@@ -1,7 +1,6 @@
-import type { ActivityProject, ActivityRequest, ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
+import type { ActivityProject, ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 import { rungNeedsYou, type AttentionTone } from '@/lib/attention'
 
-import { nameOf, type PeerWait, type RunEntry } from './activity-model'
 import { isLiveStatus } from './now-box'
 
 /**
@@ -215,31 +214,6 @@ export function groupByProject<T extends { projectId: string; projectName: strin
     const rankB = rank.get(b.projectId) ?? Number.MAX_SAFE_INTEGER
     return rankA - rankB || a.projectName.localeCompare(b.projectName)
   })
-}
-
-/** Short peer-impact summary for an Attention card: which tasks are waiting on this task. */
-export function peerUnblocksText(
-  runId: string,
-  requests: readonly ActivityRequest[],
-  waits: readonly PeerWait[],
-  index: ReadonlyMap<string, RunEntry>,
-): string | undefined {
-  const blocked = new Map<string, string>()
-  for (const request of requests) {
-    if (request.relationship === 'peer' && request.recipientRunId === runId) {
-      blocked.set(request.senderRunId, nameOf(index, request.senderRunId, request.senderTitle))
-    }
-  }
-  for (const wait of waits) {
-    if (wait.peerRunId === runId) {
-      blocked.set(wait.waiterRunId, nameOf(index, wait.waiterRunId))
-    }
-  }
-  const names = [...blocked.values()]
-  if (names.length === 0) return undefined
-  if (names.length === 1) return `Unblocks ${names[0]}`
-  if (names.length === 2) return `Unblocks ${names[0]} + ${names[1]}`
-  return `Unblocks ${names[0]} + ${names.length - 1} more`
 }
 
 /** Polite announcement when new Attention items arrive after the initial mount, without shifting focus. */

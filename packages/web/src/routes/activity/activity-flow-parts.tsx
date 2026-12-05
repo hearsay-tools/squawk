@@ -1,0 +1,142 @@
+import * as React from 'react'
+import { Link as RouterLink } from 'react-router'
+import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
+
+import { Button } from '@/components/ui/button'
+import { Link } from '@/lib/project-router'
+import { cn } from '@/lib/utils'
+
+import { LineText } from './activity-card'
+import type { BehindRecord } from './activity-flow-model'
+import { fullTimeOf, since, span } from './activity-format'
+import { foldedWorkers, lineTexts, type PeerWait, type RunEntry } from './activity-model'
+import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
+import { RunShape, TONE_INK } from './activity-tone'
+import { rootNow, type NowContext } from './now-box'
+
+/**
+ * The parts the three Activity sections share (docs/areas/web-ui.md, "Activity view"): the task
+ * link, the section heading, the time in the current state, the settled-worker count and the
+ * rows of the tasks that wait behind a held row.
+ */
+
+export function activityTaskHref(projectId: string, runId: string, global: boolean): string {
+  return global
+    ? `/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(runId)}`
+    : `/tasks/${encodeURIComponent(runId)}`
+}
+
+const TITLE_LINK = 'hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:min-w-tap max-md:items-center pointer-coarse:inline-flex pointer-coarse:min-h-tap pointer-coarse:items-center'
+
+/** A task's title as the link to its page. The global view is outside every project, so it uses
+ *  the plain router. */
+export function TaskTitleLink({ projectId, runId, title, global, className }: { projectId: string; runId: string; title: string; global: boolean; className?: string }) {
+  const href = activityTaskHref(projectId, runId, global)
+  const text = <span className="max-md:line-clamp-2 max-md:break-words">{title}</span>
+  const cls = cn(TITLE_LINK, className)
+  return global ? <RouterLink to={href} className={cls}>{text}</RouterLink> : <Link to={href} className={cls}>{text}</Link>
+}
+
+export function ProjectBadge({ name }: { name: string }) {
+  return (
+    <span data-slot="activity-project-badge" className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+      {name}
+    </span>
+  )
+}
+
+export function SectionHeading({ title, count, countSlot, help }: { title: string; count: number; countSlot: string; help: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <h2 className="text-[12px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">{title}</h2>
+      <span data-slot={countSlot} className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums">
+        {count}
+      </span>
+      <span className="ml-auto text-[12px] text-muted-foreground max-md:hidden">{help}</span>
+    </div>
+  )
+}
+
+/** How long the run has been in its current state: "26m". The full start time is the tooltip. */
+export function StateAge({ at, now, className }: { at: string | undefined; now: number; className?: string }) {
+  if (!at) return null
+  return (
+    <span data-slot="activity-age" title={fullTimeOf(at)} className={cn('shrink-0 text-xs text-muted-foreground tabular-nums', className)}>
+      {span(since(at, now))}
+    </span>
+  )
+}
+
+/** The workers of a task that settled: "128 done · 3 failed". */
+export function FinishedCount({ task, held }: { task: ActivityRun; held?: (runId: string) => boolean }) {
+  const { finished, failed } = foldedWorkers(task, held)
+  if (finished === 0) return null
+  return (
+    <span data-slot="activity-finished" className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+      <span className="text-semantic-green">{finished - failed} done</span>
+      {failed > 0 ? <span className="text-semantic-red"> · {failed} failed</span> : null}
+    </span>
+  )
+}
+
+const BEHIND_FOLD = 3
+
+export interface BehindRowsProps {
+  holderId: string
+  projectId: string
+  behind: readonly BehindRecord[] | undefined
+  requests: readonly ActivityRequest[]
+  waits: readonly PeerWait[]
+  index: ReadonlyMap<string, RunEntry>
+  ctx: NowContext
+  global: boolean
+}
+
+/**
+ * The tasks that wait behind a held row, each as one line: its status shape, its title, what it
+ * waits for and for how long. A task that also has agents at work says where its full row is.
+ */
+export function BehindRows({ holderId, projectId, behind, requests, waits, index, ctx, global }: BehindRowsProps) {
+  const [open, setOpen] = React.useState(false)
+  if (!behind || behind.length === 0) return null
+  const shown = open ? behind : behind.slice(0, BEHIND_FOLD)
+  return (
+    <div data-slot="activity-behind" data-behind={holderId} className="ml-[6px] flex min-w-0 flex-col gap-0.5 border-l border-border pl-3.5">
+      <p className="text-xs text-muted-foreground">
+        <b data-slot="activity-behind-count" className="font-semibold text-foreground">{behind.length} {behind.length === 1 ? 'task waits' : 'tasks wait'}</b> behind this
+      </p>
+      <ul className="flex min-w-0 flex-col">
+        {shown.map(({ task, placed }) => {
+          const box = rootNow(task, ctx)
+          return (
+            <li
+              key={task.runId}
+              {...(placed ? { 'data-behind-placed': task.runId } : { 'data-activity-card': task.runId, 'data-activity-row': task.runId })}
+              data-rung={task.rung}
+              className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground md:flex-nowrap"
+            >
+              <RunShape run={task} role="root" />
+              <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
+              {placed ? (
+                <span className="shrink-0">· shown under Agents at work</span>
+              ) : (
+                <>
+                  <span className="min-w-0 md:truncate">
+                    <b data-slot="activity-verb" className={cn('font-semibold', TONE_INK[box.tone])}>{box.verb}</b> · {box.main}
+                  </span>
+                  <StateAge at={box.since} now={ctx.now} className="md:ml-auto" />
+                  <LineText texts={lineTexts(task.runId, requests, index, waits)} />
+                </>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {behind.length > BEHIND_FOLD ? (
+        <Button type="button" variant="ghost" size="sm" className="self-start" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+          {open ? 'Show fewer' : `Show all ${behind.length}`}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
