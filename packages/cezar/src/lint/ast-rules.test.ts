@@ -159,6 +159,7 @@ ruleCases(liveTransportOutsideOwner, {
     'const Ctor = globalThis.WebSocket;',
     'const Ctor = window.EventSource;',
     "const { WebSocket: Socket } = globalThis; new Socket('ws://localhost');",
+    "const { WebSocket: Socket } = globalThis, ws = new Socket('ws://localhost');",
     "const { EventSource: ES } = window; new ES('/api/v1/events');",
   ],
 });
@@ -192,6 +193,7 @@ ruleCases(noJsonStringifyShell, {
     'execSync(`echo ${JSON.stringify(value)}`);',
     'execSync(`echo ${shellQuote(a)} ${JSON.stringify(b)}`);',
     'const cmd = `echo ${JSON.stringify(value)}`; execSync(cmd);',
+    'const cmd = `echo ${JSON.stringify(value)}`, out = execSync(cmd);',
     'exec("echo " + JSON.stringify(value));',
     'childProcess.execSync(`echo ${JSON.stringify(value)}`);',
     "spawnSync('sh', ['-c', `echo ${JSON.stringify(value)}`]);",

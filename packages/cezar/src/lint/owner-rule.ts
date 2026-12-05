@@ -129,6 +129,12 @@ export function findLexicalDeclarator(usage: EsNode, name: string): EsNode | und
       if (children(parent, 'params').some((p) => patternBinds(p, name))) return undefined;
     } else if (parent.type === 'CatchClause' && patternBinds(child(parent, 'param'), name)) {
       return undefined;
+    } else if (parent.type === 'VariableDeclaration') {
+      const decls = children(parent, 'declarations');
+      const idx = decls.indexOf(cur);
+      for (let i = idx - 1; i >= 0; i -= 1) {
+        if (patternBinds(child(decls[i]!, 'id'), name)) return decls[i];
+      }
     } else if (parent.type === 'BlockStatement' || parent.type === 'Program') {
       const body = children(parent, 'body');
       const idx = body.indexOf(cur);
