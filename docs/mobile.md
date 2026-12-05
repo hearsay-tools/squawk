@@ -41,7 +41,7 @@ never runs a task again.
 | --- | --- | --- |
 | Pull down | A list screen, scrolled to the top | Refreshes the live data without a page reload. |
 | Swipe right from the left edge | A list screen | Opens the menu. |
-| Swipe right from the left edge | An open task or commit, in the home-screen app | Goes back. In a browser tab, use the browser's own back gesture. |
+| Swipe right from the left edge | An open task or one of its commits, in the home-screen app | Goes back. In a browser tab, use the browser's own back gesture. |
 | Swipe down | A bottom sheet, such as **More** | Closes the sheet. |
 | Swipe left | A finished task in the sidebar, the project task list or **All tasks** | Shows **Archive**. A long swipe archives the task. |
 
