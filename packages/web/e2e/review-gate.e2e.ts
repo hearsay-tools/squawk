@@ -180,10 +180,10 @@ describe('the review gate against a live parked run', () => {
     browser.waitForFunction(`window.__cezCelebrated === true`)
     browser.screenshot(`${artifactsDir}/review-accepted.png`)
 
-    // The gate is closed: strip gone, the footer reads as a closed session.
+    // The gate is closed: strip gone, the dock is back to the composer.
     browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') === null`)
     browser.waitForFunction(
-      `document.querySelector('[data-slot="thread-footer"]')?.textContent.includes('Session closed')`,
+      `document.querySelector('[data-slot="thread-dock"]')?.dataset.decisionMode === 'composer'`,
     )
   }, 180_000)
 })

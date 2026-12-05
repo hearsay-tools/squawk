@@ -353,12 +353,33 @@ function pushMessageNote(fold: FoldState, event: RunEvent, id: string, tone: 'di
   if (text !== '') pushMeta(fold, { kind: 'note', id, text, tone })
 }
 
+/** The engine's closing lifecycle lines. The header's status and the turn's clock already say
+ *  them, so the transcript draws no row for them. */
+const CLOSING_LIFECYCLE: ReadonlySet<string> = new Set([
+  'goal achieved — session closed',
+  'step complete — session closed',
+  'run finished',
+])
+
+/** The engine writes the done summary as a plain note directly before the closing line. Mark
+ *  that note so it renders folded. */
+function markDoneSummary(fold: FoldState, event: RunEvent): void {
+  const last = currentTurn(fold).entries.at(-1)
+  if (last?.origin !== 'meta' || last.entry.kind !== 'note') return
+  const note = last.entry
+  if (note.id === `v1:${event.seq - 1}` && note.tone === 'dim' && note.icon === undefined) note.summary = true
+}
+
 function reduceNote(fold: FoldState, event: RunEvent): void {
   // Notes are dim by default — they are commentary. A note may opt into
   // `tone: 'danger'` when it reports something the user actually lost, so
   // it does not render as the dimmest line in the thread (#936). Events
   // written before that field exists carry no `tone` and stay dim.
   const text = str(event.message) ?? ''
+  if (event.type === 'lifecycle' && CLOSING_LIFECYCLE.has(text)) {
+    if (text !== 'run finished') markDoneSummary(fold, event)
+    return
+  }
   if (event.type === 'lifecycle' && text !== '' && foldLifecycleFailure(fold, event, text)) return
   pushMessageNote(fold, event, `v1:${event.seq}`, event.tone === 'danger' ? 'danger' : 'dim')
 }

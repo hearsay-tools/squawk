@@ -4,10 +4,13 @@ import { flushSync } from 'react-dom'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { Composer } from '@/components/composer/composer'
+import { ReferenceList } from '@/components/reference-overflow'
+import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
+import { runTitle } from '@/lib/task-groups'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
@@ -21,6 +24,7 @@ import { showsReviewGate } from './review-gate'
 import { offersComposerFinish, runActionFlags } from './run-actions'
 import { useWorkersLive } from './run-relationships'
 import { runStatusLine } from './run-status'
+import { useRunReferenceRequests } from './run-workspace'
 import { activeStepIndex, railSteps } from './step-rail'
 import type { useStopAction } from './stop-action'
 import { JumpToLatestPill, type ThreadScrollControls } from './thread-scroller'
@@ -224,15 +228,19 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
         {!isReviewGate ? (
           <>
             <AutoResumeHint run={run} />
-            <DecisionStatusLine
-              run={run}
-              sessionOpen={sessionOpen}
-              attention={attention}
-              queued={queued}
-              continuable={continuable}
-              startsNewConversation={continueAction.startsNewConversation}
-              removedRunnerNotice={removedRunnerNotice}
-            />
+            <div data-slot="dock-status" className="flex min-w-0 items-center gap-2 empty:hidden">
+              <DecisionStatusLine
+                run={run}
+                sessionOpen={sessionOpen}
+                attention={attention}
+                queued={queued}
+                continuable={continuable}
+                startsNewConversation={continueAction.startsNewConversation}
+                removedRunnerNotice={removedRunnerNotice}
+              />
+              {/* Desktop shows the references as tabs beside Session; a phone's tab strip scrolls them away. */}
+              {fold.phone && SETTLED.includes(run.status) ? <DockReferences run={run} /> : null}
+            </div>
           </>
         ) : null}
 
@@ -307,6 +315,31 @@ export function askCardActions(
     onFinish: offersComposerFinish(run) ? () => finishAction.mutateAsync() : undefined,
     finishing: finishAction.isPending,
   }
+}
+
+/** A settled run has no live status to show beside its references. */
+const SETTLED: readonly ApiRun['status'][] = ['done', 'cancelled', 'failed']
+
+/** The issues and pull requests of a settled task, above the composer: the same chips, order
+ *  and statuses the task lists show. */
+function DockReferences({ run }: { run: ApiRun }) {
+  const { referenceProjectId, repoBase, references, requests } = useRunReferenceRequests(run)
+  if (references.length === 0) return null
+  return (
+    <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={requests}>
+      <div data-slot="dock-references" className="ms-auto flex min-w-0 flex-1 justify-end px-1">
+        <ReferenceList
+          references={references}
+          maxVisible={3}
+          taskTitle={runTitle(run)}
+          projectId={referenceProjectId}
+          runId={run.id}
+          repoBase={repoBase}
+          fitContainer
+        />
+      </div>
+    </ReferenceStatusProvider>
+  )
 }
 
 function DecisionStatusLine({

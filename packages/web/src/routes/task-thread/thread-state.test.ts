@@ -713,22 +713,23 @@ describe('reduceThread — provider authorization recovery', () => {
 })
 
 describe('threadFooter', () => {
-  const cases = [
-    ['waiting', undefined, { state: 'waiting' }],
-    ['done', undefined, { state: 'closed', tone: 'dim', label: 'Session closed' }],
-    ['cancelled', undefined, { state: 'closed', tone: 'dim', label: 'Session closed' }],
-    ['review', undefined, { state: 'closed', tone: 'dim', label: 'Session closed — waiting for your review' }],
-    ['failed', 'checks failed', { state: 'closed', tone: 'danger', label: 'Session failed — checks failed' }],
-    ['failed', undefined, { state: 'closed', tone: 'danger', label: 'Session failed' }],
-    ['running', undefined, null],
-    ['queued', undefined, null],
-  ] as const
+  it('shows a failed run whose error the transcript does not carry', () => {
+    expect(threadFooter('failed', 'checks failed')).toEqual({ label: 'Session failed — checks failed' })
+  })
 
-  for (const [status, error, expected] of cases) {
-    it(`${status}${error ? ` (${error})` : ''} → ${expected ? expected.state : 'nothing'}`, () => {
-      expect(threadFooter(status, error)).toEqual(expected)
-    })
-  }
+  // The header's status says the rest: no other state gets a footer line.
+  it.each([
+    ['failed', undefined],
+    ['failed', ''],
+    ['done', undefined],
+    ['cancelled', undefined],
+    ['review', undefined],
+    ['waiting', undefined],
+    ['running', undefined],
+    ['queued', undefined],
+  ] as const)('$0 (error $1) → nothing', (status, error) => {
+    expect(threadFooter(status, error)).toBeNull()
+  })
 })
 
 describe('threadFilePaths — the @ mention source (today: what the tools touched)', () => {
@@ -794,6 +795,36 @@ describe('the v1 vocabulary sweep (cezar-code-map §3.2) — every persisted typ
       { kind: 'note', id: 'v1:1', text: 'worktree ready', tone: 'dim' },
       { kind: 'note', id: 'v1:2', text: 'run started', tone: 'dim' },
     ])
+  })
+
+  it.each([
+    'goal achieved — session closed',
+    'step complete — session closed',
+    'run finished',
+  ])('the closing lifecycle line "%s" draws no row', (message) => {
+    expect(allItems([line(1, 'lifecycle', { message })])).toEqual([])
+  })
+
+  it('marks the note directly before the closing line as the done summary', () => {
+    const items = allItems([
+      line(1, 'note', { message: 'worktree ready' }),
+      line(2, 'note', { message: 'Fixed the parser.' }),
+      line(3, 'lifecycle', { message: 'goal achieved — session closed', via: 'squawk_done' }),
+      line(4, 'lifecycle', { message: 'run finished' }),
+    ])
+    expect(items).toEqual([
+      { kind: 'note', id: 'v1:1', text: 'worktree ready', tone: 'dim' },
+      { kind: 'note', id: 'v1:2', text: 'Fixed the parser.', tone: 'dim', summary: true },
+    ])
+  })
+
+  it('leaves an earlier note alone when the close carried no summary', () => {
+    const items = allItems([
+      line(1, 'note', { message: 'worktree ready' }),
+      line(2, 'step-end', { stepId: 'task', status: STEP_STATUS.done }),
+      line(3, 'lifecycle', { message: 'goal achieved — session closed' }),
+    ])
+    expect(items).toEqual([{ kind: 'note', id: 'v1:1', text: 'worktree ready', tone: 'dim' }])
   })
 
   // #936 — a note that reports something the user LOST (a discarded CEZ:ASK
@@ -1742,7 +1773,7 @@ describe('reduceThread — folded provider failures (hearsay-tools/squawk#4018)'
     ])
   })
 
-  it('drops the duplicated error suffix from threadFooter when the latest turn already shows that failure', () => {
+  it('drops threadFooter when the latest turn already shows that failure', () => {
     const cause = '⚠ agent executor error: CLI Proxy 400'
     const thread = reduceThread([
       line(1, 'turn.started', { turnId: 'turn_1', stepId: 'task' }),
@@ -1751,14 +1782,8 @@ describe('reduceThread — folded provider failures (hearsay-tools/squawk#4018)'
       line(4, 'lifecycle', { message: `run failed — step "task" failed: ${cause}` }),
     ])
 
-    expect(threadFooter(RUN_STATUS.failed, `step "task" failed: ${cause}`, thread)).toEqual({
-      state: 'closed',
-      tone: 'danger',
-      label: 'Session failed',
-    })
+    expect(threadFooter(RUN_STATUS.failed, `step "task" failed: ${cause}`, thread)).toBeNull()
     expect(threadFooter(RUN_STATUS.failed, 'unrelated failure', thread)).toEqual({
-      state: 'closed',
-      tone: 'danger',
       label: 'Session failed — unrelated failure',
     })
   })

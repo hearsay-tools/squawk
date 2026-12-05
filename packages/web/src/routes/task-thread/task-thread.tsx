@@ -13,7 +13,6 @@ import {
   useMarkRunSeen,
   usePatchRun,
   useRemoveQueuedMessage,
-  useProjectRepoBase,
   useRuns,
   useSendMessage,
 } from '@/api/queries'
@@ -28,8 +27,6 @@ import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { useKeyboardInsetVar } from '@/lib/keyboard-inset'
 import { isUnread } from '@/lib/read-state'
-import { taskIssueUrl, taskPrUrl } from '@/lib/tasks-table'
-import { cn, isHttpUrl } from '@/lib/utils'
 
 import { WorkingIndicator } from './thread-items'
 import { useContinueAction } from './follow-up-engine'
@@ -217,7 +214,6 @@ export function ThreadView({
   const renderPermission = useCallback((permission: ThreadPermission) => <PermissionCard permission={permission} runId={run.id} sessionOpen={sessionOpen} />, [run.id, sessionOpen])
   const removedRunnerNotice = continuable && run.removedRunner !== undefined ? removedRunnerMessage(run.removedRunner) : undefined
 
-  const issueUrl = taskIssueUrl(run, useProjectRepoBase())
   const { search } = useLocation()
   const mode = threadRenderMode(search, rows.length)
   const scroll = useThreadScroll(`${run.id}:main`, {
@@ -301,7 +297,6 @@ export function ThreadView({
               thread={thread}
               history={history}
               footer={footer}
-              issueUrl={issueUrl}
               sections={sections}
               renderAsk={renderAsk}
               renderPermission={renderPermission}
@@ -406,13 +401,12 @@ type ThreadTranscriptProps = {
   thread: ThreadState
   history?: RunHistoryState | undefined
   footer: ReturnType<typeof threadFooter>
-  issueUrl: string | undefined
   scroll: ThreadScrollControls
   mode: ReturnType<typeof threadRenderMode>
 }
 
 function ThreadTranscript({
-  run, thread, history, footer, issueUrl, sections, renderAsk, renderPermission,
+  run, thread, history, footer, sections, renderAsk, renderPermission,
   messageActions, scroll, mode, taskTitles, recipientBackends,
 }: ThreadTranscriptProps) {
   // The side pane's Changes view already shows the diff beside the transcript.
@@ -455,38 +449,9 @@ function ThreadTranscript({
 
       {run.status === 'running' ? <WorkingIndicator /> : null}
 
-      {footer && footer.state === 'closed' ? (
-        <div
-          data-slot="thread-footer"
-          data-state={footer.state}
-          className={cn(
-            'mt-auto flex items-center gap-2 border-t border-border pt-3 text-xs',
-            footer.tone === 'danger' ? 'text-semantic-red' : 'text-soft-foreground',
-          )}
-        >
+      {footer ? (
+        <div data-slot="thread-footer" className="mt-auto text-xs text-semantic-red">
           {footer.label}
-          {isHttpUrl(taskPrUrl(run)) ? (
-            <a
-              data-slot="pr-link"
-              href={taskPrUrl(run)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline-offset-2 hover:underline"
-            >
-              PR ↗
-            </a>
-          ) : null}
-          {isHttpUrl(issueUrl) ? (
-            <a
-              data-slot="issue-link"
-              href={issueUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline-offset-2 hover:underline"
-            >
-              Issue ↗
-            </a>
-          ) : null}
         </div>
       ) : null}
 

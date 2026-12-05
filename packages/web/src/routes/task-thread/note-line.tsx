@@ -26,6 +26,28 @@ export function NoteLine({ note }: { note: ThreadNote }) {
       </div>
     )
   }
+  if (note.summary) {
+    return (
+      <Collapsible data-slot="note-line" data-tone={note.tone} data-summary="" className="group/summary min-w-0 px-0.5 text-xs">
+        <CollapsibleTrigger
+          data-slot="note-summary-toggle"
+          className="flex w-full min-w-0 items-center gap-1 rounded-sm text-start text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-md:-my-2.5 max-md:min-h-tap pointer-coarse:-my-2.5 pointer-coarse:min-h-tap"
+        >
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="size-3 shrink-0 motion-safe:transition-transform group-data-[state=open]/summary:rotate-90"
+          />
+          <span className="shrink-0 font-medium">Done summary</span>
+          <span aria-hidden="true" className="min-w-0 truncate text-soft-foreground group-data-[state=open]/summary:hidden">
+            · {note.text}
+          </span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <p data-slot="note-summary" className="mbs-1 ps-4 whitespace-pre-wrap wrap-anywhere text-soft-foreground">{note.text}</p>
+        </CollapsibleContent>
+      </Collapsible>
+    )
+  }
   if (note.details && note.details.length > 0) {
     return (
       <Collapsible

@@ -92,6 +92,12 @@ export function largeThreadEvents(turnCount: number): Array<Line & { seq: number
 export function expectedRowCount(turnCount: number): number {
   const leading = 1 /* task bubble */ + 2 /* lifecycle + worktree notes */
   const perTurn = 5 // user bubble + assistant message + tool card + `$ …` note + turn-time (#941)
-  const trailing = 1 // 'goal achieved' lifecycle line
-  return leading + perTurn * turnCount - 1 /* turn 1 has no user bubble */ + trailing
+  // The closing 'goal achieved' lifecycle line draws no row.
+  return leading + perTurn * turnCount - 1 /* turn 1 has no user bubble */
+}
+
+/** Text of the transcript's last rendered row before the closing turn-time: the last turn's
+ *  `$ …` note. A test waits for it to know the tail is on screen. */
+export function largeThreadTailText(turnCount: number): string {
+  return `$ git log --oneline -${turnCount}`
 }
