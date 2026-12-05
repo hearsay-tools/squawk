@@ -14,6 +14,7 @@ import {
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Link } from '@/lib/project-router'
+import { SIDEBAR_SELECTED_CLASS } from '@/components/nav-row-styles'
 import { cn } from '@/lib/utils'
 
 import { checkoutTracking, fetchedAgo, GIT_SECTION_PATH } from './git-sections'
@@ -54,11 +55,13 @@ const SIZES = {
  *
  * `scope` is explicit: the desktop sidebar renders above the `ProjectScopeProvider`.
  */
-export function GitCheckoutBlock({ scope, repo, info, variant, onNavigate }: {
+export function GitCheckoutBlock({ scope, repo, info, variant, changesActive = false, onNavigate }: {
   scope: string
   repo: RepoResponse
   info: RepoInfo
   variant: 'sidebar' | 'screen'
+  /** The sidebar is on the uncommitted-files page, so its entry wears the selected state. */
+  changesActive?: boolean
   onNavigate?: (() => void) | undefined
 }) {
   const size = SIZES[variant]
@@ -177,10 +180,12 @@ export function GitCheckoutBlock({ scope, repo, info, variant, onNavigate }: {
         <Link
           to={GIT_SECTION_PATH.changes}
           data-slot="git-uncommitted"
+          aria-current={changesActive ? 'page' : undefined}
           onClick={onNavigate}
           className={cn(
             'flex min-w-0 items-center border-t border-border text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
             size.dirty,
+            changesActive && SIDEBAR_SELECTED_CLASS,
           )}
         >
           <TriangleAlertIcon aria-hidden="true" className="shrink-0 text-inbox-count-foreground" />
