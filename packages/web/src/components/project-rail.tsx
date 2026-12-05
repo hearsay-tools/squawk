@@ -311,8 +311,17 @@ function RailLink({
  *  (hearsay-tools/squawk#4947). Expanded, the row's label is on screen, so the content goes but
  *  the trigger stays: one element tree either way, so toggling the rail keeps keyboard focus. */
 function RailTip({ label, expanded, children }: { label: string; expanded: boolean; children: React.ReactElement }) {
+  // Controlled, refused while expanded, and reset whenever the rail toggles: with no content
+  // mounted, Radix has no pointer-leave handler to close it, and a hover or focus left open would
+  // show once the rail collapses.
+  const [open, setOpen] = React.useState(false)
+  const [openFor, setOpenFor] = React.useState(expanded)
+  if (openFor !== expanded) {
+    setOpenFor(expanded)
+    setOpen(false)
+  }
   return (
-    <Tooltip>
+    <Tooltip open={open && !expanded} onOpenChange={(next) => setOpen(next && !expanded)}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       {expanded ? null : <TooltipContent side="right" sideOffset={8} style={{ pointerEvents: 'none' }}>{label}</TooltipContent>}
     </Tooltip>

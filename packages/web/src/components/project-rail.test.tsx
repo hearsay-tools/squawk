@@ -274,9 +274,13 @@ describe('ProjectRail expand toggle (#711)', () => {
     // Expanded, the label is on screen, so focus shows no tooltip.
     fireEvent.focus(allProjects)
     expect(screen.queryByRole('tooltip')).toBeNull()
+    // A hover while expanded must not leave a tooltip open for the collapse to show.
+    fireEvent.pointerMove(allProjects, { pointerType: 'mouse' })
+    fireEvent.pointerLeave(allProjects, { pointerType: 'mouse' })
     fireEvent.click(button)
     expect(toggle()).toBe(button)
     expect(document.activeElement).toBe(button)
+    expect(screen.queryByRole('tooltip')).toBeNull()
   })
 
   it('expands to 232px and back, remembering the choice in localStorage', () => {
