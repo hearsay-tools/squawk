@@ -276,11 +276,15 @@ export function createLiveCoordinator() {
     }
   }
   const onOnline = () => { if (pageIsActive()) { stop(); onActivity(true) } }
-  const invalidateReads = () => {
+  /** Refresh every live read now. `workspaceCovered`: the caller runs the workspace reconcile
+   *  itself, so finite HTTP must not start its periodic one too. */
+  const refreshReads = (workspaceCovered: boolean) => {
     if (hostOffline()) return
     for (const entry of available()) if (entry.demand.kind === 'read') post({ type: 'refresh', id: entry.id })
-    fallback.refresh()
+    if (workspaceCovered) fallback.refreshReads()
+    else fallback.refresh()
   }
+  const invalidateReads = () => refreshReads(false)
   const watch = () => {
     if (releaseActivity || typeof window === 'undefined') return
     wasHostOffline = hostOffline()
@@ -359,7 +363,7 @@ export function createLiveCoordinator() {
      *  stream reconciles on its own `open`, so one pull starts one invalidation wave. Settles when
      *  the reconcile ends, fails or hits its deadline. */
     resync(): Promise<void> {
-      invalidateReads()
+      refreshReads(true)
       let reopened = false
       for (const listener of [...resyncListeners]) reopened = listener() || reopened
       return reopened ? Promise.resolve() : reconcile()

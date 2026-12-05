@@ -132,6 +132,12 @@ export function createLiveFallback(
       if (!stopped && entries().length) scheduleNextCycle(state.drain)
     }
   }
+  /** Read everything due now, with the workspace's last reconcile set to `workspace`. */
+  const refreshNow = (workspace: number) => {
+    workspaceAt = workspace; runsAt = -Infinity
+    for (const path of readAt.keys()) readAt.set(path, -Infinity)
+    if (!controller && !stopped) { clearTimeout(timer); timer = undefined; void cycle() }
+  }
   return {
     start(workspaceReconciled = false) {
       if (!stopped) { if (!controller) { clearTimeout(timer); timer = undefined; void cycle() }; return }
@@ -141,7 +147,10 @@ export function createLiveFallback(
       runsAt = -Infinity
       void cycle()
     },
-    refresh() { workspaceAt = runsAt = -Infinity; for (const path of readAt.keys()) readAt.set(path, -Infinity); if (!controller && !stopped) { clearTimeout(timer); timer = undefined; void cycle() } },
+    refresh() { refreshNow(-Infinity) },
+    /** Refresh reads and task batches now; the caller reconciles the workspace itself, so its
+     *  periodic wave waits a full interval from here. */
+    refreshReads() { refreshNow(Date.now()) },
     stop() { stopped = true; readAt.clear(); clearTimeout(timer); timer = undefined; clearTimeout(deadline); deadline = undefined; controller?.abort() },
   }
 }

@@ -282,6 +282,21 @@ describe('authoritative restoration barriers', () => {
     expect(worker.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'refresh' }))
     off()
   })
+  it('resync on finite HTTP starts one non-periodic wave, not the fallback\'s periodic one too', async () => {
+    vi.stubGlobal('SharedWorker', undefined)
+    const waves: boolean[] = []
+    const offReconcile = onLiveReconcile((_signal, periodic) => { waves.push(periodic) })
+    coordinator.configure(local)
+    const off = coordinator.subscribe({ kind: 'workspace' }, {})
+    try {
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(coordinator.transport()).toBe('finite')
+      waves.length = 0
+      await coordinator.resync()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(waves).toEqual([false])
+    } finally { off(); offReconcile() }
+  })
   it('resync settles at the reconcile deadline when a reader never answers', async () => {
     const off = onLiveReconcile(() => new Promise<void>(() => {}))
     try {
