@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDownIcon, CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
-import { useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 import { Link } from '@/lib/project-router'
@@ -19,6 +19,7 @@ import type { PromptTemplate } from '@/lib/prompt-templates'
 import { submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { webhookLabel, webhookNames, type TaskWebhookTarget } from '@/lib/webhook'
 import { cn } from '@/lib/utils'
+import { readStoredRunnerPillShown, writeStoredRunnerPillShown } from '@/lib/runner-pill-shown'
 
 import type { useAccountSelection, useEngineSelection } from './new-task-controller'
 import type { NewTaskDraft } from './new-task-draft'
@@ -102,17 +103,27 @@ export function AgentOptions({
 }) {
   // A missing CLI is listed too (greyed, linking to its Settings card), so a host with one
   // installed runner still sees where to install another.
-  const showRunnerPill = engine.runners.length > 1
+  const choice = engine.runners.length > 1
     || engine.uninstalled.length > 0
     || engine.signedOut.length > 0
     || engine.runners.some((id) => hasAccountChoice(accounts.accountChoices, id))
+  // While providers or accounts load, the pill shows only where it showed when both last settled
+  // on this host, so Model and Effort do not move when the answers arrive
+  // (hearsay-tools/squawk#4944). Accounts count because a second login is a choice too.
+  const pending = engine.providers.isPending || !accounts.accountsSettled
+  const settled = !pending && !engine.providers.isError
+  const [lastShown] = useState(readStoredRunnerPillShown)
+  useEffect(() => {
+    if (settled) writeStoredRunnerPillShown(choice)
+  }, [settled, choice])
+  const showRunnerPill = pending ? lastShown : choice
   const runnerPill = showRunnerPill
     ? <RoutedRunnerPill key="runner" engine={engine} accounts={accounts} update={update} />
     : null
   const modelPill = <ModelPill key="model" engine={engine} draftEffort={draftEffort} update={update} />
   const effortPill = <EffortPill key="effort" engine={engine} update={update} />
   return (
-    <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" className="new-task-agent-options">
+    <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" aria-busy={pending || undefined} className="new-task-agent-options">
       <PickerPillGroup>
         {compact ? [runOn, runnerPill, effortPill, modelPill] : [runOn, runnerPill, modelPill, effortPill]}
       </PickerPillGroup>
@@ -139,7 +150,9 @@ function RoutedRunnerPill({ engine, accounts, update }: { engine: Engine; accoun
           ...(next === engine.displayRunner ? {} : { model: null }),
         })
       }
-      disabled={!engine.providersReady}
+      // Until the account list answers, the menu has no login rows: a pick would clear a saved
+      // account override.
+      disabled={!engine.providersReady || !accounts.accountsSettled}
     />
   )
 }

@@ -7,6 +7,8 @@ import { resetToasts } from '@/components/ui/toaster'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { readDraft, resetDraft, writeDraft } from './new-task-draft'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { hostStorageKey } from '@/lib/host-storage'
+import { RUNNER_PILL_SHOWN_STORAGE_KEY } from '@/lib/runner-pill-shown'
 
 beforeAll(() => {
   // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
@@ -15,6 +17,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetDraft()
+  // Each test starts as a first visit: no remembered runner pill (hearsay-tools/squawk#4944).
+  localStorage.removeItem(hostStorageKey(RUNNER_PILL_SHOWN_STORAGE_KEY))
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -332,11 +336,12 @@ describe('picker data flows', () => {
     await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBeDefined())
     await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/runners')).toBe(true))
     expect(modelPill()?.disabled).toBe(true)
-    expect(document.querySelector('[data-slot="runner-pill"]')).toBeNull()
+    // The runner slot is held, disabled, while the list loads (hearsay-tools/squawk#4944).
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(true)
 
     act(() => runners.release(RUNNERS_RESPONSE))
     await waitFor(() => expect(modelPill()?.disabled).toBe(false))
-    expect(document.querySelector('[data-slot="runner-pill"]')).not.toBeNull()
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(false)
   })
 
   it('applies a linked runner when the runners list answers after the composer opens', async () => {
@@ -886,7 +891,9 @@ describe('provider authentication gate', () => {
 
     await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
     expect(textarea().disabled).toBe(true)
-    expect(textarea().placeholder).toBe('Checking agent providers…')
+    // The prompt keeps its own placeholder while the check runs (hearsay-tools/squawk#4944).
+    expect(textarea().placeholder).toBe('Describe a task for the agent — / for skills…')
+    expect(document.body.textContent).not.toContain('Checking agent providers')
     expect(screen.queryByRole('link', { name: 'Configure providers' })).toBeNull()
     expect(document.body.textContent).not.toContain('Connect an agent provider')
 
@@ -896,6 +903,76 @@ describe('provider authentication gate', () => {
         headers: { 'content-type': 'application/json' },
       }),
     )
+  })
+
+  it('holds every agent picker slot while providers load, so nothing moves when they arrive', async () => {
+    const providers = deferredJson<typeof PROVIDERS_MULTI>()
+    serve({ health: HEALTH_MULTI, providerStatus: providers.fetch })
+    renderNewTask()
+    const group = () => screen.getByRole('group', { name: 'Agent settings' })
+    const slots = () => [...group().querySelectorAll<HTMLButtonElement>('[data-slot$="-pill"]')]
+      .map((pill) => pill.dataset.slot)
+    await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
+    const pending = slots()
+    expect([...pending].sort()).toEqual(['effort-pill', 'model-pill', 'runner-pill'])
+    expect(group().getAttribute('aria-busy')).toBe('true')
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(true)
+
+    act(() => providers.release(PROVIDERS_MULTI))
+    await pillReady()
+    expect(slots()).toEqual(pending)
+    expect(group().getAttribute('aria-busy')).toBeNull()
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(false)
+  })
+
+  it('remembers a single-runner host, so the next pending load holds no runner slot', async () => {
+    const slots = () => [...document.querySelectorAll<HTMLElement>('[data-slot="agent-options"] [data-slot$="-pill"]')]
+      .map((pill) => pill.dataset.slot)
+    // First visit: nothing is known, so the slot is held, then left when the host has no choice.
+    const first = deferredJson<ProviderStatusResponse>()
+    serve({ providerStatus: first.fetch })
+    renderNewTask()
+    await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
+    expect(slots()).toContain('runner-pill')
+    act(() => first.release(PROVIDERS_NONE_MISSING))
+    await pillReady()
+    expect(slots()).not.toContain('runner-pill')
+    const settled = slots()
+    cleanup()
+
+    // Next visit on the same host: the pending composer already has the settled layout.
+    const second = deferredJson<ProviderStatusResponse>()
+    serve({ providerStatus: second.fetch })
+    renderNewTask()
+    await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
+    expect(textarea().disabled).toBe(true)
+    expect(slots()).toEqual(settled)
+    act(() => second.release(PROVIDERS_NONE_MISSING))
+    await pillReady()
+    expect(slots()).toEqual(settled)
+  })
+
+  it('keeps the remembered runner slot until the account list answers too', async () => {
+    // One runner, nothing to install or sign in to: only the second login makes the pill a choice.
+    // Settled once with two logins: the pill shows, and that is remembered.
+    serve({ providerStatus: PROVIDERS_NONE_MISSING, agentProfiles: ACCOUNTS })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(runnerPill()).not.toBeNull())
+    cleanup()
+
+    // Providers answer before the accounts: without the logins there is no choice yet, but the
+    // slot must not leave and come back.
+    const accounts = deferredJson<typeof ACCOUNTS>()
+    serve({ providerStatus: PROVIDERS_NONE_MISSING, agentProfiles: accounts.fetch })
+    renderNewTask()
+    await pillReady()
+    expect(runnerPill()).not.toBeNull()
+    // Without the logins the menu cannot name the saved account, so it stays closed.
+    expect((runnerPill() as HTMLButtonElement).disabled).toBe(true)
+    act(() => accounts.release(ACCOUNTS))
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Agent settings' }).getAttribute('aria-busy')).toBeNull())
+    expect((runnerPill() as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('disables Start and Plan and links to project-aware provider settings when none connect', async () => {
