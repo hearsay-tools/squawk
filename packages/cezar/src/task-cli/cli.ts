@@ -1,10 +1,12 @@
 import { commandText } from '../home/command.ts';
-import { productEnv } from '../core/product-env.ts';
+import { inTaskContext, productEnv } from '../core/product-env.ts';
+import { sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { controlLocation } from '@open-mercato/cezar-contract/control-locations';
 import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
+import { taskWorkspaceKindSchema, type TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
 import {
   TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
   TASK_RESULT_DIFF_MAX_CHARS,
@@ -12,13 +14,14 @@ import {
 } from '@open-mercato/cezar-contract/task-result';
 import {
   TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
+  TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS,
   taskWaitHttpModeSchema,
 } from '@open-mercato/cezar-contract/task-wait';
 import { openUrl } from '../open-url.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
 import { discoverCockpit, type DiscoverOptions } from './discovery.ts';
-import { TaskCliError, threadUrl, type Cockpit } from './http.ts';
+import { cockpitForSession, TaskCliError, threadUrl, type Cockpit, type FetchFn } from './http.ts';
 import {
   archiveFinishedTasks,
   archiveTask,
@@ -28,6 +31,7 @@ import {
   getTaskResult,
   getTaskStatus,
   listTasks,
+  removeTask,
   sendTaskMessage,
   setTaskNotify,
   startTask,
@@ -50,6 +54,7 @@ export interface TaskIo {
   /** The whole of stdin, for `--task-file -` / `--text-file -`. */
   stdin?: () => Promise<string>;
   discover?: (options: DiscoverOptions) => Promise<Cockpit>;
+  fetch?: FetchFn | undefined;
   open?: (url: string) => void;
 }
 
@@ -98,6 +103,10 @@ export const OPERATIONS: Record<string, Operation> = {
       'archive-when-done': { type: 'boolean', help: '  Archive after Done (default off); with --auto-merge-pr, merge first.' },
       'auto-merge-pr': { type: 'boolean', help: '      Merge the task PR after Done when current-head CI and GitHub rules pass (default off); may mark a draft ready.' },
       'no-worktree': { type: 'boolean', help: '      Run in the repo working tree, not a worktree.' },
+      workspace: { type: 'string', help: '<owned|shared|project>  Workspace mode (owned: worktree; shared: parent worktree inside a task; project: repo root).' },
+      baseline: { type: 'string', help: '<ref>       Committed baseline ref for an owned supervised task (default parent-head).' },
+      context: { type: 'string', help: "'<text>'     Selected context text for a supervised task; mutually exclusive with --context-file." },
+      'context-file': { type: 'string', help: '<path|->  Read selected context text from a file, or stdin with -.' },
       'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default on).` },
       'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default on).' },
       wait: { type: 'boolean', help: '               Then wait until the task needs you or ends (see wait).' },
@@ -148,11 +157,14 @@ export const OPERATIONS: Record<string, Operation> = {
   },
   send: {
     args: "<id> '<text>' | <id> --text-file <path|->",
-    description: 'Human input: steer or answer a task. Delivered to a live session, queued before it starts, resumed from a closed session with --resume (examples below).',
+    description: 'Human input (or supervised task steering/answering inside a task): steer or answer a task. Delivered to a live session, queued before it starts, resumed from a closed session with --resume (examples below).',
     positionals: [1, 2],
     flags: {
       'text-file': { type: 'string', help: '<path|->     Read the text from a file, or stdin with -.' },
+      'ask-seq': { type: 'string', help: '<seq>        Answer the pending question with this sequence number.' },
       resume: { type: 'boolean', help: '             Reopen a closed session with this text.' },
+      model: { type: 'string', help: '<model>         Model override when reopening with --resume.' },
+      effort: { type: 'string', help: '<level>       Reasoning effort override when reopening with --resume.' },
       notify: { type: 'boolean', help: '             Also turn the project webhook on for this task.' },
     },
   },
@@ -167,6 +179,14 @@ export const OPERATIONS: Record<string, Operation> = {
     },
   },
   stop: { args: '<id>', description: 'Cancel a task.', positionals: [1, 1], flags: {} },
+  remove: {
+    args: '<id>',
+    description: 'Remove a task. Operators delete worktree and history (discarding unlanded work by default); inside a task, removes a supervised task worktree (refusing unlanded work unless --discard-work) and keeps its retained result.',
+    positionals: [1, 1],
+    flags: {
+      'discard-work': { type: 'boolean', help: '      Delete uncommitted changes and unlanded commits.' },
+    },
+  },
   finish: { args: '<id>', description: 'Close a waiting session as done.', positionals: [1, 1], flags: {} },
   archive: { args: '<id>', description: 'Archive a task.', positionals: [1, 1], flags: {} },
   unarchive: { args: '<id>', description: 'Restore an archived task.', positionals: [1, 1], flags: {} },
@@ -394,8 +414,8 @@ function nonNegativeInt(value: Values[string], flag: string): number | undefined
   return Number(value);
 }
 
-function timeoutMs(values: Values): number {
-  return (positiveInt(values['timeout-seconds'], 'timeout-seconds', MAX_TIMEOUT_SECONDS) ?? DEFAULT_TIMEOUT_SECONDS) * 1_000;
+function timeoutMs(values: Values, maxSeconds = MAX_TIMEOUT_SECONDS): number {
+  return (positiveInt(values['timeout-seconds'], 'timeout-seconds', maxSeconds) ?? DEFAULT_TIMEOUT_SECONDS) * 1_000;
 }
 
 function oneOf<T extends string>(value: Values[string], flag: string, allowed: readonly T[], fallback: T): T {
@@ -405,22 +425,28 @@ function oneOf<T extends string>(value: Values[string], flag: string, allowed: r
 }
 
 const WAIT_FOR_VALUES: readonly WaitFor[] = ['attention', 'settled'];
+const TASK_ACTOR_WAIT_FOR_VALUES: readonly WaitFor[] = ['attention', 'settled', 'message'];
 
-function waitFor(values: Values): WaitFor[] {
+function parseWaitFor(values: Values, allowMessage: boolean): WaitFor[] | undefined {
   const raw = values.for;
-  if (raw === undefined) return [...DEFAULT_WAIT_FOR];
+  if (raw === undefined) return undefined;
+  const allowed = allowMessage ? TASK_ACTOR_WAIT_FOR_VALUES : WAIT_FOR_VALUES;
   const inputs = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
   const seen = new Set<WaitFor>();
   for (const chunk of inputs) {
     const parts = chunk.split(',').map((entry) => entry.trim()).filter(Boolean);
-    if (parts.length === 0) usageError(`--for must be one of ${WAIT_FOR_VALUES.join(', ')}`);
+    if (parts.length === 0) usageError(`--for must be one of ${allowed.join(', ')}`);
     for (const part of parts) {
-      if (!WAIT_FOR_VALUES.includes(part as WaitFor)) usageError(`--for must be one of ${WAIT_FOR_VALUES.join(', ')}`);
+      if (!allowed.includes(part as WaitFor)) usageError(`--for must be one of ${allowed.join(', ')}`);
       seen.add(part as WaitFor);
     }
   }
-  if (seen.size === 0) usageError(`--for must be one of ${WAIT_FOR_VALUES.join(', ')}`);
+  if (seen.size === 0) usageError(`--for must be one of ${allowed.join(', ')}`);
   return [...seen];
+}
+
+function waitFor(values: Values, allowMessage = false): WaitFor[] {
+  return parseWaitFor(values, allowMessage) ?? [...DEFAULT_WAIT_FOR];
 }
 
 function waitMode(values: Values): WaitMode {
@@ -458,6 +484,11 @@ function statuses(value: Values[string]) {
   return new Set(list);
 }
 
+function startWorkspace(values: Values): TaskWorkspaceKind | undefined {
+  if (values.workspace === undefined) return undefined;
+  return oneOf<TaskWorkspaceKind>(values.workspace, 'workspace', taskWorkspaceKindSchema.options, 'owned');
+}
+
 function validateStartFlags(values: Values): void {
   const issue = skillFlagIssue({
     skill: values.skill as string | undefined,
@@ -466,13 +497,35 @@ function validateStartFlags(values: Values): void {
   if (issue) usageError(issue);
   const runner = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
   if (runner.issue) usageError(runner.issue);
+  const workspace = startWorkspace(values);
+  if (values['no-worktree'] && workspace !== undefined && workspace !== 'project') {
+    usageError(`--no-worktree cannot be combined with --workspace ${workspace}`);
+  }
+  if (values.baseline !== undefined) {
+    const trimmed = typeof values.baseline === 'string' ? values.baseline.trim() : '';
+    if (!trimmed || trimmed.length > 256) usageError('--baseline must be 1 to 256 non-whitespace characters');
+  }
+  if (values.context !== undefined && values['context-file'] !== undefined) {
+    usageError('start takes context as --context or --context-file, not both');
+  }
+  if (values['task-file'] === '-' && values['context-file'] === '-') {
+    usageError('start cannot read both --task-file and --context-file from stdin');
+  }
   if (values.notify && values['no-notify']) usageError('--notify and --no-notify cannot be used together');
   if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
 }
 
+function validateSendFlags(values: Values): void {
+  nonNegativeInt(values['ask-seq'], 'ask-seq');
+  if ((values.model !== undefined || values.effort !== undefined) && !values.resume) {
+    usageError('--model and --effort need --resume');
+  }
+}
+
 /** Every flag check `execute` makes, run up front so a bad flag never waits on discovery. */
-function validateFlags(name: string, values: Values, positionals: string[]): void {
+function validateFlags(name: string, values: Values, positionals: string[], inSession: boolean): void {
   if (name === 'start') validateStartFlags(values);
+  if (name === 'send') validateSendFlags(values);
   if (name === 'log' && values.for !== undefined && !values.follow) usageError('--for needs --follow');
   if (name === 'result') validateResultFlags(values, positionals);
   // Strict parseArgs gives each flag only to the operations that list it.
@@ -481,10 +534,11 @@ function validateFlags(name: string, values: Values, positionals: string[]): voi
   listLimit(values);
   const mode = waitMode(values);
   if (name === 'wait' && mode === 'one' && positionals.length !== 1) usageError('--mode one requires exactly one task id');
-  waitFor(values);
+  waitFor(values, inSession && name === 'wait');
   logSince(values);
   if (name === 'log') logMaxChars(values);
-  if (name === 'wait' || name === 'log' || values.wait) timeoutMs(values);
+  const maxTimeout = inSession && name !== 'log' ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : MAX_TIMEOUT_SECONDS;
+  if (name === 'wait' || name === 'log' || values.wait) timeoutMs(values, maxTimeout);
 }
 
 async function refuseWorkerNotify(cockpit: Cockpit, id: string): Promise<void> {
@@ -509,8 +563,34 @@ function startToggles(values: Values) {
 }
 type Printer = (value: unknown) => void;
 
-async function start(cockpit: Cockpit, values: Values, task: string, print: Printer): Promise<number> {
-  const waitMs = values.wait ? timeoutMs(values) : undefined;
+function parkedFields(waited: Awaited<ReturnType<typeof waitForTasks>>) {
+  if (!waited.parked) return {};
+  return {
+    parked: true as const,
+    ...(waited.waitId !== undefined ? { waitId: waited.waitId } : {}),
+    ...(waited.deadline !== undefined ? { deadline: waited.deadline } : {}),
+    ...(waited.deduplicated ? { deduplicated: true as const } : {}),
+    ...(waited.message !== undefined ? { message: waited.message } : {}),
+  };
+}
+
+async function readStartContext(io: TaskIo, values: Values, task: string): Promise<{ text: string } | undefined> {
+  if (values.context === undefined && values['context-file'] === undefined) return undefined;
+  const file = values['context-file'] as string | undefined;
+  const text = file === undefined
+    ? (values.context as string)
+    : file === '-'
+      ? await (io.stdin ?? readStdin)()
+      : await readTextFile(file);
+  if (task.length + text.length > TASK_TEXT_MAX_CHARS) {
+    usageError(`task and context text must be at most ${TASK_TEXT_MAX_CHARS} characters`);
+  }
+  return { text };
+}
+
+async function start(cockpit: Cockpit, values: Values, task: string, context: { text: string } | undefined, print: Printer): Promise<number> {
+  const isTask = cockpit.actor === 'task';
+  const waitMs = values.wait ? timeoutMs(values, isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : MAX_TIMEOUT_SECONDS) : undefined;
   const { runner } = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
   // The webhook is opt-in: only `--notify` subscribes the task, and the server refuses it on a
   // project with no webhook (400 with a hint). `--no-notify` stays accepted for older scripts.
@@ -523,18 +603,22 @@ async function start(cockpit: Cockpit, values: Values, task: string, print: Prin
     runner,
     model: values.model as string | undefined,
     effort: values.effort as string | undefined,
+    workspace: startWorkspace(values),
+    baseline: typeof values.baseline === 'string' ? values.baseline.trim() : undefined,
+    context,
     ...startToggles(values),
     notify,
   });
   if (waitMs === undefined) { print(started); return EXIT.ok; }
+  const explicitFor = parseWaitFor(values, isTask);
   const waited = await waitForTasks(cockpit, {
     ids: [started.id],
     mode: DEFAULT_WAIT_MODE,
-    for: waitFor(values),
+    ...(explicitFor !== undefined ? { for: explicitFor } : isTask ? {} : { for: [...DEFAULT_WAIT_FOR] }),
     timeoutMs: waitMs,
   });
   const { matched: _matched, reason: _reason, ...final } = waited.runs[0]!;
-  print({ ...started, ...final, for: waited.for, timedOut: waited.timedOut });
+  print({ ...started, ...final, for: waited.for, timedOut: waited.timedOut, ...parkedFields(waited) });
   return waited.exitCode;
 }
 
@@ -542,7 +626,14 @@ async function send(cockpit: Cockpit, values: Values, id: string, text: string, 
   if (values.notify) await refuseWorkerNotify(cockpit, id);
   // Before the message, so the status change it causes is already reported.
   const notified = values.notify ? { notify: (await setTaskNotify(cockpit, id, true, undefined)).notify === true } : {};
-  const result = await sendTaskMessage(cockpit, { id, text, resume: values.resume === true }, { closedHintStyle: 'cli' });
+  const result = await sendTaskMessage(cockpit, {
+    id,
+    text,
+    resume: values.resume === true,
+    askSeq: nonNegativeInt(values['ask-seq'], 'ask-seq'),
+    model: values.model as string | undefined,
+    effort: values.effort as string | undefined,
+  }, { closedHintStyle: 'cli' });
   print({ ...result, ...notified });
   return result.delivery === 'not-delivered' ? EXIT.failed : EXIT.ok;
 }
@@ -556,13 +647,15 @@ async function notify(cockpit: Cockpit, id: string, values: Values, text: string
 }
 
 async function wait(cockpit: Cockpit, values: Values, positionals: string[], print: Printer): Promise<number> {
+  const isTask = cockpit.actor === 'task';
+  const explicitFor = parseWaitFor(values, isTask);
   const waited = await waitForTasks(cockpit, {
     ids: positionals,
     mode: waitMode(values),
-    for: waitFor(values),
-    timeoutMs: timeoutMs(values),
+    ...(explicitFor !== undefined ? { for: explicitFor } : isTask ? {} : { for: [...DEFAULT_WAIT_FOR] }),
+    timeoutMs: timeoutMs(values, isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : MAX_TIMEOUT_SECONDS),
   });
-  print({ for: waited.for, runs: waited.runs, timedOut: waited.timedOut });
+  print({ for: waited.for, runs: waited.runs, timedOut: waited.timedOut, ...parkedFields(waited) });
   return waited.exitCode;
 }
 
@@ -596,6 +689,15 @@ async function list(cockpit: Cockpit, values: Values, print: Printer): Promise<n
 async function stop(cockpit: Cockpit, id: string, print: Printer): Promise<number> {
   print(await stopTask(cockpit, id));
   return EXIT.ok;
+}
+
+async function remove(cockpit: Cockpit, id: string, values: Values, print: Printer): Promise<number> {
+  const removed = await removeTask(cockpit, {
+    id,
+    ...(values['discard-work'] ? { discardWork: true } : {}),
+  });
+  print(removed);
+  return removed.state === 'incomplete' ? EXIT.failed : EXIT.ok;
 }
 
 async function finish(cockpit: Cockpit, id: string, print: Printer): Promise<number> {
@@ -638,12 +740,12 @@ async function open(cockpit: Cockpit, io: TaskIo, id: string, values: Values, pr
 
 /** One helper per operation, so this switch stays a dispatcher under the complexity limit. */
 async function execute(
-  name: string, cockpit: Cockpit, io: TaskIo, values: Values, positionals: string[], text: string | undefined, print: Printer,
+  name: string, cockpit: Cockpit, io: TaskIo, values: Values, positionals: string[], text: string | undefined, context: { text: string } | undefined, print: Printer,
 ): Promise<number> {
   const id = positionals[0]!;
   switch (name) {
     case 'start':
-      return start(cockpit, values, text!, print);
+      return start(cockpit, values, text!, context, print);
     case 'send':
       return send(cockpit, values, id, text!, print);
     case 'notify':
@@ -658,6 +760,8 @@ async function execute(
       return list(cockpit, values, print);
     case 'stop':
       return stop(cockpit, id, print);
+    case 'remove':
+      return remove(cockpit, id, values, print);
     case 'finish':
       return finish(cockpit, id, print);
     case 'archive':
@@ -676,20 +780,57 @@ async function execute(
   }
 }
 
-export const AGENT_TASK_SEND_REMEDY = commandText("cez message progress <task-id> '<text>' --id <message-UUID> (needs task messaging on)");
+/** True whenever task-context or session-controller env vars pin this process to a task session. */
+function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
+  return inTaskContext(env)
+    || productEnv('DELEGATION_URL', env) !== undefined
+    || productEnv('DELEGATION_TOKEN', env) !== undefined;
+}
 
-function refuseAgentSend(name: string, env: NodeJS.ProcessEnv): void {
-  if (name === 'send' && productEnv('TASK_ID', env)?.trim()) {
-    throw new TaskCliError(EXIT.usage, {
-      code: 'invalid_input',
-      error: commandText('cez task send is human input. An agent inside a task cannot use it to message another task.'),
-      next: AGENT_TASK_SEND_REMEDY,
+/** Bind strictly to the private session controller + bearer token; fail closed without a valid token. */
+function resolveSessionCockpit(env: NodeJS.ProcessEnv, fetchImpl?: FetchFn): Cockpit {
+  let origin: string;
+  let token: string;
+  try {
+    origin = sessionEndpoint(productEnv('DELEGATION_URL', env)).origin;
+    token = sessionBearerToken(productEnv('DELEGATION_TOKEN', env));
+  } catch (error) {
+    throw new TaskCliError(EXIT.refused, {
+      code: 'unauthenticated',
+      error: error instanceof Error ? error.message : 'Task session credential is missing or invalid',
     });
   }
+  const projectId = productEnv('PROJECT_ID', env)?.trim() || 'default';
+  return cockpitForSession(origin, token, projectId, fetchImpl);
+}
+
+function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {
+  const token = productEnv('DELEGATION_TOKEN', env);
+  return (value) => {
+    const line = JSON.stringify(value);
+    stdout(token ? line.replaceAll(token, '[REDACTED]') : line);
+  };
+}
+
+function readOperationText(name: string, io: TaskIo, values: Values, positionals: string[]): Promise<string | undefined> {
+  if (name === 'start') return textArgument(io, 'start', positionals[0], values['task-file'] as string | undefined, 'task');
+  if (name === 'send') return textArgument(io, 'send', positionals[1], values['text-file'] as string | undefined, 'text');
+  if (values.message !== undefined || values['message-file'] !== undefined) {
+    return textArgument(io, 'notify', values.message as string | undefined, values['message-file'] as string | undefined, 'note');
+  }
+  return Promise.resolve(undefined);
+}
+
+async function resolveCommandCockpit(inSession: boolean, env: NodeJS.ProcessEnv, values: Values, io: TaskIo): Promise<Cockpit> {
+  if (inSession) return resolveSessionCockpit(env, io.fetch);
+  return (io.discover ?? discoverCockpit)({
+    url: (values.url as string | undefined) ?? (productEnv('URL', env)?.trim() || undefined),
+    repoDir: resolve((values.repo as string | undefined) ?? process.cwd()),
+  });
 }
 
 export async function runTaskCommand(argv: string[], env: NodeJS.ProcessEnv, io: TaskIo = { stdout: (line) => console.log(line) }): Promise<number> {
-  const print: Printer = (value) => io.stdout(JSON.stringify(value));
+  const print = createRedactingPrinter(env, io.stdout);
   try {
     if (argv.length === 1 && (argv[0] === '-h' || argv[0] === '--help')) {
       io.stdout(taskHelp());
@@ -700,22 +841,17 @@ export async function runTaskCommand(argv: string[], env: NodeJS.ProcessEnv, io:
       io.stdout(taskHelp(name));
       return EXIT.ok;
     }
-    refuseAgentSend(name, env);
+    const inSession = hasTaskSessionEnv(env);
+    if (inSession && (values.url !== undefined || values.repo !== undefined)) {
+      usageError('A task session uses its own controller; --url and --repo are unavailable.');
+    }
     // Input is judged before any cockpit is looked for: a usage error is exit 64 whether or not
     // a cockpit is running, and stdin is read once, here.
-    const text = name === 'start'
-      ? await textArgument(io, 'start', positionals[0], values['task-file'] as string | undefined, 'task')
-      : name === 'send'
-        ? await textArgument(io, 'send', positionals[1], values['text-file'] as string | undefined, 'text')
-        : values.message !== undefined || values['message-file'] !== undefined
-          ? await textArgument(io, 'notify', values.message as string | undefined, values['message-file'] as string | undefined, 'note')
-          : undefined;
-    validateFlags(name, values, positionals);
-    const cockpit = await (io.discover ?? discoverCockpit)({
-      url: (values.url as string | undefined) ?? (productEnv('URL', env)?.trim() || undefined),
-      repoDir: resolve((values.repo as string | undefined) ?? process.cwd()),
-    });
-    return await execute(name, cockpit, io, values, positionals, text, print);
+    const text = await readOperationText(name, io, values, positionals);
+    validateFlags(name, values, positionals, inSession);
+    const context = name === 'start' ? await readStartContext(io, values, text!) : undefined;
+    const cockpit = await resolveCommandCockpit(inSession, env, values, io);
+    return await execute(name, cockpit, io, values, positionals, text, context, print);
   } catch (error) {
     if (error instanceof TaskCliError) {
       print(error.body);

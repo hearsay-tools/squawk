@@ -10,10 +10,12 @@ import {
 import {
   TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS,
   TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS,
+  TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS,
   taskWaitHttpResponseSchema,
   type TaskWaitHttpEntry,
   type TaskWaitHttpFor,
   type TaskWaitHttpMode,
+  type TaskWaitHttpResponse,
 } from '@open-mercato/cezar-contract/task-wait';
 import { runHistoryPageSchema, type RunHistoryEvent } from '@open-mercato/cezar-contract/events';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from './http.ts';
@@ -64,7 +66,15 @@ export interface WaitResult {
   for: WaitFor[];
   runs: WaitEntry[];
   timedOut: boolean;
+  /** True when the server registered a parked task wait for a task actor. */
+  parked?: true | undefined;
+  waitId?: string | undefined;
+  deadline?: string | undefined;
+  deduplicated?: true | undefined;
+  message?: string | undefined;
 }
+
+export const TASK_WAIT_PARKED_MESSAGE = 'Wait registered and parked. End your turn now; Squawk will wake you when it resolves or its deadline passes.';
 
 function entryFor(id: string, run: RunSummary | undefined): WaitEntry {
   if (!run) return { id, status: 'missing', matched: false };
@@ -213,15 +223,18 @@ export async function requestRunSummaries(
 
 export interface WaitForRunsOptions {
   mode: WaitMode;
-  for: readonly WaitFor[];
+  /** Conditions to wait for; omit for a task actor to let the server pick relation defaults. */
+  for?: readonly WaitFor[] | undefined;
   timeoutMs: number;
+  /** Optional per-request hold window override (capped at `CLI_WAIT_CHUNK_SECONDS`). */
+  holdSeconds?: number | undefined;
   signal?: AbortSignal | undefined;
   onHeartbeat?: ((elapsedMs: number, entries: readonly WaitEntry[]) => void | Promise<void>) | undefined;
   heartbeatMs?: number | undefined;
 }
 
-function computeWaitChunk(remainingMs: number, chunkSeconds: number) {
-  const remainingSeconds = Math.min(TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, Math.max(1, Math.ceil(remainingMs / 1_000)));
+function computeWaitChunk(remainingMs: number, chunkSeconds: number, maxTimeoutSeconds: number) {
+  const remainingSeconds = Math.min(maxTimeoutSeconds, Math.max(1, Math.ceil(remainingMs / 1_000)));
   const holdSeconds = Math.min(chunkSeconds, remainingSeconds);
   // Never cut off a request before the server's hold plus grace (whole-second ceiling must not
   // eat WAIT_DEADLINE_GRACE_MS), while keeping intermediate-chunk headroom bounded by deadline.
@@ -232,11 +245,92 @@ function computeWaitChunk(remainingMs: number, chunkSeconds: number) {
   return { remainingSeconds, holdSeconds, requestTimeoutMs };
 }
 
+function parkedWaitResult(chunk: TaskWaitHttpResponse): WaitResult {
+  return {
+    exitCode: 0,
+    for: [...chunk.for],
+    runs: chunk.runs,
+    timedOut: false,
+    parked: true,
+    ...(chunk.waitId !== undefined ? { waitId: chunk.waitId } : {}),
+    ...(chunk.deadline !== undefined ? { deadline: chunk.deadline } : {}),
+    ...(chunk.deduplicated ? { deduplicated: true } : {}),
+    message: TASK_WAIT_PARKED_MESSAGE,
+  };
+}
+
 function parseWaitChunk(result: HttpResult) {
   if (result.status !== 200) refuse(result);
   const parsed = taskWaitHttpResponseSchema.safeParse(result.data);
   if (!parsed.success) invalidResponse('wait');
   return parsed.data;
+}
+
+function buildWaitRequestBody(
+  ids: string[],
+  mode: WaitMode,
+  explicitFor: readonly WaitFor[] | undefined,
+  isTask: boolean,
+  remainingSeconds: number,
+  holdSeconds: number,
+): Record<string, unknown> {
+  return {
+    ids,
+    mode,
+    ...(explicitFor !== undefined ? { for: [...explicitFor] } : isTask ? {} : { for: [...DEFAULT_WAIT_FOR] }),
+    timeoutSeconds: remainingSeconds,
+    holdSeconds,
+  };
+}
+
+function startWaitHeartbeat(
+  options: WaitForRunsOptions,
+  waitStartedAt: number,
+  getEntries: () => readonly WaitEntry[],
+): ReturnType<typeof setInterval> | undefined {
+  if (!options.onHeartbeat) return undefined;
+  return setInterval(() => {
+    if (options.signal?.aborted) return;
+    void Promise.resolve(options.onHeartbeat!(Date.now() - waitStartedAt, getEntries())).catch(() => { /* best effort */ });
+  }, options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS);
+}
+
+type ChunkAttempt =
+  | { kind: 'ok'; chunk: TaskWaitHttpResponse }
+  | { kind: 'retry'; consecutiveFailures: number }
+  | { kind: 'timed-out' };
+
+async function attemptWaitChunk(args: {
+  cockpit: Cockpit;
+  body: Record<string, unknown>;
+  requestTimeoutMs: number;
+  remainingMs: number;
+  deadline: number;
+  consecutiveFailures: number;
+  signal: AbortSignal | undefined;
+}): Promise<ChunkAttempt> {
+  const { cockpit, body, requestTimeoutMs, remainingMs, deadline, consecutiveFailures, signal } = args;
+  const chunkStart = Date.now();
+  let result: HttpResult;
+  try {
+    result = await request(cockpit, '/runs/wait', {
+      method: 'POST',
+      body,
+      timeoutMs: requestTimeoutMs,
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    throwIfAborted(signal, 'wait');
+    if (error instanceof TaskCliError && !error.retryable) throw error;
+    if (Date.now() >= deadline || (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs))) return { kind: 'timed-out' };
+    const next = await waitReconnectBackoff(error, deadline, consecutiveFailures, signal);
+    return next === 'timed-out' ? { kind: 'timed-out' } : { kind: 'retry', consecutiveFailures: next };
+  }
+  if (result.status === 503) {
+    const next = await waitReconnectBackoff(unavailableFrom503(result), deadline, consecutiveFailures, signal);
+    return next === 'timed-out' ? { kind: 'timed-out' } : { kind: 'retry', consecutiveFailures: next };
+  }
+  return { kind: 'ok', chunk: parseWaitChunk(result) };
 }
 
 /**
@@ -245,58 +339,46 @@ function parseWaitChunk(result: HttpResult) {
  * set (MCP `task_wait`), 25 s chunks for CLI, with `holdSeconds * 1000 + 10_000` per-request HTTP
  * timeout, `heartbeatMs` interval preserved, direct `AbortSignal` wiring, and bounded reconnect
  * backoff (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
+ *
+ * For a task actor (`cockpit.actor === 'task'`), the server registers a parked wait when the short
+ * hold ends unmatched and returns `{ parked: true, waitId, deadline }`, ending the loop at once.
  */
 export async function waitForRuns(
   cockpit: Cockpit,
   ids: string[],
   options: WaitForRunsOptions,
 ): Promise<WaitResult> {
-  const waitFor: WaitFor[] = [...options.for];
+  const isTask = cockpit.actor === 'task';
+  const fallbackFor: WaitFor[] = options.for !== undefined ? [...options.for] : [...DEFAULT_WAIT_FOR];
+  const maxTimeoutSeconds = isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS;
   const waitStartedAt = Date.now();
   const deadline = waitStartedAt + options.timeoutMs;
-  const chunkSeconds = options.onHeartbeat ? HEARTBEAT_WAIT_CHUNK_SECONDS : CLI_WAIT_CHUNK_SECONDS;
+  const chunkSeconds = Math.min(options.holdSeconds ?? (options.onHeartbeat ? HEARTBEAT_WAIT_CHUNK_SECONDS : CLI_WAIT_CHUNK_SECONDS), CLI_WAIT_CHUNK_SECONDS);
   let entries: WaitEntry[] = ids.map((id) => ({ id, status: 'unknown', matched: false }));
-  const timedOut = (): WaitResult => ({ exitCode: 3, for: waitFor, runs: entries, timedOut: true });
-  const heartbeat = options.onHeartbeat
-    ? setInterval(() => {
-      if (options.signal?.aborted) return;
-      void Promise.resolve(options.onHeartbeat!(Date.now() - waitStartedAt, entries)).catch(() => { /* best effort */ });
-    }, options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS)
-    : undefined;
+  const timedOut = (): WaitResult => ({ exitCode: 3, for: fallbackFor, runs: entries, timedOut: true });
+  const heartbeat = startWaitHeartbeat(options, waitStartedAt, () => entries);
   let consecutiveFailures = 0;
   try {
     for (;;) {
       throwIfAborted(options.signal, 'wait');
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) return timedOut();
-      const { remainingSeconds, holdSeconds, requestTimeoutMs } = computeWaitChunk(remainingMs, chunkSeconds);
-      const chunkStart = Date.now();
-      let result: HttpResult;
-      try {
-        result = await request(cockpit, '/runs/wait', {
-          method: 'POST',
-          body: { ids, mode: options.mode, for: waitFor, timeoutSeconds: remainingSeconds, holdSeconds },
-          timeoutMs: requestTimeoutMs,
-          ...(options.signal ? { signal: options.signal } : {}),
-        });
-      } catch (error) {
-        throwIfAborted(options.signal, 'wait');
-        if (error instanceof TaskCliError && !error.retryable) throw error;
-        if (Date.now() >= deadline || (abortedPoll(error) && pollHitDeadline(chunkStart, remainingMs))) return timedOut();
-        const next = await waitReconnectBackoff(error, deadline, consecutiveFailures, options.signal);
-        if (next === 'timed-out') return timedOut();
-        consecutiveFailures = next;
-        continue;
-      }
-      if (result.status === 503) {
-        const next = await waitReconnectBackoff(unavailableFrom503(result), deadline, consecutiveFailures, options.signal);
-        if (next === 'timed-out') return timedOut();
-        consecutiveFailures = next;
-        continue;
-      }
-      const chunk = parseWaitChunk(result);
+      const { remainingSeconds, holdSeconds, requestTimeoutMs } = computeWaitChunk(remainingMs, chunkSeconds, maxTimeoutSeconds);
+      const attempt = await attemptWaitChunk({
+        cockpit,
+        body: buildWaitRequestBody(ids, options.mode, options.for, isTask, remainingSeconds, holdSeconds),
+        requestTimeoutMs,
+        remainingMs,
+        deadline,
+        consecutiveFailures,
+        signal: options.signal,
+      });
+      if (attempt.kind === 'timed-out') return timedOut();
+      if (attempt.kind === 'retry') { consecutiveFailures = attempt.consecutiveFailures; continue; }
+      const { chunk } = attempt;
       consecutiveFailures = 0;
       entries = chunk.runs;
+      if (chunk.parked) return parkedWaitResult(chunk);
       if (chunk.timedOut || Date.now() >= deadline) return timedOut();
       if (chunk.done) {
         return { exitCode: waitExitCode(entries, options.mode), for: [...chunk.for], runs: entries, timedOut: false };
@@ -462,7 +544,7 @@ export async function readLog(
   const eventSignal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
   const fetchImpl = cockpit.fetch ?? globalThis.fetch;
   try {
-    const response = await openEventStream(fetchImpl, `${cockpit.api}/runs/${encodeURIComponent(id)}/events?afterSeq=${lastSeq}`, eventSignal, controller.signal, options.signal);
+    const response = await openEventStream(fetchImpl, `${cockpit.api}/runs/${encodeURIComponent(id)}/events?afterSeq=${lastSeq}`, eventSignal, controller.signal, options.signal, cockpit.bearerToken);
     if (response === 'timed-out') return timedOut();
     if (!response.ok || !response.body) return await refusedOrMissing(response);
     const streamExit = await consumeEventStream(response.body, controller.signal, options.signal, handleFrame);
@@ -657,9 +739,17 @@ async function openEventStream(
   eventSignal: AbortSignal,
   deadlineSignal: AbortSignal,
   callerSignal: AbortSignal | undefined,
+  bearerToken?: string,
 ): Promise<Response | 'timed-out'> {
   try {
-    return await fetchImpl(url, { redirect: 'error', signal: eventSignal, headers: { accept: 'text/event-stream' } });
+    return await fetchImpl(url, {
+      redirect: 'error',
+      signal: eventSignal,
+      headers: {
+        accept: 'text/event-stream',
+        ...(bearerToken ? { authorization: `Bearer ${bearerToken}` } : {}),
+      },
+    });
   } catch (error) {
     throwIfAborted(callerSignal, 'log read');
     if (deadlineSignal.aborted) return 'timed-out';

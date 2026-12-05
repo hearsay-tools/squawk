@@ -6,10 +6,14 @@ import {
   finishResponseSchema,
   messageResponseSchema,
   runRecordSchema,
+  taskRemoveResultSchema,
   type ApiRun,
+  type CreateRunInput,
   type RunRecord,
   type RunSummary,
+  type TaskRemoveResult,
 } from '@open-mercato/cezar-contract/runs';
+import type { TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
 import { changesPayloadSchema } from '@open-mercato/cezar-contract/repo';
 import { pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
@@ -20,9 +24,13 @@ import { runnerSchema } from '@open-mercato/cezar-contract/runner';
 import { runnersResponseSchema } from '@open-mercato/cezar-contract/runners';
 import {
   TASK_RESULT_DIFF_MAX_CHARS,
+  taskResultAcknowledgeResponseSchema,
   taskResultIdSchema,
   taskResultSchema,
+  taskSummaryPageSchema,
   type TaskResult,
+  type TaskResultAcknowledgeResponse,
+  type TaskSummaryPage,
 } from '@open-mercato/cezar-contract/task-result';
 import { runsIndexResponseSchema } from '@open-mercato/cezar-contract/workspace-events';
 import { commandText } from '../home/command.ts';
@@ -203,6 +211,9 @@ export interface StartTaskInput {
   effort?: string | undefined;
   autonomous?: boolean | undefined;
   worktree?: boolean | undefined;
+  workspace?: TaskWorkspaceKind | undefined;
+  baseline?: string | undefined;
+  context?: CreateRunInput['context'] | undefined;
   allowWorkers?: boolean | undefined;
   allowMessaging?: boolean | undefined;
   archiveWhenDone?: boolean | undefined;
@@ -222,30 +233,39 @@ export interface StartTaskResult {
   branch: string | undefined;
 }
 
+function buildStartRunBody(input: StartTaskInput, requestId: string): Record<string, unknown> {
+  return {
+    task: input.task,
+    ...(input.skill === undefined
+      ? { workflow: input.workflow ?? 'quick-task' }
+      : { steps: skillTaskSteps(input.skill) }),
+    ...(input.runner !== undefined ? { runner: input.runner } : {}),
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.effort !== undefined ? { effort: input.effort } : {}),
+    ...(input.autonomous !== undefined ? { autonomous: input.autonomous } : {}),
+    ...(input.worktree !== undefined ? { worktree: input.worktree } : {}),
+    ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
+    ...(input.baseline !== undefined ? { baseline: input.baseline } : {}),
+    ...(input.context !== undefined ? { context: input.context } : {}),
+    ...(input.allowWorkers !== undefined ? { allowWorkers: input.allowWorkers } : {}),
+    ...(input.allowMessaging !== undefined ? { allowMessaging: input.allowMessaging } : {}),
+    ...(input.archiveWhenDone !== undefined ? { archiveWhenDone: input.archiveWhenDone } : {}),
+    ...(input.autoMergePr !== undefined ? { autoMergePr: input.autoMergePr } : {}),
+    ...(input.notify !== undefined ? { notify: input.notify } : {}),
+    clientRequestId: requestId,
+  };
+}
+
 export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promise<StartTaskResult> {
   const skillIssue = skillFlagIssue({ skill: input.skill, workflow: input.workflow });
   if (skillIssue) throw new TaskCliError(64, { code: 'invalid_input', error: skillIssue });
   const requestId = input.requestId ?? randomUUID();
-  const warning = input.skill === undefined ? undefined : await skillWarning(cockpit, input.skill, input.runner, input.signal);
+  const warning = input.skill === undefined || cockpit.actor === 'task'
+    ? undefined
+    : await skillWarning(cockpit, input.skill, input.runner, input.signal);
   const result = await request(cockpit, '/runs', {
     signal: input.signal,
-    body: {
-      task: input.task,
-      ...(input.skill === undefined
-        ? { workflow: input.workflow ?? 'quick-task' }
-        : { steps: skillTaskSteps(input.skill) }),
-      ...(input.runner !== undefined ? { runner: input.runner } : {}),
-      ...(input.model !== undefined ? { model: input.model } : {}),
-      ...(input.effort !== undefined ? { effort: input.effort } : {}),
-      ...(input.autonomous !== undefined ? { autonomous: input.autonomous } : {}),
-      ...(input.worktree !== undefined ? { worktree: input.worktree } : {}),
-      ...(input.allowWorkers !== undefined ? { allowWorkers: input.allowWorkers } : {}),
-      ...(input.allowMessaging !== undefined ? { allowMessaging: input.allowMessaging } : {}),
-      ...(input.archiveWhenDone !== undefined ? { archiveWhenDone: input.archiveWhenDone } : {}),
-      ...(input.autoMergePr !== undefined ? { autoMergePr: input.autoMergePr } : {}),
-      ...(input.notify !== undefined ? { notify: input.notify } : {}),
-      clientRequestId: requestId,
-    },
+    body: buildStartRunBody(input, requestId),
   });
   if (result.status !== 200 && result.status !== 201) refuse(result);
   const run = runRecordSchema.safeParse(result.data);
@@ -276,6 +296,9 @@ export interface SendTaskMessageInput {
   id: string;
   text: string;
   resume?: boolean | undefined;
+  askSeq?: number | undefined;
+  model?: string | undefined;
+  effort?: string | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -289,21 +312,48 @@ export interface SendTaskMessageResult {
   hint?: string | undefined;
 }
 
+function isClosedSessionConflict(cockpit: Cockpit, result: { status: number; data: unknown }): boolean {
+  if (result.status !== 409) return false;
+  const errorText = (result.data as { error?: unknown } | undefined)?.error;
+  if (errorText === 'session closed') return true;
+  return cockpit.actor === 'task'
+    && typeof errorText === 'string'
+    && errorText.startsWith('Worker no longer accepts steering.');
+}
+
+function continueBody(input: SendTaskMessageInput): Record<string, unknown> {
+  return {
+    text: input.text,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.effort !== undefined ? { effort: input.effort } : {}),
+  };
+}
+
 export async function sendTaskMessage(
   cockpit: Cockpit,
   input: SendTaskMessageInput,
   options: { closedHintStyle?: 'cli' | 'mcp' } = {},
 ): Promise<SendTaskMessageResult> {
   const path = `/runs/${encodeURIComponent(input.id)}`;
-  const delivered = await request(cockpit, `${path}/messages`, { signal: input.signal, body: { text: input.text } });
+  // For task actors, `--resume` targets settled or usage-limit-held workers directly on /continue
+  // so model/effort pins and held-worker resumes work without routing through live steering first.
+  if (cockpit.actor === 'task' && input.resume && input.askSeq === undefined) {
+    const resumed = await request(cockpit, `${path}/continue`, { signal: input.signal, body: continueBody(input) });
+    if (resumed.status !== 200) refuse(resumed);
+    return { id: input.id, delivery: 'resumed' };
+  }
+  const messageBody = {
+    text: input.text,
+    ...(input.askSeq !== undefined ? { askSeq: input.askSeq } : {}),
+  };
+  const delivered = await request(cockpit, `${path}/messages`, { signal: input.signal, body: messageBody });
   if (delivered.status === 200) {
     const answer = messageResponseSchema.safeParse(delivered.data);
     if (!answer.success) invalidResponse('message');
     const delivery = 'delivered' in answer.data ? 'delivered' : 'queued' in answer.data ? 'queued' : 'deferred';
     return { id: input.id, delivery };
   }
-  const closed = delivered.status === 409 && (delivered.data as { error?: unknown } | undefined)?.error === 'session closed';
-  if (!closed) refuse(delivered);
+  if (!isClosedSessionConflict(cockpit, delivered)) refuse(delivered);
   if (!input.resume) {
     if (options.closedHintStyle === 'mcp') {
       return {
@@ -320,7 +370,7 @@ export async function sendTaskMessage(
       next: commandText(`cez task send ${input.id} '…' --resume`),
     };
   }
-  const resumed = await request(cockpit, `${path}/continue`, { signal: input.signal, body: { text: input.text } });
+  const resumed = await request(cockpit, `${path}/continue`, { signal: input.signal, body: continueBody(input) });
   if (resumed.status !== 200) refuse(resumed);
   return { id: input.id, delivery: 'resumed' };
 }
@@ -414,11 +464,46 @@ export async function getTaskDiff(cockpit: Cockpit, input: GetTaskDiffInput): Pr
   };
 }
 
+export const TASK_SUMMARY_MAX_LIMIT = 2_000;
+
 export interface GetTaskResultInput {
   id: string;
   includeDiff?: boolean | undefined;
   maxChars?: number | undefined;
   signal?: AbortSignal | undefined;
+}
+
+function taskResultQuery(input: GetTaskResultInput): string {
+  const params = new URLSearchParams();
+  if (input.includeDiff) {
+    params.set('includeDiff', '1');
+    if (input.maxChars !== undefined) params.set('maxChars', String(input.maxChars));
+  }
+  return params.size > 0 ? `?${params.toString()}` : '';
+}
+
+async function fetchTaskResult(cockpit: Cockpit, input: GetTaskResultInput): Promise<TaskResult> {
+  const result = await request(cockpit, `/runs/${encodeURIComponent(input.id)}/result${taskResultQuery(input)}`, { signal: input.signal });
+  if (result.status !== 200) refuse(result);
+  const parsed = taskResultSchema.safeParse(result.data);
+  return parsed.success ? parsed.data : invalidResponse('result');
+}
+
+export async function acknowledgeTaskResult(
+  cockpit: Cockpit,
+  id: string,
+  signal?: AbortSignal,
+): Promise<TaskResultAcknowledgeResponse> {
+  if (!taskResultIdSchema.safeParse(id).success) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${id}'` });
+  }
+  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/result/acknowledge`, {
+    method: 'POST',
+    signal,
+  });
+  if (result.status !== 200) refuse(result);
+  const parsed = taskResultAcknowledgeResponseSchema.safeParse(result.data);
+  return parsed.success ? parsed.data : invalidResponse('result acknowledge');
 }
 
 export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput): Promise<TaskResult> {
@@ -428,16 +513,66 @@ export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput)
   if (input.maxChars !== undefined && (!Number.isInteger(input.maxChars) || input.maxChars < 1 || input.maxChars > TASK_RESULT_DIFF_MAX_CHARS)) {
     throw new TaskCliError(64, { code: 'invalid_input', error: `maxChars must be an integer from 1 to ${TASK_RESULT_DIFF_MAX_CHARS}` });
   }
-  const params = new URLSearchParams();
-  if (input.includeDiff) {
-    params.set('includeDiff', '1');
-    if (input.maxChars !== undefined) params.set('maxChars', String(input.maxChars));
+  const initial = await fetchTaskResult(cockpit, input);
+  if (cockpit.actor !== 'task') return initial;
+  // Task actor: always post /result/acknowledge so a settled direct child records
+  // workerAcknowledgements (Decision 1 Read) AND an orphaned child whose processes died after
+  // recovery settles before returning (#469; acknowledge commits only when settled).
+  const ack = await acknowledgeTaskResult(cockpit, input.id, input.signal);
+  if (!initial.settled && ack.result.settled) {
+    return input.includeDiff ? fetchTaskResult(cockpit, input) : ack.result;
   }
+  return initial;
+}
+
+export interface GetTaskSummaryInput {
+  id: string;
+  offset?: number | undefined;
+  limit?: number | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+export async function getTaskSummary(cockpit: Cockpit, input: GetTaskSummaryInput): Promise<TaskSummaryPage> {
+  if (!taskResultIdSchema.safeParse(input.id).success) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid task id '${input.id}'` });
+  }
+  if (input.offset !== undefined && (!Number.isInteger(input.offset) || input.offset < 1)) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: 'offset must be a positive integer' });
+  }
+  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > TASK_SUMMARY_MAX_LIMIT)) {
+    throw new TaskCliError(64, { code: 'invalid_input', error: `limit must be an integer from 1 to ${TASK_SUMMARY_MAX_LIMIT}` });
+  }
+  const params = new URLSearchParams();
+  if (input.offset !== undefined) params.set('offset', String(input.offset));
+  if (input.limit !== undefined) params.set('limit', String(input.limit));
   const query = params.size > 0 ? `?${params.toString()}` : '';
-  const result = await request(cockpit, `/runs/${encodeURIComponent(input.id)}/result${query}`, { signal: input.signal });
+  const result = await request(cockpit, `/runs/${encodeURIComponent(input.id)}/summary${query}`, { signal: input.signal });
   if (result.status !== 200) refuse(result);
-  const parsed = taskResultSchema.safeParse(result.data);
-  return parsed.success ? parsed.data : invalidResponse('result');
+  const parsed = taskSummaryPageSchema.safeParse(result.data);
+  return parsed.success ? parsed.data : invalidResponse('summary');
+}
+
+export interface RemoveTaskInput {
+  id: string;
+  discardWork?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+export async function removeTask(cockpit: Cockpit, input: RemoveTaskInput): Promise<TaskRemoveResult> {
+  const query = input.discardWork === undefined ? '' : `?discardWork=${input.discardWork ? 'true' : 'false'}`;
+  const result = await request(cockpit, `/runs/${encodeURIComponent(input.id)}${query}`, {
+    method: 'DELETE',
+    signal: input.signal,
+  });
+  if (result.status === 200) {
+    const parsed = taskRemoveResultSchema.safeParse(result.data);
+    return parsed.success ? parsed.data : invalidResponse('remove');
+  }
+  if (result.status === 409) {
+    const parsed = taskRemoveResultSchema.safeParse(result.data);
+    if (parsed.success) return parsed.data;
+  }
+  refuse(result);
 }
 
 export type WaitForTasksInput = WaitForRunsOptions & { ids: string[] };
@@ -492,10 +627,10 @@ export interface ListTasksInput {
 
 function filterAndSortRuns<T extends Pick<RunSummary, 'delegation' | 'archived' | 'status' | 'createdAt'>>(
   runs: readonly T[],
-  input: Pick<ListTasksInput, 'all' | 'statuses'>,
+  input: Pick<ListTasksInput, 'all' | 'statuses'> & { includeWorkers?: boolean },
 ): T[] {
   return runs
-    .filter((run) => workerParent(run) === undefined)
+    .filter((run) => input.includeWorkers || workerParent(run) === undefined)
     .filter((run) => input.all || !run.archived)
     .filter((run) => !input.statuses || input.statuses.has(run.status))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -506,9 +641,10 @@ export async function listTasks(cockpit: Cockpit, input: ListTasksInput): Promis
     ...(input.all ? {} : { archived: 'recent' }),
     signal: input.signal,
   });
+  const filterOptions = { ...input, includeWorkers: cockpit.actor === 'task' };
   const runs = input.full
-    ? filterAndSortRuns(await listRuns(cockpit, input.signal), input)
-    : filterAndSortRuns(await summaries(), input);
+    ? filterAndSortRuns(await listRuns(cockpit, input.signal), filterOptions)
+    : filterAndSortRuns(await summaries(), filterOptions);
   return {
     runs: runs.slice(0, input.limit).map((run) => (input.full ? run : projectListRow(run))),
     total: runs.length,

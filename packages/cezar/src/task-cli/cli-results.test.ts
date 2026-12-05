@@ -248,10 +248,14 @@ describe('cez task', () => {
       expect(discover.mock.calls).toEqual([[{ url: url.trim() || undefined, repoDir: resolve(process.cwd()) }]]);
     });
 
-    it('lets an agent read status without using the human send channel', async () => {
+    // E6 S2 (hearsay-tools/squawk#4806): inside a task, status also binds strictly to the session
+    // credential and fails closed without one instead of escaping to operator discovery.
+    it('fails closed on status inside a task when session credentials are absent', async () => {
       const id = await start();
-      expect(await runTaskCommand(['status', id], { CEZ_TASK_ID: 'agent' }, io())).toBe(0);
-      expect(last()).toMatchObject({ id, status: RUN_STATUS.queued });
+      const before = ctx.discoveries;
+      expect(await runTaskCommand(['status', id], { CEZ_TASK_ID: 'agent' }, io())).toBe(2);
+      expect(last()).toMatchObject({ code: 'unauthenticated' });
+      expect(ctx.discoveries).toBe(before);
     });
   });
 

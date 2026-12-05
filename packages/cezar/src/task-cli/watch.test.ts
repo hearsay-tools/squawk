@@ -918,4 +918,44 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
     await rejection;
     expect(jsonAttempts).toBe(1);
   });
+
+  it('returns parked immediately for a task actor, omits unspecified for, and allows 7200 s deadlines', async () => {
+    const seenBodies: unknown[] = [];
+    const waitId = '11111111-1111-4111-8111-111111111111';
+    const deadline = '2026-12-03T14:00:00.000Z';
+    const sessionCockpit: Cockpit = {
+      origin: 'http://127.0.0.1:4321',
+      projectId: 'proj',
+      api: 'http://127.0.0.1:4321/api/v1',
+      bearerToken: 'a'.repeat(43),
+      actor: 'task',
+      fetch: async (_input, init) => {
+        expect((init?.headers as Record<string, string>)?.authorization).toBe(`Bearer ${'a'.repeat(43)}`);
+        seenBodies.push(JSON.parse(String(init?.body)));
+        return jsonResponse({
+          done: false,
+          timedOut: false,
+          parked: true,
+          waitId,
+          deadline,
+          deduplicated: true,
+          for: ['settled'],
+          mode: 'any',
+          runs: [runningRun()],
+        });
+      },
+    };
+    const res = await waitForRuns(sessionCockpit, ['r1'], { mode: 'any', timeoutMs: 7_200_000, holdSeconds: 5 });
+    expect(seenBodies).toEqual([{ ids: ['r1'], mode: 'any', timeoutSeconds: 7_200, holdSeconds: 5 }]);
+    expect(res).toMatchObject({
+      exitCode: 0,
+      for: ['settled'],
+      timedOut: false,
+      parked: true,
+      waitId,
+      deadline,
+      deduplicated: true,
+      message: expect.stringContaining('End your turn'),
+    });
+  });
 });
