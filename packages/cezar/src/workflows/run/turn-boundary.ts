@@ -7,7 +7,7 @@ import type { TurnEndDecision, TurnEndOutcome } from '../turn-end.ts';
  *  second `requests_outstanding` refusal that waits on the requests (`requestRefusedDone`). */
 export type DoneRequest = Readonly<{ summary?: string }>;
 export type NextStep = Readonly<{ session: AgentSession; label: string }>;
-export type DoneClose = Readonly<{ via: 'cezar_done'; summary?: string }>;
+export type DoneClose = Readonly<{ via: 'squawk_done'; summary?: string }>;
 export type AckBoundary = Readonly<{ session: AgentSession; monitoring: boolean; humanGate?: boolean; nudgedLastTurn?: boolean; scheduleWakeup?: number | null | undefined }>;
 /** The last nudge Squawk sent or tried at a turn end of `session`, and how far it got
  *  (hearsay-tools/squawk#2452). `turn-nudges.ts` records and retires it. `acknowledged` is the state
@@ -122,7 +122,7 @@ export class BoundaryGroup {
   get noWaitNudgeSawContent(): boolean | undefined { return this.#noWaitNudgeSawContent; }
   get noWaitNudgeParked(): AgentSession | undefined { return this.#noWaitNudgeParked; }
   get doneAtBoundary(): AgentSession | undefined { return this.#doneAtBoundary; }
-  /** The session whose second `cezar_done` the completion gate refused for outstanding requests:
+  /** The session whose second `squawk_done` the completion gate refused for outstanding requests:
    *  its turn end takes a done to the gate, which then waits on the requests
    *  (hearsay-tools/cezarion#1301). An accepted done is the run's `doneAccepted` record. */
   get requestRefusedDone(): AgentSession | undefined { return this.#requestRefusedDone; }
@@ -154,7 +154,7 @@ export class BoundaryGroup {
         return;
       case 'record-done':
         this.#doneAtBoundary = event.done ? event.session : undefined;
-        this.#doneClose = event.keepClose ? Object.freeze({ via: 'cezar_done', ...(event.request?.summary === undefined ? {} : { summary: event.request.summary }) }) : undefined;
+        this.#doneClose = event.keepClose ? Object.freeze({ via: 'squawk_done', ...(event.request?.summary === undefined ? {} : { summary: event.request.summary }) }) : undefined;
         return;
       case 'save-ack': this.#parkAfterAck = event.boundary && Object.freeze({ ...event.boundary }); return;
       case 'drop-done': this.#doneAtBoundary = undefined; return;

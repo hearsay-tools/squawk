@@ -140,10 +140,10 @@ describe('session provisioning', () => {
     expect(instructions).toContain('cancel-wait <wait-id> stops one wait');
   });
   // hearsay-tools/cezarion#1995, hearsay-tools/squawk#4704: the peer wait and the request/task kinds are taught where the request wait is.
-  it('teaches the peer wait and cezar_wait kinds request and task', async () => {
+  it('teaches the peer wait and squawk_wait kinds request and task', async () => {
     const { instructions } = (await provision())!;
-    expect(instructions).toMatch(/wait --peer <task-id> \[--peer <another-task-id>\] --timeout-seconds <1-7200> \(or cezar_wait with kind "task"\)/);
-    expect(instructions).toContain('(or cezar_wait with kind "request") to register a request wait');
+    expect(instructions).toMatch(/wait --peer <task-id> \[--peer <another-task-id>\] --timeout-seconds <1-7200> \(or squawk_wait with kind "task"\)/);
+    expect(instructions).toContain('(or squawk_wait with kind "request") to register a request wait');
     expect(instructions).toContain("except a named peer's message to a peer wait");
   });
   it("tells a shared worker that it shares its parent's worktree, and the parent about --workspace shared (hearsay-tools/squawk#3819)", async () => {
@@ -166,8 +166,8 @@ describe('session provisioning', () => {
     expect(worker.instructions).toMatch(new RegExp(String.raw`You may start one shared-workspace Squawk worker at a time; destroy it before you start the next\. Run .* worker spawn --help first\. You cannot control peers`));
     expect(worker.instructions).not.toContain('You cannot spawn');
     expect(worker.instructions).toContain('wait --request'); expect(worker.instructions).toContain(f.parent.id); expect(worker.instructions).toContain('message reply');
-    // hearsay-tools/squawk#4779: supervised workers (direct and sub-workers) notify their supervisor via cezar_ask.
-    expect(worker.instructions).toContain('Ask your parent with hsq message request, or raise a question with cezar_ask to notify your parent.');
+    // hearsay-tools/squawk#4779: supervised workers (direct and sub-workers) notify their supervisor via squawk_ask.
+    expect(worker.instructions).toContain('Ask your parent with hsq message request, or raise a question with squawk_ask to notify your parent.');
     // hearsay-tools/cezarion#1327: a park notice quotes the worker's last message to its waiting parent.
     expect(worker.instructions).toContain(`Squawk tells your parent what you wait on and quotes your last message`);
     expect(worker.instructions).not.toContain(`Squawk sends you a notice`);
@@ -193,7 +193,7 @@ describe('session provisioning', () => {
     f.store.updateRun(workerId, { supervisorRunId });
     const supervised = (await provision(workerId))!.instructions;
     expect(supervised).toContain(`Your parent run ID is ${supervisorRunId}.`);
-    expect(supervised).toContain('Ask your parent with hsq message request, or raise a question with cezar_ask to notify your parent.');
+    expect(supervised).toContain('Ask your parent with hsq message request, or raise a question with squawk_ask to notify your parent.');
     f.store.commitDelegation([{ id: workerId, delegation: direct }]);
     f.store.updateRun(workerId, { supervisorRunId: f.parent.id });
     expect(root.instructions).toContain('Message, steer and diff apply to workers you started yourself; a worker that one of your workers started is reached through that worker.');

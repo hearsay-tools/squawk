@@ -51,7 +51,7 @@ async function parkForSettlement({ store, manager, runId }: SettlementFixture,
       // bound: the native mock must park before Finish or Continue can act.
       await waitFor(() => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
       if (hasTail) {
-        // bound: wait for the cezar_ask question to notify the supervisor before expiring the
+        // bound: wait for the squawk_ask question to notify the supervisor before expiring the
         // continuation (hearsay-tools/squawk#4779).
         await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'), FIXTURE_STEP_MS);
         expect(store.getRun(runId)?.steps.map(step => step.status)).toEqual(['waiting', 'pending']);

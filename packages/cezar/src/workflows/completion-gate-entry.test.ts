@@ -174,7 +174,7 @@ describe('the completion gate outside a turn end', () => {
   });
 
   const queueInput = () => store.commitAgentInputs(id, [{ id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId: randomUUID(), text: 'Read this first', createdAt: new Date().toISOString() }]);
-  const openWorkerWait = () => store.commitWait(id, { kind: WAIT_KIND.task, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: new Date().toISOString(),
+  const openWorkerWait = () => store.commitWait(id, { kind: WAIT_KIND.task, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: new Date().toISOString(),
     deadline: new Date(Date.now() + 60_000).toISOString(), timeoutSeconds: 60, phase: WAIT_PHASE.open, turnId: 'turn', mode: 'all',
     ids: [workerId], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] });
   const sent = () => vi.mocked(session.sendMessage).mock.calls.length + vi.mocked(session.sendAgentMessage).mock.calls.length;
@@ -220,7 +220,7 @@ describe('the completion gate outside a turn end', () => {
       const turns = watchTurnOutcomes();
       expect(turnEnd()).toBe(true);
       expect(state.boundary.doneAtBoundary).toBe(session);
-      expect(state.boundary.doneClose).toEqual({ via: 'cezar_done' });
+      expect(state.boundary.doneClose).toEqual({ via: 'squawk_done' });
       expect(state.inputState.heldHumanInputSince).toBeUndefined();
       expect(turns.words(id)).toEqual(['waiting']);
     });

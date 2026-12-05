@@ -18,7 +18,7 @@ type CiResult = NonNullable<Entry<'pr'>['result']>
 const OUTCOME = { merged: 'merged', failed: 'failed', passed: 'passed' } as const satisfies Partial<Record<CiResult['outcome'], CiResult['outcome']>>
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const base = { source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, turnId: 'turn-1', registeredAt: '2026-09-22T12:00:00.000Z', phase: WAIT_PHASE.open } as const
+const base = { source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, turnId: 'turn-1', registeredAt: '2026-09-22T12:00:00.000Z', phase: WAIT_PHASE.open } as const
 const minute = (n: number) => `2026-09-22T12:${String(n).padStart(2, '0')}:00.000Z`
 
 const ci = (n: number, extra: Partial<Entry<'pr'>> = {}): Entry<'pr'> => ({

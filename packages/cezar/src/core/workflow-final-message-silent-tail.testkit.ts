@@ -23,7 +23,7 @@ describe('silent-tail seam — mapper emits reasoning/tool with no later message
       expect(completed.some(e => e.item.kind === 'reasoning' || e.item.kind === 'tool')).toBe(true);
       const tail = lastTopLevelTail(observed.v2);
       expect(tail?.kind === 'reasoning' || tail?.kind === 'tool').toBe(true);
-      if (tail?.kind === 'reasoning') expect(tail.text).toContain('cezar_done');
+      if (tail?.kind === 'reasoning') expect(tail.text).toContain('squawk_done');
     });
   }
 });

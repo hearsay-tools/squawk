@@ -44,7 +44,7 @@ export const COMMON_MOCK_SCENARIOS = {
   'steer-tool': 'mock:steer-tool',
 } as const;
 
-/** The runners whose ask crosses the `cezar_ask` tool on a stdio wire. */
+/** The runners whose ask crosses the `squawk_ask` tool on a stdio wire. */
 export const STDIO_ASK_MOCK_SCENARIOS = {
   ask: 'mock:cezar-ask',
   'ask-resume': 'mock:cezar-ask mock:resume-cezar-done',

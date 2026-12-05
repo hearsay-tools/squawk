@@ -7,7 +7,7 @@ import {
   type TaskWaitExtra,
 } from '@open-mercato/cezar-contract/waits';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makePeerWait, makeRequestWait, makeTaskWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeHumanWait, makePeerWait, makePluginWait, makePrWait, makeProcessWait, makeRequestWait, makeTaskWait, makeTimerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RUN_DATABASE_SCHEMA_VERSION } from './run-database.ts';
 import { collectRawExtras, encodeRawRecord } from './raw-record.ts';
 import { decodeRunRow, parseRunRecords } from './run-decode.ts';
@@ -40,10 +40,11 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
       result: { reason: 'outcome' },
       outcomes: [{ taskId: W1, revision: 1, reason: 'settled', relation: 'supervised', status: RUN_STATUS.done, observedAt: RESOLVED_AT, summary: 'done' }],
     });
-    const peerOpen = makePeerWait({ ids: [P1], mode: 'any', for: ['message', 'settled'], revisions: [{ taskId: P1, revision: 0 }], outcomes: [] });
+    const peerOpen = makePeerWait({ ids: [P1], via: WAIT_VIA.cezar_wait, mode: 'any', for: ['message', 'settled'], revisions: [{ taskId: P1, revision: 0 }], outcomes: [] });
     const peerResolved = makePeerWait({
       id: '60000000-0000-4000-8000-000000000002',
       ids: [P1],
+      via: WAIT_VIA.cezar_wait,
       mode: 'any',
       for: ['message', 'settled'],
       revisions: [{ taskId: P1, revision: 0 }],
@@ -78,6 +79,7 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
   it('keys live wait and receipt separately even when waitId and on-disk bytes are equal (peer mode all with partial outcomes)', () => {
     const partialPeer = makePeerWait({
       ids: [P1, P2],
+      via: WAIT_VIA.cezar_wait,
       mode: 'all',
       for: ['attention', 'message', 'settled'],
       revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 1 }],
@@ -174,7 +176,7 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
   });
 
   it('survives schema-16 downgrade: raw-record preserves taskWaitExtras and invalid extras salvage per entry', () => {
-    const peerAll = makePeerWait({ ids: [P1, P2], mode: 'all', for: ['attention', 'settled'], revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }] });
+    const peerAll = makePeerWait({ ids: [P1, P2], via: WAIT_VIA.cezar_wait, mode: 'all', for: ['attention', 'settled'], revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }] });
     const run = makeRunRecord({ waits: [peerAll] });
     const stored = encodeStoredRunRecord(run);
 
@@ -216,6 +218,7 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     const opId = '33333333-3333-4333-8333-333333333333';
     const twoPeers = makePeerWait({
       ids: [P1, P2],
+      via: WAIT_VIA.cezar_wait,
       mode: 'any',
       for: ['message', 'settled'],
       revisions: [{ taskId: P1, revision: 0 }, { taskId: P2, revision: 0 }],
@@ -248,5 +251,61 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     const decoded = parsed.data[0]!;
     expect(decoded.waits).toEqual([twoPeers, supervised]);
     expect(decoded.waitRegistrations?.[0]?.wait).toEqual(twoPeers);
+  });
+
+  it('maps squawk_wait, task_wait and squawk_ask via values to schema-compatible cezar_* values across every wait kind in waits, lastWaits and waitRegistrations', () => {
+    const pr = makePrWait({ via: WAIT_VIA.squawk_wait });
+    const timer = makeTimerWait({ via: WAIT_VIA.squawk_wait });
+    const proc = makeProcessWait({ via: WAIT_VIA.squawk_wait });
+    const human = makeHumanWait({ via: WAIT_VIA.squawk_ask });
+    const plugin = makePluginWait({ via: WAIT_VIA.squawk_wait });
+    const supervised = makeTaskWait({ ids: [W1], relation: 'supervised', via: WAIT_VIA.task_wait, revisions: [{ taskId: W1, revision: 0 }] });
+    const peer = makePeerWait({ ids: [P1], via: WAIT_VIA.squawk_wait, revisions: [{ taskId: P1, revision: 0 }] });
+    const req = makeRequestWait({ requestIds: [R1], via: WAIT_VIA.squawk_wait });
+    const all = [pr, timer, proc, human, plugin, supervised, peer, req];
+
+    const run = makeRunRecord({
+      waits: all,
+      lastWaits: [pr, human, supervised, req],
+      waitRegistrations: all.map((wait, idx) => ({
+        operationId: opId(idx + 1),
+        requestHash: 'c'.repeat(64),
+        deduplicated: false,
+        wait,
+      })),
+    });
+
+    const stored = encodeStoredRunRecord(run);
+    const storedWaits = stored.waits as Array<{ via: string }>;
+    const storedLast = stored.lastWaits as Array<{ via: string }>;
+    const storedRegs = stored.waitRegistrations as Array<{ wait: { via: string } }>;
+    expect(storedWaits.map((w) => w.via)).toEqual([
+      WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask,
+      WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait,
+    ]);
+    expect(storedLast.map((w) => w.via)).toEqual([
+      WAIT_VIA.cezar_wait, WAIT_VIA.cezar_ask, WAIT_VIA.cezar_wait, WAIT_VIA.cezar_wait,
+    ]);
+    expect(storedRegs.map((r) => r.wait.via)).toEqual(storedWaits.map((w) => w.via));
+
+    const decoded = decodeRunRow(JSON.stringify(stored));
+    expect(decoded?.run.waits).toHaveLength(all.length);
+    expect(decoded?.run.lastWaits).toHaveLength(4);
+    expect(decoded?.run.waitRegistrations).toHaveLength(all.length);
+    expect(decoded?.run.waits?.map((w) => w.via)).toEqual(storedWaits.map((w) => w.via));
+
+    // Readers preserve E6 via values if present directly on disk for any wait kind.
+    const rawWithE6Via = {
+      ...stored,
+      waits: (stored.waits as Array<Record<string, unknown>>).map((w, i) => ({
+        ...w,
+        via: i === 3 ? WAIT_VIA.squawk_ask : i === 5 ? WAIT_VIA.task_wait : WAIT_VIA.squawk_wait,
+      })),
+    };
+    const decodedDirect = decodeRunRow(JSON.stringify(rawWithE6Via));
+    expect(decodedDirect?.run.waits?.map((w) => w.via)).toEqual([
+      WAIT_VIA.squawk_wait, WAIT_VIA.squawk_wait, WAIT_VIA.squawk_wait, WAIT_VIA.squawk_ask,
+      WAIT_VIA.squawk_wait, WAIT_VIA.task_wait, WAIT_VIA.squawk_wait, WAIT_VIA.squawk_wait,
+    ]);
   });
 });

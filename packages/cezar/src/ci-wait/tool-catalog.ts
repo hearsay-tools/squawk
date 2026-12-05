@@ -6,7 +6,7 @@ import { cliCommandAdvertised } from '../core/cli-registry.ts';
 import { z } from 'zod';
 
 /**
- * The Anthropic tool API refuses a top-level `oneOf`/`anyOf`/`allOf`, so `cezar_wait` advertises
+ * The Anthropic tool API refuses a top-level `oneOf`/`anyOf`/`allOf`, so `squawk_wait` advertises
  * one flat object: every kind's fields side by side, with `kind` as an enum. Each field's bounds
  * come from its kind's own schema; the discriminated union validates on the server.
  */
@@ -21,7 +21,7 @@ export function flatWaitInputSchema() {
   return { type: 'object' as const, properties, required: ['kind'], additionalProperties: false };
 }
 
-const WAIT_INTRO = `Open a wait on something outside this turn: a pull request's checks or its merge (kind "pr"), supervised workers or peer tasks (kind "task"), the replies to requests you sent (kind "request"), a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call cezar_ask. A checks wait waits on the checks GitHub requires for the PR (checks "required", the default; every check when none is required) or on every check (checks "all"); its result names the checks it left out that are not done. A checks wait wakes with "stuck" when it has observed a check as queued for at least 15 minutes; its result names the checks, queued minutes and recovery. It ends "startup_failure" when a workflow run on the head created no job. A checks observation is not merge approval; only a merge wait's "merged" outcome means the PR merged. Times in the answers, such as \`deadline\`, are UTC. `;
+const WAIT_INTRO = `Open a wait on something outside this turn: a pull request's checks or its merge (kind "pr"), supervised workers or peer tasks (kind "task"), the replies to requests you sent (kind "request"), a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. A checks wait waits on the checks GitHub requires for the PR (checks "required", the default; every check when none is required) or on every check (checks "all"); its result names the checks it left out that are not done. A checks wait wakes with "stuck" when it has observed a check as queued for at least 15 minutes; its result names the checks, queued minutes and recovery. It ends "startup_failure" when a workflow run on the head created no job. A checks observation is not merge approval; only a merge wait's "merged" outcome means the PR merged. Times in the answers, such as \`deadline\`, are UTC. `;
 // hearsay-tools/cezarion#3097: Codex ends a command's process group when the command returns,
 // so a plain `&` job dies there, and `setsid … & echo $!` prints a dead PID under Claude.
 const JOB_PROCESS_TEXT = 'kind "process" wakes you when a background command ends. To start one yourself, run ' +
@@ -42,34 +42,34 @@ const WAIT_OUTRO =
   'An unchanged repeat names the retained wait. A changed timeout is refused and keeps that wait active; do not cancel it as a duplicate. On an unknown outcome retry the same operation_id and arguments, without a fallback timer.';
 
 export const waitToolDefinition = {
-  name: 'cezar_wait',
+  name: 'squawk_wait',
   /** Names `hsq job` only while that command can run here (spec 2026-11-26-launch-slot-and-bundled-jobs). */
   get description() { return WAIT_INTRO + (cliCommandAdvertised('job') ? JOB_PROCESS_TEXT : GENERIC_PROCESS_TEXT) + WAIT_OUTRO; },
   get inputSchema() { return flatWaitInputSchema(); },
 };
 /**
  * hearsay-tools/cezarion#1234: the user's answer gets its own tool, so its card is required and
- * `cezar_wait` never has to explain a field only one kind takes. hearsay-tools/cezarion#1458: the
+ * `squawk_wait` never has to explain a field only one kind takes. hearsay-tools/cezarion#1458: the
  * texts are research task 77dfb5c4's tested ones; on Claude, prose between tool calls may never
  * reach the user, so the content rides in `context`.
  */
 export const askToolDefinition = {
-  name: 'cezar_ask',
+  name: 'squawk_ask',
   description: `Ask the user for a decision or missing input. Put the full draft, findings, evidence and option meanings needed for the decision in context. Squawk renders context as Markdown above the question card. The user cannot see your reasoning or rejected tool calls. The question is a short choice, not the place for supporting detail. Each question takes a header of at most ${ASK_LIMITS.header} characters, a short question of at most ${ASK_LIMITS.question} characters, and ${ASK_LIMITS.minOptions}–${ASK_LIMITS.maxOptions} options shown as choices; leave the options out to let the user type the answer. The user can always type a reply of their own. Other open waits keep running while you wait. Then end your turn; the user's answer wakes you.`,
   inputSchema: { ...z.toJSONSchema(squawkAskRequestSchema, { io: 'input' }), type: 'object' as const },
 };
 
 export const cancelWaitToolDefinition = {
-  name: 'cezar_cancel_wait',
-  description: 'Close a wait you opened with cezar_wait (PR, task, request, process or timer) or cezar_ask, by its wait_id, so it never wakes you. A question the user already sees cannot be cancelled; only their answer ends it. A wait that already resolved is delivered with your next wake anyway; the answer says so and lists the waits still open.',
+  name: 'squawk_cancel_wait',
+  description: 'Close a wait you opened with squawk_wait (PR, task, request, process or timer) or squawk_ask, by its wait_id, so it never wakes you. A question the user already sees cannot be cancelled; only their answer ends it. A wait that already resolved is delivered with your next wake anyway; the answer says so and lists the waits still open.',
   inputSchema: { ...z.toJSONSchema(squawkCancelWaitRequestSchema, { io: 'input' }), type: 'object' as const },
 };
 
 /** hearsay-tools/cezarion#1234: the agent declares the task (or step) done; since
  *  hearsay-tools/cezarion#2397 it is the only way to. */
 export const doneToolDefinition = {
-  name: 'cezar_done',
-  description: `Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, your question to the user is still pending, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling cezar_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call cezar_done again when the task is complete.`,
+  name: 'squawk_done',
+  description: `Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, your question to the user is still pending, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling squawk_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call squawk_done again when the task is complete.`,
   inputSchema: { ...z.toJSONSchema(squawkDoneRequestSchema, { io: 'input' }), type: 'object' as const },
 };
 

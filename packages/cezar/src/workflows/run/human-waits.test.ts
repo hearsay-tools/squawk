@@ -97,7 +97,7 @@ describe('the answered question\'s wait yields its slot at the wait limit', () =
     expect(humanOpen()).toMatchObject([{ id: wait!.id, askSeq: nativeSeq }]);
   });
 
-  it('a cezar_ask registers its own wait in place of the answered one', async () => {
+  it('a squawk_ask registers its own wait in place of the answered one', async () => {
     const { f, settled, humanOpen } = answeringAtLimit();
     f.state.liveSession.beginCiGeneration('generation');
     // A mid-turn registration parks nothing: the turn has not reached its boundary.

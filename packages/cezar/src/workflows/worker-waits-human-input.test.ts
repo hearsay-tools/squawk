@@ -34,7 +34,7 @@ describe('human messages beside an owed timer wait', { timeout: 45_000 }, () => 
     const p = await parent();
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const blocker = await worker(p.id, 'mock:slow');
-    const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'owed' }, 'cezar_wait', new AbortController().signal)).answer;
+    const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'owed' }, 'squawk_wait', new AbortController().signal)).answer;
     if (!answer.ok) throw Error('refused');
     const timer = entryOf(p.id, answer.wait_id)!;
     if (timer.kind === 'human') throw Error('unexpected human wait');

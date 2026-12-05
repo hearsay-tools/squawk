@@ -182,7 +182,7 @@ it('counts each pending worker once across overlapping open waits', () => {
     const otherWorker = '10000000-0000-4000-8000-000000000009'
     const newestDeadline = '2026-09-06T00:20:00.000Z'
     const wait = (id: string, ids: string[], deadline: string) => ({
-      kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: at,
+      kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: at,
       deadline, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, ids, mode: 'any' as const, for: ['settled' as const], relation: 'supervised' as const, revisions: [], outcomes: [],
     })
     setup({ ...root, status: RUN_STATUS.waiting, waits: [

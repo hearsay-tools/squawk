@@ -6,7 +6,7 @@ import { z } from 'zod';
  * Everything here is Node-free; the server and the cockpit read the same definitions.
  */
 
-/** `cezar_preview_serve` input. `cwd` is relative to the worktree root; the server enforces that. */
+/** `squawk_preview_serve` input. `cwd` is relative to the worktree root; the server enforces that. */
 export const previewServeRequestSchema = z.object({
   command: z.string().min(1).max(1024),
   port: z.number().int().min(1).max(65535),

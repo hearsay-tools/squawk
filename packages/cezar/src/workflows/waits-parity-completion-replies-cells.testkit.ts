@@ -22,7 +22,7 @@ export function completionRepliesCells(runners: string[], it: typeof registerTes
       const reply = repliesDoneAgain();
       const p = await workerParent(runner);
       const { second: w } = await ignoreRefusal(runner, p.id, reply, () => gated(p.id), { uncollected: true });
-      const refusal = `${uncollectedRefusal(w)}, then call cezar_done again.`;
+      const refusal = `${uncollectedRefusal(w)}, then call squawk_done again.`;
       expect(humanOpen(p.id)).toEqual([expect.objectContaining({ kind: WAIT_KIND.human, source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, phase: WAIT_PHASE.open })]);
       expect(workerWaits(p.id)).toEqual([]);
       const shown = store.eventLog.readEvents(p.id).find(event => event.seq === humanOpen(p.id)[0]!.askSeq);

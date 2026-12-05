@@ -62,14 +62,14 @@ interface RowSpec {
   webhook?(calls: readonly MonitoringWebhookCall[]): void;
 }
 const QUESTIONS = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }];
-const WAIT = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the load campaign.' });
-const ASK = toolCall('cezar_ask', { context: 'The diagnostics are reviewed.', questions: QUESTIONS });
-const DONE = toolCall('cezar_done', { summary: 'Complete.' });
+const WAIT = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the load campaign.' });
+const ASK = toolCall('squawk_ask', { context: 'The diagnostics are reviewed.', questions: QUESTIONS });
+const DONE = toolCall('squawk_done', { summary: 'Complete.' });
 const script = (...parts: string[]) => parts.join(' ');
 
-/** The run's open `cezar_wait` timer: the monitoring a tool call opens. */
+/** The run's open `squawk_wait` timer: the monitoring a tool call opens. */
 function agentTimer(run: MonitoringRun): TimerWaitEntry | undefined {
-  return run.waits?.find((wait): wait is TimerWaitEntry => wait.kind === WAIT_KIND.timer && wait.phase === 'open' && wait.via === WAIT_VIA.cezar_wait);
+  return run.waits?.find((wait): wait is TimerWaitEntry => wait.kind === WAIT_KIND.timer && wait.phase === 'open' && wait.via === WAIT_VIA.squawk_wait);
 }
 function expectAgentTimer(run: MonitoringRun): TimerWaitEntry {
   const wait = agentTimer(run);

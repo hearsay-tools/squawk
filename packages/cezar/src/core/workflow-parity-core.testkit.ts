@@ -53,7 +53,7 @@ function optionalSemaphore(semaphore: WorkspaceSemaphore | undefined): { semapho
  * Drive one backend through a real `RunManager` run against its offline mock.
  *
  * The run tier exists because three of the failure-mode groups are only uniform
- * ABOVE the seam: `workflows/run/` emits `ask.requested` for every runner's `cezar_ask`
+ * ABOVE the seam: `workflows/run/` emits `ask.requested` for every runner's `squawk_ask`
  * card, while codex and opencode also emit it from the runner for a native ask, and
  * whether a provider failure fails the run or parks it is decided in the orchestrator.
  *

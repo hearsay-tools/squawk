@@ -14,7 +14,7 @@
 export type TurnEndFacts = {
   /** The session is still open. A closed one settles elsewhere. */
   sessionOpen: boolean;
-  /** An accepted `cezar_done` is on record (`doneAccepted`, hearsay-tools/squawk#2587): accepted
+  /** An accepted `squawk_done` is on record (`doneAccepted`, hearsay-tools/squawk#2587): accepted
    *  this turn, or before the input this turn received. It ranks above the budget human wait. */
   done: boolean;
   /** The completion gate refused that done. `liveWorkers`: live workers block it. */
@@ -70,9 +70,9 @@ export type TurnEndDecision =
 export const AUTONOMOUS_NUDGE =
   'Continue working autonomously until the task is fully complete. Do not ask me for confirmation or clarification — make reasonable assumptions and proceed. When everything is done, end the session with your done signal.';
 
-/** The no-wait nudge. It names the wait kinds `cezar_wait` takes. */
+/** The no-wait nudge. It names the wait kinds `squawk_wait` takes. */
 export const NO_WAIT_NUDGE =
-  'Your turn ended without a wait or done. Call cezar_ask if you need the user, cezar_wait (pr, task, request, timer or process) if you are waiting on something, or cezar_done if the task is complete. If you owe the user a reply, write it in the same turn.';
+  'Your turn ended without a wait or done. Call squawk_ask if you need the user, squawk_wait (pr, task, request, timer or process) if you are waiting on something, or squawk_done if the task is complete. If you owe the user a reply, write it in the same turn.';
 
 /** Appended to a nudge in a session whose done completes a workflow step, not the task
  *  (hearsay-tools/cezarion#1620). Appended, so the nudge keeps its opening words. */
@@ -118,14 +118,14 @@ function decideWithoutDone(facts: TurnEndFacts): TurnEndDecision {
   return { kind: 'nudge', cause: 'no-wait', text: scoped(NO_WAIT_NUDGE), ifRefused: 'human-wait' };
 }
 
-/** Appended to input delivered after an accepted `cezar_done` that the input keeps
+/** Appended to input delivered after an accepted `squawk_done` that the input keeps
  *  (hearsay-tools/squawk#2587): a wait result or a message that asks nothing of the agent. */
 export const DONE_KEPT_NOTE =
-  'Your cezar_done is accepted; the task finishes when this turn ends unless you register a wait or ask.';
-/** Appended to input that withdraws an accepted `cezar_done` (hearsay-tools/squawk#2587): a human
+  'Your squawk_done is accepted; the task finishes when this turn ends unless you register a wait or ask.';
+/** Appended to input that withdraws an accepted `squawk_done` (hearsay-tools/squawk#2587): a human
  *  message, a peer's or the parent's instruction, or a failed wait result. */
 export const DONE_RECONSIDERED_NOTE =
-  'Your earlier cezar_done is withdrawn because this input needs your attention. Call cezar_done again when the task is complete.';
+  'Your earlier squawk_done is withdrawn because this input needs your attention. Call squawk_done again when the task is complete.';
 
 /** How a settled turn end left the run. */
 export type TurnEndOutcome =

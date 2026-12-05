@@ -35,7 +35,7 @@ describe('Squawk tool answers', () => {
     ['a refused finish', { ok: false, code: 'workers_outstanding', message: 'One worker still runs.' }, 'Not finished. Do what the message says'],
     ['an accepted step', { ...accepted, completes: 'step', next_step: 'review' }, `Squawk completes this step at its end and starts "review".`],
     ['an accepted task', { ...accepted, completes: 'task' }, `Squawk finishes the task at its end.`],
-  ])('cezar_done answers %s with the hint for it', async (_name, answer, hint) => {
+  ])('squawk_done answers %s with the hint for it', async (_name, answer, hint) => {
     vi.mocked(callSquawkDone).mockResolvedValue(answer);
     expect(shown(await invokeDoneTool(done))).toEqual({ parts: 1, type: 'text', answer, hint: expect.stringContaining(hint), isError: !answer.ok, details: answer });
   });
@@ -44,7 +44,7 @@ describe('Squawk tool answers', () => {
     ['a new registration', { ok: true, wait_id: '4a6b6bf4-798c-4dc7-aede-e583428f667a', kind: WAIT_KIND.timer, deadline: '2026-11-05T14:00:00.000Z',
       open_waits: [], effect: 'applied', wait_phase: 'open' }, 'Registered. End your turn to wait'],
     ['a known refusal', { ok: false, effect: 'refused', code: 'capacity', message: 'full' }, 'Not registered by this call'],
-  ])('cezar_wait answers %s with the hint for it', async (_name, answer, hint) => {
+  ])('squawk_wait answers %s with the hint for it', async (_name, answer, hint) => {
     vi.mocked(callSquawkWait).mockResolvedValue(answer);
     expect(shown(await invokeWaitTool(wait))).toEqual({ parts: 1, type: 'text', answer, hint: expect.stringContaining(hint), isError: !answer.ok, details: answer });
   });
@@ -55,7 +55,7 @@ describe('Squawk tool answers', () => {
     ['automations switched off', { ok: false, code: 'automations_off', message: 'off' }, 'Not scheduled. Tell the user'],
     ['an unreachable scheduler', { ok: false, code: 'unavailable', message: 'closed' }, 'Not scheduled. Tell the user'],
     ['an invalid call', { ok: false, code: 'invalid_request', message: 'delay: required' }, 'Not changed. Fix the call'],
-  ])('cezar_schedule_task answers %s with the hint for it', async (_name, answer, hint) => {
+  ])('squawk_schedule_task answers %s with the hint for it', async (_name, answer, hint) => {
     vi.mocked(callScheduleTask).mockResolvedValue(answer);
     expect(shown(await invokeScheduleTaskTool(schedule))).toEqual({ parts: 1, type: 'text', answer, hint: expect.stringContaining(hint), isError: !answer.ok, details: answer });
   });

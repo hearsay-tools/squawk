@@ -234,7 +234,7 @@ describe('the live set stays in memory', () => {
     ['a monitoring run', { status: RUN_STATUS.waiting, waits: [{ id: '66666666-6666-4666-8666-666666666666', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent,
       via: WAIT_VIA['monitoring-line'], registeredAt: '2099-01-01T00:00:00.000Z', deadline: '2099-01-01T00:05:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn', seconds: 300 }] }],
     ['a finished run whose wake is still owed', { status: RUN_STATUS.done, waits: [{ id: '77777777-7777-4777-8777-777777777777', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent,
-      via: WAIT_VIA.cezar_wait, registeredAt: '2099-01-01T00:00:00.000Z', deadline: '2099-01-01T00:05:00.000Z', phase: WAIT_PHASE.resolved,
+      via: WAIT_VIA.squawk_wait, registeredAt: '2099-01-01T00:00:00.000Z', deadline: '2099-01-01T00:05:00.000Z', phase: WAIT_PHASE.resolved,
       resolvedAt: '2099-01-01T00:05:00.000Z', turnId: 'turn', seconds: 300 }] }],
     ['a run waiting out a usage limit', { status: RUN_STATUS.failed, autoResumeAt: '2099-01-01T00:00:00.000Z' }],
   ])('%s', (_name, over) => {

@@ -56,7 +56,7 @@ function setup() {
 function resolvedTimer(): Wait {
   const now = new Date().toISOString();
   return {
-    id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: now, deadline: now, phase: WAIT_PHASE.resolved,
+    id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: now, deadline: now, phase: WAIT_PHASE.resolved,
     resolvedAt: now, turnId: 'turn-1', seconds: 60,
   } as Wait;
 }

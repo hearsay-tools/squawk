@@ -10,7 +10,7 @@ import type { AgentInput, CiWait, OpenWait, PrWaitEntry, RequestWaitEntry, RunRe
  * delivery.
  */
 
-/** `cezar_cancel_wait` answers that cancel nothing (hearsay-tools/cezarion#1233). */
+/** `squawk_cancel_wait` answers that cancel nothing (hearsay-tools/cezarion#1233). */
 export const CANCEL_MESSAGES = {
   not_found: 'No open wait has this wait_id. open_waits lists the waits still open.',
   already_resolved: 'This wait already resolved; its result arrives with your next wake. Cancelling it changed nothing.',
@@ -27,11 +27,11 @@ export function waitNamedInputIds(run: RunRecord): Set<string> {
   return new Set([...run.waits ?? [], ...(run.lastWaits ?? []).filter(wait => wait.phase === 'delivered')].flatMap(wait => [wait.id, waitInputId(wait)]));
 }
 
-/** The kind a `cezar_wait` answer names: the kind the call asked for. A request wait is stored as a
+/** The kind a `squawk_wait` answer names: the kind the call asked for. A request wait is stored as a
  *  `worker` entry with `requestIds` (hearsay-tools/cezarion#1995). */
 export function waitAnswerKind(wait: Wait): string {
   const kind = waitPolicyForWait(wait).answerKind(wait);
-  if (kind === undefined) throw new Error(`a ${wait.kind} wait is not a cezar_wait answer`);
+  if (kind === undefined) throw new Error(`a ${wait.kind} wait is not a squawk_wait answer`);
   return kind;
 }
 

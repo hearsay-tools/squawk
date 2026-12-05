@@ -416,7 +416,7 @@ it('loads the shipped automations feature as a bundled plugin with its routes, t
     httpRoutes: ['automations', 'automation-checks'],
     serverHooks: ['automations'],
     capabilities: ['automations'],
-    agentTools: ['cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks'],
+    agentTools: ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'],
     launchParts: ['automations'],
   });
   expect((await import('./core/cli-registry.ts')).cliCommand('automation')?.name).toBe('automation');

@@ -28,7 +28,7 @@ each with a reason, and the list only shrinks.
    baseline, and the step that moves the `worker` kind removes it. The task supervision track
    plans one core kind that waits on tasks in place of `worker` and `peer`; until its epic
    lands, this decision stands.
-3. **Agent tools.** `cezar_ask`, `cezar_done` and `cezar_wait` are core. The preview tools and the
+3. **Agent tools.** `squawk_ask`, `squawk_done` and `squawk_wait` are core. The preview tools and the
    schedule tools belong to their features.
 4. **Type-only imports count.** A type still ties two layers, and the fix (move the type to
    core) is cheap.

@@ -14,7 +14,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 
 /**
  * Live preview, end to end (#781): the dry-run mock agent registers a dev server through the
- * real `cezar_preview_serve` tool, the owner runs it from the thread card, the task's own
+ * real `squawk_preview_serve` tool, the owner runs it from the thread card, the task's own
  * Chromium streams it onto the canvas, a click on the canvas changes the page, and Stop ends it.
  *
  * The spec boots its own server because the feature is off by default (`CEZ_PREVIEW=1`). The

@@ -15,7 +15,7 @@ import { delegatingParent, deliveredBesideWorkerMessages, fixtureUpdateRun, mana
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { ATTENTION_GROUPS, type AttentionGroup, type AttentionRow } from './worker-parent-attention-rows.testkit.ts';
 
-const ASK_PROMPT = toolCall('cezar_ask', { context: 'A choice is needed.', questions: [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }] });
+const ASK_PROMPT = toolCall('squawk_ask', { context: 'A choice is needed.', questions: [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }] });
 
 export function registerAttentionGroup(group: AttentionGroup): void {
  const rows = ATTENTION_GROUPS[group] as readonly AttentionRow[];

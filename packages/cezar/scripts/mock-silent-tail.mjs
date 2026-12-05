@@ -4,7 +4,7 @@ let opened;
 
 export const SILENT_TAIL_OPENING = 'Filing the issue now.';
 export const SILENT_TAIL_REASONING =
-  'Task complete. Summarize for the user. Emit CEZ:ISSUE=543, CEZ:TITLE, then call cezar_done.CEZ:ISSUE=543';
+  'Task complete. Summarize for the user. Emit CEZ:ISSUE=543, CEZ:TITLE, then call squawk_done.CEZ:ISSUE=543';
 export const SILENT_TAIL_DONE = 'Filed #543.';
 export const FINAL_MESSAGE_STANDING = 'Here is where things stand.';
 export const SLOW_DONE_PREFIX = 'Working on the wrap-up.';
@@ -61,7 +61,7 @@ export function finalMessageNudgeKind() {
 }
 
 /** The nudge reply's text. Every kind but `standing` finishes the task first, through
- *  `lifecycle([name, args])`, the caller's cezar_done call (hearsay-tools/cezarion#2397). */
+ *  `lifecycle([name, args])`, the caller's squawk_done call (hearsay-tools/cezarion#2397). */
 export async function finalNudgeText(kind, lifecycle) {
   if (kind === 'standing') return FINAL_MESSAGE_STANDING;
   const { DONE } = await import('./mock-ci-tool.mjs');

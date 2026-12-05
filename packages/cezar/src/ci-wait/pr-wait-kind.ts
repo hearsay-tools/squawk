@@ -7,7 +7,7 @@ import { builtInWaitInputs } from '../workflows/run/wait-input-descriptors.ts';
 import { ENDS_WAITS, WAIT_KINDS, clipWaitSummary, identicalWait, waitSelectors, type BuiltInWaitKindRow } from '../workflows/run/wait-kinds.ts';
 import { ciWatchRequest } from '../workflows/waits.ts';
 
-/** The `pr` wait kind: its row, its `cezar_wait` registration and its CI watch. The CI watcher
+/** The `pr` wait kind: its row, its `squawk_wait` registration and its CI watch. The CI watcher
  *  reads each PR through the forge its URL names (`ci-wait/pr-wait-port.ts`). */
 
 type PrRequest = Extract<SquawkWaitRequest, { kind: 'pr' }>;

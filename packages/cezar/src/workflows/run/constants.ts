@@ -10,7 +10,7 @@ export const UNREAD_INPUT_GRACE_MS = 30_000;
  *  guard, so this is the DEFAULT-path exit when the agent stays silent. Overridable on RunManager. */
 export const NO_WAIT_NUDGE_REPLY_MS = 5 * 60_000;
 
-/** A root's done blocked at a turn end is answered with the refusal `cezar_done` gives, as one
+/** A root's done blocked at a turn end is answered with the refusal `squawk_done` gives, as one
  *  automatic turn (hearsay-tools/cezarion#1301). The nudge adds this sentence when live workers block
  *  it; the mid-turn answer never does. */
 export const COMPLETION_WILL_WAIT = `If you end your turn with done again while these workers are live, Squawk will wait on them for you and wake you when they have all settled.`;

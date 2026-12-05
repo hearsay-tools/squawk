@@ -387,7 +387,7 @@ describe('workspace runs index API', () => {
     store.eventLog.appendEvent(live.id, question);
     // Every ask opens a human wait (phase 2); a cold row an older Squawk stored keeps the summary,
     // which the read upgrades into one (phase 4b, hearsay-tools/cezarion#1236).
-    store.commitWait(live.id, { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
+    store.commitWait(live.id, { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
     seedColdProject(otherRoot, [storedRun({ id: 'cold-question', title: 'Cold question', status: RUN_STATUS.waiting, delegation, hasPendingHumanAsk: true })]);
     mkdirSync(join(otherRoot, '.ai/cezar/runs'));
     writeFileSync(join(otherRoot, '.ai/cezar/runs/cold-question.ndjson'), JSON.stringify({ ...question, seq: 1, ts: new Date().toISOString() }) + '\n');

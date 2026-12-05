@@ -19,7 +19,7 @@ export const OMP_SESSION_WIRE: SessionWire = {
   },
   expectSquawkToolAdmission: (rows, { expectedTools, exact }) => {
     const argv = wireArgv(rows[0]!)!;
-    const actual = argv[argv.indexOf('--tools') + 1]!.split(',').filter(name => name.startsWith('cezar_'));
+    const actual = argv[argv.indexOf('--tools') + 1]!.split(',').filter(name => name.startsWith('squawk_'));
     expect(actual).toEqual(exact ? expectedTools : expect.arrayContaining([...expectedTools]));
   },
 };

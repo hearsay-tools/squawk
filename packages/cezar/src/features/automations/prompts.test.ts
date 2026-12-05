@@ -93,7 +93,7 @@ describe('automationsPrompt', () => {
 
   it('uses the repeating tool and requires explicit consent and a preview in this session', () => {
     const prompt = automationsPrompt(command);
-    for (const text of ['Use cezar_automation', 'explicit: true', 'in this session first', 'always PAUSED', 'without launching tasks or advancing its execution cursor', '"url" the tool returns', 'exact prompt template']) expect(prompt).toContain(text);
+    for (const text of ['Use squawk_automation', 'explicit: true', 'in this session first', 'always PAUSED', 'without launching tasks or advancing its execution cursor', '"url" the tool returns', 'exact prompt template']) expect(prompt).toContain(text);
     expect(prompt).not.toContain(`${command} create`);
     expect(prompt).not.toContain(`${command} enable`);
     expect(prompt).not.toContain(automationSchemaReference());
@@ -108,8 +108,8 @@ describe('automationsPrompt', () => {
   });
 
   it('steers work that starts much later to a one-time schedule, enabled only when the user asked', () => {
-    expect(automationsPrompt(command)).toContain('use cezar_schedule_task (at in UTC or delay) instead of keeping this session waiting on repeated timers; enable it only when the user asked for the work to run later.');
-    expect(automationsPrompt(command)).toContain('Use cezar_scheduled_tasks to list, show, update, pause, enable or cancel a one-time schedule.');
+    expect(automationsPrompt(command)).toContain('use squawk_schedule_task (at in UTC or delay) instead of keeping this session waiting on repeated timers; enable it only when the user asked for the work to run later.');
+    expect(automationsPrompt(command)).toContain('Use squawk_scheduled_tasks to list, show, update, pause, enable or cancel a one-time schedule.');
   });
 
   it('tells the agent to stop and report when the CLI is refused, not to substitute a cron job', () => {

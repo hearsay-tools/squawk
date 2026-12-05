@@ -124,16 +124,16 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   });
 
   // hearsay-tools/cezarion#1235 phase 3a (design § Messages beside a pending question): a pending
-  // `cezar_ask` question does not hold conversation input. The messages go beside the card in one
+  // `squawk_ask` question does not hold conversation input. The messages go beside the card in one
   // submission, and the human's answer still answers it alone, through the answer seam.
-  it('delivers messages beside a pending cezar_ask question in one submission, never as its answer', async () => {
+  it('delivers messages beside a pending squawk_ask question in one submission, never as its answer', async () => {
     const sessionOf = captureSessions();
     const p = await parent('mock:cezar-ask');
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'ask.requested'));
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const askSeq = store.eventLog.readEvents(p.id).find(event => event.type === 'ask.requested')!.seq;
     const card = () => store.getRun(p.id)?.waits?.find(wait => wait.kind === 'human' && wait.phase === 'open');
-    expect(card()).toMatchObject({ via: WAIT_VIA.cezar_ask, askSeq });
+    expect(card()).toMatchObject({ via: WAIT_VIA.squawk_ask, askSeq });
     const w = await worker(p.id);
     const send = conversation(p.id);
     const beside = vi.spyOn(sessionOf(p.id), 'sendAgentMessage');

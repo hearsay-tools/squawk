@@ -51,7 +51,7 @@ describe('RunManager monitoring timers', () => {
     { activity: 'tool', trigger: 'mock:backend-resume', eventNeedle: 'pi-autonomous-edit' },
     { activity: 'message', trigger: 'mock:backend-resume-text', eventNeedle: 'Pi resumed without a prompt' },
   ])('backend $activity activity resumes a parked monitor before its wake deadline and closes its timer (#59, hearsay-tools/cezarion#2431)', async ({ trigger, eventNeedle }) => {
-    // Pi has no ScheduleWakeup: its turn parks on a cezar_wait timer, which the test fires.
+    // Pi has no ScheduleWakeup: its turn parks on a squawk_wait timer, which the test fires.
     const semaphore = fixture.semaphore;
     const monitoringLimit = vi.spyOn(semaphore, 'maxMonitoringSessions').mockReturnValue(0);
     const record = fixture.manager.startRun(SINGLE_STEP, {

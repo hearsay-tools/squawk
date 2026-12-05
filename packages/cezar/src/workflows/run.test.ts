@@ -510,7 +510,7 @@ describe('a chain of 2 selected skills runs BOTH steps, in order (#410)', () => 
         { id: 'om-auto-verify-pr-ui', name: 'om-auto-verify-pr-ui', skill: 'om-auto-verify-pr-ui', prompt: '{{task}}' },
       ],
     };
-    // `mock:cezar-done` makes the mock's turn call cezar_done — needed so the
+    // `mock:cezar-done` makes the mock's turn call squawk_done — needed so the
     // last (interactive) step closes itself and the run reaches a terminal
     // status instead of parking at `waiting` for a real reply.
     const record = manager.startRun(workflow, { task: 'mock:cezar-done fix the PR', worktree: false });

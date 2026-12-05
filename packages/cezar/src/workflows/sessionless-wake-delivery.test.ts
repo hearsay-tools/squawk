@@ -212,7 +212,7 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     const turns = turnEnds(run.id);
     expect(manager.sendMessage(run.id, [{
       type: 'text',
-      text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note }),
+      text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note }),
     }])).toBe(true);
     let timer = store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
     await until(() => {
@@ -223,8 +223,8 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     return { run, timer: timer! };
   }
 
-  it('accepts cezar_done on Turn 1 of a sessionless wake in one turn without input_pending refusal', async () => {
-    const { run, timer } = await parkedOnSingleTimer(`${toolCall('cezar_done', {})} ${thenSay('Completed on turn 1.')}`);
+  it('accepts squawk_done on Turn 1 of a sessionless wake in one turn without input_pending refusal', async () => {
+    const { run, timer } = await parkedOnSingleTimer(`${toolCall('squawk_done', {})} ${thenSay('Completed on turn 1.')}`);
 
     session().end();
     await until(() => !manager.isActive(run.id));

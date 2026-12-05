@@ -60,14 +60,14 @@ describe('RunWaitDetails', () => {
   type CiEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'pr' }>
   type TimerEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'timer' }>
   const ciEntry = (extra: Partial<CiEntry> = {}): CiEntry => ({
-    id: '00000000-0000-4000-8000-000000000474', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    id: '00000000-0000-4000-8000-000000000474', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     generation: 'session-1', turnId: 'turn-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true,
     prUrl: 'https://github.com/owner/repo/pull/474', repository: 'owner/repo', prNumber: 474,
     headSha: '123456789abcdef', registeredAt: '2026-09-22T12:00:00.000Z',
     deadline: '2026-09-22T12:30:00.000Z', phase: WAIT_PHASE.open, ...extra,
   })
   const timerEntry = (extra: Partial<TimerEntry> = {}): TimerEntry => ({
-    id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     turnId: 'turn-1', seconds: 300, registeredAt: '2026-09-22T12:00:00.000Z',
     deadline: '2026-09-22T12:05:00.000Z', phase: WAIT_PHASE.open, ...extra,
   })
@@ -314,7 +314,7 @@ describe('RunWaitDetails', () => {
   describe('process waits', () => {
     type ProcessEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'process' }>
     const processEntry = (extra: Partial<ProcessEntry> = {}): ProcessEntry => ({
-      id: '00000000-0000-4000-8000-000000001446', kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+      id: '00000000-0000-4000-8000-000000001446', kind: WAIT_KIND.process, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       turnId: 'turn-1', timeoutSeconds: 1800, pid: 4242, registeredAt: '2026-09-22T12:00:00.000Z',
       deadline: '2026-09-22T12:30:00.000Z', phase: WAIT_PHASE.open, ...extra,
     })

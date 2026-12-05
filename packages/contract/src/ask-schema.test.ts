@@ -21,7 +21,7 @@ describe('ask context', () => {
     expect(askRequestSchema.safeParse({ context: 'a'.repeat(ASK_LIMITS.context + 1), questions }).success).toBe(false);
   });
 
-  it('requires context in the cezar_ask input', () => {
+  it('requires context in the squawk_ask input', () => {
     const missing = squawkAskRequestSchema.safeParse({ questions });
     expect(missing.success).toBe(false);
     expect(missing.error?.issues.map(issue => issue.path)).toEqual([['context']]);
@@ -29,7 +29,7 @@ describe('ask context', () => {
   });
 
   it('stores context on a human wait, and parses a wait recorded without it', () => {
-    const wait = { id: '00000000-0000-4000-8000-000000000001', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+    const wait = { id: '00000000-0000-4000-8000-000000000001', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
       registeredAt: '2026-10-22T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 't', questions };
     expect(humanWaitEntrySchema.parse(wait)).toEqual(wait);
     expect(humanWaitEntrySchema.parse({ ...wait, context: '## Draft' })).toMatchObject({ context: '## Draft' });

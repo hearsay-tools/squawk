@@ -27,7 +27,7 @@ describe('owned wait timer identity', () => {
     });
     const store = unused<RunStore>('store', { getRun: () => run });
     observeWaitTimers(manager, store);
-    const registered = await manager.registerWait(run.id, { kind: WAIT_KIND.timer, seconds: 120, note: 'check' }, WAIT_VIA.cezar_wait, 'generation');
+    const registered = await manager.registerWait(run.id, { kind: WAIT_KIND.timer, seconds: 120, note: 'check' }, WAIT_VIA.squawk_wait, 'generation');
     expect(registered.id).toBe(later.id);
     fireCapturedTimer(registered.id);
     expect(fired).toEqual([later.id]);
@@ -44,7 +44,7 @@ describe('owned wait timer identity', () => {
       recover: async () => {},
     });
     observeWaitTimers(manager, unused<RunStore>('store'));
-    await expect(manager.registerWait('run', { kind: WAIT_KIND.timer, seconds: 120 }, WAIT_VIA.cezar_wait, 'generation'))
+    await expect(manager.registerWait('run', { kind: WAIT_KIND.timer, seconds: 120 }, WAIT_VIA.squawk_wait, 'generation'))
       .rejects.toThrow('ambiguous wait timer');
   });
 

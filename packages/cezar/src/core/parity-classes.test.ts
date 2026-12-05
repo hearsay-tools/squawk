@@ -195,7 +195,7 @@ function familyRowScenarios(): Map<string, Map<string, Set<ScenarioName>>> {
  * Shared families whose rows no criteria table lists, with the kit files that hold their cells.
  * Their one pseudo-row `*` stands for every row, and carries every scenario name its kit source
  * spells (`scenarios.baseline`, `'cezar-done'`), so a kit that starts driving runner code fails.
- * `mock:ci-wait` is the dry-run mock's `cezar_wait` call, counted as `cezar-wait`.
+ * `mock:ci-wait` is the dry-run mock's `squawk_wait` call, counted as `cezar-wait`.
  */
 const SCANNED_KITS: Record<string, readonly string[]> = {
   'ci-wait-conflict': ['workflows/ci-wait-conflict-parity.testkit.ts'],

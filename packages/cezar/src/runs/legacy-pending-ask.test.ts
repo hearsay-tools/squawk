@@ -73,7 +73,7 @@ it('the cold index reads an un-upgraded row as waiting on the user', () => {
 });
 
 it('adds no second wait beside an open human wait', () => {
-  const wait = { id: '0b8f4c7e-8a43-4f1e-9a3e-1d2f3a4b5c6d', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+  const wait = { id: '0b8f4c7e-8a43-4f1e-9a3e-1d2f3a4b5c6d', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
     registeredAt: new Date().toISOString(), phase: WAIT_PHASE.open, turnId: 'turn', askSeq: 3 };
   expect(human(reopenWith({ hasPendingHumanAsk: true, waits: [wait] }).getRun(id))).toEqual([wait]);
 });

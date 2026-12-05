@@ -5,7 +5,7 @@ const PROMPT_ACK_REASON = 'Claude acknowledges input with its own stdin write, s
 
 /** The claude runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const CLAUDE_MOCK = {
-  askResumeCases: [{ kind: 'cezar_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
+  askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
   binEnv: 'CEZ_CLAUDE_BIN',
   script: 'mock-claude.mjs',
   scenarios: {
@@ -49,7 +49,7 @@ export const CLAUDE_MOCK = {
     // the parity kit checks this reason against the facts.
     A9: {
       kind: 'capability-absent',
-      reason: 'Claude stream-json asks through cezar_ask; its wire emits no native mid-turn ask.requested (A3/A4 cover the cezar_ask policy).',
+      reason: 'Claude stream-json asks through squawk_ask; its wire emits no native mid-turn ask.requested (A3/A4 cover the squawk_ask policy).',
     },
     I2: {
       kind: 'capability-absent',

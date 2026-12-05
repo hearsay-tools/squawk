@@ -35,11 +35,11 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
           deadline: new Date(Date.now() + 7_200_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' }], outcomes: [] });
         const waitKind = kind === 'request' ? WAIT_KIND.request : WAIT_KIND.task;
         const target = kind === 'worker' ? { ids: [w.id] } : kind === 'request' ? { request_ids: [requestId] } : { ids: [peer.id] };
-        const bad = toolCall('cezar_wait', { kind: waitKind, ...target, timeout_seconds: 7201 });
-        const good = toolCall('cezar_wait', { kind: waitKind, ...target, timeout_seconds: 7200 });
+        const bad = toolCall('squawk_wait', { kind: waitKind, ...target, timeout_seconds: 7201 });
+        const good = toolCall('squawk_wait', { kind: waitKind, ...target, timeout_seconds: 7200 });
         await parentTurn(p.id, `${bad} ${good}`, () => agentWaits(p.id).length === 1);
         const [wait] = agentWaits(p.id);
-        expect(wait).toMatchObject({ timeoutSeconds: 7200, phase: WAIT_PHASE.open, via: WAIT_VIA.cezar_wait });
+        expect(wait).toMatchObject({ timeoutSeconds: 7200, phase: WAIT_PHASE.open, via: WAIT_VIA.squawk_wait });
         expect(Date.parse(('deadline' in wait! ? wait.deadline : undefined)!) - Date.parse(wait!.registeredAt)).toBe(7_200_000);
         // The native mock emits the tool's actual refusal as its response text.
         expect(JSON.stringify(store.eventLog.readEvents(p.id))).toContain('must be an integer between 1 and 7200');
@@ -71,7 +71,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       await until(() => prompted(runner, 'u26-continue').length > 0 && store.getRun(run.id)?.status === 'waiting');
       // A wake with no live session: the failed launch keeps the result, and the retry delivers it.
       const handlers = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'u26-wake' }, 'cezar_wait', new AbortController().signal);
+      const registered = await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'u26-wake' }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered)) throw Error('registration refused');
       sessionOf(run.id).end();
       await until(() => !manager.isActive(run.id));
@@ -82,16 +82,16 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       expect(inputsFor(run.id, registered.wait.id).map(input => input.text)).toEqual([timerText(registered.wait, 'u26-wake')]);
     });
 
-    it(`${runner} U1 ci and timer register through cezar_wait on the native wire, park, and wake with their result`, async () => {
+    it(`${runner} U1 ci and timer register through squawk_wait on the native wire, park, and wake with their result`, async () => {
       const external = github();
       nativeWire(runner);
       const provision = vi.spyOn(CiToolController.prototype, 'provision');
-      const initial = toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 });
-      const changed = toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr, timeout_seconds: 60 });
+      const initial = toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 });
+      const changed = toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr, timeout_seconds: 60 });
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: `${initial} ${initial} ${changed}`, runner });
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'pr')));
       const ci = waitOfKind(run.id, 'pr')!;
-      expect(ci).toMatchObject({ via: WAIT_VIA.cezar_wait, source: WAIT_SOURCE.agent, prUrl: pr, timeoutSeconds: 30 });
+      expect(ci).toMatchObject({ via: WAIT_VIA.squawk_wait, source: WAIT_SOURCE.agent, prUrl: pr, timeoutSeconds: 30 });
       expect(store.getRun(run.id)?.waitRegistrations).toMatchObject([{ wait: { id: ci.id }, deduplicated: false }, { wait: { id: ci.id }, deduplicated: true }]);
       expect(agentWaits(run.id)).toHaveLength(1);
       expect(manager.isActive(run.id)).toBe(true);
@@ -117,10 +117,10 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       expect(descriptors.length).toBeGreaterThanOrEqual(3);
       expect(new Set(descriptors).size).toBe(descriptors.length);
 
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u1' }) }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u1' }) }])).toBe(true);
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'timer')));
       const timer = waitOfKind(run.id, 'timer')!;
-      expect(timer).toMatchObject({ via: WAIT_VIA.cezar_wait, seconds: 60, note: 'u1' });
+      expect(timer).toMatchObject({ via: WAIT_VIA.squawk_wait, seconds: 60, note: 'u1' });
       fireTimer(timer.id);
       await until(() => settled(run.id, timer.id)?.phase === 'delivered');
       expect(inputsFor(run.id, timer.id).map(input => input.text)).toEqual([timerText(timer, 'u1')]);
@@ -128,21 +128,21 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       expect(agentWaits(run.id)).toEqual([]);
     });
 
-    it(`${runner} U4 cezar_cancel_wait cancels and no observation is delivered`, async () => {
+    it(`${runner} U4 squawk_cancel_wait cancels and no observation is delivered`, async () => {
       const external = github();
       nativeWire(runner);
-      const opened = toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), cancelled = toolCall('cezar_cancel_wait', { wait_id: 'last' });
+      const opened = toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), cancelled = toolCall('squawk_cancel_wait', { wait_id: 'last' });
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: `${opened} ${cancelled}`, runner });
       await until(() => store.getRun(run.id)?.lastWaits?.some(wait => wait.kind === 'pr') === true && store.getRun(run.id)?.status === 'waiting');
       const ci = store.getRun(run.id)!.lastWaits!.find(wait => wait.kind === 'pr')!;
-      expect(ci).toMatchObject({ phase: WAIT_PHASE.cancelled, via: WAIT_VIA.cezar_wait });
+      expect(ci).toMatchObject({ phase: WAIT_PHASE.cancelled, via: WAIT_VIA.squawk_wait });
       expect(external.aborted()).toBe(true);
       const turns = store.eventLog.readEvents(run.id).filter(event => event.type === 'turn-end').length;
       external.settle();
       await flushMicrotasks();
       expect(inputsFor(run.id, ci.id)).toEqual([]);
 
-      const timerOpened = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u4' });
+      const timerOpened = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u4' });
       expect(manager.sendMessage(run.id, [{ type: 'text', text: `${timerOpened} ${cancelled}` }])).toBe(true);
       await until(() => store.getRun(run.id)?.lastWaits?.some(wait => wait.kind === 'timer') === true
         && store.eventLog.readEvents(run.id).filter(event => event.type === 'turn-end').length > turns);
@@ -164,7 +164,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       await until(() => store.eventLog.readEvents(run.id).some(event => event.type === 'turn.started'));
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
       const open = async (seconds: number, note: string) => {
-        const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds, note }, 'cezar_wait', new AbortController().signal);
+        const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds, note }, 'squawk_wait', new AbortController().signal);
         if (!('wait' in registered)) throw Error('registration refused');
         return registered.wait;
       };
@@ -210,7 +210,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
       const open = async (request: Parameters<typeof tools.registerWait>[0]) => {
-        const registered = await tools.registerWait(request, 'cezar_wait', new AbortController().signal);
+        const registered = await tools.registerWait(request, 'squawk_wait', new AbortController().signal);
         if (!('wait' in registered)) throw Error('registration refused');
         return registered.wait;
       };
@@ -263,7 +263,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
         .map(event => event.message)).toEqual(['automatic timer wake-up (40/40)']);
       await until(() => store.getRun(run.id)?.status === 'waiting' && manager.isActive(run.id));
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const refused = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60 }, 'cezar_wait', new AbortController().signal);
+      const refused = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', new AbortController().signal);
       expect(refused.answer).toMatchObject({ ok: false, code: 'wake_budget_spent' });
       sessionOf(run.id).end();
       await until(() => !manager.isActive(run.id));

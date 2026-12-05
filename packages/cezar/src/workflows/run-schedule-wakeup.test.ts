@@ -66,7 +66,7 @@ describe('RunManager schedule wakeup', () => {
     expect(fixture.store.getRun(record.id)?.agentInputs?.filter(input => input.id === wake.id)).toHaveLength(1);
   }, 40_000);
 
-  it('keeps cezar_done ahead of Claude ScheduleWakeup', async () => {
+  it('keeps squawk_done ahead of Claude ScheduleWakeup', async () => {
     const record = fixture.manager.startRun(SINGLE_STEP, {
       task: 'mock:schedule-wakeup mock:cezar-done finish now',
       runner: 'claude',
@@ -77,7 +77,7 @@ describe('RunManager schedule wakeup', () => {
     expect(fixture.store.getRun(record.id)?.waits ?? []).toEqual([]);
   }, 30_000);
 
-  it('keeps cezar_ask ahead of Claude ScheduleWakeup', async () => {
+  it('keeps squawk_ask ahead of Claude ScheduleWakeup', async () => {
     const idle = fixture.observeIdleTimers();
     const record = fixture.manager.startRun(SINGLE_STEP, {
       task: 'mock:schedule-wakeup mock:cezar-ask choose',

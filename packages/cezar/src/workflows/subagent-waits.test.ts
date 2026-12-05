@@ -63,10 +63,10 @@ async function noIdleClose(id: string) {
 async function besideWait(runId: string, kind: 'peer' | 'worker') {
   if (kind === 'worker') {
     const child = await worker(runId);
-    manager.registerWorkerListWait(runId, { workerIds: [child.id], timeoutSeconds: 600 }, 'cezar_wait');
+    manager.registerWorkerListWait(runId, { workerIds: [child.id], timeoutSeconds: 600 }, 'squawk_wait');
   } else {
     const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', steps: [], runner: 'claude' });
-    const result = await manager.squawkToolHandlers(runId, toolGenerationOf(runId)).registerWait({ kind: WAIT_KIND.task, ids: [peer.id] }, 'cezar_wait', new AbortController().signal);
+    const result = await manager.squawkToolHandlers(runId, toolGenerationOf(runId)).registerWait({ kind: WAIT_KIND.task, ids: [peer.id] }, 'squawk_wait', new AbortController().signal);
     expect(result.answer.ok).toBe(true);
   }
 }
@@ -309,7 +309,7 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     let timerId = '';
     const { id, wait } = await parkedOnSubagents(['toolu_bg_01'], async runId => {
       const handlers = manager.squawkToolHandlers(runId, toolGenerationOf(runId));
-      const registered = await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 600, note: 'beside the subagents' }, 'cezar_wait', new AbortController().signal);
+      const registered = await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 600, note: 'beside the subagents' }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered)) throw new Error('timer not registered');
       timerId = registered.wait.id;
     });
@@ -335,7 +335,7 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     let timerId = '';
     const { id, wait } = await parkedOnSubagents(['toolu_bg_01'], async runId => {
       const handlers = manager.squawkToolHandlers(runId, toolGenerationOf(runId));
-      const registered = await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 600, note: 'beside the subagents' }, 'cezar_wait', new AbortController().signal);
+      const registered = await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 600, note: 'beside the subagents' }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered)) throw new Error('timer not registered');
       timerId = registered.wait.id;
     });

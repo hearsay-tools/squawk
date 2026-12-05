@@ -40,12 +40,12 @@ const SINGLE_STEP: WorkflowDef = {
 
 const launchedTools = new WeakMap<RunManager, ReturnType<RunManager['squawkToolHandlers']>>();
 
-/** The turn calls cezar_done, then ends (hearsay-tools/cezarion#2397). The harness takes the human
+/** The turn calls squawk_done, then ends (hearsay-tools/cezarion#2397). The harness takes the human
  *  follow-up it holds after the done was accepted: held input at the call refuses it
  *  (`input_pending`, hearsay-tools/squawk#2587). */
 async function doneTurn(manager: RunManager, onEvent: ((event: AgentEvent) => void) | undefined, hold: () => void): Promise<void> {
   const answer = await launchedTools.get(manager)!.finishTurn({}, new AbortController().signal);
-  if (!answer.ok) throw new Error(`cezar_done refused: ${answer.code}`);
+  if (!answer.ok) throw new Error(`squawk_done refused: ${answer.code}`);
   hold();
   onEvent?.({ type: 'turn-end' });
 }

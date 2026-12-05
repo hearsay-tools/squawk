@@ -1,7 +1,7 @@
 // The external runner's own CLI: a stand-in agent with no Squawk imports. It reads JSON prompt
 // lines on stdin and writes JSON frames on stdout. Each prompt gets one reply that names the account
 // folder it ran with. The first prompt writes EXTERNAL_RUNNER.md in the working directory, so the
-// task has a change to review, and ends the task with `cezar_done` over the tool socket Squawk
+// task has a change to review, and ends the task with `squawk_done` over the tool socket Squawk
 // passes to every session.
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -56,9 +56,9 @@ async function answer(prompt) {
   write({ type: 'usage', input: 3, output: 4 });
   if (!done) {
     writeFileSync('EXTERNAL_RUNNER.md', prompt.text);
-    const call = { id: randomUUID(), name: 'cezar_done', input: {} };
+    const call = { id: randomUUID(), name: 'squawk_done', input: {} };
     write({ type: 'tool-start', call });
-    const response = await callTool('cezar_done', {}).catch(error => ({ isError: true, content: [{ type: 'text', text: String(error) }] }));
+    const response = await callTool('squawk_done', {}).catch(error => ({ isError: true, content: [{ type: 'text', text: String(error) }] }));
     done = response?.isError !== true;
     write({ type: 'tool-end', call: { ...call, output: JSON.stringify(response), isError: !done } });
   }

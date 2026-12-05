@@ -47,7 +47,7 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
     manager.dispose();
     reopenRuntime();
     const run = await parent(); await until(() => store.getRun(run.id)?.status === 'waiting');
-    const receipt = await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr, until: target, wake_on_conflict: false, timeout_seconds: 30 }, 'cezar_wait', toolGenerationOf(run.id));
+    const receipt = await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr, until: target, wake_on_conflict: false, timeout_seconds: 30 }, 'squawk_wait', toolGenerationOf(run.id));
     await restart();
     expect(manager.isActive(run.id)).toBe(false);
     expect(watched.at(-1)).toMatchObject({ id: receipt.id, until: target, wakeOnConflict: false });

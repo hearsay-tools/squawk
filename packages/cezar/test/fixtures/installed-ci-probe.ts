@@ -11,7 +11,7 @@ export type CiProbeScenario = {
   kind: typeof WAIT_KIND.pr;
   phase: typeof WAIT_PHASE.open;
   source: typeof WAIT_SOURCE.agent;
-  via: typeof WAIT_VIA.cezar_wait;
+  via: typeof WAIT_VIA.squawk_wait;
 };
 
 // The extension scripts are plain JS. Model the registration surface they expose,
@@ -54,11 +54,11 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
   const client = new Client({ name:'installed-ci-smoke', version:'1' });
   try {
    await client.connect(new StdioClientTransport({ ...session.descriptor, env:session.env, stderr:'pipe' }));
-   assert.match(client.getInstructions() ?? '', /^The interface to (Cezarion|Squawk)[^\n]*\n- cezar_wait: /);
+   assert.match(client.getInstructions() ?? '', /^The interface to (Cezarion|Squawk)[^\n]*\n- squawk_wait: /);
    // hearsay-tools/cezarion#1236: the deprecated CI alias is gone.
    assert.ok(!(client.getInstructions() ?? '').includes('cezar_wait_for_ci'));
    const tools = await client.listTools();
-   const defaultTools = ['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks'];
+   const defaultTools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
    assert.deepEqual(tools.tools.map(tool => tool.name), defaultTools);
    const optedOutClient = new Client({ name:'installed-opt-out-smoke', version:'1' });
    try {
@@ -69,10 +69,10 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
      assert.deepEqual((await optedOutClient.listTools()).tools.map(tool => tool.name), defaultTools.slice(0, 4));
    } finally { await optedOutClient.close(); }
    // Flag unset: neither preview tool appears in the listing or in the instructions.
-   assert.ok(!tools.tools.some(tool => tool.name === 'cezar_preview_serve'));
-   assert.ok(!(client.getInstructions() ?? '').includes('cezar_preview_serve'));
-   assert.ok(!tools.tools.some(tool => tool.name === 'cezar_preview_stop'));
-   assert.ok(!(client.getInstructions() ?? '').includes('cezar_preview_stop'));
+   assert.ok(!tools.tools.some(tool => tool.name === 'squawk_preview_serve'));
+   assert.ok(!(client.getInstructions() ?? '').includes('squawk_preview_serve'));
+   assert.ok(!tools.tools.some(tool => tool.name === 'squawk_preview_stop'));
+   assert.ok(!(client.getInstructions() ?? '').includes('squawk_preview_stop'));
    assert.equal(count, 0);
    // Flag set: the installed adapter lists both preview tools with their trigger lines.
    const previewClient = new Client({ name:'installed-preview-smoke', version:'1' });
@@ -81,15 +81,15 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
      const preview = controller.provision(handlers);
      delete process.env.HSQ_PREVIEW;
      await previewClient.connect(new StdioClientTransport({ ...preview.descriptor, env:preview.env, stderr:'pipe' }));
-     assert.deepEqual((await previewClient.listTools()).tools.map(tool => tool.name), [...defaultTools.slice(0, 4), 'cezar_preview_serve', 'cezar_preview_stop', ...defaultTools.slice(4)]);
-     assert.match(previewClient.getInstructions() ?? '', /^- cezar_preview_serve: load when you have started, or are about to start, a web server the user should click through\.$/m);
-     assert.match(previewClient.getInstructions() ?? '', /^- cezar_preview_stop: load when your (Cezar|Squawk)-started preview server needs stopping or restarting\.$/m);
+     assert.deepEqual((await previewClient.listTools()).tools.map(tool => tool.name), [...defaultTools.slice(0, 4), 'squawk_preview_serve', 'squawk_preview_stop', ...defaultTools.slice(4)]);
+     assert.match(previewClient.getInstructions() ?? '', /^- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through\.$/m);
+     assert.match(previewClient.getInstructions() ?? '', /^- squawk_preview_stop: load when your (Cezar|Squawk)-started preview server needs stopping or restarting\.$/m);
    } finally { await previewClient.close(); }
-   const opened = await client.callTool({ name:'cezar_wait', arguments:{ kind:scenario.kind, pr:wait.prUrl } });
+   const opened = await client.callTool({ name:'squawk_wait', arguments:{ kind:scenario.kind, pr:wait.prUrl } });
    assert.notEqual(opened.isError, true);
    assert.match(JSON.stringify(opened), new RegExp(wait.id));
    assert.match(JSON.stringify(opened), /End your turn to wait/);
-   const closed = await client.callTool({ name:'cezar_cancel_wait', arguments:{ wait_id:wait.id } });
+   const closed = await client.callTool({ name:'squawk_cancel_wait', arguments:{ wait_id:wait.id } });
    assert.notEqual(closed.isError, true);
    assert.equal(count, 1);
    Object.assign(process.env, session.env);

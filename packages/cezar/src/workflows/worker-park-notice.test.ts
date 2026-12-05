@@ -56,7 +56,7 @@ describe('a parked worker tells its waiting supervisor why (hearsay-tools/squawk
 
   it('posts the notice a crash lost before enqueue on recovery, and does not double it if a crash lost only the projection', async () => {
     const { p } = await family();
-    const w = await worker(p.id, `${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'Re-check the load run.' })} ${thenSay('Waiting on the load run.')}`);
+    const w = await worker(p.id, `${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'Re-check the load run.' })} ${thenSay('Waiting on the load run.')}`);
     const wait = register(p.id, [w.id]);
     const expectedId = parkNoticeId(w.id, wait.id);
     // Crash 1: the worker parks, and its notice fails before enqueue (so neither inbox nor projection commits).
