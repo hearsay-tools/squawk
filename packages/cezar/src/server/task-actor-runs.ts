@@ -28,8 +28,10 @@ import {
   workerResultToStoredTaskResult,
   type TaskResultQuery,
 } from '@open-mercato/cezar-contract/task-result';
+import { readAgentModelSettings } from '../agent-config/models.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
+import { validateWorkerResumeModel, type HostDiscovery } from '../discovery/choices.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskAnswer,
@@ -445,7 +447,7 @@ export function sendTaskActorMessage(
   return { status: 200, body: state === 'delivered' ? { delivered: true } : { deferred: true } };
 }
 
-export function continueTaskActorRun(
+export async function continueTaskActorRun(
   project: ProjectContext,
   caller: Caller,
   id: string,
@@ -457,7 +459,8 @@ export function continueTaskActorRun(
     effort?: string | undefined;
   },
   home: Home,
-): { continued: true } {
+  discovery?: HostDiscovery | undefined,
+): Promise<{ continued: true }> {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskContinue(caller, actorRun, target, project.id, runId => project.store.getRun(runId));
@@ -471,6 +474,18 @@ export function continueTaskActorRun(
   if (agentModelsLocked(project.root, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
     throw new DelegationPolicyError('incompatible_state', AGENT_MODELS_LOCKED_ERROR);
   }
+  const requestedModel = body.model?.trim();
+  const model = requestedModel
+    ? await validateWorkerResumeModel({
+      store: project.store,
+      root: project.root,
+      home,
+      recipient: target!,
+      requested: requestedModel,
+      discovery,
+      readConfiguredProvider: async (runner, root, env) => (await readAgentModelSettings(runner, root, env)).provider,
+    })
+    : body.model;
   const needsFreshSession = freshWorkerSession(target!);
   const text = needsFreshSession
     ? (body.text ? `${FRESH_SESSION_NOTICE}\n${body.text}` : FRESH_SESSION_NOTICE)
@@ -480,7 +495,7 @@ export function continueTaskActorRun(
     {
       text,
       images: body.images?.map(toPastedContent),
-      model: body.model,
+      model,
       effort: body.effort,
       ...(needsFreshSession ? { freshSession: true as const } : {}),
     },

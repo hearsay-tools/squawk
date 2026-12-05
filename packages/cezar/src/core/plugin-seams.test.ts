@@ -109,4 +109,40 @@ describe('E6 S5 plugin seams (activity requests, session routes, family reconcil
       expect((await controller.fetch(new Request(`${controller.origin}/api/v1/broken/ping`, { headers }))).status).toBe(403);
     } finally { warn.mockRestore(); await controller.close(); }
   });
+
+  it('isolates throwing family-reconcile participants and activity request readers so healthy siblings still run', async () => {
+    vi.resetModules();
+    const { runPluginSetup } = await import('../plugin/api.ts');
+    const activity = await import('./activity-requests-registry.ts');
+    const reconcilers = await import('./family-reconcile-registry.ts');
+    const { readActivityRequests } = await import('../activity/requests.ts');
+    const { FamilyReconciler } = await import('../workflows/run/family-reconciler.ts');
+    let disposedHealthy = false;
+    await runPluginSetup(api => {
+      api.registerFamilyReconcileParticipant({ id: 'broken:create', create: () => { throw new Error('create boom'); } });
+      api.registerFamilyReconcileParticipant({
+        id: 'broken:dispose',
+        create: () => ({ participant: { beforeFamilyPass: () => {}, familiesAwaiting: () => [] }, dispose: () => { throw new Error('dispose boom'); } }),
+      });
+      api.registerFamilyReconcileParticipant({
+        id: 'ok:reconcile',
+        create: () => ({ participant: { beforeFamilyPass: () => {}, familiesAwaiting: () => [] }, dispose: () => { disposedHealthy = true; } }),
+      });
+      api.registerActivityRequestReader({ id: 'broken:reader', read: () => { throw new Error('read boom'); } });
+      api.registerActivityRequestReader({ id: 'ok:reader', read: () => ({ requests: [], closed: [], openLedgers: new Set(['root-1']) }) });
+    });
+    reconcilers.sealFamilyReconcileParticipants();
+    activity.sealActivityRequestReaders();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const reconciler = new FamilyReconciler({ store: {} as never, disposed: () => false } as never, { reconcileWorkerWaits: () => {} } as never);
+      reconciler.attachRegisteredParticipants();
+      reconciler.dispose();
+      expect(disposedHealthy).toBe(true);
+      const read = readActivityRequests({} as never, { now: 0, isActive: () => false });
+      expect([...read.openLedgers]).toEqual(['root-1']);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Family reconcile participant 'broken:create'"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Activity request reader 'broken:reader'"));
+    } finally { warn.mockRestore(); }
+  });
 });

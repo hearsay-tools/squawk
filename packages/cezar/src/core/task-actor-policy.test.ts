@@ -69,7 +69,7 @@ interface SessionHarness {
   close(): Promise<void>;
 }
 
-async function createSessionHarness(options: { conversationsAvailable?: boolean } = {}): Promise<SessionHarness> {
+async function createSessionHarness(options: { conversationsAvailable?: boolean; modelCatalog?: Pick<import('./runner-model-catalog.ts').RunnerModelCatalog, 'get'> } = {}): Promise<SessionHarness> {
   const root = mkdtempSync(join(tmpdir(), 'cez-task-actor-'));
   const sha = copyServiceRepository(root);
   const home = testHome();
@@ -105,7 +105,7 @@ async function createSessionHarness(options: { conversationsAvailable?: boolean 
     cleanup: taskCleanups(),
     buildTaskRoutes: createSessionRunsRouter({
       home,
-      modelCatalog: emptyDiscovery.modelCatalog,
+      modelCatalog: options.modelCatalog ?? emptyDiscovery.modelCatalog,
       providerStatus: emptyDiscovery.providerStatus,
       workerCleanup: taskCleanups(),
       conversationsAvailable: options.conversationsAvailable ?? true,
@@ -607,6 +607,35 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       model: 'sonnet',
       effort: 'low',
     }, true);
+
+    // Default-account continue validates explicit models against a fresh nonempty host catalog before mutation; named accounts bypass it.
+    const catalogHarness = await createSessionHarness({
+      modelCatalog: {
+        get: async runner => runner === 'claude'
+          ? { runner: 'claude', source: 'live', stale: false, models: [{ id: 'sonnet', label: 'Sonnet', description: '' }] }
+          : { runner, source: 'unavailable', stale: false, models: [] },
+      },
+    });
+    try {
+      const catChild = await catalogHarness.spawnChild();
+      catalogHarness.store.updateStep(catChild.id, catChild.steps[0]!.id, { status: STEP_STATUS.done, sessionId: 'sess-c' });
+      setRunStatus(catalogHarness.store, catChild.id, RUN_STATUS.done);
+      const catSpy = vi.spyOn(catalogHarness.manager, 'continueRun').mockReturnValue({ ok: true });
+      const badModel = await catalogHarness.request('POST', `/api/v1/runs/${catChild.id}/continue`, { body: { text: 'switch', model: 'nonexistent-model' } });
+      expect(badModel.status).toBe(400);
+      expect(await badModel.json()).toMatchObject({ code: 'invalid_input', modelChoices: { runner: 'claude' } });
+      expect(catSpy).not.toHaveBeenCalled();
+      expect((await catalogHarness.request('POST', `/api/v1/runs/${catChild.id}/continue`, { body: { text: 'switch', model: 'sonnet' } })).status).toBe(200);
+      vi.spyOn(catalogHarness.manager, 'delegationExecutionSettings').mockReturnValue({
+        cwd: catalogHarness.root, runner: 'claude', model: 'opus', effort: 'high', agentProfile: 'work',
+        accountBinding: { provider: 'claude', profileId: 'work', homePath: catalogHarness.root, claudeLayout: { kind: 'relocated' } },
+      });
+      const namedChild = await catalogHarness.spawnChild();
+      setRunStatus(catalogHarness.store, namedChild.id, RUN_STATUS.done);
+      expect((await catalogHarness.request('POST', `/api/v1/runs/${namedChild.id}/continue`, { body: { text: 'switch', model: 'custom-named-model' } })).status).toBe(200);
+    } finally {
+      await catalogHarness.close();
+    }
 
     // Failed worker without a recorded session receives freshSession: true + FRESH_SESSION_NOTICE and passes real ContinuationChecks.
     const failedChild = await harness.spawnChild();

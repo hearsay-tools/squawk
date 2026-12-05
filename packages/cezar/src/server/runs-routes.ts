@@ -561,8 +561,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const id = c.req.param('id');
       const body = c.req.valid('json');
       if (isTaskActor(c.get('actor'))) {
-        try { return c.json(continueTaskActorRun(project, c.get('caller')!, id, body, home)); }
-        catch (error) { return taskFailure(c, error); }
+        try {
+          return c.json(await continueTaskActorRun(project, c.get('caller')!, id, body, home, { models: modelCatalog, providers: providerStatus }));
+        } catch (error) { return taskFailure(c, error); }
       }
       const { store, manager } = project;
       const run = store.getRun(id);

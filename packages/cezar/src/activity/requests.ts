@@ -17,10 +17,15 @@ export function readActivityRequests(store: ActivityRequestStore, options: Activ
   const read: ActivityRequestRead = { requests: [], closed: [], openLedgers: new Set() };
   if (!activityRequestReadersSealed()) return read;
   for (const reader of registeredActivityRequestReaders()) {
-    const part = reader.read(store, options);
-    read.requests.push(...part.requests);
-    read.closed.push(...part.closed);
-    for (const id of part.openLedgers) read.openLedgers.add(id);
+    try {
+      const part = reader.read(store, options);
+      read.requests.push(...part.requests);
+      read.closed.push(...part.closed);
+      for (const id of part.openLedgers) read.openLedgers.add(id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`Activity request reader '${reader.id}' failed: ${message}`);
+    }
   }
   read.requests.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.requestId.localeCompare(b.requestId));
   read.closed.sort((a, b) => a.observedAt.localeCompare(b.observedAt) || a.requestId.localeCompare(b.requestId));

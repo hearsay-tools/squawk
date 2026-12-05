@@ -31,23 +31,18 @@ import {
   type WorkerCancelWaitRequest,
 } from '@open-mercato/cezar-contract/delegation';
 import { discoveryRequestSchema, type DiscoveredTasks } from '@open-mercato/cezar-contract/discovery';
-import { latestSessionStep } from '@open-mercato/cezar-contract/run-predicates';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { peerWaitView } from '@open-mercato/cezar-contract/waits';
 import { readAgentModelSettings } from '../../agent-config/models.ts';
-import { buildChildEnv } from '../../core/agent-env.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-model-policy.ts';
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
-import { boundWorkerAccountEnv, continuationDefStep, workerIdentity, workerStepIdentity } from '../../core/execution-identity.ts';
-import { formatModelIdentity, normalizeModelForBackend } from '../../core/model-identity.ts';
-import { modelConflictsWithRunner } from '../../core/model-presets.ts';
 import { isAuthenticatedCaller, type Caller } from '../../core/session-credentials.ts';
 import type { SessionProject } from '../../core/session-controller.ts';
 import type { SessionRouteHost } from '../../core/session-route-registry.ts';
 import { authorizeTaskCancelWait, requireWorkersAllowed } from '../../core/task-actor-policy.ts';
-import { missingModelChoices } from '../../discovery/choices.ts';
+import { validateWorkerResumeModel } from '../../discovery/choices.ts';
 import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../../runs/conversation-identity.ts';
@@ -56,7 +51,6 @@ import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../../runs/delegation-
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { conversationOf, familyRecordOf, grantsOf, historyDeleting, isFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { RunManager } from '../../workflows/run.ts';
-import { isUntouchedCancelledRun } from '../../workflows/run/run-guards.ts';
 import { WAIT_KINDS } from '../../workflows/run/wait-kinds.ts';
 import { verifySharedWorkspace } from '../../workspaces/shared-workspace-core.ts';
 import { verifyResumableOwnedWorkspace } from '../../workspaces/workspace.ts';
@@ -248,48 +242,16 @@ export class ConversationsService {
     return { ...(model === undefined ? {} : { model }), ...(request.effort === undefined ? {} : { effort: effortPin ?? '' }) };
   }
 
-  private resumeStepTarget(project: ConversationProject, recipient: RunRecord) {
-    const untouched = isUntouchedCancelledRun(recipient);
-    const sessionId = latestSessionStep(recipient.steps)?.sessionId;
-    const stepId = continuationDefStep(project.store, recipient, sessionId, untouched)?.id;
-    try {
-      const identity = workerIdentity(project.store, project.root, recipient.id, stepId, project.home);
-      const stepIdentity = identity ? (stepId === undefined ? identity : workerStepIdentity(identity, stepId)) : undefined;
-      const runner = stepIdentity?.account.provider ?? recipient.runner;
-      if (!runner) throw new DelegationPolicyError('incompatible_state', 'Worker runner identity is unavailable');
-      const baseEnv = buildChildEnv({ backend: runner });
-      const env = stepIdentity ? { ...baseEnv, ...boundWorkerAccountEnv(stepIdentity.account, baseEnv) } : baseEnv;
-      return { runner, profileId: stepIdentity?.account.profileId ?? recipient.agentProfile ?? 'default', env };
-    } catch (error) {
-      if (error instanceof DelegationPolicyError) throw error;
-      throw new DelegationPolicyError('incompatible_state', error instanceof Error ? error.message : 'Worker execution identity is unavailable');
-    }
-  }
-
-  private async validateResumeModel(project: ConversationProject, recipient: RunRecord, requested: string): Promise<string> {
-    const { runner, profileId, env } = this.resumeStepTarget(project, recipient);
-    const native = await readAgentModelSettings(runner, project.root, env);
-    let normalized;
-    try { normalized = normalizeModelForBackend(runner, requested, { configuredProvider: native.provider }); }
-    catch (error) { throw new DelegationPolicyError('invalid_input', error instanceof Error ? error.message : 'Invalid model'); }
-    if (modelConflictsWithRunner(requested, runner)) {
-      throw new DelegationPolicyError('invalid_input', `Model "${requested}" is incompatible with ${runner}`);
-    }
-    const discovery = this.host.discovery?.();
-    // The host catalog says nothing authoritative about a different named account.
-    if (discovery && profileId === 'default') {
-      const modelChoices = await missingModelChoices(
-        discovery,
-        runner,
-        requested,
-        normalized?.backendModel,
-        normalized ? formatModelIdentity(normalized.identity) : undefined,
-      );
-      if (modelChoices) {
-        throw new DelegationPolicyError('invalid_input', `Model "${requested}" is not available for ${runner}`, modelChoices);
-      }
-    }
-    return normalized?.backendModel ?? requested;
+  private validateResumeModel(project: ConversationProject, recipient: RunRecord, requested: string): Promise<string> {
+    return validateWorkerResumeModel({
+      store: project.store,
+      root: project.root,
+      home: project.home,
+      recipient,
+      requested,
+      discovery: this.host.discovery?.(),
+      readConfiguredProvider: async (runner, root, env) => (await readAgentModelSettings(runner, root, env)).provider,
+    });
   }
 
   private sendLocked(caller: Caller, request: ConversationSendRequest, resumeOverrides?: { model?: string; effort?: string }): ConversationSendResult {

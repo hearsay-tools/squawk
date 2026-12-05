@@ -157,7 +157,12 @@ export class FamilyReconciler {
       reconcileWorkerWaits: (familyRootId?: string) => this.host.reconcileWorkerWaits(familyRootId),
     };
     for (const definition of registeredFamilyReconcileParticipants()) {
-      this.registeredParticipants.push(definition.create(project));
+      try {
+        this.registeredParticipants.push(definition.create(project));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`Family reconcile participant '${definition.id}' failed to attach: ${message}`);
+      }
     }
   }
   /** Attach an explicit per-project reconcile participant (for isolated tests); throws if one is already attached. */
@@ -169,7 +174,14 @@ export class FamilyReconciler {
     };
   }
   dispose(): void {
-    for (const handle of this.registeredParticipants.splice(0)) handle.dispose?.();
+    for (const handle of this.registeredParticipants.splice(0)) {
+      try {
+        handle.dispose?.();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`Family reconcile participant failed to dispose: ${message}`);
+      }
+    }
     this.participant = undefined;
   }
 
