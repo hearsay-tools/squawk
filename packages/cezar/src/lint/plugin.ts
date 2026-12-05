@@ -1,6 +1,10 @@
 import { probeReleasePort } from './probe-release-port.ts';
 import { attentionBucketCompareOutsideOwner } from './attention-bucket-compare-outside-owner.ts';
 import { automationsCapabilityReadOutsideOwner } from './automations-capability-read-outside-owner.ts';
+import { capabilityReadOutsideOwner } from './capability-read-outside-owner.ts';
+import { liveTransportOutsideOwner } from './live-transport-outside-owner.ts';
+import { noJsonStringifyShell } from './no-json-stringify-shell.ts';
+import { packageBoundaryImport } from './package-boundary-import.ts';
 import { subagentChildrenOutsideDock } from './subagent-children-outside-dock.ts';
 import { testEnumLiteral } from './test-enum-literal.ts';
 import { PROCESS_OWNER_RULES } from './owner-process-rules.ts';
@@ -50,7 +54,8 @@ export const AST_RULES: AstRule[] = [
   parityRunnerSubset, rawQuerySetter, regexModuleSyntax, runFactReader, runHistoryReader, runnerFactCombination,
   runnerIdBranch, runnerRosterLiteral, undocumentedEnvName,
   childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, bundledFeatureImport, launchReadOutsideResolver,
-  attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner,
+  attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
+  liveTransportOutsideOwner, noJsonStringifyShell, packageBoundaryImport,
   subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, testUnpinnedClockDate,
   activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline,
   ...PROCESS_OWNER_RULES, ...STATE_OWNER_RULES, ...READER_OWNER_RULES,

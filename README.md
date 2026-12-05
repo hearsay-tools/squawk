@@ -165,8 +165,6 @@ steps:
 
 **Runner-native skills:** Squawk does not invent a separate skill format or copy skills behind your back. It reads the native skill catalog reported by the selected runner and account, lets you pick a skill for a task or workflow step (or trigger it with `/skill-name`), and displays a read-only inventory in the **Skills** view.
 
-Read more: [Workflow format](docs/areas/workflows.md#workflow-format) · [Skills](docs/areas/skills.md)
-
 ### 3. Interactive questions, smart waits, and long jobs
 
 Agents should not waste tokens polling CI or get stuck waiting for a reply. Squawk gives agents structured ways to pause and resume cleanly:
@@ -207,8 +205,6 @@ Turn recurring maintenance and triage into hands-off tasks:
 
 New automations always start **paused**. Preview a GitHub poll before enabling it to see what matches; receipt tracking prevents duplicate launches.
 
-Read more: [Automations](docs/areas/automations.md)
-
 ### 7. Multiple projects and remote hosts
 
 - **One cockpit for every repo:** Register multiple local repositories in one `hsq` instance, organize them with tags, and monitor everything from **All tasks** and **Activity**.
@@ -219,8 +215,6 @@ hsq host add build-box --label "Build Box"
 hsq host test build-box
 hsq host list
 ```
-
-Read more: [Multiple projects](docs/areas/workspace-registry.md#multiple-projects-one-cockpit) · [Remote hosts](docs/areas/hosts.md)
 
 ---
 
@@ -243,8 +237,6 @@ Inspect the host catalog from the terminal at any time:
 hsq discover runners
 hsq discover models --runner=codex
 ```
-
-Read more: [Coding agent backends](docs/areas/runners.md#coding-agent-backends)
 
 ---
 
@@ -302,13 +294,9 @@ hsq task send "$id" 'Use the existing formatter'
 hsq task result "$id" --diff
 ```
 
-Read more: [From the terminal: `hsq task` and `hsq message`](docs/areas/cli.md#from-the-terminal-hsq-task-and-hsq-message)
-
 ### Orchestrator MCP server (`hsq mcp`)
 
 External MCP clients and multi-host orchestrators can drive Squawk over stdio (`hsq mcp`) or over bearer-authenticated Streamable HTTP (`POST /api/v1/mcp` using tokens created with `hsq mcp token create`), exposing `project_list` and `task_*` tools.
-
-Read more: [Orchestrator MCP server](docs/areas/cli.md#orchestrator-mcp-server-hsq-mcp)
 
 ### Plugins (`<config>/plugins/`)
 
@@ -337,18 +325,11 @@ Read more: [Publishing and preview builds](docs/publishing.md)
 | Topic | Guide |
 |---|---|
 | Optional config & environment variables | [Configuration](docs/configuration.md) |
-| Agent backends, permissions & model discovery | [Agent runners and backends](docs/areas/runners.md) |
-| YAML workflows & retry loops | [Workflows](docs/areas/workflows.md) |
-| Runner-native skills | [Skills](docs/areas/skills.md) |
-| GitHub polls & recurring schedules | [Automations](docs/areas/automations.md) |
 | Owned workers & shared workspaces | [Owned workers](docs/workers.md) |
 | PR check waits, merge waits & timers | [Waiting for PR checks, merges and timers](docs/waits.md) |
 | Published artifacts, HTML reports & `hsq job` | [Reviewing task files](docs/task-files.md) |
-| Multi-project workspace & tags | [Multiple projects, one cockpit](docs/areas/workspace-registry.md#multiple-projects-one-cockpit) |
 | VPS install, reverse proxies & MCP tokens | [Remote access](docs/remote-access.md) |
-| Multi-host execution over SSH | [Remote hosts](docs/areas/hosts.md) |
 | Mobile browser setup | [Squawk on your phone](docs/mobile.md) |
-| CLI reference (`hsq task`, `hsq mcp`, `hsq host`) | [CLI entry and subcommands](docs/areas/cli.md) |
 | Extending Squawk with host plugins | [Plugins](docs/plugins.md) |
 | Moving from Cezarion to Squawk | [Migration guide](docs/migration.md) |
 | Building & contributing locally | [Local development](docs/development.md) |

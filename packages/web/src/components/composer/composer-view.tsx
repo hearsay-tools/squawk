@@ -265,7 +265,7 @@ export function composerFooterEndClass(mode: ComposerSubmitMode): string {
 }
 
 /** Send carries a label in three modes and takes the `default` Button size there; alone, its icon
- *  is an `icon` square (docs/areas/web-ui.md § Button sizes). */
+ *  is an `icon` square (Button sizes). */
 export function composerSubmitSize(mode: ComposerSubmitMode, emptySubmitLabel: string | undefined): 'default' | 'icon' {
   return mode.executionOptions || mode.sessionControls || (!mode.hasContent && emptySubmitLabel) ? 'default' : 'icon'
 }

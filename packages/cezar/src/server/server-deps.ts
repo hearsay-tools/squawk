@@ -44,7 +44,7 @@ export function resolveServerDeps(deps: Pick<ServerDeps, HostServiceKey> & Pick<
   const home = deps.home;
   return {
     // One adapter per contract-advertised runner; the map is typed over `modelDiscoveryRunnerSchema`
-    // so a runner added to the contract without an adapter fails typecheck (AGENT_PROTOCOL.md §10).
+    // so a runner added to the contract without an adapter fails typecheck.
     skillCatalog: deps.skillCatalog ?? new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() }),
     modelCatalog: deps.modelCatalog ?? new RunnerModelCatalog({ adapters: hostModelCatalogAdapters(bootRoot ?? process.cwd()) }),
     providerAuth: deps.providerAuth ?? new ProviderAuthService(),

@@ -11,7 +11,7 @@ import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 // Real application controls and computed CSS, not copies of primitive class strings.
-// Rules: docs/areas/web-ui.md § Touch and phone rules (16px text, 44px targets) and
+// Rules: Touch and phone rules (16px text, 44px targets) and
 // § Accessibility rules (contrast, focus and its forced-colors outline).
 let browser: AgentBrowser
 let baseUrl: string

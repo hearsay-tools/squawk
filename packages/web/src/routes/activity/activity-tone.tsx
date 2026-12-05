@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 
 import { isLiveStatus, type NowIcon } from './now-box'
 
-/** Readable ink for each attention tone on a card or on card-2 (packages/web/docs/card-2-contrast.md):
+/** Readable ink for each attention tone on a card or on card-2:
  *  pending reads as the amber signal word, danger as the red one and neutral as muted text.
  *  Small text on card-2 spells these classes out where the cez/card-2-contrast lint can read them
  *  (`NowBoxView`); a class read from this map is invisible to it. */

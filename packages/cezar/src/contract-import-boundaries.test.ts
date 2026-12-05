@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { contractModules, contractRootImport, hint, scanRootImports as scanOriginalRootImports } from './lint/contract-root-import.ts';
+import { contractRootImport, hint, scanRootImports as scanOriginalRootImports } from './lint/contract-root-import.ts';
+import { contractShimProblems } from './lint/contract-shims.ts';
 
 import { checkRule } from './lint/ast-rule.testkit.ts';
 
@@ -95,11 +95,6 @@ describe('the diagnostic', () => {
 
 describe('the api-client shims', () => {
   it('mirror the contract modules', () => {
-    const shimDir = join(repo, 'packages/api-client/src/contract');
-    const shims = readdirSync(shimDir).filter((name) => name.endsWith('.ts')).map((name) => name.slice(0, -'.ts'.length)).sort();
-    expect(shims).toEqual(contractModules());
-    for (const name of shims) {
-      expect(readFileSync(join(shimDir, `${name}.ts`), 'utf8'), name).toBe(`export * from '@open-mercato/cezar-contract/${name}'\n`);
-    }
+    expect(contractShimProblems(repo)).toEqual([]);
   });
 });

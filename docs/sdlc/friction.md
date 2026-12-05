@@ -407,28 +407,15 @@ the tasks it governs already read:
 
 | The rule governs | Put it in |
 | --- | --- |
-| One code area: the runs store, worktrees, skills, the HTTP API, real-time events and the like | That area's doc under `docs/areas/`, or a new one the Task routing row points to |
-| Runners, the event protocol or the parity matrices | `AGENT_PROTOCOL.md`, or `docs/areas/runners.md` for how a runner change is tested |
-| A design rule for changing working behavior, or a new case table | [CODE_REVIEW.md § Changing working behavior](../../CODE_REVIEW.md#changing-working-behavior) and [.ai/specs/TEMPLATE.md § Case tables](../../.ai/specs/TEMPLATE.md#case-tables) |
-| Where a changed name, value or default has readers | [CODE_REVIEW.md § Changing working behavior](../../CODE_REVIEW.md#changing-working-behavior) |
-| Running tests, Squeal waits, typecheck, waits in unit tests | [AGENTS.md § Validation](../../AGENTS.md#validation) and [docs/sdlc/ci.md](ci.md) |
-| Browser specs and the e2e environment | `packages/web/e2e/README.md` |
-| CI, workflows or investigating a CI failure | `docs/sdlc/ci.md` |
-| Regression proof | `docs/sdlc/regression-proof.md` |
-| What a reviewer checks, and severities | `CODE_REVIEW.md` |
-| Labels, claims, the QA gate or process | `SDLC.md`, or this file for friction |
-| Work every task does | `AGENTS.md` |
+| Code architecture or conventions | Executable lint (`packages/cezar/src/lint/`), type, or test |
+| Runners, event protocol, parity | `AGENT_PROTOCOL.md` |
+| Delivery, PR landing, campaigns, code quality | `.ai/skills/{auto-merge,land-pr,campaign,check-code-quality}/SKILL.md` |
+| Product scope and boundaries | `VISION.md` or `docs/adr/` |
+| Tests, Squeal, CI | `AGENTS.md § Validation`, `docs/sdlc/ci.md`, or `docs/sdlc/main-ci-repair.md` |
+| Spec template | `.ai/specs/TEMPLATE.md` |
+| Work every task does | `AGENTS.md` (and keep within `.github/agents-md.baseline.json`) |
 
-When the rule lands outside `AGENTS.md`, confirm that a pointer reaches it: a Task
-routing row or a Related documents line names the document with when-to-read
-wording. Add a pointer only when none fits. Wherever the rule lands,
-state it once: extend the defined term it belongs to (*case table*, *reader sweep*)
-rather than adding a paragraph, and keep its incident to one clause and a citation.
-
-`.github/scripts/agents-md-budget.test.cjs` fails when `AGENTS.md` exceeds `maxBytes`
-in `.github/agents-md.baseline.json`, and when it falls more than 1,024 bytes below
-it, so a PR that shrinks the file also lowers the limit. Raise the limit only with
-the owner's approval in that PR.
+When placing a rule in a document outside `AGENTS.md`, ensure `AGENTS.md` carries a short routing pointer to that document if tasks that only read `AGENTS.md` would otherwise miss it.
 
 ## Rollout
 

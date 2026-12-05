@@ -1,7 +1,7 @@
 import './register-all-runners.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 /**
- * Host model discovery guard — AGENT_PROTOCOL.md §10, "Host model discovery".
+ * Host model discovery guard.
  *
  * `modelDiscoveryRunnerSchema` is the open `runnerSchema`, so every runner is a discovery runner, but
  * `RunnerModelCatalog` takes a `Partial` adapter map. A runner added without its adapter
@@ -35,7 +35,7 @@ const adapterPath = (runner: string): string => join(runnersDir, runner, adapter
 const discoverExport = (runner: string): string =>
   `discover${runner.charAt(0).toUpperCase()}${runner.slice(1)}Models`;
 
-describe('host model discovery guard (AGENT_PROTOCOL.md §10)', () => {
+describe('host model discovery guard', () => {
   it('covers every runner: BUILT_IN_RUNNER_IDS minus the exemptions is the set under test', () => {
     // Guards the guard: an exemption must name a real runner with a real reason, and the
     // remaining set must be non-empty so the it.each blocks below actually run.

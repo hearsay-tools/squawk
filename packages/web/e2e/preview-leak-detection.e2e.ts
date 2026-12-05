@@ -61,7 +61,7 @@ describe('launchChromium leak-detection Chromium regression (hearsay-tools/cezar
     const homeDir = join(dir, 'home')
     mkdirSync(homeDir)
     const bin = resolveChromium(undefined, process.env, undefined, undefined, Home.sandbox(homeDir))
-    if (!bin) throw new Error('No Chromium found: the browser lane needs one (packages/web/e2e/README.md)')
+    if (!bin) throw new Error('No Chromium found: the browser lane needs one (install via npx playwright install chromium)')
     const origin = await listen((req, res) => {
       const html =
         req.url === '/app'

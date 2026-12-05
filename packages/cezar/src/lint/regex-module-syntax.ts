@@ -20,7 +20,7 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
  * a keyword after `-` or `@` (`--import`, CSS `@import`) or before `-` (`require-e2e`), a line start
  * with other white space forms (`\t*`, `[\t ]*`, `\s{0,4}`, ` {2}`), `^import x from` (one space and a
  * word read as prose), and a pattern built from parts: a variable, `+` concatenation or a call. Those are accepted limits of a
- * syntax rule (docs/sdlc/lint.md § New safety guards).
+ * syntax rule.
  */
 
 const MESSAGE =

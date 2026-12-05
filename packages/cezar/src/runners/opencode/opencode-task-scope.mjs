@@ -3,7 +3,7 @@
 // session's own subagents, and with `task_id` it resumes any session by ID without a parent
 // check, which can reach another Squawk task's session. This hook keeps `task` for the
 // session's own tree and refuses a `task_id` outside it: Squawk tasks talk only through
-// `cez message`. The same-user shell stays outside this control (AGENT_PROTOCOL.md D1).
+// `cez message`. The same-user shell stays outside this control.
 
 /** Parent links walked before giving up; a real session tree is a few levels deep. */
 const MAX_DEPTH = 64;

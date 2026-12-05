@@ -61,7 +61,6 @@ fallback does.
   skills and can expose a different list from the one the session can trigger.
 - **Keep account-independent global skills.** Rejected by D1, reversing ADR 0023.
 
-Implementation and reader rules: [skills area](../areas/skills.md).
 Evidence: [list probes](../../.ai/analysis/2026-11-16-runner-native-skills/slice1-evidence.md),
 [trigger probes](../../.ai/analysis/2026-11-16-runner-native-skills/slice2-evidence.md),
 `core/runner-skill-reference.test.ts`, `workflows/native-skill-input.test.ts` and

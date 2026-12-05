@@ -38,7 +38,7 @@ describe('originatingIssue across automation templates and skill prompt shapes (
     ['friction design automation', 'Handle friction issue https://github.com/hearsay-tools/squawk/issues/1200 in hearsay-tools/squawk. Expected handling label: friction-design.', undefined, 1200],
     // Flaky-test automation (docs/sdlc/main-ci-repair.md)
     ['flaky-test automation', 'Handle flaky-test report https://github.com/hearsay-tools/squawk/issues/1200 and reproduce the flake.', undefined, 1200],
-    // CLI doc example (docs/areas/cli.md): Agent triage (`--prompt 'Triage #{{github.number}}'`)
+    // CLI example: Agent triage (`--prompt 'Triage #{{github.number}}'`)
     ['CLI agent triage automation', 'Triage #1200', { markerRefs: { issue: 1216 } }, 1200],
     // Automation testkit shape (packages/cezar/src/automations/task-template.testkit.ts)
     ['automation testkit review issue', 'Review #1200: Title at https://github.com/o/r/issues/1200', { markerRefs: { issue: 1216 } }, 1200],
@@ -46,7 +46,7 @@ describe('originatingIssue across automation templates and skill prompt shapes (
     ['GitHub issue automation provenance', 'Run the diagnostic checklist for this report.', { automation: automation('issue.labeled', 'https://github.com/hearsay-tools/squawk/issues/1733') }, 1733],
     // Cockpit GitHub tab issue handoff (packages/web/src/lib/github-task.ts:githubTaskRef)
     ['GitHub tab issue handoff', 'Fix GitHub issue #1200: Title\n\nhttps://github.com/o/r/issues/1200', undefined, 1200],
-    // Campaign skill worker briefs (.ai/skills/campaign/references/cleanup-worker-brief.md, feature-delivery.md)
+    // Campaign skill worker briefs (.ai/skills/campaign/SKILL.md)
     ['campaign cleanup worker brief', 'Work hearsay-tools/squawk#1200 to a ready PR with green CI.', { markerRefs: { issue: 1216 } }, 1200],
     ['campaign feature worker brief (slug)', 'Implement hearsay-tools/squawk#1200 from approved plan .ai/specs/plan.md.', { markerRefs: { issue: 1216 } }, 1200],
     ['campaign feature worker brief (URL)', 'Implement https://github.com/hearsay-tools/squawk/issues/1200 from approved plan.', undefined, 1200],

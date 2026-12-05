@@ -35,7 +35,6 @@ dist/
 !/.agents/skills/campaign
 !/.agents/skills/check-code-quality
 !/.agents/skills/land-pr
-!/.agents/skills/om-prepare-test-env
 .superpowers/
 skills-lock.json
 
@@ -68,7 +67,6 @@ WORKER-STATUS.md
 !/.claude/skills/campaign
 !/.claude/skills/check-code-quality
 !/.claude/skills/land-pr
-!/.claude/skills/om-prepare-test-env
 
 # mock-agent output from dry-run e2e (scripts/mock-claude.mjs appends here)
 /notes.md

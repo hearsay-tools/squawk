@@ -66,6 +66,10 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'probe-release-port': ['packages/cezar/src/port-violation.test.ts', 'function port() { const s = createServer(); s.listen(0); const { port } = s.address(); s.close(); return port; }'],
   'attention-bucket-compare-outside-owner': ['packages/web/src/attention-violation.tsx', "const x = attention.bucket === 'waiting';\n"],
   'automations-capability-read-outside-owner': ['packages/web/src/capabilities-violation.tsx', 'const x = health.capabilities.automations;\n'],
+  'capability-read-outside-owner': ['packages/web/src/reports-capability-violation.tsx', 'const x = health.capabilities.reports;\n'],
+  'live-transport-outside-owner': ['packages/web/src/live-transport-violation.ts', "const ws = new WebSocket('ws://localhost');\n"],
+  'no-json-stringify-shell': ['packages/cezar/src/shell-stringify-violation.ts', "execSync(`echo ${JSON.stringify(value)}`);\n"],
+  'package-boundary-import': ['packages/cezar/src/cross-pkg-violation.ts', "import { x } from '../../contract/src/waits.ts';\n"],
   'subagent-children-outside-dock': ['packages/web/src/children-violation.tsx', 'const x = subagentChildren(turns, id);\n'],
   'test-enum-literal': ['packages/web/src/enum-violation.test.tsx', "const x = { status: 'done' };\n"],
   "agent-session-send-outside-handoff": ["packages/cezar/src/send-session.ts", "session.sendMessage(content);"],
@@ -198,6 +202,12 @@ const APPROVED: Record<string, string> = {
   // undocumented-env-name: a documented name, a mock control, and a test.
   'packages/cezar/src/j.ts': "process.env.CEZ_DRY_RUN = '1'; env.CEZ_MOCK_ANYTHING = '1';\n",
   'packages/cezar/src/k.test.ts': 'const c = process.env.CEZ_NOT_DOCUMENTED_ANYWHERE;\n',
+  // capability-read-outside-owner, live-transport-outside-owner, no-json-stringify-shell, package-boundary-import
+  'packages/web/src/lib/capabilities.ts': 'const r = health.capabilities.reports; const w = health.capabilities.webhooks;\n',
+  'packages/web/src/api/topic-socket.ts': 'const Ctor = globalThis.WebSocket;\n',
+  'packages/web/src/api/global-events.tsx': 'const Ctor = globalThis.EventSource;\n',
+  'packages/cezar/src/shell-stringify-approved.ts': "execSync(`echo ${shellQuote(value)}`);\n",
+  'packages/cezar/src/pkg-boundary-approved.test.ts': "import { createSquawkClient } from '@open-mercato/cezar-api-client/client';\n",
 };
 
 let problems: string[] = [];

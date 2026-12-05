@@ -633,7 +633,7 @@ describe('AppShell', () => {
       expect(main.className).not.toContain('overflow-hidden')
     })
 
-    // Rule: docs/areas/web-ui.md § Touch and phone rules: chrome clears the safe-area insets.
+    // Rule: Touch and phone rules: chrome clears the safe-area insets.
     it('pads for safe areas and lets the keyboard reserve the composer row', () => {
       renderShell()
       const shell = document.querySelector('[data-slot="app-shell"]') as HTMLElement
@@ -876,7 +876,7 @@ describe('AppShell', () => {
       await waitFor(() => expect(drawer()).toBeNull())
     })
 
-    // Rule: docs/areas/web-ui.md § Touch and phone rules: chrome clears the safe-area insets.
+    // Rule: Touch and phone rules: chrome clears the safe-area insets.
     it('pads the drawer for the safe-area insets', () => {
       renderShell()
       openMenu()

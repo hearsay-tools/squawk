@@ -5,18 +5,6 @@ description: Measure complexity and CRAP for a requested JavaScript or TypeScrip
 
 # Check code quality
 
-Choose the path from the current task:
-
-| Request | Path |
-| --- | --- |
-| Get stats for a named file, function or module | Read [Measure requested code](references/measure.md). It uses Squeal |
-| Check a PR's changed functions before you open it, or recheck them | Read [Before a PR](references/pre-pr.md). It runs the bundled complexity gate |
-
-The split: the local pre-PR check is complexity only. CRAP needs coverage, so
-CI reports it from the pull request's Vitest coverage and never fails a check
-on it; functions over CRAP 30 are filed after the merge. A measurement ends
-with the requested stats and any coverage limits; during PR work it does not
-replace the pre-PR check.
-
-The scripts in `scripts/` serve that gate and CI; read
-[Bundled tool](references/tool.md) before you change them.
+- **Measure requested code:** Run `squeal code <path> --json` (and `squeal status --wait 60000 <path>` when coverage is stale). Report as `file:function | complexity | CRAP`, noting missing coverage as a measurement limit rather than a failure. Do not edit code or file issues unless asked.
+- **Before a PR:** Commit changes first (the complexity gate reads `HEAD`), then run `npm run prepr` (runs `.ai/skills/check-code-quality/scripts/complexity-gate.mjs --base origin/main --head HEAD`; limit 20; CRAP is reported in CI without blocking). Do not extract helpers solely to hide decision points, never apply `baseline-growth` yourself, and record the verdict line in the PR body.
+- **Coverage exclusions:** Add entries to `squeal.config.json` `coverage.exclude` only for files whose coverage cannot be measured in-process (such as manual probes, `test-env-lease.mjs`, or child-process-only native mocks), following the existing config conventions and never to hide a score; otherwise export pure helpers for unit tests.

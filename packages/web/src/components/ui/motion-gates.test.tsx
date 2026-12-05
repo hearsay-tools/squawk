@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './dialog'
 import { Switch } from './switch'
 
-// docs/areas/web-ui.md § Accessibility rules: under prefers-reduced-motion nothing moves.
+// Accessibility rules: under prefers-reduced-motion nothing moves.
 // Tailwind compiles `motion-safe:` into that media query, so the class on the shared
 // primitive is the whole proof; a browser spec would only re-test Tailwind.
 const ungated = (className: string, utility: string) =>

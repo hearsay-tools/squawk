@@ -3,8 +3,7 @@
 // squash-merged (hearsay-tools/squawk#3970). Git reads the base's commits and the squash commit as
 // different changes, so a plain merge or rebase of `origin/<base>` conflicts in files the branch
 // never changed. This replays only the branch's own commits, or merges with the base's final head
-// as the merge base. docs/areas/git-worktree.md § Stacked and overlapping branches says when to
-// run it.
+// as the merge base.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

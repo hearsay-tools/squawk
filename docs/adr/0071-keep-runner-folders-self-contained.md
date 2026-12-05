@@ -129,8 +129,7 @@ Paths below are under `packages/cezar/` unless noted.
   user-facing knob for a test-only requirement; `bootRuntime({ bundledRunnersDir })` stays
   internal to tests and `hsq-without-bundled.mjs`.
 
-Implementation and reader rules: [plugins](../plugins.md), [runners area](../areas/runners.md),
-[AGENT_PROTOCOL.md § 10](../../AGENT_PROTOCOL.md#10-adding-a-new-runner-the-open-mercatocezar387-pi-checklist),
+Implementation and reader rules: [plugins](../plugins.md), [AGENT_PROTOCOL.md](../../AGENT_PROTOCOL.md),
 and the spec's [implementation record](../../.ai/specs/2026-11-25-self-contained-runner-folders.md#implementation-record).
 
 Coverage under `packages/cezar/`: `src/core/native-mock.test.ts`, `src/core/skill-probe.test.ts`,

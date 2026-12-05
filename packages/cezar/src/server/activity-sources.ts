@@ -22,8 +22,8 @@ export interface ActivitySourceDeps {
  * context, which would recover its runs: a project this process has not loaded has no store.
  */
 export function createActivitySources({ bootContext, contexts, workspaceProjects, ciOf }: ActivitySourceDeps) {
-  /** A store that cannot open, or a project under a migration fence, never reads as empty
-   *  (docs/areas/runs-store.md): it carries the failure. */
+  /** A store that cannot open, or a project under a migration fence, never reads as empty:
+   *  it carries the failure. */
   const loadedSource = (project: LoadedProject, name: string): LiveActivitySource => {
     const failure = project.store.unavailable ?? projectAdmissionRefusal(projectPaths(project.root).write);
     const unavailable = failure ? workspaceProjects.projectFailure(failure, project.id) : undefined;
