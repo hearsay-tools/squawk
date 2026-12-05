@@ -26,7 +26,7 @@ When qualified: open the PR ready with the `auto-merge` label and include an `##
 
 Mark every open review round on GitHub (`open` / `blocked` / `clean` via `node .github/scripts/pre-pr-review.cjs <verb> --pr <n>`).
 
-Arm `gh pr merge --auto` (no `--squash`; the merge queue squashes) ONLY when BOTH hold on the current head `<sha>`:
+Arm `gh pr merge --auto --match-head-commit <sha>` (no `--squash`; the merge queue squashes) ONLY when BOTH hold on the current head `<sha>`:
 1. Reviewer round has no finding scored 5 or more (list <= 4 findings in PR body).
 2. `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints `ARM <sha>`.
 

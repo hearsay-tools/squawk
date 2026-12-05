@@ -62,7 +62,8 @@ export const capabilityReadOutsideOwner: AstRule = createCapabilityReadRule({
   capabilities: ['reports', 'webhooks'],
   message:
     'Ask the capability availability owner, packages/web/src/lib/capabilities.ts, instead of reading ' +
-    '`capabilities.reports` or `capabilities.webhooks` directly (`useReportsAvailable()`, ' +
-    '`reportsAvailable(health)`, `useWebhooksAvailable()`, `webhooksAvailable(health)`) ' +
+    '`capabilities.reports` or `capabilities.webhooks` directly. Use `useReportsAvailability()` or ' +
+    '`useWebhooksAvailability()` and handle `unknown`, `available`, and `absent`; compare with `available` for a boolean. ' +
+    'With a health payload, use `reportsAvailable(health)` or `webhooksAvailable(health)` ' +
     '(hearsay-tools/squawk#4570).',
 });

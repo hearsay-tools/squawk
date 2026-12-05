@@ -1,8 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ruleCases } from './ast-rule.testkit.ts';
 import { capabilityReadOutsideOwner } from './capability-read-outside-owner.ts';
 import { childKilledRead } from './child-killed-read.ts';
-import { checkContractShims } from './contract-shims.ts';
+import { checkContractShims, contractShimProblems } from './contract-shims.ts';
 import { invalidKebabPaths } from './kebab-filenames.ts';
 import { liveTransportOutsideOwner } from './live-transport-outside-owner.ts';
 import { noJsonStringifyShell } from './no-json-stringify-shell.ts';
@@ -157,7 +160,7 @@ ruleCases(liveTransportOutsideOwner, {
 ruleCases(capabilityReadOutsideOwner, {
   file: 'packages/web/src/routes/feature.tsx',
   valid: [
-    'const ok = useReportsAvailable();',
+    "const ok = useReportsAvailability() === 'available';",
     'const ok = webhooksAvailable(health);',
     'const x = other.reports;',
   ],
@@ -172,6 +175,7 @@ ruleCases(noJsonStringifyShell, {
   file: 'packages/cezar/src/core/runner.ts',
   valid: [
     'execSync(`echo ${shellQuote(value)}`);',
+    'execSync(`echo ${shellQuote(JSON.stringify(value))}`);',
     'const payload = JSON.stringify({ ok: true });',
     "execFileSync('git', ['commit', '-m', JSON.stringify(x)]);",
     'const match = /foo/.exec(JSON.stringify(value));',
@@ -179,6 +183,7 @@ ruleCases(noJsonStringifyShell, {
   ],
   invalid: [
     'execSync(`echo ${JSON.stringify(value)}`);',
+    'execSync(`echo ${shellQuote(a)} ${JSON.stringify(b)}`);',
     'exec("echo " + JSON.stringify(value));',
     'childProcess.execSync(`echo ${JSON.stringify(value)}`);',
     "spawnSync('sh', ['-c', `echo ${JSON.stringify(value)}`]);",
@@ -211,5 +216,24 @@ describe('contract-shims', () => {
       "packages/api-client/src/contract/beta.ts:1 contract-shims: missing api-client shim for packages/contract/src/beta.ts; create it containing exactly: export * from '@open-mercato/cezar-contract/beta' (no semicolon)",
       'packages/api-client/src/contract/orphan.ts:1 contract-shims: orphan shim has no matching packages/contract/src/orphan.ts; delete it',
     ]);
+  });
+
+  it('reads both contract modules and api-client shims from the given root directory', () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'contract-shims-'));
+    try {
+      mkdirSync(join(tmpRoot, 'packages/contract/src'), { recursive: true });
+      mkdirSync(join(tmpRoot, 'packages/api-client/src/contract'), { recursive: true });
+      writeFileSync(join(tmpRoot, 'packages/contract/src/widget.ts'), 'export const widget = 1;\n');
+      writeFileSync(join(tmpRoot, 'packages/contract/src/gadget.ts'), 'export const gadget = 2;\n');
+      writeFileSync(
+        join(tmpRoot, 'packages/api-client/src/contract/widget.ts'),
+        "export * from '@open-mercato/cezar-contract/widget'\n",
+      );
+      expect(contractShimProblems(tmpRoot)).toEqual([
+        "packages/api-client/src/contract/gadget.ts:1 contract-shims: missing api-client shim for packages/contract/src/gadget.ts; create it containing exactly: export * from '@open-mercato/cezar-contract/gadget' (no semicolon)",
+      ]);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

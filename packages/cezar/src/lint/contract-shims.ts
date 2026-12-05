@@ -41,5 +41,5 @@ export function contractShimProblems(root = repoRoot): string[] {
       if (file.endsWith('.ts')) shims[file.slice(0, -'.ts'.length)] = readFileSync(join(shimDir, file), 'utf8');
     }
   }
-  return checkContractShims(contractModules(), shims);
+  return checkContractShims(contractModules(root), shims);
 }

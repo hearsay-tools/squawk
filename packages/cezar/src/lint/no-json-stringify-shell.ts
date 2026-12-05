@@ -19,11 +19,19 @@ function isJsonStringify(node: EsNode): boolean {
   return fn?.type === 'MemberExpression' && nameOf(child(fn, 'object')) === 'JSON' && member(fn) === 'stringify';
 }
 
+function insideShellQuote(part: EsNode, root: EsNode): boolean {
+  for (let at = part.parent; at; at = at.parent) {
+    if (at.type === 'CallExpression' && callee(at) === 'shellQuote') return true;
+    if (at === root) break;
+  }
+  return false;
+}
+
 function findJsonStringify(node: EsNode | undefined): EsNode | undefined {
   if (!node) return undefined;
   let found: EsNode | undefined;
   walk(node, (part) => {
-    if (!found && isJsonStringify(part)) found = part;
+    if (!found && isJsonStringify(part) && !insideShellQuote(part, node)) found = part;
   });
   return found;
 }
