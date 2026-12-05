@@ -379,7 +379,7 @@ function ChangesLayout({
   onNote?: DiffProps['onNote']
 }) {
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false)
-  // The tree column: sticky under the header so long diffs scroll beside it, and its OWN
+  // The tree column: sticky under the run header so long diffs scroll beside it, and its OWN
   // scroller. On mobile (<md), collapses into a compact disclosure bar so the diff starts high on
   // the screen.
   const treePane = (
@@ -404,9 +404,9 @@ function ChangesLayout({
   )
   return (
     <CodeWorkbench
-      className="px-4 pb-9 pt-0 [--diff-sticky-top:0px] md:px-9"
+      className="px-4 pb-9 pt-0 [--diff-sticky-top:var(--run-header-h,0px)] md:px-9"
       treeSlot="changes-tree-pane"
-      treeClassName="rounded-xl border border-border bg-card md:sticky md:top-4 md:max-h-[calc(100dvh_-_64px_-_2rem)] md:overflow-y-auto md:overscroll-contain md:p-3.5"
+      treeClassName="rounded-xl border border-border bg-card md:sticky md:top-[calc(var(--run-header-h,0px)_+_1rem)] md:max-h-[calc(100dvh_-_64px_-_2rem_-_var(--run-header-h,0px))] md:overflow-y-auto md:overscroll-contain md:p-3.5"
       tree={treePane}
     >
       <Diff
