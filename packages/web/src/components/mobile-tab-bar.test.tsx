@@ -63,6 +63,28 @@ describe('MobileTabBar', () => {
     expect(within(bar()).queryAllByRole('link').filter((a) => a.getAttribute('aria-current'))).toHaveLength(0)
   })
 
+  it('gives the active tab an accent bar and a filled icon pill, not only brighter ink (hearsay-tools/squawk#4945)', () => {
+    renderBar('/p/cezarion/activity')
+    const activity = within(bar()).getByRole('link', { name: 'Activity' })
+    const indicator = activity.querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
+    expect(indicator.getAttribute('aria-hidden')).toBe('true')
+    expect(indicator.className).toContain('bg-accent-strong')
+    expect(activity.querySelector('[data-slot="mobile-tab-icon"]')?.className).toContain('bg-sidebar-row-selected')
+    // The inactive tabs carry neither mark.
+    const tasks = within(bar()).getByRole('link', { name: 'Tasks' })
+    expect(tasks.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull()
+    expect(tasks.querySelector('[data-slot="mobile-tab-icon"]')?.className).not.toContain('bg-sidebar-row-selected')
+    expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
+  })
+
+  it('marks More, and only More, with the indicator on a More-sheet route', () => {
+    renderBar('/p/cezarion/git')
+    const more = within(bar()).getByRole('button', { name: 'More' })
+    expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
+    expect(more.querySelector('[data-slot="mobile-tab-icon"]')?.className).toContain('bg-sidebar-row-selected')
+    expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
+  })
+
   it('lights nothing on /new', () => {
     renderBar('/new', { forge: true }, { activeTo: '/new' })
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)

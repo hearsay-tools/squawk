@@ -1086,11 +1086,11 @@ it.each(['/tasks', '/tools', '/activity'])('keeps sidebar navigation on its disp
   })
   renderShell(entry)
   const sidebar = within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
-  // The boot project resolves once health answers.
-  await waitFor(() => expect(sidebar.getByRole('link', { name: 'Tasks' }).getAttribute('href')).toBe('/p/cezar/'))
+  // The boot project resolves once health answers; New task still starts a task there.
+  await waitFor(() => expect(sidebar.getByRole('link', { name: /New task/ }).getAttribute('href')).toBe('/p/cezar/new'))
   const workspace = sidebar.getByRole('navigation', { name: 'Workspace' })
-  expect(sidebar.getByRole('link', { name: 'Activity' }).getAttribute('href')).toBe('/p/cezar/activity')
-  expect(sidebar.getByRole('link', { name: /New task/ }).getAttribute('href')).toBe('/p/cezar/new')
+  // No one project's view tabs: the rail switches projects (hearsay-tools/squawk#4947).
+  expect(sidebar.queryByRole('navigation', { name: 'Main' })).toBeNull()
   // The body lists workspace pages, unscoped, and never the boot project's tasks (hearsay-tools/squawk#4913).
   expect(within(workspace).getByRole('link', { name: 'All tasks' }).getAttribute('href')).toBe('/tasks')
   expect(document.querySelector('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBeNull()
@@ -1283,14 +1283,14 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     expect(title.textContent).toBe(expectedTitle)
     expect(title.className).not.toContain('sr-only')
 
-    // The desktop sidebar names the workspace, with no branch, and labels the boot project's
-    // views and tasks as shortcuts (hearsay-tools/squawk#4881).
+    // The desktop sidebar names the workspace, with no branch (hearsay-tools/squawk#4881), and
+    // shows no project's views: the rail switches projects (hearsay-tools/squawk#4947).
     const sidebar = document.querySelector('[data-slot="sidebar"]') as HTMLElement
     expect(repoChip()).toBeNull()
     expect(sidebar.querySelector('[data-slot="workspace-header"]')?.textContent).toBe('WorkspaceAll projects')
     expect(sidebar.textContent).not.toContain('feat/cockpit')
-    expect(sidebar.querySelector('[data-slot="sidebar-project-shortcuts-name"]')?.textContent).toBe('cezar')
-    expect(sidebar.querySelector('[data-slot="view-tabs"] [aria-current="page"]')).toBeNull()
+    expect(sidebar.querySelector('[data-slot="sidebar-project-shortcuts"]')).toBeNull()
+    expect(sidebar.querySelector('[data-slot="view-tabs"]')).toBeNull()
     // Tools is one row in the workspace nav; the footer does not repeat it (hearsay-tools/squawk#4934).
     // Settings pages list no workspace nav, so the footer trigger stays there.
     if (entry.startsWith('/settings')) {

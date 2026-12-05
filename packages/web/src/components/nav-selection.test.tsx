@@ -65,15 +65,19 @@ describe('sidebar nav selection (#619)', () => {
     ['/p/acme/automations', 'Automations'],
     ['/p/acme/workflows/feature-delivery', 'Workflows'],
     ['/p/acme/reports', 'Reports'],
-  ])('names the active overflow page %s on the More slot (hearsay-tools/squawk#4884)', (entry, label) => {
+  ])('names the active overflow page %s in a row under a fixed More slot (hearsay-tools/squawk#4947)', (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
     expect(more.getAttribute('aria-current')).toBe('page')
     expect(more.className).toContain('bg-sidebar-row-selected')
     expect(more.className.split(' ')).toContain('w-7')
     expect(more.textContent).toBe('')
-    // The page's own icon stands in for the bare ellipsis while it stays in overflow.
-    expect(more.querySelector('svg.lucide-ellipsis')).toBeNull()
+    // The slot keeps the ellipsis on every page, so it always means "more views".
+    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
+    expect(more.querySelector('[data-slot="more-views-chevron"]')).toBeNull()
+    // The page's name is visible text, not only a tooltip or an accessible name.
+    const current = within(nav()).getByText(label)
+    expect(current.closest('[data-slot="view-tabs-current"]')).not.toBeNull()
   })
 
   it.each([
@@ -85,8 +89,6 @@ describe('sidebar nav selection (#619)', () => {
     renderShell(entry, { automationsAvailable: true })
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
-    // The page keeps its own icon; the chevron marks the slot as the menu trigger.
-    expect(more.querySelector('[data-slot="more-views-chevron"]')).not.toBeNull()
     fireEvent.keyDown(more, { key: 'Enter' })
     const others = ['Git', 'Automations', 'Workflows', 'Reports'].filter(name => name !== label)
     for (const name of others) {
@@ -102,7 +104,13 @@ describe('sidebar nav selection (#619)', () => {
     expect(more.getAttribute('aria-current')).toBeNull()
     expect(more.className.split(' ')).toContain('w-7')
     expect(more.textContent).toBe('')
-    expect(more.querySelector('[data-slot="more-views-chevron"]')).toBeNull()
+    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
+    expect(sidebar().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
+  })
+
+  it.each(['/p/acme/', '/p/acme/activity', '/p/acme/skills'])('adds no overflow name row on the primary page %s', (entry) => {
+    renderShell(entry, { automationsAvailable: true })
+    expect(sidebar().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
   })
 
   it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {
@@ -156,17 +164,17 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
   const props: Partial<AppShellProps> = { projectHeader, repo: { name: 'acme', branch: 'main' }, sidebarProjectId: 'acme' }
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance', '/settings/global/agents'])(
-    'names the workspace, no branch and no current tab on %s',
+    'names the workspace, no branch and no project shortcuts on %s (hearsay-tools/squawk#4947)',
     (entry) => {
       renderShell(entry, props)
       expect(sidebar().querySelector('[data-slot="project-header"]')).toBeNull()
       const header = sidebar().querySelector('[data-slot="workspace-header"]') as HTMLElement
       expect(header.textContent).toBe('WorkspaceAll projects')
       expect(sidebar().querySelector('[data-slot="sidebar-header"]')?.textContent).not.toContain('main')
-      // The views and tasks below are one project's: the label says whose.
-      expect(sidebar().querySelector('[data-slot="sidebar-project-shortcuts"]')?.textContent).toBe('Project shortcuts·acme')
-      expect(within(nav()).queryAllByRole('link', { current: 'page' })).toHaveLength(0)
-      expect(within(nav()).queryAllByRole('button', { current: 'page' })).toHaveLength(0)
+      // The rail beside the sidebar switches projects, so no one project's views strip shows here.
+      expect(sidebar().querySelector('[data-slot="sidebar-project-shortcuts"]')).toBeNull()
+      expect(sidebar().querySelector('[data-slot="view-tabs"]')).toBeNull()
+      expect(within(sidebar()).queryByRole('navigation', { name: 'Main' })).toBeNull()
     },
   )
 
@@ -208,7 +216,6 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
       renderShell(entry, props)
       expect(sidebar().querySelector('[data-slot="project-header"]')?.textContent).toBe('acmemain')
       expect(sidebar().querySelector('[data-slot="workspace-header"]')).toBeNull()
-      expect(sidebar().querySelector('[data-slot="sidebar-project-shortcuts"]')).toBeNull()
       expect(within(nav()).getByRole('link', { current: 'page' }).getAttribute('aria-label')).toBe(active)
     },
   )

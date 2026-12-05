@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { ChevronDownIcon, EllipsisIcon } from 'lucide-react'
+import { EllipsisIcon } from 'lucide-react'
 import type { NavItem } from './nav-items'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -50,10 +50,12 @@ export function partitionViewTabs(items: readonly NavItem[], maxSlots: number): 
 function readFittingViewTabSlots(nav: HTMLElement): number | null {
   const firstTab = nav.querySelector<HTMLElement>('[data-view-tab]')
   if (!firstTab) return null
-  const style = getComputedStyle(nav)
+  // The tabs' own row holds the gap; the nav around it holds the padding.
+  const row = firstTab.parentElement ?? nav
+  const style = getComputedStyle(row)
   const padLeft = Number.parseFloat(style.paddingLeft) || 0
   const padRight = Number.parseFloat(style.paddingRight) || 0
-  const available = nav.clientWidth - padLeft - padRight
+  const available = row.clientWidth - padLeft - padRight
   const gap = Number.parseFloat(style.columnGap)
   return fittingViewTabSlots(available, firstTab.getBoundingClientRect().width, Number.isFinite(gap) ? gap : 0)
 }
@@ -107,13 +109,15 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
   // Every tab is one fixed 28px slot (hearsay-tools/squawk#4884): the active tab takes the selected
   // fill, never a label, so no tab moves when the page changes. The row keeps a fixed 8px gap and
   // promotes overflow views inline as the sidebar widens or density tightens; More hides once all
-  // views fit. While an overflow page is still in More, the trigger wears that page's icon with a
-  // menu chevron, and one click still opens the other overflow views.
+  // views fit. More always wears the ellipsis, so the last slot means one thing on every page
+  // (hearsay-tools/squawk#4947). While an overflow page is still in More, the slot takes the
+  // selected fill and a labelled row under the strip names the page; one click on More still
+  // opens the other overflow views.
   const activeOverflow = overflow.find(item => item.to === activeTo)
   const overflowActive = activeOverflow !== undefined
-  const OverflowIcon = activeOverflow?.icon ?? EllipsisIcon
   const moreLabel = activeOverflow ? `More views: ${activeOverflow.label}` : 'More views'
-  return <TooltipProvider><nav ref={nav} aria-label="Main" data-slot="view-tabs" onKeyDown={moveFocus} className="flex shrink-0 items-center gap-[8px] max-md:gap-1 max-md:overflow-x-auto border-b border-border px-3 pt-2.5 pb-2">
+  return <TooltipProvider><nav ref={nav} aria-label="Main" data-slot="view-tabs" onKeyDown={moveFocus} className="flex shrink-0 flex-col border-b border-border px-3 pt-2.5 pb-2">
+  <div data-slot="view-tabs-row" className="flex items-center gap-[8px] max-md:gap-1 max-md:overflow-x-auto">
     {inline.map(item => {
       const active = item.to === activeTo
       const Icon = item.icon
@@ -126,11 +130,7 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
     {overflow.length ? <DropdownMenu open={menuOpen} onOpenChange={setOpen}>
       <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><button type="button" data-view-tab aria-label={moreLabel} aria-current={activeOverflow ? 'page' : undefined} data-active={overflowActive ? 'true' : undefined}
         className={cn(TAB_CLASS, 'w-7', (menuOpen || overflowActive) && TAB_ACTIVE_CLASS)}>
-        <span className="relative"><OverflowIcon className="size-[15px] shrink-0" aria-hidden="true" />
-          {/* The page's icon replaces the ellipsis, so a chevron keeps the slot readable as the
-              menu that still holds the other overflow views (hearsay-tools/squawk#4914). */}
-          {activeOverflow ? <ChevronDownIcon data-slot="more-views-chevron" className="absolute -right-[6px] -bottom-[5px] size-[10px] rounded-full bg-sidebar-row-selected stroke-[3]" aria-hidden="true" /> : null}
-        </span>
+        <EllipsisIcon className="size-[15px] shrink-0" aria-hidden="true" />
       </button></DropdownMenuTrigger></TooltipTrigger><TooltipContent side="bottom" sideOffset={6} style={{ pointerEvents: 'none' }}>{moreLabel}</TooltipContent></Tooltip>
       <DropdownMenuContent align="end" sideOffset={4} className="w-48 rounded-[10px] border-border bg-sidebar p-[5px] shadow-[0_10px_28px_#00000047]">
         {overflow.map(item => { const Icon = item.icon; const active = item.to === activeTo
@@ -140,5 +140,17 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
         })}
       </DropdownMenuContent>
     </DropdownMenu> : null}
+  </div>
+    {activeOverflow ? <ActiveOverflowView item={activeOverflow} /> : null}
   </nav></TooltipProvider>
+}
+
+/** The overflow page in view, named under the strip: the More slot's fill says "in More", this
+ *  row says which page. Not a link: the page is already open, and More lists its siblings. */
+function ActiveOverflowView({ item }: { item: NavItem }) {
+  const Icon = item.icon
+  return <p data-slot="view-tabs-current" className="mt-2 flex h-7 min-w-0 items-center gap-2 rounded-[7px] bg-sidebar-row-selected px-[9px] text-[13px] font-medium text-foreground">
+    <Icon className="size-[15px] shrink-0 text-soft-foreground" aria-hidden="true" />
+    <span className="truncate">{item.label}</span>
+  </p>
 }

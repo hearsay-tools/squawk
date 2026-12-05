@@ -65,6 +65,30 @@ describe('AppShell', () => {
     expect(screen.getByTestId('location').textContent).toBe('/workflows')
   })
 
+  it.each([
+    ['/automations', 'Automations'],
+    ['/git/commits', 'Git'],
+    ['/workflows', 'Workflows'],
+    ['/reports', 'Reports'],
+  ])('names the overflow page %s in visible text under the fixed More slot (hearsay-tools/squawk#4947)', (entry, label) => {
+    renderShell(entry, { automationsAvailable: true })
+    const current = nav().querySelector('[data-slot="view-tabs-current"]') as HTMLElement
+    expect(current.textContent).toBe(label)
+    // Not a second link to the open page: More still lists the siblings.
+    expect(current.querySelector('a')).toBeNull()
+    expect(within(nav()).getByRole('button', { name: `More views: ${label}` }).querySelector('svg.lucide-ellipsis')).not.toBeNull()
+  })
+
+  it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(
+    'shows no single-project shortcuts strip on the global route %s (hearsay-tools/squawk#4947)',
+    (entry) => {
+      renderShell(entry, { repo: { name: 'acme', branch: 'main' }, needsYou: true })
+      expect(sidebar().textContent).not.toContain('Project shortcuts')
+      expect(sidebar().querySelector('[data-slot="view-tabs"]')).toBeNull()
+      expect(sidebar().querySelector('[data-slot="nav-needs-you-dot"]')).toBeNull()
+    },
+  )
+
   it('keeps Git in More and lights the More button on a Git route', async () => {
     renderShell('/git/commits', { })
     expect(within(nav()).queryByRole('link', { name: 'Git' })).toBeNull()

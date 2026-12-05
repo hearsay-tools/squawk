@@ -112,7 +112,8 @@ describe('SidebarViewTabs dynamic overflow', () => {
     })
 
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.slot === 'view-tabs' ? navClientWidth : 0
+      // The tabs' row sits inside the nav's 12px side padding.
+      return this.dataset.slot === 'view-tabs-row' ? Math.max(0, navClientWidth - 24) : 0
     })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const width = this.hasAttribute('data-view-tab') ? slotWidth : 0
@@ -131,10 +132,10 @@ describe('SidebarViewTabs dynamic overflow', () => {
     const originalGetComputedStyle = window.getComputedStyle.bind(window)
     vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
       const computed = originalGetComputedStyle(el, pseudo)
-      if (el instanceof HTMLElement && el.dataset.slot === 'view-tabs') {
+      if (el instanceof HTMLElement && el.dataset.slot === 'view-tabs-row') {
         return new Proxy(computed, {
           get(target, prop) {
-            if (prop === 'paddingLeft' || prop === 'paddingRight') return '12px'
+            if (prop === 'paddingLeft' || prop === 'paddingRight') return '0px'
             if (prop === 'columnGap') return '8px'
             const value = Reflect.get(target, prop)
             return typeof value === 'function' ? value.bind(target) : value

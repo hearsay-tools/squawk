@@ -39,10 +39,12 @@ export function menuButtonLabel(elsewhere: ProjectSignal | null): string {
   return parts.length > 0 ? `Open projects. Elsewhere: ${parts.join(', ')}` : 'Open projects'
 }
 
-/** The menu button's badge: the other projects' most urgent count at the button's top-right and the
- *  next state's dot below it, both clear of the 20px menu icon at the left (hearsay-tools/squawk#4882). */
+/** The menu button's badge, against the 20px menu icon's right edge: the other projects' most
+ *  urgent count beside its top half and the next state's dot under the count, beside its bottom
+ *  half (hearsay-tools/squawk#4882, hearsay-tools/squawk#4945). Placed from the icon, not the
+ *  button, so both stay attached to it, clear of its glyph and inside the 44px button. */
 export function MenuButtonBadge({ elsewhere }: { elsewhere: ProjectSignal | null }) {
-  return <AttentionBadge signal={elsewhere} ring="border-card" countClassName="top-[3px] right-[4px]" dotClassName="right-[8px] bottom-[6px]" />
+  return <AttentionBadge signal={elsewhere} ring="border-card" countClassName="-top-[8px] -right-[20px]" dotClassName="-right-[13px] -bottom-[5px]" />
 }
 
 /** Brand row: app mark, name, version and the close button. The brand lives here and on the rail. */
