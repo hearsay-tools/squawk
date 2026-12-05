@@ -287,6 +287,9 @@ export function startSupervisedTask(
 ): Promise<{ run: RunRecord; status: 200 | 201 }> {
   return serializedSpawn(`task-spawn:${project.id}:${caller.runId}`, async () => {
     rejectForgedOwnershipFields(rawBody);
+    if (body.images?.length) {
+      throw new DelegationPolicyError('invalid_input', 'Task actors cannot attach images when starting a task; pass context files instead');
+    }
     const actorRun = project.store.getRun(caller.runId);
     authorizeTaskSpawnReplay(caller, actorRun, project.id);
     const family = familyRecordOf(actorRun, id => project.store.getRun(id));

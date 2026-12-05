@@ -405,16 +405,20 @@ export async function waitTaskActorRuns(
   signal: AbortSignal | undefined,
   conversationsAvailable: boolean,
 ): Promise<{ status: 200; body: TaskWaitHttpResponse } | { status: 503; body: { error: string } }> {
-  const actorRun = project.store.getRun(caller.runId);
-  const scope = authorizeTaskWait(
-    caller,
-    actorRun,
-    project.id,
-    body.ids,
-    explicitFor ? body.for : undefined,
-    runId => project.store.getRun(runId),
-    { conversationsAvailable },
-  );
+  const resolveScope = () => {
+    const actorRun = project.store.getRun(caller.runId);
+    const scope = authorizeTaskWait(
+      caller,
+      actorRun,
+      project.id,
+      body.ids,
+      explicitFor ? body.for : undefined,
+      runId => project.store.getRun(runId),
+      { conversationsAvailable },
+    );
+    return { actorRun, scope };
+  };
+  const { scope } = resolveScope();
   const held = await holdTaskWait(
     project.store,
     id => project.manager.isActive(id),
@@ -426,12 +430,13 @@ export async function waitTaskActorRuns(
   if (held.response.done || signal?.aborted) {
     return { status: 200, body: held.response };
   }
-  const beforeWaitIds = new Set((project.store.getRun(caller.runId)?.waits ?? []).map(wait => wait.id));
+  const { actorRun: currentActor, scope: currentScope } = resolveScope();
+  const beforeWaitIds = new Set((currentActor?.waits ?? []).map(wait => wait.id));
   const wait = project.manager.registerTaskWait(
     caller.runId,
-    { ids: body.ids, mode: body.mode, for: scope.for, timeoutSeconds: body.timeoutSeconds },
-    scope.relation === 'peer' ? 'cez-message-wait' : 'cez-worker-wait',
-    scope.relation,
+    { ids: body.ids, mode: body.mode, for: currentScope.for, timeoutSeconds: body.timeoutSeconds },
+    currentScope.relation === 'peer' ? 'cez-message-wait' : 'cez-worker-wait',
+    currentScope.relation,
   );
   const deduplicated = beforeWaitIds.has(wait.id);
   return {
@@ -443,7 +448,7 @@ export async function waitTaskActorRuns(
       waitId: wait.id,
       deadline: wait.deadline,
       ...(deduplicated ? { deduplicated: true } : {}),
-      for: scope.for,
+      for: currentScope.for,
       mode: body.mode,
       runs: held.response.runs,
     },

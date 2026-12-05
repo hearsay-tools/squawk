@@ -298,7 +298,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       receipts: [expect.objectContaining({ workerId: child.id })],
     });
 
-    // Forged ownership fields are rejected with 400 invalid_input.
+    // Forged ownership fields and image attachments are rejected with 400 invalid_input.
     for (const forged of ['supervisorRunId', 'parentRunId', 'delegation']) {
       const res = await harness.request('POST', '/api/v1/runs', {
         body: { workflow: 'quick-task', task: 'forged', [forged]: randomUUID() },
@@ -306,6 +306,11 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       expect(res.status, forged).toBe(400);
       expect(await res.json()).toMatchObject({ code: 'invalid_input' });
     }
+    const attachedStart = await harness.request('POST', '/api/v1/runs', {
+      body: { workflow: 'quick-task', task: 'with file', images: [{ mediaType: 'text/plain', data: 'aGk=' }] },
+    });
+    expect(attachedStart.status).toBe(400);
+    expect(await attachedStart.json()).toMatchObject({ code: 'invalid_input' });
 
     // Secret in task text is rejected with 400.
     const leaked = await harness.request('POST', '/api/v1/runs', {
@@ -609,18 +614,41 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(parked2.status).toBe(200);
     expect(await parked2.json()).toMatchObject({ done: false, parked: true, waitId, deduplicated: true });
 
+    // Revoking and reissuing the caller's credential mid-hold refuses parking on the replacement session (403).
+    const callsBeforeRevoke = registerSpy.mock.calls.length;
+    const oldToken = harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
+    const revokeTimer = setTimeout(() => {
+      // bound: replace the session credential while holdSeconds=1 is pending
+      harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
+    }, 100);
+    try {
+      const revokedMidHold = await harness.request('POST', '/api/v1/runs/wait', {
+        token: oldToken,
+        body: { ids: [child.id], mode: 'one', for: ['settled'], timeoutSeconds: 120, holdSeconds: 1 },
+      });
+      expect(revokedMidHold.status).toBe(403);
+      expect(await revokedMidHold.json()).toMatchObject({ code: 'denied_scope' });
+      expect(registerSpy.mock.calls.length).toBe(callsBeforeRevoke);
+    } finally {
+      clearTimeout(revokeTimer);
+    }
+    // Reissue harness.token? Refresh token via a fresh credential for the remaining assertions on this harness.
+    const freshToken = harness.controller.credentials.issue('project', harness.parent.id, randomUUID());
+    harness.store.redaction.registerSessionSecret(freshToken);
+    const reqWithFresh = (method: string, path: string, body?: unknown) => harness.request(method, path, { token: freshToken, body });
+
     // Supervised wait rejects 'message' (400) and mixed supervised+peer (403).
-    expect((await harness.request('POST', '/api/v1/runs/wait', { body: { ids: [child.id], for: ['message'] } })).status).toBe(400);
-    expect((await harness.request('POST', '/api/v1/runs/wait', { body: { ids: [child.id, peer.id] } })).status).toBe(403);
+    expect((await reqWithFresh('POST', '/api/v1/runs/wait', { ids: [child.id], for: ['message'] })).status).toBe(400);
+    expect((await reqWithFresh('POST', '/api/v1/runs/wait', { ids: [child.id, peer.id] })).status).toBe(403);
 
     // Peer wait refuses when allowMessaging is off (409).
     harness.store.updateRun(harness.parent.id, { allowMessaging: false });
-    expect((await harness.request('POST', '/api/v1/runs/wait', { body: { ids: [peer.id], mode: 'one' } })).status).toBe(409);
+    expect((await reqWithFresh('POST', '/api/v1/runs/wait', { ids: [peer.id], mode: 'one' })).status).toBe(409);
     harness.store.updateRun(harness.parent.id, { allowMessaging: true });
 
     // Already-settled supervised target returns inline immediately without parking.
     harness.settleChild(child.id);
-    const settled = await harness.request('POST', '/api/v1/runs/wait', { body: { ids: [child.id], mode: 'one' } });
+    const settled = await reqWithFresh('POST', '/api/v1/runs/wait', { ids: [child.id], mode: 'one' });
     expect(settled.status).toBe(200);
     expect(await settled.json()).toMatchObject({
       done: true,
