@@ -92,7 +92,7 @@ describe('useTaskHeaderScope', () => {
   it('keeps a label that arrives after the tabs mounted out, until the header is shown again', () => {
     const { result, rerender } = renderHook(
       ({ scope, shown }: { scope: string | null; shown: boolean }) => useTaskHeaderScope(scope, false, shown),
-      { initialProps: { scope: null, shown: true } },
+      { initialProps: { scope: null as string | null, shown: true } },
     )
     expect(result.current).toEqual({ scope: undefined, ready: true })
     // The label arrives after the tabs mounted without one: it would move them, so it stays out.
