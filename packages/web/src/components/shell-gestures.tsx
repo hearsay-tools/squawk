@@ -51,31 +51,29 @@ const BUBBLE = 'flex size-9 items-center justify-center rounded-full border bord
 
 function PullIndicator({ pull }: { pull: PullState }) {
   const refreshing = pull.phase === 'refreshing'
+  // No live region: it would keep the shell visible to assistive tech behind the modal drawer
+  // (Radix's `hideOthers` spares an `aria-live` subtree), and a touch pull has a visible result.
   return (
-    <>
+    <div
+      aria-hidden="true"
+      data-slot="pull-refresh"
+      data-phase={pull.phase}
+      data-armed={pull.armed ? '' : undefined}
+      className="pointer-events-none z-30 col-start-1 row-start-3 h-[128px] self-start overflow-hidden"
+    >
       <div
-        aria-hidden="true"
-        data-slot="pull-refresh"
-        data-phase={pull.phase}
-        data-armed={pull.armed ? '' : undefined}
-        className="pointer-events-none z-30 col-start-1 row-start-3 h-[128px] self-start overflow-hidden"
+        className={cn(BUBBLE, 'mx-auto', pull.phase !== 'pulling' && EASE, pull.armed && 'text-foreground')}
+        style={{
+          transform: `translateY(${pull.distance - 36}px)`,
+          opacity: pull.phase === 'idle' ? 0 : Math.min(1, pull.distance / TRIGGER_PX),
+        }}
       >
-        <div
-          className={cn(BUBBLE, 'mx-auto', pull.phase !== 'pulling' && EASE, pull.armed && 'text-foreground')}
-          style={{
-            transform: `translateY(${pull.distance - 36}px)`,
-            opacity: pull.phase === 'idle' ? 0 : Math.min(1, pull.distance / TRIGGER_PX),
-          }}
-        >
-          <RefreshCwIcon
-            className={cn('size-4', refreshing && 'motion-safe:animate-spin')}
-            style={refreshing ? undefined : { transform: `rotate(${pull.distance * 4}deg)` }}
-          />
-        </div>
+        <RefreshCwIcon
+          className={cn('size-4', refreshing && 'motion-safe:animate-spin')}
+          style={refreshing ? undefined : { transform: `rotate(${pull.distance * 4}deg)` }}
+        />
       </div>
-      {/* A plain polite live region: the shell's banners own the `status` role. */}
-      <div aria-live="polite" className="sr-only">{refreshing ? 'Refreshing' : ''}</div>
-    </>
+    </div>
   )
 }
 
