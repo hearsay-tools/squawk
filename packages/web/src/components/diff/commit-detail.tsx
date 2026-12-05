@@ -131,7 +131,9 @@ function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string
     if (!node || !scroller) return
     const top = node.getBoundingClientRect().top
     const visible = scroller.getBoundingClientRect()
-    if (top < visible.top) {
+    // A sticky page header covers the scroller's top by its scroll padding.
+    const covered = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0
+    if (top < visible.top + covered) {
       const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       node.scrollIntoView?.({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
     } else if (top >= visible.bottom) {
