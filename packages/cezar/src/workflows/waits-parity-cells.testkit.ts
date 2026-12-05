@@ -13,7 +13,7 @@ import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { familyCells, PARITY_ROSTER, SCENARIO_RUNNER, SHARED_RUNNERS } from '../core/parity-classes.testkit.ts';
 import { collect, store, until, manager, semaphore, waitOf, root, terminal } from './worker-wait-core.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { NO_WAIT_NUDGE } from './turn-end.ts';
+import { noWaitNudge } from './turn-end.ts';
 import { toolCall, thenSay, WAIT_CRITERIA } from './waits-parity.testkit.ts';
 import { answersCells } from './waits-parity-answers-cells.testkit.ts';
 import { asksCells } from './waits-parity-asks-cells.testkit.ts';
@@ -206,7 +206,7 @@ function singleRunnerCells(): void {
     const p = await workerParent(runner);
     // Uncollected only: with live workers the ordinary rule would open the implicit re-check timer.
     const w = await blockedDone(p.id, () => blockingWorker(p.id, { uncollected: true }));
-    await until(() => prompted(runner, NO_WAIT_NUDGE).length > 0 && humanOpen(p.id)[0]?.via === 'no-wait' && gated(p.id));
+    await until(() => prompted(runner, noWaitNudge()).length > 0 && humanOpen(p.id)[0]?.via === 'no-wait' && gated(p.id));
     expect(prompted(runner, `Collect each (\`worker collect ${w.id}\`)`)).toHaveLength(1);
     expect(workerWaits(p.id)).toEqual([]);
     expect(humanOpen(p.id)).toEqual([expect.objectContaining({ source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] })]);

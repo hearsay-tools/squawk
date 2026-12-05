@@ -53,6 +53,7 @@ import type { WorkerAccountBinding } from '../core/execution-identity.ts';
 import { type LaunchSessionAttachment } from './run/launch-context.ts';
 import type { FamilyReconcileParticipant } from './run/family-reconciler.ts';
 import type { WorkerWorkspacePort } from './run/worker-workspace-port.ts';
+import { registeredTaskSpawnWorkspaces, taskSpawnGatesSealed } from '../core/task-spawn-registry.ts';
 import { onUsage, type ProcessUsage } from '../core/process-usage.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
 import { seedHandoffFile } from '../handoff.ts';
@@ -266,6 +267,8 @@ export class RunManager {
     }, options.memory ?? new RunMemory());
     // #774: `serve` knows its bound origin before it recovers, so recovered runs carry it too.
     if (options.cockpit) this.setCockpitAddress(options.cockpit);
+    if (taskSpawnGatesSealed()) this.#workerWorkspaces = registeredTaskSpawnWorkspaces()?.port;
+    this.#modules.familyReconciler.attachRegisteredParticipants();
     this.#ciResources = options.acquireCiResources(this.#semaphore);
     this.#ciSupervisor = this.#ciResources.supervisor;
     this.#offSemaphore = this.#semaphore.register({

@@ -16,15 +16,18 @@ const SEAL_ALLOWLIST = new Set([
   'boot.ts',
   'built-in-launch-parts.ts',
   'built-in-run-slots.ts',
+  'core/activity-requests-registry.ts',
   'core/capability-registry.ts',
   'core/cli-registry.ts',
   'core/completion-obligation-registry.ts',
+  'core/family-reconcile-registry.ts',
   'core/forge-registry.ts',
   'core/http-route-registry.ts',
   'core/launch-registry.ts',
   'core/live-topic-registry.ts',
   'core/runner-registry.ts',
   'core/server-hook-registry.ts',
+  'core/session-route-registry.ts',
   'core/task-spawn-registry.ts',
   'runs/lifecycle-registry.ts',
   'runs/removal-slots.ts',
@@ -62,9 +65,12 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   const capabilities = await import('./core/capability-registry.ts');
   const forges = await import('./core/forge-registry.ts');
   const completionObligations = await import('./core/completion-obligation-registry.ts');
+  const activityRequestReaders = await import('./core/activity-requests-registry.ts');
+  const sessionRoutes = await import('./core/session-route-registry.ts');
+  const familyReconcileParticipants = await import('./core/family-reconcile-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), taskSpawnGates: taskSpawnGates.taskSpawnGatesSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), taskSpawnGates: taskSpawnGates.taskSpawnGatesSealed(), activityRequestReaders: activityRequestReaders.activityRequestReadersSealed(), sessionRoutes: sessionRoutes.sessionRoutesSealed(), familyReconcileParticipants: familyReconcileParticipants.familyReconcileParticipantsSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
@@ -78,7 +84,7 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, activityRequestReaders: true, sessionRoutes: true, familyReconcileParticipants: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
     'core:session-credential', 'delegation:instructions', 'automations', 'webhooks', 'artifacts', 'jobs',

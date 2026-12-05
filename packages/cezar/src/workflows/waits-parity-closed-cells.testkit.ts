@@ -18,7 +18,7 @@ import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import { withHeldAck } from '../core/owned-input-delivery.testkit.ts';
 import { gate, toolCall, thenSay } from './waits-parity.testkit.ts';
-import { NO_WAIT_NUDGE } from './turn-end.ts';
+import { noWaitNudge } from './turn-end.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 // The closed part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
@@ -260,7 +260,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         expect(nudgeNotes(p.id)).toHaveLength(1);
       };
       it(`${runner} U22k after a refusal failed at the delivery bound, Continue delivers it ${how}`, () =>
-        heldOpening ? withHeldAck(runner, cell, NO_WAIT_NUDGE.slice(0, 40)) : cell(() => {}));
+        heldOpening ? withHeldAck(runner, cell, noWaitNudge().slice(0, 40)) : cell(() => {}));
 
       it(`${runner} U22r after a restart, a refusal queued for a closed session is delivered ${how}`, async () => {
         if (variant === 'silent' && exemptionFor('U22s', runner)) {

@@ -13,7 +13,7 @@ import type {
   TaskWaitHttpResponse,
   TaskWaitRelation,
 } from '@open-mercato/cezar-contract';
-import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
+import { hasTaskDeadline, peerWaitView } from '@open-mercato/cezar-contract/waits';
 import {
   ownsDirectory,
   type WorkerDestroyResult,
@@ -33,6 +33,7 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskAnswer,
+  authorizeTaskCancelWait,
   authorizeTaskContinue,
   authorizeTaskList,
   authorizeTaskOperation,
@@ -40,11 +41,8 @@ import {
   authorizeTaskWait,
   denyTaskScope,
 } from '../core/task-actor-policy.ts';
-import { revalidateRetainedWorkerResult } from '../delegation/results.ts';
-import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../delegation/service.ts';
-import { workspaceKindOf } from '../delegation/workspace-kinds.ts';
 import type { Home } from '../home/home.ts';
-import { workerObservation } from '../runs/delegation-state.ts';
+import { FRESH_SESSION_NOTICE, freshWorkerSession, workerObservation } from '../runs/delegation-state.ts';
 import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
@@ -52,6 +50,7 @@ import {
   buildWorkerTaskResult,
   finalTaskMessage,
   readPublicTaskResult,
+  revalidateRetainedWorkerResult,
   taskExecutionRevision,
 } from '../runs/task-result-builder.ts';
 import {
@@ -64,10 +63,10 @@ import {
 import { summaryPage } from '../runs/task-summary.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
-import { identicalTaskWait } from '../workflows/run/wait-kinds.ts';
+import { identicalTaskWait, WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { SHARED_NO_DIFF } from '../workspaces/shared-workspace-core.ts';
-import { verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { collectChanges, type ChangesPayload } from './git-changes.ts';
 import type { ProjectContext } from './project-context.ts';
 import { evaluateTaskWaitSnapshot, holdTaskWait } from './task-wait.ts';
@@ -330,7 +329,10 @@ export async function getTaskActorDiff(project: ProjectContext, caller: Caller, 
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
-  const diff = await workspaceKindOf(target!).readDiff(project.root, target!);
+  if (target!.delegation?.role !== 'worker' || !ownsDirectory(target!.delegation.workspace)) {
+    throw new DelegationPolicyError('unavailable_diff', SHARED_NO_DIFF);
+  }
+  const diff = await readOwnedDiff(project.root, target!);
   return diff.diff;
 }
 
@@ -509,6 +511,12 @@ export async function waitTaskActorRuns(
     return { actorRun, scope };
   };
   const { actorRun, scope } = resolveScope();
+  // Settle any supervised worker whose process exited after recovery before evaluating or holding.
+  if (scope.relation === 'supervised') {
+    for (const id of body.ids) {
+      if (!project.store.claims.writeRefusal(id)) project.manager.settleOrphanedWorkerExecution(id);
+    }
+  }
   const isActive = (id: string) => project.manager.isActive(id);
   const effectiveRequest = { ...body, for: scope.for };
   const existing = identicalTaskWait(actorRun?.waits ?? [], {
@@ -536,6 +544,21 @@ export async function waitTaskActorRuns(
   }
   const { actorRun: currentActor, scope: currentScope } = resolveScope();
   return parkTaskActorWait(project, caller.runId, currentActor, body, currentScope, held.response.runs);
+}
+
+/** Cancel a task actor's supervised or peer task wait (`POST /runs/cancel-wait`). */
+export function cancelTaskActorWait(
+  project: ProjectContext,
+  caller: Caller,
+  waitId: string,
+) {
+  const sender = project.store.getRun(caller.runId);
+  authorizeTaskCancelWait(caller, sender, project.id);
+  const entries = [...sender?.waits ?? [], ...sender?.lastWaits ?? []];
+  if ((WAIT_KINDS.task?.select(entries) ?? []).some(entry => entry.id === waitId && entry.relation === 'peer')) {
+    return { wait: peerWaitView(project.manager.cancelPeerWait(caller.runId, waitId)) };
+  }
+  return { wait: project.manager.cancelWorkerWait(caller.runId, waitId) };
 }
 
 export async function removeTaskActorRun(

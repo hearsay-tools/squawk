@@ -93,7 +93,8 @@ import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { completionWaitEntry, peerWaitView, workerCompletionWaitProjection, workerWaitEntryToLegacy, type DeadlinedTaskWaitEntry } from '@open-mercato/cezar-contract/waits';
 import type { RunStore, RunRecord } from '../runs/store.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../runs/conversation-identity.ts';
-import { workerDestroyView, workerOutcome, workerObservation } from '../runs/delegation-state.ts';
+import { FRESH_SESSION_NOTICE, freshWorkerSession, workerDestroyView, workerOutcome, workerObservation } from '../runs/delegation-state.ts';
+export { FRESH_SESSION_NOTICE, freshWorkerSession };
 import { acceptedRequest } from '../runs/conversation-ledger.ts';
 import { childSpawnGrant, conversationOf, DEFAULT_GRANTS, defaultSpawnKind, familyRecordOf, grantsOf, historyDeleting, inspectableReceipts, isFamilyRecord, mayOperate, receiptsOf, supervisedReceipts, supervisorIdOf } from '../runs/task-rights.ts';
 import { recordedDirectory } from '../runs/shared-hosts.ts';
@@ -919,8 +920,4 @@ export class DelegationService {
     return toLegacyWorkerDestroyResult(await this.cleanupFor(project).request(workerId, check, options));
   }
 }
-
-/** No agent session was recorded, so a resume starts a fresh one (hearsay-tools/squawk#3337). */
-export const freshWorkerSession = (run: RunRecord): boolean => !run.steps.some(step => step.sessionId);
-export const FRESH_SESSION_NOTICE = 'Your earlier agent session is lost. Your work so far is in this worktree: read its files and its branch commits (git log) before you continue.';
 

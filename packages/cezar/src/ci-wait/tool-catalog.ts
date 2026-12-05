@@ -1,7 +1,7 @@
 import { agentToolMetadata, enabledAgentTools } from './tool-registry.ts';
 import { squawkAskRequestSchema, squawkCancelWaitRequestSchema, squawkDoneRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
-import { registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
+import { hasRegisteredWaitKind, registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
 import { cliCommandAdvertised } from '../core/cli-registry.ts';
 import { z } from 'zod';
 
@@ -21,7 +21,10 @@ export function flatWaitInputSchema() {
   return { type: 'object' as const, properties, required: ['kind'], additionalProperties: false };
 }
 
-const WAIT_INTRO = `Open a wait on something outside this turn: a pull request's checks or its merge (kind "pr"), the replies to requests you sent (kind "request"), a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. To wait on supervised tasks or peer tasks, call task_wait instead (it holds briefly and returns inline on a match so you can keep working, or parks with parked: true when unmatched — end your turn only when it parks). A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. A checks wait waits on the checks GitHub requires for the PR (checks "required", the default; every check when none is required) or on every check (checks "all"); its result names the checks it left out that are not done. A checks wait wakes with "stuck" when it has observed a check as queued for at least 15 minutes; its result names the checks, queued minutes and recovery. It ends "startup_failure" when a workflow run on the head created no job. A checks observation is not merge approval; only a merge wait's "merged" outcome means the PR merged. Times in the answers, such as \`deadline\`, are UTC. `;
+function waitIntro(): string {
+  const requestClause = hasRegisteredWaitKind('request') ? 'the replies to requests you sent (kind "request"), ' : '';
+  return `Open a wait on something outside this turn: a pull request's checks or its merge (kind "pr"), ${requestClause}a timer (kind "timer"), or a background command (kind "process"). End your turn after it answers; Squawk wakes you when any open wait resolves, with its result. To wait on supervised tasks or peer tasks, call task_wait instead (it holds briefly and returns inline on a match so you can keep working, or parks with parked: true when unmatched — end your turn only when it parks). A human message wakes you too and closes no wait; only a message from a peer that a peer task wait names closes that wait. Several waits can be open at once; the answer lists them. To wait for the user, call squawk_ask. A checks wait waits on the checks GitHub requires for the PR (checks "required", the default; every check when none is required) or on every check (checks "all"); its result names the checks it left out that are not done. A checks wait wakes with "stuck" when it has observed a check as queued for at least 15 minutes; its result names the checks, queued minutes and recovery. It ends "startup_failure" when a workflow run on the head created no job. A checks observation is not merge approval; only a merge wait's "merged" outcome means the PR merged. Times in the answers, such as \`deadline\`, are UTC. `;
+}
 // hearsay-tools/cezarion#3097: Codex ends a command's process group when the command returns,
 // so a plain `&` job dies there, and `setsid … & echo $!` prints a dead PID under Claude.
 const JOB_PROCESS_TEXT = 'kind "process" wakes you when a background command ends. To start one yourself, run ' +
@@ -44,7 +47,7 @@ const WAIT_OUTRO =
 export const waitToolDefinition = {
   name: 'squawk_wait',
   /** Names `hsq job` only while that command can run here (spec 2026-11-26-launch-slot-and-bundled-jobs). */
-  get description() { return WAIT_INTRO + (cliCommandAdvertised('job') ? JOB_PROCESS_TEXT : GENERIC_PROCESS_TEXT) + WAIT_OUTRO; },
+  get description() { return waitIntro() + (cliCommandAdvertised('job') ? JOB_PROCESS_TEXT : GENERIC_PROCESS_TEXT) + WAIT_OUTRO; },
   get inputSchema() { return flatWaitInputSchema(); },
 };
 /**
@@ -61,7 +64,10 @@ export const askToolDefinition = {
 
 export const cancelWaitToolDefinition = {
   name: 'squawk_cancel_wait',
-  description: 'Close a wait you opened with squawk_wait (PR, request, process or timer), task_wait, or squawk_ask, by its wait_id, so it never wakes you. A question the user already sees cannot be cancelled; only their answer ends it. A wait that already resolved is delivered with your next wake anyway; the answer says so and lists the waits still open.',
+  get description() {
+    const kinds = hasRegisteredWaitKind('request') ? 'PR, request, process or timer' : 'PR, process or timer';
+    return `Close a wait you opened with squawk_wait (${kinds}), task_wait, or squawk_ask, by its wait_id, so it never wakes you. A question the user already sees cannot be cancelled; only their answer ends it. A wait that already resolved is delivered with your next wake anyway; the answer says so and lists the waits still open.`;
+  },
   inputSchema: { ...z.toJSONSchema(squawkCancelWaitRequestSchema, { io: 'input' }), type: 'object' as const },
 };
 

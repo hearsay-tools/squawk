@@ -1,21 +1,15 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import type { WorkerCollectedResult } from '@open-mercato/cezar-contract';
-import { runDataDir } from '../legacy-runs.ts';
-import { projectPaths } from '../project-paths.ts';
 import type { RunAccess, RunEventLog, WorkerExecutions, WorkerResults } from '../runs/ports.ts';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
 import {
   buildWorkerTaskResult,
   finalTaskMessage,
+  revalidateRetainedWorkerResult,
   topLevelAssistantText,
   type FinalTaskMessage,
 } from '../runs/task-result-builder.ts';
-import { artifactDirectory, readArtifact } from '../task-files/artifact-kind.ts';
-import { resolveAttachmentPath } from '../workflows/attachment-path.ts';
 
-export { topLevelAssistantText };
+export { revalidateRetainedWorkerResult, topLevelAssistantText };
 
 /** The store topics worker evidence collection reads. */
 export interface WorkerEvidenceStore {
@@ -48,36 +42,4 @@ export type FinalWorkerMessage = FinalTaskMessage;
  */
 export function finalWorkerMessage(run: RunRecord, allEvents: RunEvent[]): FinalWorkerMessage | undefined {
   return finalTaskMessage(run, allEvents, { strictScope: true });
-}
-
-/** History deletion retains observation bytes, not attachment files or live Git refs. */
-export async function revalidateRetainedWorkerResult(
-  repoRoot: string,
-  previous: WorkerCollectedResult,
-  dataDir = projectPaths(repoRoot).write,
-): Promise<WorkerCollectedResult> {
-  return {
-    ...previous,
-    observedAt: new Date().toISOString(),
-    head: previous.head.state === 'available' ? { state: 'unavailable', reason: 'unverified', sha: previous.head.sha } : previous.head,
-    diff: previous.diff.state === 'available' ? { ...previous.diff, snapshotId: randomUUID() } : previous.diff,
-    artifacts: previous.artifacts.state !== 'available'
-      ? previous.artifacts
-      : {
-          ...previous.artifacts,
-          items: await Promise.all(previous.artifacts.items.map(async (item) => {
-            if (item.id.startsWith('published:')) {
-              const available = await readArtifact(artifactDirectory(dataDir, previous.workerId), previous.workerId, item.id.slice('published:'.length));
-              return available
-                ? { state: 'available' as const, id: item.id, path: item.path }
-                : { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
-            }
-            return resolveAttachmentPath(dataDir, previous.workerId, item.id)
-              ? { state: 'available' as const, id: item.id, path: item.path }
-              : existsSync(join(runDataDir(dataDir, previous.workerId), 'runs', `${previous.workerId}-images`, item.id))
-                ? { state: 'unavailable' as const, reason: 'unreadable' as const, id: item.id, path: item.path }
-                : { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
-          })),
-        },
-  };
 }

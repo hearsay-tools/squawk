@@ -13,7 +13,8 @@ import { CredentialRegistry } from '../core/session-credentials.ts';
 import { attachLaunchSession, type CoreSessionController } from '../core/session-controller.ts';
 import { DelegationService, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
 import { WORKERS_OFF } from './policy.ts';
-import { workspaceKind } from './workspace-kinds.ts';
+import { workerContextTask } from './context.ts';
+import { workerWorkspacePort, workspaceKind, workspaceKinds } from './workspace-kinds.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
 import { attachConversationReconciler } from './conversation-reconciler.ts';
 import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
@@ -199,6 +200,12 @@ export const delegationTaskSpawnGate: TaskSpawnGateDefinition = {
   authorize: ({ family }) => (workersAllowed(family)
     ? undefined
     : { code: 'incompatible_state', message: WORKERS_OFF }),
+  workspaces: {
+    port: workerWorkspacePort,
+    plan: (kind, request) => workspaceKinds[kind].plan(request),
+    prepareContext: (kind, options) => workspaceKinds[kind].prepareContext(options),
+    formatContextTask: workerContextTask,
+  },
 };
 
 export function registerDelegationTaskSpawnGate(): void {

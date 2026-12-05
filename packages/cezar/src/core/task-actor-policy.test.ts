@@ -926,6 +926,87 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     await closed;
     expect(closeSpy).toHaveBeenCalledOnce();
   });
+
+  it('settles orphaned worker executions on POST /runs/wait (hearsay-tools/squawk#469 class)', async () => {
+    const worker = await harness.spawnChild();
+    harness.store.taskExecutions.commitTaskExecutionStart(worker.id, { subject: 'worker' });
+    const settleSpy = vi.spyOn(harness.manager, 'settleOrphanedWorkerExecution');
+    vi.spyOn(harness.manager, 'registerTaskWait').mockImplementation((parentId) => {
+      const entry = {
+        kind: WAIT_KIND.task,
+        id: randomUUID(),
+        source: WAIT_SOURCE.agent,
+        via: WAIT_VIA.task_wait,
+        registeredAt: FIXED_TIME,
+        deadline: WAIT_DEADLINE,
+        timeoutSeconds: 60,
+        phase: WAIT_PHASE.open,
+        turnId: 'turn-1',
+        mode: 'one' as const,
+        ids: [worker.id],
+        for: ['settled'] as Array<'settled'>,
+        relation: 'supervised' as const,
+        revisions: [{ taskId: worker.id, revision: 0 }],
+        outcomes: [],
+      };
+      harness.store.commitWait(parentId, entry);
+      return entry;
+    });
+
+    const waited = await harness.request('POST', '/api/v1/runs/wait', {
+      body: { ids: [worker.id], mode: 'one', for: ['settled'], timeoutSeconds: 60, holdSeconds: 1 },
+    });
+    expect(waited.status).toBe(200);
+    expect(settleSpy).toHaveBeenCalledWith(worker.id);
+  });
+
+  it('serves POST /runs/cancel-wait and POST /discover on CoreSessionController for authorized task actors', async () => {
+    const worker = await harness.spawnChild();
+    const waitId = randomUUID();
+    const entry = {
+      kind: WAIT_KIND.task,
+      id: waitId,
+      source: WAIT_SOURCE.agent,
+      via: WAIT_VIA.task_wait,
+      registeredAt: FIXED_TIME,
+      deadline: WAIT_DEADLINE,
+      timeoutSeconds: 60,
+      phase: WAIT_PHASE.open,
+      turnId: 'turn-1',
+      mode: 'one' as const,
+      ids: [worker.id],
+      for: ['settled'] as Array<'settled'>,
+      relation: 'supervised' as const,
+      revisions: [{ taskId: worker.id, revision: 0 }],
+      outcomes: [],
+    };
+    harness.store.commitWait(harness.parent.id, entry);
+    vi.spyOn(harness.manager, 'cancelWorkerWait').mockReturnValue({
+      id: waitId,
+      mode: 'one',
+      workerIds: [worker.id],
+      registeredAt: FIXED_TIME,
+      deadline: WAIT_DEADLINE,
+      phase: 'wake-pending',
+      reason: 'cancelled',
+      outcomes: [],
+    });
+
+    const cancelled = await harness.request('POST', '/api/v1/runs/cancel-wait', {
+      body: { waitId },
+    });
+    expect(cancelled.status).toBe(200);
+    expect((await cancelled.json() as { wait: { id: string; reason: string } }).wait).toMatchObject({
+      id: waitId,
+      reason: 'cancelled',
+    });
+
+    const discovered = await harness.request('POST', '/api/v1/discover', {
+      body: { kind: 'runners' },
+    });
+    expect(discovered.status).toBe(200);
+    expect(await discovered.json()).toMatchObject({ scope: 'host-default-account' });
+  });
 });
 
 describe('task actor spawn without a registered task-spawn gate', () => {

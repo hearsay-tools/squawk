@@ -16,6 +16,7 @@ import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/super
 import { familyRecordIdOf, isFamilyRecord } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { allSupervisedTargetsDestroyed, reconcileTaskWait } from './task-wait-reconcile.ts';
+import { familyReconcileParticipantsSealed, registeredFamilyReconcileParticipants, type FamilyReconcileParticipantHandle } from '../../core/family-reconcile-registry.ts';
 
 /** Read-only context supplied to a project's `FamilyReconcileParticipant` on each family pass. */
 export interface FamilyReconcileContext {
@@ -115,7 +116,7 @@ export class FamilyReconciler {
     this.host.waitEngine.resolvePeerWaits(runsAwaitingPeer(runId, () => this.context.store.queries.listRuns()));
     // A peer's open requests to the deleted run settle `deleted` (spec 2026-10-27 § 5): each ledger
     // that holds one is reconciled, live or settled.
-    try { for (const id of this.participant?.familiesAwaiting(runId) ?? []) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
+    try { for (const id of this.familiesAwaitingRun(runId)) this.host.reconcileWorkerWaits(id); } catch { /* the next reconcile settles them */ }
   };
 
   readonly onAttentionChanged = ({ run }: RunLifecycleEvents['run.attention-changed']): void => {
@@ -143,11 +144,23 @@ export class FamilyReconciler {
   /** Family roots queued behind the reconcile pass in flight. Kept here: the pass drains it, and
    *  it names families, not one run's memory. */
   private readonly pendingReconciliations = new Set<string | undefined>();
+  private readonly registeredParticipants: FamilyReconcileParticipantHandle[] = [];
   private participant: FamilyReconcileParticipant | undefined;
   recoveryFactsPending = false;
   constructor(private readonly context: RunModuleContext, private readonly host: FamilyReconcilerHost) {}
   setRecoveryFactsPending(value: boolean): void { this.recoveryFactsPending = value; }
-  /** Attach the single per-project reconcile participant; throws if one is already attached. */
+  /** Attach every registered plugin `FamilyReconcileParticipant` for this project. */
+  attachRegisteredParticipants(): void {
+    if (!familyReconcileParticipantsSealed() || this.registeredParticipants.length > 0) return;
+    const project = {
+      store: this.context.store,
+      reconcileWorkerWaits: (familyRootId?: string) => this.host.reconcileWorkerWaits(familyRootId),
+    };
+    for (const definition of registeredFamilyReconcileParticipants()) {
+      this.registeredParticipants.push(definition.create(project));
+    }
+  }
+  /** Attach an explicit per-project reconcile participant (for isolated tests); throws if one is already attached. */
   setParticipant(participant: FamilyReconcileParticipant): () => void {
     if (this.participant) throw new Error('Family reconcile participant already attached');
     this.participant = participant;
@@ -156,7 +169,22 @@ export class FamilyReconciler {
     };
   }
   dispose(): void {
+    for (const handle of this.registeredParticipants.splice(0)) handle.dispose?.();
     this.participant = undefined;
+  }
+
+  private allParticipants(): FamilyReconcileParticipant[] {
+    const list = this.registeredParticipants.map(handle => handle.participant);
+    if (this.participant) list.push(this.participant);
+    return list;
+  }
+
+  private familiesAwaitingRun(runId: string): string[] {
+    const ids = new Set<string>();
+    for (const participant of this.allParticipants()) {
+      for (const id of participant.familiesAwaiting(runId)) ids.add(id);
+    }
+    return [...ids];
   }
 
   /** The families a settled run's reconcile covers: its own family plus any peer roots awaiting it. */
@@ -164,7 +192,7 @@ export class FamilyReconciler {
     const family = familyRecordIdOf(run);
     if (family === undefined) return [];
     return family === run.id
-      ? [run.id, ...(this.participant?.familiesAwaiting(run.id) ?? [])]
+      ? [run.id, ...this.familiesAwaitingRun(run.id)]
       : [family];
   }
 
@@ -252,10 +280,11 @@ export class FamilyReconciler {
       // live has nothing left to settle, and its members are no longer in memory.
       const family = (familyRootId === undefined ? this.liveFamilyMembers() : this.familyMembers(familyRootId))
         .filter(run => !this.recoveryFactsPending || !this.host.recoveringRun(run));
-      this.participant?.beforeFamilyPass(family, {
+      const passContext = {
         now: new Date().toISOString(),
-        isSettled: (run) => isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)),
-      });
+        isSettled: (run: RunRecord) => isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id)),
+      };
+      for (const participant of this.allParticipants()) participant.beforeFamilyPass(family, passContext);
       for (const root of family) {
         if (root.delegation?.role === 'root' && root.delegation.conversation) {
           this.host.retireSettledQuestions(root.id);

@@ -163,6 +163,18 @@ export const sealWaitKinds = registry.seal;
 export const waitKindsSealed = registry.isSealed;
 export const registeredWaitKinds = registry.values;
 export const waitKindRow = registry.get;
+
+/** Whether wait kinds are sealed and `kind` is registered. Never throws. */
+export function hasRegisteredWaitKind(kind: string): boolean {
+  return registry.isSealed() && registry.get(kind) !== undefined;
+}
+
+/** Registered `squawk_wait` input descriptors in display order, or `[]` before boot seals. */
+export function advertisedWaitInputs(): WaitInputDescriptor[] {
+  if (!registry.isSealed()) return [];
+  return registry.values().flatMap(row => row.inputs ?? []).sort((a, b) => a.order - b.order);
+}
+
 export function waitKindForWait(wait: Wait): WaitKindRow | undefined {
   return waitKindRow(wait.kind === 'plugin' ? wait.pluginKind : wait.kind);
 }

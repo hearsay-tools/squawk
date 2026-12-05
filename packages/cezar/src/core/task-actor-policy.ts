@@ -108,10 +108,12 @@ const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
   POST: [
     /^\/runs$/,
     /^\/runs\/wait$/,
+    /^\/runs\/cancel-wait$/,
     /^\/runs\/[^/]+\/cancel$/,
     /^\/runs\/[^/]+\/messages$/,
     /^\/runs\/[^/]+\/continue$/,
     /^\/runs\/[^/]+\/result\/acknowledge$/,
+    /^\/discover$/,
   ],
   DELETE: [
     /^\/runs\/[^/]+$/,

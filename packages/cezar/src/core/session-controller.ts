@@ -9,10 +9,25 @@ import type { TaskCleanupFactory, TaskCleanupManager, TaskCleanupPort } from '..
 import { delegationFailure } from './delegation-error.ts';
 import { CredentialRegistry, type Caller } from './session-credentials.ts';
 import { isLoopbackSessionHost, SESSION_BEARER_TOKEN_RE } from './session-http.ts';
+import { registeredSessionRoutes, sessionRoutesSealed, type SessionRouteDefinition, type SessionRouteEnv, type SessionRouteHost } from './session-route-registry.ts';
 import { startSessionTransport, type SessionTransport } from './session-transport.ts';
 import { isTaskActorRouteAllowed, taskActorFromCaller, type TaskActor } from './task-actor-policy.ts';
 
-export type SessionRunManager = TaskCleanupManager & Pick<RunManager, 'setLaunchSession'>;
+export type SessionRunManager = TaskCleanupManager & Pick<RunManager,
+  | 'setLaunchSession'
+  | 'acknowledgeInbox'
+  | 'canClaimInboxInput'
+  | 'cancelPeerWait'
+  | 'cancelWorkerWait'
+  | 'continueRun'
+  | 'deliverConversationInput'
+  | 'isActive'
+  | 'reconcileWorkerWaits'
+  | 'registerPeerWait'
+  | 'registerRequestWait'
+  | 'releaseInbox'
+  | 'reserveInboxInputs'
+>;
 
 export interface SessionProject {
   readonly home: Home;
@@ -47,6 +62,8 @@ export interface CoreSessionControllerOptions {
   withAdmission?: SessionAdmissionFn | undefined;
   /** Builds the task-actor `/runs*` router mounted on `/api/v1` and `/api/v1/p/:projectId`. */
   buildTaskRoutes?: TaskActorRoutesBuilder | undefined;
+  /** Optional override for feature session routes (defaults to registered `SessionRouteDefinition`s when sealed). */
+  sessionRoutes?: readonly SessionRouteDefinition[] | undefined;
   /** Initial URL prefix advertised to sessions via `HSQ_DELEGATION_URL` (default `/api/v1`). */
   sessionUrlPrefix?: string | undefined;
 }
@@ -120,6 +137,7 @@ export class CoreSessionController {
   }>();
   private readonly serialQueues = new Map<string, Promise<unknown>>();
   private readonly externalPrefixes = new Set<string>();
+  private readonly mountedSessionRoutes: Array<{ url: string; unmount(): void }> = [];
   private mountedUnscoped?: { url: string; unmount(): void } | undefined;
   private mountedScoped?: { url: string; unmount(): void } | undefined;
   private sessionUrlPrefix: string;
@@ -136,6 +154,8 @@ export class CoreSessionController {
     const controller = new CoreSessionController(options);
     try {
       controller.transport = await startSessionTransport();
+      const routes = options.sessionRoutes ?? (sessionRoutesSealed() ? registeredSessionRoutes() : []);
+      if (routes.length > 0) controller.mountSessionRoutes(routes);
       if (options.buildTaskRoutes) controller.mountTaskRoutes(options.buildTaskRoutes);
     } catch {
       controller.unavailable();
@@ -189,6 +209,56 @@ export class CoreSessionController {
         this.externalPrefixes.delete(normalized);
         handle.unmount();
       },
+    };
+  }
+
+  /** Mount registered loopback-only feature session route groups behind core auth and admission. */
+  mountSessionRoutes(definitions: readonly SessionRouteDefinition[]): void {
+    if (this.closed || !this.transport) return;
+    for (const handle of this.mountedSessionRoutes.splice(0)) handle.unmount();
+    const host: SessionRouteHost = {
+      projectFor: projectId => this.projectFor(projectId),
+      serialized: (key, operation) => this.serialized(key, operation),
+    };
+    for (const definition of definitions) {
+      const app = new Hono<SessionRouteEnv>()
+        .onError((error, c) => {
+          const failure = delegationFailure(error);
+          return c.json(failure.body, failure.status);
+        })
+        .use('*', this.authenticateFeatureSession())
+        .use('*', bodyLimit({
+          maxSize: 1_048_576,
+          onError: c => c.json({ code: 'invalid_input' as const, error: 'Delegation request too large' }, 400),
+        }));
+      app.route('/', definition.createRoutes(host));
+      const handle = this.mount(definition.prefix, app);
+      if (handle) this.mountedSessionRoutes.push(handle);
+    }
+  }
+
+  private authenticateFeatureSession(): MiddlewareHandler<SessionRouteEnv> {
+    return async (c, next) => {
+      if (!hasLoopbackSessionHeaders(c.req.header('host'), c.req.header('origin'), c.req.url, c.req.header('sec-fetch-site'))) {
+        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+      }
+      const token = bearerTokenFromHeader(c.req.header('authorization'));
+      const caller = token ? this.credentials.authenticate(token) : undefined;
+      if (!caller) {
+        return c.json({ code: 'unauthenticated' as const, error: 'Delegation authentication required' }, 401);
+      }
+      const entry = this.projects.get(caller.projectId);
+      if (!entry) {
+        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+      }
+      c.set('caller', caller);
+      c.set('sessionProject', entry.project);
+      if (!this.withAdmission) return next();
+      return this.withAdmission(
+        entry.project.dataDir,
+        next,
+        error => c.json({ code: 'incompatible_state' as const, error: error.message }, 409),
+      );
     };
   }
 
@@ -327,6 +397,7 @@ export class CoreSessionController {
     this.mountedUnscoped = undefined;
     this.mountedScoped?.unmount();
     this.mountedScoped = undefined;
+    for (const handle of this.mountedSessionRoutes.splice(0)) handle.unmount();
     this.externalPrefixes.clear();
     const transport = this.transport;
     this.transport = undefined;

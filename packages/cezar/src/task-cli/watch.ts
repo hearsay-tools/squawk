@@ -314,6 +314,11 @@ type ChunkAttempt =
   | { kind: 'retry'; consecutiveFailures: number }
   | { kind: 'timed-out' };
 
+/**
+ * Execute one bounded `POST /runs/wait` chunk. Reconnect backoff on transient `503` / network
+ * errors applies only to multi-hold CLI callers; `singleHold` callers (MCP `task_wait` and task
+ * actors) fail at once on a network error or `503`.
+ */
 async function attemptWaitChunk(args: {
   cockpit: Cockpit;
   body: Record<string, unknown>;
@@ -358,7 +363,9 @@ async function attemptWaitChunk(args: {
  * unmatched hold while still emitting `heartbeatMs` progress notifications), or 15 s chunks for
  * multi-chunk callers with `onHeartbeat`, with `holdSeconds * 1000 + 10_000` per-request HTTP
  * timeout, direct `AbortSignal` wiring, and bounded reconnect backoff
- * (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops.
+ * (`500 ms -> 1_000 ms -> 2_000 ms`, max 3 consecutive failures) on `503` / network drops for
+ * multi-hold CLI callers only (`singleHold` callers — MCP `task_wait` and task actors — fail at
+ * once on a network error or `503`).
  *
  * For a task actor (`cockpit.actor === 'task'`), the server registers a parked wait when the short
  * hold ends unmatched and returns `{ parked: true, waitId, deadline }`, ending the loop at once.
