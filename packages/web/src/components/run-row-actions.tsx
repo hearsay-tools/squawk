@@ -124,10 +124,13 @@ export function RunRowSwipeFrame({
   swipe,
   title,
   onArchive,
+  shape = 'row',
   children,
 }: {
   inertReferences: boolean
   swipeable: boolean
+  /** `row`: a rounded sidebar row. `card`: a full-width task list card, square like its list. */
+  shape?: 'row' | 'card'
   swipe: Pick<ReturnType<typeof useSwipeToArchive>, 'surfaceRef' | 'offset' | 'phase' | 'past'>
   title: string
   onArchive: () => void
@@ -142,10 +145,12 @@ export function RunRowSwipeFrame({
       data-phase={swipeable ? swipe.phase : undefined}
       // `pan-y pinch-zoom`: the browser keeps vertical scrolling and pinch zoom; the gesture only
       // ever reads horizontal moves.
-      className={cn('relative rounded-[6px]', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
+      className={cn('relative', shape === 'row' && 'rounded-[6px]', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
     >
       {/* Tapping the parked action leaves the row parked until the list drops it. */}
-      {swipe.offset < 0 ? <SwipeArchiveAction width={-swipe.offset} past={swipe.past} title={title} onArchive={onArchive} /> : null}
+      {swipe.offset < 0 ? (
+        <SwipeArchiveAction width={-swipe.offset} past={swipe.past} title={title} onArchive={onArchive} rounded={shape === 'row'} />
+      ) : null}
       {children}
     </div>
   )
@@ -157,7 +162,13 @@ export function RunRowSwipeFrame({
  * Hidden from assistive tech: the row stays ONE link, and the thread's own Archive is the path
  * that does not need a gesture.
  */
-function SwipeArchiveAction({ width, past, title, onArchive }: { width: number; past: boolean; title: string; onArchive: () => void }) {
+function SwipeArchiveAction({ width, past, title, onArchive, rounded }: {
+  width: number
+  past: boolean
+  title: string
+  onArchive: () => void
+  rounded: boolean
+}) {
   return (
     <div
       data-slot="task-row-swipe-action"
@@ -165,7 +176,8 @@ function SwipeArchiveAction({ width, past, title, onArchive }: { width: number; 
       aria-hidden="true"
       style={{ width }}
       className={cn(
-        'absolute inset-y-0 right-0 flex items-stretch justify-end overflow-hidden rounded-[6px]',
+        'absolute inset-y-0 right-0 flex items-stretch justify-end overflow-hidden',
+        rounded && 'rounded-[6px]',
         // Ink on --info is the violet pill's pair (`--signal-ink`): #121722 dark, #FFFFFF light.
         past ? 'bg-info text-signal-ink' : 'bg-muted text-foreground',
       )}
@@ -192,4 +204,30 @@ function SwipeArchiveAction({ width, past, title, onArchive }: { width: number; 
       )}
     </div>
   )
+}
+
+/** Where a swipe must not start: a text field, a contenteditable, or a box that scrolls sideways
+ *  (its own horizontal pan wins), or a node outside the row's DOM (a portal such as an open
+ *  popover, whose events React still bubbles through the row). */
+export function swipeStartIgnored(target: EventTarget | null, surface: Element): boolean {
+  if (!(target instanceof Element) || !surface.contains(target)) return true
+  if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return true
+  for (let el: Element | null = target; el && el !== surface; el = el.parentElement) {
+    if (el.scrollWidth <= el.clientWidth) continue
+    const overflowX = getComputedStyle(el).overflowX
+    if (overflowX === 'auto' || overflowX === 'scroll') return true
+  }
+  return false
+}
+
+/** The swipe handlers, minus the presses `swipeStartIgnored` excludes. Every later handler reads
+ *  the gesture the press opened, so a press that opens none is ignored to its end. */
+export function guardSwipeStart<B extends { onPointerDown: (event: React.PointerEvent<HTMLElement>) => void }>(bind: B): B {
+  return {
+    ...bind,
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      if (swipeStartIgnored(event.target, event.currentTarget)) return
+      bind.onPointerDown(event)
+    },
+  }
 }

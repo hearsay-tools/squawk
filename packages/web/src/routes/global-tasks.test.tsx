@@ -1187,6 +1187,32 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
   })
 
+  it('archives a finished task on the phone with a swipe, in its own project', async () => {
+    stubFetch()
+    // Below md: the list renders cards, and a card swipes.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
+    renderPage()
+    await screen.findByText('Bump the runner')
+    // The running task has no swipe surface; the finished one does.
+    const swipeSurface = (id: string) =>
+      document.querySelector(`[data-slot="global-task-row"][data-run-id="${id}"]`)!.closest('[data-slot="task-row-swipe"][data-swipe="on"]')
+    expect(swipeSurface('a1')).toBeNull()
+    expect(swipeSurface('i1')).not.toBeNull()
+    const card = document.querySelector('[data-slot="global-task-row"][data-run-id="i1"]')!
+    fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 40 })
+    await waitFor(() =>
+      expect(sent.find((request) => request.method === 'POST')).toEqual({
+        method: 'POST',
+        path: '/api/v1/p/infra/runs/i1/archive',
+        body: { archived: true },
+      }),
+    )
+    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
+  })
+
   it('restores an archived task from the Archived tab', async () => {
     stubFetch({ runs: RUNS.map((run) => (run.id === 'i1' ? { ...run, archived: true } : run)) })
     renderPage()
