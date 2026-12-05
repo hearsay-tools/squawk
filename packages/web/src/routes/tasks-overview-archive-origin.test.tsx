@@ -165,7 +165,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(chips.getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('false')
     expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Automations 2' }).getAttribute('aria-pressed')).toBe('true')
-    expect(rowIds()).toEqual(['/tasks/auto-done', '/tasks/auto-running'])
+    expect(rowIds()).toEqual(['/tasks/auto-running', '/tasks/auto-done'])
     // The sweep names the origin and how many it will archive.
     fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
     expect(onArchiveFinished).toHaveBeenCalledWith(true)
@@ -248,7 +248,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   it('heads each group with its name and count, with a neutral Finished dot even on a failure', () => {
     renderOverview({ runs: [run({ status: RUN_STATUS.review }), run(), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.running })] }, false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-      .toEqual(['Needs you', 'Finished', 'Working'])
+      .toEqual(['Needs you', 'Working', 'Finished'])
     expect(within(heading('Finished')).getByRole('button', { name: /Finished 2/ }).getAttribute('aria-expanded')).toBe('true')
     // Finished holds done and failed tasks alike: its dot is neutral, and each row reports the outcome.
     expect(heading('Finished').closest('[data-slot="task-status-group"]')?.getAttribute('data-tone')).toBe('neutral')

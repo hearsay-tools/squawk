@@ -24,14 +24,14 @@ export type SidebarView = 'active' | 'automations'
 
 export type BucketLabel = 'Needs you' | 'Working' | 'Finished' | 'Archived'
 
-/** The Tasks pages' rendering order. Also the exhaustive set — `groupRuns` emits a subset of
- *  these, in this order, unless the caller passes another order. */
-export const BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Finished', 'Working', 'Archived']
+/** The section order every task list shares: the Tasks pages and the sidebar quick-list
+ *  (hearsay-tools/squawk#4883, hearsay-tools/squawk#4911). Active work sits above finished work. `capBuckets` spends
+ *  the row budget in this order. Also the exhaustive set — `groupRuns` emits a subset of these, in
+ *  this order, unless the caller passes another order. */
+export const BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished', 'Archived']
 
-/** The sidebar quick-list's order (hearsay-tools/squawk#4883): active work above finished work.
- *  `capBuckets` spends the row budget in this order too. Exhaustive like `BUCKET_ORDER`, so no
- *  bucket's rows can drop out of `groupRuns`. */
-export const SIDEBAR_BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished', 'Archived']
+/** The sidebar quick-list's order: the same as the Tasks pages. */
+export const SIDEBAR_BUCKET_ORDER: readonly BucketLabel[] = BUCKET_ORDER
 
 /**
  * Sort weight per status: needs-you first, then the pipeline in the order it will actually

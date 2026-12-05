@@ -963,6 +963,17 @@ D29).
   the queued code, so it never holds write access. An export that writes no file warns and
   exits 0; the `Check for the Squeal results file` step then sets the job output `results`
   to `false`, the upload is skipped and the job passes.
+- After the upload, when the export with all eight browser parts wrote the file (the
+  `Export Squeal results` step output `browser=true`), the `Check browser specs in the
+  Squeal export` step runs `.github/scripts/squeal-e2e-coverage.cjs`. It compares the
+  export's `e2e` test files with `packages/web/e2e/*.e2e.ts` and names each spec the export
+  left out, as an error annotation and in the step summary. `squeal ci export` leaves out a
+  spec that read a repository path the clean export checkout lacks or holds with other
+  content, and prints only the first few names. The step exits 0 and has
+  `continue-on-error`, so the job stays green and the publish still runs
+  (hearsay-tools/squawk#4768). `.github/scripts/e2e-squeal-export-patterns.test.cjs`
+  keeps the two known causes out of `packages/web/e2e`: a Vite fixture folder under
+  `packages/web/` and a served data folder derived from the clone's `.git`.
 - The `Publish Squeal shared results` job (`squeal-publish`) is the only job with
   `contents: write`, and it runs no repository code: no install, build or package script. It
   runs only when the export job succeeded and its `results` output is `true`. It

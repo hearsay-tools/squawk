@@ -141,9 +141,9 @@ describe('groupIndexedTasks', () => {
     const tasks = [a, b, parent, worker].map(task)
     const groups = groupIndexedTasks(tasks, 'active', tasks.map(({ run }) => run))
     const name = ({ run }: { run: RunIndexEntry }) => `${run.projectId}/${run.id}`
-    expect(shape(groups, name)).toEqual(['Finished: beta/same, alpha/same', 'Working: beta/parent'])
+    expect(shape(groups, name)).toEqual(['Working: beta/parent', 'Finished: beta/same, alpha/same'])
     // The rows are the caller's own objects, not namespaced copies.
-    expect(groups[0]!.rows[1]).toMatchObject({ kind: 'run', run: tasks[0] })
+    expect(groups[1]!.rows[1]).toMatchObject({ kind: 'run', run: tasks[0] })
   })
 
   it('numbers each project’s queue separately, from the full index', () => {

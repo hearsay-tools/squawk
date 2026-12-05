@@ -10,6 +10,7 @@ import { basename, join, resolve } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { parsePid, readPid, requirePid, writePidSource } from '../../src/pid-file.testkit.ts';
 import { ignoreTermSource } from '../../src/stubborn-child.testkit.ts';
+import { projectPaths } from '../../src/project-paths.ts';
 import { readTestEnvDescriptor, readTestEnvInputs, testEnvInputsMismatch } from '../../../../.ai/scripts/test-env-inputs.mjs';
 
 // The scripts under test are the REPO's, not this package's: `.ai/` is agent-pipeline tooling
@@ -99,6 +100,11 @@ function makeFixture(withSetsid: boolean): { root: string; path: string } {
   mkdirSync(join(root, 'packages/cezar/src/core'), { recursive: true });
   copyFileSync(join(repoRoot, 'packages/cezar/src/detached-process.ts'), join(root, 'packages/cezar/src/detached-process.ts'));
   copyFileSync(join(repoRoot, 'packages/cezar/src/core/process-stat.ts'), join(root, 'packages/cezar/src/core/process-stat.ts'));
+  // The descriptor's servedDataDir comes from projectPaths, imported from source.
+  mkdirSync(join(root, 'packages/cezar/src/home'), { recursive: true });
+  for (const file of ['project-paths.ts', 'legacy-runs.ts', 'home/identity.ts']) {
+    copyFileSync(join(repoRoot, 'packages/cezar/src', file), join(root, 'packages/cezar/src', file));
+  }
   writeFileSync(join(root, 'packages/cezar/src/package.json'), '{"type":"module"}\n');
   if (process.platform === 'darwin') symlinkSync(commandPath('ps'), join(root, 'bin/ps'));
   copyFileSync(join(repoRoot, '.ai/scripts/resolve-browser-launch.mjs'), join(root, '.ai/scripts/resolve-browser-launch.mjs'));
@@ -432,6 +438,7 @@ test('a prebuilt lane boots without rebuilding shared assets and records its nam
 function descriptor(root: string): {
   baseUrl: string;
   servedRoot: string;
+  servedDataDir: string;
   app: { pid: number; port: number; startCommand: string };
   startedAt: string;
   inputs: { file: string; sha256: string };
@@ -448,6 +455,7 @@ function descriptor(root: string): {
   return JSON.parse(readFileSync(join(root, '.ai/qa/test-env.json'), 'utf8')) as {
     baseUrl: string;
     servedRoot: string;
+    servedDataDir: string;
     app: { pid: number; port: number; startCommand: string };
     startedAt: string;
     inputs: { file: string; sha256: string };
@@ -477,6 +485,8 @@ test('a cold boot serves an isolated clone of the checkout, never the checkout i
   launchedPids.add(first.app.pid);
   const served = join(fixture.root, '.ai/qa/served', basename(fixture.root));
   assert.equal(first.servedRoot, served);
+  // The served project's write root, so specs never derive it from the clone's .git (hearsay-tools/squawk#4768).
+  assert.equal(first.servedDataDir, projectPaths(served).write);
   // What the app was really started with, not what the descriptor says it was.
   const argv = readFileSync(join(fixture.root, '.ai/app-argv'), 'utf8').split('\n');
   assert.equal(argv[argv.indexOf('--repo') + 1], served);
@@ -529,6 +539,17 @@ test('a cold boot serves an isolated clone of the checkout, never the checkout i
   assert.match(rebooted.stderr, /the served project is not/);
   launchedPids.add(descriptor(fixture.root).app.pid);
   assert.equal(descriptor(fixture.root).servedRoot, served);
+
+  // A descriptor from before servedDataDir is never reused either.
+  const withoutDataDir = JSON.parse(readFileSync(join(fixture.root, '.ai/qa/test-env.json'), 'utf8')) as Record<string, unknown>;
+  delete withoutDataDir.servedDataDir;
+  writeFileSync(join(fixture.root, '.ai/qa/test-env.json'), JSON.stringify(withoutDataDir));
+  const refreshed = spawnSync('/bin/sh', [up], { encoding: 'utf8', env, timeout: 20_000 });
+  assert.equal(refreshed.status, 0, refreshed.stderr);
+  assert.match(refreshed.stdout, /TEST_ENV_REUSED=0/);
+  assert.match(refreshed.stderr, /names no servedDataDir/);
+  launchedPids.add(descriptor(fixture.root).app.pid);
+  assert.ok(descriptor(fixture.root).servedDataDir);
   spawnSync('/bin/sh', [join(fixture.root, '.ai/scripts/test-env-down.sh')], { encoding: 'utf8', env, timeout: 20_000 });
 });
 

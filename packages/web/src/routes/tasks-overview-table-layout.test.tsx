@@ -100,7 +100,7 @@ describe('TasksOverview — the table', () => {
     expect(onToggleColumn).not.toHaveBeenCalled()
   })
 
-  it('renders one row per run, in the sidebar order (Needs you, Finished, Working)', () => {
+  it('renders one row per run, in the sidebar order (Needs you, Working, Finished)', () => {
     renderOverview({
       runs: [
         run({ id: 'done1', title: 'Old done', createdAt: ago(3 * 3_600_000) }),
@@ -111,7 +111,7 @@ describe('TasksOverview — the table', () => {
     const ids = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
       el.getAttribute('data-run-id')
     )
-    expect(ids).toEqual(['rev1', 'done1', 'run1'])
+    expect(ids).toEqual(['rev1', 'run1', 'done1'])
   })
 
   it('names the full resource figures in the compact desktop columns', () => {
@@ -582,7 +582,7 @@ describe('TasksOverview — pinned tasks (#935)', () => {
     const order = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
       el.getAttribute('data-run-id'),
     )
-    expect(order).toEqual(['waiting', 'kept', 'newer', 'running'])
+    expect(order).toEqual(['waiting', 'running', 'kept', 'newer'])
   })
 
   it('toggles from the row and from the card, reporting the state asked for', () => {
@@ -909,7 +909,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
       el.getAttribute('data-run-id')
     )
     expect(rowIds).toEqual([])
-    expect(cardIds).toEqual(['rev1', 'done1', 'q1'])
+    expect(cardIds).toEqual(['rev1', 'q1', 'done1'])
   })
 
   it('packs a card with the pill, the meta row and the age', () => {

@@ -1493,6 +1493,7 @@ jobs:
           path: ${{ runner.temp }}/squeal-parts-browser
 
       - name: Export Squeal results
+        id: export
         run: |
           set -- "$RUNNER_TEMP"/squeal-parts/squeal-parts-shard-*
           for suite in package scripts; do
@@ -1511,6 +1512,8 @@ jobs:
               rm -f "$RUNNER_TEMP/squeal-results.json.gz"
               echo "::warning::Squeal export with browser parts wrote no file; retrying without browser parts."
               squeal ci export --parts "$@" --out "$RUNNER_TEMP/squeal-results.json.gz"
+            else
+              echo browser=true >> "$GITHUB_OUTPUT"
             fi
           else
             squeal ci export --parts "$@" --out "$RUNNER_TEMP/squeal-results.json.gz"
@@ -1531,6 +1534,14 @@ jobs:
           path: ${{ runner.temp }}/squeal-results.json.gz
           if-no-files-found: error
           retention-days: 3
+
+      # An export with all eight browser parts must hold every browser spec. Each one it left out
+      # gets an error annotation and a summary line by name; the step never fails the job, so the
+      # publish still runs (hearsay-tools/squawk#4768).
+      - name: Check browser specs in the Squeal export
+        if: steps.results.outputs.exists == 'true' && steps.export.outputs.browser == 'true'
+        continue-on-error: true
+        run: node .github/scripts/squeal-e2e-coverage.cjs "$RUNNER_TEMP/squeal-results.json.gz"
 
   # The only job with contents: write. It runs no repository code: no install, build or
   # package script; `squeal ci publish` runs git and reads squeal.config.json.

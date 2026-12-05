@@ -92,11 +92,11 @@ test('the CLI describes the inputs for test-env-up.sh and refuses a malformed fi
   assert.equal(spawnSync(process.execPath, [module], { encoding: 'utf8' }).status, 2);
 });
 
-// Squeal's side of the split: the descriptor is a runtime file for browser specs, and the inputs
-// are declared, so a restart re-keys nothing and an input change re-keys every browser spec.
+// Squeal's side of the split: the descriptor and the two test-home files HomeStore reads are runtime
+// files for browser specs (hearsay-tools/squawk#4768), and the inputs are declared, so a restart re-keys nothing and an input change re-keys every browser spec.
 test('squeal.config.json ignores the descriptor for browser specs and declares the inputs', () => {
   const config = JSON.parse(readFileSync(join(repoRoot, 'squeal.config.json'), 'utf8'));
-  assert.deepEqual(config.runtimeFiles, [{ project: 'e2e', tests: config.checks.find((check) => check.name === 'browser').tests, paths: ['.ai/qa/test-env.json'] }]);
+  assert.deepEqual(config.runtimeFiles, [{ project: 'e2e', tests: config.checks.find((check) => check.name === 'browser').tests, paths: ['.ai/qa/test-env.json', '.ai/qa/cez-home/config/.migrating', '.ai/qa/cez-home/config/install.json'] }]);
   const e2eInputs = config.inputs['packages/web/e2e/*.e2e.ts'] ?? [];
   for (const declared of [TEST_ENV_INPUTS, '.ai/scripts/test-env-inputs.mjs', '.ai/scripts/test-env-up.sh']) {
     assert.ok(e2eInputs.includes(declared), `${declared} must be a declared browser-spec input`);

@@ -289,11 +289,22 @@ function withBackgroundTask(state: ClaudeUiMapperState, item: UiToolItem, taskId
 function mapTaskStarted(msg: Record<string, unknown>, state: ClaudeUiMapperState): ClaudeUiMapping {
   const toolUseId = str(msg.tool_use_id);
   if (toolUseId === undefined) return { events: [], state: withForkedCommandStart(msg, state) };
-  const open = state.openTools.get(toolUseId);
-  if (msg.is_backgrounded !== true || !open || !isRootTask(open) || open.background) return { events: [], state };
+  const stored = state.openTools.get(toolUseId);
+  if (!stored) return { events: [], state };
+  const open = forkedSkillItem(stored);
+  if (msg.is_backgrounded !== true || !isRootTask(open) || open.background) {
+    if (open === stored) return { events: [], state };
+    return { events: [{ type: 'item.updated', item: open }], state: { ...state, openTools: new Map(state.openTools).set(open.id, open) } };
+  }
   const item: UiToolItem = { ...open, background: true };
   const next = withBackgroundTask(state, item, str(msg.task_id));
   return { events: [{ type: 'item.updated', item }], state: { ...next, openTools: new Map(state.openTools).set(item.id, item) } };
+}
+
+/** A `Skill` call is a subagent only when its skill forks one (`context: fork`): Claude then reports
+ *  `task_started` for the call. Any other `Skill` call loads text into the session and stays `other`. */
+function forkedSkillItem(item: UiToolItem): UiToolItem {
+  return item.name === 'Skill' && item.toolKind !== 'task' ? { ...item, toolKind: 'task' } : item;
 }
 
 /** The spawn acknowledgement's `agentId`, or undefined when the result is not an async launch. */

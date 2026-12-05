@@ -564,6 +564,13 @@ describe('the phone Git screen', () => {
     await waitFor(() => expect(q('[data-slot="repo-header"]')).not.toBeNull())
     expect(q('[data-slot="git-screen"]')).toBeNull()
     expect(q('[data-slot="git-back"]')).not.toBeNull()
+    // Back to Git opens the page on the shell's own top padding and lines up with the title: the
+    // row takes back the tap box's slack and adds no padding of its own (hearsay-tools/squawk#4915).
+    const row = q('[data-slot="git-back-row"]')!
+    expect(row.parentElement?.getAttribute('data-slot')).toBe('page-shell-frame')
+    expect(row.parentElement?.firstElementChild).toBe(row)
+    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['-mt-3', 'md:hidden']))
+    expect(row.className).not.toMatch(/(^|\s)(p[xt]-|pt-|px-)/)
   })
 
   it('desktop /git is Recently on main, ?view=repo or not, without the phone chrome', async () => {
@@ -595,6 +602,13 @@ describe('the suspended lazy Git routes (routes.tsx fallbacks)', () => {
   it.each(['/git/commits', '/git/commits/abc1234', '/git/not-landed', '/git/cleanup', '/git/branches', '/git/changes', '/git?view=repo'])('%s offers Back to Git while its chunk loads', (entry) => {
     renderFallback(entry)
     expect(q('[data-slot="git-back"]')?.getAttribute('href')).toBe('/git')
+  })
+
+  it('keeps the whole Back to Git tap box inside the flush loading surface (no pull-up margin)', () => {
+    renderFallback('/git/branches')
+    const row = q('[data-slot="git-back-row"]')!
+    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['px-4', 'pt-2']))
+    expect(row.className).not.toContain('-mt-')
   })
 
   it('the bare /git index never links to itself', () => {

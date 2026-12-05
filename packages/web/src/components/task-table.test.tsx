@@ -118,9 +118,8 @@ describe('TaskTable', () => {
     const headers = [...container.querySelectorAll('[role="columnheader"]')].map((el) => el.textContent)
     expect(headers).toEqual(['Task', 'Runner', 'Workflow', 'Branch', 'Changes', 'Started'])
     expect(screen.getByText('feat/unified-task-table')).toBeTruthy()
-    // Folding the Usage column keeps per-row telemetry and actions reachable from the Task cell.
-    fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Unify task lists' }))
-    expect(screen.getByText('Task telemetry')).toBeTruthy()
+    // An unchecked Usage column hides the row's Usage control; it does not move into the Task cell.
+    expect(screen.queryByRole('button', { name: 'Usage and telemetry for Unify task lists' })).toBeNull()
   })
 
   it('preserves horizontal scrolling with a computed minimum table width when Runner and Branch are expanded', () => {

@@ -29,6 +29,20 @@
       "kind": "tool",
       "id": "toolu_skill_fork_01",
       "name": "Skill",
+      "toolKind": "other",
+      "title": "Skill: fxfork",
+      "status": "running",
+      "input": {
+        "skill": "fxfork"
+      }
+    }
+  },
+  {
+    "type": "item.updated",
+    "item": {
+      "kind": "tool",
+      "id": "toolu_skill_fork_01",
+      "name": "Skill",
       "toolKind": "task",
       "title": "Skill: fxfork",
       "status": "running",

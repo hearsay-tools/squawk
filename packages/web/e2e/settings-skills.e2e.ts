@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
-import { AgentBrowser, readTestEnv, servedRoot } from './agent-browser'
+import { AgentBrowser, readTestEnv } from './agent-browser'
+import { servedRoot } from './served-project'
 import { refreshMockSkills, writeMockSkills } from './runner-skills-fixture'
 import { clickInView } from './visual-ready'
 

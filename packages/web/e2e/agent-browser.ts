@@ -28,7 +28,7 @@ import { addLiveTopicWatch, clearLiveTopicWatches, type LiveTopicWatch, liveTopi
  */
 
 const repoRoot = resolve(import.meta.dirname, '../../..')
-const descriptorPath = resolve(repoRoot, '.ai/qa/test-env.json')
+export const descriptorPath = resolve(repoRoot, '.ai/qa/test-env.json')
 /**
  * The empty Git config a spec-owned server reads as `GIT_CONFIG_GLOBAL`: the file the shared test
  * env already writes (`.ai/scripts/test-env-up.sh`), at one stable path, so a run leaves nothing
@@ -152,6 +152,8 @@ type EnvDescriptor = {
   baseUrl: string
   /** The project the shared server serves: an isolated clone, never this checkout. */
   servedRoot?: string
+  /** The served project's write root (project-paths.ts), resolved at boot. */
+  servedDataDir?: string
   browser: {
     installed: boolean
     command: string
@@ -201,20 +203,6 @@ export function browserSpawnPlan(
  *  from other settings than the tracked test-env.inputs.json (hearsay-tools/cezarion#1977). */
 export function readTestEnv(): EnvDescriptor {
   return readTestEnvDescriptor(repoRoot) as EnvDescriptor
-}
-
-/**
- * The root of the project the shared server serves — where a spec seeds skills, workflows and
- * `.ai/cezar` state the server should read. test-env-up.sh serves an isolated clone of the
- * checkout, so a path derived from this file's location reaches a directory the server never
- * reads (and, in the main checkout, the live cockpit's own data dir).
- */
-export function servedRoot(): string {
-  const { servedRoot: root } = readTestEnv()
-  if (!root) {
-    throw new Error(`cezar e2e: ${descriptorPath} names no servedRoot. Re-run .ai/scripts/test-env-up.sh --force.`)
-  }
-  return root
 }
 
 /**
