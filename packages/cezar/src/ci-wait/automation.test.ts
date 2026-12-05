@@ -65,7 +65,7 @@ describe('automation session capability', () => {
   });
   it('omits the tool and refuses calls before validation with HSQ_AUTOMATIONS=0', async () => {
     vi.stubEnv('HSQ_AUTOMATIONS', '0');
-    expect(squawkToolNames()).not.toContain('cezar_automation');
+    expect(squawkToolNames()).not.toContain('squawk_automation');
     const { session, automation } = await fixture();
     expect(await callAutomation(null, session.env)).toMatchObject({ code: 'automations_off' });
     expect(automation).not.toHaveBeenCalled();

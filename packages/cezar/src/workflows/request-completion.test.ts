@@ -109,7 +109,7 @@ describe('root request completion without a live session', () => {
     const sender = await parent(); const recipient = rootTask();
     const request = obligation(sender.id, recipient.id);
     store.commitConversation(sender.id, { messages: [request], outcomes: [] });
-    const wait = manager.registerWorkerListWait(sender.id, { requestIds: [request.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const wait = manager.registerWorkerListWait(sender.id, { requestIds: [request.id], timeoutSeconds: 600 }, 'squawk_wait');
     const terminalPasses: string[] = [];
     const reconcile = manager.reconcileWorkerWaits.bind(manager);
     const observer = vi.spyOn(manager, 'reconcileWorkerWaits').mockImplementation(id => {
@@ -191,9 +191,9 @@ describe('root request completion without a live session', () => {
     expect(refusal.message).toContain('hsq message conversation <sender>');
     expect(refusal.message.length).toBeLessThanOrEqual(4096);
     expect(squawkDoneAnswerSchema.safeParse({ ok: false, code: refusal.code, message: refusal.message }).success).toBe(true);
-    // The first cezar_done is refused with the request list; a second one in the same completion
+    // The first squawk_done is refused with the request list; a second one in the same completion
     // cycle finishes without replying, and every request settles.
-    expect(manager.sendMessage(recipient.id, [{ type: 'text', text: `${toolCall('cezar_done', {})} ${toolCall('cezar_done', {})}` }])).toBe(true);
+    expect(manager.sendMessage(recipient.id, [{ type: 'text', text: `${toolCall('squawk_done', {})} ${toolCall('squawk_done', {})}` }])).toBe(true);
     await until(() => store.getRun(recipient.id)?.status === 'done' && !manager.isActive(recipient.id));
     expect(store.eventLog.readEvents(recipient.id).some(event => event.type === 'text' && String(event.text).includes('requests_unanswered'))).toBe(true);
     for (const [index, sender] of senders.entries()) {

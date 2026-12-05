@@ -28,7 +28,7 @@ const run = (status: RunStatus, extra: Partial<ApiRun> = {}): ApiRun => ({
 })
 
 const ciEntry = (extra: Partial<CiEntry> = {}): CiEntry => ({
-  id: '00000000-0000-4000-8000-000000000474', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+  id: '00000000-0000-4000-8000-000000000474', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
   generation: 'session-1', turnId: 'turn-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true,
   prUrl: 'https://github.com/owner/repo/pull/474', repository: 'owner/repo', prNumber: 474,
   headSha: '123456789abcdef', registeredAt: '2026-10-20T12:00:00.000Z',
@@ -36,7 +36,7 @@ const ciEntry = (extra: Partial<CiEntry> = {}): CiEntry => ({
 })
 
 const timerEntry = (extra: Partial<TimerEntry> = {}): TimerEntry => ({
-  id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+  id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
   turnId: 'turn-1', seconds: 300, registeredAt: '2026-10-20T12:00:00.000Z',
   deadline: '2026-10-20T12:15:00.000Z', phase: WAIT_PHASE.open, ...extra,
 })

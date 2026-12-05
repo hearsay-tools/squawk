@@ -208,7 +208,7 @@ describe('an external plain-JS runner plugin in <config>/plugins/', { timeout: 2
     // reached its CLI.
     expect(result.stdout).toContain(`runner: ${RUNNER}`);
     expect(result.stdout).toContain(`external runner reply: account=${account}`);
-    expect(result.stdout).toContain('→ cezar_done');
+    expect(result.stdout).toContain('→ squawk_done');
     expect(result.stdout).toContain('run review');
 
     const run = lastRun();

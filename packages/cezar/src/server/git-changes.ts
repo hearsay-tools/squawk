@@ -261,11 +261,11 @@ export async function collectChanges(
       },
     );
 
-    const nameStatus = await runGit(['diff', '--name-status', '-z', '-M', base]);
+    const nameStatus = await runGit(['diff', '--no-ext-diff', '--no-textconv', '--name-status', '-z', '-M', base]);
     if (!nameStatus.ok) return { ok: false, error: gitReason(nameStatus, 'git diff failed') };
-    const numstat = await runGit(['diff', '--numstat', '-z', '-M', base]);
+    const numstat = await runGit(['diff', '--no-ext-diff', '--no-textconv', '--numstat', '-z', '-M', base]);
     if (!numstat.ok) return { ok: false, error: gitReason(numstat, 'git diff failed') };
-    const patchOut = await runGit(['diff', '--patch', '-M', '--no-color', base]);
+    const patchOut = await runGit(['diff', '--no-ext-diff', '--no-textconv', '--patch', '-M', '--no-color', base]);
     if (!patchOut.ok) return { ok: false, error: gitReason(patchOut, 'git diff failed') };
 
     return {

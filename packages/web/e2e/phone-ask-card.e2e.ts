@@ -58,7 +58,7 @@ function transcript(runId: string, sessionId: string, ask: Record<string, unknow
   lines.push({ type: 'ask.requested', stepId: 'task', requestId: `ask-${runId}`, ...card })
   const askSeq = lines.length
   return {
-    // The record's open wait carries the card, as a live `cezar_ask` wait does: a question waits.
+    // The record's open wait carries the card, as a live `squawk_ask` wait does: a question waits.
     wait: { askSeq, ...card },
     ndjson: lines.map((line, index) => JSON.stringify({ ...line, seq: index + 1, ts: new Date(Date.parse(now) + index * 10).toISOString(), runId })).join('\n') + '\n',
   }

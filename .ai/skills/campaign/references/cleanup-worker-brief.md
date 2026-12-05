@@ -76,7 +76,7 @@ Before the PR, in this order:
    names the branch, the head SHA from git rev-parse HEAD and the base. It
    names the PR when one exists; else it says that none exists yet. It says
    to read commits with git show and never check out, to change no file, and
-   to send the full report to its parent and then call cezar_done.
+   to send the full report to its parent and then call squawk_done.
    Do not edit the worktree while the round runs. Register worker wait <id>
    and end your turn. One round has a total time limit of one hour, counted
    from the spawn; the limit is this brief's rule, not a Squawk timeout.
@@ -139,7 +139,7 @@ check that your change caused, repeat the checks and push. Report a red check
 you did not cause and wait. Fix in-scope review threads; answer the others with
 a reason. Rebase onto origin/main only when the coordinator says so, then push
 with --force-with-lease. When the required checks are green and no thread is
-open, send the same progress message and finish the worker with cezar_done.
+open, send the same progress message and finish the worker with squawk_done.
 
 The coordinator owns landing, board and label changes, issue comments and
 friction posts. Do not change the PR's draft state. Put each friction
@@ -191,7 +191,7 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
 ## Kind: mutation
 
 ```text
-6. Start each measurement with the job start command that the cezar_wait
+6. Start each measurement with the job start command that the squawk_wait
    tool description names, and wait for it with a process wait; never with
    &, nohup or a background tool.
    Start the baseline measurement with --out <baseline.json>. While it runs,

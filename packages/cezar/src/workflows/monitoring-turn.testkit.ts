@@ -1,17 +1,17 @@
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 
-// hearsay-tools/cezarion#2397: a turn monitors through `cezar_wait` (a timer) or live workers, asks
-// through `cezar_ask` and finishes through `cezar_done`; the rows that only read marker lines are gone.
+// hearsay-tools/cezarion#2397: a turn monitors through `squawk_wait` (a timer) or live workers, asks
+// through `squawk_ask` and finishes through `squawk_done`; the rows that only read marker lines are gone.
 export const MONITORING_TURN_CRITERIA = [
-  { id: 'M1', scenario: 'turn-messages', name: 'a cezar_wait timer survives same-turn acknowledgement and wakes autonomously' },
-  { id: 'M2', scenario: 'turn-messages', name: 'a later prose question leaves the cezar_wait timer in place' },
+  { id: 'M1', scenario: 'turn-messages', name: 'a squawk_wait timer survives same-turn acknowledgement and wakes autonomously' },
+  { id: 'M2', scenario: 'turn-messages', name: 'a later prose question leaves the squawk_wait timer in place' },
   { id: 'M3', scenario: 'turn-messages', name: 'a review request in prose leaves monitoring with live workers in place' },
-  { id: 'M4', scenario: 'turn-messages', name: 'a later cezar_ask beats the cezar_wait timer' },
-  { id: 'M5', scenario: 'turn-messages', name: 'a later cezar_done reaches completion' },
+  { id: 'M4', scenario: 'turn-messages', name: 'a later squawk_ask beats the squawk_wait timer' },
+  { id: 'M5', scenario: 'turn-messages', name: 'a later squawk_done reaches completion' },
   { id: 'M7', scenario: 'turn-messages', name: 'idle closure preserves a question and its delivered answer clears later monitoring' },
-  { id: 'M18', scenario: 'turn-messages', name: 'a cezar_ask survives later acknowledgement with its card and answer lifecycle' },
-  { id: 'M19', scenario: 'turn-messages', name: 'a cezar_done survives later acknowledgement and reaches review' },
-  { id: 'M21', scenario: 'turn-messages', name: 'cezar_done is refused while the turn\'s question is pending' },
+  { id: 'M18', scenario: 'turn-messages', name: 'a squawk_ask survives later acknowledgement with its card and answer lifecycle' },
+  { id: 'M19', scenario: 'turn-messages', name: 'a squawk_done survives later acknowledgement and reaches review' },
+  { id: 'M21', scenario: 'turn-messages', name: 'squawk_done is refused while the turn\'s question is pending' },
 ] as const;
 export const MONITORING_ORDER_CRITERIA = [
   { id: 'M13', scenario: 'turn-messages', name: 'fresh ordinary markerless prose questions keep autonomous nudges' },

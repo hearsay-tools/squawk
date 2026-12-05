@@ -57,7 +57,7 @@ export function stepKind(step: { kind?: 'agent' | 'check' | 'plugin' | undefined
 }
 
 /**
- * Tell each chained agent step to complete its own goal before cezar_done. An earlier step’s done
+ * Tell each chained agent step to complete its own goal before squawk_done. An earlier step’s done
  * report does not complete a later step’s work. Steps share the task and handoff journal.
  */
 export function chainStepNote(steps: WorkflowStepDef[], index: number): string | undefined {
@@ -82,7 +82,7 @@ export function chainStepNote(steps: WorkflowStepDef[], index: number): string |
     );
   }
   sentences.push(
-    `Call cezar_done only once step ${position}'s own goal is achieved, not just the run's overall task.`,
+    `Call squawk_done only once step ${position}'s own goal is achieved, not just the run's overall task.`,
   );
   // hearsay-tools/cezarion#1620: the step completes only on that signal.
   if (position < total) sentences.push(`Squawk starts step ${position + 1} only after that signal; a turn that ends without it keeps step ${position} open.`);

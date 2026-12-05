@@ -52,7 +52,7 @@ describe('cez task status — the pending question', () => {
     expect(await runTaskCommand(['start', 'do the thing'], {}, io())).toBe(0);
     const id = (JSON.parse(out.at(-1)!) as { id: string }).id;
     for (const event of events) store.eventLog.appendEvent(id, { type: 'ask.requested', ...event });
-    store.commitWait(id, { id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: new Date().toISOString(), phase: WAIT_PHASE.open, turnId: 'turn-1' });
+    store.commitWait(id, { id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: new Date().toISOString(), phase: WAIT_PHASE.open, turnId: 'turn-1' });
     setRunStatus(store, id, RUN_STATUS.waiting);
     return id;
   };

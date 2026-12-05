@@ -281,7 +281,7 @@ describe('task page state restore: the Question tab (hearsay-tools/squawk#4711)'
   })
 
   it('A routed question waits: the Question tab reads the same record, so the route shows', () => {
-    // A worker whose cezar_ask was routed to its parent: its agent human wait stays open until the
+    // A worker whose squawk_ask was routed to its parent: its agent human wait stays open until the
     // parent's reply delivers the answer (`human-input-delivered`, source parent).
     const worker = {
       delegation: { role: 'worker', parentRunId: 'p1', permissions: [] },

@@ -41,7 +41,7 @@ describe('a workflow step that fails while its run holds waits', { timeout: 45_0
       { id: 'check', command: 'node -e "process.exit(0)"' },
     ] }, { runner: 'claude', task: 'Recover CI and run the remaining workflow', worktree: false });
     await until(wire.held);
-    await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr: identity.prUrl, timeout_seconds: 30 }, 'cezar_wait', toolGenerationOf(run.id));
+    await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr: identity.prUrl, timeout_seconds: 30 }, 'squawk_wait', toolGenerationOf(run.id));
     // The result resolves while the turn is held, so the failing session closes owing it, on the
     // last delivery attempt.
     store.commitOutcome(run.id, { kind: 'counted', waitDeliveryFailures: MAX_WAKE_DELIVERY_ATTEMPTS - 1 });

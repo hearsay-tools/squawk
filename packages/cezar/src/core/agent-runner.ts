@@ -244,7 +244,7 @@ export interface AgentSession {
   sendAgentMessage(content: ContentBlock[], inputIds?: readonly string[]): false | Promise<void>;
   /**
    * Drop follow-ups queued while a turn was still in flight. A turn end that
-   * surfaces a question (a `cezar_ask` card or the human gate) calls this so a
+   * surfaces a question (a `squawk_ask` card or the human gate) calls this so a
    * mid-turn `sendMessage` cannot start a new turn after the question. Backends
    * that never queue (they write or steer immediately) no-op.
    */

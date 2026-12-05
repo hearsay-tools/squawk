@@ -53,7 +53,7 @@ describe('cappedTimersBeforeFlush', () => {
 
   it.each([cap, cap + 1])('returns only resolved charging results, oldest first, at %s', spent => {
     const resolved = { phase: WAIT_PHASE.resolved, resolvedAt: '2026-11-01T00:00:00.000Z' };
-    const timer = makeTimerWait({ ...resolved, via: WAIT_VIA.cezar_wait, resolvedAt: '2026-11-01T00:00:01.000Z' });
+    const timer = makeTimerWait({ ...resolved, via: WAIT_VIA.squawk_wait, resolvedAt: '2026-11-01T00:00:01.000Z' });
     const monitoring = makeTimerWait(resolved);
     const process = makeProcessWait(resolved);
     const peer = makePeerWait(resolved);

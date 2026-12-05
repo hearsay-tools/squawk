@@ -150,7 +150,7 @@ export interface ThreadProviderAuthRequired {
 }
 
 /**
- * A dev server the agent registered with `cezar_preview_serve` (#781). One entry per port, placed at
+ * A dev server the agent registered with `squawk_preview_serve` (#781). One entry per port, placed at
  * the registration event (right after the tool call) and kept current by the later
  * `preview.server-state` events, so the card is right while the pane is closed and in history.
  */

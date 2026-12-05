@@ -30,7 +30,7 @@ it('readiness repeated done with live workers: one nudge, then a park on the re-
     const boundaries = store.eventLog.readEvents(p.id).filter(event => event.type === 'turn-end').length;
     // Deliver Squawk's own lifecycle input through the public route, without a human budget reset.
     const input = { id: randomUUID(), source: 'lifecycle' as const, parentRunId: p.id,
-      text: toolCall('cezar_done', {}), createdAt: new Date().toISOString() };
+      text: toolCall('squawk_done', {}), createdAt: new Date().toISOString() };
     store.updateRun(p.id, { agentInputs: [...store.getRun(p.id)?.agentInputs ?? [], input] });
     manager.deliverConversationInput(p.id);
     const refused = () => store.eventLog.readEvents(p.id).filter(event => event.type === 'text' && String(event.text).includes('workers_outstanding') && String(event.text).includes(`worker stop ${w.id}`));
@@ -81,7 +81,7 @@ it('readiness settled uncollected completion sends the collect refusal without t
     await collect(w.id);
     process.env.CEZ_REVIEW_GATE = '1';
     writeFileSync(join(store.getRun(p.id)!.worktreePath!, 'parent-result.txt'), 'parent result');
-    sessionOf(p.id).sendMessage([{ type: 'text', text: toolCall('cezar_done', {}) }]);
+    sessionOf(p.id).sendMessage([{ type: 'text', text: toolCall('squawk_done', {}) }]);
     await until(() => !manager.isActive(p.id));
     expect(store.getRun(p.id)?.status).toBe('review');
   });

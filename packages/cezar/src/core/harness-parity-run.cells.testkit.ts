@@ -58,8 +58,8 @@ const SERVER_FATAL_DETAIL: Readonly<Record<ServerFatalScenario, string>> = {
 };
 
 const MONITORING_PROMPT_RULES = [
-  'When the goal is fully achieved and verified and you have no question for the user, call cezar_done, then end your turn.',
-  'call cezar_wait with kind "pr" for a pull request\'s checks or its merge, or kind "timer" to re-check later, then end your turn.',
+  'When the goal is fully achieved and verified and you have no question for the user, call squawk_done, then end your turn.',
+  'call squawk_wait with kind "pr" for a pull request\'s checks or its merge, or kind "timer" to re-check later, then end your turn.',
 ];
 // Each runner's reader says where its wire carries the prompts and the system prompt.
 const recordingIn = (dir: string) => nativeRecording(join(dir, 'args'), join(dir, 'stdin'));
@@ -96,7 +96,7 @@ const monitoringContractCell = (backend: string, continued: boolean) => async ()
           await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
         }
         assertRules(systemPrompt(backend, dir), MONITORING_PROMPT_RULES);
-        expect(systemPrompt(backend, dir)).toContain('When a user decision or missing input is needed, call cezar_ask');
+        expect(systemPrompt(backend, dir)).toContain('When a user decision or missing input is needed, call squawk_ask');
       });
   });
 };

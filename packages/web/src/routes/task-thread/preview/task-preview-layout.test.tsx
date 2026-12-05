@@ -1284,7 +1284,7 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
     { name: 'no open wait', wait: null },
     { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'], askSeq: 2 } },
     { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'], askSeq: 2 } },
-    { name: 'a cezar_ask wait before its turn end shows the card', wait: { questions: card } },
+    { name: 'a squawk_ask wait before its turn end shows the card', wait: { questions: card } },
   ])('Open /tasks/:id/question; no question waits ($name): no tab, and the page goes to /tasks/:id with a replaced entry', async ({ wait }) => {
     if (wait) waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))
     renderAt('/tasks/r1/question')
@@ -1299,7 +1299,7 @@ describe('the Question tab (hearsay-tools/squawk#4711)', () => {
   it.each([
     { name: 'a monitoring-line wait', wait: { via: WAIT_VIA['monitoring-line'], askSeq: 2 } },
     { name: 'a native ask with no parsable questions', wait: { via: WAIT_VIA['native-ask'], askSeq: 2 } },
-    { name: 'a cezar_ask wait before its turn end shows the card', wait: { questions: card } },
+    { name: 'a squawk_ask wait before its turn end shows the card', wait: { questions: card } },
   ].flatMap(row => [{ ...row, sidePane: false }, { ...row, sidePane: true }]))("State restore row 'Open /tasks/:id/question; no question waits' ($name, side pane on: $sidePane): 'Loading the question…' never shows once the run has loaded", async ({ wait, sidePane: on }) => {
     rememberSidePane(on)
     waiting(makeHumanWait({ source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, ...wait }))

@@ -92,7 +92,7 @@ export interface RunnerMock {
   readonly defaultApprovalEcho?: string;
   /** The env var the runner reads to locate its binary; a test points it at the mock script. */
   readonly binEnv: string;
-  /** Every human ask wire this runner exposes; cezar_ask when it has no native one. */
+  /** Every human ask wire this runner exposes; squawk_ask when it has no native one. */
   readonly askResumeCases: readonly { kind: string; scenario: 'ask-resume'; answer: string; header?: string }[];
   /**
    * Scenario name -> the prompt text this runner's mock answers it with. The names are the parity

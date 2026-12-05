@@ -33,7 +33,7 @@ it('keeps close metadata for a refused done and clears only the accepted boundar
   transitionTurnBoundary(state, { kind: 'turn-end', phase: 'record-done', session, done: false, request: { summary: 'summary' }, keepClose: true });
   const close = state.boundary.doneClose;
   expect(state.boundary.doneAtBoundary).toBeUndefined();
-  expect(close).toEqual({ via: 'cezar_done', summary: 'summary' });
+  expect(close).toEqual({ via: 'squawk_done', summary: 'summary' });
   transitionTurnBoundary(state, { kind: 'turn-end', phase: 'retain-done', session });
   expect(state.boundary.doneAtBoundary).toBe(session);
   transitionTurnBoundary(state, { kind: 'turn-end', phase: 'drop-done', session });

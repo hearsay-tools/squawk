@@ -62,7 +62,7 @@ export async function invokeDoneTool(input: unknown) {
   return formatDoneTool(await callSquawkDone(input));
 }
 export function formatDoneTool(answer: Awaited<ReturnType<typeof callSquawkDone>>) {
-  const hint = !answer.ok ? 'Not finished. Do what the message says, then call cezar_done again.'
+  const hint = !answer.ok ? 'Not finished. Do what the message says, then call squawk_done again.'
     : answer.completes === 'step' ? `Accepted. End your turn; Squawk completes this step at its end and starts "${answer.next_step}".`
     : `Accepted. End your turn; Squawk finishes the task at its end.`;
   return { content: [{ type: 'text' as const, text: `${JSON.stringify(answer)}\n${hint}` }], isError: !answer.ok, details: answer };

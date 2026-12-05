@@ -50,7 +50,7 @@ export function sentRequestInstructions(requests: ConversationMessage[]): string
 export function incomingRequestInstructions(requests: ConversationMessage[]): string {
   const shown = requests.slice(0, 40);
   const omitted = requests.length - shown.length;
-  return `Requests are unanswered: ${shown.map(request => `${request.id} from ${request.senderRunId}`).join(', ')}. ${omitted ? `${omitted} more incoming requests omitted. ` : ''}Reply to each (a short refusal counts), or call cezar_done again to finish without replying. ${commandText('Read history with `cez message conversation <sender>`.')}`;
+  return `Requests are unanswered: ${shown.map(request => `${request.id} from ${request.senderRunId}`).join(', ')}. ${omitted ? `${omitted} more incoming requests omitted. ` : ''}Reply to each (a short refusal counts), or call squawk_done again to finish without replying. ${commandText('Read history with `cez message conversation <sender>`.')}`;
 }
 
 export const conversationsOpenRequestsObligation: CompletionObligationDefinition = {

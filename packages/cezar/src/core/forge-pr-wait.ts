@@ -1,6 +1,6 @@
 /**
  * The PR wait part of a forge definition (spec 2026-11-28-forge-plugin-seam § The forge definition,
- * hearsay-tools/squawk#4474). `cezar_wait` with `kind: "pr"` reads a pull request through these
+ * hearsay-tools/squawk#4474). `squawk_wait` with `kind: "pr"` reads a pull request through these
  * optional members. A forge without one of them gets the default that `ci-wait/pr-wait-port.ts`
  * names, or a refusal for the wait mode that needs it.
  */

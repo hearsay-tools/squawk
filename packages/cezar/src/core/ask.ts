@@ -6,7 +6,7 @@ import type { UiAskQuestion } from './ui-events.ts';
  * fallback ("AskUserQuestion isn't available…"). See the spec
  * `.ai/specs/2026-07-18-askuser-across-runners.md`.
  *
- * An agent raises it with the `cezar_ask` lifecycle tool; Codex and OpenCode
+ * An agent raises it with the `squawk_ask` lifecycle tool; Codex and OpenCode
  * native questions map onto the same shape (`parseAskRequest`). The shape is
  * modeled 1:1 on Claude Code's built-in `AskUserQuestion` (1–4 questions, 2–4
  * options each, `header` ≤12 chars, unique question texts and unique option

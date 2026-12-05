@@ -42,7 +42,7 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
     } finally { f.close(); }
   });
 
-  it('routes a sub-worker cezar_ask to its supervising worker (not the family root) and lets that worker answer', async () => {
+  it('routes a sub-worker squawk_ask to its supervising worker (not the family root) and lets that worker answer', async () => {
     const { p, service, callerFor, close } = await delegatingParent({ task: 'mock:hold', permissions: ['spawn', 'wait', 'steer'] });
     try {
       await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -58,7 +58,7 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
         delegation: { ...wDelegation, permissions: workerOperationSchema.options, spawnGrant: { kinds: ['shared'], live: 1 } },
       }]);
 
-      // Worker W supervises a shared sub-worker C that calls cezar_ask (no supervisor_is_worker refusal).
+      // Worker W supervises a shared sub-worker C that calls squawk_ask (no supervisor_is_worker refusal).
       const wCaller = callerFor(w.id);
       const c = await worker(w.id, 'mock:cezar-ask');
       manager.enqueueOwnedRun(c.id);
@@ -151,12 +151,12 @@ describe('E5 S5 supervised question matrix and pre-E5 compatibility (hearsay-too
         return { askSeq, legacyId };
       };
 
-      // Case A: answered directly by the operator -> closes RequestOutcome and unblocks cezar_done.
+      // Case A: answered directly by the operator -> closes RequestOutcome and unblocks squawk_done.
       const a = legacyAsk('A or B');
       expect(manager.sendMessage(w.id, [{ type: 'text', text: 'mock:agent-echo Operator chose A' }])).toBe(true);
       await until(() => eventsOf(w.id, 'human-input-delivered').some(e => e.askSeq === a.askSeq));
       expect(conversationOf(p.id)?.outcomes).toContainEqual(expect.objectContaining({ requestId: a.legacyId, status: 'completed-without-reply' }));
-      // cezar_done no longer refuses with worker_questions or requests_unanswered for a.legacyId.
+      // squawk_done no longer refuses with worker_questions or requests_unanswered for a.legacyId.
       const doneAnswer = await manager.squawkToolHandlers(p.id, toolGenerationOf(p.id)).finishTurn({}, new AbortController().signal);
       expect(doneAnswer.ok === false && doneAnswer.code).toBe('workers_outstanding');
 

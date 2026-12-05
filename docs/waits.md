@@ -1,6 +1,6 @@
 # Waiting for PR checks, merges and timers
 
-An agent waits on something outside its turn with `cezar_wait`. With `kind: "pr"` and
+An agent waits on something outside its turn with `squawk_wait`. With `kind: "pr"` and
 a PR URL in `pr`, Squawk watches the PR outside the model: its checks
 (`until: "checks"`, the default), its eventual merge (`until: "merge"`), or a merge
 the agent has requested (`until: "merge_or_blocked"`). The last target wakes when
@@ -24,7 +24,7 @@ forge serves is refused with `unsupported_host`. `until: "merge"` works on every
 one that reports merge progress; a forge without them refuses the wait with
 `unsupported_host` and names itself. A forge read that fails is retried inside the
 deadline. Tool startup itself makes no forge request. With **Monitoring
-wake-up** turned off in **Settings → Resources**, `cezar_wait` refuses a timer
+wake-up** turned off in **Settings → Resources**, `squawk_wait` refuses a timer
 (`timers_disabled`); once the automatic-wake budget of 40 is spent, it refuses one
 with `wake_budget_spent`, and a run with nothing else to wait on waits for you. The
 budget is kept on the task, so a cockpit restart keeps it; a message from you or a
@@ -67,20 +67,20 @@ it cannot resolve those conflicts. With `until: "checks"`, GitHub often runs no
 workflows on a conflicting PR, so such a wait usually ends as `no_checks` or at its
 deadline. A checks wait and a merge wait on the same PR are two waits.
 
-The agent asks you with `cezar_ask`, a card of one to four questions in the ask
+The agent asks you with `squawk_ask`, a card of one to four questions in the ask
 format. A question with two to four options shows them as choices; a question without
 options is open, and the card shows a text box for your answer. The task reads Needs
-you once the turn ends, and your next message answers it. `cezar_wait` takes PR, task, request,
-process and timer waits only (`kind: "task"` waits on supervised workers or peer tasks with `ids`, `mode` and `for`), and points an agent that asks it for a human wait to `cezar_ask`. External clients wait on tasks through the server-held `POST /api/v1/p/:projectId/runs/wait` route (`for`: `attention` and/or `settled`; `mode`: `one`, `any` or `all`), which evaluates targets with the same `matchTaskWait` rules. A run
+you once the turn ends, and your next message answers it. `squawk_wait` takes PR, task, request,
+process and timer waits only (`kind: "task"` waits on supervised workers or peer tasks with `ids`, `mode` and `for`), and points an agent that asks it for a human wait to `squawk_ask`. External clients wait on tasks through the server-held `POST /api/v1/p/:projectId/runs/wait` route (`for`: `attention` and/or `settled`; `mode`: `one`, `any` or `all`), which evaluates targets with the same `matchTaskWait` rules. A run
 has one question to you at a time, and the agent cannot cancel it once you have seen
 it. A native question opens the same kind of wait. When the work is
-done and verified, the agent calls `cezar_done` (an optional `summary`), and the task
+done and verified, the agent calls `squawk_done` (an optional `summary`), and the task
 finishes at the end of that turn: its open waits are cancelled and the summary is
-written as a note. In a workflow step that is not the last, `cezar_done` finishes that step
-and Squawk starts the next one. `cezar_done` refuses while owned workers are live or uncollected,
+written as a note. In a workflow step that is not the last, `squawk_done` finishes that step
+and Squawk starts the next one. `squawk_done` refuses while owned workers are live or uncollected,
 a worker question is unanswered or a question to you is still pending, and says what to do first. It
 also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
-A result or a progress message that arrives after an accepted `cezar_done` is delivered first, and the
+A result or a progress message that arrives after an accepted `squawk_done` is delivered first, and the
 task finishes when that turn ends, without spending the automatic-wake budget. A message from you, a
 new request from another task, a failed result, or a wait or question the agent opens withdraws the
 done, and the agent must call it again. An
@@ -91,7 +91,7 @@ with no question to you.
 
 A run can have several waits open at once, up to 16. Each answer carries the
 wait's id, its absolute deadline and the list of waits still open, and
-`cezar_cancel_wait` closes one by its id. The agent ends its turn to wait, with no
+`squawk_cancel_wait` closes one by its id. The agent ends its turn to wait, with no
 marker required. The run is then `waiting`, and the pill reads **waiting for CI**,
 **waiting for merge** or **monitoring** rather than Needs you. The header lists every open wait: **Waiting
 for CI — owner/repo#N** or **Waiting for merge — owner/repo#N** with a PR link and the deadline, or **Next automatic check**
@@ -133,7 +133,7 @@ queued waits retain their original deadline. Results are bounded
 observations, not merge approval or evidence that every expected workflow appeared.
 The agent still decides its next action; CI success never completes the task or
 accepts review. A wait ends only when its own result arrives, its deadline passes,
-or someone cancels it: the agent with `cezar_cancel_wait`, or Squawk when the task
+or someone cancels it: the agent with `squawk_cancel_wait`, or Squawk when the task
 is stopped, finished, cancelled or deleted. A human message wakes the agent without
 closing any wait, and every delivered turn ends with a list of the waits still open.
 CI never answers a pending human question. If the agent's session fails or closes while a
@@ -145,7 +145,7 @@ observation after an ambiguous delivery checkpoint, identified by its stable
 lifecycle input ID.
 
 The deprecated `cezar_wait_for_ci` tool was removed (hearsay-tools/cezarion#1236):
-call `cezar_wait` with `kind: "pr"` instead. `kind: "ci"` itself was replaced by
+call `squawk_wait` with `kind: "pr"` instead. `kind: "ci"` itself was replaced by
 `kind: "pr"` (hearsay-tools/cezarion#1425) and is refused with a message that names
 the new spelling.
 

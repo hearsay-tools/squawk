@@ -61,15 +61,15 @@ export async function pump() {
 }
 export async function openWait(id: string, request: SquawkWaitRequestInput): Promise<TimedWait> {
   const tools = manager.squawkToolHandlers(id, toolGenerationOf(id));
-  const registered = await tools.registerWait(request, 'cezar_wait', new AbortController().signal);
+  const registered = await tools.registerWait(request, 'squawk_wait', new AbortController().signal);
   if (!('wait' in registered)) throw Error('registration refused');
   return timed(registered.wait);
 }
-/** A Claude run parked on the timers its first turn registered through `cezar_wait`, in order.
+/** A Claude run parked on the timers its first turn registered through `squawk_wait`, in order.
  *  Nothing human is open, so a baseline turn's no-wait nudge never interferes (hearsay-tools/cezarion#1234).
  *  Live sessions only: a scheduler continuation quotes the task, and the mock would call the tools again. */
 export async function parkedOnTimers<const T extends readonly { seconds: number; note: string }[]>(...timers: T) {
-  const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: timers.map(timer => toolCall('cezar_wait', { kind: WAIT_KIND.timer, ...timer })).join(' '), runner: 'claude' });
+  const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: timers.map(timer => toolCall('squawk_wait', { kind: WAIT_KIND.timer, ...timer })).join(' '), runner: 'claude' });
   await until(() => store.getRun(run.id)?.status === 'waiting' && store.getRun(run.id)?.waits?.length === timers.length);
   const waits = timers.map(timer => structuredClone(store.getRun(run.id)!.waits!.find(wait => wait.kind === 'timer' && wait.note === timer.note)!)) as { [K in keyof T]: Wait };
   return { run, waits };
@@ -84,7 +84,7 @@ export const prompted = (runner: string, text: string) => ciNativeMessages(runne
 export const label = (id: string) => deriveAttention(store.getRun(id)!).label;
 export const answered = (id: string, askSeq: number) => store.eventLog.readEvents(id).some(event => event.type === 'human-input-delivered' && event.askSeq === askSeq);
 export const flushMicrotasks = async () => { for (let n = 0; n < 5; n++) await Promise.resolve(); };
-export const FOOTER_END = 'Call cezar_cancel_wait for any you no longer need.';
+export const FOOTER_END = 'Call squawk_cancel_wait for any you no longer need.';
 export const notes = (id: string, text: string) => store.eventLog.readEvents(id).filter(event => event.type === 'note' && String(event.message).includes(text));
 
 /** A portable question parked beside an open CI wait registered during its turn. */

@@ -156,7 +156,7 @@ function singleRunnerCells(): void {
   // delivered, the same input undelivered again (a replay) is not a fresh wake.
   it('a delivered wait\'s lifecycle input is never owed again', async () => {
     nativeWire(runner);
-    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'reowed' }), runner });
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'reowed' }), runner });
     await until(() => parkedOn(run.id, waitOfKind(run.id, 'timer')));
     const timer = waitOfKind(run.id, 'timer')!;
     fireTimer(timer.id);
@@ -187,7 +187,7 @@ function singleRunnerCells(): void {
   it('a blocked done with an open wait parks on that wait without a nudge', async () => {
     const p = await workerParent(runner);
     const turns = turnEnds(p.id);
-    const timerThen = (prompt: string) => expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u20 timer' })} ${prompt}` }])).toBe(true);
+    const timerThen = (prompt: string) => expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u20 timer' })} ${prompt}` }])).toBe(true);
     const w = await blockedDone(p.id, () => blockingWorker(p.id), timerThen);
     await until(() => turnEnds(p.id) > turns && parkedOn(p.id, waitOfKind(p.id, 'timer')));
     const refusal = liveRefusal(w);
@@ -199,10 +199,10 @@ function singleRunnerCells(): void {
     expect(agentWaits(p.id)).toEqual([expect.objectContaining({ kind: WAIT_KIND.timer, phase: WAIT_PHASE.open })]);
   });
 
-  // hearsay-tools/cezarion#1301: only an accepted cezar_done in the nudge's reply turn takes the
-  // second step. A cezar_done refused mid-turn is no done: the turn ended with no wait.
+  // hearsay-tools/cezarion#1301: only an accepted squawk_done in the nudge's reply turn takes the
+  // second step. A squawk_done refused mid-turn is no done: the turn ended with no wait.
   it('a tool-refused done in the nudge\'s reply turn takes the no-wait rule', async () => {
-    process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('cezar_done', {})} ${thenSay('I will collect it next.')}`;
+    process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('I will collect it next.')}`;
     const p = await workerParent(runner);
     // Uncollected only: with live workers the ordinary rule would open the implicit re-check timer.
     const w = await blockedDone(p.id, () => blockingWorker(p.id, { uncollected: true }));

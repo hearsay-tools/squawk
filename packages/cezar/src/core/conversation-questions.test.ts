@@ -4,7 +4,7 @@ import { questionAnswerInputId, questionNoticeId } from '../workflows/run/worker
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
 
-// E5 S5 on every real runner wire: the supervised task's ask (native or cezar_ask) sends a
+// E5 S5 on every real runner wire: the supervised task's ask (native or squawk_ask) sends a
 // `source: 'lifecycle'` inbox notice to its supervisor with no conversation ledger write,
 // and the supervisor's answer through `answerPendingQuestion` answers it through the answer seam.
 for (const backend of BUILT_IN_RUNNER_IDS) {

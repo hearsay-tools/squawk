@@ -148,7 +148,7 @@ export function settlementGroups(cells: SettlementCells) {
     },
 
     // Squawk's own tools are covered where they run: the Codex U1 row of workflows/waits-parity parks only
-    // when the mock's MCP tool gate lets cezar_wait through unasked.
+    // when the mock's MCP tool gate lets squawk_wait through unasked.
     mcp(r: HarnessRegistrar) {
       const { describeRunners, runners, it } = r;
       describeRunners('mcp', 'MCP tool approval routing (hearsay-tools/cezarion#1294)', () => {

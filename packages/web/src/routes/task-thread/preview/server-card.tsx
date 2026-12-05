@@ -75,7 +75,7 @@ export function PreviewServerCard({
       <div className="mb-2 flex items-center justify-between gap-2 text-xs text-soft-foreground">
         <span className="flex min-w-0 items-center gap-1.5 font-mono">
           <ServerIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">cezar_preview_serve</span>
+          <span className="truncate">squawk_preview_serve</span>
         </span>
         {unavailable ? <span>worktree removed</span> : registered ? <span>{withAgo(registered)}</span> : null}
       </div>

@@ -242,7 +242,7 @@ export interface ForgeProjectClient extends ForgeProjectClientOptional {
 
 /**
  * What `SquawkPluginApi.registerForge` takes. One object serves every project of its forge. The
- * optional PR wait members (`ForgePrWaitMethods`) serve `cezar_wait` with `kind: "pr"`.
+ * optional PR wait members (`ForgePrWaitMethods`) serve `squawk_wait` with `kind: "pr"`.
  */
 export interface ForgeDefinition extends ForgePrWaitMethods {
   /** Forge id, such as `github`. Health `forge.kind` and the project list's `forge` carry it. */

@@ -37,7 +37,7 @@ export function summaryOf(run: RunRecord): RunSummary {
  *  hearsay-tools/cezarion#1236). `askSeq` marks a question the user already sees. */
 export function openHumanWait(askSeq?: number): HumanWaitEntry {
   return {
-    id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+    id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
     registeredAt: '2026-09-16T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
     ...(askSeq === undefined ? {} : { askSeq }),
   }

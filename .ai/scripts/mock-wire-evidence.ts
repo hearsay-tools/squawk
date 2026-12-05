@@ -51,7 +51,7 @@ function prompt(scenario: string, runner: string, park: string): string {
   if (scenario === 'resume-cezar-done') return `${runner === 'codex' ? 'mock:native-codex-ask' : runner === 'opencode' ? 'mock:ask' : 'mock:cezar-ask'} mock:resume-cezar-done`;
   if (scenario === 'subagent-after-park') return `mock:subagent-after-park parity-release=${park}`;
   if (scenario === 'provider-error') return runner === 'claude' ? 'mock:auth-error' : 'mock:provider-error';
-  if (scenario === 'cezar-tool') return `mock:cezar-tool cezar_done ${Buffer.from('{}').toString('base64')}`;
+  if (scenario === 'cezar-tool') return `mock:cezar-tool squawk_done ${Buffer.from('{}').toString('base64')}`;
     return `mock:${scenario}`;
 }
 
@@ -252,7 +252,7 @@ async function recordRecipe(runner: string, scenario: string) {
       cwd, userPrompt: prompt(scenario, runner, join(cwd, 'park')), toolGrant: { kind: 'unset' },
       sessionId: PINNED_SESSION_ID, timeoutMs: 0,
       // The real tool transport returns a stable unavailable receipt without a controller.
-      squawkTools: { name: 'cezar_ci_evidence', command: process.execPath, args: [fileURLToPath(new URL('../../packages/cezar/scripts/mock-wire-tools.mjs', import.meta.url))] },
+      squawkTools: { name: 'squawk_00000000000000000000000000000001', command: process.execPath, args: [fileURLToPath(new URL('../../packages/cezar/scripts/mock-wire-tools.mjs', import.meta.url))] },
       env: { CEZ_MOCK_WIRE_FILE: file, CEZ_MOCK_NOTES: '0', CEZ_MOCK_RELEASE_FILE: join(cwd, 'release'),
         CEZ_MOCK_STEER_MS: '2000',
         CEZ_MOCK_STEER_LINES: scenario === 'steer-tool' ? '1' : '0',

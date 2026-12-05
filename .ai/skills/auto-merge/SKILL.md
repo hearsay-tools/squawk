@@ -98,7 +98,7 @@ and any entry you did not arm, the owner's included, stays as the owner left it.
 
 A push refused with `GH006` (`queued for merging cannot be updated`) means the
 owner queued the PR. Do not dequeue it and do not push again. A worker sends the
-fix to its parent as a request. A root task asks the owner through `cezar_ask`,
+fix to its parent as a request. A root task asks the owner through `squawk_ask`,
 or lands the fix as a follow-up PR.
 
 ## Labeled PRs

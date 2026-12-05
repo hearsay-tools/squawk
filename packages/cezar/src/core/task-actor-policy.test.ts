@@ -1,6 +1,7 @@
 // real-clock: exercises real loopback HTTP fetch, git worktrees, and holdTaskWait timers
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
+import { runHistoryPageSchema } from '@open-mercato/cezar-contract/events';
+import { changesPayloadSchema } from '@open-mercato/cezar-contract/repo';
 import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
 import {
   taskResultAcknowledgeResponseSchema,
@@ -266,10 +269,8 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       ['POST', `/api/v1/runs/${child.id}/remove-worktree`],
       ['POST', `/api/v1/runs/${child.id}/worker-destroy`],
       ['GET', '/api/v1/run-summaries/archived'],
-      ['GET', `/api/v1/runs/${child.id}/history`],
       ['GET', `/api/v1/runs/${child.id}/handoff`],
       ['GET', `/api/v1/runs/${child.id}/images/a.png`],
-      ['GET', `/api/v1/runs/${child.id}/changes`],
       ['GET', `/api/v1/runs/${child.id}/commits`],
       ['GET', `/api/v1/runs/${child.id}/commit/abc1234`],
       ['GET', `/api/v1/runs/${child.id}/file-link`],
@@ -399,7 +400,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
 
     // Unrelated and absent targets uniformly answer 403 denied_scope across all read endpoints.
     for (const target of [unrelated.id, randomUUID()]) {
-      for (const suffix of ['', '/history-context', '/result', '/summary', '/diff']) {
+      for (const suffix of ['', '/history', '/history-context', '/result', '/summary', '/diff', '/changes']) {
         const res = await harness.request('GET', `/api/v1/runs/${target}${suffix}`);
         expect(res.status, `GET /runs/${target}${suffix}`).toBe(403);
         expect(await res.json()).toMatchObject({ code: 'denied_scope' });
@@ -407,10 +408,59 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     }
 
     // Own child reads succeed and never trigger orphaned execution settlement; active child acknowledge does.
+    const ws = ownedWorkspace(child.delegation!.role === 'worker' ? child.delegation!.workspace : (() => { throw new Error('worker'); })());
+    const diffSecret = 'sqk_secret_ack_diff_token_1234567890abcdef1234';
+    harness.store.redaction.registerSessionSecret(diffSecret);
+    writeFileSync(join(ws.path, 'diff-check.txt'), `hello\n${diffSecret}\n`);
+    harness.store.eventLog.appendEvent(child.id, { type: 'text', text: 'first assistant update' });
+    harness.store.eventLog.appendEvent(child.id, { type: 'tool-call', tool: 'Bash', input: { command: 'ls' } });
+    harness.store.eventLog.appendEvent(child.id, { type: 'tool-result', result: 'diff-check.txt' });
     const settleSpy = vi.spyOn(harness.manager, 'settleOrphanedWorkerExecution');
     expect((await harness.request('GET', `/api/v1/runs/${child.id}`)).status).toBe(200);
+    const historyRes = await harness.request('GET', `/api/v1/runs/${child.id}/history`);
+    expect(historyRes.status).toBe(200);
+    const historyPage = runHistoryPageSchema.parse(await historyRes.json());
+    expect(historyPage.events.map(e => e.type)).toEqual(expect.arrayContaining(['text', 'tool-call', 'tool-result']));
+    const selfHistory = await harness.request('GET', `/api/v1/runs/${harness.parent.id}/history`);
+    expect(selfHistory.status).toBe(403);
+    expect(await selfHistory.json()).toMatchObject({ code: 'denied_scope' });
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/history-context`)).status).toBe(200);
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/diff`)).status).toBe(200);
+    // Structured /changes ignores external diff helpers configured in the repo.
+    execFileSync('git', ['-C', harness.root, 'config', 'diff.external', 'false']);
+    try {
+      const changesRes = await harness.request('GET', `/api/v1/runs/${child.id}/changes`);
+      expect(changesRes.status).toBe(200);
+      expect(changesPayloadSchema.parse(await changesRes.json())).toMatchObject({
+        files: [expect.objectContaining({ path: 'diff-check.txt', status: 'added', adds: 2, dels: 0 })],
+      });
+    } finally {
+      execFileSync('git', ['-C', harness.root, 'config', '--unset', 'diff.external']);
+    }
+    // Self-target and caller without the 'diff' or 'inspect' right are denied 403 denied_scope.
+    const selfChanges = await harness.request('GET', `/api/v1/runs/${harness.parent.id}/changes`);
+    expect(selfChanges.status).toBe(403);
+    expect(await selfChanges.json()).toMatchObject({ code: 'denied_scope' });
+    const sharedChild = await harness.spawnChild({ workspace: 'shared', baseline: 'parent-head' });
+    const sharedChanges = await harness.request('GET', `/api/v1/runs/${sharedChild.id}/changes`);
+    expect(sharedChanges.status).toBe(409);
+    expect(await sharedChanges.json()).toMatchObject({ code: 'unavailable_diff' });
+    const savedParentDelegation = harness.store.getRun(harness.parent.id)!.delegation!;
+    if (savedParentDelegation.role === 'root') {
+      harness.store.updateRun(harness.parent.id, {
+        delegation: { ...savedParentDelegation, permissions: savedParentDelegation.permissions.filter(p => p !== 'diff' && p !== 'inspect') },
+      });
+      try {
+        const noDiffRight = await harness.request('GET', `/api/v1/runs/${child.id}/changes`);
+        expect(noDiffRight.status).toBe(403);
+        expect(await noDiffRight.json()).toMatchObject({ code: 'denied_scope' });
+        const noInspectRight = await harness.request('GET', `/api/v1/runs/${child.id}/history`);
+        expect(noInspectRight.status).toBe(403);
+        expect(await noInspectRight.json()).toMatchObject({ code: 'denied_scope' });
+      } finally {
+        harness.store.updateRun(harness.parent.id, { delegation: savedParentDelegation });
+      }
+    }
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/result`)).status).toBe(200);
     expect(settleSpy).not.toHaveBeenCalled();
     const activeAck = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge`);
@@ -421,6 +471,25 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
 
     // Settle child with a final text event: GET /result stays strictly read-only.
     harness.store.eventLog.appendEvent(child.id, { type: 'text', text: 'line1\nline2\nline3' });
+    // If execution proof completes mid-collection, POST /result/acknowledge refuses stale commit (409).
+    const preGen = harness.store.taskExecutions.commitTaskExecutionStart(child.id, { subject: 'worker' });
+    setRunStatus(harness.store, child.id, RUN_STATUS.done);
+    const activeRaceSpy = vi.spyOn(harness.manager, 'isActive').mockReturnValue(true);
+    const origReadEvents = harness.store.eventLog.readEventsAsync.bind(harness.store.eventLog);
+    const raceSpy = vi.spyOn(harness.store.eventLog, 'readEventsAsync').mockImplementationOnce(async (runId) => {
+      expect(harness.store.taskExecutions.commitWorkerExecutionComplete(child.id, preGen)).toBe(true);
+      return origReadEvents(runId);
+    });
+    try {
+      const racedAck = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge`);
+      expect(racedAck.status).toBe(409);
+      expect(await racedAck.json()).toMatchObject({ code: 'incompatible_state' });
+      expect(harness.store.getRun(harness.parent.id)?.workerAcknowledgements).toBeUndefined();
+    } finally {
+      raceSpy.mockRestore();
+      activeRaceSpy.mockRestore();
+      settleSpy.mockClear();
+    }
     harness.settleChild(child.id);
 
     const summaryRes = await harness.request('GET', `/api/v1/runs/${child.id}/summary?offset=1&limit=2`);
@@ -447,9 +516,17 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(taskResultAcknowledgeResponseSchema.parse(await ack1.json())).toMatchObject({ acknowledged: true, result: { settled: true } });
     expect(harness.store.getRun(harness.parent.id)?.workerAcknowledgements?.some(a => a.workerId === child.id)).toBe(true);
 
-    const ack2 = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge`);
+    const ack2 = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge?includeDiff=1&maxChars=500`);
     expect(ack2.status).toBe(200);
-    expect(taskResultAcknowledgeResponseSchema.parse(await ack2.json())).toMatchObject({ acknowledged: true, result: { settled: true } });
+    const ack2Body = taskResultAcknowledgeResponseSchema.parse(await ack2.json());
+    expect(ack2Body).toMatchObject({
+      acknowledged: true,
+      result: { settled: true, diff: { state: 'available', patch: expect.stringContaining('diff-check.txt') } },
+    });
+    const ack2Patch = ack2Body.result.diff.state === 'available' ? ack2Body.result.diff.patch : undefined;
+    expect(ack2Patch).toBeDefined();
+    expect(ack2Patch).not.toContain(diffSecret);
+    expect(ack2Patch).toBe(harness.store.workerResults.readWorkerResultDiff(harness.parent.id, child.id));
 
     // Operator caller on cockpit app is denied POST /result/acknowledge (403).
     const cockpit = createApp({
@@ -473,6 +550,12 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const retainedRes = await harness.request('GET', `/api/v1/runs/${child.id}/result`);
     expect(retainedRes.status).toBe(200);
     expect(taskResultSchema.parse(await retainedRes.json())).toMatchObject({ taskId: child.id, source: 'stored', settled: true });
+    const retainedAckDiff = await harness.request('POST', `/api/v1/runs/${child.id}/result/acknowledge?includeDiff=1&maxChars=200`);
+    expect(retainedAckDiff.status).toBe(200);
+    expect(taskResultAcknowledgeResponseSchema.parse(await retainedAckDiff.json())).toMatchObject({
+      acknowledged: true,
+      result: { taskId: child.id, source: 'stored', settled: true, diff: { state: 'available', patch: expect.stringContaining('diff-check.txt') } },
+    });
   });
 
   it('handles steer, askSeq answer (including during Finish pending), same-runner continue, and cancel', async () => {

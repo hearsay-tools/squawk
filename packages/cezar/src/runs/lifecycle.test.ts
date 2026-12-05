@@ -235,7 +235,7 @@ describe('RunLifecycle', () => {
     const timerWait = makeTimerWait({ id: '00000000-0000-4000-8000-000000000003' });
     const pluginWait = {
       id: '00000000-0000-4000-8000-000000000004', kind: WAIT_KIND.plugin, pluginKind: 'custom',
-      source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: NOW,
+      source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: NOW,
       phase: WAIT_PHASE.open, turnId: 'turn-1', summary: 'waiting', payload: {},
     };
     const waitingTimer = makeRunRecord({ status: RUN_STATUS.waiting, waits: [timerWait] });
@@ -250,7 +250,7 @@ describe('RunLifecycle', () => {
     const plainWaiting = makeRunRecord({ status: RUN_STATUS.waiting, waits: [] });
     const askedWaiting = {
       ...plainWaiting,
-      waits: [makeHumanWait({ id: '00000000-0000-4000-8000-000000000005', via: WAIT_VIA.cezar_ask })],
+      waits: [makeHumanWait({ id: '00000000-0000-4000-8000-000000000005', via: WAIT_VIA.squawk_ask })],
     };
     publishRunWrite(lifecycle, askedWaiting, snapshotRun(plainWaiting));
     expect(attentionEvents).toHaveLength(3);

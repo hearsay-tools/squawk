@@ -190,7 +190,7 @@ describe('tone vocabulary', () => {
  *  deadline-less completion wait. */
 const workerEntry = (over: Record<string, unknown> = {}) => {
   const base = {
-    id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    id: '00000000-0000-4000-8000-0000000000e1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-09-05T00:00:00.000Z', deadline: '2026-09-06T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
     timeoutSeconds: 600,
   }
@@ -278,13 +278,13 @@ it('reads a queued parent with a resolved worker wait by whether its question is
  *  `summaryOf` keeps the record's `waits` and adds no `waitingOn`, the shape of a full or
  *  stream-patched record, which is what the cockpit derives attention from outside lists. */
 const openCi = () => ({
-  kind: WAIT_KIND.pr, id: '00000000-0000-4000-8000-0000000000c1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+  kind: WAIT_KIND.pr, id: '00000000-0000-4000-8000-0000000000c1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
   registeredAt: '2026-10-17T15:10:00.000Z', deadline: '2026-10-17T15:40:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
   prUrl: 'https://github.com/o/r/pull/12', repository: 'o/r', prNumber: 12, headSha: 'a'.repeat(40),
   generation: 'gen-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true,
 })
 const openTimer = () => ({
-  kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+  kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
   registeredAt: '2026-10-17T15:00:00.000Z', deadline: '2026-10-17T15:05:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
   seconds: 300,
 })

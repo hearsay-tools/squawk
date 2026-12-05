@@ -402,7 +402,7 @@ export class RunManager {
 
   /**
    * hearsay-tools/cezarion#1465: the project's automation service behind
-   * `cezar_automation`, `cezar_schedule_task` and `cezar_scheduled_tasks`, set by `startServer` beside the cockpit
+   * `squawk_automation`, `squawk_schedule_task` and `squawk_scheduled_tasks`, set by `startServer` beside the cockpit
    * address. Headless `cez run` never sets it, so the tools answer `unavailable` there. The
    * boot manager recovers runs before the server sets it, and a lazy project's manager recovers
    * before its context is announced: a resumed session can call a tool in that window. With a
@@ -625,13 +625,13 @@ export class RunManager {
   finishBlockedReason(runId: string): string | undefined { return completionGateReads.finishBlockedReason(this.#context, this.#modules.completionGateHost, runId); }
 
   registerWorkerWait(parentId: string, request: WorkerWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerWorkerWait(parentId, request); }
-  registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-worker-wait'): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }
+  registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'squawk_wait' | 'cez-worker-wait'): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }
   registerRequestWait(runId: string, request: RequestWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerRequestWait(runId, request); }
-  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait'): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerPeerWait(runId, request, via); }
+  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'squawk_wait' | 'cez-message-wait'): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerPeerWait(runId, request, via); }
   registerTaskWait(
     runId: string,
     request: { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: Array<'attention' | 'settled' | 'message'>; timeoutSeconds: number },
-    via: 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait' = 'cez-worker-wait',
+    via: 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait' = 'cez-worker-wait',
     expectedRelation?: 'supervised' | 'peer',
   ): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerTaskWait(runId, request, via, expectedRelation); }
   cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
@@ -670,7 +670,7 @@ export class RunManager {
   }
 
   /**
-   * `cez worker cancel-wait`: cancels a worker wait in the list, as `cezar_cancel_wait` does, and
+   * `cez worker cancel-wait`: cancels a worker wait in the list, as `squawk_cancel_wait` does, and
    * answers the legacy `WorkerWait` shape (hearsay-tools/cezarion#1235). A cancelled wait wakes
    * nothing. A resolved wait is owed: it is returned as its `wake-pending` receipt and arrives with
    * the next wake. A settled one returns its receipt; an unknown id is `incompatible_state`.

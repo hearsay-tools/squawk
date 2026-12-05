@@ -48,7 +48,7 @@ describe('supervisor park and hold notices (hearsay-tools/squawk#4780)', () => {
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     kind: 'request', text: 'check', createdAt: '2026-10-20T12:13:00.000Z', requestHash: 'hash', state: 'accepted', ...fields,
   } as ConversationMessage);
-  const waitBase = { source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-20T12:13:00.000Z', deadline: '2026-10-20T12:23:00.000Z', phase: WAIT_PHASE.open };
+  const waitBase = { source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: '2026-10-20T12:13:00.000Z', deadline: '2026-10-20T12:23:00.000Z', phase: WAIT_PHASE.open };
   const workerWait = (fields: Record<string, unknown>): Wait => ({ id: randomUUID(), kind: WAIT_KIND.task, ...waitBase, relation: 'supervised', for: ['settled'], mode: 'any', revisions: [], outcomes: [], ...fields } as unknown as Wait);
   const requestWait = (fields: Record<string, unknown>): Wait => ({ id: randomUUID(), kind: WAIT_KIND.request, ...waitBase, requestOutcomes: [], ...fields } as unknown as Wait);
 

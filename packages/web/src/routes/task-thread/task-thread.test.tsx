@@ -2092,7 +2092,7 @@ describe('the composer action row (#281)', () => {
   it('a failed run holding wait results offers Stop in the slot, and Stop posts the cancel', async () => {
     const sent = renderThread(run('failed', {
       waits: [{
-        id: '00000000-0000-4000-8000-0000000000e2', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+        id: '00000000-0000-4000-8000-0000000000e2', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
         turnId: 'turn-1', seconds: 60, registeredAt: '2026-07-14T12:00:00.000Z',
         deadline: '2026-07-14T12:01:00.000Z', resolvedAt: '2026-07-14T12:01:00.000Z', phase: WAIT_PHASE.resolved,
       }],

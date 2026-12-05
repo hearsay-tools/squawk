@@ -11,7 +11,7 @@ import { squawkServerInstructions, squawkTools } from './tools.ts';
 export async function createCiMcpServer(env: NodeJS.ProcessEnv = process.env): Promise<Server> {
   const catalog = productEnv('TOOL_SOCKET', env) ? await remoteSquawkTools(env) : { tools: squawkTools(env), instructions: squawkServerInstructions(env) };
   const tools = catalog.tools;
-  const server = new Server({ name: 'cezar-ci', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: catalog.instructions });
+  const server = new Server({ name: 'squawk-session', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: catalog.instructions });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools.map(tool => tool.definition) }));
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const tool = tools.find(candidate => candidate.definition.name === request.params.name);

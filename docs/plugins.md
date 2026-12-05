@@ -113,7 +113,7 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
   `readPullRequest`, `mergedPullRequests` and `open({ repoRoot, remote })`. `open` returns the
   project client: `detect`, `webUrl`, `createPullRequest` and `pullRequestComments`. With these
   Squawk opens a draft PR (it pushes the branch itself, then calls `createPullRequest`), shows PR
-  links, state and comments, archives a task family on merge, and serves `cezar_wait` with
+  links, state and comments, archives a task family on merge, and serves `squawk_wait` with
   `until: "merge"`.
 - **Optional members.** Every other member adds one ability, such as `readChecks` for
   `until: "checks"`, `mergeProgress` for `until: "merge_or_blocked"`, or `mergePR` for auto-merge.

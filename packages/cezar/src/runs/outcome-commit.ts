@@ -46,7 +46,7 @@ export type RunOutcome =
   | { kind: 'charged'; automaticWakes: number }
   /** The failed wake-delivery count; `undefined` clears it. */
   | { kind: 'counted'; waitDeliveryFailures: number | undefined }
-  /** An accepted `cezar_done` (ADR 0064, hearsay-tools/squawk#2587): only `recordDoneAccepted` in
+  /** An accepted `squawk_done` (ADR 0064, hearsay-tools/squawk#2587): only `recordDoneAccepted` in
    *  `workflows/run/run-finish.ts` stages it. It replaces an earlier record. */
   | { kind: 'done-accepted'; done: NonNullable<RunRecord['doneAccepted']> }
   /** The accepted done's one free delivery turn is spent: later deliveries charge as wakes do.

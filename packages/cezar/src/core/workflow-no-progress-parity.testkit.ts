@@ -62,7 +62,7 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
     });
     // N2: each native progress event re-arms the deadline, and only a re-arm moves the
     // controlled clock, 300 ms at a time. The turn outlives several deadlines through its
-    // progress alone, while the silent cezar_done call that ends it (an MCP server start,
+    // progress alone, while the silent squawk_done call that ends it (an MCP server start,
     // no native frame) spends no controlled time. The other rows exercise expiry only after
     // their native readiness signal.
     let advancing = false;

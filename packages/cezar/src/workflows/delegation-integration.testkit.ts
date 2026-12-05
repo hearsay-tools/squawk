@@ -101,10 +101,10 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
     return JSON.parse(readFileSync(path, 'utf8')) as { text: string; cwd: string; backend: string };
   }
 
-  /** The answer the wire's cezar_done got in that turn. */
+  /** The answer the wire's squawk_done got in that turn. */
   async function done(id: string, turn: number) {
     const path = join(control, `${id}.${turn}.done.json`);
-    await until(() => existsSync(path), `wire calls cezar_done in ${id} turn ${turn}`);
+    await until(() => existsSync(path), `wire calls squawk_done in ${id} turn ${turn}`);
     return JSON.parse(readFileSync(path, 'utf8')) as { ok: boolean; code?: string; message: string };
   }
 
@@ -183,7 +183,7 @@ if (group === 'reviewed-integration') {
     expect(environments.get(b)?.CEZ_DELEGATION_TOKEN).not.toBe(environments.get(a)?.CEZ_DELEGATION_TOKEN);
 
     reply(p.id, 1, { text: 'Attempted completion before observing workers', done: true });
-    // hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2397: cezar_done answers the blocked done
+    // hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2397: squawk_done answers the blocked done
     // with the refusal itself, and Squawk opens no wait for it.
     const refusal = await done(p.id, 1);
     expect(refusal).toMatchObject({ ok: false, code: 'workers_outstanding' });

@@ -15,9 +15,12 @@ describe('cez task', () => {
   const { io, run, last, start, worker, withWebhook } = ctx;
 
   describe('send', () => {
-    it.each([[[]], [['--resume']], [['--notify']]])('refuses agent input before discovery with %j', async (flags) => {
-      expect(await runTaskCommand(['send', 'target', 'hello', ...flags], { CEZ_TASK_ID: 'sender' }, io())).toBe(64);
-      expect(last()).toMatchObject({ code: 'invalid_input', error: expect.stringContaining('human input'), next: expect.stringContaining(("cez message progress").replace("cez", productIdentity().command)) });
+    // E6 S2 (hearsay-tools/squawk#4806): inside a task, `hsq task send` binds to the session
+    // credential instead of refusing unconditionally, and fails closed without one (never calling
+    // cockpit discovery). Outside-a-task empty `CEZ_TASK_ID` behavior below is preserved.
+    it.each([[[]], [['--resume']], [['--notify']]])('fails closed without a session token inside a task for %j', async (flags) => {
+      expect(await runTaskCommand(['send', 'target', 'hello', ...flags], { CEZ_TASK_ID: 'sender' }, io())).toBe(2);
+      expect(last()).toMatchObject({ code: 'unauthenticated' });
       expect(ctx.discoveries).toBe(0);
     });
 

@@ -17,7 +17,7 @@ it('owns a frozen completion record without freezing the runner', () => {
   const wire = session();
   const group = state.boundary;
   transitionTurnBoundary(state, { kind: 'turn-end', phase: 'record-done', session: wire, done: true, request: { summary: 'done' }, keepClose: true });
-  expect(group.doneClose).toEqual({ via: 'cezar_done', summary: 'done' });
+  expect(group.doneClose).toEqual({ via: 'squawk_done', summary: 'done' });
   expect(Object.isFrozen(group.doneClose)).toBe(true);
   expect(Object.isFrozen(wire)).toBe(false);
   expect(state.boundary).toBe(group);

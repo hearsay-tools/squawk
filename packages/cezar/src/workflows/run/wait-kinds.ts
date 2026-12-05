@@ -40,9 +40,9 @@ export type WaitKindSpec = {
 
 /** What a monitoring timer (Claude's `ScheduleWakeup`, or a saved monitoring-line timer) says when it fires. */
 export const MONITORING_WAKE_NUDGE =
-  'Re-check the downstream work you were monitoring. Continue toward the task goal. When the goal is complete and verified, call cezar_done. If the watched work is still pending, call cezar_wait again. If you need the user, call cezar_ask.';
+  'Re-check the downstream work you were monitoring. Continue toward the task goal. When the goal is complete and verified, call squawk_done. If the watched work is still pending, call squawk_wait again. If you need the user, call squawk_ask.';
 
-export const ENDS_WAITS = ['cezar_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
+export const ENDS_WAITS = ['squawk_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
 
 type RegistrationRequest = {
   timer: Extract<SquawkWaitRequest, { kind: 'timer' }>;
@@ -51,12 +51,12 @@ type RegistrationRequest = {
 /** `handler`: the registered row's own `registerRequest` serves the request. */
 type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; task: 'handler'; request: 'handler'; human: 'none'; subagent: 'none'; plugin: 'none' };
 
-/** A task wait the CLI or `cezar_wait` names. */
+/** A task wait the CLI or `squawk_wait` names. */
 export type TaskListRequest = { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number };
-/** A request wait the CLI or `cezar_wait` names. */
+/** A request wait the CLI or `squawk_wait` names. */
 export type RequestListRequest = { requestIds: string[]; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number };
-type TaskListVia = 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait';
-type RequestListVia = 'cezar_wait' | 'cez-worker-wait';
+type TaskListVia = 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
+type RequestListVia = 'squawk_wait' | 'cez-worker-wait';
 
 export type TaskWaitEntryRequest = {
   ids: string[];
@@ -100,7 +100,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   chargesWake: K extends 'process' | 'task' | 'subagent' ? (wait: Wait) => boolean : boolean;
   /** The result ends the wait without what the agent waited for: a failed, cancelled or timed-out
    *  check, process, task, request or subagent. Such a result withdraws an accepted
-   *  `cezar_done`; a success keeps it (hearsay-tools/squawk#2587). A human wait has no such
+   *  `squawk_done`; a success keeps it (hearsay-tools/squawk#2587). A human wait has no such
    *  result: the user's answer is a human message. */
   failedResult: (wait: Wait) => boolean;
   refusesSpentBudget: boolean;
@@ -118,7 +118,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   task: {
     completionEntry: (turnId: string, ids: string[], revisions: { taskId: string; revision: number }[]) => TaskWaitEntry;
     duplicateTask: typeof identicalTaskWait;
-    /** `cezar_wait` kind `task`, `hsq worker wait`, and `hsq message wait --peer`. */
+    /** `squawk_wait` kind `task`, `hsq worker wait`, and `hsq message wait --peer`. */
     registerTask: (port: WaitRegistryPort, runId: string, request: TaskListRequest, via: TaskListVia, registration?: RegistrationIdentity, expectedRelation?: TaskWaitRelation) => DeadlinedTaskWaitEntry;
     /** Squawk's own wait on the live supervised workers that block a done. */
     registerCompletion: (port: WaitRegistryPort, runId: string, workerIds: string[]) => TaskWaitEntry | undefined;
@@ -128,7 +128,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   request: {
     completionEntry: (turnId: string, requestIds: string[]) => RequestWaitEntry;
     duplicateRequest: typeof identicalRequestWait;
-    /** `hsq message wait --request` and `cezar_wait` kind `request`. */
+    /** `hsq message wait --request` and `squawk_wait` kind `request`. */
     registerList: (port: WaitRegistryPort, runId: string, request: RequestListRequest, via: RequestListVia, registration?: RegistrationIdentity) => DeadlinedRequestWaitEntry;
     /** Squawk's own wait on the open requests that block a done. */
     registerCompletion: (port: WaitRegistryPort, runId: string, requestIds: string[]) => RequestWaitEntry | undefined;
@@ -368,7 +368,7 @@ export function waitRequestRow(kind: string) {
 }
 
 function askWaitEntry(turnId: string): HumanWaitEntry {
-  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'cezar_ask', registeredAt: new Date().toISOString(), phase: 'open', turnId };
+  return { id: randomUUID(), kind: 'human', source: 'agent', via: 'squawk_ask', registeredAt: new Date().toISOString(), phase: 'open', turnId };
 }
 
 function humanAliasEntry(source: 'agent' | 'cezar', via: WaitVia, turnId: string, card: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined): HumanWaitEntry {
@@ -479,8 +479,8 @@ export function openWaitsFooter(waits: readonly Wait[]): string | undefined {
   const cancellable = open.some((wait) => !waitPolicyForWait(wait).userAnswers);
   const kinds = Object.values(WAIT_KINDS).flatMap(row => row.footerKinds).sort((a, b) => a.order - b.order).map(kind => kind.text);
   const kindList = `${kinds.slice(0, -2).join(', ')} or ${kinds.at(-2)} wait or ${kinds.at(-1)}`;
-  const close = !asked ? 'Call cezar_cancel_wait for any you no longer need.'
-    : cancellable ? `The user's reply answers your question; call cezar_cancel_wait for any ${kindList} you no longer need.`
+  const close = !asked ? 'Call squawk_cancel_wait for any you no longer need.'
+    : cancellable ? `The user's reply answers your question; call squawk_cancel_wait for any ${kindList} you no longer need.`
     : "The user's reply answers it.";
   return `Still open: ${items.join('; ')}. ${close}`;
 }

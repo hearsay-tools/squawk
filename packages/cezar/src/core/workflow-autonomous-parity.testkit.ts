@@ -57,7 +57,7 @@ export const describeWorkflowAutonomousParity = workflowAutonomousParity({
   answerBound: backend => () => acknowledgedNudgeAnswerBound(backend),
   ackBound: (backend, exemption) => () => unacknowledgedNudgeBound(backend, { heldAck: !exemption }),
   exemption: backend => async () => {
-    // The wire's ask scenario is a cezar_ask call, which no seam answers: the turn ends with no
+    // The wire's ask scenario is a squawk_ask call, which no seam answers: the turn ends with no
     // native ask.requested. A native mid-turn ask on this wire fails the first line.
     const observed = await driveSeam(backend, 'ask');
     expect(observed.v2.some(e => e.type === 'ask.requested')).toBe(false);
@@ -93,7 +93,7 @@ export const describeWorkflowAutonomousParity = workflowAutonomousParity({
       };
       const stopObserveHumanWaits = onRunWrite(store.lifecycle, observeHumanWaits);
       onTestFinished(() => { stopObserveHumanWaits(); });
-      // A refused cezar_ask answers the agent and leaves no run event; the registry's warning is its trace.
+      // A refused squawk_ask answers the agent and leaves no run event; the registry's warning is its trace.
       const warnings = vi.spyOn(console, 'warn');
       const askRefusals = () => warnings.mock.calls.filter(([message]) => String(message).includes('wait registration refused: autonomous_run')).length;
       const startSeq = store.eventLog.readEvents(runId).length;
@@ -148,7 +148,7 @@ export const describeWorkflowAutonomousParity = workflowAutonomousParity({
         // The agent's own timer is the run's wake, so no autonomous nudge goes beside it.
         if (row.id === 'A7') expect(store.getRun(runId)?.waits?.filter(wait => wait.kind === WAIT_KIND.timer && wait.phase === WAIT_PHASE.open)).toHaveLength(1);
         if (row.id === 'A10') {
-          // The persisted question stays the pending one: the agent's own cezar_ask was refused.
+          // The persisted question stays the pending one: the agent's own squawk_ask was refused.
           expect(hasPendingAsk(store, runId)).toBe(true);
           expect(askRefusals()).toBeGreaterThanOrEqual(1);
         }

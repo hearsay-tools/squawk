@@ -223,10 +223,10 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
     const f = modules.waits.waitRegistryFixture({ supervisor: new modules.supervisor.CiWatcherSupervisor() });
     const signal = new AbortController().signal;
 
-    const checks = await f.tools().registerWait({ kind: WAIT_KIND.pr, pr: PR_URL, until: 'checks', timeout_seconds: 600 }, WAIT_VIA.cezar_wait, signal);
+    const checks = await f.tools().registerWait({ kind: WAIT_KIND.pr, pr: PR_URL, until: 'checks', timeout_seconds: 600 }, WAIT_VIA.squawk_wait, signal);
     expect(checks.answer).toMatchObject({ ok: false, code: 'unsupported_host', message: expect.stringMatching(/^Forge `ext-forge` cannot report checks/) });
 
-    const opened = await f.tools().registerWait({ kind: WAIT_KIND.pr, pr: PR_URL, until: 'merge', timeout_seconds: 600 }, WAIT_VIA.cezar_wait, signal);
+    const opened = await f.tools().registerWait({ kind: WAIT_KIND.pr, pr: PR_URL, until: 'merge', timeout_seconds: 600 }, WAIT_VIA.squawk_wait, signal);
     if (!('wait' in opened)) throw new Error(JSON.stringify(opened.answer));
     expect(opened.wait).toMatchObject({ kind: WAIT_KIND.pr, phase: WAIT_PHASE.open, prUrl: PR_URL, prNumber: 1 });
     // The first read found the PR open; the wait polls again at its interval.

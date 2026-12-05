@@ -1,6 +1,6 @@
 /**
  * Process-wide completion obligation registry (spec 2026-12-03-task-supervisor § 4.3).
- * Features and host plugins register obligations that may block `cezar_done` (and optionally
+ * Features and host plugins register obligations that may block `squawk_done` (and optionally
  * bypass on human Finish, contribute no-wait nudges, or report active obligation monitoring).
  * Register first, seal at the runtime boot boundary (`boot.ts`), then read.
  */

@@ -43,8 +43,8 @@ describe('pi default-tools extension (hearsay-tools/cezarion#1305)', () => {
   });
 
   it('adds the named built-ins to the active tools, keeping what is already active', () => {
-    const outcome = drive(BUILTINS, ['codemode', 'cezar_wait', 'read'], [{ reason: 'startup' }]);
-    expect(outcome.active).toEqual(['codemode', 'cezar_wait', 'read', 'edit', 'write', 'grep', 'find', 'bash']);
+    const outcome = drive(BUILTINS, ['codemode', 'squawk_wait', 'read'], [{ reason: 'startup' }]);
+    expect(outcome.active).toEqual(['codemode', 'squawk_wait', 'read', 'edit', 'write', 'grep', 'find', 'bash']);
   });
 
   it('runs on every session_start, so a resumed or new session gets the built-ins again', () => {

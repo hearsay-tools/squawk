@@ -562,13 +562,13 @@ describe('Session activity — status, usage and workspace (#1333)', () => {
   type CiEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'pr' }>
   type TimerEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'timer' }>
   const ciEntry: CiEntry = {
-    id: '00000000-0000-4000-8000-000000000474', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    id: '00000000-0000-4000-8000-000000000474', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     generation: 'session-1', turnId: 'turn-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true,
     prUrl: 'https://github.com/owner/repo/pull/474', repository: 'owner/repo', prNumber: 474,
     headSha: '123456789abcdef', registeredAt: at, deadline: '2026-09-06T00:30:00.000Z', phase: WAIT_PHASE.open,
   }
   const timerEntry: TimerEntry = {
-    id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     turnId: 'turn-1', seconds: 300, registeredAt: at, deadline: '2026-09-06T00:05:00.000Z', phase: WAIT_PHASE.open,
   }
   // Module-level disclosure memory is keyed by run id, so every case gets its own run.

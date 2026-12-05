@@ -93,16 +93,16 @@ it.each([
   expect(ciWaitErrorSchema.safeParse({ code: 'invented_refusal', message: 'no' }).success).toBe(false);
 });
 
-// hearsay-tools/cezarion#1234: `cezar_ask` follows `cezar_wait`, and `cezar_done` closes the lifecycle
+// hearsay-tools/cezarion#1234: `squawk_ask` follows `squawk_wait`, and `squawk_done` closes the lifecycle
 // tools, ahead of the preview tools.
-describe('cezar_done tool contract', () => {
-  it('lists cezar_ask and cezar_done with the wait tools and gives each a trigger line', () => {
+describe('squawk_done tool contract', () => {
+  it('lists squawk_ask and squawk_done with the wait tools and gives each a trigger line', () => {
     for (const env of [{}, { CEZ_PREVIEW: '1' }]) {
-      expect(squawkTools(env).map(tool => tool.definition.name).slice(0, 4)).toEqual(['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done']);
-      expect(squawkServerInstructions(env)).toContain('- cezar_done: load when the task is complete and verified.');
-      expect(squawkServerInstructions(env)).toContain('- cezar_ask: load for a user decision or missing input');
+      expect(squawkTools(env).map(tool => tool.definition.name).slice(0, 4)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
+      expect(squawkServerInstructions(env)).toContain('- squawk_done: load when the task is complete and verified.');
+      expect(squawkServerInstructions(env)).toContain('- squawk_ask: load for a user decision or missing input');
     }
-    expect(doneToolDefinition.description).toBe(`Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, your question to the user is still pending, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling cezar_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call cezar_done again when the task is complete.`);
+    expect(doneToolDefinition.description).toBe(`Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, your question to the user is still pending, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling squawk_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call squawk_done again when the task is complete.`);
     expect(doneToolDefinition.inputSchema).toMatchObject({ type: 'object', additionalProperties: false, properties: { summary: { type: 'string', maxLength: 2000 } } });
     expect(doneToolDefinition.inputSchema).not.toHaveProperty('required');
   });
@@ -120,9 +120,9 @@ describe('private preview-serve route', () => {
     return owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview });
   }
   // One connection per call, as client.ts does: see raw() in controller.test.ts (hearsay-tools/cezarion#1484).
-  function post(env: Record<string, string>, body: string, token = env.CEZ_TOOL_TOKEN!) {
+  function post(env: Record<string, string>, body: string, token = env.CEZ_TOOL_TOKEN!, toolName = 'squawk_preview_serve') {
     return new Promise<{ status: number; body: string }>((resolve, reject) => {
-      const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: '/api/v1/tools/cezar_preview_serve', method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' } }, res => {
+      const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${toolName}`, method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' } }, res => {
         let text = ''; res.on('data', chunk => text += chunk); res.on('end', () => resolve({ status: res.statusCode!, body: text }));
       }); req.on('error', reject); req.end(body);
     });
@@ -203,9 +203,24 @@ describe('private preview-serve route', () => {
     expect(unavailable.isError).toBe(true);
     expect(JSON.parse(unavailable.content[0]!.text.split('\n')[0]!)).toMatchObject({ code: 'unavailable', hint: expect.stringMatching(/Retry once/) });
   });
+
+  it('refuses every removed cezar_* tool name with 404 unknown_tool and no runtime alias', async () => {
+    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    const { env } = await session();
+    for (const removed of [
+      'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done',
+      'cezar_preview_serve', 'cezar_preview_stop',
+      'cezar_schedule_task', 'cezar_scheduled_tasks', 'cezar_automation',
+    ]) {
+      const response = await post(env, '{}', env.CEZ_TOOL_TOKEN!, removed);
+      expect(response.status, removed).toBe(404);
+      expect(JSON.parse(response.body), removed).toEqual({ code: 'unknown_tool', message: 'Unknown tool' });
+    }
+  });
 });
 
-it('cezar_wait advertises task and request fields with their bounds', () => {
+it('squawk_wait advertises task and request fields with their bounds', () => {
   const schema = waitToolDefinition.inputSchema as { properties: Record<string, any> };
   expect(schema.properties.kind.enum).toEqual(['pr', 'task', 'request', 'timer', 'process']);
   expect(schema.properties.kind.description).toMatch(/task/);
@@ -224,11 +239,11 @@ it('cezar_wait advertises task and request fields with their bounds', () => {
   expect(schema.properties.timeout_seconds.description).toMatch(/kind "task" or "request".*7200.*600/);
   expect(waitToolDefinition.description).toMatch(/kind "task"/);
   expect(waitToolDefinition.description).toMatch(/kind "request"/);
-  expect(squawkTools().find(tool => tool.definition.name === 'cezar_cancel_wait')!.definition.description).toMatch(/task/);
+  expect(squawkTools().find(tool => tool.definition.name === 'squawk_cancel_wait')!.definition.description).toMatch(/task/);
 });
 
 // hearsay-tools/cezarion#1446: the process kind, and the exit-file recipe every runner can follow.
-it('cezar_wait advertises the process fields and tells the agent how to write the exit file', () => {
+it('squawk_wait advertises the process fields and tells the agent how to write the exit file', () => {
   const schema = waitToolDefinition.inputSchema as { properties: Record<string, any> };
   expect(schema.properties.pid).toMatchObject({ type: 'integer', minimum: 2 });
   expect(schema.properties.pid.description).toMatch(/^kind "process":/);
@@ -269,7 +284,7 @@ it('advertises every cezar tool input as one flat object', () => {
     expect(definition.inputSchema.type, definition.name).toBe('object');
     for (const key of ['oneOf', 'anyOf', 'allOf']) expect(definition.inputSchema, definition.name).not.toHaveProperty(key);
   }
-  const scheduled = squawkTools({ CEZ_AUTOMATIONS: '1' }).find(tool => tool.definition.name === 'cezar_scheduled_tasks')!.definition.inputSchema;
+  const scheduled = squawkTools({ CEZ_AUTOMATIONS: '1' }).find(tool => tool.definition.name === 'squawk_scheduled_tasks')!.definition.inputSchema;
   expect((scheduled.properties as Record<string, { enum?: string[] }>).action!.enum).toEqual(['list', 'show', 'update', 'pause', 'enable', 'cancel']);
   expect(scheduled.required).toEqual(['action']);
 });
@@ -282,8 +297,8 @@ it('forwards CEZ_AUTOMATIONS including the explicit opt-out to adapters', () => 
 
 it('tells the agent when to enable a scheduled task and which ones to change', () => {
   const tools = squawkTools({ CEZ_AUTOMATIONS: '1' });
-  expect(tools.find(tool => tool.definition.name === 'cezar_schedule_task')!.definition.description).toMatch(/enable: true only when the user/);
-  expect(tools.find(tool => tool.definition.name === 'cezar_scheduled_tasks')!.definition.description).toMatch(/only the schedules the user asked you to manage/);
+  expect(tools.find(tool => tool.definition.name === 'squawk_schedule_task')!.definition.description).toMatch(/enable: true only when the user/);
+  expect(tools.find(tool => tool.definition.name === 'squawk_scheduled_tasks')!.definition.description).toMatch(/only the schedules the user asked you to manage/);
 });
 
 it('keeps legacy unavailable wait hints uncertain without an effect receipt', () => {

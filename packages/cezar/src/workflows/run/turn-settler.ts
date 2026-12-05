@@ -85,7 +85,7 @@ export class TurnSettler {
     transitionTurnBoundary(state, { kind: 'turn-end', phase: 'record-done', session: state.liveSession.session, done, request, keepClose });
   }
 
-  /** Goal achieved (agent contract, #347): the summary `cezar_done` gave as a note, the closing
+  /** Goal achieved (agent contract, #347): the summary `squawk_done` gave as a note, the closing
    *  event naming what declared it, every open wait cancelled (DONE ranks above every wait), and
    *  the session closes instead of parking, so the run completes and frees its slot. A session
    *  whose wire can raise a permission request after the turn closes through `endWhenQuiet`, so
@@ -97,7 +97,7 @@ export class TurnSettler {
     transitionTurnBoundary(state, { kind: 'done-step-consumed', phase: 'completed', session: state.liveSession.session, stepId: state.liveSession.currentStepId });
     retireDoneAccepted(this.context.store, runId, 'completed', step ? 'step complete' : 'goal achieved');
     if (close?.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: close.summary });
-    this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: step ? 'step complete — session closed' : 'goal achieved — session closed', via: close?.via ?? 'cezar_done' });
+    this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: step ? 'step complete — session closed' : 'goal achieved — session closed', via: close?.via ?? 'squawk_done' });
     this.host.waitEngine.cancelAll(runId);
     if (session?.endWhenQuiet) session.endWhenQuiet();
     else session?.end();
@@ -275,7 +275,7 @@ export class TurnSettler {
   }
 
   /** `ScheduleWakeup` and live workers open their timer before the rule reads the waits, as the
-   *  `cezar_wait` timer they alias. An autonomous nudge waiting for readiness keeps precedence, and
+   *  `squawk_wait` timer they alias. An autonomous nudge waiting for readiness keeps precedence, and
    *  Squawk's subagent wait replaces the alias: its children wake the run (hearsay-tools/cezarion#2431). */
   private openTurnTimerAlias(runId: string, state: ActiveRun, session: AgentSession | undefined, turn: SettledTurn): void {
     if (openSubagentWaitOf(this.context.store.getRun(runId))) return;
@@ -542,11 +542,11 @@ export class TurnSettler {
 /** The only writer that retires `doneAccepted` (ADR 0064, hearsay-tools/squawk#2587): `completed`
  *  when the run or its step finishes on the done; `reconsidered` when a human message, a new
  *  instruction, a failed wait result, a wait or question the agent registers, or a completion
- *  refusal withdraws it, and the agent must call `cezar_done` again. False when none was on record. */
+ *  refusal withdraws it, and the agent must call `squawk_done` again. False when none was on record. */
 export function retireDoneAccepted(store: RunLookup & RunWrites & { readonly eventLog: RunEventLog }, runId: string, as: 'completed' | 'reconsidered', reason: string): boolean {
   if (!store.getRun(runId)?.doneAccepted) return false;
   store.commitOutcome(runId, { kind: 'done-retired', as, reason }, {}, { bestEffort: true });
-  if (as === 'reconsidered') store.eventLog.appendEvent(runId, { type: 'note', message: `cezar_done withdrawn: ${reason}` });
+  if (as === 'reconsidered') store.eventLog.appendEvent(runId, { type: 'note', message: `squawk_done withdrawn: ${reason}` });
   return true;
 }
 
@@ -555,7 +555,7 @@ export function retireDoneAccepted(store: RunLookup & RunWrites & { readonly eve
 export type DoneTurnSignals = { scheduledWake?: boolean | undefined; nativeAsk?: boolean | undefined };
 
 /**
- * Whether the run's accepted `cezar_done` still holds (ADR 0064, hearsay-tools/squawk#2587): the
+ * Whether the run's accepted `squawk_done` still holds (ADR 0064, hearsay-tools/squawk#2587): the
  * one decision, made from what was recorded after the done on any path. It no longer holds after a
  * human message (its `user-message` event), an instruction among the agent inputs (a steer, an
  * inbox read, a continuation's opening input), a failed wait result, a wait or question the agent

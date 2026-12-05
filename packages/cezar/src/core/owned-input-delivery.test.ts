@@ -44,9 +44,9 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
       await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
         await waitFor(() => store.getRun(runId)?.status === 'waiting');
-        // An accepted cezar_done in the turn whose input ACK the fixture holds ('delay-owned-ack').
+        // An accepted squawk_done in the turn whose input ACK the fixture holds ('delay-owned-ack').
         const input = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId,
-          text: `delay-owned-ack ${toolCall('cezar_done', {})} ${thenSay('delay-owned-ack finished')}`, createdAt: new Date().toISOString() };
+          text: `delay-owned-ack ${toolCall('squawk_done', {})} ${thenSay('delay-owned-ack finished')}`, createdAt: new Date().toISOString() };
         const session = [...fixtureWork(manager).liveSessions][0]!;
         const turns = store.eventLog.readEvents(runId).filter(event => event.type === 'turn-end').length;
         expect(manager.steerWorker(runId, input)).toBe('queued');

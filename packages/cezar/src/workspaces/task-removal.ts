@@ -38,7 +38,7 @@ import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { WorkerTerminationBlocker } from '../workflows/run/types.ts';
 import { entryExists } from './entry-exists.ts';
 import { releaseThenRemoveOwnedWorkspace } from './owned-workspace-release.ts';
-import { checkLegacyProtection, removeLegacyOwned } from './task-removal-legacy.ts';
+import { checkLegacyProtection, legacyBranchWorkBlocker, removeLegacyOwned } from './task-removal-legacy.ts';
 import { checkedGit, workspaceGit, worktreeEntries } from './workspace-git.ts';
 import { readReceipt, receiptLocation, replaceIdentityFile } from './workspace-record.ts';
 import { headKeptByRef } from './workspace-removal.ts';
@@ -251,6 +251,30 @@ function fallbackRefusal(store: TaskRemovalStore, run: RunRecord, recordSurvives
   return run.worktreePath ? fallbackProjectWriteError(run.worktreePath) : undefined;
 }
 
+async function preCheckLegacyWork(
+  repoRoot: string,
+  target: Extract<RemovalTarget, { kind: 'legacy-owned' }>,
+  options: TaskRemovalOptions,
+  removeBranch: boolean,
+): Promise<{ error: string } | undefined> {
+  if (options.legacyRemove) return undefined;
+  if (target.path && existsSync(target.path)) {
+    const blocker = await inspectWorktreeReclaimBlocker(repoRoot, target.path).catch(() => ({ kind: 'invalid' as const }));
+    if (blocker) {
+      return {
+        error: options.mode === 'reclaim'
+          ? `Worktree cannot be reclaimed (${blocker.kind})`
+          : `Worktree has unlanded work (${blocker.kind}); pass discardWork: true to discard it`,
+      };
+    }
+  }
+  if (options.mode === 'remove' && removeBranch && target.branch) {
+    const branchBlocker = await legacyBranchWorkBlocker(repoRoot, target.branch);
+    if (branchBlocker) return { error: `${branchBlocker}; pass discardWork: true to discard it` };
+  }
+  return undefined;
+}
+
 async function preCheckWork(
   repoRoot: string,
   target: RemovalTarget,
@@ -271,10 +295,7 @@ async function preCheckWork(
     if (work) return { error: describeWork(target.owned.ownerRunId, work), work };
     return undefined;
   }
-  if (options.mode === 'reclaim' && target.kind === 'legacy-owned' && !options.legacyRemove && target.path && existsSync(target.path)) {
-    const blocker = await inspectWorktreeReclaimBlocker(repoRoot, target.path).catch(() => null);
-    if (blocker) return { error: `Worktree cannot be reclaimed (${blocker.kind})` };
-  }
+  if (target.kind === 'legacy-owned') return preCheckLegacyWork(repoRoot, target, options, removeBranch);
   return undefined;
 }
 

@@ -78,7 +78,7 @@ describe('RunManager reported cost accounting', () => {
             onEvent?.({ type: 'cost', usd });
           });
           onEvent?.({ type: 'text', text: 'Finished.' });
-          // The turn finishes through cezar_done, as an agent's does (hearsay-tools/cezarion#2397).
+          // The turn finishes through squawk_done, as an agent's does (hearsay-tools/cezarion#2397).
           await tools.get(record.id)!.finishTurn({}, new AbortController().signal);
           onEvent?.({ type: 'turn-end' });
         })());
@@ -230,7 +230,7 @@ describe('RunManager monitoring turns', () => {
 
 });
 
-describe('cezar_ask parks as waiting and emits ask.requested (#473)', () => {
+describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
   let repoRoot: string;
   let store: RunStore;
   let manager: RunManager;
@@ -282,7 +282,7 @@ describe('cezar_ask parks as waiting and emits ask.requested (#473)', () => {
       .split('\n')
       .map((l) => JSON.parse(l));
 
-  it('a cezar_ask turn-end parks the run as waiting (attention) and emits ask.requested', async () => {
+  it('a squawk_ask turn-end parks the run as waiting (attention) and emits ask.requested', async () => {
     const record = manager.startRun(SINGLE_STEP, { task: 'mock:cezar-ask which library?', worktree: false });
     currentId = record.id;
     await waitFor(record.id, (r) => r?.status === 'waiting');
@@ -296,7 +296,7 @@ describe('cezar_ask parks as waiting and emits ask.requested (#473)', () => {
     expect(questions[0]!.options).toHaveLength(2);
   }, 30_000);
 
-  it('a mid-turn follow-up does not resume past a cezar_ask park', async () => {
+  it('a mid-turn follow-up does not resume past a squawk_ask park', async () => {
     savedEnv.CEZ_OPENCODE_BIN = process.env.CEZ_OPENCODE_BIN;
     process.env.CEZ_OPENCODE_BIN = join(
       dirname(fileURLToPath(import.meta.url)),
@@ -327,7 +327,7 @@ describe('cezar_ask parks as waiting and emits ask.requested (#473)', () => {
 
   // `runContinuation`'s turn end must raise the card as `runAgentStep`'s does: AGENTS.md's standing
   // warning that a lifecycle change applied to one of them ships half a fix.
-  it('a cezar_ask on a continuation turn raises one card on the continuation step', async () => {
+  it('a squawk_ask on a continuation turn raises one card on the continuation step', async () => {
     const record = manager.startRun(SINGLE_STEP, { task: 'do the first thing', worktree: false });
     currentId = record.id;
     await waitFor(record.id, (r) => r?.status === 'waiting');

@@ -199,7 +199,7 @@ describe('TaskWebhook', () => {
     const run = optedIn();
     setRunStatus(store, run.id, RUN_STATUS.running);
     // The ask lands mid-turn, while the run still runs; the park is what enters Needs you.
-    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
+    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
     setRunStatus(store, run.id, RUN_STATUS.waiting);
     await webhook.idle();
     expect(calls.map((call) => [call.body.event, call.body.state, call.body.previousStatus])).toEqual([
@@ -215,7 +215,7 @@ describe('TaskWebhook', () => {
     setRunStatus(store, run.id, RUN_STATUS.running);
     const questions = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }];
     store.eventLog.appendEvent(run.id, { type: 'ask.requested', requestId: 'ask-1', context: '## Findings', questions });
-    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000ad', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', context: '## Findings', questions });
+    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000ad', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', context: '## Findings', questions });
     setRunStatus(store, run.id, RUN_STATUS.waiting);
     await webhook.idle();
     expect(calls.map((call) => call.body.event)).toEqual(['task.question']);
@@ -237,7 +237,7 @@ describe('TaskWebhook', () => {
     const run = optedIn();
     setRunStatus(store, run.id, RUN_STATUS.running);
     for (const ask of asks) store.eventLog.appendEvent(run.id, { type: 'ask.requested', ...ask });
-    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000ae', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
+    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000ae', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
     setRunStatus(store, run.id, RUN_STATUS.waiting);
     await webhook.idle();
     expect(calls.map((call) => call.body.event)).toEqual(['task.question']);
@@ -252,7 +252,7 @@ describe('TaskWebhook', () => {
     setRunStatus(store, run.id, RUN_STATUS.running);
     const asked = store.eventLog.appendEvent(run.id, { type: 'ask.requested', requestId: 'ask-1', context: 'ctx', questions: choice });
     store.eventLog.appendEvent(run.id, { type: 'human-input-delivered', askSeq: asked.seq, source: 'human' });
-    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000af', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
+    store.commitWait(run.id, { id: '00000000-0000-4000-8000-0000000000af', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
     setRunStatus(store, run.id, RUN_STATUS.waiting);
     await webhook.idle();
     expect(calls.map((call) => call.body.event)).toEqual(['task.question']);
@@ -324,7 +324,7 @@ describe('TaskWebhook', () => {
     const run = optedIn();
     setRunStatus(store, run.id, RUN_STATUS.running);
     const now = Date.now();
-    store.commitWait(run.id, { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    store.commitWait(run.id, { id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       registeredAt: new Date(now).toISOString(), deadline: new Date(now + 1_800_000).toISOString(), phase: WAIT_PHASE.open, turnId: 'turn-1',
       prUrl: 'https://github.com/o/r/pull/12', repository: 'o/r', prNumber: 12, headSha: 'a'.repeat(40), generation: 'gen-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true });
     setRunStatus(store, run.id, RUN_STATUS.waiting);

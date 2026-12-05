@@ -30,7 +30,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       await until(wire.held);
       const w = await worker(run.id, undefined, 'fixture');
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
       expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
       if (!('wait' in registered)) throw Error('registration refused');
       const wait = registered.wait;
@@ -48,7 +48,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     it(`${runner} U9w clean close with a worker wait open leaves the run recoverable and the next resolution delivers`, async () => {
       const { p, w } = await parentWithWorker(runner);
       const tools = manager.squawkToolHandlers(p.id, toolGenerationOf(p.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered)) throw Error('registration refused');
       const wait = registered.wait;
       sessionOf(p.id).end();
@@ -69,7 +69,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
     async function messageWakeWithoutSession(opening = 'Worker progress u14m') {
       const f = await conversingParent(runner);
       const failure = persistentWakeFailure(root, runner, { opening, unread: true });
-      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       sessionOf(f.p.id).end();
       await until(() => !manager.isActive(f.p.id));
       return { ...f, failure };
@@ -125,7 +125,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
 
     it(`${runner} U14i an idle close while a message waits for admission charges no failed delivery, and the next admission delivers it`, async () => {
       const f = await conversingParent(runner);
-      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       expect(manager.isActive(f.p.id)).toBe(true);
       // Every slot is taken: the scheduler refuses the message's wake admission.
       const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
@@ -148,11 +148,11 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
 
     it(`${runner} U14s a resolved wait waking a closed session delivers its payload directly on Turn 1 with no placeholder turn`, async () => {
       const f = await conversingParent(runner);
-      const followUp = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 7200, note: 'after-u14s' });
+      const followUp = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 7200, note: 'after-u14s' });
       const tools = manager.squawkToolHandlers(f.p.id, toolGenerationOf(f.p.id));
       const registered = await tools.registerWait(
         { kind: WAIT_KIND.timer, seconds: 60, note: `${followUp} u14s-direct-wake` },
-        'cezar_wait',
+        'squawk_wait',
         new AbortController().signal,
       );
       if (!('wait' in registered)) throw Error('registration refused');
@@ -174,7 +174,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
      *  restarted: upgrade-on-read and recovery decide what wakes it. */
     async function restartLegacyParked(legacy: (wait: TaskWaitEntry) => Record<string, unknown>, inputs: (parentId: string, workerId: string, wait: TaskWaitEntry) => unknown[], completion = false) {
       const { p, w } = await parentWithWorker(runner);
-      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
+      await parentTurn(p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
       const wait = workerWaits(p.id)[0]!;
       if (wait.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${wait.kind}`);
       store.persistence.flush();

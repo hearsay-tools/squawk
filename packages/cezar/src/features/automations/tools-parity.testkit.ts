@@ -39,9 +39,9 @@ export function describeAutomationToolsParity(runner: string): void {
         manager.setToolService(AUTOMATION_TOOL_SERVICE_KEY, wrapped);
       };
       attach();
-      const actions = toolCall('cezar_automation', { action: 'create', definition: { name: 'Poll', events: ['issue.opened'], intervalSeconds: 300, filters: {}, task: { prompt: 'Check' } } })
-        + ' ' + toolCall('cezar_automation', { action: 'preview', id: 'last' });
-      const complete = actions + ' ' + toolCall('cezar_done', {});
+      const actions = toolCall('squawk_automation', { action: 'create', definition: { name: 'Poll', events: ['issue.opened'], intervalSeconds: 300, filters: {}, task: { prompt: 'Check' } } })
+        + ' ' + toolCall('squawk_automation', { action: 'preview', id: 'last' });
+      const complete = actions + ' ' + toolCall('squawk_done', {});
       // The recovered wake carries these commands in its timer note (the product's signal).
       expect(complete.length).toBeLessThanOrEqual(512);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: complete, runner });
@@ -51,7 +51,7 @@ export function describeAutomationToolsParity(runner: string): void {
       expect(manager.continueRun(run.id, { text: complete }).ok).toBe(true);
       await until(() => store.getRun(run.id)?.status === 'done' && !manager.isActive(run.id));
       expect(poll).toHaveBeenCalledTimes(2);
-      expect(manager.continueRun(run.id, { text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: complete }) }).ok).toBe(true);
+      expect(manager.continueRun(run.id, { text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: complete }) }).ok).toBe(true);
       await until(() => store.getRun(run.id)?.status === 'waiting' && !!waitOfKind(run.id, 'timer'));
       const wait = waitOfKind(run.id, 'timer')!;
       await restart();

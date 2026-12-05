@@ -22,7 +22,7 @@ describe('CI wait registration', { timeout: 30_000 }, () => {
 
   it('rejects registration outside an active run without writing a receipt', async () => {
     github();
-    await expect(Promise.resolve().then(() => manager.registerWait('absent', { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'cezar_wait', 'old')))
+    await expect(Promise.resolve().then(() => manager.registerWait('absent', { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', 'old')))
       .rejects.toMatchObject({ code: 'run_missing' });
     expect(store.queries.listRuns()).toEqual([]);
   });

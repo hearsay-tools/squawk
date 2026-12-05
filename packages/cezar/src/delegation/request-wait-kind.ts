@@ -39,7 +39,7 @@ type RequestWaitRequest = Extract<SquawkWaitRequest, { kind: 'request' }>;
 
 function requestWaitBuilder(
   request: RequestListRequest,
-  via: 'cezar_wait' | 'cez-worker-wait',
+  via: 'squawk_wait' | 'cez-worker-wait',
   now: number,
   turnId: string,
 ): DeadlinedRequestWaitEntry {
@@ -114,7 +114,7 @@ function registerRequestListWait(
   port: WaitRegistryPort,
   runId: string,
   request: RequestListRequest,
-  via: 'cezar_wait' | 'cez-worker-wait',
+  via: 'squawk_wait' | 'cez-worker-wait',
   registration?: RegistrationIdentity,
 ): DeadlinedRequestWaitEntry {
   port.reconcileWorkerWaits();
@@ -154,7 +154,7 @@ function registerRequest(request: RequestWaitRequest, context: WaitRequestContex
         ...(request.mode === undefined ? {} : { mode: request.mode }),
         timeoutSeconds: request.timeout_seconds,
       },
-      'cezar_wait',
+      'squawk_wait',
       context.registration,
     );
   } catch (error) {
