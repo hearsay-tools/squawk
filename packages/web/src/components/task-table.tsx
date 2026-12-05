@@ -3,6 +3,7 @@ import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon, ZapIcon } from 'lu
 import { Link as RouterLink, useNavigate as useRouterNavigate } from 'react-router'
 
 import type { RunStatePreview, RunSummary } from '@open-mercato/cezar-api-client'
+import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import type { AttentionTone } from '@/lib/attention'
 import { DiffStat, Path, RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
@@ -12,11 +13,13 @@ import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
+import { guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
 import { StatusDot } from '@/components/status-dot'
 import { TaskListItems } from '@/components/task-list-items'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { Link as ScopedLink, useNavigate as useScopedNavigate } from '@/lib/project-router'
 import {
   isColumnExpanded,
@@ -57,6 +60,10 @@ export interface TaskTableProps {
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onArchive?: ((item: TaskRowModel, archived: boolean) => void) | undefined
   onSetRead?: ((item: TaskRowModel, read: boolean) => void) | undefined
+  /** Swipe a finished phone card left to archive it (`card` density only). Resolving `false`
+   *  (or rejecting) says the archive failed, and the card snaps back. Keep it stable: cards are
+   *  memoised on their props. */
+  onSwipeArchive?: ((item: TaskRowModel) => Promise<unknown>) | undefined
   busy?: boolean
   /** Historic surface slot names for E2E and route styling compatibility. */
   tableSlot?: string
@@ -706,6 +713,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   onTogglePin,
   onSetRead,
   onArchive,
+  onSwipeArchive,
   busy,
   cardSlot,
 }: {
@@ -719,21 +727,42 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onSetRead?: ((item: TaskRowModel, read: boolean) => void) | undefined
   onArchive?: ((item: TaskRowModel, archived: boolean) => void) | undefined
+  onSwipeArchive?: ((item: TaskRowModel) => Promise<unknown>) | undefined
   busy: boolean
   cardSlot: string
 }) {
   const navigateTo = useTaskRowNavigation(scoped)
+  // The sidebar row's swipe (hearsay-tools/squawk#780 §7) on the phone card: a finished, unarchived task only.
+  const swipeable = Boolean(onSwipeArchive) && isSweepable(model.run)
+  const swipe = useSwipeToArchive({ id: model.key, enabled: swipeable, onArchive: () => onSwipeArchive?.(model) })
 
   return (
+    <RunRowSwipeFrame
+      inertReferences
+      swipeable={swipeable}
+      swipe={swipe}
+      title={model.title}
+      onArchive={() => onSwipeArchive?.(model)}
+      shape="card"
+    >
     <article
       {...taskRowDataAttributes(model, cardSlot)}
       onClick={(event) => {
         if (isInteractiveTarget(event.target)) return
         navigateTo(model.href, model.fullPageNav)
       }}
+      {...(swipeable ? guardSwipeStart(swipe.bind) : {})}
+      // A mouse drag on a swipeable card (a narrow desktop window) is the swipe, not a link drag.
+      onDragStart={swipeable ? (event) => event.preventDefault() : undefined}
+      style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       className={cn(
-        'flex cursor-pointer flex-col gap-1.5 border-b border-border px-3 py-2.5 transition-colors',
+        'flex cursor-pointer flex-col gap-1.5 border-b border-border px-3 py-2.5',
         model.hostStale ? 'bg-muted/30' : model.urgent && 'bg-pending/[0.07]',
+        // The card moves 1:1 under the finger; only the snap back or out animates, and not at all
+        // under reduced motion.
+        !swipeable
+          ? 'transition-colors'
+          : cn('select-none', swipe.phase !== 'dragging' && 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out'),
       )}
     >
       <div data-slot="mobile-task-title-row">
@@ -784,6 +813,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
         </span>
       </div>
     </article>
+    </RunRowSwipeFrame>
   )
 }, samePropsWithModel)
 
@@ -808,6 +838,7 @@ export function TaskTable({
   onTogglePin,
   onArchive,
   onSetRead,
+  onSwipeArchive,
   busy = false,
   tableSlot = 'tasks-summary',
   rowSlot = 'task-summary-row',
@@ -843,6 +874,7 @@ export function TaskTable({
                 onTogglePin={onTogglePin}
                 onSetRead={onSetRead}
                 onArchive={onArchive}
+                onSwipeArchive={onSwipeArchive}
                 busy={busy}
                 cardSlot={cardSlot}
               />

@@ -22,7 +22,8 @@ import { ArchiveIcon, CpuIcon, FileDiffIcon, GitBranchIcon, PlusIcon, WorkflowIc
 import * as React from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 import { archiveFinished, markAllRunsSeen, patchRun } from '@/api/client'
-import { useRunUsage } from '@/api/global-events'
+import { useSidebarArchive } from '@/components/sidebar-archive'
+import { BoundedMetric, FoldedTd, TD_BASE, UsageTds } from './task-resource-cells'
 import {
   queryKeys,
   useAutomationNames,
@@ -104,9 +105,7 @@ import {
   scheduledResume,
   taskReference,
   projectTaskReferencesVisible,
-  usageCells,
   workflowLabel,
-  type UsageCell,
 } from '@/lib/tasks-table'
 import { usageMetricVisibility } from '@/lib/token-metrics'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
@@ -149,6 +148,7 @@ export function TasksOverview({
   onMarkAllRead,
   onRename,
   onTogglePin,
+  onArchiveRun,
   now = Date.now(),
   showTokens = true,
   showCost = true,
@@ -179,6 +179,8 @@ export function TasksOverview({
   onMarkAllRead: (automation?: boolean) => void
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
+  /** Archive one finished task: the phone card's swipe. Resolving `false` snaps the card back. */
+  onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
   now?: number
   showTokens?: boolean
   showCost?: boolean
@@ -310,6 +312,7 @@ export function TasksOverview({
                   columnsPending,
                   onRename,
                   onTogglePin: pinToggle,
+                  onArchiveRun,
                   now,
                   showTokens,
                   showCost,
@@ -520,6 +523,7 @@ function GroupedTasks({
   columnsPending,
   onRename,
   onTogglePin,
+  onArchiveRun,
   now,
   showTokens,
   showCost,
@@ -537,6 +541,7 @@ function GroupedTasks({
   columnsPending: boolean
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
+  onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
   now: number
   showTokens: boolean
   showCost: boolean
@@ -571,6 +576,10 @@ function GroupedTasks({
       onTogglePin?.(item.run, pinned)
     },
     [onTogglePin],
+  )
+  const handleSwipeArchive = React.useCallback(
+    (item: { run: RunSummary }) => onArchiveRun?.(item.run) ?? Promise.resolve(false),
+    [onArchiveRun],
   )
 
   if (desktop && detailedTable) {
@@ -630,6 +639,7 @@ function GroupedTasks({
       liveUsageSource="stream"
       allowRename={desktop}
       onTogglePin={onTogglePin ? handleTogglePin : undefined}
+      onSwipeArchive={onArchiveRun ? handleSwipeArchive : undefined}
     />
   )
 }
@@ -743,8 +753,6 @@ function TaskColumnIconView({ icon }: { icon?: TaskColumnIcon | undefined }) {
       return null
   }
 }
-
-const TD_BASE = 'h-[88px] border-b border-border px-2.5 whitespace-nowrap first:pl-4 last:pr-4'
 
 const TableRow = React.memo(function TableRow({
   rowIndex,
@@ -1002,18 +1010,6 @@ function TaskTableCell({
   }
 }
 
-function FoldedTd({ column }: { column: TaskColumnId }) {
-  return (
-    <div
-      role="cell"
-      aria-hidden="true"
-      data-column-id={column}
-      data-folded="true"
-      className={cn(TD_BASE, 'px-0 first:pl-0 last:pr-0')}
-    />
-  )
-}
-
 function TitleCell({
   run,
   to,
@@ -1042,56 +1038,13 @@ function TitleCell({
   )
 }
 
-function UsageTds({
-  run,
-  cpuExpanded,
-  memoryExpanded,
-}: {
-  run: RunSummary
-  cpuExpanded: boolean
-  memoryExpanded: boolean
-}) {
-  const sample = useRunUsage(run.id)
-  const cells = usageCells(run, sample)
-  return (
-    <>
-      {cpuExpanded ? <UsageTd column="cpu" cell={cells.cpu} /> : <FoldedTd column="cpu" />}
-      {memoryExpanded ? <UsageTd column="memory" cell={cells.mem} /> : <FoldedTd column="memory" />}
-    </>
-  )
-}
-
-function UsageTd({ column, cell }: { column: 'cpu' | 'memory'; cell: UsageCell }) {
-  const accessibleText = cell.text && cell.title ? `${cell.text}; ${cell.title}` : cell.text
-  return (
-    <div
-      role="cell"
-      data-usage={column === 'memory' ? 'mem' : column}
-      data-column-id={column}
-      data-usage-kind={cell.kind}
-      className={cn(
-        TD_BASE,
-        'overflow-hidden text-right font-mono tabular-nums',
-        cell.kind === 'live' && 'bg-accent-strong/5 text-xs font-medium text-foreground',
-        cell.kind === 'peak' && 'text-xs text-supporting-foreground',
-        cell.kind === 'none' && 'text-xs text-soft-foreground',
-      )}
-    >
-      <BoundedMetric text={cell.text || '—'} accessibleText={accessibleText || undefined} />
-    </div>
-  )
-}
-
-function BoundedMetric({ text, accessibleText }: { text: string; accessibleText?: string | undefined }) {
-  return (
-    <span
-      data-slot="bounded-metric"
-      {...(accessibleText ? { 'aria-label': accessibleText, title: accessibleText } : {})}
-      className="block max-w-full overflow-hidden text-ellipsis"
-    >
-      {text}
-    </span>
-  )
+/** The sidebar row's archive (toast with Undo, one request per run), as one stable callback:
+ *  the phone cards are memoised on their props. */
+function useStableArchiveOne(): (run: RunSummary) => Promise<boolean> {
+  const { archiveOne } = useSidebarArchive(projectAddress())
+  const latest = React.useRef(archiveOne)
+  latest.current = archiveOne
+  return React.useCallback((run: RunSummary) => latest.current(run), [])
 }
 
 export function TasksOverviewRoute() {
@@ -1120,6 +1073,7 @@ export function TasksOverviewRoute() {
     onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   const pin = usePinRun()
+  const archiveRun = useStableArchiveOne()
   const now = useNow(30_000)
   const taskTableColumns = useTaskTableColumns()
   const projectId = useReferenceProjectId()
@@ -1180,6 +1134,7 @@ export function TasksOverviewRoute() {
         onMarkAllRead={(automation) => markAllRead.mutate(automation)}
         onRename={onRename}
         onTogglePin={onTogglePin}
+        onArchiveRun={archiveRun}
         now={now}
         showTokens={metricVisibility.tokens}
         showCost={metricVisibility.cost}

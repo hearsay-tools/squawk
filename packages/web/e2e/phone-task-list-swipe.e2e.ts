@@ -1,0 +1,178 @@
+import type { ChildProcess } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { seedRuns } from './seed-runs'
+import { waitForSettledSample } from './visual-ready'
+// fixture-server starts: 1
+
+/**
+ * Swipe a finished task card left to archive it on the phone task lists (Project Tasks and All
+ * tasks), as the sidebar row does (hearsay-tools/squawk#780 §7). Real CDP touch at 390×844, so `touch-action: pan-y`
+ * and the browser's own panning apply; jsdom has neither.
+ */
+
+const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/phone-task-list-swipe')
+const now = Date.now()
+const ago = (ms: number) => new Date(now - ms).toISOString()
+const finishedRun = (id: string, title: string, minutesAgo: number, extra: Partial<RunRecord> = {}) => ({
+  id,
+  title,
+  workflow: 'default',
+  task: title,
+  status: RUN_STATUS.done,
+  createdAt: ago((minutesAgo + 5) * 60_000),
+  finishedAt: ago(minutesAgo * 60_000),
+  tokensUsed: 1_000,
+  archived: false,
+  steps: [],
+  ...extra,
+} satisfies Partial<RunRecord>)
+
+const FIXTURE = [
+  // Not finished: it waits out a usage limit, so it has no swipe.
+  finishedRun('ph-live', 'Waiting out a usage limit', 1, {
+    status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
+  }),
+  ...Array.from({ length: 8 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
+]
+
+const CARD = '[data-task-row="true"]'
+const SWIPE = '[data-slot="task-row-swipe"][data-swipe="on"]'
+const cardSel = (id: string) => `${CARD}[data-run-id="${id}"]`
+const surfaceSel = (id: string) => `${SWIPE}:has(> ${cardSel(id)})`
+const actionSel = (id: string) => `${surfaceSel(id)} [data-slot="task-row-swipe-action"]`
+
+let browser: AgentBrowser
+let server: ChildProcess
+let dataRoot: string
+let baseUrl: string
+let project: string
+
+const stored = async (id: string) => ((await (await fetch(`${baseUrl}/api/v1/runs/${id}`)).json()) as { archived?: boolean })
+
+/** The card's box, scrolled into view and settled, read in one step. */
+const box = (id: string) =>
+  waitForSettledSample<{ right: number; cy: number; width: number }>(browser, `(() => {
+    const card = document.querySelector('${cardSel(id)}')
+    if (!card || card.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity)) return null
+    card.scrollIntoView({ block: 'center' })
+    const r = card.getBoundingClientRect()
+    return r.bottom <= innerHeight && r.top >= 0 ? { right: r.right, cy: r.top + r.height / 2, width: r.width } : null
+  })()`, (value) => value !== null, cardSel(id))
+
+/** A left swipe from near the card's right edge by `dx` px, in six slow moves (never a fling). */
+const leftSwipe = (r: { right: number; cy: number }, dx: number, whileDown?: string) => {
+  const start = { x: r.right - 24, y: r.cy }
+  return browser.touchDrag(
+    [start, ...Array.from({ length: 6 }, (_, i) => ({ x: start.x - (dx * (i + 1)) / 6, y: r.cy }))],
+    { stepMs: 150, whileDown },
+  )
+}
+
+async function open(path: string, theme: 'light' | 'dark', reducedMotion = false) {
+  browser.setViewport(390, 844)
+  browser.setReducedMotion(reducedMotion, theme)
+  await browser.enableTouch()
+  browser.goto(`${baseUrl}${path}`)
+  browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+  browser.goto(`${baseUrl}${path}`)
+  browser.waitForFunction(`document.querySelector('${SWIPE} > ${CARD}') !== null && window.__cezIdle === true`)
+}
+
+beforeAll(async () => {
+  dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-phone-swipe-'))
+  seedRuns(dataRoot, FIXTURE)
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
+    env: fixtureServeEnv(dataRoot), stdio: 'ignore',
+  })
+  baseUrl = await waitForFixtureServer(server)
+  project = await bootProjectId(baseUrl)
+  browser = AgentBrowser.open(`e2e-phone-task-list-swipe-${process.pid}`)
+  mkdirSync(artifacts, { recursive: true })
+}, 60_000)
+
+afterAll(async () => {
+  browser?.close()
+  await stopFixtureServer(server)
+  if (dataRoot) rmSync(dataRoot, { recursive: true, force: true })
+})
+
+describe('swipe to archive on the phone task lists', () => {
+  it('Project Tasks: only finished cards swipe; a short swipe parks, a tap on Archive archives with Undo', async () => {
+    await open(`/p/${project}/`, 'dark')
+    expect(browser.count(`${SWIPE} > ${cardSel('ph-live')}`)).toBe(0)
+    await leftSwipe(box('ph-1'), 60)
+    const parked = browser.waitForValue<{ label: string }>(`(() => {
+      const surface = document.querySelector('${surfaceSel('ph-1')}')
+      const action = document.querySelector('${actionSel('ph-1')}')
+      return surface?.dataset.phase === 'open' && action ? { label: action.textContent } : null
+    })()`)
+    expect(parked.label).toBe('Archive')
+    // The drag opened nothing.
+    expect(browser.url()).toBe(`${baseUrl}/p/${project}/`)
+    expect((await stored('ph-1')).archived).toBeFalsy()
+    browser.screenshot(join(artifacts, 'project-tasks-parked-dark-390.png'))
+    await open(`/p/${project}/`, 'light')
+    await leftSwipe(box('ph-1'), 60)
+    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-1')}')?.dataset.phase === 'open'`)
+    browser.screenshot(join(artifacts, 'project-tasks-parked-light-390.png'))
+    browser.click(`${actionSel('ph-1')} button`)
+    browser.waitForFunction(`document.querySelector('${cardSel('ph-1')}') === null`)
+    expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Finished task 1"')
+    expect((await stored('ph-1')).archived).toBe(true)
+  })
+
+  it('Project Tasks: a vertical drag scrolls and never moves or archives a card', async () => {
+    await open(`/p/${project}/`, 'dark')
+    const r = box('ph-3')
+    // The list's scroller: the nearest ancestor that scrolls vertically, else the page.
+    const scrollTop = `(() => {
+      let el = document.querySelector('${cardSel('ph-3')}').parentElement
+      while (el && !(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement
+      return (el ?? document.scrollingElement).scrollTop
+    })()`
+    const before = waitForSettledSample<number>(browser, scrollTop)
+    await browser.touchDrag([{ x: r.right - 24, y: r.cy }, { x: r.right - 30, y: r.cy - 40 }, { x: r.right - 60, y: r.cy - 120 }], { stepMs: 80 })
+    const after = waitForSettledSample<{ transform: string; phase: string | undefined }>(browser, `(() => {
+      const card = document.querySelector('${cardSel('ph-3')}')
+      return { transform: card.style.transform, phase: card.closest('${SWIPE}')?.dataset.phase }
+    })()`)
+    expect(after).toEqual({ transform: '', phase: 'idle' })
+    // The drag was the browser's own pan: the list scrolled.
+    expect(waitForSettledSample<number>(browser, scrollTop)).toBeGreaterThan(before)
+    expect((await stored('ph-3')).archived).toBeFalsy()
+  })
+
+  it('All tasks: a long swipe shows "Release to archive" and archives on release', async () => {
+    await open('/tasks', 'dark')
+    await leftSwipe(box('ph-5'), 60)
+    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-5')}')?.dataset.phase === 'open'`)
+    browser.screenshot(join(artifacts, 'all-tasks-parked-dark-390.png'))
+    const r = box('ph-2')
+    const held = (await leftSwipe(r, r.width * 0.8,
+      `(() => { const a = document.querySelector('${actionSel('ph-2')}'); return a?.dataset.past === 'true' ? a.textContent : null })()`,
+    )) as string | null
+    expect(held).toBe('Release to archive')
+    browser.waitForFunction(`document.querySelector('${cardSel('ph-2')}') === null`)
+    expect((await stored('ph-2')).archived).toBe(true)
+  })
+
+  it('All tasks: with reduced motion the card does not animate, and the swipe still archives', async () => {
+    await open('/tasks', 'light', true)
+    const r = box('ph-4')
+    await leftSwipe(r, 60)
+    browser.waitForFunction(`document.querySelector('${surfaceSel('ph-4')}')?.dataset.phase === 'open'`)
+    expect(browser.evaluate(`getComputedStyle(document.querySelector('${cardSel('ph-4')}')).transitionDuration`)).toBe('0s')
+    browser.screenshot(join(artifacts, 'all-tasks-parked-light-390.png'))
+    browser.click(`${actionSel('ph-4')} button`)
+    browser.waitForFunction(`document.querySelector('${cardSel('ph-4')}') === null`)
+    expect((await stored('ph-4')).archived).toBe(true)
+  })
+})

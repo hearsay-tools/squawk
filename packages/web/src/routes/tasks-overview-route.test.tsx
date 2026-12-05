@@ -444,6 +444,35 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
   })
 
+  it('archives a finished phone card with a swipe through the sidebar row archive, with Undo', async () => {
+    // Below md: the list renders cards, and a finished card swipes.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input).replace('?archived=recent', '')
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'd1', title: 'Swipe me', status: RUN_STATUS.done })])
+      if (url.endsWith('/runs/d1/archive')) return json({ ok: true })
+      return json([])
+    })
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter><ListViewProvider><TasksOverviewRoute /><Toaster /></ListViewProvider></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(document.querySelector('[data-slot="task-card"][data-run-id="d1"]')).not.toBeNull())
+    const card = document.querySelector('[data-slot="task-card"][data-run-id="d1"]')!
+    fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 288, clientY: 40 })
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 40 })
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 40 })
+    await waitFor(() => {
+      const posted = fetchMock.mock.calls.find(([path]) => String(path).endsWith('/runs/d1/archive'))
+      expect(posted?.[1]?.method).toBe('POST')
+      expect(JSON.parse(String(posted?.[1]?.body))).toEqual({ archived: true })
+    })
+    expect(await screen.findByText('Archived "Swipe me"')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Undo' })).not.toBeNull()
+  })
+
   it('keeps query and rows on archive failure and exposes a retryable action', async () => {
     renderApp([run({ id: 'failure', title: 'Keep me' })])
     await waitFor(() => expect(tableRow('failure')).not.toBeNull())
