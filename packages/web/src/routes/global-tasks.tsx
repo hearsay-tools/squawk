@@ -424,11 +424,12 @@ export function GlobalTasksRoute() {
     setFilters((current) => ({ ...current, [facet]: toggleFacetValue(current[facet] ?? [], value) }))
   const clearFacet = (facet: FacetId) => setFilters((current) => ({ ...current, [facet]: [] }))
 
+  const loadError = index.error ?? projects.error
   const headerScope = useTaskHeaderScope(
     globalTasksScope(projectCount, remote.savedHosts.length),
     awaitingFirstAnswer(projects),
+    !loadError,
   )
-  const loadError = index.error ?? projects.error
   if (loadError) {
     return (
       <GlobalTasksLoadError

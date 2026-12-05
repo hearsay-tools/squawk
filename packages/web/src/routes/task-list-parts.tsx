@@ -534,14 +534,18 @@ export function awaitingFirstAnswer(query: { isPending: boolean; failureCount: n
 export function useTaskHeaderScope(
   scope: ReactNode,
   scopePending: boolean | undefined,
+  /** False while the route shows no header (an error view): the wait starts over, as a header
+   *  that mounts again would. */
+  shown = true,
 ): { scope: ReactNode; ready: boolean } {
   const [mountedWithoutScope, setMountedWithoutScope] = React.useState(false)
+  if (!shown && mountedWithoutScope) setMountedWithoutScope(false)
   React.useEffect(() => {
-    if (!scopePending || mountedWithoutScope) return undefined
+    if (!shown || !scopePending || mountedWithoutScope) return undefined
     const timer = setTimeout(() => setMountedWithoutScope(true), SCOPE_WAIT_MS)
     return () => clearTimeout(timer)
-  }, [scopePending, mountedWithoutScope])
-  if (scopePending && !mountedWithoutScope) return { scope: undefined, ready: false }
+  }, [shown, scopePending, mountedWithoutScope])
+  if (!shown || (scopePending && !mountedWithoutScope)) return { scope: undefined, ready: false }
   if (!scope && !mountedWithoutScope) setMountedWithoutScope(true)
   return { scope: mountedWithoutScope ? undefined : scope, ready: true }
 }

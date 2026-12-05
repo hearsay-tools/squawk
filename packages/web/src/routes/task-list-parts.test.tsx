@@ -1,9 +1,9 @@
 import { unifiedTableColumns } from '@/lib/task-columns'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TaskControlStrip, TaskColumnsPopover, taskListHeader } from './task-list-parts'
+import { TaskControlStrip, TaskColumnsPopover, taskListHeader, useTaskHeaderScope } from './task-list-parts'
 
 afterEach(cleanup)
 
@@ -85,5 +85,23 @@ describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
     const status = document.querySelector('[data-slot="tasks-header-status"]')!
     expect(status.getAttribute('aria-busy')).toBe('true')
     expect(status.textContent).toBe('')
+  })
+})
+
+describe('useTaskHeaderScope', () => {
+  it('keeps a label that arrives after the tabs mounted out, until the header is shown again', () => {
+    const { result, rerender } = renderHook(
+      ({ scope, shown }: { scope: string | null; shown: boolean }) => useTaskHeaderScope(scope, false, shown),
+      { initialProps: { scope: null, shown: true } },
+    )
+    expect(result.current).toEqual({ scope: undefined, ready: true })
+    // The label arrives after the tabs mounted without one: it would move them, so it stays out.
+    rerender({ scope: '2 projects', shown: true })
+    expect(result.current).toEqual({ scope: undefined, ready: true })
+    // An error view hides the header; the retry shows it again, as a fresh mount, with the label.
+    rerender({ scope: null, shown: false })
+    expect(result.current.ready).toBe(false)
+    rerender({ scope: '2 projects', shown: true })
+    expect(result.current).toEqual({ scope: '2 projects', ready: true })
   })
 })
