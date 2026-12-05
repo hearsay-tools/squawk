@@ -395,9 +395,20 @@ describe('activity view', () => {
     // A live question, answered from the drawer: the drawer closes and the task gets the answer.
     browser.setViewport(1440, 900)
     browser.click(`[data-activity-card="${liveAskId}"] [data-slot="activity-triage-trigger"]`)
-    browser.waitForFunction(`document.querySelector('${view} [data-slot="ask-question"] button') !== null`)
-    const label = browser.evaluate(`document.querySelector('${view} [data-slot="ask-question"] button').textContent.trim()`) as string
-    browser.click(`${view} [data-slot="ask-question"] button`)
+    const option = `${view} [data-slot="ask-question"] button`
+    const label = waitForSettledSample<string>(
+      browser,
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(option)});
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return null;
+        return el.textContent.trim();
+      })()`,
+      (value) => value.length > 0,
+      drawer,
+    )
+    browser.click(option)
     browser.evaluate(`(() => {
       const send = [...document.querySelectorAll('${view} [data-slot="ask-footer"] button')].find(el => el.textContent.includes('Send answer'));
       if (send && !send.disabled) send.click();
