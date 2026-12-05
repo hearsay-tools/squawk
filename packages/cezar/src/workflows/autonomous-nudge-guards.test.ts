@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../core/created-runners.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';

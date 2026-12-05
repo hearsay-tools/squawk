@@ -46,7 +46,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     args[4] = randomUUID();
     expect(await runMessageCommand(args, env)).toBe(1);
     expect(json().code).toBe('invalid_input');
-    expect(await runWorkerCommand(['resume', workerId, 'Fix review', '--id', randomUUID()], env)).toBe(1);
+    expect(await runWorkerCommand(['resume', workerId, 'Fix review'], env)).toBe(1);
     expect(json().code).toBe('incompatible_state');
     f.manager.cancel(workerId);
     await f.manager.awaitRunTermination(workerId, 10_000);
@@ -54,7 +54,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId);
     setRunStatus(f.store, workerId, RUN_STATUS.done);
     f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation);
-    expect(await runWorkerCommand(['resume', workerId, 'Fix review', '--id', randomUUID()], env)).toBe(0);
+    expect(await runWorkerCommand(['resume', workerId, 'Fix review'], env)).toBe(0);
     expect(json()).toEqual({ workerId, continued: true });
   });
   it('sends explicit wait modes and cancels a wait by ID using the provisioned transport', async () => {

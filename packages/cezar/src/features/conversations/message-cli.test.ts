@@ -135,9 +135,8 @@ describe('task message command family', () => {
     expect(output.mock.calls.at(-1)?.[0]).toContain('--model');
     expect(output.mock.calls.at(-1)?.[0]).toContain('--effort');
     const workerId = randomUUID();
-    const id = randomUUID();
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ continued: true })));
-    expect(await runWorkerCommand(['resume', workerId, 'Retry on sonnet', '--id', id, '--model', 'sonnet', '--effort', 'medium'], env)).toBe(0);
+    expect(await runWorkerCommand(['resume', workerId, 'Retry on sonnet', '--model', 'sonnet', '--effort', 'medium'], env)).toBe(0);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`${url}/runs/${workerId}/continue`);
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
       text: 'Retry on sonnet', model: 'sonnet', effort: 'medium',

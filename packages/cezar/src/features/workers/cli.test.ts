@@ -524,13 +524,21 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     }
   });
 
-  it('routes worker resume through POST /runs/:id/continue and returns refusal as nonzero', async () => {
+  it('routes worker resume through POST /runs/:id/continue, rejects unsupported --id/--timeout-seconds flags, and returns refusal as nonzero', async () => {
     const recipientRunId = randomUUID(), id = randomUUID();
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
       JSON.stringify({ code: 'incompatible_state', error: 'Worker is still running' }),
       { status: 409 },
     ));
-    expect(await runWorkerCommand(['resume', recipientRunId, 'Fix the result', '--id', id], env)).toBe(1);
+    for (const bad of [
+      ['resume', recipientRunId, 'Fix the result', '--id', id],
+      ['resume', recipientRunId, 'Fix the result', '--timeout-seconds', '600'],
+    ]) {
+      expect(await runWorkerCommand(bad, env)).toBe(1);
+      expect(json().code).toBe('invalid_input');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await runWorkerCommand(['resume', recipientRunId, 'Fix the result'], env)).toBe(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(`${url}/runs/${recipientRunId}/continue`);
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ text: 'Fix the result' });
     expect(json()).toMatchObject({ code: 'incompatible_state' });

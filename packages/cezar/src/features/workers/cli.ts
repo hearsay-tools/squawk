@@ -43,7 +43,7 @@ import { readBoundedContextFile } from './context.ts';
 
 const WORKER_USAGE = {
   operations: [
-    { name: 'resume', positionals: 2, optional: ['--id', '--timeout-seconds', '--model', '--effort'] },
+    { name: 'resume', positionals: 2, optional: ['--model', '--effort'] },
     { name: 'spawn', positionals: 1, required: ['--request-id'], optional: ['--baseline', '--workspace', '--workflow', '--skill', '--runner', '--backend', '--model', '--effort', '--context', '--context-file', '--attach'] },
     { name: 'list', positionals: 0 },
     { name: 'inspect', positionals: 1 },
@@ -63,7 +63,7 @@ const WORKER_USAGE = {
 export const WORKER_OPERATIONS: readonly string[] = [...new Set(WORKER_USAGE.operations.map(entry => entry.name))];
 
 const WORKER_HELP: Record<string, { args: string; description: string }> = {
-  resume: { args: '<worker-id> "<instruction>" [--id <UUID>] [--model <model>] [--effort <level>]', description: 'Resume a settled or held owned worker through POST /runs/:id/continue. Optional --model and --effort override model/effort on the worker\'s existing runner.' },
+  resume: { args: '<worker-id> "<instruction>" [--model <model>] [--effort <level>]', description: 'Resume a settled or held owned worker through POST /runs/:id/continue. Optional --model and --effort override model/effort on the worker\'s existing runner.' },
   spawn: { args: '"<task>" --request-id <UUID> [--baseline <ref> | --workspace shared]', description: 'Create an owned worker through POST /runs: in its own worktree from a committed baseline, or in your worktree with --workspace shared. A worker may start one shared worker at a time, and no flag is needed.' },
   list: { args: '', description: 'List your owned workers, execution revisions and remaining cleanup resources.' },
   inspect: { args: '<worker-id>', description: 'Show worker state and workspace metadata.' },
@@ -165,7 +165,7 @@ function formatWorkerCliError(error: unknown, argv: string[]): string {
 
 const COMMAND_OPTIONS: Record<string, NonNullable<Parameters<typeof parseArgs>[0]>['options']> = {
   spawn: { baseline: stringFlag, workspace: stringFlag, 'request-id': stringFlag, workflow: stringFlag, skill: stringFlag, runner: stringFlag, backend: stringFlag, model: stringFlag, effort: stringFlag, context: stringFlag, 'context-file': stringFlag, attach: repeatedFlag },
-  resume: { id: stringFlag, 'timeout-seconds': stringFlag, model: stringFlag, effort: stringFlag },
+  resume: { model: stringFlag, effort: stringFlag },
   wait: { 'timeout-seconds': stringFlag, mode: stringFlag },
   summary: { offset: stringFlag, limit: stringFlag },
   destroy: { 'discard-work': { type: 'boolean' } },
@@ -410,7 +410,6 @@ function buildWorkerTargetSpec(operation: string, workerId: string, values: Sess
       };
     },
     resume: () => {
-      if (values.id !== undefined) z.uuid().parse(values.id);
       const text = z.string().min(1).max(100_000).parse(positionals[1]);
       return {
         method: 'POST',

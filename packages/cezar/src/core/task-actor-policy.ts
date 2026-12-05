@@ -181,7 +181,7 @@ export function authorizeTaskOperation(
   if (operation === 'steer' && (destroy || !['queued', 'running', 'waiting'].includes(target.status))) {
     const instruction = !destroy && !target.stopping && ['review', 'done', 'failed'].includes(target.status)
       ? (options.legacySteerHint
-          ? ` To resume it with a new instruction, run worker resume ${target.id} "<instruction>" --id <new-message-UUID>; use a new message ID.`
+          ? ` To resume it with a new instruction, run worker resume ${target.id} "<instruction>".`
           : ` To resume it with a new instruction, use continue on ${target.id}.`)
       : '';
     throw new DelegationPolicyError('incompatible_state', `Worker no longer accepts steering.${instruction}`);

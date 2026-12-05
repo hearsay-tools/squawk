@@ -165,10 +165,10 @@ export function notDeliveredInstruction(pair: ResolvedPair): string {
   const hold = pair.relationship === 'family' && pair.relation === 'supervised' ? usageLimitHoldOf(recipient) : undefined;
   if (hold) {
     const reason = hold.reason === 'provider-error' ? 'provider-error hold' : 'usage-limit hold';
-    return `Not delivered: worker is on a ${reason} (resumes at ${hold.resumeAt}). To resume it now with a new instruction, run worker resume ${recipient.id} "<instruction>" --id <new-message-UUID> [--model <model>] [--effort <level>]; use a new message ID. Retrying this rejected ID will not deliver it.`;
+    return `Not delivered: worker is on a ${reason} (resumes at ${hold.resumeAt}). To resume it now with a new instruction, run worker resume ${recipient.id} "<instruction>" [--model <model>] [--effort <level>]. If resending a conversation message, use a new message ID; retrying this rejected ID will not deliver it.`;
   }
   return pair.relation === 'supervised'
-    ? `Not delivered: worker is ${recipient.status}. To resume it with a new instruction, run worker resume ${recipient.id} "<instruction>" --id <new-message-UUID>; use a new message ID. Retrying this rejected ID will not deliver it.`
+    ? `Not delivered: worker is ${recipient.status}. To resume it with a new instruction, run worker resume ${recipient.id} "<instruction>". If resending a conversation message, use a new message ID; retrying this rejected ID will not deliver it.`
     : `Not delivered: parent is ${recipient.status}. A worker cannot resume its parent; the parent must be continued by its owner.`;
 }
 

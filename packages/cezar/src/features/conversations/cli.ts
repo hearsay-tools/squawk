@@ -204,10 +204,10 @@ function checkMessagePreconditions(operation: string | undefined, flags: string[
     return cliUsageFailure(commandText('Use cez message --help for task messaging commands.'));
   }
   if (flags.some(arg => arg === '--resume' || arg.startsWith('--resume='))) {
-    return cliUsageFailure(commandText('Use cez worker resume <worker-id> "<instruction>" --id <UUID> to resume an owned worker.'));
+    return cliUsageFailure(commandText('Use cez worker resume <worker-id> "<instruction>" to resume an owned worker.'));
   }
   if (flags.some(arg => /^--(?:model|effort)(?:=|$)/.test(arg))) {
-    return cliUsageFailure(commandText('Use cez worker resume <worker-id> "<instruction>" --id <UUID> [--model <model>] [--effort <level>] to override model or effort.'));
+    return cliUsageFailure(commandText('Use cez worker resume <worker-id> "<instruction>" [--model <model>] [--effort <level>] to override model or effort.'));
   }
   if (flags.some(arg => arg === '--kind' || arg.startsWith('--kind='))) {
     return cliUsageFailure(commandText('In cez message, the verb selects the kind; use request, progress, follow-up or reply.'));
