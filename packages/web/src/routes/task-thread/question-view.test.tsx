@@ -1,12 +1,16 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { cssRules } from '@/test/css-rules'
 import { seedRunners } from '@/test/runners.testkit'
 import { useComposerDraft } from './composer-draft'
 import { QuestionView } from './question-view'
@@ -190,5 +194,28 @@ describe('useComposerDraft (hearsay-tools/squawk#4730)', () => {
     expect(again.result.current.text).toBe('')
     again.rerender({ runId: 'r1' })
     expect(again.result.current.text).toBe('Half a reply')
+  })
+})
+
+// hearsay-tools/squawk#4912: on a phone the options scroll between the pinned header and footer.
+// The option the scroll edge cuts fades out before the footer divider, and the bottom padding is
+// as tall as the fade, so the last option ends fully above the divider at the end of the scroll.
+describe('Question view card on a phone', () => {
+  it('gives the scrolling options a fade and a bottom clearance as tall as the fade', () => {
+    const rules = cssRules(readFileSync(resolve(import.meta.dirname, 'question-view.css'), 'utf8'))
+    const body = rules.filter((rule) => rule.selector === "[data-slot='question-view-card'] [data-slot='ask-body']")
+    expect(body.find((rule) => rule.at.length === 0)?.declarations['overflow-y']).toBe('auto')
+    const phone = body.find((rule) => rule.at.join() === '@media (max-width: 767px)')
+    expect(phone?.declarations).toEqual({
+      'padding-block-end': '1.75rem',
+      'mask-image': 'linear-gradient(to bottom, black calc(100% - 1.75rem), transparent calc(100% - 0.5rem))',
+    })
+  })
+
+  it('stacks the origin label on two lines in a header narrower than 360 px, so the fold control keeps its place', () => {
+    const rules = cssRules(readFileSync(resolve(import.meta.dirname, 'question-view.css'), 'utf8'))
+    const origin = rules.find((rule) => rule.selector === "[data-slot='ask-header'][data-compact] [data-slot='ask-show-origin']"
+      && rule.at.join() === '@media (max-width: 767px),@container question-card-dock (max-width: 359px)')
+    expect(origin?.declarations).toMatchObject({ 'inline-size': 'min-content', 'white-space': 'normal' })
   })
 })

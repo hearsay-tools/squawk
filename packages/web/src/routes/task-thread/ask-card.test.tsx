@@ -863,13 +863,19 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('shows the origin control as a named icon in the phone header when there is no context', () => {
+  // hearsay-tools/squawk#4912: a phone has no hover tooltip, so the control carries a visible label.
+  it('shows the origin control with a visible label in the phone header when there is no context', () => {
     const onShowOrigin = vi.fn()
     render(withRunners(<MemoryRouter>
       <AskCard ask={{ ...singleAsk, placement: 'pinned' }} run={activeRun} surface="decision-zone" onShowOrigin={onShowOrigin} fold={{ folded: false, onFoldChange: () => {} }} />
     </MemoryRouter>))
-    const origin = screen.getByRole('button', { name: 'Show where it was asked' })
-    expect(origin.textContent).toBe('')
+    const origin = screen.getByRole('button', { name: 'Where asked' })
+    expect(origin.textContent).toBe('Where asked')
+    expect(origin.getAttribute('title')).toBe('Show where it was asked')
+    // Every Button size lifts its hit area to 44×44 on a touch viewport.
+    expect(origin.getAttribute('data-button-size')).toBe('sm')
+    expect(origin.className).toEqual(expect.stringContaining('touch:h-tap'))
+    expect(origin.className).toEqual(expect.stringContaining('touch:min-w-tap'))
     fireEvent.click(origin)
     expect(onShowOrigin).toHaveBeenCalledOnce()
   })
@@ -884,7 +890,7 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(document.querySelector('[data-slot="ask-card"]')?.hasAttribute('data-folded')).toBe(false)
     expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Show where it was asked' }).textContent).toBe('')
+    expect(screen.getByRole('button', { name: 'Where asked' }).textContent).toBe('Where asked')
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
   })
 
