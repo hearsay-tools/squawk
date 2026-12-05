@@ -586,8 +586,12 @@
  * containing block's start keeps the 1px box inside every scroll area. `not-sr-only` resets
  * `position` to static, so these offsets do nothing there. */
 @utility sr-only {
-  inset-inline-start: 0;
-  inset-block-start: 0;
+  /* Not a control that takes focus: the browser scrolls a focused element into view at its
+   * own position, so a pinned hidden radio would leave its row off screen. */
+  &:not(:is(a[href], button, input, select, textarea, summary, [tabindex])) {
+    inset-inline-start: 0;
+    inset-block-start: 0;
+  }
 }
 
 /* ---------- project rail unfolding (#711) ----------
