@@ -243,7 +243,7 @@ it.each([360, 1440])('opens a report from the agent view inside Activity in the 
   // The row goes to the agent's view inside Activity (hearsay-tools/squawk#4712); no sheet opens.
   browser.click('[data-slot="agent-item"] a')
   const agentRead = '[data-slot="activity-agent"] [data-slot="report-card"] a'
-  browser.waitForFunction(`document.querySelector('${agentRead}') !== null && location.pathname.includes('/activity/agent/') && document.querySelector('[role="dialog"]') === null`)
+  browser.waitForFunction(`document.querySelector('${agentRead}') !== null && location.pathname.includes('/overview/agent/') && document.querySelector('[role="dialog"]') === null`)
   settleVisual(browser, '[data-slot="activity-agent"]', { idle: true })
   // The report belongs to another task: its link says it leaves this one.
   expect(browser.evaluate(`document.querySelector('${agentRead}').getAttribute('aria-label')`)).toBe('Read report in its task')

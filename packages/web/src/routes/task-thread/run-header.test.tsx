@@ -814,15 +814,15 @@ describe('header layout, tabs, pill and resume hint', () => {
     expect(tabs.getByRole('link', { name: 'Files' }).getAttribute('href')).toBe('/tasks/r1/files')
   })
 
-  it('the Activity tab follows Session, links to /tasks/:id/activity and is current on that tab (hearsay-tools/squawk#4726)', () => {
+  it('the Overview tab follows Session, links to /tasks/:id/overview and is current on that tab (hearsay-tools/squawk#4726)', () => {
     stubFetch()
-    renderHeader(run('done'), undefined, 'activity')
+    renderHeader(run('done'), undefined, 'overview')
     const tabs = within(document.querySelector('[data-slot="run-tabs"]') as HTMLElement)
-    const activity = tabs.getByRole('link', { name: 'Activity' })
-    expect(activity.getAttribute('href')).toBe('/tasks/r1/activity')
-    expect(activity.getAttribute('aria-current')).toBe('page')
+    const overview = tabs.getByRole('link', { name: 'Overview' })
+    expect(overview.getAttribute('href')).toBe('/tasks/r1/overview')
+    expect(overview.getAttribute('aria-current')).toBe('page')
     expect(tabs.getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
-    expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
+    expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files'])
   })
 
   it('a queued run shows its position in the pill, from the shared runs list', async () => {
@@ -994,7 +994,7 @@ describe('linked issue and PR tabs (#692)', () => {
     renderHeader(run('done', { prNumber: 801, issueNumber: 692 }))
     const tabs = within(tabRow())
     expect(tabs.getAllByRole('link').map((link) => link.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-      'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692',
+      'Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692',
     ])
     expect(tabs.getByRole('link', { name: 'Pull request #801' }).getAttribute('href')).toBe('/tasks/r1/pr/801')
     expect(tabs.getByRole('link', { name: 'Issue #692' }).getAttribute('href')).toBe('/tasks/r1/issue/692')
@@ -1048,7 +1048,7 @@ describe('linked issue and PR tabs (#692)', () => {
     it('adds one tab per report after the linked PRs and issues, in the given order (newest first), labelled with the report title', () => {
       stubFetch()
       renderWithReports(run('done', { prNumber: 801 }), [report(A, 'Release findings'), report(B, 'Older findings')])
-      expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Report Release findings', 'Report Older findings'])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Report Release findings', 'Report Older findings'])
       const newest = within(tabRow()).getByRole('link', { name: 'Report Release findings' })
       expect(newest.getAttribute('href')).toBe(`/tasks/r1/report/${A}`)
       expect(newest.querySelector('[data-slot="report-tab-title"]')?.getAttribute('title')).toBe('Release findings')
@@ -1058,7 +1058,7 @@ describe('linked issue and PR tabs (#692)', () => {
     it('folds report tabs into +N with the linked items; the fixed tabs never move', async () => {
       stubFetch()
       renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, 'Newest'), report(B, 'Middle'), report(C, 'Oldest')])
-      expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692', 'Report Newest'])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692', 'Report Newest'])
       const more = within(tabRow()).getByRole('button', { name: '2 more linked items' })
       fireEvent.pointerDown(more)
       const menu = await screen.findByRole('menu')
@@ -1078,7 +1078,7 @@ describe('linked issue and PR tabs (#692)', () => {
     it('a task without reports shows no report tab', () => {
       stubFetch()
       renderWithReports(run('done'), [])
-      expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files'])
     })
 
     describe('the phone row scrolls the active tab into view once (hearsay-tools/squawk#4908)', () => {
@@ -1126,7 +1126,7 @@ describe('linked issue and PR tabs (#692)', () => {
     stubFetch()
     // Without a repo base, a URL reference cannot be proven own, so it gets no tab.
     renderHeader(run('done', { pullRequestUrl: 'https://github.com/other/repo/pull/9' }))
-    expect(tabNames()).toEqual(['Session', 'Activity', 'Changes', 'Commits', 'Files'])
+    expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files'])
     expect(within(tabRow()).queryByRole('button')).toBeNull()
   })
 
@@ -1198,7 +1198,7 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
   it('links to /tasks/:id/preview after Files, current only on the Preview tab', () => {
     renderPreviewTab(withWorktree([5173]))
     expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
-      'Session', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173',
+      'Session', 'Overview', 'Changes', 'Commits', 'Files', 'Preview :5173',
     ])
     expect(previewLink()?.getAttribute('href')).toMatch(/\/tasks\/r1\/preview$/)
     expect(previewLink()?.getAttribute('aria-current')).toBeNull()
@@ -1237,7 +1237,7 @@ describe('the Preview tab (hearsay-tools/squawk#4695)', () => {
   it('shows the Question tab with its pending dot directly after Session while a question waits, current only on the Question tab', () => {
     renderQuestionTab('changes')
     expect(tabRow().getAllByRole('link').map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
-      'Session', 'Question, waiting for an answer', 'Activity', 'Changes', 'Commits', 'Files', 'Preview :5173',
+      'Session', 'Question, waiting for an answer', 'Overview', 'Changes', 'Commits', 'Files', 'Preview :5173',
     ])
     const question = tabRow().getByRole('link', { name: /^Question/ })
     expect(question.getAttribute('href')).toMatch(/\/tasks\/r1\/question$/)

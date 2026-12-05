@@ -80,7 +80,7 @@ export function TaskThreadRoute() {
   const { id } = useParams<{ id: string }>()
   const { run, history, thread, currentThread } = useTaskThreads(id)
   const paneKind = useSplitPaneKind()
-  const activityInteractive = paneKind !== 'activity'
+  const activityInteractive = paneKind !== 'overview'
   const { open: activityOpen, setOpen: setActivityOpen } = useActivityPopoverState(run.data?.id ?? id ?? '', activityInteractive)
 
   const suppressAutoRead = useRef<string | undefined>(undefined)
@@ -189,9 +189,9 @@ export function ThreadView({
   const { hasContinuation, continuable } = threadContinuation(sessionOpen, queued, continueAction)
 
   // While the side pane shows the Question view, Session's card is its folded row (hearsay-tools/squawk#4711).
-  // While the side pane shows Activity, the header status chip stays inert without opening a duplicate popover.
+  // While the side pane shows Overview, the header status chip stays inert without opening a duplicate popover.
   const paneKind = useSplitPaneKind()
-  const activityInteractive = paneKind !== 'activity'
+  const activityInteractive = paneKind !== 'overview'
   const { open: activityOpen, setOpen: setActivityOpen } = useActivityPopoverState(run.id, activityInteractive)
   const sendMessage = useSendMessage(run.id)
   const reply = useAskAnswer(run)

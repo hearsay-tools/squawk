@@ -121,7 +121,7 @@ function openAt(path: string, { width, sidePane, theme }: { width: number; sideP
   browser.goto(`${base}/`)
   browser.evaluate(`(() => {
     localStorage.setItem('cez-theme', ${JSON.stringify(theme)})
-    ${sidePane ? `localStorage.setItem('cez-side-pane', 'on'); localStorage.setItem('cez-side-tab', 'activity')` : `localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab')`}
+    ${sidePane ? `localStorage.setItem('cez-side-pane', 'on'); localStorage.setItem('cez-side-tab', 'overview')` : `localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab')`}
     return true
   })()`)
   browser.goto(`${base}${path}`)
@@ -162,7 +162,7 @@ function viewFacts() {
 }
 
 function expectTaskView(facts: ReturnType<typeof viewFacts>) {
-  expect(facts.path).toBe(route(parentId, `/activity/task/${taskId}`))
+  expect(facts.path).toBe(route(parentId, `/overview/task/${taskId}`))
   expect(facts.text).toContain('Audit the parser grammar')
   expect(facts.text).toContain('Read the parser grammar: three rules overlap.')
   expect(facts.composerInView).toBe(false)
@@ -178,9 +178,9 @@ function waitForList(path: string) {
 }
 
 const cases = [
-  { name: '1440 px, side pane off: the whole page', width: 1440, sidePane: false, start: '/activity' },
+  { name: '1440 px, side pane off: the whole page', width: 1440, sidePane: false, start: '/overview' },
   { name: '1440 px, side pane on: beside Session', width: 1440, sidePane: true, start: '' },
-  { name: '390 px: a page under the header', width: 390, sidePane: false, start: '/activity' },
+  { name: '390 px: a page under the header', width: 390, sidePane: false, start: '/overview' },
 ] as const
 
 describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)', () => {
@@ -190,7 +190,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
       browser.waitForFunction(`document.querySelector(${JSON.stringify(row(taskId))}) !== null && document.querySelector('[aria-label="Task relationships"] [data-slot="worker-item"][data-status]') !== null`)
       // A sub-worker (another worker supervises it) keeps its link to its own page.
       expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(subId))}).getAttribute('href')`)).toBe(route(subId))
-      expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(taskId))}).getAttribute('href')`)).toBe(route(parentId, `/activity/task/${taskId}`))
+      expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(taskId))}).getAttribute('href')`)).toBe(route(parentId, `/overview/task/${taskId}`))
 
       clickOnScreen(row(taskId))
       browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)})?.textContent.includes('three rules overlap')`)
@@ -206,8 +206,8 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
       browser.evaluate('history.forward(); true')
       browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)}) !== null`)
       clickOnScreen('[data-slot="activity-back"]')
-      waitForList(route(parentId, '/activity'))
-      if (mode.sidePane) expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBe('activity')
+      waitForList(route(parentId, '/overview'))
+      if (mode.sidePane) expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBe('overview')
     }, 120_000)
   }
 
@@ -223,7 +223,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
   }, 120_000)
 
   it('the transcript updates while the supervised task runs', async () => {
-    openAt(route(parentId, `/activity/task/${taskId}`), { width: 1440, sidePane: true, theme: 'light' })
+    openAt(route(parentId, `/overview/task/${taskId}`), { width: 1440, sidePane: true, theme: 'light' })
     browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)})?.textContent.includes('three rules overlap')`)
     const continued = await fetch(`${base}/api/v1/runs/${taskId}/continue`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `Check the overlap again. ${LIVE}` }),
@@ -237,7 +237,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
 
   for (const theme of ['light', 'dark'] as const) {
     it(`${theme}: a supervised question shows read-only inside the Activity tab with Supervisor notified; Open task goes to its Question tab`, () => {
-      openAt(route(parentId, `/activity/task/${askingId}`), { width: 1440, sidePane: true, theme })
+      openAt(route(parentId, `/overview/task/${askingId}`), { width: 1440, sidePane: true, theme })
       const card = `${VIEW} [data-slot="ask-card"][data-read-only="true"]`
       browser.waitForFunction(`document.querySelector(${JSON.stringify(card)})?.textContent.includes('Which parser entry point should I keep?')`)
       expect(browser.text(`${card} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
@@ -249,16 +249,16 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
   }
 
   it('Open task leaves for the supervised task\'s own page', () => {
-    openAt(route(parentId, `/activity/task/${taskId}`), { width: 1440, sidePane: false, theme: 'light' })
+    openAt(route(parentId, `/overview/task/${taskId}`), { width: 1440, sidePane: false, theme: 'light' })
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="activity-open-task"]') !== null`)
     clickOnScreen(`${VIEW} [data-slot="activity-open-task"]`)
     browser.waitForFunction(`location.pathname === ${JSON.stringify(route(taskId))} && document.querySelector('[data-route="task-thread"]') !== null`)
   }, 120_000)
 
   it('a task id this task does not supervise shows the Activity list; the URL does not change', () => {
-    openAt(route(parentId, `/activity/task/${subId}`), { width: 1440, sidePane: false, theme: 'light' })
+    openAt(route(parentId, `/overview/task/${subId}`), { width: 1440, sidePane: false, theme: 'light' })
     browser.waitForFunction(`document.querySelector(${JSON.stringify(LIST)}) !== null`)
     expect(browser.count(VIEW)).toBe(0)
-    expect(browser.evaluate('location.pathname')).toBe(route(parentId, `/activity/task/${subId}`))
+    expect(browser.evaluate('location.pathname')).toBe(route(parentId, `/overview/task/${subId}`))
   }, 120_000)
 })

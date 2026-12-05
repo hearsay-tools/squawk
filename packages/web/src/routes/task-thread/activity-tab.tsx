@@ -30,14 +30,14 @@ export function useTaskThreads(id: string | undefined): {
 }
 
 /**
- * The Activity tab (hearsay-tools/squawk#4726): `ActivityBoard`, the status card over the run's
+ * The Overview tab (hearsay-tools/squawk#4726): `ActivityBoard`, the status card over the run's
  * work and the session's facts. The status pill's popover keeps the compact accordion. `page` is the whole page under the task header (switch
  * off, below 1280 px and on a phone); `side` is the side pane's content beside Session. The route
- * is `/tasks/:id/activity/*`; the sub-path picks the view (`activityView`). At
- * `/tasks/:id/activity/agent/:agentId` the list gives way to that subagent under a back row
+ * is `/tasks/:id/overview/*`; the sub-path picks the view (`activityView`). At
+ * `/tasks/:id/overview/agent/:agentId` the list gives way to that subagent under a back row
  * (hearsay-tools/squawk#4712). A route that names no agent of the task shows the list, once the
  * history that can hold the agent has loaded (`canLoadOlderPage`); the URL does not change. At
- * `/tasks/:id/activity/task/:taskId` it gives way to a supervised task's read-only transcript
+ * `/tasks/:id/overview/task/:taskId` it gives way to a supervised task's read-only transcript
  * (hearsay-tools/squawk#4713); an id that `RunRelationships` does not list as supervised by this
  * task shows the list, once the relationships have loaded.
  */
@@ -74,7 +74,7 @@ function useActivityAgent(loaded: ApiRun | undefined, view: ActivityView, histor
   return agent
 }
 
-const LOADING: Record<ActivityView['kind'], string> = { list: 'Loading activity…', agent: 'Loading the agent…', task: 'Loading the task…' }
+const LOADING: Record<ActivityView['kind'], string> = { list: 'Loading overview…', agent: 'Loading the agent…', task: 'Loading the task…' }
 
 /** An older page may hold the agent a route names. The history keeps `MAX_HISTORY_PAGES` pages and
  *  drops the newest one for each older page past that, which would move Session beside the tab
@@ -87,9 +87,9 @@ function canLoadOlderPage(history: RunHistoryState): boolean {
  *  under the back row.
  *  On the whole page the layout holds the page to the viewport (`boundedPage`). */
 function AgentPlacement({ placement, children }: { placement: 'page' | 'side'; children: ReactNode }) {
-  if (placement === 'side') return <div data-slot="side-pane" data-tab="activity" className="flex h-full min-h-0 flex-col">{children}</div>
+  if (placement === 'side') return <div data-slot="side-pane" data-tab="overview" className="flex h-full min-h-0 flex-col">{children}</div>
   return (
-    <ReadingPage route="task-activity" density="full" fillHeight flushPadding className="overflow-clip">
+    <ReadingPage route="task-overview" density="full" fillHeight flushPadding className="overflow-clip">
       <div data-slot="activity-page" className="flex min-h-0 flex-1 flex-col">{children}</div>
     </ReadingPage>
   )
@@ -100,14 +100,14 @@ function AgentPlacement({ placement, children }: { placement: 'page' | 'side'; c
  *  layout holds to the viewport: there the list scrolls in a scroll root of its own. */
 function ListPlacement({ placement, agentRoute, children }: { placement: 'page' | 'side'; agentRoute: boolean; children: ReactNode }) {
   if (placement === 'side') {
-    return <div data-slot="side-pane" data-tab="activity" data-scroll-root className="h-full overflow-y-auto overscroll-contain p-3.5">{children}</div>
+    return <div data-slot="side-pane" data-tab="overview" data-scroll-root className="h-full overflow-y-auto overscroll-contain p-3.5">{children}</div>
   }
   const list = (
     <div data-slot="activity-page" className="mx-auto w-full max-w-[73.75rem] px-4 py-4 md:px-9 md:py-6">{children}</div>
   )
-  if (!agentRoute) return <ReadingPage route="task-activity" density="full" flushPadding>{list}</ReadingPage>
+  if (!agentRoute) return <ReadingPage route="task-overview" density="full" flushPadding>{list}</ReadingPage>
   return (
-    <ReadingPage route="task-activity" density="full" fillHeight flushPadding className="overflow-clip">
+    <ReadingPage route="task-overview" density="full" fillHeight flushPadding className="overflow-clip">
       <div data-scroll-root className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{list}</div>
     </ReadingPage>
   )

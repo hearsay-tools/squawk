@@ -49,7 +49,7 @@ test('SHOTS preserves baseline slots 01-43 and expands mobile across every page 
   }
   assert.ok(mobileShots.some((s) => s.theme === 'light'), 'mobile set includes light theme parity');
   assert.ok(mobileShots.some((s) => s.route.endsWith('/question')), 'mobile set includes task Question tab');
-  assert.ok(mobileShots.some((s) => s.route.endsWith('/activity') && s.route.includes('/tasks/')), 'mobile set includes task Activity tab');
+  assert.ok(mobileShots.some((s) => s.route.endsWith('/overview') && s.route.includes('/tasks/')), 'mobile set includes task Overview tab');
 });
 
 test('filterShots and buildManifest filter and summarize deterministically', () => {

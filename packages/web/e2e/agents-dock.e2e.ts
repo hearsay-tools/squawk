@@ -188,7 +188,7 @@ describe('the Agents dock against a replayed fan-out', () => {
     // The second agent's row: a link to its view inside the Activity tab, not a dialog opener.
     expect(browser.evaluate(`document.querySelector('${ROW}:nth-of-type(2) a').hasAttribute('aria-haspopup')`)).toBe(false)
     clickThreadControl(`${ROW}:nth-of-type(2) a`)
-    browser.waitForFunction(`location.pathname.endsWith('/activity/agent/toolu_task_b_1') && document.querySelector('${AGENT}') !== null`)
+    browser.waitForFunction(`location.pathname.endsWith('/overview/agent/toolu_task_b_1') && document.querySelector('${AGENT}') !== null`)
     // The popover closed, and no sheet opened.
     expect(browser.evaluate(`document.querySelector('[data-slot="run-activity-popover"]') === null && document.querySelector('[role="dialog"]') === null`)).toBe(true)
 
@@ -204,13 +204,13 @@ describe('the Agents dock against a replayed fan-out', () => {
 
     // The back row returns to the Activity list.
     browser.click('[data-slot="activity-back"]')
-    browser.waitForFunction(`location.pathname.endsWith('/activity') && document.querySelector('${AGENT}') === null && document.querySelector('[data-slot="activity-page"] ${DOCK}') !== null`)
+    browser.waitForFunction(`location.pathname.endsWith('/overview') && document.querySelector('${AGENT}') === null && document.querySelector('[data-slot="activity-page"] ${DOCK}') !== null`)
   }, 120_000)
 
   // Rule: .ai/specs/2026-07-21-shared-session-renderer.md (scroll ownership).
   it('the long agent panel scrolls, detaches from follow-tail, and exposes the jump pill', () => {
     // The agent's own route: a refresh or a shared link opens the same view.
-    browser.goto(`${baseUrl}/tasks/${RUN_ID}/activity/agent/toolu_task_a_1`)
+    browser.goto(`${baseUrl}/tasks/${RUN_ID}/overview/agent/toolu_task_a_1`)
     browser.waitForFunction(`document.querySelector('${AGENT} [data-slot="transcript-viewport"]') !== null`)
     // The shared transcript folds completed streaks; open the actual earlier-tools
     // disclosure before measuring a deliberately long child transcript.

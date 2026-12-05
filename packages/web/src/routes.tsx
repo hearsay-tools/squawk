@@ -408,11 +408,11 @@ function projectScopeRoute() {
       <Route path="tasks/:id" element={<TaskPreviewLayout />}>
         <Route index />
         <Route path="preview" />
-        {/* Every sub-path is the Activity tab: slices 8 and 9 read their agent views from it. */}
+        {/* Every sub-path is the Overview tab: slices 8 and 9 read their agent views from it. */}
         <Route
-          path="activity/*"
+          path="overview/*"
           element={
-            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}>
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading overview…</p>}>
               <TaskActivityRoute />
             </Suspense>
           }

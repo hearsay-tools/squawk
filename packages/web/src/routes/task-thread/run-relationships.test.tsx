@@ -60,7 +60,7 @@ function setup(run: ApiRun, response: () => Promise<Response> = async () => json
 }
 afterEach(() => { cleanup(); onlineManager.setOnline(true); vi.unstubAllGlobals() })
 
-const inActivity = (id: string) => `/p/sample/tasks/${parentId}/activity/task/${id}`
+const inActivity = (id: string) => `/p/sample/tasks/${parentId}/overview/task/${id}`
 
 it('renders complete worker status and incomplete cleanup in accessible scoped links', async () => {
   setup(root, async () => json({ workers: [worker] }))

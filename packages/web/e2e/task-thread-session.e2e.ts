@@ -212,7 +212,7 @@ describe('task thread', () => {
     expect(tabs).toEqual([
       { text: 'Session', href: scoped(`/tasks/${RUN_ID}`), current: 'page' },
       // The Activity tab follows Session (hearsay-tools/squawk#4726).
-      { text: 'Activity', href: scoped(`/tasks/${RUN_ID}/activity`), current: null },
+      { text: 'Overview', href: scoped(`/tasks/${RUN_ID}/overview`), current: null },
       // The changed-file count shows at every width (hearsay-tools/cezarion#1333).
       { text: 'Changes1', href: scoped(`/tasks/${RUN_ID}/changes`), current: null },
       { text: 'Commits', href: scoped(`/tasks/${RUN_ID}/commits`), current: null },

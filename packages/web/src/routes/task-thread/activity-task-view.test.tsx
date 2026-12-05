@@ -93,7 +93,7 @@ afterEach(cleanup)
 function wrap(ui: ReactNode) {
   return (
     <QueryClientProvider client={seedRunners(createQueryClient())}>
-      <MemoryRouter initialEntries={[`/p/acme/tasks/${PARENT}/activity/task/${TASK}`]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[`/p/acme/tasks/${PARENT}/overview/task/${TASK}`]}>{ui}</MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -137,7 +137,7 @@ describe('which supervised task a route names (hearsay-tools/squawk#4713)', () =
 describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)', () => {
   it('shows the back row: Activity back to the list, the task\'s name and state, and Open task to its own page', () => {
     render(view())
-    expect(screen.getByRole('link', { name: 'Activity' }).getAttribute('href')).toBe(`/p/acme/tasks/${PARENT}/activity`)
+    expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe(`/p/acme/tasks/${PARENT}/overview`)
     expect(document.querySelector('[data-slot="activity-agent-name"]')?.textContent).toBe('Audit the parser')
     expect(document.querySelector('[data-slot="activity-agent-state"]')?.textContent).toBe('task · running')
     expect(openTask()?.getAttribute('href')).toBe(`/p/acme/tasks/${TASK}`)
@@ -208,7 +208,7 @@ describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)'
     fixture.missing.add(TASK)
     render(view())
     expect(openTask()).toBeNull()
-    expect(screen.getByRole('link', { name: 'Activity' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Overview' })).toBeTruthy()
     expect(document.querySelector('[data-slot="activity-agent-name"]')?.textContent).toBe('Audit the parser')
     expect(document.querySelector('[data-slot="activity-task-state"]')?.textContent).toBe('This task\'s history is gone.')
   })

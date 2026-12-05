@@ -214,31 +214,31 @@ describe('remembered pane width writes', () => {
   })
 })
 
-describe('Activity side-pane width (hearsay-tools/squawk#4726)', () => {
+describe('Overview side-pane width (hearsay-tools/squawk#4726)', () => {
   it('first opens at the pane minimum, not at the width Changes and Preview share', () => {
     rememberPanePercent('r1', 64)
-    expect(readTabPanePercent('activity')).toBe(MIN_PANE_PERCENT)
+    expect(readTabPanePercent('overview')).toBe(MIN_PANE_PERCENT)
   })
 
   it('keeps its own width per browser, apart from the width of Changes and Preview, and the reverse', () => {
     rememberPanePercent('r1', 64)
-    rememberTabPanePercent('activity', 42)
-    expect(localStorage.getItem(tabPaneWidthKey('activity'))).toBe('42')
-    expect(readTabPanePercent('activity')).toBe(42)
+    rememberTabPanePercent('overview', 42)
+    expect(localStorage.getItem(tabPaneWidthKey('overview'))).toBe('42')
+    expect(readTabPanePercent('overview')).toBe(42)
     expect(readPanePercent('r1')).toBe(64)
     expect(readPanePercent('r2')).toBe(64)
     rememberPanePercent('r1', 50)
-    expect(readTabPanePercent('activity')).toBe(42)
+    expect(readTabPanePercent('overview')).toBe(42)
   })
 
   it('clamps a stored width and reads junk or a throwing store as the minimum', () => {
-    localStorage.setItem(tabPaneWidthKey('activity'), '99')
-    expect(readTabPanePercent('activity')).toBe(75)
-    localStorage.setItem(tabPaneWidthKey('activity'), 'wide')
-    expect(readTabPanePercent('activity')).toBe(MIN_PANE_PERCENT)
+    localStorage.setItem(tabPaneWidthKey('overview'), '99')
+    expect(readTabPanePercent('overview')).toBe(75)
+    localStorage.setItem(tabPaneWidthKey('overview'), 'wide')
+    expect(readTabPanePercent('overview')).toBe(MIN_PANE_PERCENT)
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
-    expect(readTabPanePercent('activity')).toBe(MIN_PANE_PERCENT)
+    expect(readTabPanePercent('overview')).toBe(MIN_PANE_PERCENT)
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied') })
-    expect(() => rememberTabPanePercent('activity', 40)).not.toThrow()
+    expect(() => rememberTabPanePercent('overview', 40)).not.toThrow()
   })
 })

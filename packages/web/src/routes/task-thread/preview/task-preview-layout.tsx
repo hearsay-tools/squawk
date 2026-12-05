@@ -108,9 +108,9 @@ export function TaskPreviewLayout() {
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
   useReportMissingNotice(reportMissing({ route, report }), location)
   const pane = usePreviewPaneState(id, page.preview)
-  // Activity keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
-  const activityWidth = useTabPaneWidth('activity')
-  const width = page.side === 'activity' ? activityWidth : pane
+  // Overview keeps its own width (hearsay-tools/squawk#4726); the other panes share the task's.
+  const activityWidth = useTabPaneWidth('overview')
+  const width = page.side === 'overview' ? activityWidth : pane
   const sessionPath = `/tasks/${id ?? ''}`
   const navigation = useTaskNavigation(page, prefs, sessionPath, pane)
   const locked = boundedPage(page, location.pathname)
@@ -150,7 +150,7 @@ export function TaskPreviewLayout() {
  *  hearsay-tools/squawk#4713). */
 function boundedPage(page: TaskPage, pathname: string): boolean {
   return page.main === 'session' || page.preview === 'main' || page.route === 'question' || page.route === 'report'
-    || (page.route === 'activity' && activityView(pathname).kind !== 'list')
+    || (page.route === 'overview' && activityView(pathname).kind !== 'list')
 }
 
 /** The review strip shows on every tab but two: the reader of a worktree file, which has its own
@@ -273,7 +273,7 @@ function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: R
   if (page.side === 'pr' || page.side === 'issue') return <div key={pathname} data-slot="side-pane" data-tab={page.side} data-scroll-root className={PANE_SCROLLER}><Outlet /></div>
   if (page.side === 'report') return <div key={pathname} data-slot="side-pane" data-tab="report" className="h-full min-h-0"><Outlet /></div>
   if (page.side === 'preview') return <div data-slot="side-pane" data-tab="preview" className="h-full">{livePreview}</div>
-  if (page.side === 'activity') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading activity…</p>}><ActivityPane /></Suspense>
+  if (page.side === 'overview') return <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading overview…</p>}><ActivityPane /></Suspense>
   if (page.side === 'commits') return <div key="commits" data-slot="side-pane" data-tab="commits" data-scroll-root className={PANE_SCROLLER}><Suspense fallback={<GitTabLoading tab="changes" />}><CommitsView /></Suspense></div>
   if (page.side === 'files') return <div key={`files:${pathname}`} data-slot="side-pane" data-tab="files" data-scroll-root className={PANE_SCROLLER}><Suspense fallback={<GitTabLoading tab="files" />}><FilesView /></Suspense></div>
   if (page.side !== 'changes') return null
@@ -365,7 +365,7 @@ function TaskHeader({ run, page, item, reportTabs, preview, question, onSwitch, 
   if (!headerModule) return null
   const { RunHeader, TaskHeaderActivity } = headerModule
   const tab = headerTab(page, item)
-  const interactive = tab !== 'activity'
+  const interactive = tab !== 'overview'
   // One header per task: its rename draft and menus belong to that run, never to the next.
   // Every task tab fills the header's status slots with the unified Activity control: Session
   // portals it while mounted, and `TaskHeaderActivity` portals it on every other tab. While

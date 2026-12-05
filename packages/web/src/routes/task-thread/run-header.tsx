@@ -95,7 +95,7 @@ export type ItemTab = TaskItemTab | ReportItemTab
 /** Which run-detail tab this header instance sits above — drives the active underline.
  *  A prop rather than a route match so the header stays testable with a bare render. An object
  *  is one of the task's linked items: an issue, a PR (hearsay-tools/cezarion#692) or a report. */
-export type RunTab = 'session' | 'activity' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab | ReportTabRef
+export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 'preview' | 'question' | TaskItemTab | ReportTabRef
 
 const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
 
@@ -402,8 +402,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
           <StatusDot tone="pending" aria-hidden="true" data-slot="question-tab-dot" className="ml-1.5" />
         </TabLink>
       ) : null}
-      <TabLink to={`/tasks/${run.id}/activity`} active={tab === 'activity'} replace={phoneBar}>
-        Activity
+      <TabLink to={`/tasks/${run.id}/overview`} active={tab === 'overview'} replace={phoneBar}>
+        Overview
       </TabLink>
       <TabLink to={`/tasks/${run.id}/changes`} active={tab === 'changes'} replace={phoneBar} count={run.diffStat && run.diffStat.files > 0 ? run.diffStat.files : undefined}>
         Changes

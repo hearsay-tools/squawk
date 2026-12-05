@@ -307,7 +307,7 @@ describe('RunActivityDock — the workers section', () => {
     expect(rows[1]!.textContent?.toLowerCase()).toContain('cancelled')
     // A supervised task opens inside Activity (hearsay-tools/squawk#4713).
     expect(screen.getByRole('link', { name: `Worker task ${doneWorkerId}` }).getAttribute('href')).toBe(
-      `/p/sample/tasks/${root.id}/activity/task/${doneWorkerId}`,
+      `/p/sample/tasks/${root.id}/overview/task/${doneWorkerId}`,
     )
   })
 
