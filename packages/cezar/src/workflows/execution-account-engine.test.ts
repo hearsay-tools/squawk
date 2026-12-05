@@ -111,8 +111,13 @@ describe('account holds read the execution account', () => {
     expect(store.getRun(live.id)?.waits?.find(entry => entry.id === wait.id)?.phase).toBe('resolved');
     const other = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'unheld Codex account', runner: 'codex', worktree: true });
     // bound: the second owned session proves the unheld account can launch.
-    await vi.waitFor(() => expect(launched.some(session => session.id === other.id)).toBe(true), { timeout: 15_000 });
-    const otherWait = await manager.registerWait(other.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', generations.get(other.id)!);
+    const otherGeneration = await vi.waitFor(() => {
+      expect(launched.some(session => session.id === other.id)).toBe(true);
+      const generation = generations.get(other.id);
+      expect(generation).toBeDefined();
+      return generation!;
+    }, { timeout: 15_000 });
+    const otherWait = await manager.registerWait(other.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', otherGeneration);
     launched.find(session => session.id === other.id)!.endTurn();
     await pumps(manager);
     fireCapturedTimer(otherWait.id);
