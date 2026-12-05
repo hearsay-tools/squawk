@@ -136,6 +136,9 @@ function serve(run: ApiRun, events: RunEvent[]) {
   fixture.events = events
 }
 
+// A step change shows the new step; jsdom has no scrollIntoView.
+Element.prototype.scrollIntoView = vi.fn()
+
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   stubServer()

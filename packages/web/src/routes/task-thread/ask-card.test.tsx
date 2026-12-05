@@ -29,7 +29,12 @@ vi.mock('@/api/agent-accounts', () => ({
 
 afterEach(cleanup)
 
+// A step change shows the new step (`revealStep`): spy on the scrolls it asks for.
+const scrollIntoView = vi.fn()
+Element.prototype.scrollIntoView = scrollIntoView
+
 beforeEach(() => {
+  scrollIntoView.mockClear()
   mutateAsync.mockClear().mockResolvedValue({})
   continueAsync.mockClear().mockResolvedValue({})
   providerStatus = {
@@ -180,6 +185,18 @@ describe('AskCard', () => {
     fireEvent.click(send)
     expect(mutateAsync).toHaveBeenCalledTimes(1)
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns\nStyle: Relative' })
+  })
+
+  it('a step change shows the new step: its footer, then its first line', () => {
+    renderAsk(twoQuestionAsk)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    const card = document.querySelector('[data-slot="ask-card"]')!
+    expect(scrollIntoView.mock.contexts).toEqual([
+      card.querySelector('[data-slot="ask-footer"]'),
+      within(screen.getByRole('group', { name: 'Which style?' })).getByText('Which style?').parentElement,
+    ])
+    expect(scrollIntoView.mock.calls).toEqual([[{ block: 'nearest' }], [{ block: 'nearest' }]])
   })
 
   it('combines a chip answer and per-question Other text in one message across steps', () => {

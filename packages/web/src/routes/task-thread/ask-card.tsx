@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 
 import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
@@ -488,6 +489,17 @@ function PendingAskSecondaryActions({
   )
 }
 
+/**
+ * Bring a new step into view (hearsay-tools/squawk#4973). Every scroller keeps its offset when the
+ * step's height changes, so a taller step can leave its footer below the screen, and a pinned
+ * card's body can open its question scrolled out of view. Show the footer, then the step's first
+ * line: a step taller than its scroller starts at its first line, and its footer waits below.
+ */
+function revealStep(card: HTMLElement | null) {
+  card?.querySelector('[data-slot="ask-footer"]')?.scrollIntoView({ block: 'nearest' })
+  card?.querySelector('[data-slot="ask-step-start"]')?.scrollIntoView({ block: 'nearest' })
+}
+
 /** The unanswered card: stepped multi-question options, optional comment step, and unified free-text mode. */
 function PendingAsk(props: PendingAskProps) {
   if (props.delivery !== undefined) {
@@ -521,7 +533,16 @@ function PendingAskContent({
   supervisorNotified,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
   const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
-  const state = usePendingAskState(ask, run.id, delivery, showModeSwitch, replyDraft, onAnswered)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const draftState = usePendingAskState(ask, run.id, delivery, showModeSwitch, replyDraft, onAnswered)
+  // Every step change is a tap on Next, Back, a step pill or a summary row: show the new step.
+  const state = {
+    ...draftState,
+    setStepIndex: (next: StepUpdate) => {
+      flushSync(() => draftState.setStepIndex(next))
+      revealStep(cardRef.current)
+    },
+  }
   const [actionErrorState, setActionErrorState] = useState<{ message: string; clearOnHostRecovery: boolean } | undefined>(undefined)
   const actionError = actionErrorState?.message
   useOnHostRecover(() => {
@@ -548,6 +569,7 @@ function PendingAskContent({
 
   return (
     <div
+      ref={cardRef}
       data-slot="ask-card"
       data-resolved="false"
       data-ask-id={ask.id}
@@ -813,7 +835,7 @@ function AskQuestionBlock({
 
   return (
     <div data-slot="ask-question" role="group" aria-label={question.question}>
-      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <div data-slot="ask-step-start" className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
           {question.header}
         </span>
