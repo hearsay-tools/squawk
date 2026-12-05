@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { projectRunToTaskModel, type TaskRowModel } from '@/lib/task-model'
-import { swipeStartIgnored } from './run-row-actions'
+import { guardSwipeStart, swipeStartIgnored } from './run-row-actions'
 import { TaskTable, type TaskTableDensity } from './task-table'
-import { resetSwipeStore } from './use-swipe-to-archive'
+import { resetSwipeStore, useSwipeToArchive } from './use-swipe-to-archive'
 
 /**
  * The sidebar row's swipe to archive (hearsay-tools/squawk#780 §7) on the phone task card that Project Tasks and All
@@ -138,6 +138,14 @@ describe('phone task card swipe to archive', () => {
     expect(location()).toBe('/')
   })
 
+  it('snaps back when the archive from a tap on the parked action fails', async () => {
+    renderCards([makeRun()], vi.fn(async () => false))
+    swipe('fin', -50)
+    await act(async () => fireEvent.click(action('fin')!.querySelector('button')!))
+    expect(surface('fin')!.dataset.phase).toBe('idle')
+    expect(card('fin').style.transform).toBe('')
+  })
+
   it('archives on release past the commit point, and snaps back when the archive fails', async () => {
     let settle: (archived: boolean) => void = () => {}
     const onSwipeArchive = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve }))
@@ -181,6 +189,34 @@ describe('phone task card swipe to archive', () => {
     swipe('fin', -250, { from: scroller })
     expect(surface('fin')!.dataset.phase).toBe('idle')
     expect(card('fin').style.transform).toBe('')
+  })
+})
+
+describe('guardSwipeStart', () => {
+  function Guarded({ onClick }: { onClick: () => void }) {
+    const swipe = useSwipeToArchive({ id: 'g', enabled: true, onArchive: vi.fn() })
+    return (
+      <div ref={swipe.surfaceRef}>
+        <div data-testid="g" {...guardSwipeStart(swipe.bind)} onClick={onClick}>
+          <input data-testid="field" />
+        </div>
+      </div>
+    )
+  }
+
+  it('lets a tap in an ignored field through right after a drag, though it opens no gesture', () => {
+    const onClick = vi.fn()
+    const { getByTestId } = render(<Guarded onClick={onClick} />)
+    const row = getByTestId('g')
+    fireEvent.pointerDown(row, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
+    fireEvent.pointerMove(row, { pointerId: 1, clientX: 285, clientY: 40 })
+    fireEvent.pointerUp(row, { pointerId: 1, clientX: 285, clientY: 40 })
+    const field = getByTestId('field')
+    fireEvent.pointerDown(field, { pointerId: 2, clientX: 100, clientY: 40, button: 0 })
+    fireEvent.pointerMove(field, { pointerId: 2, clientX: 60, clientY: 40 })
+    expect(row.parentElement!.style.transform).toBe('')
+    fireEvent.click(field)
+    expect(onClick).toHaveBeenCalledOnce()
   })
 })
 

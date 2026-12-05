@@ -132,12 +132,21 @@ describe('swipe to archive on the phone task lists', () => {
   it('Project Tasks: a vertical drag scrolls and never moves or archives a card', async () => {
     await open(`/p/${project}/`, 'dark')
     const r = box('ph-3')
+    // The list's scroller: the nearest ancestor that scrolls vertically, else the page.
+    const scrollTop = `(() => {
+      let el = document.querySelector('${cardSel('ph-3')}').parentElement
+      while (el && !(el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement
+      return (el ?? document.scrollingElement).scrollTop
+    })()`
+    const before = waitForSettledSample<number>(browser, scrollTop)
     await browser.touchDrag([{ x: r.right - 24, y: r.cy }, { x: r.right - 30, y: r.cy - 40 }, { x: r.right - 60, y: r.cy - 120 }], { stepMs: 80 })
     const after = waitForSettledSample<{ transform: string; phase: string | undefined }>(browser, `(() => {
       const card = document.querySelector('${cardSel('ph-3')}')
       return { transform: card.style.transform, phase: card.closest('${SWIPE}')?.dataset.phase }
     })()`)
     expect(after).toEqual({ transform: '', phase: 'idle' })
+    // The drag was the browser's own pan: the list scrolled.
+    expect(waitForSettledSample<number>(browser, scrollTop)).toBeGreaterThan(before)
     expect((await stored('ph-3')).archived).toBeFalsy()
   })
 

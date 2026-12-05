@@ -222,12 +222,17 @@ export function swipeStartIgnored(target: EventTarget | null, surface: Element):
 
 /** The swipe handlers, minus the presses `swipeStartIgnored` excludes. Every later handler reads
  *  the gesture the press opened, so a press that opens none is ignored to its end. */
-export function guardSwipeStart<B extends { onPointerDown: (event: React.PointerEvent<HTMLElement>) => void }>(bind: B): B {
+export function guardSwipeStart<B extends {
+  onPointerDown: (event: React.PointerEvent<HTMLElement>) => void
+  onKeyDownCapture: () => void
+}>(bind: B): B {
   return {
     ...bind,
     onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
-      if (swipeStartIgnored(event.target, event.currentTarget)) return
-      bind.onPointerDown(event)
+      if (!swipeStartIgnored(event.target, event.currentTarget)) return bind.onPointerDown(event)
+      // An ignored press opens no gesture, but it is still a fresh press: it ends the last
+      // gesture's click swallow (the hook's own reset), so its own tap is not swallowed.
+      bind.onKeyDownCapture()
     },
   }
 }
