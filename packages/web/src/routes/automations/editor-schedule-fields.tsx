@@ -25,7 +25,7 @@ export function ScheduleFields({ value, stored, onChange, timeZone }: { value: N
     ? { type, at: value.at ?? defaultOnceAt(timeZone), timeZone: value.timeZone ?? timeZone }
     : { type })
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3 md:gap-4">
       <div role="group" aria-label="Repeat" className="inline-flex w-fit max-w-full flex-wrap gap-1 rounded-lg border border-border bg-muted/60 p-1">
         {SHAPES.map((shape) => (
           <ChipButton key={shape.type} pressed={value.type === shape.type} onClick={() => choose(shape.type)}>{shape.label}</ChipButton>

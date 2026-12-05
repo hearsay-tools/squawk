@@ -122,7 +122,7 @@ function ProjectsPane({
   return (
     <div
       data-slot="projects-section"
-      className="flex w-full flex-col gap-7"
+      className="flex w-full flex-col gap-5 md:gap-7"
     >
       <WorkspaceRootField
         configKey="browseRoot"

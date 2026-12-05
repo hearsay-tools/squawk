@@ -85,6 +85,16 @@
   .settings-panel [data-slot=appearance-section] [data-slot=appearance-density] [role=radio] { padding-inline: 10px; }
   .settings-panel .settings-resource-controls { align-items: stretch; }
   .settings-panel [data-slot=agents-system-prompt] { min-height: 192px; }
+  /* Phone help copy is smaller and tighter, so each control sits close under its title
+     (hearsay-tools/squawk#4946). The full text stays; desktop keeps the roomier rhythm. */
+  .settings-panel .settings-field { gap: 8px; }
+  .settings-panel .settings-field + .settings-field,
+  .settings-panel [data-slot=agent-defaults-section] .settings-field + .settings-field { padding-block-start: 16px; }
+  .settings-panel [data-slot=agent-defaults-section] { gap: 16px; }
+  .settings-panel .settings-field h2 + p,
+  .settings-panel .settings-option-row p { margin-block-start: 2px; font-size: 12px; line-height: 1.45; }
+  .settings-panel .settings-readout { padding-block: 8px; }
+  .settings-config-content-heading { padding-block-start: 12px; margin-block-start: 0; }
 }
 
 .settings-panel .settings-retention-controls input { width: 100%; }

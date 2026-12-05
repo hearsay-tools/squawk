@@ -34,6 +34,10 @@
 @media (max-width: 767px) {
   [data-route="skills"], [data-route="workflows"] { padding-block-end: 32px; }
   [data-slot="skills-section"] > header a { padding-inline: 14px; gap: 10px; }
+  /* Phone header (hearsay-tools/squawk#4946): the switcher and the save cue each take a row, then
+     Save, the overflow menu and New workflow share one row instead of New wrapping alone. */
+  [data-route="workflows"] [data-slot="page-shell-header-actions"] > [data-slot="page-header-secondary"] { display: contents; }
+  [data-route="workflows"] [data-slot="wb-save-cue"] { flex-basis: 100%; }
   [data-slot="wb-import-panel"] { position: fixed; inset-block: 57px auto; inset-inline: 0; max-height: calc(100dvh - 57px); overflow-y: auto; z-index: 50; }
 }
 @container (max-width: 649px) {
