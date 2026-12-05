@@ -184,6 +184,7 @@ describe('GlobalActivityRoute', () => {
     for (const runId of ['a2', 'g1']) {
       const link = within(row(runId)).getByRole('heading', { level: 3 }).querySelector('a')!
       expect(link.className).toContain('max-md:min-h-tap')
+      expect(link.className).toContain('max-md:min-w-tap')
       expect(link.querySelector('span')?.className).toContain('max-md:line-clamp-2')
     }
   })

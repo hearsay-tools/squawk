@@ -115,7 +115,7 @@ const PREVIEW_TONE: Record<DecisionKind, string> = {
 }
 
 function DecisionTitleLink({ href, title, global }: { href: string; title: string; global: boolean }) {
-  const cls = 'hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:flex max-md:min-h-tap max-md:items-center md:pointer-coarse:inline-flex md:pointer-coarse:min-h-tap md:pointer-coarse:min-w-tap md:pointer-coarse:items-center'
+  const cls = 'hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:flex max-md:min-h-tap max-md:min-w-tap max-md:items-center md:pointer-coarse:inline-flex md:pointer-coarse:min-h-tap md:pointer-coarse:min-w-tap md:pointer-coarse:items-center'
   // On a phone a long title wraps to two lines and ends with an ellipsis (hearsay-tools/squawk#4585).
   const text = <span className="max-md:line-clamp-2 max-md:break-words">{title}</span>
   return global ? <RouterLink to={href} className={cls}>{text}</RouterLink> : <Link to={href} className={cls}>{text}</Link>
@@ -317,7 +317,7 @@ export function ActivityQueue({
         >
           {items.length}
         </span>
-        <span className="text-[12px] text-muted-foreground sm:ml-auto">
+        <span className="text-[12px] text-muted-foreground max-md:hidden md:ml-auto">
           Replies, permissions, reviews and failures · resolve inline
         </span>
       </div>
