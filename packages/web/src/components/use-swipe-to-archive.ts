@@ -1,5 +1,7 @@
 import * as React from 'react'
 
+import { vibrate } from '@/components/gesture-guards'
+
 /**
  * Swipe a finished sidebar row left to archive it (#780 §7), on touch and in the mobile shell —
  * where there is no hover to reveal the row button. Pointer events only, no dependency.
@@ -50,16 +52,6 @@ function release(id: string) {
 /** Tests only: forget the open row between cases. */
 export function resetSwipeStore() {
   current = null
-}
-
-function vibrate() {
-  // iOS Safari has no `navigator.vibrate`; where it exists it may still refuse (no user gesture).
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return
-  try {
-    navigator.vibrate(10)
-  } catch {
-    // A haptic is decoration.
-  }
 }
 
 type Gesture = {
