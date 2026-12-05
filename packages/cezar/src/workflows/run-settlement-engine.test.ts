@@ -98,7 +98,7 @@ describe('successful run settlement on the engine', () => {
     f.currentId = record.id;
     await waitForProduct(manager, store, () => started);
     const handlers = tools.mock.results.find(result => result.type === 'return')!.value;
-    expect((await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 3600 }, 'cezar_wait', new AbortController().signal)).answer.ok).toBe(true);
+    expect((await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 3600 }, 'squawk_wait', new AbortController().signal)).answer.ok).toBe(true);
     const reset = Math.floor(Date.now() / 1000) + 3600;
     store.commitAgentInputs(record.id, [{ id: randomUUID(), parentRunId: record.id, source: 'lifecycle',
       text: 'pending', createdAt: new Date().toISOString() }]);

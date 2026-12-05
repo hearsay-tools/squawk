@@ -49,7 +49,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }) }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }) }])).toBe(true);
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined && store.getRun(run.id)?.status === 'waiting');
       const [wait] = humanOpen(run.id);
       let commits!: ReturnType<typeof recordCommits>;
@@ -93,7 +93,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }) }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }) }])).toBe(true);
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined && store.getRun(run.id)?.status === 'waiting');
       const [human] = humanOpen(run.id);
       store.updateRun(run.id, { automaticWakes: spent, waitDeliveryFailures: 2 });
@@ -142,7 +142,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }) }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }) }])).toBe(true);
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined && store.getRun(run.id)?.status === RUN_STATUS.waiting);
       const [human] = humanOpen(run.id);
       const answer = answerOf(run.id);
@@ -172,11 +172,11 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
     // flush must still cancel an owed timer at the old cap. This guard passes on the old order too.
     it(`${runner} U7q a live answer at the cap resets counters atomically while an unadmitted timer stays owed`, async () => {
       nativeWire(runner);
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined && store.getRun(run.id)?.status === 'waiting');
       const [human] = humanOpen(run.id);
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'answer cap guard' }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'answer cap guard' }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered) || registered.wait.kind !== 'timer') throw Error('registration refused');
       // A result already resolved below the cap may still be owed when the budget reaches it.
       // Hold it at the parked boundary, without asking the scheduler to send it before the answer.
@@ -207,11 +207,11 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
     // answer's flush decides the same on both.
     it(`${runner} U7b a live answer at the spent budget cancels a refused owed timer with the same notes`, async () => {
       nativeWire(runner);
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined && store.getRun(run.id)?.status === 'waiting');
       const [human] = humanOpen(run.id);
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'answer cap guard' }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'answer cap guard' }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered) || registered.wait.kind !== 'timer') throw Error('registration refused');
       const timer = registered.wait;
       const session = sessionOf(run.id);

@@ -17,7 +17,7 @@ import { factsAtDone } from './run/done-accepted.ts';
 import { COMPLETION_NUDGE_NOTE, DONE_KEPT_NOTE, DONE_RECONSIDERED_NOTE } from './turn-end.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 
-// hearsay-tools/squawk#2587: what an accepted cezar_done does when input, a wait or a refusal
+// hearsay-tools/squawk#2587: what an accepted squawk_done does when input, a wait or a refusal
 // follows it (the spec's "Transitions out: hearsay-tools/squawk#2587 (S13)" table). U6r and U6p
 // pin the kept done and the refused one on every runner; these rows run on Claude's wire.
 useRunners(onlyRunner(claudeRunner, () => new ClaudeCliRunner()));
@@ -27,7 +27,7 @@ const runner = 'claude';
 const prWait = (id: string) => store.getRun(id)?.waits?.find(wait => wait.kind === WAIT_KIND.pr);
 const finished = (id: string) => terminal.includes(store.getRun(id)?.status ?? '') && !manager.isActive(id);
 const closings = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed');
-const withdrawn = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'note' && String(event.message).startsWith('cezar_done withdrawn: ')).map(event => event.message);
+const withdrawn = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'note' && String(event.message).startsWith('squawk_done withdrawn: ')).map(event => event.message);
 
 async function quietRun() {
   nativeWire(runner);
@@ -38,7 +38,7 @@ async function quietRun() {
 
 async function waitingOnPr() {
   const run = await quietRun();
-  await parentTurn(run.id, toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), () => prWait(run.id)?.phase === WAIT_PHASE.open);
+  await parentTurn(run.id, toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), () => prWait(run.id)?.phase === WAIT_PHASE.open);
   return run;
 }
 
@@ -48,7 +48,7 @@ async function expectWithdrawn(id: string, delivered: string, reason: string) {
   await until(() => prompted(runner, delivered).length > 0 && gated(id), () => timeline(id));
   expect(prompted(runner, delivered).some(prompt => prompt.includes(DONE_RECONSIDERED_NOTE))).toBe(true);
   expect(store.getRun(id)?.doneAccepted).toBeUndefined();
-  expect(withdrawn(id)).toEqual([`cezar_done withdrawn: ${reason}`]);
+  expect(withdrawn(id)).toEqual([`squawk_done withdrawn: ${reason}`]);
   expect(closings(id)).toEqual([]);
 }
 
@@ -87,22 +87,22 @@ describeWaitCells(() => {
   it('a wait the agent registers after an accepted done withdraws it, and the run parks on the wait', async () => {
     const run = await quietRun();
     const timer = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer && wait.phase === WAIT_PHASE.open);
-    await parentTurn(run.id, `${toolCall('cezar_done', {})} ${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'later' })}`, () => !!timer());
+    await parentTurn(run.id, `${toolCall('squawk_done', {})} ${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'later' })}`, () => !!timer());
     expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
-    expect(withdrawn(run.id)).toEqual(['cezar_done withdrawn: the agent registered a wait']);
+    expect(withdrawn(run.id)).toEqual(['squawk_done withdrawn: the agent registered a wait']);
     expect(closings(run.id)).toEqual([]);
   });
 
   // D2: a registration the tool replays (the same operation_id) registers nothing new.
   it('a replayed wait registration after an accepted done keeps the done, and the run finishes', async () => {
     const run = await quietRun();
-    const register = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'd2', operation_id: randomUUID() });
+    const register = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'd2', operation_id: randomUUID() });
     const timer = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === WAIT_KIND.timer);
     await parentTurn(run.id, register, () => timer()?.phase === WAIT_PHASE.open);
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: `${toolCall('cezar_done', {})} ${register}` }])).toBe(true);
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: `${toolCall('squawk_done', {})} ${register}` }])).toBe(true);
     await until(() => finished(run.id), () => timeline(run.id));
     expect(withdrawn(run.id)).toEqual([]);
-    expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+    expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
   });
 
   it('a done committed before a restart finishes the run at the next turn end with no new wait or ask', async () => {
@@ -114,7 +114,7 @@ describeWaitCells(() => {
     external.settle();
     await until(() => finished(run.id), () => timeline(run.id));
     expect(prompted(runner, DONE_KEPT_NOTE)).toHaveLength(1);
-    expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+    expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
     expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
   });
 
@@ -124,7 +124,7 @@ describeWaitCells(() => {
     await until(() => store.getRun(p.id)?.status === 'waiting');
     await blockedDone(p.id, () => blockingWorker(p.id));
     await until(() => withdrawn(p.id).length > 0, () => timeline(p.id));
-    expect(withdrawn(p.id)).toEqual(['cezar_done withdrawn: completion refused: workers_outstanding']);
+    expect(withdrawn(p.id)).toEqual(['squawk_done withdrawn: completion refused: workers_outstanding']);
     expect(store.getRun(p.id)?.doneAccepted).toBeUndefined();
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'note' && String(event.message).startsWith(COMPLETION_NUDGE_NOTE)), () => timeline(p.id));
     expect(closings(p.id)).toEqual([]);
@@ -132,14 +132,14 @@ describeWaitCells(() => {
   });
 
   // hearsay-tools/squawk#4697: if the agent handles a directly delivered input_pending result
-  // and ends its turn without calling cezar_done again, nothing is redelivered and no done closes.
-  it('an input_pending direct delivery does not redeliver at turn end or close the run when cezar_done is not called again', async () => {
+  // and ends its turn without calling squawk_done again, nothing is redelivered and no done closes.
+  it('an input_pending direct delivery does not redeliver at turn end or close the run when squawk_done is not called again', async () => {
     const external = github();
     const run = await waitingOnPr();
     const wait = prWait(run.id)!;
     const held = join(root, `gate-direct-${randomUUID()}`);
     const turns = turnEnds(run.id);
-    expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('cezar_done', {})} ${thenSay('Working on it.')}` }])).toBe(true);
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('squawk_done', {})} ${thenSay('Working on it.')}` }])).toBe(true);
     external.settle('failed');
     await until(() => prWait(run.id)?.phase === WAIT_PHASE.resolved);
     writeFileSync(held, '');

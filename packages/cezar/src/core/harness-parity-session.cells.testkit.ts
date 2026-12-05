@@ -163,7 +163,7 @@ const PROBE_IMAGE: ContentBlock = {
 
 /** One probe per field — the `Record` fails to compile when `AgentRunSpec` grows. */
 export const SPEC_FIELD_PROBES: Readonly<Record<AgentRunSpecField, SpecFieldProbe>> = {
-  squawkTools: { kind: 'boundary', without: {}, with: { squawkTools: { name: 'cezar_ci_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] } } },
+  squawkTools: { kind: 'boundary', without: {}, with: { squawkTools: { name: 'squawk_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] } } },
   systemPrompt: { kind: 'boundary', without: {}, with: { systemPrompt: 'parity probe system prompt' } },
   // Markerless on purpose, so every mock still answers with its default turn.
   skill: { kind: 'boundary', without: {}, with: { skill: { id: 'probe-project', path: '/tmp/probe-project/SKILL.md', args: 'native skill probe' } } },
@@ -285,7 +285,7 @@ export const SESSION_GROUPS = {
         }, 45_000);
 
         // A native ask is the runner's own: it refuses non-human input until a human answers. A
-        // cezar_ask is the workflow's human wait, which the runner never sees, so the run tier holds
+        // squawk_ask is the workflow's human wait, which the runner never sees, so the run tier holds
         // that input instead (R6); the exemption pins that the seam does not.
         const s11 = exemptionFor('S11', backend);
         it(s11 ? `${backend} is exempt from S11 — ${s11.reason}` : `${backend} S11 non-human input cannot answer a native ask`, async () => {
@@ -613,8 +613,8 @@ export const SESSION_GROUPS = {
   // runner's own wire (Claude's MCP config and generated allow-list entry, Codex's
   // forwarded env, OpenCode's runtime config, Pi's extension and tool admission),
   // and each mock lists the tools through the real bundled adapter.
-  // `cezar_preview_serve` and `cezar_preview_stop` are listed under `CEZ_PREVIEW=1` exactly, and
-  // `cezar_schedule_task` and `cezar_scheduled_tasks` unless `CEZ_AUTOMATIONS=0` (hearsay-tools/cezarion#1465).
+  // `squawk_preview_serve` and `squawk_preview_stop` are listed under `CEZ_PREVIEW=1` exactly, and
+  // `squawk_schedule_task` and `squawk_scheduled_tasks` unless `CEZ_AUTOMATIONS=0` (hearsay-tools/cezarion#1465).
   // Exercise the default and both explicit automation states on every native wire.
   tools(r: HarnessRegistrar) {
     const { describeRunners, runners, it, scope } = r;
@@ -636,11 +636,11 @@ export const SESSION_GROUPS = {
           const controller = await CiToolController.start();
           const dir = mkdtempSync(join(tmpdir(), 'cez-tools-list-'));
           try {
-            const session = controller.provision({ registerWait: async () => ({ answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
+            const session = controller.provision({ registerWait: async () => ({ answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
             const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, toolGrant, env: { ...session.env, CEZ_MOCK_ARGS_FILE: join(dir, 'wire'), CEZ_MOCK_CI_PR: wait.prUrl, CEZ_MOCK_CI_RESULT: join(dir, 'result'), CEZ_HANDOFF_FILE: '', } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
-            const waits = ['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done'];
-            const expected = [...waits, ...(value === '1' ? ['cezar_preview_serve', 'cezar_preview_stop'] : []), ...(value !== '0' ? ['cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks'] : [])];
+            const waits = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done'];
+            const expected = [...waits, ...(value === '1' ? ['squawk_preview_serve', 'squawk_preview_stop'] : []), ...(value !== '0' ? ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'] : [])];
             expect(JSON.parse(readFileSync(join(dir, 'result'), 'utf8')).names).toEqual(expected);
             const rows = readMockRecords<WireRow>(join(dir, 'wire'));
             sessionWire(backend).expectSquawkToolAdmission(rows, {

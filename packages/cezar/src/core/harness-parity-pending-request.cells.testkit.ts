@@ -42,7 +42,7 @@ function retirementCell(backend: string, id: 'P3' | 'P4', scenario: ScenarioName
   return async () => {
     await withRelease(async (release) => {
       let requestId = '';
-      // P4's agent calls cezar_done while the request is still pending, and a pending request
+      // P4's agent calls squawk_done while the request is still pending, and a pending request
       // refuses it (human_question_pending), so its run parks once the turn end retires the card.
       const settled = (run: RunObservation['record']) => !!run && (['done', 'review'].includes(run.status) ||
         (id === 'P4' && run.status === RUN_STATUS.waiting && run.hasPendingPermission === false));

@@ -144,7 +144,7 @@ tools. Read each fact from its owner:
   it, and `squawkToolEnvNames` lists the environment names a harness forwards. A new tool is
   one entry there. `errors.ts` beside it and `workflows/completion-policy.ts` hold the refusal
   messages.
-- `packages/contract/src/automation-tool.ts`: `cezar_automation` creates repeating automations
+- `packages/contract/src/automation-tool.ts`: `squawk_automation` creates repeating automations
   paused, shows them, previews GitHub polls and enables them only with explicit consent.
   Preview evidence belongs to the calling capability's lifetime signal and current definition
   revision. Continue and recovery must preview again. Its gate is `automationsToolEnabled`,
@@ -443,9 +443,9 @@ are stable.
    mock emits the backend's native frames. The per-runner parity files
    (`harness-<id>-<part>-parity.test.ts`, `waits-<id>-<part>-parity.test.ts`) each register only
    this runner and pass its definition to the kit.
-   Choose the ask path: `cezar_ask` alone, or also a native bridge onto `ask.requested`. A
+   Choose the ask path: `squawk_ask` alone, or also a native bridge onto `ask.requested`. A
    native bridge keeps its pending request in the session and routes the next human answer
-   back through it. A parked native ask idle-closes like a `cezar_ask` park; the close drops
+   back through it. A parked native ask idle-closes like a `squawk_ask` park; the close drops
    the pending request, and the answer opens the reopened session as its first message
    (hearsay-tools/squawk#2701, parity R129). It answers a malformed native request with an error and never leaves
    the turn blocked. Each native ask kind that a human can answer needs an entry in
@@ -491,10 +491,10 @@ are stable.
       CLI login.
     - **Run.** `hsq task --url <cockpit> start --runner <id> --model <explicit full model id>
       --task-file <prompt file>` with a prompt that prints `pwd`, commits one file and ends with
-      `cezar_done`. Pass `--url <cockpit>` to every later `hsq task` command too: after the
+      `squawk_done`. Pass `--url <cockpit>` to every later `hsq task` command too: after the
       scrub, discovery probes only ports 4321–4370.
     - **Check.** (a) The printed `pwd` is the `worktreePath` of `hsq task status <id> --full`, not
-      `.ai/squawk/runs` or the checkout. (b) The task settles through a `cezar_done` call in
+      `.ai/squawk/runs` or the checkout. (b) The task settles through a `squawk_done` call in
       `hsq task log`, so the Squawk tools are reachable. (c) Start a second task whose prompt
       runs `sh -c 'sleep 299.7; true'` as one foreground shell call, not in the background and
       not through `hsq job`: a job outlives its task by design, and some CLIs refuse a bare

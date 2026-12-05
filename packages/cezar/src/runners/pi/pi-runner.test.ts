@@ -955,7 +955,7 @@ describe('pi RPC argv', () => {
   it('always loads the project-skills extension from a shipped script, before the CI extension (hearsay-tools/cezarion#1295)', () => {
     for (const spec of [
       { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT },
-      { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT, squawkTools: { name: 'cezar_ci_test', command: 'node', args: ['/x.mjs'] } },
+      { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT, squawkTools: { name: 'squawk_test', command: 'node', args: ['/x.mjs'] } },
     ]) {
       const args = buildPiArgs(spec);
       const extensions = args.flatMap((arg, index) => (arg === '--extension' ? [args[index + 1]!] : []));
@@ -1062,7 +1062,7 @@ describe('pi RPC argv', () => {
 describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
   // The Claude step default a worker inherits from a Claude parent, from the registered Claude definition.
   const claudeStepDefault = [...DEFAULT_ALLOWED_TOOLS, ...claudeRunner.extraTools];
-  const ci = { name: 'cezar_ci_test', command: 'node', args: ['/x.mjs'] };
+  const ci = { name: 'squawk_test', command: 'node', args: ['/x.mjs'] };
   const base = { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT };
   const stepDefault = allowedToolsForStep(undefined, 'pi');
   const toolFlags = (args: string[]) => args.filter((arg) => ['--tools', '--no-tools', '--no-builtin-tools', '--cezar-builtin-tools'].includes(arg));
@@ -1111,7 +1111,7 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
       expect.stringMatching(/runners\/pi\/extensions\/pi-default-tools\.mjs$/),
     ]);
     expect(args).not.toContain('--tools');
-    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter((name) => name.startsWith('cezar_'))).toEqual([]);
+    expect(args[args.indexOf('--cezar-builtin-tools') + 1]!.split(',').filter((name) => name.startsWith('squawk_'))).toEqual([]);
   });
 
   // hearsay-tools/cezarion#2279: governed sessions keep the subagent extension.
@@ -1133,9 +1133,9 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
   // hearsay-tools/cezarion#1465: a narrowed list admits schedule tools by default and honors the opt-out.
   it('admits schedule tools in a narrowed list by default', () => {
     const on = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: {} });
-    expect(on[on.indexOf('--tools') + 1]!.split(',')).toEqual(expect.arrayContaining(['cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']));
+    expect(on[on.indexOf('--tools') + 1]!.split(',')).toEqual(expect.arrayContaining(['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']));
     const off = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { CEZ_AUTOMATIONS: '0' } });
-    expect(off[off.indexOf('--tools') + 1]!.split(',')).not.toContain('cezar_schedule_task');
+    expect(off[off.indexOf('--tools') + 1]!.split(',')).not.toContain('squawk_schedule_task');
   });
 
   it('treats a bashAllowlist on the default list as narrowed: --tools without bash', () => {

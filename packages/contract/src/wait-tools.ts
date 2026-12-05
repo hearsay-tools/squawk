@@ -7,8 +7,8 @@ import { NOTE_MAX, PID_MIN, PEER_WAIT_DEFAULT_SECONDS, PEER_WAIT_MAX_SECONDS, PR
 import { askErrorCodeSchema, doneDeliveredInputSchema, doneErrorCodeSchema, doneOwedInputSchema, openWaitSchema, taskWaitForSchema, waitErrorCodeSchema, waitPhaseSchema } from './waits.ts';
 
 /**
- * The agent tools' requests and answers: `cezar_wait`, `cezar_ask`, `cezar_cancel_wait` and
- * `cezar_done`. They live apart from the stored wait list in `waits.ts`, so a module that reads only
+ * The agent tools' requests and answers: `squawk_wait`, `squawk_ask`, `squawk_cancel_wait` and
+ * `squawk_done`. They live apart from the stored wait list in `waits.ts`, so a module that reads only
  * a wait entry does not load the tool schemas (hearsay-tools/squawk#4143).
  */
 
@@ -22,7 +22,7 @@ const waitTimeoutSeconds = z.number().int().min(1).max(PEER_WAIT_MAX_SECONDS).de
 const taskWaitForInputSchema = z.array(taskWaitForSchema).min(1).max(3)
   .refine((items) => new Set(items).size === items.length, 'for entries must be unique');
 
-/** `cezar_wait`. The `pr` branch keeps the removed `cezar_wait_for_ci`'s bounds and default;
+/** `squawk_wait`. The `pr` branch keeps the removed `cezar_wait_for_ci`'s bounds and default;
  *  it replaced kind `ci` (hearsay-tools/cezarion#1425). Kind `task` replaces `worker` and `peer`
  *  with no aliases (E3, hearsay-tools/squawk#4704), and kind `request` waits on request replies. */
 const registrationFields = { operation_id: z.uuid().optional() };
@@ -116,7 +116,7 @@ export const squawkWaitAnswerSchema = z.discriminatedUnion('ok', [
 export type SquawkWaitAnswer = z.infer<typeof squawkWaitAnswerSchema>;
 
 /**
- * `cezar_ask` (hearsay-tools/cezarion#1234): the user's answer, asked with a card. A question
+ * `squawk_ask` (hearsay-tools/cezarion#1234): the user's answer, asked with a card. A question
  * without options is open, and the user types its answer. The wait it opens has no deadline.
  * `context` is required here (hearsay-tools/cezarion#1458), optional in every stored shape.
  */
@@ -152,7 +152,7 @@ export const squawkCancelWaitAnswerSchema = z.discriminatedUnion('cancelled', [
 ]);
 export type SquawkCancelWaitAnswer = z.infer<typeof squawkCancelWaitAnswerSchema>;
 
-/** `cezar_done`: the run finishes when this turn ends. The summary becomes the closing note. */
+/** `squawk_done`: the run finishes when this turn ends. The summary becomes the closing note. */
 export const squawkDoneRequestSchema = z.object({ summary: z.string().max(2000).optional() }).strict();
 export type SquawkDoneRequest = z.infer<typeof squawkDoneRequestSchema>;
 

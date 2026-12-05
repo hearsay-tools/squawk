@@ -17,7 +17,7 @@ describe('RunManager monitoring reply', () => {
     fixture.currentId = record.id;
     await waitFor(record.id, (r) => r?.status === 'waiting' && Boolean(openTimer(r)));
     const timer = openTimer(fixture.store.getRun(record.id))!;
-    expect(timer).toMatchObject({ kind: WAIT_KIND.timer, via: WAIT_VIA.cezar_wait });
+    expect(timer).toMatchObject({ kind: WAIT_KIND.timer, via: WAIT_VIA.squawk_wait });
     expect(deriveAttention(fixture.store.getRun(record.id)!).label).toBe('monitoring');
     // A user reply (no marker) resumes the run; the follow-up turn re-parks on the same timer.
     const boundaries = () => readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8').split('"type":"turn-end"').length;

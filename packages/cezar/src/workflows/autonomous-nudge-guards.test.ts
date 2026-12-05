@@ -137,7 +137,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       case 'unread-input': state.inputState.resetUnreadInputs(); state.inputState.recordUnreadInput(randomUUID()); break;
       case 'input-flight': state.inputState.attachFlight(new InputFlight(session, [randomUUID()])); break;
       // A worker wait is a list entry (hearsay-tools/cezarion#1235, #1301).
-      case 'worker-wait': store.commitWait(id, { kind: WAIT_KIND.task, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: new Date().toISOString(),
+      case 'worker-wait': store.commitWait(id, { kind: WAIT_KIND.task, id: randomUUID(), source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: new Date().toISOString(),
         deadline: new Date(Date.now() + 60_000).toISOString(), timeoutSeconds: 60, phase: WAIT_PHASE.open, turnId: 'turn', mode: 'all',
         ids: [randomUUID()], for: ['settled'], relation: 'supervised', revisions: [], outcomes: [] }); break;
       case 'ci-wait': store.commitWait(id, ciWaitEntry({

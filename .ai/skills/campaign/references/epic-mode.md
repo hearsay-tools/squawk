@@ -8,13 +8,13 @@ the plan.
 
 ## Who asks the owner
 
-A `cezar_ask` answer counts only for the task that asked. A relay is not owner
+A `squawk_ask` answer counts only for the task that asked. A relay is not owner
 approval.
 
 | Question | Who asks | How |
 | --- | --- | --- |
-| Scope or product question from a phase | The phase coordinator | A request to the planner, never a `cezar_ask`. The planner answers from approved decisions. For a new product decision, the planner asks the owner with its own `cezar_ask`, then replies. |
-| Owner-only gate approval: an owner path ([land-pr](../../land-pr/SKILL.md) step 6), an acceptance-criterion or phase exception | The coordinator that owns the gate | Its own `cezar_ask` to the owner. The planner never relays it or puts it on its own card; it replies that the coordinator must ask. |
+| Scope or product question from a phase | The phase coordinator | A request to the planner, never a `squawk_ask`. The planner answers from approved decisions. For a new product decision, the planner asks the owner with its own `squawk_ask`, then replies. |
+| Owner-only gate approval: an owner path ([land-pr](../../land-pr/SKILL.md) step 6), an acceptance-criterion or phase exception | The coordinator that owns the gate | Its own `squawk_ask` to the owner. The planner never relays it or puts it on its own card; it replies that the coordinator must ask. |
 
 ## Before the first phase
 
@@ -107,7 +107,7 @@ explicit requests to the planner, never to the owner. Put the request deadline
 in the first line and set its matching --timeout-seconds (up to 7200);
 acceptance of a message is not a decision reply. Ask owner-only gate approvals
 (land-pr owner paths, acceptance-criterion exceptions) yourself with
-cezar_ask; the planner cannot relay them. At admission, run
+squawk_ask; the planner cannot relay them. At admission, run
 node .ai/skills/auto-merge/check.mjs --paths <expected files> for each slice
 and get any owner approval before you dispatch it.
 ```

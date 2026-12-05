@@ -46,10 +46,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * | --- | --- |
  * | `baseline` | one text, one tool call and result, a later visible assistant message, usage, then its terminal turn signal |
  * | `mcp-approval` | ask the native client before another MCP server's tool call, then echo the exact answer and end the turn |
- * | `cezar-done` | the same, calling `cezar_done` before its final text so the run reaches its review gate |
+ * | `cezar-done` | the same, calling `squawk_done` before its final text so the run reaches its review gate |
  * | `hold` | delay the terminal turn signal after the last content event |
- * | `hold-cezar-done` | like `hold`, then call `cezar_done` so a mid-turn follow-up can race the close (#486) |
- * | `hold-cezar-ask` | like `hold`, then call `cezar_ask` so a mid-turn follow-up can race the park (#486) |
+ * | `hold-cezar-done` | like `hold`, then call `squawk_done` so a mid-turn follow-up can race the close (#486) |
+ * | `hold-cezar-ask` | like `hold`, then call `squawk_ask` so a mid-turn follow-up can race the park (#486) |
  * | `provider-error` | a request the provider rejects as invalid (HTTP 400) in its native error shape; the run fails |
  * | `provider-error-controlled` | the same 400, raised by the mock's failure control (`failure: 'provider'`) |
  * | `provider-unavailable` | the provider is unreachable or answers 503 (Codex: its own stream retries); the run holds |
@@ -57,25 +57,25 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * | `provider-not-found` | a 404 from the model endpoint in its native error shape; the run holds |
  * | `provider-credit` | a spent credit balance in its native error shape; the run holds |
  * | `approval` | a native permission request Squawk routes to the cockpit; no turn end until it is answered |
- * | `permission-default` | a native built-in default permission ask Squawk answers itself, then call `cezar_done` (#1266) |
- * | `approval-resolved` | the `approval` request, which the backend settles itself once `CEZ_MOCK_RELEASE_FILE` exists, then `cezar_done` |
- * | `approval-turn-end` | the `approval` request, still pending when the turn ends after `cezar_done` once `CEZ_MOCK_RELEASE_FILE` exists |
+ * | `permission-default` | a native built-in default permission ask Squawk answers itself, then call `squawk_done` (#1266) |
+ * | `approval-resolved` | the `approval` request, which the backend settles itself once `CEZ_MOCK_RELEASE_FILE` exists, then `squawk_done` |
+ * | `approval-turn-end` | the `approval` request, still pending when the turn ends after `squawk_done` once `CEZ_MOCK_RELEASE_FILE` exists |
  * | `approval-reply-fails` | the `approval` request, whose first answer the backend refuses to accept; a later answer ends the turn |
- * | `approval-malformed` | a malformed native permission request; the backend calls `cezar_done` and ends the turn once it is refused |
+ * | `approval-malformed` | a malformed native permission request; the backend calls `squawk_done` and ends the turn once it is refused |
  * | `permission-classify` | a request the backend settles while Squawk reads its config, then a marker request (`CEZ_MOCK_RELEASE_FILE` gates) |
- * | `permission-late` | the turn ends after `cezar_done`, then a native permission request from a run the server started; its answer resumes that run, which calls `cezar_done` |
- * | `ask` | an ask — native where the wire has one (Codex, OpenCode), a `cezar_ask` call (`mock:cezar-ask`) otherwise |
- * | `ask-resume` | accept one human answer, then call `cezar_done` without another prompt (`mock:resume-cezar-done`) |
- * | `cezar-ask` | call `cezar_ask` with one "Which test library?" question, then end the turn — the same tool call on every wire, fresh or resumed |
- * | `cezar-wait` | call `cezar_wait` for a 60 s timer, then end the turn — a declared monitoring park on every wire |
+ * | `permission-late` | the turn ends after `squawk_done`, then a native permission request from a run the server started; its answer resumes that run, which calls `squawk_done` |
+ * | `ask` | an ask — native where the wire has one (Codex, OpenCode), a `squawk_ask` call (`mock:cezar-ask`) otherwise |
+ * | `ask-resume` | accept one human answer, then call `squawk_done` without another prompt (`mock:resume-cezar-done`) |
+ * | `cezar-ask` | call `squawk_ask` with one "Which test library?" question, then end the turn — the same tool call on every wire, fresh or resumed |
+ * | `cezar-wait` | call `squawk_wait` for a 60 s timer, then end the turn — a declared monitoring park on every wire |
  * | `ask-reply-late` | native ask whose reply acknowledgement can lag the resumed turn |
  * | `ask-bad` | a malformed native ask, and then still end the turn (the runners with no native ask have none) |
- * | `subagent` | child work and terminal signal, then parent text after a `cezar_wait` timer, followed by late child text |
+ * | `subagent` | child work and terminal signal, then parent text after a `squawk_wait` timer, followed by late child text |
  * | `forked-skill` | a skill call that runs as a native forked subagent: child work nested under the call, then its result and final text |
- * | `hook-after-park` | a mid-turn hook with context, a `cezar_wait` park, then a late hook (#961) |
+ * | `hook-after-park` | a mid-turn hook with context, a `squawk_wait` park, then a late hook (#961) |
  * | `steer-tool` | one slow tool; agent input sent while it runs is read before the turn ends (#505) |
  * | `steer-late` | the final text first; agent input sent after it arrives after the last model call (#505) |
- * | `silent-tail` | visible assistant text, a tool, then reasoning that names cezar_done, and no later message |
+ * | `silent-tail` | visible assistant text, a tool, then reasoning that names squawk_done, and no later message |
  * | `silent-tail-ack-delay` | silent-tail as a follow-up whose transport ACK is held until after turn-end |
  * | `silent-tail-no-reply` | the same first turn; a final-message nudge is ACKed and never opens a turn |
  * | `silent-tail-late-reply` | the same first turn; a final-message nudge is ACKed, then replies after the bound |
@@ -176,7 +176,7 @@ export const MODEL_REFUSAL_CRITERIA = [
   { id: 'S32', scenario: 'post-success-refusal', name: 'bounds a provider refusal after prior success and retains its diagnosis' },
 ] as const;
 
-/** #427: intermediate asks through cezar_ask, on every native message wire. Q2 (a malformed
+/** #427: intermediate asks through squawk_ask, on every native message wire. Q2 (a malformed
  *  intermediate marker) went with the CEZ:ASK line (hearsay-tools/cezarion#2397). */
 export const WORKFLOW_ASK_CRITERIA = [
   { id: 'Q4', scenario: 'cezar-ask', name: 'idle close, a second question on Continue and a clean close before its answer retain the workflow tail' },
@@ -214,7 +214,7 @@ export const NO_PROGRESS_CRITERIA = [
   { id: 'N2', scenario: 'busy-progress', name: 'native progress keeps a long turn alive' },
   { id: 'N3', scenario: 'baseline', name: 'parked sessions outlive inactivity and followups rearm it' },
   { id: 'N5', scenario: 'no-progress-ignore-term', name: 'stalled processes ignoring TERM are killed before releasing capacity' },
-  { id: 'N6', scenario: 'ask', name: 'native questions or cezar_ask pause protection until answered' },
+  { id: 'N6', scenario: 'ask', name: 'native questions or squawk_ask pause protection until answered' },
   { id: 'N7', scenario: 'no-progress-held-pipe', name: 'descendant-held pipes cannot retain capacity after CLI exit' },
   { id: 'N8', scenario: 'no-progress-ack-only', name: 'agent input rearms protection even without a native turn-start notification' },
   { id: 'N4', scenario: 'baseline', name: 'Continue sessions enforce inactivity' },
@@ -222,8 +222,8 @@ export const NO_PROGRESS_CRITERIA = [
 
 /** #486: workflow-followup-cells.testkit.ts, real native wires on both turn-end paths. */
 export const FOLLOWUP_CRITERIA = [
-  { id: 'H1', scenario: 'hold-cezar-done', name: 'keeps a mid-turn human follow-up across a cezar_done turn' },
-  { id: 'H2', scenario: 'hold-cezar-ask', name: 'drops a mid-turn human follow-up when the turn parks on cezar_ask' },
+  { id: 'H1', scenario: 'hold-cezar-done', name: 'keeps a mid-turn human follow-up across a squawk_done turn' },
+  { id: 'H2', scenario: 'hold-cezar-ask', name: 'drops a mid-turn human follow-up when the turn parks on squawk_ask' },
   { id: 'H3', scenario: 'hold-gated', name: 'does not park or nudge between a done-less turn and a mid-turn follow-up' },
   { id: 'H4', scenario: 'hold-gated', name: 'does not park before a held follow-up whose native turn starts late' },
   { id: 'H5', scenario: 'hold-gated', name: 'does not park before a late-acknowledged steer that runs after the turn' },
@@ -233,16 +233,16 @@ export const FOLLOWUP_CRITERIA = [
 export const AUTONOMOUS_CRITERIA = [
   { id: 'A1', scenario: 'autonomous', name: 'nudges fresh markerless turns to completion' },
   { id: 'A2', scenario: 'autonomous', name: 'hydrates autonomous Continue sessions' },
-  { id: 'A3', scenario: 'cezar-ask', name: 'refuses cezar_ask on fresh turns and nudges to completion' },
-  { id: 'A4', scenario: 'cezar-ask', name: 'refuses cezar_ask on Continue and nudges to completion' },
+  { id: 'A3', scenario: 'cezar-ask', name: 'refuses squawk_ask on fresh turns and nudges to completion' },
+  { id: 'A4', scenario: 'cezar-ask', name: 'refuses squawk_ask on Continue and nudges to completion' },
   { id: 'A5', scenario: 'autonomous-cap', name: 'parks at the cap with an explicit note' },
   { id: 'A6', scenario: 'autonomous', name: 'keeps non-autonomous parking reachable' },
-  { id: 'A7', scenario: 'cezar-wait', name: 'parks on a cezar_wait timer without a nudge' },
-  { id: 'A8', scenario: 'cezar-done', name: 'honors cezar_done without a nudge' },
+  { id: 'A7', scenario: 'cezar-wait', name: 'parks on a squawk_wait timer without a nudge' },
+  { id: 'A8', scenario: 'cezar-done', name: 'honors squawk_done without a nudge' },
   { id: 'A9', scenario: 'ask', name: 'preserves native mid-turn questions' },
   { id: 'A10', scenario: 'cezar-ask', name: 'never continues past a persisted unanswered question' },
-  { id: 'A11', scenario: 'autonomous-cezar-ask-cap', name: 'continues after a refused cezar_ask and delayed readiness' },
-  { id: 'A12', scenario: 'autonomous-cezar-ask-cap', name: 'continues a resumed refused cezar_ask after delayed readiness' },
+  { id: 'A11', scenario: 'autonomous-cezar-ask-cap', name: 'continues after a refused squawk_ask and delayed readiness' },
+  { id: 'A12', scenario: 'autonomous-cezar-ask-cap', name: 'continues a resumed refused squawk_ask after delayed readiness' },
   { id: 'A13', scenario: 'hold-gated', name: 'keeps a refused nudge running until the idle bound, then settles waiting' },
   { id: 'A14', scenario: 'hold-gated', name: 'keeps a refused nudge on a Continue running until the idle bound, then settles waiting' },
   { id: 'A15', scenario: 'autonomous-cap', name: 'bounds a nudge whose acknowledgement never arrives, then settles waiting' },
@@ -292,7 +292,7 @@ export const WORKTREE_SETUP_CRITERIA = [
 export const ANSWER_DELIVERY_CRITERIA = [
   { id: 'I3', scenario: 'steer-tool', name: 'steers a conversation message into a running human answer and reports it read before that turn ends' },
   { id: 'I4', scenario: 'hold-gated', name: 'delivers a conversation message to a running human answer as its input delivery declares' },
-  { id: 'I5', scenario: 'cezar-ask', name: 'holds conversation input behind a native question and delivers it beside a cezar_ask one, never as its answer' },
+  { id: 'I5', scenario: 'cezar-ask', name: 'holds conversation input behind a native question and delivers it beside a squawk_ask one, never as its answer' },
 ] as const;
 
 /** Native approvals, exercised through the manager and HTTP route (P1), and a backend's own
@@ -313,7 +313,7 @@ export const PERMISSION_CRITERIA = [
 
 export interface HarnessAdapter {
   readonly backend: string;
-  /** Every human ask wire this runner exposes; cezar_ask when it has no native one. */
+  /** Every human ask wire this runner exposes; squawk_ask when it has no native one. */
   readonly askResumeCases: readonly {
     kind: string;
     scenario: 'ask-resume';
@@ -344,15 +344,15 @@ export interface HarnessAdapter {
 /** `mock:cezar-tool` (scripts/mock-ci-tool.mjs) calls one Squawk tool over the session's own wire,
  *  then `mock:then` ends the turn with that text. Every mock answers it the same way, on a fresh
  *  turn and on a resumed one, so `cezar-ask` and `cezar-wait` are one prompt for every runner. */
-const squawkToolPrompt = (name: 'cezar_ask' | 'cezar_wait', args: Record<string, unknown>, then: string): string =>
+const squawkToolPrompt = (name: 'squawk_ask' | 'squawk_wait', args: Record<string, unknown>, then: string): string =>
   `mock:cezar-tool ${name} ${Buffer.from(JSON.stringify(args)).toString('base64url')} mock:then ${Buffer.from(then).toString('base64url')}`;
 /** The question every `cezar-ask` turn sends. */
 export const SQUAWK_ASK_QUESTION = 'Which test library?';
-const SQUAWK_ASK_PROMPT = squawkToolPrompt('cezar_ask', {
+const SQUAWK_ASK_PROMPT = squawkToolPrompt('squawk_ask', {
   context: 'A choice is needed before I continue.',
   questions: [{ header: 'Library', question: SQUAWK_ASK_QUESTION, options: [{ label: 'Vitest' }, { label: 'Node test' }] }],
 }, 'Pick one.');
-const SQUAWK_WAIT_PROMPT = squawkToolPrompt('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the downstream work.' },
+const SQUAWK_WAIT_PROMPT = squawkToolPrompt('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the downstream work.' },
   'parity cezar-wait: waiting on downstream work');
 const SQUAWK_TOOL_SCENARIOS = { 'cezar-ask': SQUAWK_ASK_PROMPT, 'cezar-wait': SQUAWK_WAIT_PROMPT } as const;
 
@@ -511,7 +511,7 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
   {
     criterion: 'R12', kind: 'scenario-unconstructible',
     matches: facts => facts.childWork === 'none',
-    reason: () => 'This wire carries no child session or child transcript, so no child message can arrive between the parent cezar_wait call and turn end.',
+    reason: () => 'This wire carries no child session or child transcript, so no child message can arrive between the parent squawk_wait call and turn end.',
   },
   {
     criterion: 'R15', kind: 'scenario-unconstructible',
@@ -550,32 +550,32 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
     reason: () => 'This wire has no native turn-start frame that reaches v2 after the nudge is sent; turn.started is synthetic at nudge write or dispatch, before any late wire frame.',
   },
   // S11 (hearsay-tools/cezarion#2397): these wires have no answerable native ask; the `ask`
-  // scenario calls cezar_ask, whose human wait the workflow holds input behind (R6), not the runner.
+  // scenario calls squawk_ask, whose human wait the workflow holds input behind (R6), not the runner.
   {
     criterion: 'S11', kind: 'capability-absent',
     matches: facts => facts.nativeAsk !== 'answerable',
-    reason: () => 'this wire has no native ask; cezar_ask is the workflow\'s human wait, so the runner admits non-human input and the run tier holds it (R6)',
+    reason: () => 'this wire has no native ask; squawk_ask is the workflow\'s human wait, so the runner admits non-human input and the run tier holds it (R6)',
   },
-  // R4: a malformed question is a native ask's failure. cezar_ask validates its arguments and
+  // R4: a malformed question is a native ask's failure. squawk_ask validates its arguments and
   // answers the agent with invalid_request, so no malformed question reaches the run.
   {
     criterion: 'R4', kind: 'scenario-unconstructible',
     matches: facts => facts.nativeAsk === 'none',
-    reason: () => 'this wire has no native ask; a malformed cezar_ask is refused to the agent as invalid_request before any card exists',
+    reason: () => 'this wire has no native ask; a malformed squawk_ask is refused to the agent as invalid_request before any card exists',
   },
-  // hearsay-tools/cezarion#1233 U7: cezar_wait stays live on every wire; only a declared native
+  // hearsay-tools/cezarion#1233 U7: squawk_wait stays live on every wire; only a declared native
   // timer tool (Claude's ScheduleWakeup, the Antigravity CLI's schedule) is an alias.
   {
     criterion: 'U7', kind: 'capability-absent',
     matches: facts => facts.nativeTimerTool === null,
     reason: () => 'this wire has no native timer tool',
   },
-  // U7h (hearsay-tools/cezarion#1234): the ask scenario on these wires calls cezar_ask, so its
-  // human wait opens through cezar_ask rather than a native ask; the cell asserts that instead.
+  // U7h (hearsay-tools/cezarion#1234): the ask scenario on these wires calls squawk_ask, so its
+  // human wait opens through squawk_ask rather than a native ask; the cell asserts that instead.
   {
     criterion: 'U7h', kind: 'capability-absent',
     matches: facts => facts.nativeAsk !== 'answerable',
-    reason: () => 'this wire has no native ask; its ask scenario calls cezar_ask',
+    reason: () => 'this wire has no native ask; its ask scenario calls squawk_ask',
   },
 ];
 

@@ -62,7 +62,7 @@ describe('CI registration guards before and after metadata lookup', () => {
       return identity;
     });
     const generation = code === 'generation_mismatch' && !duringLookup ? 'different' : GENERATION;
-    const call = () => f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'cezar_wait', generation, capability.signal);
+    const call = () => f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', generation, capability.signal);
     const pending = duringLookup ? call() : undefined;
     const assertion = pending ? expect(pending).rejects.toMatchObject({ code }) : undefined;
     // The lookup starts synchronously inside the call.
@@ -78,8 +78,8 @@ describe('CI registration guards before and after metadata lookup', () => {
   it('registers CI and a timer with an unanswered human question in the record', async () => {
     const f = waitRegistryFixture();
     f.store.eventLog.appendEvent(f.run.id, { type: 'ask.requested', requestId: 'unanswered-question', questions: [{ header: 'Review', question: 'Approve?' }] });
-    const ci = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'cezar_wait', GENERATION);
-    const timer = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'cezar_wait', GENERATION);
+    const ci = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', GENERATION);
+    const timer = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', GENERATION);
     expect(f.store.getRun(f.run.id)?.waits?.map(wait => wait.id)).toEqual([ci.id, timer.id]);
   });
 });
@@ -93,10 +93,10 @@ describe('PR wait targets', () => {
     f.github.supervisor.resolve.mockImplementation(async () => { lookups++; await new Promise<void>(done => { release = done; }); return identity; });
     const watched: unknown[] = [];
     f.github.supervisor.watch.mockImplementation(wait => { watched.push(wait); return new Promise(() => {}); });
-    const checks = f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr }, 'cezar_wait', GENERATION);
+    const checks = f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr }, 'squawk_wait', GENERATION);
     expect(lookups).toBe(1); release();
     const first = await checks;
-    const merges = [0, 1].map(() => f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, until: 'merge', wake_on_conflict: false }, 'cezar_wait', GENERATION));
+    const merges = [0, 1].map(() => f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, until: 'merge', wake_on_conflict: false }, 'squawk_wait', GENERATION));
     expect(lookups).toBe(2); release();
     const [merge, repeat] = await Promise.all(merges);
     expect(lookups).toBe(2);
@@ -117,7 +117,7 @@ describe('CI metadata lookup interruption', () => {
     const capability = new AbortController();
     let fail!: (reason: Error) => void;
     f.github.supervisor.resolve.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
-    const pending = f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr }, 'cezar_wait', GENERATION, capability.signal);
+    const pending = f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr }, 'squawk_wait', GENERATION, capability.signal);
     const assertion = expect(pending).rejects.toMatchObject({ code });
     if (code === 'registration_aborted') f.registry.abortRegistrations(f.run.id);
     else if (code === 'turn_changed') f.state.waitIdentity.rotateCiTurn('next-turn');

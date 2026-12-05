@@ -521,7 +521,7 @@ describe('RunStore — titleSummary + diffStat (#389)', () => {
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 'monitor', task: 'monitor', workflow: 'quick-task', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.running);
-    store.commitWait(run.id, { id: '44444444-4444-4444-8444-444444444444', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    store.commitWait(run.id, { id: '44444444-4444-4444-8444-444444444444', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       registeredAt: '2026-07-25T10:10:00.000Z', deadline: '2026-07-25T10:15:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn', seconds: 300 });
     setRunStatus(store, run.id, RUN_STATUS.done);
     expect(store.getRun(run.id)).toMatchObject({ status: RUN_STATUS.done, waits: [{ phase: WAIT_PHASE.open }] });

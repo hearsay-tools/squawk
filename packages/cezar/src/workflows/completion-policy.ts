@@ -29,13 +29,13 @@ export function rootCompletionRefusal({ questions, blockers }: {
     const allLegacy = questions.every((q): q is { workerId: string; messageId: string } => q.messageId !== undefined);
     const allHaveAskSeq = questions.every((q): q is { workerId: string; askSeq: number } => q.askSeq !== undefined);
     const full = allLegacy
-      ? commandText(`Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`cez message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call cezar_done again.`)
+      ? commandText(`Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`cez message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call squawk_done again.`)
       : allHaveAskSeq
-        ? commandText(`Your supervised tasks asked questions you have not answered. Answer each (${questions.map(q => `\`cez worker answer ${q.workerId} --ask ${q.askSeq} '<answer>'\``).join(', ')}), then call cezar_done again.`)
-        : commandText(`Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call cezar_done again.`);
+        ? commandText(`Your supervised tasks asked questions you have not answered. Answer each (${questions.map(q => `\`cez worker answer ${q.workerId} --ask ${q.askSeq} '<answer>'\``).join(', ')}), then call squawk_done again.`)
+        : commandText(`Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call squawk_done again.`);
     const general = allLegacy
-      ? commandText(`Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`cez message inbox\` shows each question. Answer each (\`cez message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call cezar_done again.`)
-      : commandText(`Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call cezar_done again.`);
+      ? commandText(`Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`cez message inbox\` shows each question. Answer each (\`cez message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call squawk_done again.`)
+      : commandText(`Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call squawk_done again.`);
     return {
       code: 'worker_questions',
       message: fit(full, general),
@@ -45,14 +45,14 @@ export function rootCompletionRefusal({ questions, blockers }: {
   }
   const live = blockers.filter(b => b.reason === 'outstanding').map(b => b.workerId);
   if (live.length) {
-    return { code: 'workers_outstanding', message: fit(`Workers are still live: ${live.join(', ')}. Wait for them (\`worker wait ${live.join(' ')}\`, then end your turn) or stop them (${live.map(id => `\`worker stop ${id}\``).join(', ')}), collect their results, then call cezar_done again.`,
-      `${live.length} workers are still live; \`workers\` lists them. Wait for them (\`worker wait <worker-id>...\`, then end your turn) or stop them (\`worker stop <worker-id>\`), collect their results, then call cezar_done again.`),
+    return { code: 'workers_outstanding', message: fit(`Workers are still live: ${live.join(', ')}. Wait for them (\`worker wait ${live.join(' ')}\`, then end your turn) or stop them (${live.map(id => `\`worker stop ${id}\``).join(', ')}), collect their results, then call squawk_done again.`,
+      `${live.length} workers are still live; \`workers\` lists them. Wait for them (\`worker wait <worker-id>...\`, then end your turn) or stop them (\`worker stop <worker-id>\`), collect their results, then call squawk_done again.`),
     workers: live.map(worker_id => ({ worker_id, reason: 'outstanding' })), liveWorkerIds: live };
   }
   const uncollected = blockers.filter(b => b.reason === 'uncollected').map(b => b.workerId);
   if (uncollected.length) {
-    return { code: 'workers_uncollected', message: fit(`Settled worker results are not collected yet. Collect each (${uncollected.map(id => `\`worker collect ${id}\``).join(', ')}), then call cezar_done again.`,
-      `${uncollected.length} settled worker results are not collected yet; \`workers\` lists them. Collect each (\`worker collect <worker-id>\`), then call cezar_done again.`),
+    return { code: 'workers_uncollected', message: fit(`Settled worker results are not collected yet. Collect each (${uncollected.map(id => `\`worker collect ${id}\``).join(', ')}), then call squawk_done again.`,
+      `${uncollected.length} settled worker results are not collected yet; \`workers\` lists them. Collect each (\`worker collect <worker-id>\`), then call squawk_done again.`),
     workers: uncollected.map(worker_id => ({ worker_id, reason: 'uncollected' })), liveWorkerIds: [] };
   }
   return undefined;

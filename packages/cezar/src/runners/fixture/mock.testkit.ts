@@ -8,7 +8,7 @@ import { FIXTURE_BIN_ENV } from './data.testkit.ts';
  * tests run once on `runners/fixture/` without touching built-in adapters.
  */
 export const FIXTURE_MOCK = {
-  askResumeCases: [{ kind: 'cezar_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
+  askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
   binEnv: FIXTURE_BIN_ENV,
   script: 'mock-fixture-runner.mjs',
   scenarios: {
@@ -23,7 +23,7 @@ export const FIXTURE_MOCK = {
   parityExemptions: {
     A9: {
       kind: 'capability-absent',
-      reason: 'The fixture mock asks through cezar_ask and emits no native mid-turn ask.requested.',
+      reason: 'The fixture mock asks through squawk_ask and emits no native mid-turn ask.requested.',
     },
     U12: {
       kind: 'capability-absent',

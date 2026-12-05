@@ -49,7 +49,7 @@ function signalDone(id: string, runner: string): void {
   expect(manager.sendMessage(id, [{ type: 'text', text: HARNESS_ADAPTERS[runner]!.scenarios['cezar-done']! }])).toBe(true);
 }
 function register(id: string): Promise<Wait> {
-  return manager.registerWait(id, { kind: WAIT_KIND.pr, pr: identity.prUrl, timeout_seconds: 30 }, 'cezar_wait', toolGenerationOf(id));
+  return manager.registerWait(id, { kind: WAIT_KIND.pr, pr: identity.prUrl, timeout_seconds: 30 }, 'squawk_wait', toolGenerationOf(id));
 }
 
 async function ownedChain(runner: string, workflow: WorkflowDef) {

@@ -46,7 +46,7 @@ function makeRequestWait(requestIds: string[], deadline: string): RequestWaitEnt
     id: randomUUID(),
     kind: WAIT_KIND.request,
     source: WAIT_SOURCE.agent,
-    via: WAIT_VIA.cezar_wait,
+    via: WAIT_VIA.squawk_wait,
     registeredAt: new Date().toISOString(),
     deadline,
     timeoutSeconds: 600,

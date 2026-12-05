@@ -210,9 +210,9 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
     // A refused done beside an open timer parks on the timer, which keeps its slot.
     const timerPark = async (id: string) => {
       const turns = turnEnds(id);
-      expect(manager.sendMessage(id, [{ type: 'text', text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u27 u11' }) }])).toBe(true);
-      await until(() => turnEnds(id) > turns && parkedOn(id, viaOf(id, WAIT_VIA.cezar_wait)));
-      return viaOf(id, WAIT_VIA.cezar_wait)!;
+      expect(manager.sendMessage(id, [{ type: 'text', text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u27 u11' }) }])).toBe(true);
+      await until(() => turnEnds(id) > turns && parkedOn(id, viaOf(id, WAIT_VIA.squawk_wait)));
+      return viaOf(id, WAIT_VIA.squawk_wait)!;
     };
     const refusalNoted = (id: string, refusal: string) => store.eventLog.readEvents(id).some(event => event.type === 'note' && String(event.message).includes(refusal));
     const expectTimerPark = async (id: string, timer: Wait, refusal: string) => {
@@ -228,7 +228,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
       const timer = await timerPark(p.id);
       const turns = turnEnds(p.id);
       const refusal = liveRefusal(await blockedDone(p.id, () => blockingWorker(p.id)));
-      await until(() => turnEnds(p.id) > turns && parkedOn(p.id, viaOf(p.id, WAIT_VIA.cezar_wait)) && refusalNoted(p.id, refusal));
+      await until(() => turnEnds(p.id) > turns && parkedOn(p.id, viaOf(p.id, WAIT_VIA.squawk_wait)) && refusalNoted(p.id, refusal));
       await expectTimerPark(p.id, timer, refusal);
     });
 
@@ -239,7 +239,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
       await until(() => !manager.isActive(p.id));
       const refusal = liveRefusal(await blockedDone(p.id, () => blockingWorker(p.id), continued(p.id)));
       await until(() => store.getRun(p.id)?.steps.some(step => step.id === 'continue-1') === true &&
-        parkedOn(p.id, viaOf(p.id, WAIT_VIA.cezar_wait)) && refusalNoted(p.id, refusal) && manager.isActive(p.id));
+        parkedOn(p.id, viaOf(p.id, WAIT_VIA.squawk_wait)) && refusalNoted(p.id, refusal) && manager.isActive(p.id));
       await expectTimerPark(p.id, timer, refusal);
     });
 
@@ -255,7 +255,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
         // The open timer settles the turn end at once: the held acknowledgement defers nothing here.
         await until(() => turnEnds(p.id) > turns, () => timeline(p.id));
         release();
-        await until(() => parkedOn(p.id, viaOf(p.id, WAIT_VIA.cezar_wait)) && refusalNoted(p.id, refusal) && store.getRun(p.id)?.status === RUN_STATUS.waiting);
+        await until(() => parkedOn(p.id, viaOf(p.id, WAIT_VIA.squawk_wait)) && refusalNoted(p.id, refusal) && store.getRun(p.id)?.status === RUN_STATUS.waiting);
         await expectTimerPark(p.id, timer, refusal);
       }, 'delay-human-ack');
     });
@@ -274,7 +274,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
           return answer;
         });
         const before = turnEnds(p.id), summary = 'held done summary shipped';
-        const text = `${toolCall('cezar_done', { summary })} delay-human-ack`;
+        const text = `${toolCall('squawk_done', { summary })} delay-human-ack`;
         expect(manager.sendMessage(p.id, [{ type: 'text', text }])).toBe(true);
         const refused = () => store.eventLog.readEvents(p.id).some(event => event.type === 'note' && String(event.message).startsWith('Completion blocked:'));
         await until(() => turnEnds(p.id) > before && (refused() || nudgeNotes(p.id).length === 1), () => timeline(p.id));
@@ -296,7 +296,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
         await until(() => !manager.isActive(p.id) && terminal.includes(store.getRun(p.id)?.status ?? ''), () => timeline(p.id));
         expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'note' && event.message === summary)).toHaveLength(1);
         expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed'))
-          .toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+          .toEqual([expect.objectContaining({ via: 'squawk_done' })]);
       }, 'delay-human-ack');
     });
 

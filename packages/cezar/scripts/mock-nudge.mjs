@@ -1,8 +1,8 @@
 // Squawk's no-wait nudge (hearsay-tools/cezarion#1234). Every native mock answers it the way an agent
 // should, by rewriting it into the mocks' own scenario prompts after the prompt is recorded: it
-// calls cezar_ask with a card (`mock:cezar-tool`). CEZ_MOCK_NUDGE_REPLY=plain answers in plain text instead, so a
+// calls squawk_ask with a card (`mock:cezar-tool`). CEZ_MOCK_NUDGE_REPLY=plain answers in plain text instead, so a
 // test can reach the no-wait fallback. CEZ_MOCK_NUDGE_REPLY=ack-only answers `mock:ack-only`: the harness takes the
-// nudge and never answers it, so its reply bound decides. CEZ_MOCK_NUDGE_REPLY=done calls cezar_done, so a resumed session, whose
+// nudge and never answers it, so its reply bound decides. CEZ_MOCK_NUDGE_REPLY=done calls squawk_done, so a resumed session, whose
 // prompt no longer repeats the task (hearsay-tools/squawk#3882), can still finish. CEZ_MOCK_COMPLETION_REPLY, when set, is the mock prompt that
 // answers Squawk's completion refusal nudge (hearsay-tools/cezarion#1301), so a test can choose the
 // reply turn; unset, the refusal gets the mocks' ordinary reply. `mock:ack-only` is a reply every
@@ -12,7 +12,7 @@ import { FINAL_MESSAGE_NUDGE_PREFIX as NUDGE, silentTailOpened } from './mock-si
 
 export const NO_WAIT_NUDGE_PREFIX = NUDGE;
 const QUESTIONS = [{ header: 'Next step', question: 'How should I continue?', options: [{ label: 'Keep going' }, { label: 'Stop here' }] }];
-// hearsay-tools/cezarion#1458: cezar_ask requires the context the user reads above the card.
+// hearsay-tools/cezarion#1458: squawk_ask requires the context the user reads above the card.
 const CONTEXT = 'The task stopped without a next step.';
 
 const messages = (texts) => `mock:turn-messages:${Buffer.from(JSON.stringify(texts)).toString('base64')}`;
@@ -24,7 +24,7 @@ export function silentNudge(prompt) {
 }
 
 /** Every completion refusal ends with this, whichever check refused it. */
-const COMPLETION_REFUSAL = 'then call cezar_done again.';
+const COMPLETION_REFUSAL = 'then call squawk_done again.';
 const completionReply = (prompt) => process.env.CEZ_MOCK_COMPLETION_REPLY && [COMPLETION_REFUSAL, 'Requests are still open:', 'Requests are unanswered:'].some(text => prompt.includes(text)) ? process.env.CEZ_MOCK_COMPLETION_REPLY : undefined;
 
 export function answerNudge(prompt) {
@@ -35,7 +35,7 @@ export function answerNudge(prompt) {
   if (process.env.CEZ_MOCK_NUDGE_REPLY === 'plain') return messages(['Nothing more to add.']);
   if (process.env.CEZ_MOCK_NUDGE_REPLY === 'ack-only') return 'mock:ack-only';
   if (process.env.CEZ_MOCK_NUDGE_REPLY === 'done') return 'mock:cezar-done the task is complete';
-  return `mock:cezar-tool cezar_ask ${base64url(JSON.stringify({ context: CONTEXT, questions: QUESTIONS }))} mock:then ${base64url('I asked how to continue.')}`;
+  return `mock:cezar-tool squawk_ask ${base64url(JSON.stringify({ context: CONTEXT, questions: QUESTIONS }))} mock:then ${base64url('I asked how to continue.')}`;
 }
 
 /** OpenCode's prompt body: its text parts, joined, are the prompt. */

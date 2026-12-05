@@ -120,9 +120,9 @@ function expectOpeningClosedClean(id: string, parked: string) {
   expect(store.getRun(id)?.waitDeliveryFailures, timeline(id)).toBeUndefined();
 }
 
-/** A nudge reply whose cezar_done the tool refuses while the blocker stays: no done at its turn
+/** A nudge reply whose squawk_done the tool refuses while the blocker stays: no done at its turn
  *  end, so a live worker's turn end opens the implicit re-check timer (`parkedOnWorkersTimer`). */
-const refusedDoneReply = () => `${toolCall('cezar_done', {})} ${thenSay('Still done.')}`;
+const refusedDoneReply = () => `${toolCall('squawk_done', {})} ${thenSay('Still done.')}`;
 /** Where a refused reply's turn end leaves the run: parked on the timer a turn end opens while
  *  workers run (`monitoring-line`), or, once that turn spent the run's wake budget or its nudge, on
  *  Squawk's human wait. Never on the completion wait: the tool refused the done. */
@@ -383,7 +383,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       nativeWire(runner);
       const { p, service, callerFor } = await delegatingParent({ task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner, permissions: ['spawn', 'wait', 'steer'] });
       await until(() => store.getRun(p.id)?.status === 'waiting');
-      const w = await worker(p.id, toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner);
+      const w = await worker(p.id, toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner);
       manager.enqueueOwnedRun(w.id);
       const routed = () => store.eventLog.readEvents(w.id).find(event => event.type === 'supervisor-question-notified');
       await until(() => routed() !== undefined && humanOpen(w.id)[0]?.askSeq !== undefined && store.getRun(w.id)?.status === 'waiting');

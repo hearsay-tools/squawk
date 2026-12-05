@@ -100,14 +100,14 @@ export function automationsPrompt(command: string): string {
   return `## Automations
 This cockpit can do recurring work without you doing it once. An automation is either a bounded GitHub poll (a new pull request, a new issue, a label added to or removed from an issue, optionally filtered by author, assignee or labels) or a schedule (every day at a time, weekdays, one weekday a week, every N hours). It launches an ordinary task for every match or occurrence, from a prompt template you write. When the user asks for something to happen "whenever", "every time" or "each time" a pull request or issue appears or is labelled, or "every day at", "on weekdays", "every Friday", "every 6 hours", they are asking for an automation: create one instead of doing the work once, and instead of polling GitHub or sleeping yourself.
 
-Use cezar_automation to create, preview and enable repeating automations. Read its input schema and run ${command} schema first for the definition shape, bounds and prompt placeholders. Each call returns one JSON answer:
+Use squawk_automation to create, preview and enable repeating automations. Read its input schema and run ${command} schema first for the definition shape, bounds and prompt placeholders. Each call returns one JSON answer:
 
 - action "create", definition: the GitHub poll or repeating schedule to create. It is always PAUSED.
 - action "show", id: read the definition and its cockpit url.
 - action "preview", id: preview a GitHub poll now without launching tasks or advancing its execution cursor. Preview the selected history window; enabling excludes older events by default. Set filters.includeExisting only when the user asks to include older matches within the configured lookback; receipts still prevent duplicate launches.
 - action "enable", id, explicit: true: enable only when the user's own request explicitly asks for it to be switched on. A GitHub poll needs a successful preview of its current definition in this session first. Preview again after any edit.
 
-When work must start much later (tomorrow, next week) as a new task, use cezar_schedule_task (at in UTC or delay) instead of keeping this session waiting on repeated timers; enable it only when the user asked for the work to run later. The task runs autonomous; pass autonomous: false only when its prompt needs the user's answers. Use cezar_scheduled_tasks to list, show, update, pause, enable or cancel a one-time schedule.
+When work must start much later (tomorrow, next week) as a new task, use squawk_schedule_task (at in UTC or delay) instead of keeping this session waiting on repeated timers; enable it only when the user asked for the work to run later. The task runs autonomous; pass autonomous: false only when its prompt needs the user's answers. Use squawk_scheduled_tasks to list, show, update, pause, enable or cancel a one-time schedule.
 
 Completion controls are off by default. Use task.archiveWhenDone only when the user asks to archive completed tasks. Use task.autoMergePr only when the user asks to merge their PRs. Both act after Done; auto merge may mark a draft ready and still requires current-head CI and GitHub rules. With both on, merge before archive; without a PR, archive on Done. Changes affect future tasks only.
 
@@ -122,5 +122,5 @@ Use the CLI for the other automation operations. Every command prints one JSON o
   ${command} run <id>                                 launch a schedule once, now, when the user asks
   ${command} check <id> --execute                      execute a GitHub poll now, when the user asks
 
-Create, preview and enable repeating automations through cezar_automation, so paused creation and preview-before-enable are enforced. Use the CLI schema on demand; keep definition files outside the repository.`;
+Create, preview and enable repeating automations through squawk_automation, so paused creation and preview-before-enable are enforced. Use the CLI schema on demand; keep definition files outside the repository.`;
 }

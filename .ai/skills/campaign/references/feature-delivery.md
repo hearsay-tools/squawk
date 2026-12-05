@@ -64,7 +64,7 @@ new request id. From a worker it starts a shared-workspace worker in this
 worktree. The task names the branch, the head SHA from git rev-parse HEAD and
 the base. It names the PR when one exists; else it says that none exists yet.
 It says to read commits with git show and never check out, to change no file,
-and to send the full report to its parent and then call cezar_done. Do not
+and to send the full report to its parent and then call squawk_done. Do not
 edit the worktree while the round runs. Register worker wait <id> and end your
 turn. One round has a total time limit of one hour, counted from the spawn;
 the limit is this brief's rule, not a Squawk timeout. Within it, register the
@@ -129,7 +129,7 @@ npm run restack -- <that PR> (docs/areas/git-worktree.md § Stacked and
 overlapping branches), never a plain merge or rebase of origin/main.
 
 When checks and review are clear, report readiness at the exact head and
-finish the worker with cezar_done. A settled worker can be resumed for review
+finish the worker with squawk_done. A settled worker can be resumed for review
 or repair. Keep the branch on cez/<id8> and keep the handoff current.
 ```
 

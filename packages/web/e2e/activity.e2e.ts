@@ -143,7 +143,7 @@ beforeAll(async () => {
     // Waits for the recipient to write or settle: "Waiting for a peer", and a wait line.
     record(waiterId, titles.waiter, {
       delegation: { role: 'root', permissions: [], receipts: [] },
-      waits: [{ id: randomUUID(), kind: WAIT_KIND.task, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.task, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: minuteAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         deadline: new Date(Date.parse(minuteAgo) + WAIT_SECONDS * 1000).toISOString(), timeoutSeconds: WAIT_SECONDS, ids: [recipientId], mode: 'any', for: ['message', 'settled'], relation: 'peer', revisions: [{ taskId: recipientId, revision: 0 }], outcomes: [] }],
     }),
     // Waits for its worker, which asks it a question: "Waiting for workers" and "Asks parent".

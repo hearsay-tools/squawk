@@ -99,7 +99,7 @@ describe('shared mock scenario selection', () => {
       // bound: advance fake time after the optional deferred module has loaded.
       await vi.waitFor(() => expect(settled).toBe(true), { timeout: 3_000 });
       await result;
-      expect(state.lifecycle).toHaveBeenCalledExactlyOnceWith(['cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the downstream work.' }]);
+      expect(state.lifecycle).toHaveBeenCalledExactlyOnceWith(['squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the downstream work.' }]);
       expect(events).toEqual(['wait', 'open', 'open', `Investigating: ${prompt} wait receipt`, 'start:read', 'end:read', 'end']);
     } finally { vi.useRealTimers(); }
   });
@@ -111,7 +111,7 @@ describe('shared mock scenario selection', () => {
     const events: string[] = [];
     await play(scenarioFor('mock:cezar-done', state)!, encoder(events));
     expect(events).toEqual(['open', 'parity done: the task is complete receipt', 'end']);
-    expect(state.lifecycle).toHaveBeenCalledExactlyOnceWith(['cezar_done', {}]);
+    expect(state.lifecycle).toHaveBeenCalledExactlyOnceWith(['squawk_done', {}]);
   });
 
   it('delegates crash wire details to the supplied boundary', () => {

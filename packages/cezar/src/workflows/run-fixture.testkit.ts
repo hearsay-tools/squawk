@@ -141,7 +141,7 @@ export function setupMonitoringFixture() {
       const stopOnRun = onRunWrite(store.lifecycle, onRun);
     });
 
-  /** The run's open timer: a `cezar_wait` timer or a monitoring one. */
+  /** The run's open timer: a `squawk_wait` timer or a monitoring one. */
   const openTimer = (r: RunRecord | undefined): TimerWaitEntry | undefined =>
     r?.waits?.find((wait): wait is TimerWaitEntry => wait.kind === 'timer' && wait.phase === 'open');
 

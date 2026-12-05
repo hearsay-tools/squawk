@@ -194,7 +194,7 @@ export const executionEndedSchema = z.object({
 }).strict();
 export type ExecutionEnded = z.infer<typeof executionEndedSchema>;
 
-/** An accepted `cezar_done`: generation, time, and the last event, waits and input then, which order what came after. */
+/** An accepted `squawk_done`: generation, time, and the last event, waits and input then, which order what came after. */
 export const doneAcceptedSchema = z.object({ session: z.string(), at: z.string(), seq: z.number().int().nonnegative(), openWaits: z.array(z.string()).max(32),
   settledWaits: z.array(z.string()).max(32), lastInput: z.string().optional(), summary: z.string().optional(), freeTurn: z.literal(true).optional() });
 export type DoneAccepted = z.infer<typeof doneAcceptedSchema>;
@@ -220,7 +220,7 @@ export const runRecordSchema = z.object({
    *  failed attempt awaiting CI recovery or a provider retry), `start` runs it after a Continue
    *  completed the step before it. Only the run exits write it (`runs/run-exits.ts`). */
   workflowCursor: workflowCursorSchema.optional(),
-  /** An accepted `cezar_done` (ADR 0064, hearsay-tools/squawk#2587): `run-finish.ts` records it,
+  /** An accepted `squawk_done` (ADR 0064, hearsay-tools/squawk#2587): `run-finish.ts` records it,
    *  `turn-settler.ts` decides at each turn end whether it holds and retires it. */
   doneAccepted: doneAcceptedSchema.optional(),
   /** The last turn carried a malformed explicit structured question. */
@@ -245,7 +245,7 @@ export const runRecordSchema = z.object({
   /** Consecutive wake deliveries that failed; at the bound the run settles `failed` and keeps
    *  its results (hearsay-tools/cezarion#1234). */
   waitDeliveryFailures: z.number().int().nonnegative().optional(),
-  /** Dev servers the agent registered with `cezar_preview_serve` (#781). Salvaged per entry on load. */
+  /** Dev servers the agent registered with `squawk_preview_serve` (#781). Salvaged per entry on load. */
   previewServers: z.array(previewServerSchema).optional(),
   /** URLs of images and document attachments on the initial task prompt; branch on isImageAttachmentName. */
   taskImages: z.array(z.string()).optional(),

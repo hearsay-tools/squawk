@@ -174,7 +174,7 @@ describe('buildClaudeArgs governed native messaging', () => {
 
 // hearsay-tools/squawk#1849: the planner and the run namer send an empty list on the default runner.
 describe('buildClaudeArgs empty tool list', () => {
-  const squawkTools = { name: 'cezar_ci_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] };
+  const squawkTools = { name: 'squawk_probe', command: 'node', args: ['/installed/ci-wait/mcp.js'] };
   const empty = { userPrompt: 'do it', cwd: '/tmp', toolGrant: { kind: 'explicit', tools: [] } } as const;
   const toolFlags = (args: string[]) => args.flatMap((arg, i) => (arg === '--tools' || arg === '--allowedTools' ? [arg, args[i + 1]] : []));
 
@@ -183,8 +183,8 @@ describe('buildClaudeArgs empty tool list', () => {
   });
 
   it('pre-approves the Squawk tools', () => {
-    const allowed = ['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']
-      .map(tool => `mcp__cezar_ci_probe__${tool}`).join(',');
+    const allowed = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']
+      .map(tool => `mcp__squawk_probe__${tool}`).join(',');
     expect(toolFlags(buildClaudeArgs({ ...empty, squawkTools }, {}))).toEqual(['--tools', '', '--allowedTools', allowed]);
   });
 
@@ -515,7 +515,7 @@ describe('ClaudeCliRunner token usage', () => {
 
 it('steers non-human input behind a queued human turn', async () => {
   // Pre-#505 the queued human turn refused all agent input until it ended. Claude now
-  // steers a mid-turn line into the running turn. A pending `cezar_ask` question is the
+  // steers a mid-turn line into the running turn. A pending `squawk_ask` question is the
   // workflow's to hold (`InputDelivery.admitsAgentInput`), not the runner's.
   // bound: waitFor defaults to 10s; Vitest's 5s testTimeout cut this cell off before
   // (hearsay-tools/cezarion#976).

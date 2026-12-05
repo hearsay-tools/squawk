@@ -89,7 +89,7 @@ describe('completion refusal through a live runner', () => {
 
   it('parks an open wait once when completion is refused again at readiness', async () => {
     const id = await start();
-    expect((await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 3600 }, 'cezar_wait', new AbortController().signal)).answer.ok).toBe(true);
+    expect((await handlers.registerWait({ kind: WAIT_KIND.timer, seconds: 3600 }, 'squawk_wait', new AbortController().signal)).answer.ok).toBe(true);
     expect(await handlers.finishTurn({}, new AbortController().signal)).toMatchObject({ ok: true });
     blockCompletion(id);
     const release = vi.spyOn(semaphore, 'release');
@@ -126,7 +126,7 @@ describe('completion refusal through a live runner', () => {
     expect(semaphore.busy()).toBe(0);
     expect(release).toHaveBeenCalledOnce();
     expect(f.store.eventLog.readEvents(id)).toEqual(expect.arrayContaining([expect.objectContaining({
-      type: 'note', message: 'cezar_done withdrawn: the agent asked the user',
+      type: 'note', message: 'squawk_done withdrawn: the agent asked the user',
     })]));
     expect(f.store.getRun(id)?.doneAccepted).toBeUndefined();
   });

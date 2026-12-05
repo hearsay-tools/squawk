@@ -31,7 +31,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // The subscription hub rides the same HTTP server (one port, zero config):
   // createApp registers the topics, the `upgrade` hook below owns the socket.
   const socketHub = deps.socketHub ?? createSocketHub({ trace: createLiveTrace() });
-  // `cezar_preview_serve` refuses the cockpit's own port: the one the listener BOUND (`--port 0`).
+  // `squawk_preview_serve` refuses the cockpit's own port: the one the listener BOUND (`--port 0`).
   let listeningPort: number | undefined;
   const squawkPort = deps.squawkPort ?? (() => listeningPort);
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });

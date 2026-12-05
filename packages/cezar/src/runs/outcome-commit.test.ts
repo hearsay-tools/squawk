@@ -23,8 +23,13 @@ let store: RunStore;
 let id: string;
 
 const committed = (): RunRecord => readPersistedRuns(directory).find((record) => record.id === id);
+// E6 P3 Option A maps squawk_wait/squawk_ask to schema-compatible cezar_* on disk.
+const asStored = <W extends Wait>(wait: W): W => ({
+  ...wait,
+  via: wait.via === WAIT_VIA.squawk_ask ? WAIT_VIA.cezar_ask : wait.via === WAIT_VIA.squawk_wait ? WAIT_VIA.cezar_wait : wait.via,
+});
 const input = (overrides: Partial<AgentInput> = {}): AgentInput => ({ id: randomUUID(), parentRunId: id, source: 'lifecycle', text: 'wake', createdAt: at, ...overrides });
-const timer = (overrides: Partial<TimerWaitEntry> = {}): Wait => makeTimerWait({ id: randomUUID(), via: WAIT_VIA.cezar_wait, registeredAt: at, deadline: at, ...overrides });
+const timer = (overrides: Partial<TimerWaitEntry> = {}): Wait => makeTimerWait({ id: randomUUID(), via: WAIT_VIA.squawk_wait, registeredAt: at, deadline: at, ...overrides });
 const human = (): Wait => makeHumanWait({ id: randomUUID(), registeredAt: at });
 
 beforeEach(() => {
@@ -70,7 +75,8 @@ describe('commitOutcome', () => {
     store.commitWait(id, wait);
     const continuationMessage = { id: 'continue-1', text: 'the answer', createdAt: at, origin: 'human' as const };
     const receipt = store.commitOutcome(id, { kind: 'answered' }, { patch: { continuationMessage } });
-    expect(receipt).toEqual({ committed: true, answered: [wait.id], settled: committed().lastWaits });
+    expect(receipt).toMatchObject({ committed: true, answered: [wait.id] });
+    expect(receipt.settled.map(asStored)).toEqual(committed().lastWaits);
     expect(committed()).toMatchObject({ continuationMessage: { text: 'the answer' }, lastWaits: [{ id: wait.id, phase: WAIT_PHASE.delivered }] });
   });
 
@@ -85,7 +91,7 @@ describe('commitOutcome', () => {
     store.commitWait(id, open);
     const receipt = store.commitOutcome(id, [{ kind: 'delivered', inputIds: [resolved.id], at }, { kind: 'cancelled', waitIds: [open.id] }]);
     expect(receipt.settled.map((wait) => [wait.id, wait.phase])).toEqual([[resolved.id, WAIT_PHASE.delivered], [open.id, WAIT_PHASE.cancelled]]);
-    expect(receipt.settled).toEqual(committed().lastWaits!.slice(1));
+    expect(receipt.settled.map(asStored)).toEqual(committed().lastWaits!.slice(1));
     expect(store.commitOutcome(id, { kind: 'cancelled', waitIds: [open.id] }).settled).toEqual([]);
   });
 

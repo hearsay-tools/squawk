@@ -60,14 +60,14 @@ export class ToolsUnavailableError extends Error {
   }
 }
 
-// hearsay-tools/cezarion#1233: `cezar_wait` refusals. Each names what the agent can do next.
+// hearsay-tools/cezarion#1233: `squawk_wait` refusals. Each names what the agent can do next.
 const waitMessages: Partial<Record<WaitErrorCode, string>> = {
   duplicate_deadline: 'Deadline change refused. The retained wait is still active with its original deadline. Do not cancel it to remove a duplicate.',
   operation_conflict: 'This operation_id belongs to different arguments. Retry the original arguments or use a new operation_id.',
   outcome_unknown: 'Registration outcome is unknown. Retry the same operation_id and arguments to recover its receipt; do not assume nothing was created or add a fallback wait.',
   timers_disabled: 'Automatic re-checks are turned off for this workspace (Park until resumed). Do not register a timer; end your turn and the user resumes the task.',
-  wake_budget_spent: 'This run spent its automatic wakes. Do not register another timer; call cezar_ask if you need the user, or end your turn.',
-  capacity: `Squawk cannot open another wait now: this run has the maximum open waits, or the CI watcher is full. Cancel a wait you no longer need with cezar_cancel_wait, or retry later.`,
+  wake_budget_spent: 'This run spent its automatic wakes. Do not register another timer; call squawk_ask if you need the user, or end your turn.',
+  capacity: `Squawk cannot open another wait now: this run has the maximum open waits, or the CI watcher is full. Cancel a wait you no longer need with squawk_cancel_wait, or retry later.`,
   messaging_off: MESSAGING_OFF,
   denied_scope: 'This run cannot wait on those tasks or requests: wait only on workers you own (a parent with the wait permission), on peer root tasks of this project without mixing supervised and peer ids, or on requests you sent that are still accepted.',
   // hearsay-tools/cezarion#1446: process waits.
@@ -80,12 +80,12 @@ export function waitErrorMessage(code: WaitErrorCode): string {
   return waitMessages[code] ?? messages[code as CiWaitErrorCode];
 }
 
-// hearsay-tools/cezarion#1234: `cezar_ask` refusals. A question never meets a CI lookup, so none
+// hearsay-tools/cezarion#1234: `squawk_ask` refusals. A question never meets a CI lookup, so none
 // borrows the CI wording.
 const askMessages: Record<AskErrorCode, string> = {
   autonomous_run: 'This is an autonomous run: do not wait for the user. Make a reasonable assumption and continue; the user can steer you at any time.',
-  capacity: `Squawk cannot open another wait now: this run has the maximum open waits. Cancel a wait you no longer need with cezar_cancel_wait, then ask again.`,
-  invalid_request: 'Invalid cezar_ask arguments.',
+  capacity: `Squawk cannot open another wait now: this run has the maximum open waits. Cancel a wait you no longer need with squawk_cancel_wait, then ask again.`,
+  invalid_request: 'Invalid squawk_ask arguments.',
   persistence: 'Your question could not be saved; retry once, and if it fails again ask it in your final message.',
   unavailable: `Squawk could not show your question now. Retry once; if it fails again, ask it in your final message.`,
   unauthorized: `This session's Squawk tools are missing or revoked. Use the current session tool.`,
@@ -109,7 +109,7 @@ export function askErrorMessage(code: AskErrorCode): string {
 }
 
 const L = ASK_LIMITS;
-const ASK_FIELDS = `cezar_ask takes context and questions: context of 1–${L.context} characters of Markdown, shown above the card, and 1–${L.questions} questions with unique texts, each with a header of 1–${L.header} characters, a question of 1–${L.question} characters, an optional id of 1–${L.id} characters, and either ${L.minOptions}–${L.maxOptions} options with unique labels of 1–${L.label} characters and descriptions of at most ${L.description} characters, or no options for an open question`;
+const ASK_FIELDS = `squawk_ask takes context and questions: context of 1–${L.context} characters of Markdown, shown above the card, and 1–${L.questions} questions with unique texts, each with a header of 1–${L.header} characters, a question of 1–${L.question} characters, an optional id of 1–${L.id} characters, and either ${L.minOptions}–${L.maxOptions} options with unique labels of 1–${L.label} characters and descriptions of at most ${L.description} characters, or no options for an open question`;
 /** hearsay-tools/cezarion#1428: a rejected call never reaches the user. hearsay-tools/cezarion#1458:
  *  the detail cut from a question belongs in `context`, which the user reads above the card. */
 const ASK_CONTEXT = 'The user never sees a rejected call. Put the draft, findings, evidence and option meanings in context, and keep each question short.';
@@ -149,28 +149,28 @@ export function askInvalidInput(error?: z.ZodError): string {
   return `The arguments must be a JSON object. ${tail}`;
 }
 
-// hearsay-tools/cezarion#1234: `cezar_done` refusals that name no worker. The worker refusals list
+// hearsay-tools/cezarion#1234: `squawk_done` refusals that name no worker. The worker refusals list
 // their workers and the commands that clear them, so the run manager writes those.
 const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'workers_uncollected' | 'worker_questions' | 'requests_outstanding' | 'requests_unanswered'>, string> = {
-  human_question_pending: 'Your question to the user is still unanswered. End your turn to wait for the answer; call cezar_done after it if the task is then complete.',
-  worker_wait_pending: 'A worker wait is still pending, including any result awaiting delivery. End your turn to receive its result, then call cezar_done again.',
-  // Never returned since hearsay-tools/cezarion#1620: every agent step accepts cezar_done.
-  not_final_step: 'This workflow step is not the last one. Call cezar_done again once this step\'s work is complete.',
+  human_question_pending: 'Your question to the user is still unanswered. End your turn to wait for the answer; call squawk_done after it if the task is then complete.',
+  worker_wait_pending: 'A worker wait is still pending, including any result awaiting delivery. End your turn to receive its result, then call squawk_done again.',
+  // Never returned since hearsay-tools/cezarion#1620: every agent step accepts squawk_done.
+  not_final_step: 'This workflow step is not the last one. Call squawk_done again once this step\'s work is complete.',
   root_finish_pending: 'The parent is finishing. End your turn; the parent completes that transition.',
   manager_disposed: 'The run manager was disposed. Resume the task in a running cockpit before finishing.',
   capability_revoked: `This session's Squawk tools were revoked. Use the current session tool.`,
   run_missing: 'The run no longer exists.',
   run_not_running: 'The run is not running or waiting. Resume it before finishing.',
-  run_stopping: 'The run is stopping. End your turn; it stops without cezar_done.',
+  run_stopping: 'The run is stopping. End your turn; it stops without squawk_done.',
   session_replaced: 'The session was replaced or there is no active session. Use the current session tool after resuming.',
   session_closed: 'The agent session is closed. Resume the task before finishing.',
   run_cancelled: 'The run was cancelled.',
   finish_requested: 'Finish was already requested for this run. End your turn.',
   generation_mismatch: 'This tool belongs to an earlier session. Use the current session tool.',
-  invalid_request: 'Invalid cezar_done arguments.',
-  unavailable: `Squawk could not accept cezar_done now. Retry once; if it fails again, end your turn and say the task is complete.`,
+  invalid_request: 'Invalid squawk_done arguments.',
+  unavailable: `Squawk could not accept squawk_done now. Retry once; if it fails again, end your turn and say the task is complete.`,
   // hearsay-tools/squawk#4697: deliverable results and messages arrive directly in `delivered`.
-  input_pending: 'Pending input was delivered in `delivered`. Handle it in this turn, then call cezar_done again if the task is still complete.',
+  input_pending: 'Pending input was delivered in `delivered`. Handle it in this turn, then call squawk_done again if the task is still complete.',
 };
 
 export function doneErrorMessage(code: keyof typeof doneMessages): string {
@@ -180,17 +180,17 @@ export function doneErrorMessage(code: keyof typeof doneMessages): string {
 /** Guidance for an `input_pending` refusal (hearsay-tools/squawk#2587, hearsay-tools/squawk#4697). */
 export function doneInputPendingMessage(delivered: readonly DoneDeliveredInput[], remainingOwed: readonly DoneOwedInput[]): string {
   if (!delivered.length) {
-    return 'Input for you is still to be delivered: the results and messages in `owed`. End your turn to receive it, handle it, then call cezar_done again if the task is still complete.';
+    return 'Input for you is still to be delivered: the results and messages in `owed`. End your turn to receive it, handle it, then call squawk_done again if the task is still complete.';
   }
   if (!remainingOwed.length) return doneMessages.input_pending;
   const harnessHeld = remainingOwed.some(item => item.kind === 'in_flight' || item.kind === 'unread');
   if (harnessHeld) {
-    return 'Some pending input was delivered in `delivered`, while `owed` still awaits delivery by the harness. Handle `delivered`, end your turn to receive `owed`, then call cezar_done again if the task is still complete.';
+    return 'Some pending input was delivered in `delivered`, while `owed` still awaits delivery by the harness. Handle `delivered`, end your turn to receive `owed`, then call squawk_done again if the task is still complete.';
   }
-  return 'Pending input was delivered in `delivered`, and more input remains in `owed`. Handle this batch, then call cezar_done again to receive the rest.';
+  return 'Pending input was delivered in `delivered`, and more input remains in `owed`. Handle this batch, then call squawk_done again to receive the rest.';
 }
 
-const DONE_FIELDS = 'cezar_done takes only an optional summary of at most 2000 characters';
+const DONE_FIELDS = 'squawk_done takes only an optional summary of at most 2000 characters';
 
 /** Names the unknown field or the failing summary, never the value the agent sent. */
 export function doneInvalidInput(error?: z.ZodError): string {
@@ -200,13 +200,13 @@ export function doneInvalidInput(error?: z.ZodError): string {
   return `The arguments must be a JSON object: ${DONE_FIELDS}.`;
 }
 
-// #781: `cezar_preview_serve` results. Every one carries the agent's next step; none quotes a
+// #781: `squawk_preview_serve` results. Every one carries the agent's next step; none quotes a
 // secret, an environment value or another task's path.
-// hearsay-tools/cezarion#1233: `cezar_wait` and `cezar_cancel_wait` refusals name the first
+// hearsay-tools/cezarion#1233: `squawk_wait` and `squawk_cancel_wait` refusals name the first
 // failing field and its rule, never the value the agent sent.
 const WAIT_FIELD_RULES: Record<string, string> = {
   // hearsay-tools/cezarion#1425, hearsay-tools/squawk#4704: agents using removed kinds learn the current spelling here.
-  kind: 'must be "pr", "task", "request", "timer" or "process" (kinds "worker" and "peer" were replaced by kind "task", and kind "ci" by kind "pr"); ask the user with cezar_ask',
+  kind: 'must be "pr", "task", "request", "timer" or "process" (kinds "worker" and "peer" were replaced by kind "task", and kind "ci" by kind "pr"); ask the user with squawk_ask',
   pr: 'must be an HTTPS pull request URL (kind "pr")',
   until: 'must be "checks", "merge" or "merge_or_blocked" (kind "pr")',
   wake_on_conflict: 'must be true or false (kind "pr")',
@@ -220,7 +220,7 @@ const WAIT_FIELD_RULES: Record<string, string> = {
   note: 'must be a string of at most 512 characters (kind "timer" or "process")',
   pid: 'must be an integer of at least 2: the `pid` that the job start command printed (kind "process")',
   exit_file: 'must be a path of 1 to 4096 characters (kind "process")',
-  wait_id: 'must be a wait_id that cezar_wait answered',
+  wait_id: 'must be a wait_id that squawk_wait answered',
 };
 const WAIT_FIELDS = 'kind "pr" takes pr, until, wake_on_conflict, checks and timeout_seconds; kind "task" takes ids, for, mode and timeout_seconds; kind "request" takes request_ids, mode and timeout_seconds; kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note';
 

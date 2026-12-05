@@ -140,7 +140,7 @@ on the server (`packages/cezar/src/server/task-wait.ts`, contract in
 `settled`, default `['attention']`; `message` is refused with `400`), `timeoutSeconds` (1–1800,
 default 120), and `holdSeconds` (1–60, default 25). Every target is evaluated solely through
 `matchTaskWait` and `combineTaskWaitMode` (`workflows/run/task-wait-match.ts`), matching agent
-`cezar_wait` `kind: 'task'` semantics. If not immediately satisfied, the handler subscribes to
+`squawk_wait` `kind: 'task'` semantics. If not immediately satisfied, the handler subscribes to
 `store.lifecycle` (`run.attention-changed`, `run.execution-ended`, `run.deleted`, `store.closed`)
 for up to `min(timeoutSeconds, holdSeconds)` seconds, answering `{ done: false, timedOut: false }`
 on an intermediate chunk, `{ done: false, timedOut: true }` at the final timeout, and `503` on

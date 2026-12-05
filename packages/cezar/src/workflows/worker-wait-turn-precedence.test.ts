@@ -28,7 +28,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
         await until(wire!.initialReceived);
         const w = await worker(p.id); const wait = register(p.id, [w.id]);
         writeFileSync(release, 'release');
-        // The Continue runs autonomous, where cezar_ask is refused (hearsay-tools/cezarion#2397):
+        // The Continue runs autonomous, where squawk_ask is refused (hearsay-tools/cezarion#2397):
         // its worker wait parks the run as the other markers do.
         if (marker === 'mock:cezar-ask' && mode === 'fresh') {
           await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'ask.requested'));

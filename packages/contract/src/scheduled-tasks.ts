@@ -4,7 +4,7 @@ import { zonedParts } from './zoned-time.ts';
 
 /**
  * The two session tools for one-time scheduled tasks (hearsay-tools/cezarion#1465):
- * `cezar_schedule_task` creates one, `cezar_scheduled_tasks` lists and changes them. An agent
+ * `squawk_schedule_task` creates one, `squawk_scheduled_tasks` lists and changes them. An agent
  * reaches them through the bundled MCP adapter, which relays raw arguments over the session's
  * private tool socket; the run and project come from the session, never from these arguments,
  * which is why every request object is strict. A one-time schedule IS an automation
@@ -73,13 +73,13 @@ const scheduleFields = {
   runner: z.string().trim().min(1).max(32).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   effort: z.string().trim().min(1).max(32).optional(),
-  /** `false` lets the task ask the user (`cezar_ask`) and wait for the answer. A create defaults to `true`. */
+  /** `false` lets the task ask the user (`squawk_ask`) and wait for the answer. A create defaults to `true`. */
   autonomous: z.boolean().optional(),
 };
 
 const notBoth = (value: { at?: string | undefined; delay?: string | undefined }) => !(value.at && value.delay);
 
-/** `cezar_schedule_task`. */
+/** `squawk_schedule_task`. */
 export const scheduleTaskRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
@@ -94,7 +94,7 @@ export type ScheduleTaskRequest = z.infer<typeof scheduleTaskRequestSchema>;
 
 const idField = z.string().min(1).max(100);
 
-/** `cezar_scheduled_tasks`: one action per call. */
+/** `squawk_scheduled_tasks`: one action per call. */
 export const scheduledTasksRequestSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list'), archived: z.enum(['include', 'only']).optional() }).strict(),
   z.object({ action: z.literal('show'), id: idField }).strict(),

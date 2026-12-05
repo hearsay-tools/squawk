@@ -59,9 +59,9 @@ describe('boot, HTTP, CLI and task execution with bundled automations feature ab
     expect(formatted).not.toContain('HTTP routes: automations');
 
     const toolNames = registeredAgentTools().map((tool) => tool.name);
-    expect(toolNames).not.toContain('cezar_automation');
-    expect(toolNames).not.toContain('cezar_schedule_task');
-    expect(toolNames).not.toContain('cezar_scheduled_tasks');
+    expect(toolNames).not.toContain('squawk_automation');
+    expect(toolNames).not.toContain('squawk_schedule_task');
+    expect(toolNames).not.toContain('squawk_scheduled_tasks');
 
     const { defaultCliDeps, main } = await import('../cli-dispatch.ts');
     const log = vi.fn();
@@ -140,7 +140,7 @@ describe('boot, HTTP, CLI and task execution with bundled automations feature ab
       expect(prompt).toContain('## Handoff (Squawk)');
       expect(prompt).toContain('## Task artifacts');
       expect(prompt).not.toContain('## Automations');
-      expect(prompt).not.toContain('cezar_automation');
+      expect(prompt).not.toContain('squawk_automation');
     } finally {
       manager.dispose();
       store.persistence.flush();

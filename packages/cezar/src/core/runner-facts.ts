@@ -23,7 +23,7 @@ export interface RunnerFacts {
   /**
    * The harness's own question tool. `answerable`: the wire reports the question and Squawk routes
    * the human answer back to it. `none`: the wire has no native question; the agent asks through
-   * `cezar_ask`.
+   * `squawk_ask`.
    */
   readonly nativeAsk: 'answerable' | 'none';
   /**
@@ -67,7 +67,7 @@ export interface RunnerFacts {
   /** How Squawk reaches the native wire. `stdio`: the stdin and stdout of the spawned process
    *  carry it. `http`: Squawk spawns a server, waits for it to listen, and talks to it over HTTP. */
   readonly transport: 'stdio' | 'http';
-  /** The native tool that schedules the session's own wake-up, the equivalent of a `cezar_wait`
+  /** The native tool that schedules the session's own wake-up, the equivalent of a `squawk_wait`
    *  timer; null when the wire has none. A tool of the same name on another wire means nothing. */
   readonly nativeTimerTool: string | null;
   /** `cumulative`: each cost report is the session total so far, Continue steps included.

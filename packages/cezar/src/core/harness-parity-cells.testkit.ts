@@ -49,7 +49,7 @@ import { describeHarnessParity as describeStartupParity, STARTUP_GROUPS } from '
  *
  * Two tiers. The seam tier drives each real runner class against that backend's
  * own offline mock, on every runner. The run tier drives a real `RunManager`, because
- * `workflows/run/` emits `ask.requested` for every runner's `cezar_ask` card, while codex and
+ * `workflows/run/` emits `ask.requested` for every runner's `squawk_ask` card, while codex and
  * opencode also emit it from the runner for a native ask, and provider failures, asks and parks
  * settle in the orchestrator (groups 1, 3 and 6).
  *

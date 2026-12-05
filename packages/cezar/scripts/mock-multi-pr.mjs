@@ -1,5 +1,5 @@
 /** Shared content only; each adapter emits it through its own native wire. The turn finishes
- *  through `lifecycle(DONE)`, the caller's cezar_done call. */
+ *  through `lifecycle(DONE)`, the caller's squawk_done call. */
 import { DONE } from './mock-ci-tool.mjs';
 export async function multiPrText(prompt, lifecycle) {
   const refs = prompt.includes('mock:multi-pr-refs-continue')

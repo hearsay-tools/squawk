@@ -52,7 +52,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const clock = idleClock();
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
-    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait');
     release();
     await until(() => parkedOn(p.id, entry.id));
     await expectPoolCapacity(p.id, false);
@@ -73,7 +73,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
     // A deadline past the idle window, so only the idle timer fires.
-    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 1800 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 1800 }, 'squawk_wait');
     const clock = idleClock();
     release();
     await until(() => parkedOn(p.id, entry.id));
@@ -95,7 +95,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
   it('clean close with a worker wait open parks waiting with no error', async () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
-    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait');
     release();
     await until(() => parkedOn(p.id, entry.id));
     expect(work.liveSessions.size).toBe(1);
@@ -115,7 +115,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const p = await parent(HARNESS_ADAPTERS.claude!.scenarios['provider-error-controlled']!);
     await until(wire.held);
     const w = await worker(p.id);
-    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait');
     wire.release();
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'error'));
     await until(() => !manager.isActive(p.id));
@@ -130,8 +130,8 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
   it('restart re-arms worker deadlines and re-observes outcomes', async () => {
     const { run: p, release } = await heldParent();
     const settles = await worker(p.id); const idle = await worker(p.id);
-    const observed = manager.registerWorkerListWait(p.id, { workerIds: [settles.id], timeoutSeconds: 600 }, 'cezar_wait');
-    const deadline = manager.registerWorkerListWait(p.id, { workerIds: [idle.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const observed = manager.registerWorkerListWait(p.id, { workerIds: [settles.id], timeoutSeconds: 600 }, 'squawk_wait');
+    const deadline = manager.registerWorkerListWait(p.id, { workerIds: [idle.id], timeoutSeconds: 600 }, 'squawk_wait');
     release();
     await until(() => parkedOn(p.id, observed.id));
     store.persistence.flush();
@@ -161,8 +161,8 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const { run: p, release } = await heldParent();
     const missing = await worker(p.id);
     const unreadable = await worker(p.id);
-    const missingWait = manager.registerWorkerListWait(p.id, { workerIds: [missing.id], timeoutSeconds: 600 }, 'cezar_wait');
-    const unreadableWait = manager.registerWorkerListWait(p.id, { workerIds: [unreadable.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const missingWait = manager.registerWorkerListWait(p.id, { workerIds: [missing.id], timeoutSeconds: 600 }, 'squawk_wait');
+    const unreadableWait = manager.registerWorkerListWait(p.id, { workerIds: [unreadable.id], timeoutSeconds: 600 }, 'squawk_wait');
     release();
     await until(() => parkedOn(p.id, missingWait.id));
     store.persistence.flush();
@@ -188,8 +188,8 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
     const tools = manager.squawkToolHandlers(p.id, toolGenerationOf(p.id));
-    const ci = (await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
-    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+    const ci = (await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
+    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
     if (!ci.ok || !workers.ok) throw Error('refused');
     release();
     await until(() => parkedOn(p.id, workers.wait_id));

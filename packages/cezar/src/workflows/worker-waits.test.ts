@@ -35,20 +35,20 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
   useWorkerWaitFixture({ acquireCiResources });
   afterEach(() => vi.restoreAllMocks());
 
-  it('cezar_wait worker registers an entry beside an open ci wait', async () => {
+  it('squawk_wait worker registers an entry beside an open ci wait', async () => {
     vi.spyOn(CiWatcherSupervisor.prototype, 'resolve').mockResolvedValue(identity);
     vi.spyOn(CiWatcherSupervisor.prototype, 'watch').mockReturnValue(new Promise(() => {}));
     const { run: p, release } = await heldParent();
     try {
       const w = await worker(p.id);
       const tools = handlers(p.id);
-      const ci = await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal);
+      const ci = await tools.registerWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal);
       expect(ci.answer).toMatchObject({ ok: true, kind: WAIT_KIND.pr });
-      const answer = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+      const answer = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
       expect(answer).toMatchObject({ ok: true, kind: WAIT_KIND.task });
       if (!answer.ok) throw Error('refused');
       expect(answer.open_waits.map(wait => wait.kind).sort()).toEqual(['pr', 'task']);
-      expect(entryOf(p.id, answer.wait_id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open, ids: [w.id], outcomes: [], revisions: [{ taskId: w.id, revision: 0 }] });
+      expect(entryOf(p.id, answer.wait_id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open, ids: [w.id], outcomes: [], revisions: [{ taskId: w.id, revision: 0 }] });
       const delegation = store.getRun(p.id)?.delegation;
       expect(delegation?.role === 'root' ? delegation.wait : undefined).toBeUndefined();
     } finally { release(); }
@@ -59,10 +59,10 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     try {
       const a = await worker(p.id); const b = await worker(p.id);
       const first = manager.registerWorkerListWait(p.id, { workerIds: [a.id, b.id], timeoutSeconds: 600 }, 'cez-worker-wait');
-      const again = manager.registerWorkerListWait(p.id, { workerIds: [b.id, a.id], mode: 'any', timeoutSeconds: 600 }, 'cezar_wait');
+      const again = manager.registerWorkerListWait(p.id, { workerIds: [b.id, a.id], mode: 'any', timeoutSeconds: 600 }, 'squawk_wait');
       expect(again.id).toBe(first.id);
-      expect(() => manager.registerWorkerListWait(p.id, { workerIds: [b.id, a.id], timeoutSeconds: 30 }, 'cezar_wait')).toThrow('Deadline change refused');
-      const all = manager.registerWorkerListWait(p.id, { workerIds: [a.id, b.id], mode: 'all', timeoutSeconds: 600 }, 'cezar_wait');
+      expect(() => manager.registerWorkerListWait(p.id, { workerIds: [b.id, a.id], timeoutSeconds: 30 }, 'squawk_wait')).toThrow('Deadline change refused');
+      const all = manager.registerWorkerListWait(p.id, { workerIds: [a.id, b.id], mode: 'all', timeoutSeconds: 600 }, 'squawk_wait');
       expect(all.id).not.toBe(first.id);
       expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'task')).toHaveLength(2);
     } finally { release(); }
@@ -75,23 +75,23 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       for (let i = 0; i < 5; i++) ids.push((await worker(p.id)).id);
       // Sixteen distinct subsets of five workers: sixteen different waits.
       const subsets = Array.from({ length: 31 }, (_, mask) => ids.filter((_, bit) => (mask + 1) & (1 << bit)));
-      for (const subset of subsets.slice(0, 16)) manager.registerWorkerListWait(p.id, { workerIds: subset, timeoutSeconds: 600 }, 'cezar_wait');
+      for (const subset of subsets.slice(0, 16)) manager.registerWorkerListWait(p.id, { workerIds: subset, timeoutSeconds: 600 }, 'squawk_wait');
       expect(store.getRun(p.id)?.waits?.filter(wait => wait.phase === 'open')).toHaveLength(16);
-      expect(() => manager.registerWorkerListWait(p.id, { workerIds: subsets[16]!, timeoutSeconds: 600 }, 'cezar_wait'))
+      expect(() => manager.registerWorkerListWait(p.id, { workerIds: subsets[16]!, timeoutSeconds: 600 }, 'squawk_wait'))
         .toThrow(expect.objectContaining({ code: 'capacity_limit' }));
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.task, ids: subsets[17]!, timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
+      const answer = (await handlers(p.id).registerWait({ kind: WAIT_KIND.task, ids: subsets[17]!, timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
       expect(answer).toMatchObject({ ok: false, code: 'capacity' });
       expect(warn).toHaveBeenCalledExactlyOnceWith(`[hsq] wait registration refused: capacity`);
       // A repeat of an open wait is not a new one, and is still answered at capacity.
-      expect(manager.registerWorkerListWait(p.id, { workerIds: subsets[0]!, timeoutSeconds: 600 }, 'cezar_wait').phase).toBe('open');
+      expect(manager.registerWorkerListWait(p.id, { workerIds: subsets[0]!, timeoutSeconds: 600 }, 'squawk_wait').phase).toBe('open');
     } finally { release(); }
   });
 
   it('resolves mid-turn and delivers at the boundary', async () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
-    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait');
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
     manager.reconcileWorkerWaits();
     expect(entryOf(p.id, entry.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { reason: 'outcome' }, outcomes: [{ taskId: w.id, status: WORKER_OUTCOME_STATUS.done }] });
@@ -109,7 +109,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const { run: p, release } = await heldParent();
     try {
       const w = await worker(p.id);
-      const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
+      const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait');
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const commit = vi.spyOn(store, 'commitWait').mockImplementationOnce(() => { throw Error('injected: disk full'); });
       // The unfixed engine lets the failed write escape the observation that triggered it.
@@ -126,7 +126,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
   it('a destroyed worker resolves a parked wait and cancels a live-turn wait', async () => {
     const { run: p, release } = await heldParent();
     const live = await worker(p.id);
-    const during = manager.registerWorkerListWait(p.id, { workerIds: [live.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const during = manager.registerWorkerListWait(p.id, { workerIds: [live.id], timeoutSeconds: 600 }, 'squawk_wait');
     // Settled first, so its result is owed, then destroyed while the turn still runs.
     fixtureUpdateRun(live.id, { status: RUN_STATUS.done });
     expect(entryOf(p.id, during.id)?.phase).toBe('resolved');
@@ -139,7 +139,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     release();
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const parked = await worker(p.id);
-    const later = manager.registerWorkerListWait(p.id, { workerIds: [parked.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const later = manager.registerWorkerListWait(p.id, { workerIds: [parked.id], timeoutSeconds: 600 }, 'squawk_wait');
     await until(() => store.getRun(p.id)?.status === 'waiting');
     fixtureUpdateRun(parked.id, { status: RUN_STATUS.done }); destroyed(parked.id);
     manager.reconcileWorkerWaits();
@@ -153,13 +153,13 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     try {
       // A settled, collected worker: nothing blocks the finish, and its wait resolves at once (owed).
       const w = await settledWorker(p.id);
-      const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait');
+      const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait');
       expect(entryOf(p.id, entry.id)?.phase).toBe('resolved');
       // The intent a Finish on the parked root commits (`commitRootFinishIntent`), written mid-turn.
       const delegation = store.getRun(p.id)!.delegation;
       if (delegation?.role !== 'root') throw Error('root fixture');
       store.commitDelegation([{ id: p.id, delegation: { ...delegation, finishRequestedAt: new Date().toISOString() } }]);
-      expect(() => manager.registerWorkerListWait(p.id, { workerIds: [w.id], mode: 'all', timeoutSeconds: 600 }, 'cezar_wait'))
+      expect(() => manager.registerWorkerListWait(p.id, { workerIds: [w.id], mode: 'all', timeoutSeconds: 600 }, 'squawk_wait'))
         .toThrow(expect.objectContaining({ code: 'incompatible_state', message: expect.stringContaining('finish is pending') }));
       // The finish settles the root (`settleRequestedRootFinish` → `settleSuccess`); its terminal
       // status is what cancels every wait it still holds.
@@ -181,8 +181,8 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
       expect(workerWaitResultSchema.parse({ wait, instruction: 'End your turn.' }).wait)
         .toEqual({ id: wait.id, workerIds: [w.id], mode: 'any', revisions: [{ workerId: w.id, revision: 0 }], deadline: wait.deadline, phase: 'registered', outcomes: [], wakeId: wait.id });
       expect(entryOf(p.id, wait.id)).toMatchObject({ kind: WAIT_KIND.task, via: WAIT_VIA['cez-worker-wait'], phase: WAIT_PHASE.open, timeoutSeconds: 600 });
-      // `cez worker wait` and `cezar_wait` land in the same list.
-      expect(manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'cezar_wait').id).toBe(wait.id);
+      // `cez worker wait` and `squawk_wait` land in the same list.
+      expect(manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 }, 'squawk_wait').id).toBe(wait.id);
     } finally { release(); }
   });
 
@@ -205,7 +205,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
   it('deadline resolves with timeout and the lifecycle text says deadline reached', async () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
-    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 1 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { workerIds: [w.id], timeoutSeconds: 1 }, 'squawk_wait');
     release();
     await until(() => settledOf(p.id, entry.id)?.phase === 'delivered');
     expect(settledOf(p.id, entry.id)).toMatchObject({ result: { reason: 'timeout' } });
@@ -217,8 +217,8 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const { run: p, release } = await heldParent();
     const w = await worker(p.id);
     const tools = handlers(p.id);
-    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'cezar_wait', new AbortController().signal)).answer;
-    const timer = (await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'beside workers' }, 'cezar_wait', new AbortController().signal)).answer;
+    const workers = (await tools.registerWait({ kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }, 'squawk_wait', new AbortController().signal)).answer;
+    const timer = (await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'beside workers' }, 'squawk_wait', new AbortController().signal)).answer;
     if (!workers.ok || !timer.ok) throw Error('refused');
     release();
     await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -230,7 +230,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     expect(store.getRun(w.id)?.status).toBe('queued');
   });
 
-  it('cezar_done is not refused by an agent worker wait and cancels it', async () => {
+  it('squawk_done is not refused by an agent worker wait and cancels it', async () => {
     const { run: p, release } = await heldParent();
     // The wait alone must not block done. Cancel its request before done so the root's new
     // request-obligation gate is independent of this wait-cancellation guarantee.
@@ -241,7 +241,7 @@ describe('worker waits in the wait list', { timeout: 30_000 }, () => {
     const request = { id: randomUUID(), senderRunId: p.id, recipientRunId: w.id, kind: 'request' as const, text: 'one more thing?',
       createdAt: new Date().toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
     store.commitConversation(p.id, { messages: [request], outcomes: [] });
-    const entry = manager.registerWorkerListWait(p.id, { requestIds: [request.id], timeoutSeconds: 600 }, 'cezar_wait');
+    const entry = manager.registerWorkerListWait(p.id, { requestIds: [request.id], timeoutSeconds: 600 }, 'squawk_wait');
     expect(entryOf(p.id, entry.id)?.phase).toBe('open');
     store.commitConversation(p.id, { messages: [request], outcomes: [{ requestId: request.id, status: RUN_STATUS.cancelled, observedAt: new Date().toISOString() }] });
     expect(await handlers(p.id).finishTurn({}, new AbortController().signal)).toMatchObject({ ok: true, finishes: 'at_turn_end' });

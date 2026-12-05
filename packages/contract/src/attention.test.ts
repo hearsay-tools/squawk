@@ -32,7 +32,7 @@ const run = (over: Partial<AttentionInput> & { status: RunStatus }): AttentionIn
 
 /** An open human wait; `shown` once the user sees its card (`askSeq`). */
 const humanWait = (shown = false) => ({
-  kind: WAIT_KIND.human, id: '33333333-3333-4333-8333-333333333334', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+  kind: WAIT_KIND.human, id: '33333333-3333-4333-8333-333333333334', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
   registeredAt: '2026-10-21T14:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', ...(shown ? { askSeq: 7 } : {}),
 }) as unknown as NonNullable<AttentionInput['waits']>[number];
 
@@ -108,7 +108,7 @@ describe('deriveAttention', () => {
   });
 
   it('an open human wait outranks the usage limit, and the usage limit outranks workers', () => {
-    const human = { kind: WAIT_KIND.human, id: '33333333-3333-4333-8333-333333333333', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask,
+    const human = { kind: WAIT_KIND.human, id: '33333333-3333-4333-8333-333333333333', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask,
       registeredAt: '2026-10-21T14:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' } as unknown as NonNullable<AttentionInput['waits']>[number];
     expect(deriveAttention(run({ status: RUN_STATUS.waiting, autoResumeAt: '2026-10-21T15:00:00.000Z', waits: [human] })).label).toBe('needs you');
     expect(deriveAttention(run({ status: RUN_STATUS.waiting, autoResumeAt: '2026-10-21T15:00:00.000Z', delegation: { role: 'root' }, waits: [workerEntry()] } as AttentionInput)).label).toBe('usage limit');
@@ -181,7 +181,7 @@ describe('attentionOfRung', () => {
 
 /** A supervised task wait is a list entry, Squawk's completion wait included: `delegation.wait` is never read. */
 const workerEntry = (over: Partial<TaskWaitEntry> = {}): TaskWaitEntry => ({
-  kind: WAIT_KIND.task, id: '88888888-8888-4888-8888-888888888880', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+  kind: WAIT_KIND.task, id: '88888888-8888-4888-8888-888888888880', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: '2026-10-19T10:00:00.000Z',
   deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
   ids: ['child'], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [],
   ...over,
@@ -329,13 +329,13 @@ it('keeps a native permission prompt above worker-wait attention (hearsay-tools/
  *  `waits` but no `waitingOn` key, so the rows below pass RECORDS. */
 describe('open waits', () => {
   const openCi = () => ({
-    kind: WAIT_KIND.pr, id: '11111111-1111-4111-8111-111111111111', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    kind: WAIT_KIND.pr, id: '11111111-1111-4111-8111-111111111111', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:10:00.000Z', deadline: '2026-10-17T15:40:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
     prUrl: 'https://github.com/o/r/pull/12', repository: 'o/r', prNumber: 12, headSha: 'a'.repeat(40),
     generation: 'gen-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true,
   });
   const openTimer = () => ({
-    kind: WAIT_KIND.timer, id: '22222222-2222-4222-8222-222222222222', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    kind: WAIT_KIND.timer, id: '22222222-2222-4222-8222-222222222222', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:00:00.000Z', deadline: '2026-10-17T15:05:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
     seconds: 300,
   });
@@ -411,18 +411,18 @@ describe('open waits', () => {
 describe('computeWaitingOn and worker entries', () => {
   const ids = (n: number) => Array.from({ length: n }, (_, i) => `99999999-9999-4999-8999-99999999999${i}`);
   const workerWait = (id: string, workerIds: string[], reported: string[] = []): TaskWaitEntry => ({
-    kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+    kind: WAIT_KIND.task, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: '2026-10-19T10:00:00.000Z',
     deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
     ids: workerIds, mode: 'any', for: ['settled'], relation: 'supervised', revisions: [],
     outcomes: reported.map((taskId) => ({ taskId, revision: 0, reason: 'settled', relation: 'supervised', status: WORKER_OUTCOME_STATUS.done, observedAt: '2026-10-19T10:03:00.000Z' })),
   });
   const requestWait = (id: string, requestIds: string[]): RequestWaitEntry => ({
-    kind: WAIT_KIND.request, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: '2026-10-19T10:00:00.000Z',
+    kind: WAIT_KIND.request, id, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: '2026-10-19T10:00:00.000Z',
     deadline: '2026-10-19T10:10:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600,
     requestIds, requestOutcomes: [],
   });
   const ci = {
-    kind: WAIT_KIND.pr, id: '11111111-1111-4111-8111-111111111111', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    kind: WAIT_KIND.pr, id: '11111111-1111-4111-8111-111111111111', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-19T10:00:00.000Z', deadline: '2026-10-19T10:30:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1',
     prUrl: 'https://github.com/o/r/pull/12', repository: 'o/r', prNumber: 12, headSha: 'a'.repeat(40), generation: 'gen-1', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true,
   };

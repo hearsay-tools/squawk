@@ -40,7 +40,7 @@ function expectHeldAtTheBound(id: string, waitId: string, { error = /^continue f
   expect(retryClock.pending).toBe(0);
 }
 
-/** A cezar_ask question parked, then a timer whose note carries a native mock's ACK marker. */
+/** A squawk_ask question parked, then a timer whose note carries a native mock's ACK marker. */
 async function timerBesideQuestion(runner: string, note: string) {
   nativeWire(runner);
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
@@ -48,7 +48,7 @@ async function timerBesideQuestion(runner: string, note: string) {
   expect(manager.sendMessage(run.id, [{ type: 'text', text: askPrompt() }])).toBe(true);
   await until(() => pendingQuestion(run.id) && asks(run.id).length === 1);
   const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-  const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note }, 'cezar_wait', new AbortController().signal);
+  const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note }, 'squawk_wait', new AbortController().signal);
   if (!('wait' in registered)) throw Error('registration refused');
   return { run, timer: registered.wait, askSeq: asks(run.id)[0]!.seq };
 }
@@ -381,7 +381,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       const p = await parent(HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner);
       await until(() => store.getRun(p.id)?.status === 'waiting');
       let turns = turnEnds(p.id);
-      expect(manager.sendMessage(p.id, [{ type: 'text', text: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u11' }) }])).toBe(true);
+      expect(manager.sendMessage(p.id, [{ type: 'text', text: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u11' }) }])).toBe(true);
       await until(() => turnEnds(p.id) > turns && parkedOn(p.id, waitOfKind(p.id, WAIT_KIND.timer)));
       const timer = timed(waitOfKind(p.id, WAIT_KIND.timer)!);
       turns = turnEnds(p.id);
@@ -414,7 +414,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         await until(wire.held);
         const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
         const request = kind === 'pr' ? { kind, pr, timeout_seconds: 30 } as const : { kind, seconds: 60, note: 'u9' } as const;
-        const registered = await tools.registerWait(request, 'cezar_wait', new AbortController().signal);
+        const registered = await tools.registerWait(request, 'squawk_wait', new AbortController().signal);
         expect(registered.answer).toMatchObject({ ok: true, kind });
         if (!('wait' in registered)) throw Error('registration refused');
         const wait = registered.wait;
@@ -438,7 +438,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         await until(() => store.getRun(run.id)?.status === 'waiting');
         const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
         const request = kind === 'pr' ? { kind, pr, timeout_seconds: 30 } as const : { kind, seconds: 60, note: 'u9' } as const;
-        const registered = await tools.registerWait(request, 'cezar_wait', new AbortController().signal);
+        const registered = await tools.registerWait(request, 'squawk_wait', new AbortController().signal);
         if (!('wait' in registered)) throw Error('registration refused');
         const wait = registered.wait;
         sessionOf(run.id).end();

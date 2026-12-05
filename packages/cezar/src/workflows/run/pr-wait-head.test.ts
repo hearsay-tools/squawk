@@ -13,7 +13,7 @@ const pushed = 'C'.repeat(40);
 const identity = {prUrl: 'https://github.com/org/repo/pull/12', repository: 'org/repo', prNumber: 12, headSha: github};
 const request = (extra: Record<string, unknown> = {}) =>
   squawkWaitRequestSchema.parse({kind: WAIT_KIND.pr, pr: identity.prUrl, ...extra}) as Extract<SquawkWaitRequest, {kind: typeof WAIT_KIND.pr}>;
-const entry = (extra: Record<string, unknown> = {}) => prWaitEntry(identity, request(extra), WAIT_VIA.cezar_wait, 'generation', 'turn', Date.parse('2026-11-20T10:00:00Z'));
+const entry = (extra: Record<string, unknown> = {}) => prWaitEntry(identity, request(extra), WAIT_VIA.squawk_wait, 'generation', 'turn', Date.parse('2026-11-20T10:00:00Z'));
 
 it('watches the pushed head while GitHub still shows the previous one, and the supervisor learns it', () => {
   const wait = entry({head_sha: pushed});

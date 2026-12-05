@@ -40,7 +40,7 @@ export function deadlineCells(runners: string[], it: typeof registerTest = regis
             const request: SquawkWaitRequestInput = kind === 'process'
               ? { kind: WAIT_KIND.process, pid: pid!, exit_file: `u29-${index}.exit`, timeout_seconds: 600 + index }
               : { kind: WAIT_KIND.task, ids: [peer!.id], timeout_seconds: 600 + index };
-            const registered = await tools.registerWait(request, 'cezar_wait', new AbortController().signal);
+            const registered = await tools.registerWait(request, 'squawk_wait', new AbortController().signal);
             if (!('wait' in registered)) throw Error('registration refused');
             waits.push(registered.wait);
           }
@@ -72,7 +72,7 @@ export function deadlineCells(runners: string[], it: typeof registerTest = regis
       const pid = sleeper();
       const waits: Wait[] = [];
       for (const name of ['empty', 'exit', 'anchor']) {
-        const registered = await tools.registerWait({ kind: WAIT_KIND.process, pid, exit_file: `u29m-${name}.exit` }, 'cezar_wait', new AbortController().signal);
+        const registered = await tools.registerWait({ kind: WAIT_KIND.process, pid, exit_file: `u29m-${name}.exit` }, 'squawk_wait', new AbortController().signal);
         if (!('wait' in registered)) throw Error('registration refused');
         waits.push(registered.wait);
       }

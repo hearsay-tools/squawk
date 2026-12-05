@@ -150,7 +150,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       }),
     );
 
-    // 1. Live supervised task blocks cezar_done and human Finish.
+    // 1. Live supervised task blocks squawk_done and human Finish.
     expect(finish.acceptDone(supervisor.id, supervisor.generation, {})).toMatchObject({
       ok: false,
       code: 'workers_outstanding',
@@ -193,7 +193,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     expect(completionGate.delegationFinishBlockedReason(context, gateHost, supervisor.id))
       .toContain(`${child.id} (uncollected)`);
 
-    // 4. Acknowledge revision 2 with matching status -> cezar_done and human Finish pass.
+    // 4. Acknowledge revision 2 with matching status -> squawk_done and human Finish pass.
     store.updateRun(supervisor.id, {
       workerAcknowledgements: [{ workerId: child.id, revision: 2, status: RUN_STATUS.done, observedAt: T1 }],
     });
@@ -324,7 +324,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     expect(sentNudges).toHaveLength(1);
     expect(sentNudges[0]).toContain('Custom nudge reminder.');
 
-    // 3. sentRefused auto-wait: first cezar_done refuses (sentRefused: false), second marks requestRefusedDone (sentRefused: true),
+    // 3. sentRefused auto-wait: first squawk_done refuses (sentRefused: false), second marks requestRefusedDone (sentRefused: true),
     // and the turn end triggers registerAutoWait() instead of waitRegistry.registerCompletionWait.
     expect(finish.acceptDone(plain.id, plain.generation, {})).toMatchObject({
       ok: false,

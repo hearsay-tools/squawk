@@ -85,7 +85,7 @@ export class WaitRegistry {
 
   /** A supervised `task` or `request` wait in the list, registered by its row. */
   registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number },
-    via: 'cezar_wait' | 'cez-worker-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry {
+    via: 'squawk_wait' | 'cez-worker-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry {
     if (request.workerIds) {
       return WAIT_KINDS.task.registerTask(this.port, runId, {
         ids: request.workerIds,
@@ -114,7 +114,7 @@ export class WaitRegistry {
   }
 
   /** `hsq message wait --peer`, registered on the core `task` row with `expectedRelation: 'peer'`. */
-  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'cezar_wait' | 'cez-message-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry {
+  registerPeerWait(runId: string, request: { peerIds: string[]; timeoutSeconds: number }, via: 'squawk_wait' | 'cez-message-wait', registration?: RegistrationIdentity): DeadlinedTaskWaitEntry {
     return WAIT_KINDS.task.registerTask(this.port, runId, { ids: request.peerIds, timeoutSeconds: request.timeoutSeconds }, via, registration, 'peer');
   }
 
@@ -122,7 +122,7 @@ export class WaitRegistry {
   registerTaskWait(
     runId: string,
     request: { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number },
-    via: 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait',
+    via: 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait',
     expectedRelation?: TaskWaitRelation,
   ): DeadlinedTaskWaitEntry {
     return WAIT_KINDS.task.registerTask(this.port, runId, request, via, undefined, expectedRelation);
@@ -154,7 +154,7 @@ export class WaitRegistry {
   }
 
   /**
-   * `cezar_ask` (hearsay-tools/cezarion#1234): open the run's human wait with its card. A run holds
+   * `squawk_ask` (hearsay-tools/cezarion#1234): open the run's human wait with its card. A run holds
    * one: a registration in the turn that opened it replaces its card and keeps its id, and one after
    * the user saw it returns it unchanged. An autonomous run assumes and continues instead, until
    * its automatic wakes are spent.
@@ -178,7 +178,7 @@ export class WaitRegistry {
   }
 
   /**
-   * Open a built-in or plugin wait from `cezar_wait` (hearsay-tools/cezarion#1233). Trusted
+   * Open a built-in or plugin wait from `squawk_wait` (hearsay-tools/cezarion#1233). Trusted
    * capability callbacks supply run identity; the model supplies only the request. Refusals throw
    * `{ code }`. A row that registers its own handler serves its request after the shared gate;
    * timers and processes keep their core routes. An identical timer registration (the same
@@ -319,7 +319,7 @@ export class WaitRegistry {
   }
 
   /**
-   * The agent's `cezar_cancel_wait`. An open wait is cancelled with its watch or timer, and no
+   * The agent's `squawk_cancel_wait`. An open wait is cancelled with its watch or timer, and no
    * result for it is ever delivered. A resolved wait is already owed: cancelling it is a no-op and
    * its result arrives with the next wake. A settled or unknown id is `not_found`. A human wait the
    * user already sees is theirs to answer (`human_question`); one from this turn can be withdrawn.

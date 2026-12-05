@@ -5,7 +5,7 @@ import { previewRefusal } from './tool-errors.ts';
 export { previewCdpSession, previewRunContext } from './agent-address.ts';
 
 /**
- * Registration semantics for `cezar_preview_serve` (#781, spec 2026-10-02-live-preview-v1): which
+ * Registration semantics for `squawk_preview_serve` (#781, spec 2026-10-02-live-preview-v1): which
  * code a request earns, and the message and recovery hint the agent reads back. Pure: the run
  * manager supplies the run's state and the host's view of the port.
  */
@@ -135,7 +135,7 @@ export function previewStopResult(code: PreviewStopResult['code']): PreviewStopR
     restarted: ['The approved preview server is starting again.', 'Continue your work. Check the preview for readiness or startup errors.'],
     approval_required: ['This registration has no current owner approval.', 'Ask the owner to press Run and open in the preview to approve this registration.'],
     adopted: [`Squawk did not start this server and cannot stop it.`, 'Use the terminal or process owner that started it, or register a free port.'],
-    not_registered: ['This port is not registered for your run.', 'Call cezar_preview_serve for your own server first.'],
+    not_registered: ['This port is not registered for your run.', 'Call squawk_preview_serve for your own server first.'],
     port_held: ['Another task owns this preview server.', "Do not stop the other task's server. Register your server on a free port."],
     port_in_use: ['The port still answers after this server stopped.', `Stop the process from the terminal that owns it, or register a free port; Squawk will not replace it.`],
     invalid_input: ['Invalid preview stop arguments.', 'Call with { "port": 5173, "restart": true }; port must be an integer from 1 to 65535 and restart must be a boolean.'],

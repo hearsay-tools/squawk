@@ -55,7 +55,7 @@
     "emptyGroups": []
   },
   "askKinds": [
-    "cezar_ask"
+    "squawk_ask"
   ],
   "toolGrant": {
     "flags": {

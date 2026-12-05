@@ -157,10 +157,10 @@ export const pendingQuestion = (id: string) => hasPendingAsk(store, id) === true
 
 // hearsay-tools/cezarion#1234: one human wait per run, shown as one card.
 export const questions = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }];
-/** hearsay-tools/cezarion#1458: cezar_ask requires the Markdown the user reads above the card. */
+/** hearsay-tools/cezarion#1458: squawk_ask requires the Markdown the user reads above the card. */
 export const ASK_CONTEXT = '## Draft\n\n- first finding\n- second finding';
-/** A turn that asks `questions` through cezar_ask. */
-export const askPrompt = () => toolCall('cezar_ask', { context: ASK_CONTEXT, questions });
+/** A turn that asks `questions` through squawk_ask. */
+export const askPrompt = () => toolCall('squawk_ask', { context: ASK_CONTEXT, questions });
 export const humanOpen = (id: string) => store.getRun(id)?.waits?.filter((wait): wait is HumanWaitEntry => wait.kind === 'human') ?? [];
 /** The run waits on an open human wait it has shown: as a card, or as the gate a wait without one raises. */
 export const gated = (id: string) => store.getRun(id)?.status === 'waiting' && humanOpen(id)[0]?.askSeq !== undefined;
@@ -227,7 +227,7 @@ function turnGate(name: string) {
   const path = join(root, `gate-${name}-${randomUUID()}`);
   return { token: gate(path), open: () => writeFileSync(path, '') };
 }
-/** The live session's cezar_done was accepted this turn: the turn end takes it to the completion gate. */
+/** The live session's squawk_done was accepted this turn: the turn end takes it to the completion gate. */
 const doneOffsets = new Map<string, number>();
 function observeDone(id: string): void {
   if (!vi.isMockFunction(manager.acceptDone)) vi.spyOn(manager, 'acceptDone');
@@ -244,7 +244,7 @@ const doneAccepted = (id: string) => vi.mocked(manager.acceptDone).mock.calls.so
 export async function blockedDone<T>(id: string, block: () => T | Promise<T>, send?: (prompt: string) => unknown, extra = ''): Promise<T> {
   observeDone(id);
   const after = turnGate('block');
-  const prompt = `${toolCall('cezar_done', {})} ${after.token} ${thenSay('All done.')}${extra}`;
+  const prompt = `${toolCall('squawk_done', {})} ${after.token} ${thenSay('All done.')}${extra}`;
   if (send) await send(prompt);
   else expect(manager.sendMessage(id, [{ type: 'text', text: prompt }])).toBe(true);
   await until(() => doneAccepted(id), () => timeline(id));
@@ -269,11 +269,11 @@ export const uncollectedRefusal = (w: { id: string }) => `Settled worker results
 /** The nudge's reply turn (`CEZ_MOCK_COMPLETION_REPLY`) ends on a done its turn end refuses again:
  *  the second step (hearsay-tools/cezarion#1301). The tool refuses a done the first blocker still
  *  blocks, so the reply holds at `clear` until the test settled and collected that blocker, its
- *  cezar_done is accepted, and it holds at `block` until the test added the next blocker. A mock
+ *  squawk_done is accepted, and it holds at `block` until the test added the next blocker. A mock
  *  reads its environment when it is spawned: call it before the parent starts. */
 export function repliesDoneAgain() {
   const clear = turnGate('reply-clear'), block = turnGate('reply-block');
-  process.env.CEZ_MOCK_COMPLETION_REPLY = `${clear.token} ${toolCall('cezar_done', {})} ${block.token} ${thenSay('Still done.')}`;
+  process.env.CEZ_MOCK_COMPLETION_REPLY = `${clear.token} ${toolCall('squawk_done', {})} ${block.token} ${thenSay('Still done.')}`;
   return { clear, block };
 }
 type DoneReply = ReturnType<typeof repliesDoneAgain>;
@@ -378,7 +378,7 @@ export async function expectPoolCapacity(runner: string, id: string, member: boo
     // Each mock server inherits its own environment; the parked server keeps its original file.
     restoreSessionStore = useSessionStore(runner, join(root, `pool-competitor-${randomUUID()}.json`));
     competitor = manager.startRun(QUICK_TASK_WORKFLOW, { runner,
-      task: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 7200, note: 'pool capacity competitor' }) });
+      task: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 7200, note: 'pool capacity competitor' }) });
     const competitorId = competitor.id;
     await until(() => manager.isActive(competitorId) && parkedOn(competitorId, waitOfKind(competitorId, WAIT_KIND.timer)));
     expect(semaphore.busy(), `monitoring capacity for ${id}`).toBe(member ? 1 : 0);
@@ -412,7 +412,7 @@ export async function expectAdmissionRetryCleared(runner: string, id: string) {
 export async function timerWaits(id: string) {
   const tools = manager.squawkToolHandlers(id, toolGenerationOf(id));
   const timerWait = async (seconds: number, note: string) => {
-    const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds, note }, 'cezar_wait', new AbortController().signal);
+    const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds, note }, 'squawk_wait', new AbortController().signal);
     if (!('wait' in registered)) throw Error('registration refused');
     return registered.wait;
   };

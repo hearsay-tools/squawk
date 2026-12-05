@@ -364,7 +364,7 @@ export interface UiAskQuestion {
 
 /**
  * The agent asked the user a structured multiple-choice question (spec
- * `2026-07-18-askuser-across-runners`): a `cezar_ask` card or a native runner
+ * `2026-07-18-askuser-across-runners`): a `squawk_ask` card or a native runner
  * ask, emitted by the RunManager. Saved runs also hold asks from the retired
  * `CEZ:ASK` text marker. The run parks `waiting`; the cockpit renders
  * clickable option chips. Resolution is client-side — the next user message for

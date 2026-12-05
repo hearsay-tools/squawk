@@ -127,7 +127,7 @@ export function runGroups(cells: RunCells) {
         }
         // hearsay-tools/squawk#1293: the parent's answer reopens the closed worker through a
         // continuation, and the mock asks again in the answer's turn: natively where nativeAsk is
-        // answerable, through cezar_ask otherwise. That question waits on its own human wait.
+        // answerable, through squawk_ask otherwise. That question waits on its own human wait.
         for (const backend of runners) {
           it(`${backend} R130 a question asked in its answer's turn gets its own human wait`, cells.R130(backend), 45_000);
         }
@@ -147,7 +147,7 @@ export function runGroups(cells: RunCells) {
             it(`${backend} ${continued ? 'R37 Continue' : 'R36 fresh'} receives the shared monitoring wrap-up contract`, cells[continued ? 'R37' : 'R36'](backend), 60_000);
           }
           it(`${backend} R38 restart recovery receives the shared monitoring wrap-up contract`, cells.R38(backend), 60_000);
-          // A cezar_wait timer's wake reaches each native message channel as its result text with the
+          // A squawk_wait timer's wake reaches each native message channel as its result text with the
           // next-step instruction, never as a user message (hearsay-tools/cezarion#2397: the marker
           // monitoring park this cell drove is gone; MONITORING_WAKE_NUDGE now answers only Claude's
           // ScheduleWakeup and the live-workers timer).

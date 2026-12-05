@@ -146,7 +146,7 @@ export const PARITY_FAMILIES = {
     U14s: 'verifies each runner delivers a sessionless wake payload directly on Turn 1 without a synthetic placeholder turn (hearsay-tools/squawk#4689)',
     U22k: 'reads the U22s exemption', U22r: 'reads the U22s exemption and holds the acknowledgement on opencode only',
     U6r: 'the wake after an accepted done reaches each runner\'s own turn path, which reports its turn end and its reads its own way (hearsay-tools/squawk#2587)',
-    U6p: 'input still owed at cezar_done is each runner\'s own: its acknowledgement and its read report decide what the turn already read (hearsay-tools/squawk#2587)',
+    U6p: 'input still owed at squawk_done is each runner\'s own: its acknowledgement and its read report decide what the turn already read (hearsay-tools/squawk#2587)',
   }),
   'waits-subagents': everyRunner('reads the nativeSubagents fact'),
   // CI, PR and worker waits.
@@ -163,7 +163,7 @@ export const PARITY_FAMILIES = {
   }),
   // Workflow families.
   'workflow-autonomous': shared('the autonomous policy is Squawk\'s'),
-  'workflow-ask': shared('cezar_ask is Squawk\'s tool', {
+  'workflow-ask': shared('squawk_ask is Squawk\'s tool', {
     Q8: 'its authored timeout reaches each runner\'s own step deadline',
   }),
   'workflow-final-message': shared('the final-message rules are decided in turn-end.ts', {

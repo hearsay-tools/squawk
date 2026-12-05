@@ -480,7 +480,7 @@ both binaries keeps both, and `HSQ_PI_BIN` (`CEZ_PI_BIN` fallback) never selects
 picker to use a persistent `--mode rpc` session. A missing CLI leaves the other backends
 available and shows OMP as unavailable. `HSQ_DRY_RUN=1` (`CEZ_DRY_RUN` fallback) uses the mock.
 
-Agents ask questions through Squawk's `cezar_ask` tool, and OMP's own sub-agents appear in the
+Agents ask questions through Squawk's `squawk_ask` tool, and OMP's own sub-agents appear in the
 Agents drawer. Settings → Agent config exposes OMP's `config.yml`, `mcp.json` and
 `AGENTS.md` files. Named OMP profiles and accounts are not supported.
 
@@ -575,7 +575,7 @@ nudge), and injected hook messages (`SYSTEM_MESSAGE` rows with `source: "SYSTEM_
 `item.completed` `UiHookItem` cards while internal `source: "SYSTEM"` reminders stay hidden, each bounded to 64 Ki characters. That file is the CLI's private format,
 pinned for CLI 1.5.14 by goldens; when it is missing or changes shape, the card has no output and
 the run goes on. The CLI writes a provider failure as the message `"\n⚠ <error>\n"`; when that
-message is the turn's last work, the turn and the session fail. After an accepted `cezar_done` the
+message is the turn's last work, the turn and the session fail. After an accepted `squawk_done` the
 same error is a diagnostic and the run keeps its result.
 
 The CLI keeps working after a turn ends: a background command or a `schedule` timer wakes the
@@ -584,7 +584,7 @@ Squawk maps that work to a new turn that the agent started (`nativePermission: '
 A usage update right after message text ends it. A prompt sent while it runs joins it. A
 steered prompt ends the running prompt at once and carries the turn; Squawk keeps one turn,
 with the usage of both prompts. `schedule` is the native timer (`nativeTimerTool`), so its
-delay lands in the wait list like `cezar_wait`.
+delay lands in the wait list like `squawk_wait`.
 
 The CLI saves the session/new system prompt with the session and appends a resent one, so
 Squawk sends it on session/new only and never resends it on session/resume. A resumed session

@@ -136,10 +136,10 @@ export function asksQuestion(run: Pick<WaitingOnInput, 'waits'>): boolean {
 /**
  * A question waits for its answer (hearsay-tools/squawk#4711; planner decision 2026-12-03 on
  * hearsay-tools/squawk#4759): an open human wait that carries at least one question and whose card
- * the transcript shows (`askSeq`). That is the agent's question with a card (`cezar_ask`, or a
+ * the transcript shows (`askSeq`). That is the agent's question with a card (`squawk_ask`, or a
  * native ask whose questions parse), also when the task routed it to its parent, or Squawk's
  * fallback question a worker routes to its parent. A wait without a shown card asks no question: a
- * monitoring line, a schedule gate, a native ask with no parsable questions, and a `cezar_ask` wait
+ * monitoring line, a schedule gate, a native ask with no parsable questions, and a `squawk_ask` wait
  * before its turn end shows the card. The cockpit's Question tab, its dot, its route, `Show
  * context` and the answer draft read this; `asksQuestion` and Needs you do not.
  */

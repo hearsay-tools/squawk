@@ -43,7 +43,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   const { agentTool, agentToolMetadata } = await import('../../ci-wait/tool-registry.ts');
   registerBuiltInTools();
   sealBuiltInTools();
-  expect(() => agentToolMetadata(agentTool('cezar_wait')!)).toThrow(/unsealed/);
+  expect(() => agentToolMetadata(agentTool('squawk_wait')!)).toThrow(/unsealed/);
   expect(() => flatWaitInputSchema()).toThrow(/unsealed/);
   const { registerBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
   registerBuiltInWaitKinds();
@@ -52,7 +52,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   registry.sealWaitKinds();
   const schema = waitToolDefinition.inputSchema;
   expect(schema).toEqual(flatWaitInputSchema());
-  expect(agentToolMetadata(agentTool('cezar_wait')!).inputSchema).toEqual(schema);
+  expect(agentToolMetadata(agentTool('squawk_wait')!).inputSchema).toEqual(schema);
   expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'task', 'request', 'timer', 'process', 'fixture'] });
   expect(schema.properties.target).toEqual({ type: 'string', description: 'The fixture target.' });
   expect(schema.properties.timeout_seconds).toMatchObject({ minimum: 1, maximum: 7200, default: 1800 });
@@ -85,19 +85,19 @@ it('registers, repeats, resolves and cancels a custom wait through the tool and 
   registry.sealWaitKinds();
   const { waitRegistryFixture } = await import('../ci-wait-registration.testkit.ts');
   const f = waitRegistryFixture();
-  const answer = await f.tools().registerWait({ kind: 'fixture', target: 'BUILD' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const answer = await f.tools().registerWait({ kind: 'fixture', target: 'BUILD' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   if (!('wait' in answer)) throw new Error(JSON.stringify(answer.answer));
   expect(answer.answer).toMatchObject({ ok: true, kind: 'fixture' });
   expect(answer.answer).not.toHaveProperty('deadline');
   expect(answer.wait).toMatchObject({ kind: WAIT_KIND.plugin, pluginKind: 'fixture', payload: { target: 'build' } });
-  const repeated = await f.tools().registerWait({ kind: 'fixture', target: 'build' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const repeated = await f.tools().registerWait({ kind: 'fixture', target: 'build' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   if (!('wait' in repeated)) throw new Error(JSON.stringify(repeated.answer));
   expect(repeated.wait?.id).toBe(answer.wait?.id);
   watch.resolve({ signal: 'ready' });
   expect(f.waitById(answer.wait!.id)).toMatchObject({ phase: WAIT_PHASE.resolved, result: { signal: 'ready' } });
   expect(watch.signal.aborted).toBe(true);
   expect(disarm).toHaveBeenCalledOnce();
-  const next = await f.tools().registerWait({ kind: 'fixture', target: 'next' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const next = await f.tools().registerWait({ kind: 'fixture', target: 'next' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   if (!('wait' in next)) throw new Error(JSON.stringify(next.answer));
   const cancelled = f.engine.cancel(f.run.id, [next.wait!.id]);
   expect(cancelled).toContainEqual(expect.objectContaining({ id: next.wait!.id, phase: WAIT_PHASE.cancelled }));
@@ -128,8 +128,8 @@ it('deduplicates concurrent plugin handlers after each asynchronous registration
     return makePluginWait({ pluginKind: 'fixture', turnId: context.turnId, payload: { target: request.target } });
   } });
   const signal = new AbortController().signal;
-  const first = f.tools().registerWait({ kind: 'fixture', target: 'same' }, WAIT_VIA.cezar_wait, signal);
-  const second = f.tools().registerWait({ kind: 'fixture', target: 'same' }, WAIT_VIA.cezar_wait, signal);
+  const first = f.tools().registerWait({ kind: 'fixture', target: 'same' }, WAIT_VIA.squawk_wait, signal);
+  const second = f.tools().registerWait({ kind: 'fixture', target: 'same' }, WAIT_VIA.squawk_wait, signal);
   expect(finish).toHaveLength(2);
   finish[0]!();
   const opened = await first;
@@ -144,7 +144,7 @@ it('deduplicates concurrent plugin handlers after each asynchronous registration
 it('refuses invalid plugin input with invalid_request before running the handler', async () => {
   const register = vi.fn();
   const f = await pluginRuntime({ register });
-  const response = await f.tools().registerWait({ kind: 'fixture', target: 123 }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const response = await f.tools().registerWait({ kind: 'fixture', target: 123 }, WAIT_VIA.squawk_wait, new AbortController().signal);
   expect(response.answer).toMatchObject({ ok: false, effect: 'refused', code: 'invalid_request' });
   expect(register).not.toHaveBeenCalled();
 });
@@ -152,7 +152,7 @@ it('refuses invalid plugin input with invalid_request before running the handler
 it('ignores stale plugin observations after a deadline refresh', async () => {
   const watches: import('./wait-kind-registry.ts').WaitWatchContext[] = [];
   const f = await pluginRuntime({ lifecycle: { arm: context => { watches.push(context); } } });
-  const opened = await f.tools().registerWait({ kind: 'fixture', target: 'refresh' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const opened = await f.tools().registerWait({ kind: 'fixture', target: 'refresh' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   if (!('wait' in opened) || opened.wait.kind !== WAIT_KIND.plugin) throw new Error('Expected plugin wait');
   f.engine.refresh(f.run.id, opened.wait, { ...opened.wait, deadline: new Date(Date.now() + 120_000).toISOString() });
   expect(watches).toHaveLength(2);
@@ -165,7 +165,7 @@ it('ignores stale plugin observations after a deadline refresh', async () => {
 
 it.each([false, true])('uses the registered plugin slot policy when parking: keepsSlot=%s', async keepsSlot => {
   const f = await pluginRuntime({ keepsSlot });
-  await f.tools().registerWait({ kind: 'fixture', target: 'park' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  await f.tools().registerWait({ kind: 'fixture', target: 'park' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   const { WakeAdmission } = await import('./wake-admission.ts');
   const { unused } = await import('../unused.testkit.ts');
   const line = unused<import('./run-line.ts').RunLine>('line', { park: vi.fn(), joinPool: vi.fn(), leavePool: vi.fn(() => true) });
@@ -180,7 +180,7 @@ it.each([false, true])('uses the registered plugin slot policy when parking: kee
 
 it.each([true, false])('honors the plugin disabled-wake admission policy: timersDisabled=%s', async timersDisabled => {
   const f = await pluginRuntime({ timersDisabled }, null);
-  const response = await f.tools().registerWait({ kind: 'fixture', target: 'disabled' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const response = await f.tools().registerWait({ kind: 'fixture', target: 'disabled' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   expect(response.answer).toMatchObject(timersDisabled
     ? { ok: false, effect: 'refused', code: 'timers_disabled' }
     : { ok: true });

@@ -10,7 +10,7 @@ import { describe, expect, it, vi, onTestFinished } from 'vitest';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { GENERATION, waitRegistryFixture } from './ci-wait-registration.testkit.ts';
 
-// Registration receipts: the `cezar_wait` tool handler over `WaitRegistry` and the store's
+// Registration receipts: the `squawk_wait` tool handler over `WaitRegistry` and the store's
 // `waitRegistrations`, with the CI lookup and watch faked.
 const pr = 'https://github.com/acme/repo/pull/12';
 
@@ -34,11 +34,11 @@ describe('wait registration effects', () => {
     const tools = f.tools();
     const signal = new AbortController().signal;
     const request = { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 };
-    const first = await tools.registerWait(request, 'cezar_wait', signal);
+    const first = await tools.registerWait(request, 'squawk_wait', signal);
     expect(first.answer).toMatchObject({ ok: true, effect: 'applied', deduplicated: false });
-    const repeat = await tools.registerWait(request, 'cezar_wait', signal);
+    const repeat = await tools.registerWait(request, 'squawk_wait', signal);
     expect(repeat.answer).toMatchObject({ ok: true, effect: 'unchanged', deduplicated: true, wait_id: first.answer.ok && first.answer.wait_id });
-    const changed = await tools.registerWait({ ...request, timeout_seconds: 60 }, 'cezar_wait', signal);
+    const changed = await tools.registerWait({ ...request, timeout_seconds: 60 }, 'squawk_wait', signal);
     expect(changed.answer).toMatchObject({ ok: false, effect: 'refused', code: 'duplicate_deadline', retained_wait: { wait_id: first.answer.ok && first.answer.wait_id } });
     expect(store.getRun(run.id)?.waits?.filter(wait => wait.kind === WAIT_KIND.pr)).toMatchObject([{ id: first.answer.ok && first.answer.wait_id, phase: WAIT_PHASE.open }]);
   });
@@ -52,7 +52,7 @@ describe('wait registration effects', () => {
     const server = createServer(async (request, response) => {
       const chunks = []; for await (const chunk of request) chunks.push(chunk);
       const args = JSON.parse(Buffer.concat(chunks).toString()); ids.push(args.operation_id);
-      const result = await tools.registerWait(args, 'cezar_wait', new AbortController().signal);
+      const result = await tools.registerWait(args, 'squawk_wait', new AbortController().signal);
       if (ids.length === 1) request.socket.destroy();
       else { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(result.answer)); }
     });
@@ -69,8 +69,8 @@ describe('wait registration effects', () => {
     const f = waitRegistryFixture(); const { store, run } = f;
     const tools = f.tools();
     const request = { kind: WAIT_KIND.pr, pr, timeout_seconds: 30, operation_id: randomUUID() };
-    const answers = await Promise.all([tools.registerWait(request, 'cezar_wait', new AbortController().signal),
-      tools.registerWait(request, 'cezar_wait', new AbortController().signal)]);
+    const answers = await Promise.all([tools.registerWait(request, 'squawk_wait', new AbortController().signal),
+      tools.registerWait(request, 'squawk_wait', new AbortController().signal)]);
     expect(answers.map(row => row.answer.effect)).toEqual(['applied', 'unchanged']);
     expect(answers.map(row => row.answer.ok && row.answer.wait_id)).toEqual([expect.any(String), answers[0]!.answer.ok && answers[0]!.answer.wait_id]);
     expect(store.getRun(run.id)?.waitRegistrations).toHaveLength(1);
@@ -82,7 +82,7 @@ describe('wait registration effects', () => {
     const spy = vi.spyOn(store, 'commitWait').mockImplementation(() => { throw new Error('before commit'); });
     try {
       const result = await f.tools().registerWait(
-        { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'cezar_wait', new AbortController().signal);
+        { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', new AbortController().signal);
       expect(result.answer).toMatchObject({ ok: false, effect: 'refused', code: 'persistence' });
       expect(store.getRun(run.id)?.waitRegistrations ?? []).toHaveLength(0);
       expect(store.getRun(run.id)?.waits?.filter(wait => wait.kind === WAIT_KIND.pr) ?? []).toHaveLength(0);
@@ -95,7 +95,7 @@ describe('wait registration effects', () => {
     const spy = vi.spyOn(store, 'commitWait').mockImplementation((...args) => { commit(...args); throw new Error('after commit'); });
     try {
       const answer = await f.tools().registerWait(
-        { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'cezar_wait', new AbortController().signal);
+        { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', new AbortController().signal);
       expect(answer.answer).toMatchObject({ ok: true, effect: 'applied' });
       expect(store.getRun(run.id)?.waitRegistrations).toHaveLength(1);
       expect(store.getRun(run.id)?.waits?.filter(wait => wait.kind === WAIT_KIND.pr)).toHaveLength(1);
@@ -105,14 +105,14 @@ describe('wait registration effects', () => {
   it('replays committed registration after cancellation and restart without a session or a new wait', async () => {
     const f = waitRegistryFixture(); const { run } = f;
     const request = { kind: WAIT_KIND.pr, pr, timeout_seconds: 30, operation_id: randomUUID() };
-    const first = await f.registry.registerWait(run.id, request, 'cezar_wait', GENERATION);
+    const first = await f.registry.registerWait(run.id, request, 'squawk_wait', GENERATION);
     f.registry.cancelWait(run.id, first.id, GENERATION);
     // The store reopens from disk, and no session is active.
     f.restart();
-    const replay = await f.tools(run.id, 'no-session').registerWait(request, 'cezar_wait', new AbortController().signal);
+    const replay = await f.tools(run.id, 'no-session').registerWait(request, 'squawk_wait', new AbortController().signal);
     expect(replay.answer).toMatchObject({ ok: true, effect: 'unchanged', replayed: true, wait_id: first.id, wait_phase: WAIT_PHASE.cancelled });
     expect(f.store.getRun(run.id)?.waits?.filter(wait => wait.kind === WAIT_KIND.pr && wait.phase === WAIT_PHASE.open) ?? []).toEqual([]);
-    const changed = await f.tools(run.id, 'no-session').registerWait({ ...request, timeout_seconds: 60 }, 'cezar_wait', new AbortController().signal);
+    const changed = await f.tools(run.id, 'no-session').registerWait({ ...request, timeout_seconds: 60 }, 'squawk_wait', new AbortController().signal);
     expect(changed.answer).toMatchObject({ ok: false, effect: 'refused', code: 'operation_conflict' });
   });
 });

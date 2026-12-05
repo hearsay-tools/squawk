@@ -43,34 +43,34 @@ async function expectHumanWaitAnswered(id: string, via: Wait['via']) {
 
 export function asksCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
-    it(`${runner} U7h cezar_ask, an open question included, opens a human wait in the same wait list`, async () => {
+    it(`${runner} U7h squawk_ask, an open question included, opens a human wait in the same wait list`, async () => {
       nativeWire(runner);
       // The open question has no options: the card crosses this runner's wire without them.
       const card = [...questions, { header: 'Name', question: 'What should the command be called?' }];
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: ASK_CONTEXT, questions: card }), runner });
-      const wait = await expectHumanWaitAnswered(run.id, 'cezar_ask');
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions: card }), runner });
+      const wait = await expectHumanWaitAnswered(run.id, 'squawk_ask');
       expect(wait).toMatchObject({ source: WAIT_SOURCE.agent, questions: card });
       expect(wait.questions?.[1]).not.toHaveProperty('options');
     });
 
     // hearsay-tools/cezarion#1458: on Claude, prose between tool calls can reach Squawk only as a
     // summary, so the content rides in the call. Every runner's wire must deliver it whole.
-    it(`${runner} U7k cezar_ask delivers its context to the human wait and the card`, async () => {
+    it(`${runner} U7k squawk_ask delivers its context to the human wait and the card`, async () => {
       nativeWire(runner);
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner });
-      const wait = await expectHumanWaitAnswered(run.id, 'cezar_ask');
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
+      const wait = await expectHumanWaitAnswered(run.id, 'squawk_ask');
       expect(wait).toMatchObject({ context: ASK_CONTEXT, questions });
       expect(asks(run.id).at(-1)).toMatchObject({ context: ASK_CONTEXT, questions });
     });
 
     // hearsay-tools/cezarion#2442: a question asked earlier in the same turn is pending, so the
     // done is refused and the task waits for the answer.
-    it(`${runner} U7a cezar_done after cezar_ask in the same turn is refused and the question stays pending`, async () => {
+    it(`${runner} U7a squawk_done after squawk_ask in the same turn is refused and the question stays pending`, async () => {
       nativeWire(runner);
-      const task = `${toolCall('cezar_ask', { context: ASK_CONTEXT, questions })} ${toolCall('cezar_done', {})} ${thenSay('u7a asked, then tried to finish')}`;
+      const task = `${toolCall('squawk_ask', { context: ASK_CONTEXT, questions })} ${toolCall('squawk_done', {})} ${thenSay('u7a asked, then tried to finish')}`;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task, runner });
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined);
-      expect(humanOpen(run.id)).toMatchObject([{ via: WAIT_VIA.cezar_ask, questions }]);
+      expect(humanOpen(run.id)).toMatchObject([{ via: WAIT_VIA.squawk_ask, questions }]);
       expect(asks(run.id)).toHaveLength(1);
       expect(store.eventLog.readEvents(run.id).some(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed')).toBe(false);
       expect(JSON.stringify(store.eventLog.readEvents(run.id))).toContain('human_question_pending');
@@ -81,9 +81,9 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios[runnerDefinition(runner).mock.nativeAskScenario ?? 'ask']!, runner });
       if (exemptionFor('U7h', runner)) {
-        // capability-absent: this wire has no native ask; its ask scenario calls cezar_ask.
+        // capability-absent: this wire has no native ask; its ask scenario calls squawk_ask.
         expect(exemptionFor('U7h', runner)?.kind).toBe('capability-absent');
-        await expectHumanWaitAnswered(run.id, WAIT_VIA.cezar_ask);
+        await expectHumanWaitAnswered(run.id, WAIT_VIA.squawk_ask);
         return;
       }
       await expectHumanWaitAnswered(run.id, 'native-ask');
@@ -92,13 +92,13 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
     // The Continue's answer settles the question it answers, never one its own turn asks.
     it(`${runner} U7h a Continue that answers one question and asks the next keeps the next one open`, async () => {
       nativeWire(runner);
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined);
       const [first] = humanOpen(run.id);
       sessionOf(run.id).end();
       await until(() => !manager.isActive(run.id));
       const next = [{ header: 'Runner', question: 'Which runner next?', options: [{ label: 'Codex' }, { label: 'Pi' }] }];
-      expect(manager.continueRun(run.id, { text: toolCall('cezar_ask', { context: ASK_CONTEXT, questions: next }) }).ok).toBe(true);
+      expect(manager.continueRun(run.id, { text: toolCall('squawk_ask', { context: ASK_CONTEXT, questions: next }) }).ok).toBe(true);
       await until(() => settled(run.id, first!.id)?.phase === 'delivered' && turnEnds(run.id) > 1 && store.getRun(run.id)?.status === 'waiting');
       const [second, ...more] = humanOpen(run.id);
       expect(more).toEqual([]);
@@ -148,7 +148,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       await until(() => settled(run.id, registered.wait_id)?.phase === 'delivered' && answered(run.id, asks(run.id)[0]!.seq));
     });
 
-    it(`${runner} U5a a nudge the agent answers with cezar_ask parks on that question after one extra turn`, async () => {
+    it(`${runner} U5a a nudge the agent answers with squawk_ask parks on that question after one extra turn`, async () => {
       nativeWire(runner);
       delete process.env.CEZ_MOCK_NUDGE_REPLY;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
@@ -156,7 +156,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(1);
       expect(turnEnds(run.id)).toBe(2);
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE))).toHaveLength(1);
-      const wait = await expectHumanWaitAnswered(run.id, 'cezar_ask');
+      const wait = await expectHumanWaitAnswered(run.id, 'squawk_ask');
       expect(wait).toMatchObject({ source: WAIT_SOURCE.agent, questions: [expect.objectContaining({ header: 'Next step' })] });
       expect(manager.finish(run.id)).toBe(true);
       await until(() => terminal.includes(store.getRun(run.id)?.status ?? ''));
@@ -181,7 +181,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       delete process.env.CEZ_MOCK_NUDGE_REPLY;
       const asked = asRoot(HARNESS_ADAPTERS[runner]!.scenarios.baseline!, true);
       await until(() => pendingQuestion(asked.id));
-      expect(humanOpen(asked.id)).toMatchObject([{ via: WAIT_VIA.cezar_ask, source: WAIT_SOURCE.agent }]);
+      expect(humanOpen(asked.id)).toMatchObject([{ via: WAIT_VIA.squawk_ask, source: WAIT_SOURCE.agent }]);
       expect(manager.finishBlockedReason(asked.id)).toBe('Answer the pending human question before finishing.');
       expect(manager.finish(asked.id)).toBe(false);
       expect(manager.cancel(asked.id)).toBe(true);
@@ -201,7 +201,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       expect(hasPendingAsk(store, run.id)).toBeFalsy();
       expect(deriveAttention(store.getRun(run.id)!).label).toBe('needs you');
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'u5d' }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.timer, seconds: 60, note: 'u5d' }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered)) throw Error('registration refused');
       expect(store.getRun(run.id)?.lastWaits?.find(wait => wait.id === noWait.id)?.phase).toBe('cancelled');
       expect(humanOpen(run.id)).toEqual([]);
@@ -230,7 +230,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
         }
         // The Continue answers the first question and asks the next one in a live session.
         if (mode === 'continued') {
-          expect(manager.continueRun(run.id, { text: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }) }).ok).toBe(true);
+          expect(manager.continueRun(run.id, { text: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }) }).ok).toBe(true);
           await until(() => asks(run.id).length === 2 && pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq === asks(run.id)[1]!.seq);
           expect(manager.isActive(run.id)).toBe(true);
         }
@@ -268,8 +268,8 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(1);
       expect(humanOpen(run.id)).toMatchObject([{ via: WAIT_VIA['no-wait'], source: WAIT_SOURCE.cezar }]);
       // Beside a timer it raises no gate either: the run parks on the agent's timer.
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u17' })} ${thenSay('Should I use Vitest?')}` }])).toBe(true);
-      await until(() => parkedOn(run.id, viaOf(run.id, WAIT_VIA.cezar_wait)) || proseGates().length > 0);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u17' })} ${thenSay('Should I use Vitest?')}` }])).toBe(true);
+      await until(() => parkedOn(run.id, viaOf(run.id, WAIT_VIA.squawk_wait)) || proseGates().length > 0);
       expect(proseGates()).toEqual([]);
       expect(humanOpen(run.id)).toEqual([]);
       expect(deriveAttention(store.getRun(run.id)!).label).toBe('monitoring');

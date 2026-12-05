@@ -2,7 +2,7 @@ import { type RunnerMock, MOCK_BASELINE_PROMPT, COMMON_MOCK_SCENARIOS, STDIO_ASK
 
 /** The omp runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const OMP_MOCK = {
-  askResumeCases: [{ kind: 'cezar_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
+  askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
   binEnv: 'CEZ_OMP_BIN',
   script: 'mock-omp-rpc.mjs',
   implicitAutoResume: true,
@@ -30,7 +30,7 @@ export const OMP_MOCK = {
     // the parity kit checks this reason against the facts.
     A9: {
       kind: 'capability-absent',
-      reason: 'OMP v18.4.11 plain `--mode rpc` never constructs the ask tool: sessionOptions.hasUI is true only for interactive or rpc-ui (src/main.ts) and AskTool.createIf returns null without it, so the native ask path cannot exist on the wire Squawk uses. Asks go through cezar_ask (A3/A4 cover the cezar_ask policy).',
+      reason: 'OMP v18.4.11 plain `--mode rpc` never constructs the ask tool: sessionOptions.hasUI is true only for interactive or rpc-ui (src/main.ts) and AskTool.createIf returns null without it, so the native ask path cannot exist on the wire Squawk uses. Asks go through squawk_ask (A3/A4 cover the squawk_ask policy).',
     },
     I2: {
       kind: 'capability-absent',

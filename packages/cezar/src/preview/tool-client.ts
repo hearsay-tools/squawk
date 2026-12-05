@@ -8,9 +8,9 @@ import { previewServeResultSchema, previewStopResultSchema, type PreviewStopResu
  * never throws.
  */
 export function callPreviewServe(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<PreviewServeResult> {
-  return callTool(input, env, 'cezar_preview_serve', previewServeResultSchema, previewRefusal('unavailable'));
+  return callTool(input, env, 'squawk_preview_serve', previewServeResultSchema, previewRefusal('unavailable'));
 }
 
 export function callPreviewStop(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<PreviewStopResult> {
-  return callTool(input, env, 'cezar_preview_stop', previewStopResultSchema, previewStopResult('unavailable'));
+  return callTool(input, env, 'squawk_preview_stop', previewStopResultSchema, previewStopResult('unavailable'));
 }

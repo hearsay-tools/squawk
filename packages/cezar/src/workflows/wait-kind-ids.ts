@@ -20,6 +20,9 @@ export const LEGACY_WAIT_KINDS = ['ci', 'worker', 'peer'] as const;
 export const CONTRACT_WAIT_KINDS = [...BUILT_IN_WAIT_KINDS, 'plugin'] as const;
 
 export const BUILT_IN_WAIT_VIAS = [
+  'squawk_wait',
+  'squawk_ask',
+  'task_wait',
   'cezar_wait',
   'cezar_wait_for_ci',
   'cezar_ask',

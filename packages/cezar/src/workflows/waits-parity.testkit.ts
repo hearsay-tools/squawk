@@ -15,12 +15,12 @@ export const WAIT_CRITERIA = [
   { id: 'U28w', scenario: 'baseline', name: 'worker accepts a two-hour wait and names the range above it' },
   { id: 'U28r', scenario: 'baseline', name: 'request accepts a two-hour wait and names the range above it' },
   { id: 'U28p', scenario: 'baseline', name: 'peer accepts a two-hour wait and names the range above it' },
-  { id: 'U1', scenario: 'baseline', name: 'ci and timer register through cezar_wait on the native wire, park, and wake with their result' },
-  { id: 'U4', scenario: 'baseline', name: 'cezar_cancel_wait cancels and no observation is delivered' },
+  { id: 'U1', scenario: 'baseline', name: 'ci and timer register through squawk_wait on the native wire, park, and wake with their result' },
+  { id: 'U4', scenario: 'baseline', name: 'squawk_cancel_wait cancels and no observation is delivered' },
   { id: 'U9', scenario: 'provider-error-controlled', name: 'provider failure and clean close with a ci or timer wait open leave the run recoverable and the next wake delivers' },
   { id: 'U2', scenario: 'baseline', name: 'ci and timer open: the timer wakes, ci stays open and is in the footer, the turn end re-parks without re-registering, the later ci result is delivered' },
   { id: 'U3', scenario: 'hold', name: 'a human message during a ci wait is delivered, the wait stays open, and its result arrives in a later turn' },
-  { id: 'U7', scenario: 'turn-messages', name: 'cezar_wait and ScheduleWakeup land in the same wait list' },
+  { id: 'U7', scenario: 'turn-messages', name: 'squawk_wait and ScheduleWakeup land in the same wait list' },
   { id: 'U8', scenario: 'baseline', name: 'a ci or timer park keeps its slot and wakes without queueing at maxParallel 1' },
   { id: 'U8l', scenario: 'hold-gated', name: 'a wake of a started run takes the slot before an unstarted task that queued earlier, at maxParallel 1' },
   { id: 'U8h', scenario: 'baseline', name: 'a ci result for a park on a held account waits in the line and is delivered once the hold lifts' },
@@ -33,20 +33,20 @@ export const WAIT_CRITERIA = [
   { id: 'U16b', scenario: 'baseline', name: 'timers due at the spent budget with no live session are cancelled, and the last one opens a budget human wait the user answers' },
   { id: 'U9c', scenario: 'baseline', name: 'with a delivery-failure count on the record and the store refusing writes, Finish still stops the run' },
   // hearsay-tools/cezarion#1234: human waits.
-  { id: 'U7h', scenario: 'ask', name: 'cezar_ask (an open question included) and a native ask land in the same wait list' },
-  { id: 'U7k', scenario: 'ask', name: 'cezar_ask delivers its context to the human wait and the card' },
-  { id: 'U7a', scenario: 'baseline', name: 'cezar_done after cezar_ask in the same turn is refused and the question stays pending' },
+  { id: 'U7h', scenario: 'ask', name: 'squawk_ask (an open question included) and a native ask land in the same wait list' },
+  { id: 'U7k', scenario: 'ask', name: 'squawk_ask delivers its context to the human wait and the card' },
+  { id: 'U7a', scenario: 'baseline', name: 'squawk_done after squawk_ask in the same turn is refused and the question stays pending' },
   { id: 'U9h', scenario: 'provider-error-controlled', name: 'provider failure and clean close with a human wait open leave the run recoverable' },
-  { id: 'U6', scenario: 'baseline', name: 'cezar_done is refused with live workers and with settled but uncollected workers, accepted once collected, and open waits are cancelled' },
-  { id: 'U6r', scenario: 'baseline', name: 'a wait result that arrives after an accepted cezar_done is delivered with the done note, and the run finishes when that turn ends, also with the wake budget spent' },
-  { id: 'U6p', scenario: 'baseline', name: 'cezar_done delivers ready wait results and queued messages inside input_pending without redelivering at turn end' },
-  { id: 'U7d', scenario: 'baseline', name: 'cezar_done finishes through the done path in a message turn and in a Continue' },
+  { id: 'U6', scenario: 'baseline', name: 'squawk_done is refused with live workers and with settled but uncollected workers, accepted once collected, and open waits are cancelled' },
+  { id: 'U6r', scenario: 'baseline', name: 'a wait result that arrives after an accepted squawk_done is delivered with the done note, and the run finishes when that turn ends, also with the wake budget spent' },
+  { id: 'U6p', scenario: 'baseline', name: 'squawk_done delivers ready wait results and queued messages inside input_pending without redelivering at turn end' },
+  { id: 'U7d', scenario: 'baseline', name: 'squawk_done finishes through the done path in a message turn and in a Continue' },
   { id: 'U7q', scenario: 'baseline', name: 'live and deferred human answers commit their reset wake counters with the answer and keep the flush budget decisions' },
   { id: 'U7b', scenario: 'baseline', name: 'a live answer at the spent budget with a refused timer wake still owed shows the same notes on every runner' },
-  { id: 'U6s', scenario: 'baseline', name: 'cezar_done in a workflow step that is not the last completes that step, and the next step runs' },
+  { id: 'U6s', scenario: 'baseline', name: 'squawk_done in a workflow step that is not the last completes that step, and the next step runs' },
   // hearsay-tools/cezarion#1234 phase 2b: the turn-end rule.
   { id: 'U5', scenario: 'baseline', name: 'a turn end with no wait gets one nudge, then a second no-wait turn end opens a no-wait human wait and reads needs you' },
-  { id: 'U5a', scenario: 'baseline', name: 'a nudge the agent answers with cezar_ask parks on that question after one extra turn' },
+  { id: 'U5a', scenario: 'baseline', name: 'a nudge the agent answers with squawk_ask parks on that question after one extra turn' },
   { id: 'U5c', scenario: 'baseline', name: 'a root parked on its no-wait human wait is finished by the user, and an agent question still blocks a root with workers' },
   { id: 'U5d', scenario: 'baseline', name: 'the no-wait human wait raises no question, and the agent\'s own wait replaces it' },
   { id: 'U18', scenario: 'baseline', name: 'Finish on a run parked on an agent question closes the question without answering it' },
@@ -61,7 +61,7 @@ export const WAIT_CRITERIA = [
   { id: 'U3n', scenario: 'turn-messages', name: 'a worker that parks on a timer while its parent waits on it wakes the parent with one notice naming its timer, the wait stays open, a second park sends none, and settlement resolves the wait' },
   { id: 'U3r', scenario: 'turn-messages', name: 'a worker parked before its parent waits on it sends its notice when the wait opens' },
   { id: 'U3d', scenario: 'turn-messages', name: 'a worker that finishes while its parent waits on it sends no notice' },
-  { id: 'U7w', scenario: 'baseline', name: 'cez worker wait and cezar_wait kind worker land in the same wait list' },
+  { id: 'U7w', scenario: 'baseline', name: 'cez worker wait and squawk_wait kind worker land in the same wait list' },
   { id: 'U9w', scenario: 'provider-error-controlled', name: 'provider failure and clean close with a worker wait open leave the run recoverable and the next resolution delivers' },
   { id: 'U14m', scenario: 'provider-error', name: 'a message-only wake beside a worker wait whose sessions persistently fail stops at the delivery bound keeping the message, Continue delivers it once, and a delivered message clears the failure count' },
   // hearsay-tools/squawk#1289: an idle close charges a failed wake only after a delivery attempt.
@@ -101,9 +101,9 @@ export const WAIT_CRITERIA = [
   { id: 'U26', scenario: 'baseline', name: 'a launch whose Squawk tools cannot start fails with the cause, frees its slot, and the next launch after the repair is taught the tools' },
   { id: 'U25', scenario: 'baseline', name: 'an automatic message supersedes a worker\'s fallback question' },
   // hearsay-tools/cezarion#1446: process waits.
-  { id: 'U1p', scenario: 'baseline', name: 'a process wait registers through cezar_wait on the native wire, parks keeping its slot, and wakes with its exit code' },
+  { id: 'U1p', scenario: 'baseline', name: 'a process wait registers through squawk_wait on the native wire, parks keeping its slot, and wakes with its exit code' },
   { id: 'U2p', scenario: 'baseline', name: 'process and timer open: the timer wakes, the process wait stays open and is in the footer, the later process result is delivered' },
-  { id: 'U4p', scenario: 'baseline', name: 'cezar_cancel_wait cancels a process wait, aborts its watch, and no result is delivered' },
+  { id: 'U4p', scenario: 'baseline', name: 'squawk_cancel_wait cancels a process wait, aborts its watch, and no result is delivered' },
   { id: 'U9p', scenario: 'provider-error-controlled', name: 'provider failure and clean close with a process wait open leave the run recoverable and the next result delivers' },
   { id: 'U9pr', scenario: 'baseline', name: 'after a restart with no live session a process wait is watched again and its result delivers through the continuation' },
   // hearsay-tools/cezarion#1525: one turn-settlement method for every entry.
@@ -115,7 +115,7 @@ export const WAIT_CRITERIA = [
 
 /** The native mocks' `mock:cezar-tool` prompt: one Squawk tool call through the runner's own wire.
  *  Several in one prompt run in order; `wait_id: 'last'` names the previous answer's wait. */
-export function toolCall(name: 'cezar_wait' | 'cezar_ask' | 'cezar_cancel_wait' | 'cezar_done' | 'cezar_automation', args: Record<string, unknown>): string {
+export function toolCall(name: 'squawk_wait' | 'squawk_ask' | 'squawk_cancel_wait' | 'squawk_done' | 'squawk_automation', args: Record<string, unknown>): string {
   return `mock:cezar-tool ${name} ${Buffer.from(JSON.stringify(args)).toString('base64url')}`;
 }
 /** Between the `toolCall`s around it, the mock holds its turn until the file at `path` exists. */

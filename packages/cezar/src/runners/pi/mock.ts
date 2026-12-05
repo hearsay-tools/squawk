@@ -2,7 +2,7 @@ import { COMMON_MOCK_SCENARIOS, PROVIDER_ERROR_MOCK_SCENARIOS, STDIO_ASK_MOCK_SC
 
 /** The pi runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const PI_MOCK = {
-  askResumeCases: [{ kind: 'cezar_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
+  askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
   binEnv: 'CEZ_PI_BIN',
   script: 'mock-pi-rpc.mjs',
   defaultToolsBypassAllowlist: true,
@@ -25,7 +25,7 @@ export const PI_MOCK = {
     // the parity kit checks this reason against the facts.
     A9: {
       kind: 'capability-absent',
-      reason: 'Pi RPC asks through cezar_ask; its wire emits no native mid-turn ask.requested (A3/A4 cover the cezar_ask policy).',
+      reason: 'Pi RPC asks through squawk_ask; its wire emits no native mid-turn ask.requested (A3/A4 cover the squawk_ask policy).',
     },
     I2: {
       kind: 'capability-absent',

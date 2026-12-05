@@ -533,7 +533,7 @@ describe('handoff journal system prompt (dry run)', () => {
     const id = await runToEnd({ task: 'do the thing mock:cezar-done' });
     expect(capturedSystemPrompt()).toContain('CEZ_HANDOFF_FILE');
     // hearsay-tools/cezarion#1234: the lifecycle rides in the same contract, as Squawk tool calls.
-    expect(capturedSystemPrompt()).toContain('call cezar_done');
+    expect(capturedSystemPrompt()).toContain('call squawk_done');
     expect(capturedSystemPrompt()).toContain('kind "timer" to re-check later');
     // The task-reference markers too (spec 2026-07-18-task-ref-markers).
     expect(capturedSystemPrompt()).toContain('CEZ:PR=<number>');

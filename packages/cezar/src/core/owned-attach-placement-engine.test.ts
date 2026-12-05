@@ -65,11 +65,11 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
         const finish = () => { if (open) { open = false; resolve({ text: '', toolCalls: [], tokensUsed: 0 }); } };
         const session: AgentSession = { result, get open() { return open; }, sendMessage: () => open, sendAgentMessage: () => open ? Promise.resolve() : false,
           discardQueuedMessages: () => {}, holdsHumanInput: () => false, interrupt: finish, end: finish };
-        // An earlier workflow step completes only on an accepted cezar_done (hearsay-tools/cezarion#1620).
+        // An earlier workflow step completes only on an accepted squawk_done (hearsay-tools/cezarion#1620).
         const done = async (runId: string) => {
           if (open) {
             const answer = await tools.get(runId)!.finishTurn({}, new AbortController().signal);
-            if (!answer.ok) throw new Error(`cezar_done refused: ${answer.code}`);
+            if (!answer.ok) throw new Error(`squawk_done refused: ${answer.code}`);
             onEvent?.({ type: 'text', text: 'ok' }); onEvent?.({ type: 'turn-end' });
           }
           finish();

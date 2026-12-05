@@ -85,7 +85,7 @@ Before changing or reviewing an area, read its *Read first* files; each doc hold
 | Automations (GitHub polls and schedules) | [`docs/areas/automations.md`](docs/areas/automations.md) |
 | Workflows (YAML chains, steps, retries) | [`docs/areas/workflows.md`](docs/areas/workflows.md) |
 | Run search (project tasks, All tasks, archived pages and ⌘K) | [`docs/areas/run-search.md`](docs/areas/run-search.md) |
-| Pending asks (`cezar_ask`, the ask card, a new field on the ask) | [`docs/areas/pending-asks.md`](docs/areas/pending-asks.md) |
+| Pending asks (`squawk_ask`, the ask card, new ask fields) | [`docs/areas/pending-asks.md`](docs/areas/pending-asks.md) |
 | Skills (Markdown playbooks, team repos) | [`docs/areas/skills.md`](docs/areas/skills.md) |
 | Runs store / state persistence | [`docs/areas/runs-store.md`](docs/areas/runs-store.md) |
 | Task handoff journal (`HSQ_HANDOFF_FILE`, `CEZ_HANDOFF_FILE` fallback) | [`docs/areas/handoff-journal.md`](docs/areas/handoff-journal.md) |
