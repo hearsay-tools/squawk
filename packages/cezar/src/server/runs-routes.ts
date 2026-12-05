@@ -100,6 +100,7 @@ import {
   destroyWorkerForOperator,
   getTaskActorChanges,
   getTaskActorDiff,
+  getTaskActorHistory,
   getTaskActorHistoryContext,
   getTaskActorResult,
   getTaskActorRun,
@@ -362,13 +363,20 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       paramZodValidator(runIdParamSchema),
       queryZodValidator(runHistoryQuerySchema),
       async (c) => {
-        const { store } = c.get('project');
+        const project = c.get('project');
         const { id } = c.req.valid('param');
+        const { cursor } = c.req.valid('query');
+        if (isTaskActor(c.get('actor'))) {
+          try { return c.json(await getTaskActorHistory(project, c.get('caller')!, id, cursor)); }
+          catch (error) {
+            if (error instanceof HistoryCursorError) return c.json({ error: error.message }, error.status);
+            return taskFailure(c, error);
+          }
+        }
+        const { store } = project;
         if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
         try {
-          return c.json(
-            await readRunHistoryPage(store.claims.sourceDataDir(id), id, c.req.valid('query').cursor),
-          );
+          return c.json(await readRunHistoryPage(store.claims.sourceDataDir(id), id, cursor));
         } catch (error) {
           if (error instanceof HistoryCursorError) return c.json({ error: error.message }, error.status);
           throw error;

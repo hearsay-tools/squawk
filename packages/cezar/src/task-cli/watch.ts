@@ -17,8 +17,7 @@ import {
   type TaskWaitHttpMode,
   type TaskWaitHttpResponse,
 } from '@open-mercato/cezar-contract/task-wait';
-import { runHistoryContextSchema, runHistoryPageSchema, type RunHistoryEvent } from '@open-mercato/cezar-contract/events';
-import { taskSummaryPageSchema } from '@open-mercato/cezar-contract/task-result';
+import { runHistoryPageSchema, type RunHistoryEvent, type RunHistoryPage } from '@open-mercato/cezar-contract/events';
 import { commandText } from '../home/command.ts';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from './http.ts';
 import { attentionFields, TERMINAL_STATUSES } from './projections.ts';
@@ -536,6 +535,45 @@ async function boundedLogRequest(
   }
 }
 
+const TASK_LOG_MAX_PAGES = 20;
+
+async function fetchTaskHistoryPage(
+  cockpit: Cockpit,
+  encodedId: string,
+  cursor: string | undefined,
+  deadline: number,
+  signal: AbortSignal | undefined,
+): Promise<RunHistoryPage | undefined> {
+  const path = cursor === undefined
+    ? `/runs/${encodedId}/history`
+    : `/runs/${encodedId}/history?cursor=${encodeURIComponent(cursor)}`;
+  const res = await boundedLogRequest(cockpit, path, deadline, signal);
+  if (res === undefined) return undefined;
+  if (res.status !== 200) refuse(res);
+  const page = runHistoryPageSchema.safeParse(res.data);
+  if (!page.success) invalidResponse('history');
+  return page.data;
+}
+
+function collectHistoryPageLines(
+  events: readonly RunHistoryEvent[],
+  afterSeq: number,
+  linesBySeq: Map<number, string>,
+): { addedChars: number; oldestSeq: number | undefined } {
+  let addedChars = 0;
+  let oldestSeq: number | undefined;
+  for (const event of events) {
+    if (oldestSeq === undefined || event.seq < oldestSeq) oldestSeq = event.seq;
+    if (event.seq <= afterSeq || linesBySeq.has(event.seq)) continue;
+    const formatted = logLine(event);
+    if (!formatted) continue;
+    const serialized = JSON.stringify(formatted);
+    linesBySeq.set(event.seq, serialized);
+    addedChars += serialized.length + (linesBySeq.size > 1 ? 1 : 0);
+  }
+  return { addedChars, oldestSeq };
+}
+
 async function readTaskActorLog(
   cockpit: Cockpit,
   id: string,
@@ -548,50 +586,37 @@ async function readTaskActorLog(
     });
   }
   const encodedId = encodeURIComponent(id);
-  const contextRes = await boundedLogRequest(cockpit, `/runs/${encodedId}/history-context`, options.deadline, options.signal);
-  if (contextRes === undefined) {
-    options.print(JSON.stringify({ id, timedOut: true, lastSeq: options.afterSeq }));
-    return 3;
-  }
-  if (contextRes.status !== 200) refuse(contextRes);
-  const context = runHistoryContextSchema.safeParse(contextRes.data);
-  if (!context.success) invalidResponse('history-context');
+  const linesBySeq = new Map<number, string>();
+  let collectedChars = 0;
+  let lastSeq = options.afterSeq;
+  let cursor: string | undefined;
+  let stoppedWithUnfetchedOlder = false;
 
-  const linesBySeq = new Map<number, Record<string, unknown>>();
-  for (const event of context.data.contextEvents) {
-    if (event.seq <= options.afterSeq) continue;
-    const formatted = logLine(event);
-    if (formatted) linesBySeq.set(event.seq, formatted);
-  }
-
-  let lastSeq = Math.max(options.afterSeq, context.data.asOfSeq);
-  const summaryRes = await boundedLogRequest(cockpit, `/runs/${encodedId}/summary?offset=1&limit=2000`, options.deadline, options.signal);
-  if (summaryRes === undefined) {
-    options.print(JSON.stringify({ id, timedOut: true, lastSeq }));
-    return 3;
-  }
-  if (summaryRes.status === 200) {
-    const page = taskSummaryPageSchema.safeParse(summaryRes.data);
-    if (!page.success) invalidResponse('summary');
-    lastSeq = Math.max(lastSeq, page.data.seq);
-    const includeSummary = page.data.seq > options.afterSeq || (options.afterSeq === 0 && page.data.seq === 0);
-    if (includeSummary && !linesBySeq.has(page.data.seq)) {
-      linesBySeq.set(
-        page.data.seq,
-        page.data.source === 'failure'
-          ? { seq: page.data.seq, type: 'error', message: clip(page.data.text) }
-          : { seq: page.data.seq, type: 'text', text: clip(page.data.text) },
-      );
+  for (let pageCount = 0; pageCount < TASK_LOG_MAX_PAGES; pageCount += 1) {
+    const page = await fetchTaskHistoryPage(cockpit, encodedId, cursor, options.deadline, options.signal);
+    if (page === undefined) {
+      options.print(JSON.stringify({ id, timedOut: true, lastSeq }));
+      return 3;
     }
-  } else if (summaryRes.status !== 409) {
-    refuse(summaryRes);
+    if (pageCount === 0) lastSeq = Math.max(options.afterSeq, page.asOfSeq);
+    const { addedChars, oldestSeq } = collectHistoryPageLines(page.events, options.afterSeq, linesBySeq);
+    collectedChars += addedChars;
+    const reachedAfterSeq = oldestSeq !== undefined && oldestSeq <= options.afterSeq;
+    if (collectedChars > options.maxChars || !page.hasOlder || !page.olderCursor || reachedAfterSeq) {
+      break;
+    }
+    if (pageCount + 1 >= TASK_LOG_MAX_PAGES) {
+      stoppedWithUnfetchedOlder = true;
+      break;
+    }
+    cursor = page.olderCursor;
   }
 
   const tail = new LineTail(options.maxChars);
   for (const seq of [...linesBySeq.keys()].sort((a, b) => a - b)) {
-    tail.push(JSON.stringify(linesBySeq.get(seq)!));
+    tail.push(linesBySeq.get(seq)!);
   }
-  const truncated = tail.truncated;
+  const truncated = tail.truncated || stoppedWithUnfetchedOlder;
   for (const line of tail.drain()) options.print(line);
   options.onSnapshotMeta?.({ lastSeq, truncated });
   return 0;

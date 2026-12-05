@@ -37,3 +37,17 @@ export function remoteEnvEnabled(env: NodeJS.ProcessEnv = process.env): boolean 
 export function inTaskContext(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.HSQ_TASK_ID?.trim() || env.CEZ_TASK_ID?.trim());
 }
+
+/** Fail-closed presence check: an empty `HSQ_*` never masks a non-empty `CEZ_*`. */
+export function hasNonEmptyProductEnv(suffix: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env[`HSQ_${suffix}`]?.trim() || env[`CEZ_${suffix}`]?.trim());
+}
+
+/** Distinct non-empty values for a secret env var across both `HSQ_*` and `CEZ_*` prefixes. */
+export function productEnvValues(suffix: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const values = new Set<string>();
+  for (const raw of [env[`HSQ_${suffix}`], env[`CEZ_${suffix}`]]) {
+    if (raw) values.add(raw);
+  }
+  return [...values];
+}

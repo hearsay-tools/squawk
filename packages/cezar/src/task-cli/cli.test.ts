@@ -652,6 +652,10 @@ describe('cez task', () => {
         { CEZ_TASK_ID: 'task-1' },
         { HSQ_DELEGATION_URL: validUrl },
         { CEZ_DELEGATION_URL: validUrl },
+        { HSQ_DELEGATION_TOKEN: validToken },
+        { CEZ_DELEGATION_TOKEN: validToken },
+        { HSQ_DELEGATION_URL: '', CEZ_DELEGATION_URL: validUrl },
+        { HSQ_DELEGATION_TOKEN: '', CEZ_DELEGATION_TOKEN: validToken },
         { HSQ_DELEGATION_URL: validUrl, HSQ_DELEGATION_TOKEN: 'too-short' },
         { HSQ_DELEGATION_URL: 'https://evil.example/api/v1', HSQ_DELEGATION_TOKEN: validToken },
       ]) {
@@ -659,6 +663,10 @@ describe('cez task', () => {
         expect(last()).toMatchObject({ code: 'unauthenticated' });
       }
       expect(ctx.discoveries).toBe(0);
+
+      // Explicitly cleared empty delegation vars outside a task still use operator discovery.
+      expect(await runTaskCommand(['list'], { CEZ_DELEGATION_URL: '', CEZ_DELEGATION_TOKEN: '' }, io())).toBe(0);
+      expect(ctx.discoveries).toBe(1);
     });
 
     it('binds inside-task start (--workspace shared, owned+context), list, send (--ask-seq, --resume), wait (park), result (acknowledge), and remove to the session credential', async () => {
@@ -787,6 +795,9 @@ describe('cez task', () => {
         firstLaunch: true,
       });
       session.store.updateRun(ownedId, { worktreePath: ws.path, branch: ws.branch });
+      session.store.eventLog.appendEvent(ownedId, { type: 'text', text: 'initial progress note' });
+      session.store.eventLog.appendEvent(ownedId, { type: 'tool-call', tool: 'Bash', input: { command: 'npm test' } });
+      session.store.eventLog.appendEvent(ownedId, { type: 'tool-result', result: 'all tests passed' });
       session.store.eventLog.appendEvent(ownedId, { type: 'text', text: 'line1\nline2\nline3' });
       const gen = session.store.taskExecutions.commitTaskExecutionStart(ownedId, { subject: 'worker' });
       setRunStatus(session.store, ownedId, RUN_STATUS.done);
@@ -809,12 +820,21 @@ describe('cez task', () => {
       expect(taskResultSchema.parse(lastSession())).toMatchObject({ taskId: ownedId, settled: true, source: 'live' });
       expect(session.store.getRun(session.parent.id)?.workerAcknowledgements?.some((a) => a.workerId === ownedId)).toBe(true);
 
-      // Inside-task log reads authorized child output via allowlisted routes (no /history or /events),
-      // refuses --follow (exit 64), and denies unrelated runs (403 denied_scope).
+      // Inside-task log reads bounded transcript pages via GET /runs/:id/history (retaining tool calls,
+      // tool results, and multiple assistant messages), refuses --follow (exit 64), and denies unrelated runs.
       const beforeLogCount = lines.length;
       expect(await runInSession(['log', ownedId])).toBe(0);
       const logLines = lines.slice(beforeLogCount).map((line) => JSON.parse(line) as Record<string, unknown>);
-      expect(logLines.some((entry) => entry.type === 'text' && String(entry.text).includes('line1'))).toBe(true);
+      expect(logLines.map((entry) => entry.type)).toEqual(['text', 'tool-call', 'tool-result', 'text']);
+      expect(logLines[0]).toMatchObject({ type: 'text', text: 'initial progress note' });
+      expect(logLines[1]).toMatchObject({ type: 'tool-call', tool: 'Bash' });
+      expect(logLines[2]).toMatchObject({ type: 'tool-result', result: 'all tests passed' });
+      expect(logLines[3]).toMatchObject({ type: 'text', text: 'line1\nline2\nline3' });
+      const sinceSeq = logLines[1]!.seq as number;
+      const beforeSinceCount = lines.length;
+      expect(await runInSession(['log', ownedId, '--since', String(sinceSeq)])).toBe(0);
+      const sinceLines = lines.slice(beforeSinceCount).map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(sinceLines.map((entry) => entry.type)).toEqual(['tool-result', 'text']);
       expect(await runInSession(['log', ownedId, '--follow'])).toBe(64);
       expect(lastSession()).toMatchObject({ code: 'invalid_input' });
       expect(await runInSession(['log', unrelated.id])).toBe(2);

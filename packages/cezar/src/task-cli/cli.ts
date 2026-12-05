@@ -1,5 +1,5 @@
 import { commandText } from '../home/command.ts';
-import { inTaskContext, productEnv } from '../core/product-env.ts';
+import { hasNonEmptyProductEnv, inTaskContext, productEnv, productEnvValues } from '../core/product-env.ts';
 import { sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -790,8 +790,8 @@ async function execute(
 /** True whenever task-context or session-controller env vars pin this process to a task session. */
 function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
   return inTaskContext(env)
-    || productEnv('DELEGATION_URL', env) !== undefined
-    || productEnv('DELEGATION_TOKEN', env) !== undefined;
+    || hasNonEmptyProductEnv('DELEGATION_URL', env)
+    || hasNonEmptyProductEnv('DELEGATION_TOKEN', env);
 }
 
 function parseOptionalOrigin(raw: string | undefined): string | undefined {
@@ -824,10 +824,11 @@ function resolveSessionCockpit(env: NodeJS.ProcessEnv, fetchImpl?: FetchFn): Coc
 }
 
 function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {
-  const token = productEnv('DELEGATION_TOKEN', env);
+  const tokens = productEnvValues('DELEGATION_TOKEN', env);
   return (value) => {
-    const line = JSON.stringify(value);
-    stdout(token ? line.replaceAll(token, '[REDACTED]') : line);
+    let line = JSON.stringify(value);
+    for (const token of tokens) line = line.replaceAll(token, '[REDACTED]');
+    stdout(line);
   };
 }
 

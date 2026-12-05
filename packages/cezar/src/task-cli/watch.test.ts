@@ -16,6 +16,7 @@ import {
   CLI_WAIT_CHUNK_SECONDS,
   HEARTBEAT_WAIT_CHUNK_SECONDS,
   pollHitDeadline,
+  readLog,
   RECONNECT_BACKOFF_MS,
   TIMEOUT_GRACE_MS,
   WAIT_DEADLINE_GRACE_MS,
@@ -957,5 +958,61 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       deduplicated: true,
       message: expect.stringContaining('End your turn'),
     });
+  });
+
+  it('paginates GET /runs/:id/history backward for a task actor and keeps tool calls and assistant messages within maxChars', async () => {
+    const requestedUrls: string[] = [];
+    const sessionCockpit: Cockpit = {
+      origin: 'http://127.0.0.1:4321',
+      projectId: 'proj',
+      api: 'http://127.0.0.1:4321/api/v1',
+      bearerToken: 'a'.repeat(43),
+      actor: 'task',
+      fetch: async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes('cursor=page-1')) {
+          return jsonResponse({
+            events: [
+              { seq: 1, ts: '2026-12-05T08:00:01.000Z', type: 'text', text: 'older message' },
+              { seq: 2, ts: '2026-12-05T08:00:02.000Z', type: 'tool-call', tool: 'Read', input: { path: 'a.ts' } },
+            ],
+            itemCount: 2,
+            liveCursor: 'live-0',
+            asOfSeq: 4,
+            hasOlder: false,
+          });
+        }
+        return jsonResponse({
+          events: [
+            { seq: 3, ts: '2026-12-05T08:00:03.000Z', type: 'tool-result', result: 'contents' },
+            { seq: 4, ts: '2026-12-05T08:00:04.000Z', type: 'text', text: 'latest message' },
+          ],
+          itemCount: 2,
+          olderCursor: 'page-1',
+          liveCursor: 'live-1',
+          asOfSeq: 4,
+          hasOlder: true,
+        });
+      },
+    };
+    const printed: string[] = [];
+    let meta: { lastSeq: number; truncated: boolean } | undefined;
+    const code = await readLog(sessionCockpit, 'r1', {
+      afterSeq: 0,
+      maxChars: 2_000,
+      follow: false,
+      for: ['attention'],
+      deadline: Date.now() + 10_000,
+      print: (line) => printed.push(line),
+      onSnapshotMeta: (m) => { meta = m; },
+    });
+    expect(code).toBe(0);
+    expect(requestedUrls).toEqual([
+      'http://127.0.0.1:4321/api/v1/runs/r1/history',
+      'http://127.0.0.1:4321/api/v1/runs/r1/history?cursor=page-1',
+    ]);
+    expect(printed.map((line) => (JSON.parse(line) as { type: string }).type)).toEqual(['text', 'tool-call', 'tool-result', 'text']);
+    expect(meta).toEqual({ lastSeq: 4, truncated: false });
   });
 });

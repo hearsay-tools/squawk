@@ -42,7 +42,7 @@ import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../delegation/service.
 import { workspaceKindOf } from '../delegation/workspace-kinds.ts';
 import type { Home } from '../home/home.ts';
 import { workerObservation } from '../runs/delegation-state.ts';
-import { deriveRunContextEvents } from '../runs/event-history.ts';
+import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
 import {
@@ -119,6 +119,13 @@ export function getTaskActorRun(
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
   return projectRun(target!, project.manager.finishBlockedReason(target!.id) ?? null);
+}
+
+export async function getTaskActorHistory(project: ProjectContext, caller: Caller, id: string, cursor?: string) {
+  const actorRun = project.store.getRun(caller.runId);
+  const target = project.store.getRun(id);
+  authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
+  return readRunHistoryPage(project.store.claims.sourceDataDir(id), id, cursor);
 }
 
 export async function getTaskActorHistoryContext(project: ProjectContext, caller: Caller, id: string) {
