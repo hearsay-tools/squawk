@@ -258,6 +258,27 @@ describe('ProjectRail expand toggle (#711)', () => {
     expect(button.getAttribute('aria-controls')).toBe(nav().id)
   })
 
+  it('keeps the toggle and the bottom links mounted and focused across expand and collapse', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    setViewport(1440)
+    renderRail()
+    const button = toggle()!
+    const allProjects = screen.getByRole('link', { name: 'All projects' })
+    button.focus()
+    fireEvent.click(button)
+    expect(nav().getAttribute('data-expanded')).toBe('true')
+    // The same nodes: the tooltip wrapper does not swap the tree when the rail unfolds.
+    expect(toggle()).toBe(button)
+    expect(screen.getByRole('link', { name: 'All projects' })).toBe(allProjects)
+    expect(document.activeElement).toBe(button)
+    // Expanded, the label is on screen, so focus shows no tooltip.
+    fireEvent.focus(allProjects)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.click(button)
+    expect(toggle()).toBe(button)
+    expect(document.activeElement).toBe(button)
+  })
+
   it('expands to 232px and back, remembering the choice in localStorage', () => {
     setViewport(1440)
     renderRail()

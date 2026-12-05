@@ -308,13 +308,13 @@ function RailLink({
 
 /** A collapsed bottom item's name, shown at once on hover and on keyboard focus: the sidebar
  *  tabs' tooltip, not a native `title` that waits and never shows on focus
- *  (hearsay-tools/squawk#4947). Expanded, the row's label is on screen, so no tooltip. */
+ *  (hearsay-tools/squawk#4947). Expanded, the row's label is on screen, so the content goes but
+ *  the trigger stays: one element tree either way, so toggling the rail keeps keyboard focus. */
 function RailTip({ label, expanded, children }: { label: string; expanded: boolean; children: React.ReactElement }) {
-  if (expanded) return children
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right" sideOffset={8} style={{ pointerEvents: 'none' }}>{label}</TooltipContent>
+      {expanded ? null : <TooltipContent side="right" sideOffset={8} style={{ pointerEvents: 'none' }}>{label}</TooltipContent>}
     </Tooltip>
   )
 }
