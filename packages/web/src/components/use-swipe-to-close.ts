@@ -10,7 +10,8 @@ import * as React from 'react'
  *  - The sheet stays still until the finger has travelled AXIS_LOCK_PX. A mostly horizontal or
  *    an upward first move gives the gesture up for good, so the content scrolls as usual.
  *  - Released past CLOSE_RATIO of the sheet's height, or on a downward fling, it closes;
- *    otherwise it snaps back over SNAP_MS (at once under reduced motion).
+ *    otherwise it snaps back over SNAP_MS. Under reduced motion the sheet does not move with
+ *    the finger and does not animate; the pull still closes it.
  *  - While the gesture may still pull the sheet down, the browser's own pan is cancelled on
  *    `touchmove`, so a sheet with a scroller does not lose the finger to `pointercancel`.
  *  - The click that ends a drag is swallowed in the capture phase, so a row link under the
@@ -65,7 +66,8 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 /** Walk from the pressed element up to the sheet: may a pull-down start here? */
 function canStartAt(target: Element, sheet: HTMLElement, inTopArea: boolean): boolean {
   if (target.closest(FIELD)) return false
-  for (let el: Element | null = target; el && el !== sheet; el = el.parentElement) {
+  // The sheet itself counts: a sheet that scrolls its own content is a scroller too.
+  for (let el: Element | null = target; el; el = el === sheet ? null : el.parentElement) {
     if (!(el instanceof HTMLElement)) continue
     const style = getComputedStyle(el)
     if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth) return false
@@ -80,17 +82,14 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
   const reducedMotion = useMediaMatch(REDUCED_MOTION_QUERY)
   const gesture = React.useRef<Gesture | null>(null)
   const settleTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const suppressClick = React.useRef(false)
-  const suppressTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** Clicks before this time end a pull and are swallowed; Infinity while a pull is held. */
+  const swallowUntil = React.useRef(0)
   const onCloseRef = React.useRef(onClose)
   onCloseRef.current = onClose
   const stateRef = React.useRef(state)
   stateRef.current = state
 
-  React.useEffect(() => () => {
-    clearTimeout(settleTimer.current)
-    clearTimeout(suppressTimer.current)
-  }, [])
+  React.useEffect(() => () => clearTimeout(settleTimer.current), [])
 
   /** A new sheet element (the sheet opened again) starts at rest. */
   const sheetRef = React.useCallback((next: HTMLElement | null) => {
@@ -101,13 +100,6 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
       setState(IDLE)
     }
   }, [])
-
-  const lapseSwallow = () => {
-    clearTimeout(suppressTimer.current)
-    suppressTimer.current = setTimeout(() => {
-      suppressClick.current = false
-    }, SUPPRESS_CLICK_MS)
-  }
 
   const snapBack = () => {
     clearTimeout(settleTimer.current)
@@ -134,7 +126,7 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
   }, [node])
 
   const onPointerDown = (event: React.PointerEvent<HTMLElement>) => {
-    suppressClick.current = false
+    swallowUntil.current = 0
     gesture.current = null
     if (!enabled || stateRef.current.phase === 'closing') return
     if (event.pointerType === 'mouse' && event.button !== 0) return
@@ -167,25 +159,22 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
       } catch {
         // An already-released pointer: the moves still arrive while the finger is on the sheet.
       }
-      suppressClick.current = true
-      clearTimeout(suppressTimer.current)
+      swallowUntil.current = Infinity
     }
     g.samples.push({ y: event.clientY, t: Date.now() })
     if (g.samples.length > 8) g.samples.shift()
     setState({ offset: Math.max(0, dy), phase: 'dragging' })
   }
 
-  const onPointerUp = (event: React.PointerEvent<HTMLElement>) => {
+  /** Pointer up or cancel: a cancelled pull always snaps back; a released one may close. */
+  const endGesture = (event: React.PointerEvent<HTMLElement>, released: boolean) => {
     const g = gesture.current
-    if (!g || event.pointerId !== g.pointerId) return
+    if (g?.pointerId !== event.pointerId) return
     gesture.current = null
     if (g.axis !== 'down') return
-    lapseSwallow()
+    swallowUntil.current = Date.now() + SUPPRESS_CLICK_MS
     const offset = Math.max(0, event.clientY - g.y0)
-    const now = Date.now()
-    const from = g.samples.find((sample) => now - sample.t <= FLING_WINDOW_MS && sample.t < now)
-    const velocity = from ? (event.clientY - from.y) / (now - from.t) : 0
-    if (offset >= CLOSE_RATIO * g.height || (velocity >= FLING_PX_PER_MS && offset >= FLING_MIN_PX)) {
+    if (released && shouldClose(g, offset, event.clientY)) {
       setState({ offset, phase: 'closing' })
       onCloseRef.current()
     } else {
@@ -193,36 +182,44 @@ export function useSwipeToClose({ enabled, onClose }: { enabled: boolean; onClos
     }
   }
 
-  const onPointerCancel = (event: React.PointerEvent<HTMLElement>) => {
-    const g = gesture.current
-    if (!g || event.pointerId !== g.pointerId) return
-    gesture.current = null
-    if (g.axis !== 'down') return
-    lapseSwallow()
-    snapBack()
-  }
-
-  const onKeyDownCapture = () => {
-    suppressClick.current = false
-  }
-
-  const onClickCapture = (event: React.MouseEvent<HTMLElement>) => {
-    if (!suppressClick.current) return
-    suppressClick.current = false
-    event.preventDefault()
-    event.stopPropagation()
-  }
-
-  const style: React.CSSProperties = {}
-  if (state.offset > 0) style.transform = `translate3d(0, ${state.offset}px, 0)`
-  if (state.phase === 'dragging') style.transition = 'none'
-  else if (state.phase === 'settling') style.transition = `transform ${SNAP_MS}ms ease-out`
-
   return {
     offset: state.offset,
     phase: state.phase,
     sheetRef,
-    style,
-    bind: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClickCapture, onKeyDownCapture },
+    // Under reduced motion the sheet does not follow the finger; the pull still closes it.
+    style: reducedMotion ? {} : sheetStyle(state),
+    bind: {
+      onPointerDown,
+      onPointerMove,
+      onPointerUp: (event: React.PointerEvent<HTMLElement>) => endGesture(event, true),
+      onPointerCancel: (event: React.PointerEvent<HTMLElement>) => endGesture(event, false),
+      // A keyboard activation is never the end of a pull.
+      onKeyDownCapture: () => {
+        swallowUntil.current = 0
+      },
+      onClickCapture: (event: React.MouseEvent<HTMLElement>) => {
+        if (Date.now() > swallowUntil.current) return
+        swallowUntil.current = 0
+        event.preventDefault()
+        event.stopPropagation()
+      },
+    },
   }
+}
+
+/** Past CLOSE_RATIO of the height, or a downward fling over the last FLING_WINDOW_MS. */
+function shouldClose(g: Gesture, offset: number, y: number): boolean {
+  if (offset >= CLOSE_RATIO * g.height) return true
+  const now = Date.now()
+  const from = g.samples.find((sample) => now - sample.t <= FLING_WINDOW_MS && sample.t < now)
+  if (!from || offset < FLING_MIN_PX) return false
+  return (y - from.y) / (now - from.t) >= FLING_PX_PER_MS
+}
+
+function sheetStyle(state: CloseState): React.CSSProperties {
+  const style: React.CSSProperties = {}
+  if (state.offset > 0) style.transform = `translate3d(0, ${state.offset}px, 0)`
+  if (state.phase === 'dragging') style.transition = 'none'
+  else if (state.phase === 'settling') style.transition = `transform ${SNAP_MS}ms ease-out`
+  return style
 }

@@ -105,11 +105,13 @@ describe('useSwipeToClose', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('snaps back at once under reduced motion, and still closes past the threshold', () => {
+  it('does not move the sheet under reduced motion, and still closes past the threshold', () => {
     stubMedia({ reduced: true })
     const onClose = vi.fn()
     render(<Panel onClose={onClose} />)
-    drag(sheet(), [{ dy: 30 }, { dy: 60 }])
+    drag(sheet(), [{ dy: 30 }, { dy: 60 }], { release: false })
+    expect(sheet().style.transform).toBe('')
+    fireEvent.pointerUp(sheet(), { pointerId: 1, clientX: 100, clientY: 260 })
     expect(state()).toEqual({ offset: 0, phase: CLOSE_PHASE.idle })
     drag(sheet(), [{ dy: 80 }, { dy: 160 }], { y0: 20 })
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -154,6 +156,15 @@ describe('useSwipeToClose', () => {
     expect(onClose).not.toHaveBeenCalled()
     drag(item, [{ dy: 40 }, { dy: 200 }], { y0: TOP_AREA_PX - 10 })
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start below the top area when the sheet itself is scrolled', () => {
+    const onClose = vi.fn()
+    render(<Panel onClose={onClose} />)
+    sheet().style.overflowY = 'auto'
+    sheet().scrollTop = 50
+    drag(screen.getByTestId('link'), [{ dy: 40 }, { dy: 200 }], { y0: TOP_AREA_PX + 20 })
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('starts anywhere in a list scrolled to its top', () => {
