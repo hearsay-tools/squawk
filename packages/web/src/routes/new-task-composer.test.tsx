@@ -953,8 +953,9 @@ describe('provider authentication gate', () => {
   })
 
   it('keeps the remembered runner slot until the account list answers too', async () => {
-    // Settled once with two logins for the one runner: the pill shows, and that is remembered.
-    serve({ agentProfiles: ACCOUNTS })
+    // One runner, nothing to install or sign in to: only the second login makes the pill a choice.
+    // Settled once with two logins: the pill shows, and that is remembered.
+    serve({ providerStatus: PROVIDERS_NONE_MISSING, agentProfiles: ACCOUNTS })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(runnerPill()).not.toBeNull())
@@ -963,7 +964,7 @@ describe('provider authentication gate', () => {
     // Providers answer before the accounts: without the logins there is no choice yet, but the
     // slot must not leave and come back.
     const accounts = deferredJson<typeof ACCOUNTS>()
-    serve({ agentProfiles: accounts.fetch })
+    serve({ providerStatus: PROVIDERS_NONE_MISSING, agentProfiles: accounts.fetch })
     renderNewTask()
     await pillReady()
     expect(runnerPill()).not.toBeNull()
