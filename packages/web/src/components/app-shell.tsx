@@ -733,7 +733,7 @@ function SidebarContent({
       </div>
 
       {/* The workspace nav lists Tools, so its footer does not repeat it. */}
-      <SidebarFooter toolsMenu={workspace && !sidebarList ? null : toolsMenu} release={release} />
+      <SidebarFooter toolsMenu={workspace && hasProjects && !sidebarList ? null : toolsMenu} release={release} />
     </div></SidebarNavigationScope>
   )
 }
