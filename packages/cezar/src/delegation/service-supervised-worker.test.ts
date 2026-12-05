@@ -14,13 +14,13 @@ import '../core/created-runners.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { supervisedReceipts } from '../runs/task-rights.ts';
 import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
-import { ownLimitRefusal, workerCapacity } from './capacity.ts';
+import { ownLimitRefusal, workerCapacity } from '../runs/task-capacity.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import { NO_SPAWN_GRANT, WORKERS_OFF } from './policy.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';
 import { workerCleanupInternals } from './service.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners(claudeRunner);
 

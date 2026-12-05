@@ -17,9 +17,8 @@ import { assertRunSlotsSealed } from '../runs/removal-slots.ts';
 import { isLiveRecord } from '../runs/run-row.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { RunAccess, RunFamilyReads, RunLookup, RunQueries, RunReads, RunWrites, StoreHandle, WorkerExecutions } from '../runs/ports.ts';
-import { ownedWorkspaceReceipts } from '../workspaces/workspace-record.ts';
+import { ownedWorkspaceReceipts } from './workspace-record.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
-import { workspaceKind } from './workspace-kinds.ts';
 
 export type FamilyEndStore = RunLookup & Partial<Pick<RunReads, 'isUnreadable'>> & { readonly queries: Pick<RunFamilyReads, 'listWorkersOf'> & Partial<Pick<RunQueries, 'verifiedWorkerReleases'>> } & Pick<RunWrites, 'commitDelegation'> &
   { readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution' | 'workerResourcesSafe'> } & Pick<StoreHandle, 'unavailable'> & { readonly claims: Pick<RunAccess, 'sourceDataDir'> };
@@ -105,7 +104,8 @@ async function releaseBranch(repoRoot: string, store: FamilyEndStore, workspace:
       if (run ? !current || !endedWorkerBranch(current, store) : (current || store.isUnreadable?.(workspace.ownerRunId))) throw new Error('Worker changed');
       safe();
     };
-    const result = await workspaceKind(workspace).remove(repoRoot, workspace, { assertCurrent, assertUnheld: assertCurrent });
+    const { releaseThenRemoveOwnedWorkspace } = await import('./owned-workspace-release.ts');
+    const result = await releaseThenRemoveOwnedWorkspace({}, repoRoot, workspace, assertCurrent, assertCurrent);
     if (result.state !== 'complete') return false;
     const current = run && store.getRun(run.id);
     if (current?.delegation?.role === 'worker' && !current.delegation.destroy) {

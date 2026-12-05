@@ -6,7 +6,7 @@ import { runPersistence } from '../runs/run-store-open.testkit.ts';
 import { completedWorker, DISCARD } from './destruction-results.testkit.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { fixture } from './service.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 
 sealTestRunners();
 

@@ -1,3 +1,4 @@
+import { boundedText } from '../core/session-http.ts';
 import { commandText } from '../home/command.ts';
 /**
  * The loopback HTTP half of `cez task` (#504, spec 2026-09-24-cez-task-cli): plain `fetch`
@@ -50,28 +51,6 @@ export function threadUrl(cockpit: Cockpit, runId: string): string {
 /** Reachable for every known run, including one without seeded handoff contents. */
 export function handoffUrl(cockpit: Cockpit, runId: string): string {
   return `${cockpit.origin}/api/v1/p/${encodeURIComponent(cockpit.projectId)}/runs/${encodeURIComponent(runId)}/handoff`;
-}
-
-/** Enforce a byte limit where the route has a bounded response, including error bodies. */
-async function boundedText(response: Response, limit: number): Promise<string> {
-  if (Number(response.headers.get('content-length')) > limit) {
-    await response.body?.cancel();
-    throw new Error('Response too large');
-  }
-  const reader = response.body?.getReader();
-  if (!reader) return '';
-  let size = 0;
-  const chunks: Uint8Array[] = [];
-  try {
-    for (;;) {
-      const next = await reader.read();
-      if (next.done) break;
-      size += next.value.length;
-      if (size > limit) { await reader.cancel(); throw new Error('Response too large'); }
-      chunks.push(next.value);
-    }
-  } finally { reader.releaseLock(); }
-  return Buffer.concat(chunks, size).toString('utf8');
 }
 
 export interface HttpResult { status: number; data: unknown }

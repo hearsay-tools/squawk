@@ -153,7 +153,7 @@ test('installed CLI completes owned-worker lifecycle with lost spawn reply and o
     sealCompletionObligations();
     const { DelegationController, bundledWorkerInvocation } = await load('delegation/provision.js') as typeof import('../../src/delegation/provision.ts');
     const { productEnvEntries } = await load('core/product-env.js') as typeof import('../../src/core/product-env.ts');
-    const { workerCleanups } = await load('delegation/worker-cleanup.js') as typeof import('../../src/delegation/worker-cleanup.ts');
+    const { taskCleanups } = await load('workspaces/task-cleanup.js') as typeof import('../../src/workspaces/task-cleanup.ts');
     const { WorkspaceSemaphore } = await load('workspace/semaphore.js') as typeof import('../../src/workspace/semaphore.ts');
     const { QUICK_TASK_WORKFLOW } = await load('workflows/types.js') as typeof import('../../src/workflows/types.ts');
     const repo = join(root, 'repo'); const wire = join(root, 'wire'); const home = join(root, 'claude-home');
@@ -231,7 +231,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
       },
     });
 
-    controller = await DelegationController.start(workerCleanups());
+    controller = await DelegationController.start(taskCleanups());
     controller.attachProject({ home: selectedHome, id: 'package-project', root: repo, store, manager });
     const parent = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'package parent', runner: 'claude', worktree: false });
     await until(() => exists(join(wire, parent.id + '.started')), 'parent process starts');

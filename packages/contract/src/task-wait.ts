@@ -17,10 +17,11 @@ import { runStatusSchema } from './run-status.ts';
 export const TASK_WAIT_HTTP_MAX_IDS = 32;
 export const TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS = 120;
 export const TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS = 1_800;
+export const TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS = 7_200;
 export const TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS = 25;
 export const TASK_WAIT_HTTP_MAX_HOLD_SECONDS = 60;
 
-export const taskWaitHttpForSchema = z.enum(['attention', 'settled']);
+export const taskWaitHttpForSchema = z.enum(['attention', 'settled', 'message']);
 export type TaskWaitHttpFor = z.infer<typeof taskWaitHttpForSchema>;
 
 export const taskWaitHttpModeSchema = z.enum(['one', 'any', 'all']);
@@ -29,8 +30,8 @@ export type TaskWaitHttpMode = z.infer<typeof taskWaitHttpModeSchema>;
 export const taskWaitHttpRequestSchema = z.object({
   ids: z.array(z.string().trim().min(1)).min(1).max(TASK_WAIT_HTTP_MAX_IDS),
   mode: taskWaitHttpModeSchema.default('any'),
-  for: z.array(taskWaitHttpForSchema).min(1).max(2).default(['attention']),
-  timeoutSeconds: z.number().int().min(1).max(TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS).default(TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS),
+  for: z.array(taskWaitHttpForSchema).min(1).max(3).default(['attention']),
+  timeoutSeconds: z.number().int().min(1).max(TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS).default(TASK_WAIT_HTTP_DEFAULT_TIMEOUT_SECONDS),
   /** Per-request hold window for proxy-safe bounded long-poll (default 25 s). */
   holdSeconds: z.number().int().min(1).max(TASK_WAIT_HTTP_MAX_HOLD_SECONDS).default(TASK_WAIT_HTTP_DEFAULT_HOLD_SECONDS),
 }).strict().superRefine((req, ctx) => {
@@ -50,13 +51,17 @@ export const taskWaitHttpEntrySchema = z.object({
   attentionLabel: z.string().optional(),
   /** Whether this task matched `for` (from `matchTaskWait`), and why. */
   matched: z.boolean(),
-  reason: z.enum(['settled', 'attention', 'deleted']).optional(),
+  reason: z.enum(['settled', 'attention', 'deleted', 'message']).optional(),
 }).strict();
 export type TaskWaitHttpEntry = z.infer<typeof taskWaitHttpEntrySchema>;
 
 export const taskWaitHttpResponseSchema = z.object({
   done: z.boolean(),
   timedOut: z.boolean(),
+  parked: z.literal(true).optional(),
+  waitId: z.uuid().optional(),
+  deadline: z.iso.datetime().optional(),
+  deduplicated: z.literal(true).optional(),
   for: z.array(taskWaitHttpForSchema),
   mode: taskWaitHttpModeSchema,
   runs: z.array(taskWaitHttpEntrySchema),

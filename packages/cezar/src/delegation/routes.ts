@@ -1,7 +1,5 @@
-import { WaitDeadlineConflict } from '../ci-wait/errors.ts';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { ZodError } from 'zod';
 import { z } from 'zod';
 import { discoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
 import { conversationSendRequestSchema, conversationInspectRequestSchema, conversationCancelRequestSchema, inboxReceiptRequestSchema, requestWaitRequestSchema } from '@open-mercato/cezar-contract/conversations';
@@ -10,23 +8,11 @@ import { jsonZodValidator, paramZodValidator, queryZodValidator } from '../serve
 import { isLoopbackHostHeader } from '../server/capabilities.ts';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
 import type { DelegationService } from './service.ts';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { RunWriteRefusedError } from '../runs/run-claims-topic.ts';
+import { delegationFailure } from '../core/delegation-error.ts';
 import { withProjectAdmission } from '../server/cockpit-ownership.ts';
 
 type Env = { Variables: { caller: Caller } };
-export function delegationFailure(error: unknown) {
-  // A run read from `.ai/squawk/` names that path and the binary that migrated the project.
-  const fallback = error instanceof RunWriteRefusedError && error.ownership === 'fallback';
-  const known = error instanceof DelegationPolicyError ? error : error instanceof WaitDeadlineConflict || fallback
-    ? new DelegationPolicyError('incompatible_state', (error as Error).message) : error instanceof ZodError
-    ? new DelegationPolicyError('invalid_input', 'Invalid delegation input')
-    : new DelegationPolicyError('incompatible_state', 'Delegation operation could not be completed');
-  const status = known.code === 'unauthenticated' ? 401 : known.code === 'denied_scope' ? 403
-    : known.code === 'invalid_input' || known.code === 'invalid_baseline' ? 400
-    : known.code === 'unavailable_transport' ? 503 : 409;
-  return { body: { code: known.code, error: known.message.slice(0, 2_000), ...(known.modelChoices ? { modelChoices: known.modelChoices } : {}) }, status } as const;
-}
+export { delegationFailure } from '../core/delegation-error.ts';
 
 /** Only this family runs on the private listener. It never inherits hosted cockpit exposure. */
 export function createDelegationRoutes(service: DelegationService, credentials: CredentialRegistry) {

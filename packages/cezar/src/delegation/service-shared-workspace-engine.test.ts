@@ -14,11 +14,11 @@ import { ensureDataGitignore } from '../data-gitignore.ts';
 import { projectPaths } from '../project-paths.ts';
 import { isReclaimable, reclaimWorktree } from '../runs/retention.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { workerCapacity } from './capacity.ts';
-import { releaseEndedWorkerBranches } from './family-end.ts';
+import { workerCapacity } from '../runs/task-capacity.ts';
+import { releaseEndedWorkerBranches } from '../workspaces/family-branch-cleanup.ts';
 import { scopeFixtureProcesses } from './process-scope.testkit.ts';
 import { fixture } from './service-engine.testkit.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import { git, parentWorktree, shared } from './service-shared-workspace.testkit.ts';
 
 sealTestRunners(claudeRunner);

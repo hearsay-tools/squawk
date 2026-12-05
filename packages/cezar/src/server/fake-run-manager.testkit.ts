@@ -241,6 +241,7 @@ export class FakeRunManager implements ProjectRunManager {
   registerWorkerWait(...[parentId]: Method<'registerWorkerWait'>): never { return this.#refuseWait(parentId); }
   registerRequestWait(...[runId]: Method<'registerRequestWait'>): never { return this.#refuseWait(runId); }
   registerPeerWait(...[runId]: Method<'registerPeerWait'>): never { return this.#refuseWait(runId); }
+  registerTaskWait(...[runId]: Method<'registerTaskWait'>): ReturnType<RunManager['registerTaskWait']> { return this.#refuseWait(runId); }
   cancelPeerWait(): never { return notFaked('cancelPeerWait'); }
 
   #refuseWait(runId: string): never {

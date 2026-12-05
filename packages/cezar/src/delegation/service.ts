@@ -1,4 +1,4 @@
-import { spawnCapacityRefusal } from './capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { commandText } from '../home/command.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
@@ -13,15 +13,20 @@ export { rootDelegation } from './conversations.ts';
 import { conversationCapacity } from './questions.ts';
 import { collectWorkerEvidence, finalWorkerMessage, revalidateRetainedWorkerResult } from './results.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
-import { summaryPage } from './worker-summary.ts';
+import { summaryPage } from '../runs/task-summary.ts';
 import { workerContextTask } from './context.ts';
-import { workerExecutionsOf } from './worker-executions.ts';
 import { acceptedWorkerIdentitySchema, boundWorkerAccountEnv, continuationDefStep, workerContextHash, workerIdentity, workerStepIdentity, workerWorkflowHash } from '../core/execution-identity.ts';
 import { latestSessionStep, workerContinuationStep } from '@open-mercato/cezar-contract/run-predicates';
 import { isUsageLimitHold, usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
 import { readAgentModelSettings } from '../agent-config/models.ts';
+import {
+  boundSpawnWorkflow,
+  resolveSpawnSteps,
+  stepIdentityFields,
+  type ResolvedSpawnStep,
+} from '../workflows/task-spawn-helpers.ts';
 import { formatModelIdentity, normalizeModelForBackend } from '../core/model-identity.ts';
 import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -79,7 +84,6 @@ import {
   type WorkerAnswerResult,
   type WorkerSummaryPage,
   type WorkerSummaryRequest,
-  type WorkerDestroyResult,
   type WorkerWait,
   type WorkerWaitRequest,
   type WorkerWorkspace,
@@ -95,7 +99,7 @@ import { childSpawnGrant, conversationOf, DEFAULT_GRANTS, defaultSpawnKind, fami
 import { recordedDirectory } from '../runs/shared-hosts.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { DelegationExecutionSettings } from '../workflows/run/types.ts';
-import { QUICK_TASK_WORKFLOW, skillTaskSteps, plannedWorkflow, allowedToolsForStep, stepKind, type WorkflowDef, type WorkflowStepDef } from '../workflows/types.ts';
+import { QUICK_TASK_WORKFLOW, skillTaskSteps, plannedWorkflow, stepKind, type WorkflowDef } from '../workflows/types.ts';
 import { resolveRunnerSkill } from '../core/runner-skill-reference.ts';
 import { findWorkflow } from '../workflows/load.ts';
 
@@ -120,20 +124,8 @@ export type DelegationManager = Pick<RunManager,
 
 export type DelegationProject = { home: Home; id: string; root: string; store: RunStore; manager: DelegationManager };
 
-/** An explicit destroy's choices: `discardWork` deletes uncommitted changes and unlanded commits
- *  instead of refusing to (hearsay-tools/squawk#3553). */
-export type DestroyOptions = { discardWork?: boolean | undefined };
-
-/** One registered project's destroy state and retry lifecycle, as `WorkerCleanup` (`worker-cleanup.ts`) implements it. */
-export type WorkerCleanupPort = {
-  request(workerId: string, check: () => RunRecord, options?: DestroyOptions): Promise<WorkerDestroyResult>;
-  armAfterRecovery(): void;
-  detach(): void;
-};
-/** Builds a project's cleanup when it registers. The process entries supply `workerCleanups()`, as they
- *  supply discovery; a service built without one refuses destroys, so it never loads the removal path. */
-export type WorkerCleanupFactory = (project: DelegationProject, isAttached: () => boolean,
-  serialized: <T>(key: string, operation: () => Promise<T>) => Promise<T>) => WorkerCleanupPort;
+import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupFactory as WorkerCleanupFactory, type TaskCleanupPort as WorkerCleanupPort } from '../workspaces/task-cleanup.ts';
+export type { DestroyOptions, WorkerCleanupFactory, WorkerCleanupPort };
 
 /**
  * Resolve an explicit workflow or skill. With neither, use the built-in quick-task constant, not
@@ -149,52 +141,6 @@ async function resolveSpawnWorkflow(project: Pick<DelegationProject, 'root' | 'm
   if (!workflow) throw new DelegationPolicyError('invalid_input', `Unknown workflow "${request.workflow}"; the catalog holds the built-in quick-task and .ai/cezar/workflows/*.yaml`);
   if (!workflow.steps.some(step => stepKind(step) === 'agent')) throw new DelegationPolicyError('invalid_input', `Workflow "${request.workflow}" has no agent step for a worker to run`);
   return workflow;
-}
-
-type WorkerGrants = { allowedTools?: string[]; bashAllowlist?: string[] };
-/**
- * Intersect authored step grants with parent grants. Unset step grants inherit; unset parent
- * tools use the runner default and unset Bash rules mean unrestricted Bash. Native enforcement
- * remains runner-specific.
- */
-function narrowGrants(parent: { allowedTools?: readonly string[]; bashAllowlist?: readonly string[] }, step: WorkflowStepDef, runner: string): WorkerGrants {
-  const parentTools = step.allowedTools === undefined ? parent.allowedTools : parent.allowedTools ?? allowedToolsForStep(undefined, runner);
-  const allowedTools = step.allowedTools === undefined ? parent.allowedTools : step.allowedTools.filter(tool => parentTools!.includes(tool));
-  const bashAllowlist = step.bashAllowlist === undefined ? parent.bashAllowlist
-    : parent.bashAllowlist === undefined ? [...step.bashAllowlist] : step.bashAllowlist.filter(command => parent.bashAllowlist!.includes(command));
-  return { ...(allowedTools === undefined ? {} : { allowedTools: [...allowedTools] }), ...(bashAllowlist === undefined ? {} : { bashAllowlist: [...bashAllowlist] }) };
-}
-
-/** One resolved agent step: what the identity pins and what the public definition carries. */
-type ResolvedSpawnStep = { step: WorkflowStepDef; settings: DelegationExecutionSettings; grants: WorkerGrants };
-
-/**
- * Resolve each agent step before acceptance. Step choices override spawn defaults; equal
- * selections share resolution. Bind account, runner, model, effort and narrowed grants together.
- */
-async function resolveSpawnSteps(manager: DelegationManager, parentId: string, request: WorkerSpawnRequest, workflow: WorkflowDef, validateModel: (step: WorkflowStepDef, settings: DelegationExecutionSettings) => Promise<void>): Promise<ResolvedSpawnStep[]> {
-  const cache = new Map<string, Promise<DelegationExecutionSettings>>();
-  const resolved: ResolvedSpawnStep[] = [];
-  for (const step of workflow.steps) {
-    if (stepKind(step) !== 'agent') continue;
-    const selection = {
-      ...(step.runner ?? request.backend) === undefined ? {} : { backend: registeredRunnerId((step.runner ?? request.backend)!) },
-      ...(step.model ?? request.model) === undefined ? {} : { model: step.model ?? request.model },
-      ...(step.effort ?? request.effort) === undefined ? {} : { effort: step.effort ?? request.effort },
-      ...(step.agentProfile === undefined ? {} : { agentProfile: step.agentProfile }),
-    };
-    const key = JSON.stringify(selection);
-    let pending = cache.get(key);
-    if (!pending) { pending = manager.selectDelegationExecutionSettings(parentId, selection, settings => validateModel(step, settings), readAgentModelSettings); cache.set(key, pending); }
-    const settings = await pending;
-    resolved.push({ step, settings, grants: narrowGrants({ ...(settings.allowedTools === undefined ? {} : { allowedTools: settings.allowedTools }),
-      ...(settings.bashAllowlist === undefined ? {} : { bashAllowlist: settings.bashAllowlist }) }, step, settings.runner) });
-  }
-  return resolved;
-}
-
-function stepIdentityFields({ settings, grants }: ResolvedSpawnStep) {
-  return { account: settings.accountBinding, grants, ...(settings.model === undefined ? {} : { model: settings.model }), ...(settings.effort === undefined ? {} : { effort: settings.effort }) };
 }
 
 /** `choice` is the workspace the request resolved to: named, or the first kind of the caller's grant. */
@@ -220,22 +166,6 @@ function replayedSpawn(project: DelegationProject, family: RunRecord, parent: Ru
   const worker = project.store.getRun(receipt.workerId);
   if (worker?.delegation?.role !== 'worker' || supervisorIdOf(worker) !== parent.id || !mayOperate(parent, worker, 'spawn')) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
   return { workerId: worker.id, baselineSha: worker.delegation.workspace.baselineSha };
-}
-
-/** The public definition carries what each agent step RESOLVED to — runner, account,
- *  model, effort and the narrowed grants — so the bound `workflowDef` and the private
- *  per-step identity describe the same launch and the manager can hold them against each
- *  other. Check steps run as authored. */
-function boundSpawnWorkflow(catalog: WorkflowDef, resolvedSteps: ResolvedSpawnStep[]): WorkflowDef {
-  return { ...catalog, steps: catalog.steps.map(step => {
-    const entry = resolvedSteps.find(candidate => candidate.step === step);
-    if (!entry) return step;
-    const { model: _model, effort: _effort, allowedTools: _tools, bashAllowlist: _bash, ...authored } = step;
-    return { ...authored, runner: entry.settings.runner, agentProfile: entry.settings.accountBinding!.profileId,
-      ...(entry.settings.model === undefined ? {} : { model: entry.settings.model }),
-      ...(entry.settings.effort === undefined ? {} : { effort: entry.settings.effort }),
-      ...entry.grants };
-  }) };
 }
 
 type PreparedSpawnContext = Awaited<ReturnType<WorkspaceKind['prepareContext']>>;
@@ -763,7 +693,14 @@ export class DelegationService {
       const kindId = WORKSPACE_CHOICES[choice];
       authorizeSpawn(caller, parent, project.id, id => project.store.getRun(id), kindId);
       const catalog = await resolveSpawnWorkflow(project, request);
-      const resolvedSteps = await resolveSpawnSteps(project.manager, parent.id, request, catalog, (step, settings) => this.validateModels(request, [{ step, settings }]));
+      const resolvedSteps = await resolveSpawnSteps(
+        project.manager,
+        parent.id,
+        { runner: request.backend, model: request.model, effort: request.effort },
+        catalog,
+        (step, settings) => this.validateModels(request, [{ step, settings }]),
+        readAgentModelSettings,
+      );
       if (request.skill !== undefined) {
         const worker = resolvedSteps[0]!.settings;
         const list = await project.manager.runnerSkills({ runner: worker.runner, cwd: project.root, accountHome: worker.accountBinding?.homePath });
@@ -837,7 +774,7 @@ export class DelegationService {
       ...(worker.delegation.context === undefined ? {} : { inputs: worker.delegation.context.inputs }),
       ...(worker.currentStepId === undefined ? {} : { currentStepId: worker.currentStepId }),
       ...(wait ? { wait } : {}), ...(completionWait ? { completionWait } : {}), ...(worker.delegation.destroy ? { destroy: workerDestroyView(worker) } : {}), ...(outcome ? { outcome } : {}),
-      scope: workerExecutionsOf(project.store).scopes.describe() };
+      scope: project.store.taskExecutions.scopes.describe() };
   }
   /** The wait an inspection shows: the newest open or owed list wait naming the worker, in the
    *  legacy `WorkerWait` shape (hearsay-tools/cezarion#1235). Squawk's completion wait carries no
@@ -967,7 +904,7 @@ export class DelegationService {
   }
   async destroy(caller: Caller, params: WorkerParams, options: DestroyOptions = {}) {
     const { project, worker } = this.target(caller, params, 'destroy');
-    return this.cleanupFor(project).request(worker.id, () => this.target(caller, params, 'destroy').worker, options);
+    return toLegacyWorkerDestroyResult(await this.cleanupFor(project).request(worker.id, () => this.target(caller, params, 'destroy').worker, options));
   }
   /** Existing human HTTP authority, bound to its resolved project; never mint a pretend agent caller. */
   async destroyForHuman(projectId: string, workerId: string, options: DestroyOptions = {}) {
@@ -979,7 +916,7 @@ export class DelegationService {
       return worker;
     };
     check();
-    return this.cleanupFor(project).request(workerId, check, options);
+    return toLegacyWorkerDestroyResult(await this.cleanupFor(project).request(workerId, check, options));
   }
 }
 

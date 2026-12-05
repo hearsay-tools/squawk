@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { overwriteRunColumns, setRunStatus } from '../runs/run-store.testkit.ts';
-import { releaseEndedWorkerBranches } from './family-end.ts';
+import { releaseEndedWorkerBranches } from '../workspaces/family-branch-cleanup.ts';
 import { RunStore } from '../runs/store.ts';
 import { projectPaths } from '../project-paths.ts';
 import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';

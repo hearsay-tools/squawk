@@ -7,6 +7,11 @@ import { SavedCue } from './save-cue'
  *  type on every Settings page, so Prompt templates, Resources and Projects read like Workflows. */
 export const SETTINGS_LABEL_CLASS = 'text-xs font-medium text-foreground'
 
+/** The Settings two-column grid from `md` up: an 18rem title column, then the controls. Every
+ *  labelled row on every Settings page uses it, so their control columns start at one x. */
+export const SETTINGS_GRID_CLASS =
+  'md:grid md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] md:items-start md:gap-x-8'
+
 /**
  * One labelled settings row — title, one-line hint, control(s).
  *
@@ -28,6 +33,7 @@ export function SettingsField({
   controlId,
   hintId,
   slot,
+  action,
   children,
 }: {
   title: string
@@ -44,8 +50,21 @@ export function SettingsField({
   hintId?: string | undefined
   /** The field's `data-slot`. */
   slot?: string | undefined
+  /** A section action (a `wide` list's Add button) at the end of the title row. */
+  action?: ReactNode
   children: ReactNode
 }) {
+  const heading = (
+    <div className={action === undefined ? undefined : 'min-w-0 flex-1'}>
+      <h2 className="text-sm font-semibold text-foreground">
+        {controlId === undefined ? title : <label htmlFor={controlId}>{title}</label>}
+      </h2>
+      <p id={hintId} className="text-[13px] text-muted-foreground">
+        {hint}
+        {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
+      </p>
+    </div>
+  )
   return (
     <section
       data-slot={slot}
@@ -53,18 +72,17 @@ export function SettingsField({
       data-reports-dirty={reportsDirty ? '' : undefined}
       className={cn(
         'settings-field flex flex-col gap-2',
-        !wide && 'md:grid md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] md:items-start md:gap-x-8',
+        !wide && SETTINGS_GRID_CLASS,
       )}
     >
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">
-          {controlId === undefined ? title : <label htmlFor={controlId}>{title}</label>}
-        </h2>
-        <p id={hintId} className="text-[13px] text-muted-foreground">
-          {hint}
-          {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
-        </p>
-      </div>
+      {action === undefined ? (
+        heading
+      ) : (
+        <div data-slot="settings-field-head" className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          {heading}
+          {action}
+        </div>
+      )}
       <div className="settings-field-control flex min-w-0 flex-col gap-2">{children}</div>
     </section>
   )

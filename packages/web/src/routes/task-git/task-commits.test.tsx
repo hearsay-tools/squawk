@@ -141,12 +141,12 @@ describe('the Commits tab route', () => {
     expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe('/tasks/r1/commits')
   })
 
-  it('parks the diff file headers flush at the top, with no 16px sticky offset', async () => {
+  it('parks the diff file headers flush under the sticky run header, with no 16px sticky offset', async () => {
     renderCommits(RUN, COMMITS)
     await waitFor(() => expect(document.querySelector('[data-slot="task-commit-preview"] [data-slot="diff-file"]')).not.toBeNull())
     const classes: string[] = []
     for (let node = document.querySelector('[data-slot="task-commit-preview"] [data-slot="diff-file"]'); node; node = node.parentElement) classes.push(node.className)
-    expect(classes.join(' ')).toContain('[--diff-sticky-top:0px]')
+    expect(classes.join(' ')).toContain('[--diff-sticky-top:var(--run-header-h,0px)]')
     expect(classes.join(' ')).not.toMatch(/\[--diff-sticky-top:1rem\]/)
   })
 

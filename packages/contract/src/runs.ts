@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { agentInputSchema } from './agent-input.ts';
-import { projectDelegationSummary, delegationStateSchema, runDelegationSummarySchema, workerDestroyRetrySchema } from './delegation.ts';
+import { projectDelegationSummary, delegationStateSchema, runDelegationSummarySchema, workerContextSchema, workerDestroyRetrySchema } from './delegation.ts';
 import { runnerSchema } from './runner.ts';
 import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
 import { referenceStatusSchema } from './reference-status.ts';
@@ -837,14 +837,7 @@ export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
 export const markAllReadResponseSchema = z.object({ read: z.number() });
 export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
 
-/** `DELETE /runs/:id` — an active run is a 409 and an unknown one a 404, so this only ever
- *  reports success. Optional `teardownWarning` surfaces a failed `worktreeTeardown` after
- *  deletion proceeds (E4 Decision 3, D3). */
-export const deleteRunResponseSchema = z.object({
-  deleted: z.literal(true),
-  teardownWarning: z.string().min(1).optional(),
-});
-export type DeleteRunResponse = z.infer<typeof deleteRunResponseSchema>;
+export { deleteRunQuerySchema, type DeleteRunQuery, taskRemoveResultSchema, type TaskRemoveResult, deleteRunResponseSchema, type DeleteRunResponse } from './run-requests.ts';
 
 /** `POST /runs/:id/finish` — "no open session" is a 409. */
 export const finishResponseSchema = z.object({ finished: z.literal(true) });
@@ -944,10 +937,20 @@ export const createRunInputSchema = createRunInputBaseSchema
     /** Task webhook opt-in (#589). Absent = off. `true` on a project with no webhook is a 400.
      *  Not on the base schema, and not part of the idempotent-start hash: it can change later. */
     notify: z.boolean().optional(),
+    /** Workspace mode for task-actor and operator starts (spec 2026-12-03-task-actors Decision 1). */
+    workspace: z.enum(['owned', 'shared', 'project']).optional(),
+    /** Baseline ref for an `owned` task-actor start (default `parent-head`). */
+    baseline: z.string().trim().min(1).max(256).optional(),
+    /** Bounded context text and artifact references for a task-actor start. */
+    context: workerContextSchema.optional(),
   })
   .refine(
     (b) => Boolean(b.workflow) !== Boolean(b.steps),
     { message: 'provide either "workflow" or "steps", not both' },
+  )
+  .refine(
+    (b) => b.task.length + (b.context?.text?.length ?? 0) <= 100_000,
+    { message: 'task and context text must be at most 100000 characters', path: ['context'] },
   );
 export type CreateRunInput = z.input<typeof createRunInputSchema>;
 

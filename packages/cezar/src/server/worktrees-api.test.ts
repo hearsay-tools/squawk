@@ -1,5 +1,5 @@
 // real-clock: real git worktree commands; finishedAt stamps test retention recency ordering, not wall-clock age
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { Home } from '../home/home.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';

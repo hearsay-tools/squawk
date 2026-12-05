@@ -108,4 +108,12 @@ describe('CommitDetail', () => {
     select('b2')
     expect(scrollIntoView).not.toHaveBeenCalled()
   })
+
+  it('reveals a pane top that sits under a sticky run header, which pads the scroller', () => {
+    const { scrollIntoView, select } = renderPane('a1', 40)
+    document.querySelector<HTMLElement>('[data-slot="main"]')!.style.scrollPaddingTop = '96px'
+    select('b2')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(scrollIntoView.mock.calls[0]?.[0]).toMatchObject({ block: 'start' })
+  })
 })

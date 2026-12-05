@@ -110,7 +110,7 @@ function FilesView({ run }: { run: ApiRun }) {
       <Button type="submit" variant="outline" className="shrink-0" disabled={!filePath.trim()}>Open file</Button>
     </form>
     <CodeWorkbench
-      className="flex-none gap-5 px-4 py-[22px] [--diff-sticky-top:1rem] md:gap-0 md:px-9"
+      className="flex-none gap-5 px-4 py-[22px] [--diff-sticky-top:calc(var(--run-header-h,0px)_+_1rem)] md:gap-0 md:px-9"
       treeRef={memory.tree}
       treeSlot="files-tree-pane"
       treeClassName={fitsOwnRoot ? TREE_CHROME_IN_OWN_ROOT : TREE_CHROME}

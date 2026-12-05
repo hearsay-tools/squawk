@@ -3,8 +3,7 @@ import type { RunAccess } from '../runs/ports.ts';
 
 import type { Context, MiddlewareHandler } from 'hono';
 import { matchedRoutes } from 'hono/route';
-import { delegationFailure } from '../delegation/routes.ts';
-import { DelegationPolicyError } from '../core/delegation-error.ts';
+import { DelegationPolicyError, delegationFailure } from '../core/delegation-error.ts';
 import type { ProjectApiEnv } from './server.ts';
 
 /** Logical deletion cannot expose a fallback copy. Legacy-only resource cleanup remains allowed. */

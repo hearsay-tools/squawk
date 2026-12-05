@@ -266,7 +266,7 @@ function ReportsShelf() {
               ) : null}
               {density === 'sparse' ? (
                 <PageShellSparseFooter
-                  summary={`${reports.length} published ${reports.length === 1 ? 'report' : 'reports'}. Select a row to open full screen or preview beside the list.`}
+                  summary={sparseSummary(reports.length, showPreview)}
                 />
               ) : null}
             </div>
@@ -284,6 +284,12 @@ function ReportsShelf() {
       </div>
     </SplitPage>
   )
+}
+
+/** The preview clause is only true when the split pane fits; narrow content has no pane to preview in. */
+function sparseSummary(count: number, canPreview: boolean): string {
+  const lead = `${count} published ${count === 1 ? 'report' : 'reports'}.`
+  return canPreview ? `${lead} Select a row to open full screen or preview beside the list.` : `${lead} Select a report to open full screen.`
 }
 
 function ReportPreviewPane({

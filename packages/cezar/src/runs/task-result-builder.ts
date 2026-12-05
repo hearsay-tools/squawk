@@ -132,7 +132,7 @@ export function topLevelAssistantText(event: RunEvent): string | undefined {
   return typeof text === 'string' ? text : undefined;
 }
 
-/** Count logical wrapped lines identically to `delegation/worker-summary.ts`. */
+/** Count logical wrapped lines identically to `runs/task-summary.ts`. */
 export function summaryLineCount(text: string): number {
   const lines = text.split('\n');
   if (lines.length > 1 && lines.at(-1) === '') lines.pop();

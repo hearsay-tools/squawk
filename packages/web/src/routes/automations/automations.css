@@ -39,3 +39,11 @@
 [data-route='automations'] .automation-editor fieldset > legend + * {
   clear: both;
 }
+
+/* Phone header: the save hint takes its own line so Cancel and Save paused stay paired on the row
+ * below it. Without this the hint shares a row with Cancel and the primary wraps alone. */
+@media (width < 48rem) {
+  [data-route='automations'] [data-slot='page-shell-header-actions'] > [data-slot='page-header-status'] {
+    flex-basis: 100%;
+  }
+}

@@ -171,7 +171,11 @@ export function DiffView({
         // Flat: the element is always there, and scrollIntoView keeps the smooth behavior.
         if (handle) {
           syncMarginRef.current?.()
-          handle.scrollToIndex(index, { align: 'start' })
+          // A sticky page header declares its height as the scroller's scroll padding, which
+          // scrollIntoView honors and virtua does not.
+          const scroller = scrollElRef.current
+          const inset = scroller ? Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0 : 0
+          handle.scrollToIndex(index, { align: 'start', offset: -inset })
         }
         else findFileElement(rootRef.current, path)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
       },

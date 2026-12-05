@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider, useInfiniteQuery } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -14,7 +14,7 @@ vi.mock('@/api/reports', () => ({
     queryFn: async ({ pageParam }) => {
       fixture.fetch(pageParam)
       if (pageParam === 1 && fixture.failed) throw new Error('Next page unavailable')
-      const reports = pageParam === 0 ? Array.from({ length: 50 }, (_, i) => entry(String(i))) : fixture.removed ? [] : [entry('deep')]
+      const reports = pageParam === 0 ? Array.from({ length: 3 }, (_, i) => entry(String(i))) : fixture.removed ? [] : [entry('deep')]
       return { reports, nextCursor: pageParam === 0 ? 1 : null }
     },
     getNextPageParam: page => page.nextCursor ?? undefined,
@@ -30,6 +30,9 @@ function Reader() {
   const navigate = useNavigate()
   return <button onClick={() => navigate(-1)}>Reader Back</button>
 }
+const reportsList = () => within(screen.getByRole('list', { name: 'Reports' }))
+const loadMore = () => screen.getByRole('button', { name: 'Load more reports' })
+const readerBack = () => screen.findByRole('button', { name: 'Reader Back' })
 afterEach(() => { cleanup(); vi.clearAllMocks(); fixture.removed = false; fixture.failed = false })
 
 it.each([false, true])('restores a page-two selection after cache removal (row removed: %s)', async removed => {
@@ -39,21 +42,21 @@ it.each([false, true])('restores a page-two selection after cache removal (row r
     <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<Reader />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   await screen.findByRole('link', { name: 'Report 0' })
-  fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))
-  const row = await screen.findByRole('link', { name: 'Report deep' })
+  fireEvent.click(loadMore())
+  const row = await reportsList().findByRole('link', { name: 'Report deep' })
   const list = document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!
   list.scrollTop = 1700
   fireEvent.click(row)
-  await screen.findByRole('button', { name: 'Reader Back' })
+  const back = await readerBack()
   client.removeQueries({ queryKey, exact: true }) // Simulate inactive query GC without a timer.
   fixture.fetch.mockClear(); fixture.removed = removed
-  fireEvent.click(screen.getByRole('button', { name: 'Reader Back' }))
+  fireEvent.click(back)
   await waitFor(() => expect(fixture.fetch.mock.calls.map(call => call[0])).toEqual([0, 1]))
   await waitFor(() => {
     const restored = document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!
     expect(restored.scrollTop).toBe(removed ? 0 : 1700)
-    if (!removed) expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Report deep' }))
-    else expect(screen.queryByRole('link', { name: 'Report deep' })).toBeNull()
+    if (!removed) expect(document.activeElement).toBe(reportsList().getByRole('link', { name: 'Report deep' }))
+    else expect(reportsList().queryByRole('link', { name: 'Report deep' })).toBeNull()
   })
   client.clear()
 })
@@ -65,23 +68,23 @@ it('latches a failed deep-page restore at the top and leaves Load more as a manu
     <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<Reader />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   await screen.findByRole('link', { name: 'Report 0' })
-  fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))
-  const row = await screen.findByRole('link', { name: 'Report deep' })
+  fireEvent.click(loadMore())
+  const row = await reportsList().findByRole('link', { name: 'Report deep' })
   document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!.scrollTop = 1700
   fireEvent.click(row)
-  await screen.findByRole('button', { name: 'Reader Back' })
+  const back = await readerBack()
   client.removeQueries({ queryKey, exact: true })
   fixture.fetch.mockClear(); fixture.failed = true
-  fireEvent.click(screen.getByRole('button', { name: 'Reader Back' }))
+  fireEvent.click(back)
   await waitFor(() => expect(client.getQueryState(queryKey)?.fetchFailureCount).toBe(1))
   const list = document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!
   expect(list.scrollTop).toBe(0)
   // A successful manual retry must keep the user's new position, not restore the old selection.
   list.scrollTop = 200; fixture.failed = false
-  fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))
-  await screen.findByRole('link', { name: 'Report deep' })
+  fireEvent.click(loadMore())
+  const retried = await reportsList().findByRole('link', { name: 'Report deep' })
   expect(list.scrollTop).toBe(200)
-  expect(document.activeElement).not.toBe(screen.getByRole('link', { name: 'Report deep' }))
+  expect(document.activeElement).not.toBe(retried)
   expect(fixture.fetch.mock.calls.map(call => call[0])).toEqual([0, 1, 1])
   client.clear()
 })
@@ -93,18 +96,17 @@ it('restores scroll position and selection after opening the reader from the pre
     <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<Reader />} />
   </Routes></MemoryRouter></QueryClientProvider>)
   await screen.findByRole('link', { name: 'Report 0' })
-  fireEvent.click(screen.getByRole('button', { name: 'Load more reports' }))
-  await screen.findByRole('link', { name: 'Report deep' })
+  fireEvent.click(loadMore())
+  await reportsList().findByRole('link', { name: 'Report deep' })
   const list = document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!
   list.scrollTop = 1400
-  fireEvent.click(screen.getByRole('button', { name: 'Preview Report deep' }))
+  fireEvent.click(reportsList().getByRole('button', { name: 'Preview Report deep' }))
   fireEvent.click(document.querySelector<HTMLAnchorElement>('[data-slot="reports-preview-open"]')!)
-  await screen.findByRole('button', { name: 'Reader Back' })
-  fireEvent.click(screen.getByRole('button', { name: 'Reader Back' }))
+  fireEvent.click(await readerBack())
   await waitFor(() => {
     const restored = document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!
     expect(restored.scrollTop).toBe(1400)
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Report deep' }))
+    expect(document.activeElement).toBe(reportsList().getByRole('link', { name: 'Report deep' }))
   })
   client.clear()
 })

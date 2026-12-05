@@ -42,9 +42,15 @@ function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatc
       matched: false,
     };
   }
-  // `POST /runs/wait` refuses `'message'` at validation, so only `'settled'` and `'attention'` arrive here.
   if (match.reason === 'message') {
-    return { id, status: match.status ?? 'unknown', matched: false };
+    return {
+      id,
+      status: match.status ?? 'unknown',
+      ...(match.attention !== undefined ? { attention: match.attention } : {}),
+      ...(match.attentionLabel !== undefined ? { attentionLabel: formatAttentionLabel(run, match.attention, match.attentionLabel) } : {}),
+      matched: true,
+      reason: 'message',
+    };
   }
   return {
     id,
@@ -56,11 +62,19 @@ function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatc
   };
 }
 
+function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string): string | undefined {
+  return actor?.agentInputs?.find(input =>
+    input.source === 'agent' && input.conversation?.senderRunId === senderId && !input.deliveredAt && !input.consumedAt,
+  )?.id;
+}
+
 function evaluateSnapshot(
   store: TaskWaitStore,
   isActive: (runId: string) => boolean,
   request: TaskWaitHttpRequest,
+  actorRunId?: string,
 ): { matched: boolean; runs: TaskWaitHttpEntry[] } {
+  const actor = actorRunId && request.for.includes('message') ? store.getRun(actorRunId) : undefined;
   const results: TaskWaitMatchResult[] = [];
   const runs: TaskWaitHttpEntry[] = [];
   for (const id of request.ids) {
@@ -68,7 +82,8 @@ function evaluateSnapshot(
     const run = store.getRun(id);
     const unreadable = store.isUnreadable(id);
     const executionEnded = run ? isTaskExecutionEnded(run, store, isActive) : false;
-    const match = matchTaskWait({ run, unreadable, executionEnded }, request.for);
+    const peerMessageId = actor ? undeliveredPeerMessageId(actor, id) : undefined;
+    const match = matchTaskWait({ run, unreadable, executionEnded, peerMessageId }, request.for);
     results.push(match);
     runs.push(toHttpEntry(id, run, match));
   }
@@ -103,13 +118,16 @@ export function holdTaskWait(
   isActive: (runId: string) => boolean,
   request: TaskWaitHttpRequest,
   signal?: AbortSignal,
+  options?: { actorRunId?: string | undefined },
 ): Promise<HoldTaskWaitResult> {
-  const initial = evaluateSnapshot(store, isActive, request);
+  const actorRunId = options?.actorRunId;
+  const initial = evaluateSnapshot(store, isActive, request, actorRunId);
   if (initial.matched) return Promise.resolve(buildResponse(request, initial.runs, true, false));
   if (signal?.aborted) return Promise.resolve(buildResponse(request, initial.runs, false, false));
 
   const idSet = new Set(request.ids);
   const wantsAttention = request.for.includes('attention');
+  const wantsMessage = Boolean(actorRunId) && request.for.includes('message');
   const holdMs = Math.min(request.timeoutSeconds, request.holdSeconds) * 1_000;
   const isFinalTimeout = holdMs >= request.timeoutSeconds * 1_000;
   const hasForeign = request.ids.some((id) => store.claims.runOwnership(id) === 'foreign');
@@ -136,7 +154,7 @@ export function holdTaskWait(
 
     const safeEvaluate = (): { matched: boolean; runs: TaskWaitHttpEntry[] } | undefined => {
       try {
-        return evaluateSnapshot(store, isActive, request);
+        return evaluateSnapshot(store, isActive, request, actorRunId);
       } catch (error) {
         finish({ ok: false, error: error instanceof Error ? error.message : 'task wait evaluation failed' });
         return undefined;
@@ -161,6 +179,7 @@ export function holdTaskWait(
 
     unsubscribe = store.lifecycle.subscribe({
       'run.attention-changed': ({ run }) => { if (wantsAttention && idSet.has(run.id)) scheduleRecheck(); },
+      'run.updated': ({ run }) => { if (wantsMessage && run.id === actorRunId) scheduleRecheck(); },
       'run.execution-ended': ({ runId }) => { if (idSet.has(runId)) scheduleRecheck(); },
       'run.deleted': ({ runId }) => { if (idSet.has(runId)) scheduleRecheck(); },
       'store.closed': () => finish({ ok: false, error: 'project store closed' }),

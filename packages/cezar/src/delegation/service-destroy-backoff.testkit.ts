@@ -16,7 +16,7 @@ import type { fixture as engineFixture } from './service-engine.testkit.ts';
 import { ensureOwnedWorkspace } from '../workspaces/workspace.ts';
 
 import { workerDestroyView } from '../runs/delegation-state.ts';
-import { workerCleanups } from './worker-cleanup.ts';
+import { workerCleanups } from '../workspaces/task-cleanup.ts';
 import type { DelegationService, WorkerCleanupFactory } from './service.ts';
 
 /** The fixture a backoff test builds: `FakeRunManager` by default, the engine's when a test passes it. */

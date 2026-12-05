@@ -1,0 +1,238 @@
+import type { Context, Next } from 'hono';
+import type { ApiRun, RunSummary } from '@open-mercato/cezar-contract';
+import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
+import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
+import { loadConfig } from '../config.ts';
+import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
+import { profileEnv } from '../core/agent-profiles.ts';
+import { delegationFailure } from '../core/delegation-error.ts';
+import { currentUsage } from '../core/process-usage.ts';
+import type { ProviderId } from '../core/provider-auth.ts';
+import { resumeCommand } from '../core/runner-cli.ts';
+import { resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
+import type { CoreSessionController } from '../core/session-controller.ts';
+import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
+import { isTaskActor } from '../core/task-actor-policy.ts';
+import type { Home } from '../home/home.ts';
+import type { PreviewHost } from '../preview/host.ts';
+import type { RunRecord } from '../runs/store.ts';
+import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
+import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
+import type { TaskCleanupFactory, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
+import type { ProjectContext } from './project-context.ts';
+import { adoptFallbackControl } from './project-run-files.ts';
+import { continueRunProviders } from './provider-action-gate.ts';
+import { runCheckout } from './run-checkout.ts';
+import type {
+  ProjectApiEnv,
+  ProviderStatusBundle,
+  ResolveWorkspaceProfileFn,
+  ServerCapabilitiesFn,
+} from './server-types.ts';
+
+export const UNREADABLE_RUN_ERROR = `this run could not be read by this Squawk: its record in runs.db does not fit this version (a newer Squawk may have written it). It is left in the database untouched.`;
+
+export const MAX_QUEUED_MESSAGES = 20;
+export const MAX_QUEUED_ATTACHMENTS = 8;
+export const MAX_FOLDED_TASK_CHARS = 200_000;
+
+export const IMAGE_TYPES: Record<string, string> = {
+  img: 'application/octet-stream',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+export const FILE_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  txt: 'text/plain; charset=utf-8',
+  md: 'text/plain; charset=utf-8',
+};
+
+export function foldedLength(task: string, stack: Array<{ text: string }>): number {
+  return [task, ...stack.map((m) => m.text)]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .join('\n\n').length;
+}
+
+export function withLiveUsage(summary: RunSummary): RunSummary {
+  const usage = currentUsage(summary.id);
+  return usage ? { ...summary, usage } : summary;
+}
+
+export function withUsage(run: RunRecord, finishBlocked?: string | null): ApiRun {
+  const usage = currentUsage(run.id);
+  const { sessionId, backend } = latestSession(run);
+  const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
+  return {
+    ...run,
+    ...(usage ? { usage } : {}),
+    ...(command ? { cliResumeCommand: command } : {}),
+    ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
+    ...(finishBlocked !== undefined ? { finishBlocked } : {}),
+  };
+}
+
+export function openHandoffCheckout(c: Context<ProjectApiEnv>, capabilities: ServerCapabilitiesFn, suffix = '') {
+  const checkout = runCheckout(c.get('project'), c.req.param('id')!, 'open');
+  if ('status' in checkout) return checkout;
+  return !capabilities().localHandoff
+    ? { status: 409 as const, body: { error: `local handoff is disabled — this cockpit runs in hosted mode (CEZ_REMOTE)${suffix}` } }
+    : checkout;
+}
+
+export async function handoffEnv(
+  resolveWorkspaceProfile: ResolveWorkspaceProfileFn,
+  provider: ProviderId,
+  profileId: string | undefined,
+): Promise<{ env: Record<string, string> } | { error: string }> {
+  const resolved = await resolveWorkspaceProfile(provider, profileId);
+  if ('error' in resolved) {
+    return { error: `this session belongs to an account that no longer exists (${profileId})` };
+  }
+  const { profile } = resolved;
+  return { env: profile.isDefault ? {} : profileEnv(provider, profile.path) };
+}
+
+export function handoffFallbackCommand(cwd: string, command: string, env: Record<string, string>): string | null {
+  const prefixed = withEnvPrefix(command, env, process.platform);
+  return prefixed === null ? null : `cd ${shellQuote(cwd)} && ${prefixed}`;
+}
+
+export async function requireRunControl(c: Context<ProjectApiEnv>, next: Next) {
+  if (isTaskActor(c.get('actor'))) return next();
+  const id = c.req.param('id');
+  if (c.req.method === 'GET' || c.req.method === 'HEAD' || id === undefined) return next();
+  const { store, manager } = c.get('project');
+  if (store.claims.runOwnership(id) === 'orphaned') {
+    const stop = c.req.method === 'POST' && c.req.path.endsWith('/cancel');
+    if (await manager.adoptOrphanedRun(id, { stop }) && stop && store.getRun(id)?.status === 'cancelled') c.set('stoppedOnAdoption', true);
+  }
+  const refusal = store.claims.writeRefusal(id);
+  if (!refusal) return next();
+  return c.req.path.endsWith('/worker-destroy')
+    ? c.json({ code: 'incompatible_state' as const, error: refusal }, 409)
+    : c.json({ error: refusal }, 409);
+}
+
+export async function skipFallbackAdoptForTask(c: Context<ProjectApiEnv>, next: Next) {
+  if (isTaskActor(c.get('actor'))) return next();
+  return adoptFallbackControl(c, next);
+}
+
+export function createCleanupResolver(
+  sessionController: CoreSessionController | undefined,
+  workerCleanup: TaskCleanupFactory | undefined,
+) {
+  const fallbackCleanups = new Map<string, { project: ProjectContext; port: TaskCleanupPort }>();
+  const fallbackSerial = new Map<string, Promise<unknown>>();
+  const serializeCleanup = <T>(key: string, operation: () => Promise<T>): Promise<T> => {
+    const prior = fallbackSerial.get(key) ?? Promise.resolve();
+    const next = prior.catch(() => undefined).then(operation);
+    const tracked = next.finally(() => { if (fallbackSerial.get(key) === tracked) fallbackSerial.delete(key); });
+    fallbackSerial.set(key, tracked);
+    return next;
+  };
+  return (c: Context<ProjectApiEnv>, project: ProjectContext): TaskCleanupPort | undefined => {
+    const fromSession = c.get('sessionCleanup') ?? sessionController?.cleanupFor(project.id);
+    if (fromSession) return fromSession;
+    if (!workerCleanup) return undefined;
+    const cached = fallbackCleanups.get(project.id);
+    if (cached?.project === project) return cached.port;
+    cached?.port.detach();
+    const port = workerCleanup(project, () => fallbackCleanups.get(project.id)?.project === project, serializeCleanup);
+    fallbackCleanups.set(project.id, { project, port });
+    return port;
+  };
+}
+
+export function taskFailure(c: Context<ProjectApiEnv>, error: unknown) {
+  const failure = delegationFailure(error);
+  return c.json(failure.body, failure.status);
+}
+
+export function admitOperatorRemoval(project: ProjectApiEnv['Variables']['project'], id: string, deletion: 'worktree' | 'record') {
+  const checkout = runCheckout(project, id, 'remove', {
+    claim: 'publish', checksActive: true, deletion,
+    nullClaimError: 'worktree cleanup pending — retry after cleanup is confirmed',
+  });
+  if ('status' in checkout) {
+    if (checkout.status === 404 && project.store.isUnreadable(id)) {
+      return { status: 409 as const, body: { error: UNREADABLE_RUN_ERROR } };
+    }
+    return checkout;
+  }
+  return checkout;
+}
+
+export function checkOperatorQueuedMessageBounds(
+  run: RunRecord | undefined,
+  data: { text: string; images: readonly unknown[] },
+): string | undefined {
+  if (run?.status !== 'queued') return undefined;
+  const stack = run.queuedMessages ?? [];
+  if (stack.length >= MAX_QUEUED_MESSAGES) {
+    return `too many queued messages — ${MAX_QUEUED_MESSAGES} message limit`;
+  }
+  const stackedImages = stack.reduce((n, m) => n + (m.images?.length ?? 0), 0);
+  if (stackedImages + data.images.length > MAX_QUEUED_ATTACHMENTS) {
+    return `too many queued attachments — ${MAX_QUEUED_ATTACHMENTS} attachment limit across the stack`;
+  }
+  const prospective = foldedLength(run.task, [...stack, { text: data.text }]);
+  if (prospective > MAX_FOLDED_TASK_CHARS) {
+    return `prompt too long — ${MAX_FOLDED_TASK_CHARS} character limit across the task and its queued messages (would be ${prospective})`;
+  }
+  return undefined;
+}
+
+export async function checkOperatorContinueGates(
+  project: ProjectContext,
+  run: RunRecord,
+  body: { askSeq?: number | undefined; model?: string | undefined; effort?: string | undefined; runner?: string | undefined },
+  home: Home,
+  providerActionError: ProviderStatusBundle['providerActionError'],
+): Promise<{ status: 409; body: { error: string; code?: 'stale_question' } } | { untouched: boolean; original: ProviderId; target: ProviderId }> {
+  const { root: repoRoot, store } = project;
+  if (body.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, run.id) !== body.askSeq) {
+    return { status: 409, body: { code: 'stale_question', error: 'Question is no longer open' } };
+  }
+  if (agentModelsLocked(repoRoot, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
+    return { status: 409, body: { error: AGENT_MODELS_LOCKED_ERROR } };
+  }
+  if (run.removedRunner !== undefined && body.runner === undefined) {
+    return { status: 409, body: { error: removedRunnerMessage(run.removedRunner) } };
+  }
+  const untouched = isUntouchedCancelledRun(run);
+  const { original, target, required } = await continueRunProviders(
+    run, body.runner, untouched, async () => (await loadConfig(repoRoot, home)).defaultRunner,
+  );
+  const blocked = await providerActionError(required, { repoRoot, run, untouched, runners: { original, target } });
+  if (blocked) return { status: 409, body: { error: blocked } };
+  if (body.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, run.id) !== body.askSeq) {
+    return { status: 409, body: { code: 'stale_question', error: 'Question is no longer open' } };
+  }
+  return { untouched, original, target };
+}
+
+export function removeOperatorWorkspace(
+  project: ProjectApiEnv['Variables']['project'],
+  id: string,
+  home: Home,
+  previewHost: PreviewHost | undefined,
+  opts: { captureResult: boolean; recordSurvives: boolean; skipRecordUpdate?: boolean; discardWork?: boolean },
+) {
+  return removeTaskWorkspace(project.root, project.store, id, {
+    mode: 'remove',
+    home,
+    stopActive: false,
+    stopScope: true,
+    discardWork: opts.discardWork ?? true,
+    allowHeadOffTaskBranch: true,
+    removeBranch: true,
+    previewHost,
+    ...opts,
+  });
+}

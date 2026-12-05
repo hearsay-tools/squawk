@@ -100,7 +100,7 @@ export function CommitDetail({
               subtitle="This commit carries no diff of its own — a merge commit's changes live on the commits it merged."
             />
           ) : (
-            <div className="p-4 [--diff-sticky-top:0px]">
+            <div className="p-4 [--diff-sticky-top:var(--run-header-h,0px)]">
               <Diff
                 // A new commit starts with its own expansions and collapses.
                 key={sha}
@@ -131,7 +131,9 @@ function useRevealOnSelect(section: { current: HTMLElement | null }, sha: string
     if (!node || !scroller) return
     const top = node.getBoundingClientRect().top
     const visible = scroller.getBoundingClientRect()
-    if (top < visible.top) {
+    // A sticky page header covers the scroller's top by its scroll padding.
+    const covered = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0
+    if (top < visible.top + covered) {
       const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
       node.scrollIntoView?.({ block: 'start', behavior: reduced ? 'auto' : 'smooth' })
     } else if (top >= visible.bottom) {

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { autosaveCleanupBlocker, autosaveCleanupIds, clearAutosaveCleanup, retainAutosaveCleanup } from './autosave-cleanup.ts';
 import { processStartToken } from './core/process-stat.ts';
 import * as processStat from './core/process-stat.ts';
-import * as liveness from './delegation/process-liveness.ts';
+import * as liveness from './core/process-liveness.ts';
 
 const fixtures: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const dir of fixtures.splice(0)) rmSync(dir, { recursive: true, force: true }); });

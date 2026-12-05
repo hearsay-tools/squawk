@@ -1,5 +1,5 @@
 import { prepareBenchmarkRuntime } from './benchmark-runtime.ts';
-import { spawnCapacityRefusal } from '../src/delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../src/runs/task-capacity.ts';
 import { prepareBenchmarkEnv } from './benchmark-home.ts';
 import { setRunStatus } from '../src/runs/run-store.testkit.ts';
 /**

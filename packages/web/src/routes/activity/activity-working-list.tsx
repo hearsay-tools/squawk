@@ -94,14 +94,14 @@ function WorkingRow({
       <div className="grid min-w-0 grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 md:grid-cols-[14px_minmax(0,1fr)_minmax(0,min(18rem,32%))_auto_auto]">
         <RunShape run={task} role="root" />
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="min-w-0 truncate text-[13px] font-semibold text-foreground">
+          <h3 className="min-w-0 text-[13px] font-semibold text-foreground md:truncate">
             {global ? (
-              <RouterLink to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
-                {task.title}
+              <RouterLink to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:flex max-md:min-h-tap max-md:min-w-tap max-md:items-center">
+                <span className="max-md:line-clamp-2 max-md:break-words">{task.title}</span>
               </RouterLink>
             ) : (
-              <Link to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center">
-                {task.title}
+              <Link to={href} className="hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:flex max-md:min-h-tap max-md:min-w-tap max-md:items-center">
+                <span className="max-md:line-clamp-2 max-md:break-words">{task.title}</span>
               </Link>
             )}
           </h3>

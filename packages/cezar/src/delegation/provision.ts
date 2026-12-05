@@ -1,12 +1,15 @@
+import { workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import { commandText } from '../home/command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../core/runner-registry.ts';
+import { registerTaskSpawnGate, type TaskSpawnGateDefinition } from '../core/task-spawn-registry.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '../plugin/index.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { fileURLToPath } from 'node:url';
 import { CredentialRegistry } from '../core/session-credentials.ts';
-import { DelegationService, rootDelegation, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
+import { attachLaunchSession, type CoreSessionController } from '../core/session-controller.ts';
+import { DelegationService, type DelegationProject, type WorkerCleanupFactory } from './service.ts';
 import { WORKERS_OFF } from './policy.ts';
 import { workspaceKind } from './workspace-kinds.ts';
 import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from './routes.ts';
@@ -185,21 +188,62 @@ export const delegationInstructionsLaunchPart: LaunchPartDefinition = {
   },
 };
 
-/** Owns one invisible loopback listener in this controller, for cockpit AND headless use. */
+/**
+ * Interim task-spawn gate registered by `delegation/` during S1–S4 (moved into `features/workers/`
+ * in S5). Applies the same `allowWorkers` family switch that `hsq worker spawn` checks today.
+ */
+export const delegationTaskSpawnGate: TaskSpawnGateDefinition = {
+  id: 'workers:spawn',
+  authorize: ({ family }) => (workersAllowed(family)
+    ? undefined
+    : { code: 'incompatible_state', message: WORKERS_OFF }),
+};
+
+export function registerDelegationTaskSpawnGate(): void {
+  registerTaskSpawnGate(delegationTaskSpawnGate);
+}
+
+/** Owns or shares one invisible loopback listener in this controller, for cockpit AND headless use. */
 export class DelegationController {
   readonly service: DelegationService;
-  readonly credentials = new CredentialRegistry();
+  readonly credentials: CredentialRegistry;
+  private readonly sessionController?: CoreSessionController | undefined;
   private transport?: SessionTransport | undefined;
   private mountedDelegation?: { url: string; unmount(): void } | undefined;
   private projects = new Map<string, { project: DelegationProject; detach(): void }>();
   private closed = false;
   private warned = false;
-  /** `cleanup` lets the service destroy workers; the process entries pass `workerCleanups()`. */
-  constructor(cleanup?: WorkerCleanupFactory) { this.service = new DelegationService(cleanup); }
-  get url(): string | undefined { return this.mountedDelegation?.url ?? this.transport?.urlFor(DELEGATION_ROUTE_PREFIX); }
-  static async start(cleanup?: WorkerCleanupFactory): Promise<DelegationController> {
-    const controller = new DelegationController(cleanup);
+  /** `cleanup` lets the service destroy workers; when `sessionController` is supplied it owns transport, credentials and TaskCleanup. */
+  constructor(cleanup?: WorkerCleanupFactory, sessionController?: CoreSessionController) {
+    this.sessionController = sessionController;
+    this.credentials = sessionController?.credentials ?? new CredentialRegistry();
+    const serviceCleanup: WorkerCleanupFactory | undefined = sessionController && cleanup
+      ? (project, isAttached, serialize) => {
+          const port = sessionController.cleanupFor(project.id);
+          return port
+            ? {
+                request: (workerId, check, options) => port.request(workerId, check, options),
+                armAfterRecovery: () => {},
+                detach: () => {},
+              }
+            : cleanup(project, isAttached, serialize);
+        }
+      : cleanup;
+    this.service = new DelegationService(serviceCleanup);
+  }
+  get url(): string | undefined {
+    return this.mountedDelegation?.url
+      ?? this.sessionController?.urlFor(DELEGATION_ROUTE_PREFIX)
+      ?? this.transport?.urlFor(DELEGATION_ROUTE_PREFIX);
+  }
+  static async start(cleanup?: WorkerCleanupFactory, sessionController?: CoreSessionController): Promise<DelegationController> {
+    const controller = new DelegationController(cleanup, sessionController);
     // Always on since hearsay-tools/cezarion#2784: each task's switches gate workers and messaging.
+    if (sessionController) {
+      sessionController.setSessionUrlPrefix(DELEGATION_ROUTE_PREFIX);
+      controller.ensureMounted();
+      return controller;
+    }
     try {
       controller.transport = await startSessionTransport();
       controller.ensureMounted();
@@ -207,11 +251,14 @@ export class DelegationController {
     return controller;
   }
   private ensureMounted(): string | undefined {
-    if (this.closed || !this.transport) return undefined;
-    this.mountedDelegation ??= this.transport.mount(
-      DELEGATION_ROUTE_PREFIX,
-      createDelegationRoutes(this.service, this.credentials),
-    );
+    if (this.closed) return undefined;
+    const routes = () => createDelegationRoutes(this.service, this.credentials);
+    if (this.sessionController) {
+      this.mountedDelegation ??= this.sessionController.mount(DELEGATION_ROUTE_PREFIX, routes());
+      return this.mountedDelegation?.url;
+    }
+    if (!this.transport) return undefined;
+    this.mountedDelegation ??= this.transport.mount(DELEGATION_ROUTE_PREFIX, routes());
     return this.mountedDelegation.url;
   }
   private unavailable() {
@@ -226,21 +273,9 @@ export class DelegationController {
     try {
       unregister = this.service.registerProject(project);
       const url = this.ensureMounted();
-      clear = url
-        ? project.manager.setLaunchSession({
-          projectId: project.id,
-          session: {
-            url,
-            issueCredential: (projectId, runId, generation) => this.credentials.issue(projectId, runId, generation),
-            revokeCredential: (runId, generation) => this.credentials.revoke(runId, generation),
-            registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
-          },
-          ensureRootDelegation: runId => {
-            if (!project.store.getRun(runId)?.delegation) {
-              project.store.commitDelegation([{ id: runId, delegation: rootDelegation() }]);
-            }
-          },
-        })
+      // When sharing `CoreSessionController`, it owns `setLaunchSession` and project credential revocation.
+      clear = url && !this.sessionController
+        ? attachLaunchSession(project, url, this.credentials)
         : () => {};
     } catch (error) {
       unregister?.();
@@ -251,7 +286,7 @@ export class DelegationController {
       detachConversationReconciler();
       clear(); unregister();
       // By project, not by run: a credential outlives nothing the store has to list (#779).
-      this.credentials.revokeProject(project.id);
+      if (!this.sessionController) this.credentials.revokeProject(project.id);
       if (this.projects.get(project.id)?.detach === detach) this.projects.delete(project.id);
     };
     this.projects.set(project.id, { project, detach });
@@ -261,7 +296,7 @@ export class DelegationController {
     if (this.closed) return;
     this.closed = true;
     for (const { detach } of [...this.projects.values()]) detach();
-    this.credentials.close();
+    if (!this.sessionController) this.credentials.close();
     this.mountedDelegation?.unmount();
     this.mountedDelegation = undefined;
     const transport = this.transport; this.transport = undefined;

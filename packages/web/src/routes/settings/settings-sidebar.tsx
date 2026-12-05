@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 import {
   SIDEBAR_LIST_BODY_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
@@ -21,7 +21,10 @@ export function SettingsSidebar({ projectId, projectName }: {
   projectId: string | null
   projectName: string | null
 }) {
-  const scopes: readonly SettingsScope[] = projectId === null ? ['global'] : ['project', 'global']
+  const { pathname } = useLocation()
+  // On a global settings page the global group leads; a project page keeps "This project" first.
+  const onGlobal = /^\/settings\/global(?:\/|$)/.test(pathname)
+  const scopes: readonly SettingsScope[] = projectId === null ? ['global'] : onGlobal ? ['global', 'project'] : ['project', 'global']
   return (
     <div data-slot="settings-sidebar" className={SIDEBAR_LIST_BODY_CLASS}>
       {scopes.map((scope: SettingsScope) => {
@@ -30,7 +33,7 @@ export function SettingsSidebar({ projectId, projectName }: {
         const sections = visibleSettingsSections(scope).map((section) => ({ id: section.id, title: section.title, icon: section.icon, to: `${root}/${section.id}` }))
         const entries = scope === 'project' ? [{ id: 'general', title: 'General', icon: SettingsIcon, to: root }, ...sections] : sections
         return (
-          <nav key={scope} aria-label={label} data-slot="settings-nav" data-scope={scope} className={cn('flex flex-col gap-px', scope === 'global' && projectId !== null && 'pt-[6px]')}>
+          <nav key={scope} aria-label={label} data-slot="settings-nav" data-scope={scope} className={cn('flex flex-col gap-px', scope !== scopes[0] && 'pt-[6px]')}>
             <h3 title={label} className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>{label}</h3>
             {entries.map(({ id, title, icon: Icon, to }) => (
               <NavLink

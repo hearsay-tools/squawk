@@ -419,10 +419,21 @@ describe('the Question tab', () => {
     pathname(path(WAITING, 'question'))
     const view = sampleView((value) => value.context !== null)
     expect(view.view.top).toBeGreaterThanOrEqual(view.header)
-    expect(view.card.bottom).toBeLessThanOrEqual(view.viewport + 1)
     expect(view.folded).toBe('false')
     expect(browser.count(`${VIEW} [data-slot="ask-fold"]`)).toBe(1)
     expect(view.windowScroll).toBe(0)
+    // hearsay-tools/squawk#4933: on a phone the view scrolls as one page; the context does not
+    // scroll on its own, and at the end of the scroll the whole card, its last option and its
+    // footer are in view, the last option above the footer.
+    expect(view.context?.scrolls).toBe(false)
+    expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
+      const footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
+      const last = [...view.querySelectorAll('[data-slot="ask-options"] > *')].at(-1).getBoundingClientRect();
+      const card = view.querySelector('[data-slot="ask-card"]').getBoundingClientRect();
+      return { scrolled: view.scrollTop > 0, lastAboveFooter: last.bottom <= footer.top + 1, cardInView: card.bottom <= innerHeight + 1,
+        footerInView: footer.bottom <= innerHeight + 1, windowScroll: Math.round(document.scrollingElement.scrollTop) } })()`))
+      .toEqual({ scrolled: true, lastAboveFooter: true, cardInView: true, footerInView: true, windowScroll: 0 })
+    shootBothThemes('question-390-end')
     // The phone card's one-row header and footer, with touch-sized controls and no overflow.
     expect(browser.evaluate(`(() => {
       const rows = (selector) => new Set([...document.querySelectorAll(selector)].filter(el => el.checkVisibility() && el.getBoundingClientRect().width > 1)

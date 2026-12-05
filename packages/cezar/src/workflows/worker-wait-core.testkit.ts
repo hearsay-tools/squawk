@@ -1,6 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
 // Its fixtures delete, reclaim or archive runs, or start worker executions: the shipped removal slots.
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import '../built-in-run-slots.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';

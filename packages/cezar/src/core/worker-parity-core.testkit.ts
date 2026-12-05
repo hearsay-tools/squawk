@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { spawnCapacityRefusal } from '../delegation/capacity.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
 import { DelegationController } from '../delegation/provision.ts';
 import { workerWorkflowHash, type WorkerExecutionIdentity } from './execution-identity.ts';

@@ -189,7 +189,7 @@ export interface TaskExecutions {
   commitTaskExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean; publish?: boolean }): boolean;
 }
 
-/** A worker's execution, scope and processes (`delegation/worker-executions.ts`, `store.workerExecutions`). */
+/** A worker's execution, scope and processes (`runs/task-executions.ts`, `store.workerExecutions`). */
 export interface WorkerExecutions {
   readWorkerExecution(id: string): WorkerExecution | undefined;
   workerResourcesSafe(id: string, generation: string, resourceId: string): boolean;

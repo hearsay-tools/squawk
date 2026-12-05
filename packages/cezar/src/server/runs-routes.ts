@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Hono, type Context, type Next } from 'hono';
-import type { ApiRun, ArchivedRunsResponse, RunSummary } from '@open-mercato/cezar-contract';
+import { Hono } from 'hono';
+import type { ArchivedRunsResponse, TaskRemoveResult } from '@open-mercato/cezar-contract';
 import { providerForActiveRun } from '@open-mercato/cezar-contract/active-provider';
 import { artifactParamsSchema, fileLinkQuerySchema } from '@open-mercato/cezar-contract/artifacts';
 import { runRelationshipsSchema, workerDestroyRequestSchema, workerEmptyRequestSchema } from '@open-mercato/cezar-contract/delegation';
@@ -20,6 +20,7 @@ import {
   archivedRunsQuerySchema,
   attachmentFileParamSchema,
   createRunInputSchema,
+  deleteRunQuerySchema,
   markAllReadRequestSchema,
   messageInputSchema as messageSchema,
   notifyRunInputSchema,
@@ -32,23 +33,20 @@ import {
   taskResultParamsSchema,
   taskResultQuerySchema,
   taskResultSchema,
+  taskSummaryQuerySchema,
 } from '@open-mercato/cezar-contract/task-result';
-import { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
+import { TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS, taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
 import { artifactPreview, loadFileLink, rasterMime } from './file-link.ts';
 import { listArtifacts, readArtifact, readArtifactMetadata } from '../task-files/artifact-kind.ts';
 import { loadConfig } from '../config.ts';
-import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
-import { profileEnv } from '../core/agent-profiles.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
-import { currentUsage } from '../core/process-usage.ts';
-import type { ProviderId } from '../core/provider-auth.ts';
 import { resumeCommand } from '../core/runner-cli.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { registeredRunnerId, resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
-import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
 import type { DelegationController } from '../delegation/provision.ts';
-import { delegationFailure } from '../delegation/routes.ts';
-import { DelegationService, type WorkerCleanupFactory } from '../delegation/service.ts';
+import type { CoreSessionController } from '../core/session-controller.ts';
+import { isTaskActor, isTaskActorRouteAllowed } from '../core/task-actor-policy.ts';
+import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import { worktreeDiff } from '../git-worktree.ts';
 import { readHandoff, renderHandoffRecords } from '../handoff.ts';
 import type { Home } from '../home/home.ts';
@@ -57,13 +55,10 @@ import { fallbackProjectWriteError } from '../project-paths.ts';
 import { deriveRunContextEvents, HistoryCursorError, readRunHistoryPage } from '../runs/event-history.ts';
 import { ownPullRequestNumbers } from '../runs/pull-requests.ts';
 import { ARCHIVED_WINDOW } from '../runs/run-index.ts';
-import type { RunRecord } from '../runs/store.ts';
 import { readPublicTaskResult } from '../runs/task-result-builder.ts';
-import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import { resolveAttachmentPathAsync } from '../workflows/attachment-path.ts';
 import { toPastedContent, type PastedContent } from '../workflows/pasted-content.ts';
-import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
@@ -75,8 +70,7 @@ import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, fil
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';
 import type { ProjectContext } from './project-context.ts';
-import { adoptFallbackControl, protectFallbackRun, runArtifactDirectory } from './project-run-files.ts';
-import { continueRunProviders } from './provider-action-gate.ts';
+import { protectFallbackRun, runArtifactDirectory } from './project-run-files.ts';
 import { preparePublishCheckout, runCheckout } from './run-checkout.ts';
 import { runRelationships } from './run-relationships.ts';
 import type {
@@ -91,6 +85,7 @@ import {
   clientRequestOf,
   launchRun,
   modelLockRefusal,
+  normalizeOperatorStartOptions,
   notifyRefusal,
   providerGateRefusal,
   replayedRun,
@@ -99,62 +94,59 @@ import {
 } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 import { holdTaskWait } from './task-wait.ts';
+import { startSupervisedTask } from './task-actor-spawn.ts';
+import {
+  acknowledgeTaskActorResult,
+  cancelTaskActorRun,
+  continueTaskActorRun,
+  destroyWorkerForOperator,
+  getTaskActorDiff,
+  getTaskActorHistoryContext,
+  getTaskActorResult,
+  getTaskActorRun,
+  listTaskActorRuns,
+  listTaskActorSummaries,
+  readTaskSummaryPage,
+  removeTaskActorRun,
+  sendTaskActorMessage,
+  waitTaskActorRuns,
+} from './task-actor-runs.ts';
+import {
+  admitOperatorRemoval,
+  checkOperatorContinueGates,
+  checkOperatorQueuedMessageBounds,
+  createCleanupResolver,
+  FILE_TYPES,
+  foldedLength,
+  handoffEnv,
+  handoffFallbackCommand,
+  IMAGE_TYPES,
+  MAX_FOLDED_TASK_CHARS,
+  MAX_QUEUED_ATTACHMENTS,
+  openHandoffCheckout,
+  removeOperatorWorkspace,
+  requireRunControl,
+  skipFallbackAdoptForTask,
+  taskFailure,
+  UNREADABLE_RUN_ERROR,
+  withLiveUsage,
+  withUsage,
+} from './runs-routes-helpers.ts';
 import type { WorkspaceProjects } from './workspace-projects.ts';
 
-const UNREADABLE_RUN_ERROR = `this run could not be read by this Squawk: its record in runs.db does not fit this version (a newer Squawk may have written it). It is left in the database untouched.`;
-
-const MAX_QUEUED_MESSAGES = 20;
-const MAX_QUEUED_ATTACHMENTS = 8;
-const MAX_FOLDED_TASK_CHARS = 200_000;
-
-const IMAGE_TYPES: Record<string, string> = {
-  img: 'application/octet-stream',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-};
-
-const FILE_TYPES: Record<string, string> = {
-  pdf: 'application/pdf',
-  txt: 'text/plain; charset=utf-8',
-  md: 'text/plain; charset=utf-8',
-};
-
-function foldedLength(task: string, stack: Array<{ text: string }>): number {
-  return [task, ...stack.map((m) => m.text)]
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
-    .join('\n\n').length;
-}
-
-export function withLiveUsage(summary: RunSummary): RunSummary {
-  const usage = currentUsage(summary.id);
-  return usage ? { ...summary, usage } : summary;
-}
-
-function withUsage(run: RunRecord, finishBlocked?: string | null): ApiRun {
-  const usage = currentUsage(run.id);
-  const { sessionId, backend } = latestSession(run);
-  const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
-  return {
-    ...run,
-    ...(usage ? { usage } : {}),
-    ...(command ? { cliResumeCommand: command } : {}),
-    ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
-    ...(finishBlocked !== undefined ? { finishBlocked } : {}),
-  };
-}
+export { withLiveUsage } from './runs-routes-helpers.ts';
 
 export interface RunsRouteDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
   delegation?: DelegationController | undefined;
-  workerCleanup?: WorkerCleanupFactory | undefined;
+  sessionController?: CoreSessionController | undefined;
+  workerCleanup?: TaskCleanupFactory | undefined;
+  conversationsAvailable?: boolean | undefined;
   previewHost?: PreviewHost | undefined;
   capabilities: ServerCapabilitiesFn;
-  modelCatalog: RunnerModelCatalog;
+  modelCatalog: Pick<RunnerModelCatalog, 'get'>;
   providerStatus: ProviderStatusBundle['providerStatus'];
   providerActionError: ProviderStatusBundle['providerActionError'];
   resolveWorkspaceProfile: ResolveWorkspaceProfileFn;
@@ -183,91 +175,63 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     runSearchLabels,
   } = deps;
 
-  const openHandoffCheckout = (c: Context<ProjectApiEnv>, suffix = '') => {
-    const checkout = runCheckout(c.get('project'), c.req.param('id')!, 'open');
-    if ('status' in checkout) return checkout;
-    return !capabilities().localHandoff
-      ? { status: 409 as const, body: { error: `local handoff is disabled — this cockpit runs in hosted mode (CEZ_REMOTE)${suffix}` } }
-      : checkout;
-  };
-
-  const handoffEnv = async (
-    provider: ProviderId,
-    profileId: string | undefined,
-  ): Promise<{ env: Record<string, string> } | { error: string }> => {
-    const resolved = await resolveWorkspaceProfile(provider, profileId);
-    if ('error' in resolved) {
-      return { error: `this session belongs to an account that no longer exists (${profileId})` };
-    }
-    const { profile } = resolved;
-    return { env: profile.isDefault ? {} : profileEnv(provider, profile.path) };
-  };
-
-  const handoffFallbackCommand = (cwd: string, command: string, env: Record<string, string>): string | null => {
-    const prefixed = withEnvPrefix(command, env, process.platform);
-    return prefixed === null ? null : `cd ${shellQuote(cwd)} && ${prefixed}`;
-  };
-
-  const requireRunControl = async (c: Context<ProjectApiEnv>, next: Next) => {
-    const id = c.req.param('id');
-    if (c.req.method === 'GET' || c.req.method === 'HEAD' || id === undefined) return next();
-    const { store, manager } = c.get('project');
-    if (store.claims.runOwnership(id) === 'orphaned') {
-      const stop = c.req.method === 'POST' && c.req.path.endsWith('/cancel');
-      if (await manager.adoptOrphanedRun(id, { stop }) && stop && store.getRun(id)?.status === 'cancelled') c.set('stoppedOnAdoption', true);
-    }
-    const refusal = store.claims.writeRefusal(id);
-    if (!refusal) return next();
-    return c.req.path.endsWith('/worker-destroy')
-      ? c.json({ code: 'incompatible_state' as const, error: refusal }, 409)
-      : c.json({ error: refusal }, 409);
-  };
-
-  const delegationService = deps.delegation?.service ?? new DelegationService(deps.workerCleanup);
-  delegationService.setDiscovery({ models: modelCatalog, providers: providerStatus });
-
-  const admitOperatorRemoval = (project: ProjectApiEnv['Variables']['project'], id: string, deletion: 'worktree' | 'record') => {
-    const checkout = runCheckout(project, id, 'remove', {
-      claim: 'publish', checksActive: true, deletion,
-      nullClaimError: 'worktree cleanup pending — retry after cleanup is confirmed',
-    });
-    if ('status' in checkout) {
-      if (checkout.status === 404 && project.store.isUnreadable(id)) {
-        return { status: 409 as const, body: { error: UNREADABLE_RUN_ERROR } };
-      }
-      return checkout;
-    }
-    return checkout;
-  };
-
-  const removeOperatorWorkspace = (
-    project: ProjectApiEnv['Variables']['project'],
-    id: string,
-    opts: { captureResult: boolean; recordSurvives: boolean; skipRecordUpdate?: boolean },
-  ) => removeTaskWorkspace(project.root, project.store, id, {
-    mode: 'remove',
-    home,
-    stopActive: false,
-    stopScope: true,
-    discardWork: true,
-    allowHeadOffTaskBranch: true,
-    removeBranch: true,
-    previewHost,
-    ...opts,
-  });
+  deps.delegation?.service?.setDiscovery?.({ models: modelCatalog, providers: providerStatus });
+  const resolveCleanup = createCleanupResolver(deps.sessionController, deps.workerCleanup);
 
   return new Hono<ProjectApiEnv>()
+    .use('*', async (c, next) => {
+      if (isTaskActor(c.get('actor')) && !isTaskActorRouteAllowed(c.req.method, c.req.path)) {
+        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+      }
+      return next();
+    })
     .post('/runs/wait', jsonZodValidator(taskWaitHttpRequestSchema), async (c) => {
-      const { store, manager } = c.get('project');
-      const result = await holdTaskWait(store, (id) => manager.isActive(id), c.req.valid('json'), c.req.raw.signal);
+      const project = c.get('project');
+      const body = c.req.valid('json');
+      if (isTaskActor(c.get('actor'))) {
+        try {
+          let raw: Record<string, unknown> = {};
+          try { raw = JSON.parse(await c.req.text()) as Record<string, unknown>; } catch { /* validated already */ }
+          const explicitFor = Object.prototype.hasOwnProperty.call(raw, 'for');
+          const timeoutSeconds = Object.prototype.hasOwnProperty.call(raw, 'timeoutSeconds') ? body.timeoutSeconds : 600;
+          const result = await waitTaskActorRuns(
+            project,
+            c.get('caller')!,
+            { ...body, timeoutSeconds },
+            explicitFor,
+            c.req.raw.signal,
+            deps.conversationsAvailable ?? true,
+          );
+          return result.status === 200 ? c.json(result.body, 200) : c.json(result.body, 503);
+        } catch (error) { return taskFailure(c, error); }
+      }
+      if (body.for.includes('message')) {
+        return c.json({ error: 'for: Invalid option: expected one of "attention"|"settled"' }, 400);
+      }
+      if (body.timeoutSeconds > TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS) {
+        return c.json({ error: `timeoutSeconds: Too big: expected number to be <=${TASK_WAIT_HTTP_MAX_TIMEOUT_SECONDS}` }, 400);
+      }
+      const result = await holdTaskWait(project.store, (id) => project.manager.isActive(id), body, c.req.raw.signal);
       return result.ok ? c.json(result.response, 200) : c.json({ error: result.error }, 503);
     })
-    .use('/runs/:id', adoptFallbackControl, requireRunControl)
-    .use('/runs/:id/*', adoptFallbackControl, requireRunControl)
-    .get('/runs', (c) => c.json(c.get('project').store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run))))
+    .use('/runs/:id', skipFallbackAdoptForTask, requireRunControl)
+    .use('/runs/:id/*', skipFallbackAdoptForTask, requireRunControl)
+    .get('/runs', (c) => {
+      const project = c.get('project');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => withUsage(run))); }
+        catch (error) { return taskFailure(c, error); }
+      }
+      return c.json(project.store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run)));
+    })
     .get('/run-summaries', queryZodValidator(runSummariesQuerySchema), (c) => {
+      const project = c.get('project');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.json(listTaskActorSummaries(project, c.get('caller')!, withLiveUsage)); }
+        catch (error) { return taskFailure(c, error); }
+      }
       const archivedWindow = c.req.valid('query').archived === 'recent' ? ARCHIVED_WINDOW : undefined;
-      return c.json(c.get('project').store.queries.listRunSummaries({ archivedWindow }).runs.map(withLiveUsage));
+      return c.json(project.store.queries.listRunSummaries({ archivedWindow }).runs.map(withLiveUsage));
     })
     .get('/run-summaries/archived', queryZodValidator(archivedRunsQuerySchema), (c) => {
       const { before, limit, q } = c.req.valid('query');
@@ -291,11 +255,10 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
     .post('/runs/:id/worker-destroy', queryZodValidator(workerEmptyRequestSchema, { code: 'invalid_input', message: 'Invalid cleanup query' }), paramZodValidator(runIdParamSchema, { code: 'invalid_input', message: 'Invalid worker ID' }), jsonZodValidator(workerDestroyRequestSchema, { absent: {}, malformed: null, code: 'invalid_input', message: 'Invalid cleanup input' }), async c => {
       const project = c.get('project');
-      delegationService.registerProject(project);
       try {
-        const result = await delegationService.destroyForHuman(project.id, c.req.valid('param').id, c.req.valid('json'));
-        return result.state === 'incomplete' ? c.json(result, 409) : c.json(result, 200);
-      } catch (error) { const failure = delegationFailure(error); return c.json(failure.body, failure.status); }
+        const result = await destroyWorkerForOperator(project, c.req.valid('param').id, c.req.valid('json'), resolveCleanup(c, project));
+        return result.status === 200 ? c.json(result.body, 200) : c.json(result.body, 409);
+      } catch (error) { return taskFailure(c, error); }
     })
     .post('/runs/archive-finished', jsonZodValidator(archiveFinishedRequestSchema, { absent: {}, malformed: null }), (c) =>
       c.json(c.get('project').store.archive.archiveFinished(c.req.valid('json').scope, c.req.valid('json').automation)))
@@ -346,8 +309,18 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     .post('/runs', jsonZodValidator(createRunInputSchema, { runners: { ids: ['runner', 'steps.*.runner'] } }), async (c) => {
-      const { id: projectId, root: repoRoot, manager, store } = c.get('project');
-      const body = c.req.valid('json');
+      const project = c.get('project');
+      const parsedBody = c.req.valid('json');
+      if (isTaskActor(c.get('actor'))) {
+        try {
+          const started = await startSupervisedTask(project, c.get('caller')!, parsedBody, { models: modelCatalog, providers: providerStatus }, await c.req.text());
+          return started.status === 200 ? c.json(started.run, 200) : c.json(started.run, 201);
+        } catch (error) { return taskFailure(c, error); }
+      }
+      const normalized = normalizeOperatorStartOptions(parsedBody);
+      if ('error' in normalized) return c.json({ error: normalized.error }, normalized.status);
+      const body = normalized.body;
+      const { id: projectId, root: repoRoot, manager, store } = project;
       const clientRequest = clientRequestOf(body);
       if (clientRequest) {
         const replay = replayedRun(store.queries, clientRequest);
@@ -372,8 +345,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     .get('/runs/:id', (c) => {
-      const { store, manager } = c.get('project');
+      const project = c.get('project');
       const id = c.req.param('id');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.json(getTaskActorRun(project, c.get('caller')!, id, withUsage)); }
+        catch (error) { return taskFailure(c, error); }
+      }
+      const { store, manager } = project;
       const run = store.getRun(id);
       if (run) return c.json(withUsage(run, manager.finishBlockedReason(run.id) ?? null));
       return c.json({ error: store.isUnreadable(id) ? UNREADABLE_RUN_ERROR : 'not found' }, 404);
@@ -402,8 +380,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       '/runs/:id/history-context',
       paramZodValidator(runIdParamSchema),
       async (c) => {
-        const { store } = c.get('project');
+        const project = c.get('project');
         const { id } = c.req.valid('param');
+        if (isTaskActor(c.get('actor'))) {
+          try { return c.json(await getTaskActorHistoryContext(project, c.get('caller')!, id)); }
+          catch (error) { return taskFailure(c, error); }
+        }
+        const { store } = project;
         if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
         return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id));
       },
@@ -441,8 +424,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     .post('/runs/:id/cancel', (c) => {
-      const { store, manager } = c.get('project');
+      const project = c.get('project');
       const id = c.req.param('id');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.json(cancelTaskActorRun(project, c.get('caller')!, id)); }
+        catch (error) { return taskFailure(c, error); }
+      }
+      const { store, manager } = project;
       if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
       const cancelled = manager.cancel(id) || c.get('stoppedOnAdoption') === true;
       return c.json({ cancelled });
@@ -460,16 +448,23 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     .post('/runs/:id/messages', jsonZodValidator(messageSchema), async (c) => {
-      const { store, manager } = c.get('project');
+      const project = c.get('project');
       const id = c.req.param('id');
+      const parsed = { data: c.req.valid('json') };
+      if (isTaskActor(c.get('actor'))) {
+        try {
+          const sent = sendTaskActorMessage(project, c.get('caller')!, id, parsed.data);
+          return sent.status === 200 ? c.json(sent.body, 200) : c.json(sent.body, 409);
+        } catch (error) { return taskFailure(c, error); }
+      }
+      const { store, manager } = project;
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
-      const parsed = { data: c.req.valid('json') };
       if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
         return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
       }
       if (run.status !== 'queued') {
-        const blocked = await providerActionError([resolveRunnerId(providerForActiveRun(run))], { repoRoot: c.get('project').root, run, live: true });
+        const blocked = await providerActionError([resolveRunnerId(providerForActiveRun(run))], { repoRoot: project.root, run, live: true });
         if (blocked) return c.json({ error: blocked }, 409);
       }
       if (parsed.data.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== parsed.data.askSeq) {
@@ -483,28 +478,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       // An answer bound to an ask is never stacked or deferred behind other input: the client
       // answers through Continue with the same askSeq (hearsay-tools/squawk#4779).
       if (parsed.data.askSeq !== undefined) return c.json({ error: 'session closed' }, 409);
-
-      const currentRun = store.getRun(id);
-      const stack = currentRun?.queuedMessages ?? [];
-      if (currentRun?.status === 'queued') {
-        if (stack.length >= MAX_QUEUED_MESSAGES) {
-          return c.json({ error: `too many queued messages — ${MAX_QUEUED_MESSAGES} message limit` }, 400);
-        }
-        const stackedImages = stack.reduce((n, m) => n + (m.images?.length ?? 0), 0);
-        if (stackedImages + parsed.data.images.length > MAX_QUEUED_ATTACHMENTS) {
-          return c.json({ error: `too many queued attachments — ${MAX_QUEUED_ATTACHMENTS} attachment limit across the stack` }, 400);
-        }
-        const prospective = foldedLength(currentRun.task, [...stack, { text: parsed.data.text }]);
-        if (prospective > MAX_FOLDED_TASK_CHARS) {
-          return c.json(
-            {
-              error: `prompt too long — ${MAX_FOLDED_TASK_CHARS} character limit across the task and its queued messages (would be ${prospective})`,
-            },
-            400,
-          );
-        }
-      }
-
+      const boundError = checkOperatorQueuedMessageBounds(store.getRun(id), parsed.data);
+      if (boundError) return c.json({ error: boundError }, 400);
       const queued = manager.enqueueMessage(id, content);
       if (queued) return c.json({ queued: true, message: queued });
       if (manager.deferMessage(id, content)) return c.json({ deferred: true });
@@ -575,37 +550,23 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
 
     .post('/runs/:id/continue', jsonZodValidator(continueSchema, { absent: ({}), runners: { ids: ['runner'] } }), async (c) => {
-      const { root: repoRoot, store, manager } = c.get('project');
+      const project = c.get('project');
       const id = c.req.param('id');
+      const body = c.req.valid('json');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.json(continueTaskActorRun(project, c.get('caller')!, id, body, home)); }
+        catch (error) { return taskFailure(c, error); }
+      }
+      const { store, manager } = project;
       const run = store.getRun(id);
       if (!run) return c.json({ error: 'not found' }, 404);
-      const body = c.req.valid('json');
-      if (body.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== body.askSeq) {
-        return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
-      }
-      if (
-        agentModelsLocked(repoRoot, process.env, home) &&
-        (body.model?.trim() || body.effort?.trim())
-      ) {
-        return c.json({ error: AGENT_MODELS_LOCKED_ERROR }, 409);
-      }
-      if (run.removedRunner !== undefined && body.runner === undefined) {
-        return c.json({ error: removedRunnerMessage(run.removedRunner) }, 409);
-      }
-      const untouched = isUntouchedCancelledRun(run);
-      const { original: originalProvider, target: provider, required } = await continueRunProviders(
-        run, body.runner, untouched, async () => (await loadConfig(repoRoot, home)).defaultRunner,
-      );
-      const blocked = await providerActionError(required, { repoRoot, run, untouched, runners: { original: originalProvider, target: provider } });
-      if (blocked) return c.json({ error: blocked }, 409);
-      if (body.askSeq !== undefined && pendingHumanAskSeq(store.transcriptFacts, id) !== body.askSeq) {
-        return c.json({ code: 'stale_question' as const, error: 'Question is no longer open' }, 409);
-      }
+      const gate = await checkOperatorContinueGates(project, run, body, home, providerActionError);
+      if ('status' in gate) return c.json(gate.body, gate.status);
       const result = manager.continueRun(id, {
         text: body.text,
         images: body.images?.map(toPastedContent),
-        runner: untouched || body.runner !== undefined ? provider : undefined,
-        ...(untouched ? { originalRunner: originalProvider } : {}),
+        runner: gate.untouched || body.runner !== undefined ? gate.target : undefined,
+        ...(gate.untouched ? { originalRunner: gate.original } : {}),
         model: body.model,
         effort: body.effort,
       });
@@ -615,7 +576,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
 
     .post('/runs/:id/open-in-cli', async (c) => {
       const project = c.get('project');
-      const checkout = openHandoffCheckout(c, '; resume the session from a machine that has the checkout');
+      const checkout = openHandoffCheckout(c, capabilities, '; resume the session from a machine that has the checkout');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       if (checkout.run.removedRunner !== undefined) return c.json({ error: removedRunnerMessage(checkout.run.removedRunner) }, 409);
       const { sessionId, backend: savedBackend, profileId } = latestSession(checkout.run), backend = resolveRunnerId(savedBackend);
@@ -629,7 +590,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const refusal = fallbackProjectWriteError(cwd);
       if (refusal) return c.json({ error: refusal }, 409);
       const account = resume
-        ? { command: resume, ...await handoffEnv(backend, profileId) }
+        ? { command: resume, ...await handoffEnv(resolveWorkspaceProfile, backend, profileId) }
         : await freshCliHandoff(backend, project.root, home);
       if ('error' in account) return c.json({ error: account.error }, 409);
       const { command } = account;
@@ -646,7 +607,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
 
     .post('/runs/:id/open-in', jsonZodValidator(openInSchema), async (c) => {
       const project = c.get('project');
-      const checkout = openHandoffCheckout(c);
+      const checkout = openHandoffCheckout(c, capabilities);
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { target, path: relPath } = c.req.valid('json');
       const dir = checkout.directory();
@@ -660,7 +621,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (cliRunner) {
         return openRunCli(c, checkout.run, cliRunner, dir, project.root, {
           home,
-          providerActionError, resumeCommand, handoffEnv, handoffFallbackCommand, openTerminal,
+          providerActionError, resumeCommand, handoffEnv: (p, id) => handoffEnv(resolveWorkspaceProfile, p, id), handoffFallbackCommand, openTerminal,
         }, checkout);
       }
       return openRunApp(c, target, dir, openApp);
@@ -704,15 +665,20 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       paramZodValidator(taskResultParamsSchema),
       queryZodValidator(taskResultQuerySchema),
       async (c) => {
-        const { root: repoRoot, store, manager } = c.get('project');
+        const project = c.get('project');
         const { id } = c.req.valid('param');
+        const query = c.req.valid('query');
+        if (isTaskActor(c.get('actor'))) {
+          try { return c.json(await getTaskActorResult(project, c.get('caller')!, id, query)); }
+          catch (error) { return taskFailure(c, error); }
+        }
+        const { root: repoRoot, store, manager } = project;
         const run = store.getRun(id);
         if (!run) {
           return store.isUnreadable(id)
             ? c.json({ error: UNREADABLE_RUN_ERROR }, 409)
             : c.json({ error: 'not found' }, 404);
         }
-        const query = c.req.valid('query');
         const includeDiff = query.includeDiff === '1';
         const result = await readPublicTaskResult(repoRoot, store, run, {
           isActive: manager.isActive(id) || store.claims.runOwnership(id) === 'foreign',
@@ -723,8 +689,38 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       },
     )
 
+    .post('/runs/:id/result/acknowledge', paramZodValidator(taskResultParamsSchema), async (c) => {
+      if (!isTaskActor(c.get('actor'))) {
+        return c.json({ code: 'denied_scope' as const, error: 'Worker scope denied' }, 403);
+      }
+      try {
+        return c.json(await acknowledgeTaskActorResult(c.get('project'), c.get('caller')!, c.req.valid('param').id), 200);
+      } catch (error) { return taskFailure(c, error); }
+    })
+
+    .get(
+      '/runs/:id/summary',
+      paramZodValidator(taskResultParamsSchema),
+      queryZodValidator(taskSummaryQuerySchema),
+      async (c) => {
+        const project = c.get('project');
+        const { id } = c.req.valid('param');
+        const query = c.req.valid('query');
+        try {
+          const result = await readTaskSummaryPage(project, id, query, isTaskActor(c.get('actor')) ? c.get('caller') : undefined);
+          return result.status === 200 ? c.json(result.body, 200) : c.json(result.body, result.status);
+        } catch (error) { return taskFailure(c, error); }
+      },
+    )
+
     .get('/runs/:id/diff', async (c) => {
-      const checkout = runCheckout(c.get('project'), c.req.param('id'), 'read', { directory: 'existing-worktree' });
+      const project = c.get('project');
+      const id = c.req.param('id');
+      if (isTaskActor(c.get('actor'))) {
+        try { return c.text(await getTaskActorDiff(project, c.get('caller')!, id)); }
+        catch (error) { return taskFailure(c, error); }
+      }
+      const checkout = runCheckout(project, id, 'read', { directory: 'existing-worktree' });
       if ('body' in checkout) return c.json(checkout.body, checkout.status);
       if (!checkout.directory) return c.text('(no worktree — this task ran directly in the repo working tree)');
       const result = await worktreeDiff(checkout.directory, checkout.run.baseBranch ?? 'HEAD', undefined, checkout.beforeLiveIndex);
@@ -948,7 +944,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { release } = checkout;
       try {
-        const outcome = await removeOperatorWorkspace(project, id, { captureResult: true, recordSurvives: true });
+        const outcome = await removeOperatorWorkspace(project, id, home, previewHost, { captureResult: true, recordSurvives: true });
         if (outcome.state !== 'complete') {
           return c.json({ error: outcome.error ?? 'the worktree directory could not be removed' }, 409);
         }
@@ -956,29 +952,48 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       } finally { release(); }
     })
 
-    .delete('/runs/:id', protectFallbackRun('record'), async (c) => {
+    .delete('/runs/:id', queryZodValidator(deleteRunQuerySchema), async (c) => {
       const project = c.get('project');
       const id = c.req.param('id');
+      const rawDiscard = c.req.valid('query').discardWork;
+      const discardParam = rawDiscard === undefined ? undefined : rawDiscard === '1' || rawDiscard === 'true';
+      if (isTaskActor(c.get('actor'))) {
+        try {
+          const removed = await removeTaskActorRun(project, c.get('caller')!, id, discardParam ?? false, resolveCleanup(c, project));
+          return removed.status === 200 ? c.json(removed.body, 200) : c.json(removed.body, 409);
+        } catch (error) { return taskFailure(c, error); }
+      }
+      const fallbackError = project.store.retention.fallbackDeleteError(id, 'record');
+      if (fallbackError) return c.json({ error: fallbackError }, 409);
       const checkout = admitOperatorRemoval(project, id, 'record');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { run, release } = checkout;
       try {
         let teardownWarning: string | undefined;
+        let removedWorktree = false;
         if (run.delegation?.role !== 'worker') {
-          const outcome = await removeOperatorWorkspace(project, id, {
-            captureResult: false, recordSurvives: false, skipRecordUpdate: true,
+          const outcome = await removeOperatorWorkspace(project, id, home, previewHost, {
+            captureResult: false, recordSurvives: false, skipRecordUpdate: true, discardWork: discardParam ?? true,
           });
           if (outcome.state !== 'complete') {
             return c.json({ error: outcome.error ?? 'worktree cleanup incomplete — retry deletion' }, 409);
           }
           teardownWarning = outcome.teardownWarning;
+          removedWorktree = Boolean(run.worktreePath) || run.workspace?.kind === 'owned';
         }
         if (supervisorIdOf(run) !== undefined) project.manager.retirePendingQuestionNotice?.(id);
         if (!project.store.retention.deleteRun(id)) {
           return c.json({ error: 'history cleanup incomplete — retry deletion' }, 409);
         }
         await deletePlainWorkspaceReceipts(project.root, run);
-        return c.json({ deleted: true as const, ...(teardownWarning ? { teardownWarning } : {}) });
+        const body: TaskRemoveResult = {
+          id,
+          state: 'complete',
+          removedWorktree,
+          removedHistory: true,
+          ...(teardownWarning ? { teardownWarning } : {}),
+        };
+        return c.json(body, 200);
       } finally { release(); }
     });
 }
