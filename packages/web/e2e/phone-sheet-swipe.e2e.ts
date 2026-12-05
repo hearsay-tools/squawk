@@ -31,7 +31,9 @@ type Box = { top: number; bottom: number; height: number; cx: number }
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-sheet-swipe-'))
-  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' })
+  // No ambient GIT_* (a hook or `rebase --exec` sets GIT_DIR): setup writes only to the fixture.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { env, stdio: 'ignore' })
   git('init', '-q', '-b', 'main')
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
   mkdirSync(join(root, '.ai/cezar'), { recursive: true })
