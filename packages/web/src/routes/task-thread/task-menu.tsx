@@ -107,7 +107,13 @@ function visibleGroups(groups: readonly TaskMenuGroup[]): TaskMenuGroup[] {
   return groups.filter((group) => group.length > 0)
 }
 
-const itemAttributes = (item: TaskMenuItem) => ({ 'data-action': item.key, 'data-variant': item.destructive ? 'destructive' : 'default' })
+/** A row's name is its label; a row with a note at its end names both, with a comma between
+ *  them, since the two spans have no space for a screen reader to read. */
+const itemAttributes = (item: TaskMenuItem, label = item.label) => ({
+  'data-action': item.key,
+  'data-variant': item.destructive ? 'destructive' : 'default',
+  'aria-label': item.meta ? `${label}, ${item.meta}` : undefined,
+})
 
 function ItemMeta({ item }: { item: TaskMenuItem }) {
   return item.meta ? (
@@ -204,7 +210,7 @@ function DesktopMenu({ groups, triggerRef, open, setOpen, select, onCloseAutoFoc
             {group.map((item) => (
               <DropdownMenuItem
                 key={item.key}
-                {...itemAttributes(item)}
+                {...itemAttributes(item, item.opensSettings ? `${item.label}…` : item.label)}
                 variant={item.destructive ? 'destructive' : 'default'}
                 disabled={item.disabled === true}
                 onSelect={() => (item.opensSettings ? onOpenSettings() : select(item))}

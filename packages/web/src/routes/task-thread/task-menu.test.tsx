@@ -127,6 +127,8 @@ describe('the task menu at desktop width', () => {
     render(<Harness desktop groups={groups} task={run({ autoMergePr: true })} />)
     const row = openDesktop().getByRole('menuitem', { name: /Task settings/ })
     expect(row.querySelector('[data-slot="task-menu-meta"]')?.textContent).toBe('Auto-merge on')
+    // The name keeps the label and the note apart.
+    expect(row.getAttribute('aria-label')).toBe('Task settings…, Auto-merge on')
   })
 
   it('opens the settings in a dialog, saves a switch, and returns focus to the menu button', async () => {
