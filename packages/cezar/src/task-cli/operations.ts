@@ -485,8 +485,8 @@ function parseUnifiedDiffSection(lines: readonly string[]): DiffStatFile {
       else if (line.startsWith('--- ') && line !== '--- /dev/null' && status === 'D') path = stripDiffPrefix(line.slice(4), 'a/');
       continue;
     }
-    if (line.startsWith('+') && !line.startsWith('+++')) adds += 1;
-    else if (line.startsWith('-') && !line.startsWith('---')) dels += 1;
+    if (line.startsWith('+')) adds += 1;
+    else if (line.startsWith('-')) dels += 1;
   }
   return { path, status, adds, dels };
 }
@@ -585,9 +585,11 @@ export async function getTaskResult(cockpit: Cockpit, input: GetTaskResultInput)
   const ack = await acknowledgeTaskResult(cockpit, input.id, input.signal);
   if (!input.includeDiff) return ack.result;
   const withDiff = await fetchTaskResult(cockpit, input);
-  return withDiff.revision === ack.result.revision && withDiff.status === ack.result.status
-    ? withDiff
-    : ack.result;
+  const sameObservation = withDiff.revision === ack.result.revision
+    && withDiff.status === ack.result.status
+    && withDiff.settled === ack.result.settled
+    && withDiff.outcome === ack.result.outcome;
+  return sameObservation ? { ...ack.result, diff: withDiff.diff } : ack.result;
 }
 
 export interface GetTaskSummaryInput {

@@ -825,13 +825,13 @@ describe('cez task', () => {
       const page1 = taskSummaryPageSchema.parse(await getTaskSummary(sessionCockpit, { id: ownedId, offset: 1, limit: 2 }));
       expect(page1).toMatchObject({ taskId: ownedId, text: 'line1\nline2', nextOffset: 3 });
 
-      // Task-actor diff --stat summarizes /diff without calling /changes, and denies unrelated runs.
-      writeFileSync(join(ws.path, 'uncommitted.txt'), 'keep me\nsecond line\n');
+      // Task-actor diff --stat summarizes /diff without calling /changes (including ++/-- content lines), and denies unrelated runs.
+      writeFileSync(join(ws.path, 'uncommitted.txt'), 'keep me\n++plus\n---sep\n');
       expect(await runInSession(['diff', ownedId, '--stat'])).toBe(0);
       expect(lastSession()).toMatchObject({
         id: ownedId,
-        stat: '1 file changed, 2 insertions(+)',
-        files: [{ path: 'uncommitted.txt', status: 'A', adds: 2, dels: 0 }],
+        stat: '1 file changed, 3 insertions(+)',
+        files: [{ path: 'uncommitted.txt', status: 'A', adds: 3, dels: 0 }],
       });
       expect(await runInSession(['diff', unrelated.id, '--stat'])).toBe(2);
       expect(lastSession()).toMatchObject({ code: 'denied_scope', status: 403 });
@@ -923,41 +923,54 @@ describe('cez task', () => {
       expect(session.store.getRun(session.parent.id)?.workerAcknowledgements?.some((a) => a.workerId === childId)).toBe(true);
     });
 
-    it('task-actor getTaskResult returns the exact acknowledged snapshot without returning an unacknowledged revision', async () => {
+    it('task-actor getTaskResult returns the exact acknowledged snapshot without returning an unacknowledged revision or settlement', async () => {
       const taskId = randomUUID();
-      const baseResult = (revision: number, text: string): TaskResult => ({
+      const baseResult = (
+        revision: number,
+        text: string,
+        overrides: Partial<Pick<TaskResult, 'status' | 'settled' | 'partial' | 'diff'>> = {},
+      ): TaskResult => ({
         taskId,
         revision,
         observedAt: new Date().toISOString(),
         source: 'live',
-        status: RUN_STATUS.done,
+        status: overrides.status ?? RUN_STATUS.done,
         outcome: 'completed',
         lastExecutionOutcome: 'completed',
-        settled: true,
-        partial: false,
+        settled: overrides.settled ?? true,
+        partial: overrides.partial ?? false,
         workspace: { kind: 'shared', state: 'available' },
         cleanup: 'retained',
         summary: { state: 'available', text, source: 'assistant', seq: revision + 1, truncated: false, totalLines: 1 },
         head: { state: 'unavailable', reason: 'unverified' },
-        diff: { state: 'unavailable', reason: 'unsupported' },
+        diff: overrides.diff ?? { state: 'unavailable', reason: 'unsupported' },
         artifacts: { state: 'available', items: [], truncated: false },
       });
       const calls: string[] = [];
+      let scenario: 'rev-mismatch' | 'same-rev-settled' | 'same-rev-match' = 'rev-mismatch';
       const mockFetch = (async (url: string | URL | Request, init?: RequestInit) => {
         const method = init?.method ?? 'GET';
         const href = String(url);
         calls.push(`${method} ${new URL(href).pathname}${new URL(href).search}`);
         if (method === 'POST' && href.endsWith('/result/acknowledge')) {
+          const result = scenario === 'same-rev-settled'
+            ? baseResult(0, 'unsettled rev 0', { status: RUN_STATUS.review, settled: false, partial: true })
+            : baseResult(2, 'acknowledged rev 2');
           return new Response(JSON.stringify({
             taskId,
-            revision: 2,
-            acknowledged: true,
+            revision: result.revision,
+            acknowledged: result.settled,
             observedAt: new Date().toISOString(),
-            result: baseResult(2, 'acknowledged rev 2'),
+            result,
           }), { status: 200, headers: { 'content-type': 'application/json' } });
         }
         if (method === 'GET' && href.includes('/result?includeDiff=1')) {
-          return new Response(JSON.stringify(baseResult(3, 'newer unacknowledged rev 3')), {
+          const result = scenario === 'same-rev-settled'
+            ? baseResult(0, 'settled unacked rev 0', { status: RUN_STATUS.review, settled: true, partial: false })
+            : scenario === 'same-rev-match'
+              ? baseResult(2, 'acknowledged rev 2', { diff: { state: 'available', bytes: 4, truncated: false, patch: '+ok\n', patchTruncated: false } })
+              : baseResult(3, 'newer unacknowledged rev 3');
+          return new Response(JSON.stringify(result), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           });
@@ -971,12 +984,20 @@ describe('cez task', () => {
       expect(calls).toEqual([`POST /api/v1/runs/${taskId}/result/acknowledge`]);
 
       calls.length = 0;
-      const withDiff = await getTaskResult(cockpit, { id: taskId, includeDiff: true });
-      expect(withDiff.revision).toBe(2);
+      const revMismatch = await getTaskResult(cockpit, { id: taskId, includeDiff: true });
+      expect(revMismatch.revision).toBe(2);
       expect(calls).toEqual([
         `POST /api/v1/runs/${taskId}/result/acknowledge`,
         `GET /api/v1/runs/${taskId}/result?includeDiff=1`,
       ]);
+
+      scenario = 'same-rev-settled';
+      const sameRevSettled = await getTaskResult(cockpit, { id: taskId, includeDiff: true });
+      expect(sameRevSettled).toMatchObject({ revision: 0, status: RUN_STATUS.review, settled: false });
+
+      scenario = 'same-rev-match';
+      const matched = await getTaskResult(cockpit, { id: taskId, includeDiff: true });
+      expect(matched).toMatchObject({ revision: 2, settled: true, diff: { state: 'available', patch: '+ok\n' } });
     });
   });
 });
