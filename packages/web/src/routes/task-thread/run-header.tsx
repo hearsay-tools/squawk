@@ -377,7 +377,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
       data-overflow-end={overflowEnd || undefined}
       data-scrolls={scrolls || undefined}
       className={cn(
-        'flex flex-nowrap items-end gap-1 border-b border-border md:mt-5 [&>*]:shrink-0 max-md:gap-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
+        'relative flex flex-nowrap items-end gap-1 border-b border-border md:mt-5 [&>*]:shrink-0 max-md:gap-0 max-md:[&>a]:min-h-tap max-md:[&>a]:px-2 max-md:[&>a]:text-[13.5px]',
         ROW_SCROLL,
         phoneBar ? 'mt-0' : 'mt-3',
       )}
