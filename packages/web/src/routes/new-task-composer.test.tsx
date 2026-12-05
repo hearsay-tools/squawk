@@ -7,6 +7,8 @@ import { resetToasts } from '@/components/ui/toaster'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { readDraft, resetDraft, writeDraft } from './new-task-draft'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { hostStorageKey } from '@/lib/host-storage'
+import { RUNNER_PILL_SHOWN_STORAGE_KEY } from '@/lib/runner-pill-shown'
 
 beforeAll(() => {
   // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
@@ -15,6 +17,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetDraft()
+  // Each test starts as a first visit: no remembered runner pill (hearsay-tools/squawk#4944).
+  localStorage.removeItem(hostStorageKey(RUNNER_PILL_SHOWN_STORAGE_KEY))
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -919,6 +923,33 @@ describe('provider authentication gate', () => {
     expect(slots()).toEqual(pending)
     expect(group().getAttribute('aria-busy')).toBeNull()
     expect(document.querySelector<HTMLButtonElement>('[data-slot="runner-pill"]')?.disabled).toBe(false)
+  })
+
+  it('remembers a single-runner host, so the next pending load holds no runner slot', async () => {
+    const slots = () => [...document.querySelectorAll<HTMLElement>('[data-slot="agent-options"] [data-slot$="-pill"]')]
+      .map((pill) => pill.dataset.slot)
+    // First visit: nothing is known, so the slot is held, then left when the host has no choice.
+    const first = deferredJson<ProviderStatusResponse>()
+    serve({ providerStatus: first.fetch })
+    renderNewTask()
+    await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
+    expect(slots()).toContain('runner-pill')
+    act(() => first.release(PROVIDERS_NONE_MISSING))
+    await pillReady()
+    expect(slots()).not.toContain('runner-pill')
+    const settled = slots()
+    cleanup()
+
+    // Next visit on the same host: the pending composer already has the settled layout.
+    const second = deferredJson<ProviderStatusResponse>()
+    serve({ providerStatus: second.fetch })
+    renderNewTask()
+    await waitFor(() => expect(sourcePill().textContent).toContain('Skill'))
+    expect(textarea().disabled).toBe(true)
+    expect(slots()).toEqual(settled)
+    act(() => second.release(PROVIDERS_NONE_MISSING))
+    await pillReady()
+    expect(slots()).toEqual(settled)
   })
 
   it('disables Start and Plan and links to project-aware provider settings when none connect', async () => {
