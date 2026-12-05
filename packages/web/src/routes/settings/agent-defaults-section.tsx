@@ -40,7 +40,7 @@ import { SavedCue, useSavedCue } from './save-cue'
 import { useSettingsDraft } from './settings-save-bar'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 import { agentCardPath, GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
-import { SettingsField } from './settings-field'
+import { SETTINGS_GRID_CLASS, SettingsField } from './settings-field'
 import { cn } from '@/lib/utils'
 
 /**
@@ -517,14 +517,15 @@ function RunnersNotSetUp({ entries }: { entries: { runner: RunnerEntry; state: R
 
 function OptionRow({ title, hint, saved, children }: { title: string; hint: string; saved: boolean; children: ReactNode }) {
   return (
-    <section className="settings-option-row">
+    <section className={cn('settings-option-row flex flex-col gap-3', SETTINGS_GRID_CLASS)}>
       <div>
         <h3>{title}</h3>
         <p className="text-[13px] text-muted-foreground">
           {hint} <SavedCue saved={saved} />
         </p>
       </div>
-      {children}
+      {/* A flex cell, so a fit-width select keeps its own width instead of filling the column. */}
+      <div className="flex min-w-0 items-start">{children}</div>
     </section>
   )
 }

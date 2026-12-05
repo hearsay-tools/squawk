@@ -130,6 +130,29 @@ describe('Reports shelf', () => {
     expect(document.querySelector('[data-slot="page-shell-sparse-footer"]')?.textContent).toContain('1 published report')
   })
 
+  it('names the side-by-side preview in the sparse footer only when the pane fits', () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 372, height: 600, top: 0, left: 0, bottom: 600, right: 372, x: 0, y: 0, toJSON: () => ({}),
+    })
+    try {
+      mocks.useReports.mockReturnValue(result({
+        data: {
+          pages: [{
+            reports: [{ id: 'r1', runId: 'source', title: 'Audit', name: 'audit.html', taskTitle: 'Audit task', createdAt: SAMPLE_CREATED_AT }],
+            total: 1,
+            nextCursor: null,
+          }],
+        },
+      }))
+      mount('/p/shop/reports')
+      const footer = () => document.querySelector('[data-slot="page-shell-sparse-footer"]')?.textContent ?? ''
+      expect(footer()).toContain('Select a report to open full screen.')
+      expect(footer()).not.toContain('preview')
+    } finally {
+      rectSpy.mockRestore()
+    }
+  })
+
   it('opens the report tab from the preview pane (hearsay-tools/squawk#4744)', async () => {
     mocks.useReports.mockReturnValue(result({
       data: {

@@ -1,6 +1,7 @@
-/* Question view pinned card layout: matches Session's thread-dock so the context above
- * keeps reading room while open, header and footer stay pinned while options scroll inside,
- * and narrow phones (<= 359px) keep compact headers and footers on one row. */
+/* Question view card layout: from 768px it matches Session's thread-dock, so the context above
+ * keeps reading room while open, and header and footer stay pinned while options scroll inside.
+ * Below 768px the view scrolls as one page, card footer included, and narrow phones (<= 359px)
+ * keep compact headers and footers on one row. */
 
 [data-slot='question-view-card'] {
   container: question-card-dock / inline-size;
@@ -38,16 +39,29 @@
 }
 
 @media (max-width: 767px) {
-  [data-slot='question-view-card'][data-has-context='true'] {
-    max-block-size: min(100%, max(220px, min(70%, calc(100% - 96px))));
+  /* On a phone the view scrolls as one page (hearsay-tools/squawk#4933): the context, then the whole
+   * card with its footer at its end, so every option and its description is reachable by the page
+   * scroll and nothing pinned covers an option. */
+  [data-slot='question-view'] {
+    overflow-y: auto;
+    overscroll-behavior-block: contain;
   }
 
-  /* The options scroll above the pinned footer (hearsay-tools/squawk#4912): the line at the scroll
-   * edge fades out before the footer divider, as the context's edge does, and the bottom padding
-   * is as tall as the fade, so the last option ends fully above it. */
+  [data-slot='question-view-context'] {
+    flex: none;
+    overflow: visible;
+    padding-block-end: 0.75rem;
+    mask-image: none;
+  }
+
+  [data-slot='question-view-card'],
+  [data-slot='question-view-card'][data-has-context='true'] {
+    max-block-size: none;
+    overflow: visible;
+  }
+
   [data-slot='question-view-card'] [data-slot='ask-body'] {
-    padding-block-end: 1.75rem;
-    mask-image: linear-gradient(to bottom, black calc(100% - 1.75rem), transparent calc(100% - 0.5rem));
+    overflow: visible;
   }
 
   @container question-card-dock (max-width: 359px) {

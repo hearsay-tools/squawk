@@ -197,24 +197,37 @@ describe('useComposerDraft (hearsay-tools/squawk#4730)', () => {
   })
 })
 
-// hearsay-tools/squawk#4912: on a phone the options scroll between the pinned header and footer.
-// The option the scroll edge cuts fades out before the footer divider, and the bottom padding is
-// as tall as the fade, so the last option ends fully above the divider at the end of the scroll.
+// hearsay-tools/squawk#4933: on a phone the view scrolls as one page, card footer included, so every
+// option is reachable by the page scroll and nothing pinned covers one.
+// From 768 px the options still scroll inside the card between its pinned header and footer.
 describe('Question view card on a phone', () => {
-  it('gives the scrolling options a fade and a bottom clearance as tall as the fade', () => {
-    const rules = cssRules(readFileSync(resolve(import.meta.dirname, 'question-view.css'), 'utf8'))
-    const body = rules.filter((rule) => rule.selector === "[data-slot='question-view-card'] [data-slot='ask-body']")
-    expect(body.find((rule) => rule.at.length === 0)?.declarations['overflow-y']).toBe('auto')
-    const phone = body.find((rule) => rule.at.join() === '@media (max-width: 767px)')
-    expect(phone?.declarations).toEqual({
-      'padding-block-end': '1.75rem',
-      'mask-image': 'linear-gradient(to bottom, black calc(100% - 1.75rem), transparent calc(100% - 0.5rem))',
-    })
+  const rules = () => cssRules(readFileSync(resolve(import.meta.dirname, 'question-view.css'), 'utf8'))
+  const PHONE = '@media (max-width: 767px)'
+  const phoneRule = (selector: string) => rules().find((rule) => rule.selector === selector && rule.at.join() === PHONE)?.declarations
+
+  it('scrolls the view as one page: the context and the card take their own height and do not scroll', () => {
+    expect(phoneRule("[data-slot='question-view']")).toEqual({ 'overflow-y': 'auto', 'overscroll-behavior-block': 'contain' })
+    expect(phoneRule("[data-slot='question-view-context']")).toMatchObject({ flex: 'none', overflow: 'visible', 'mask-image': 'none' })
+    for (const card of ["[data-slot='question-view-card']", "[data-slot='question-view-card'][data-has-context='true']"]) {
+      expect(phoneRule(card)).toEqual({ 'max-block-size': 'none', overflow: 'visible' })
+    }
+    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-body']")).toEqual({ overflow: 'visible' })
+  })
+
+  it('pins nothing over the options: the footer follows them at the end of the card', () => {
+    const footer = rules().filter((rule) => rule.selector.endsWith("[data-slot='ask-footer']") && rule.at.join() === PHONE)
+    expect(footer.some((rule) => 'position' in rule.declarations)).toBe(false)
+  })
+
+  it('keeps the options scrolling inside the card from 768 px', () => {
+    const body = rules().filter((rule) => rule.selector === "[data-slot='question-view-card'] [data-slot='ask-body']")
+    expect(body.find((rule) => rule.at.length === 0)?.declarations).toMatchObject({ 'overflow-y': 'auto', 'min-block-size': '0' })
+    const capped = rules().find((rule) => rule.selector === "[data-slot='question-view-card'][data-has-context='true']" && rule.at.length === 0)
+    expect(capped?.declarations['max-block-size']).toBe('min(100%, max(220px, min(60%, calc(100% - 96px))))')
   })
 
   it('stacks the origin label on two lines in a header narrower than 360 px, so the fold control keeps its place', () => {
-    const rules = cssRules(readFileSync(resolve(import.meta.dirname, 'question-view.css'), 'utf8'))
-    const origin = rules.find((rule) => rule.selector === "[data-slot='ask-header'][data-compact] [data-slot='ask-show-origin']"
+    const origin = rules().find((rule) => rule.selector === "[data-slot='ask-header'][data-compact] [data-slot='ask-show-origin']"
       && rule.at.join() === '@media (max-width: 767px),@container question-card-dock (max-width: 359px)')
     expect(origin?.declarations).toMatchObject({ 'inline-size': 'min-content', 'white-space': 'normal' })
   })
