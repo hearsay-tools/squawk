@@ -19,7 +19,7 @@ describe('Wait list registration and resolution', () => {
   it('identical CI registration returns the existing wait id; a different timeout is refused without changing it', async () => {
     const f = waitRegistryFixture();
     const wait = timed(await f.registerPr(12, 30));
-    const again = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr: 'https://github.com/Acme/Repo/pull/12', timeout_seconds: 30 }, 'cezar_wait', GENERATION);
+    const again = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr: 'https://github.com/Acme/Repo/pull/12', timeout_seconds: 30 }, 'squawk_wait', GENERATION);
     expect(again).toMatchObject({ id: wait.id, deadline: wait.deadline, timeoutSeconds: 30, until: 'checks' as const, wakeOnConflict: true });
     await expect(f.registerPr(12, 600)).rejects.toMatchObject({ code: 'duplicate_deadline', retainedWait: { id: wait.id, deadline: wait.deadline } });
     const timer = await f.registerTimer(120, 'deploy');
@@ -49,7 +49,7 @@ describe('Wait list registration and resolution', () => {
     expect(settledById(f, kept.id)?.phase).toBe('cancelled');
   });
 
-  it('two concurrent cezar_wait ci calls for different PRs both register', async () => {
+  it('two concurrent squawk_wait ci calls for different PRs both register', async () => {
     const f = waitRegistryFixture();
     let release!: () => void;
     const lookupGate = new Promise<void>(resolve => { release = resolve; });
@@ -75,7 +75,7 @@ describe('Wait list registration and resolution', () => {
     for (let n = 0; n < WAIT_LIMIT; n++) opened.push(await f.registerTimer(60 + n));
     await expect(f.registerTimer(600)).rejects.toMatchObject({ code: 'capacity' });
     await expect(f.registerPr(12)).rejects.toMatchObject({ code: 'capacity' });
-    const answer = await f.tools().registerWait({ kind: WAIT_KIND.timer, seconds: 600 }, 'cezar_wait', new AbortController().signal);
+    const answer = await f.tools().registerWait({ kind: WAIT_KIND.timer, seconds: 600 }, 'squawk_wait', new AbortController().signal);
     expect(answer.answer).toMatchObject({ ok: false, code: 'capacity' });
     expect(answer.answer.open_waits).toHaveLength(WAIT_LIMIT);
     // Only open waits count, as the store counts them: a resolved one frees its place. The timer's

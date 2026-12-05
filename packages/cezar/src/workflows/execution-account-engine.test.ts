@@ -102,7 +102,7 @@ describe('account holds read the execution account', () => {
     // bound: runner launch is asynchronous; the owned session is the signal.
     await vi.waitFor(() => expect(launched.some(session => session.id === live.id)).toBe(true), { timeout: 15_000 });
     const hold = heldRun();
-    const wait = await manager.registerWait(live.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'cezar_wait', generations.get(live.id)!);
+    const wait = await manager.registerWait(live.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', generations.get(live.id)!);
     launched.find(session => session.id === live.id)!.endTurn();
     await pumps(manager);
     fireCapturedTimer(wait.id);
@@ -112,7 +112,7 @@ describe('account holds read the execution account', () => {
     const other = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'unheld Codex account', runner: 'codex', worktree: true });
     // bound: the second owned session proves the unheld account can launch.
     await vi.waitFor(() => expect(launched.some(session => session.id === other.id)).toBe(true), { timeout: 15_000 });
-    const otherWait = await manager.registerWait(other.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'cezar_wait', generations.get(other.id)!);
+    const otherWait = await manager.registerWait(other.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', generations.get(other.id)!);
     launched.find(session => session.id === other.id)!.endTurn();
     await pumps(manager);
     fireCapturedTimer(otherWait.id);

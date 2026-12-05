@@ -24,7 +24,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
     it(`${runner} U2 ci and timer open: the timer wakes, ci stays open and is in the footer, the turn end re-parks without re-registering, the later ci result is delivered`, async () => {
       const external = github();
       nativeWire(runner);
-      const opened = `${toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr })} ${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u2' })}`;
+      const opened = `${toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr })} ${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u2' })}`;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: opened, runner });
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'pr')) && waitOfKind(run.id, 'timer')?.phase === 'open');
       const ci = waitOfKind(run.id, 'pr')!, timer = waitOfKind(run.id, 'timer')!;
@@ -45,7 +45,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
     it(`${runner} U3 a human message during a ci wait is delivered, the wait stays open, and its result arrives in a later turn`, async () => {
       const external = github();
       nativeWire(runner);
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), runner });
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'pr')));
       const ci = waitOfKind(run.id, 'pr')!;
       const turns = turnEnds(run.id);
@@ -64,19 +64,19 @@ export function inputCells(runners: string[], it: typeof registerTest = register
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'user-message').map(event => event.text)).toContain(text);
     });
 
-    it(`${runner} U7 cezar_wait and ScheduleWakeup land in the same wait list`, async () => {
+    it(`${runner} U7 squawk_wait and ScheduleWakeup land in the same wait list`, async () => {
       github();
       nativeWire(runner);
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), runner });
-      await until(() => parkedOn(run.id, viaOf(run.id, 'cezar_wait')));
-      expect(viaOf(run.id, 'cezar_wait')).toMatchObject({ kind: WAIT_KIND.pr, prUrl: pr });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), runner });
+      await until(() => parkedOn(run.id, viaOf(run.id, 'squawk_wait')));
+      expect(viaOf(run.id, 'squawk_wait')).toMatchObject({ kind: WAIT_KIND.pr, prUrl: pr });
       // The runner's declared timer tool, its input normalized to the delay Squawk reads.
       const scheduler = { type: 'tool-call', id: 'toolu_1', tool: RUNNER_FACTS[runner]!.nativeTimerTool ?? 'ScheduleWakeup', input: { delaySeconds: 120 } } as const;
       if (exemptionFor('U7', runner)) {
         // capability-absent: the same tool name on this wire is not a scheduler.
         expect(exemptionFor('U7', runner)?.reason).toBe('this wire has no native timer tool');
         expect(nativeTimerDelay(scheduler, runner)).toBeUndefined();
-        expect(store.getRun(run.id)?.waits?.map(wait => wait.via).sort()).toEqual(['cezar_wait']);
+        expect(store.getRun(run.id)?.waits?.map(wait => wait.via).sort()).toEqual(['squawk_wait']);
         return;
       }
       expect(nativeTimerDelay(scheduler, runner)).toBe(120);
@@ -84,7 +84,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
       expect(manager.sendMessage(run.id, [{ type: 'text', text: 'mock:schedule-wakeup:120' }])).toBe(true);
       await until(() => turnEnds(run.id) > turns && parkedOn(run.id, viaOf(run.id, 'schedule-wakeup')));
       expect(viaOf(run.id, 'schedule-wakeup')).toMatchObject({ kind: WAIT_KIND.timer, seconds: 120 });
-      expect(store.getRun(run.id)?.waits?.map(wait => wait.via).sort()).toEqual(['cezar_wait', 'schedule-wakeup']);
+      expect(store.getRun(run.id)?.waits?.map(wait => wait.via).sort()).toEqual(['squawk_wait', 'schedule-wakeup']);
     });
 
     for (const kind of ['pr', 'timer'] as const) {
@@ -96,7 +96,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
         // These live mock servers must not overwrite each other's session JSON. U8 never
         // restarts either server; keep their shared args file for native prompt assertions.
         useSessionStore(runner, join(root, 'u8-parked-sessions.json'));
-        const task = toolCall('cezar_wait', request);
+        const task = toolCall('squawk_wait', request);
         const parked = manager.startRun(QUICK_TASK_WORKFLOW, { task, runner });
         // bound: Keep the fixture's 15s native-wire hang guard per stage. The six-burner
         // Node floor reproduction exceeded it across server and tool startup combined
@@ -134,7 +134,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
       nativeWire(runner);
       expect(semaphore.maxParallel()).toBe(1);
       useSessionStore(runner, join(root, 'u8l-parked-sessions.json'));
-      const parked = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u8l' }), runner });
+      const parked = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u8l' }), runner });
       await until(() => parkedOn(parked.id, waitOfKind(parked.id, 'timer')));
       const wait = waitOfKind(parked.id, 'timer')!;
       // A closed session: its wake is a scheduler continuation, which needs a regular slot.
@@ -179,7 +179,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
         const external = github();
         nativeWire(runner);
         useSessionStore(runner, join(root, 'u8h-sessions.json'));
-        const parked = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), runner });
+        const parked = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), runner });
         await until(() => parkedOn(parked.id, waitOfKind(parked.id, 'pr')));
         const wait = waitOfKind(parked.id, 'pr')!;
         await expectPoolCapacity(runner, parked.id, true);

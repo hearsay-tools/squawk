@@ -8,7 +8,7 @@ import { isTerminalStatus } from './task-execution-ended.ts';
  * The single rule deciding whether a task matches a wait condition (`for`) and whether a set of
  * per-target results satisfies a wait mode (`one`, `any`, `all`).
  *
- * Shared by core `task-wait-reconcile.ts` (`cezar_wait`) and S3's `server/task-wait.ts`
+ * Shared by core `task-wait-reconcile.ts` (`squawk_wait`) and S3's `server/task-wait.ts`
  * (`POST /runs/wait`, `hsq task wait`, MCP `task_wait`). Neither surface holds a second copy of
  * these rules (spec `.ai/specs/2026-12-02-task-waits.md` Decision 2).
  */

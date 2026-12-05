@@ -91,7 +91,7 @@ await probe({
   ompExtensionUrl: ${JSON.stringify(pathToFileURL(join(packageRoot, 'dist/runners/omp/omp-ci-wait.mjs')).href)},
 }, JSON.parse(process.argv[2]));
 `);
-    const scenario: CiProbeScenario = { kind: WAIT_KIND.pr, phase: WAIT_PHASE.open, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait };
+    const scenario: CiProbeScenario = { kind: WAIT_KIND.pr, phase: WAIT_PHASE.open, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait };
     const ciSmoke = await execFile(process.execPath, [smoke, JSON.stringify(scenario)], { cwd: consumerDir, env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' }, timeout: 20_000 });
     assert.match(ciSmoke.stdout, /installed CI adapters passed/);
 

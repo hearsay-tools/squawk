@@ -28,10 +28,10 @@ export function ownedInputGroups(cells: OwnedInputCells) {
         for (const backend of runners) {
           it(`${backend} R6 queues before/during asks and drains only after the parent's answer`, cells.R6(backend), 60_000);
 
-          // hearsay-tools/squawk#2444: the open human wait holds input from the moment cezar_ask
+          // hearsay-tools/squawk#2444: the open human wait holds input from the moment squawk_ask
           // registers it, so no session callback at the turn end delivers the input before the
           // card is answered.
-          it(`${backend} R131 input queued after cezar_ask in the same turn reaches the agent only after the answer`, cells.R131(backend), 60_000);
+          it(`${backend} R131 input queued after squawk_ask in the same turn reaches the agent only after the answer`, cells.R131(backend), 60_000);
 
           it(`${backend} R7 restart retains pending asks and input; only the parent's answer drains it`, cells.R7(backend), 60_000);
 

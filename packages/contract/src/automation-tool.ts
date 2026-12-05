@@ -5,7 +5,7 @@ import { scheduledTaskRefusalCodeSchema } from './scheduled-tasks.ts';
 
 /** Repeating automations only. Creation never accepts an enable flag. */
 export const repeatingAutomationInputSchema = automationCreateSchema.omit({ enabled: true, enable: true })
-  .refine(value => value.schedule?.type !== 'once', 'Use cezar_schedule_task for a one-time schedule.');
+  .refine(value => value.schedule?.type !== 'once', 'Use squawk_schedule_task for a one-time schedule.');
 const id = z.string().min(1).max(100);
 export const automationToolRequestSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create'), definition: repeatingAutomationInputSchema }).strict(),

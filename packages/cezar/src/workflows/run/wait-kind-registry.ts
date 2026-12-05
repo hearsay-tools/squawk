@@ -66,7 +66,7 @@ export interface WaitRegistrationContext {
   now: number;
   signal?: AbortSignal | undefined;
 }
-/** What a built-in request handler reaches of the registry, for registrations outside `cezar_wait`. */
+/** What a built-in request handler reaches of the registry, for registrations outside `squawk_wait`. */
 export interface WaitRegistryPort {
   readonly store: RunStore;
   readonly engine: Pick<WaitEngine, 'hasRoom' | 'open' | 'cancel'>;
@@ -74,7 +74,7 @@ export interface WaitRegistryPort {
   active(id: string): ActiveRun | undefined;
   reconcileWorkerWaits(family?: string): void;
 }
-/** A built-in `cezar_wait` request that passed the shared registration gate. */
+/** A built-in `squawk_wait` request that passed the shared registration gate. */
 export interface WaitRequestContext {
   runId: string;
   run: RunRecord;
@@ -131,7 +131,7 @@ export type WaitKindRegistration = Policy & {
   canonicalizePlugin?: (request: Record<string, unknown>) => void;
   inputSchema?: z.ZodType<Record<string, unknown> & { kind: string; operation_id?: string | undefined }>;
   register?: (request: Record<string, unknown> & { kind: string }, context: WaitRegistrationContext) => PluginWaitEntry | Promise<PluginWaitEntry>;
-  /** A built-in row's `cezar_wait` handler, after the shared gate. */
+  /** A built-in row's `squawk_wait` handler, after the shared gate. */
   registerRequest?: (request: BuiltInSquawkWaitRequest, context: WaitRequestContext) => Wait | Promise<Wait>;
   /** Whether an open wait of this kind is waiting on `taskId`, for supervisor park/hold notices. */
   awaitsTask?: (wait: Wait, taskId: string, store: RunLookup) => boolean;

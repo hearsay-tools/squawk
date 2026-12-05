@@ -278,7 +278,7 @@ async function runtimeProbe(text, turn) {
     if (++mcpTurns > 1 && result.tools.some(tool => !/^[a-zA-Z0-9_-]{1,64}$/.test(`mcp_${server.name}_${tool.name}`))) {
       content('agent_message_chunk', 'MISSING'); return true;
     }
-    const toolCall = { toolCallId: `mcp-${mcpTurns}`, name: `mcp_${server.name}_cezar_ask`, title: `Run mcp_${server.name}_cezar_ask`, kind: 'other', rawInput: {} };
+    const toolCall = { toolCallId: `mcp-${mcpTurns}`, name: `mcp_${server.name}_squawk_ask`, title: `Run mcp_${server.name}_squawk_ask`, kind: 'other', rawInput: {} };
     update({ sessionUpdate: 'tool_call', ...toolCall, status: 'pending' });
     const answer = await request('session/request_permission', { sessionId, toolCall, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] });
     if (answer.outcome?.optionId !== 'allow') throw new Error('Squawk MCP permission was not trusted');
@@ -300,7 +300,7 @@ async function runtimeProbe(text, turn) {
     return true;
   }
   if (text === 'mock:acp-eager-done') {
-    content('agent_message_chunk', `Done${await context.lifecycle(['cezar_done', {}])}`); return true;
+    content('agent_message_chunk', `Done${await context.lifecycle(['squawk_done', {}])}`); return true;
   }
   return false;
 }
@@ -328,7 +328,7 @@ async function runPrompt(text, turn) {
   if (/mock:(?:ask-native|ask-bad)/.test(text)) return askQuestion(text);
   // A resumed process holds no open question: the answer arrives as the opening prompt.
   if (context.session.resumeAfterAsk && /^Question:\s*(?:Vitest|Node test)\s*$/m.test(text)) {
-    content('agent_message_chunk', `Answer received: ${text.trim()}${await context.lifecycle(['cezar_done', {}])}`); return;
+    content('agent_message_chunk', `Answer received: ${text.trim()}${await context.lifecycle(['squawk_done', {}])}`); return;
   }
   if (/mock:(?:acp-permission|acp-ask|approval|permission-default)/.test(text)) return permissionPrompt(text, turn);
   if (text.startsWith('/probe-')) { content('agent_message_chunk', `${SKILL_TOKEN} ${text}`); return; }
@@ -357,14 +357,14 @@ async function permissionPrompt(text, turn) {
   const responsePromise = request('session/request_permission', { sessionId, toolCall, options: malformed ? [] : options }, text.includes('long-id') ? 'native-id-'.repeat(64) : undefined);
   if (text.includes('mock:approval-turn-end')) {
     await waitForRelease();
-    content('agent_message_chunk', `Turn ended with the approval still pending.${await context.lifecycle(['cezar_done', {}])}`);
+    content('agent_message_chunk', `Turn ended with the approval still pending.${await context.lifecycle(['squawk_done', {}])}`);
     return;
   }
   const response = await responsePromise;
   if (turn.cancelled) return;
-  if (malformed) content('agent_message_chunk', `Malformed permission refused${await context.lifecycle(['cezar_done', {}])}`);
+  if (malformed) content('agent_message_chunk', `Malformed permission refused${await context.lifecycle(['squawk_done', {}])}`);
   else if (text.includes('mock:acp-')) content('agent_message_chunk', JSON.stringify(response));
-  else content('agent_message_chunk', `Approval response: ${response.outcome.optionId === 'allow-once' ? 'allow' : 'deny'}${await context.lifecycle(['cezar_done', {}])}`);
+  else content('agent_message_chunk', `Approval response: ${response.outcome.optionId === 'allow-once' ? 'allow' : 'deny'}${await context.lifecycle(['squawk_done', {}])}`);
 }
 
 /** Reproduces CLI 1.5.14 mid-turn steer races with permission/question waits (hearsay-tools/squawk#4181). */
@@ -425,7 +425,7 @@ async function permissionRacePrompt(text, turn) {
   update({ sessionUpdate: 'tool_call_update', toolCallId: call.toolCallId, status: 'completed', rawOutput: { output: 'ok' } });
   if (!text.includes('no-steer-wait')) await Promise.race([steerAccepted, turn.cancelledPromise]);
   if (turn.cancelled) return;
-  if (text.includes('with-done')) content('agent_message_chunk', `Race completed.${await context.lifecycle(['cezar_done', {}])}`);
+  if (text.includes('with-done')) content('agent_message_chunk', `Race completed.${await context.lifecycle(['squawk_done', {}])}`);
 }
 
 /** The native timer stays open until it fires; this turn ends at once. */
@@ -445,14 +445,14 @@ async function askQuestion(text) {
   if (!questions.length) {
     update({ sessionUpdate: 'tool_call_update', toolCallId: pendingAsk.id, status: 'failed', rawOutput: { output: 'questions must not be empty' } });
     pendingAsk = undefined;
-    content('agent_message_chunk', `Malformed permission refused${await context.lifecycle(['cezar_done', {}])}`); return;
+    content('agent_message_chunk', `Malformed permission refused${await context.lifecycle(['squawk_done', {}])}`); return;
   }
   content('agent_message_chunk', '\nWhich test library?\n- [1] (Recommended) Vitest\n- [2] Node test\n');
 }
 async function answerAsk(text) {
   const ask = pendingAsk; pendingAsk = undefined;
   update({ sessionUpdate: 'tool_call_update', toolCallId: ask.id, status: 'completed', rawOutput: { output: text } });
-  content('agent_message_chunk', `Answer received: ${text}${ask.done || context.session.resumeAfterAsk ? await context.lifecycle(['cezar_done', {}]) : ''}`);
+  content('agent_message_chunk', `Answer received: ${text}${ask.done || context.session.resumeAfterAsk ? await context.lifecycle(['squawk_done', {}]) : ''}`);
 }
 function spawnMockSubagent(childId, toolCallId, role) {
   const invokeArgs = { TypeName: 'research', Role: role, Prompt: 'Review the change' };
@@ -468,26 +468,26 @@ function spawnMockSubagent(childId, toolCallId, role) {
 async function subagentParity() {
   const childId = '8cc4d578-3dc2-4eed-b073-ec174abbd1f7';
   spawnMockSubagent(childId, 'call_sub_parity', 'Parity Reviewer');
-  const wait = await context.lifecycle(['cezar_wait', { kind: 'timer', seconds: 600, note: 'Re-check the sub-agent.' }]);
+  const wait = await context.lifecycle(['squawk_wait', { kind: 'timer', seconds: 600, note: 'Re-check the sub-agent.' }]);
   appendTranscriptRows(childId, [
     { step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Child review finished.' },
   ]);
   content('agent_message_chunk', `Parent summary after child.${wait}`);
 }
-/** R77: a mid-turn hook in transcript_full.jsonl, a cezar_wait park, then a late hook after the park. */
+/** R77: a mid-turn hook in transcript_full.jsonl, a squawk_wait park, then a late hook after the park. */
 async function hookAfterPark(text, turn) {
   const targetSession = sessionId;
   appendTranscriptRows(targetSession, [hookTranscriptRow(1, 'PreInvocation', 'Mid-turn hook context.')]);
-  const wait = await context.lifecycle(['cezar_wait', { kind: 'timer', seconds: 600, note: 'Check hook status.' }]);
+  const wait = await context.lifecycle(['squawk_wait', { kind: 'timer', seconds: 600, note: 'Check hook status.' }]);
   content('agent_message_chunk', `Watching.${wait}`);
   turn.afterTurn = async () => {
     await afterParityPark(text);
     appendTranscriptRows(targetSession, [hookTranscriptRow(5, 'Stop', 'Late hook processed.')]);
   };
 }
-/** P8: the turn ends after cezar_done; a background command then wakes the idle session, which asks. */
+/** P8: the turn ends after squawk_done; a background command then wakes the idle session, which asks. */
 async function latePermission(turn, fail) {
-  content('agent_message_chunk', `The turn finished before the late request.${await context.lifecycle(['cezar_done', {}])}`);
+  content('agent_message_chunk', `The turn finished before the late request.${await context.lifecycle(['squawk_done', {}])}`);
   turn.afterTurn = async () => {
     const toolCall = { toolCallId: 'call_late', name: 'generate_image', title: 'Run generate_image', kind: 'other', rawInput: {} };
     update({ sessionUpdate: 'tool_call', ...toolCall, status: 'in_progress' });
@@ -497,7 +497,7 @@ async function latePermission(turn, fail) {
     // The model step after the answer fails: the CLI's failure text, then the step's usage update.
     if (fail) { content('agent_message_chunk', '\n⚠ agent executor error: 503 Service Unavailable\n'); update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 }); return; }
     update({ sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: allowed ? 'completed' : 'failed', rawOutput: { output: '' } });
-    content('agent_message_chunk', `Approval response: ${allowed ? '{"reply":"once"}' : '{"reply":"reject"}'}${await context.lifecycle(['cezar_done', {}])}`);
+    content('agent_message_chunk', `Approval response: ${allowed ? '{"reply":"once"}' : '{"reply":"reject"}'}${await context.lifecycle(['squawk_done', {}])}`);
     update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
   };
 }

@@ -97,7 +97,7 @@ still needs the owner. The planner never relays a gate approval.
 
 Check each item's expected files with
 `node .ai/skills/auto-merge/check.mjs --paths <file>...`. On
-`OWNER APPROVAL NEEDED`, ask the owner with your own `cezar_ask` before
+`OWNER APPROVAL NEEDED`, ask the owner with your own `squawk_ask` before
 dispatch and record the answer in state; [land-pr](../land-pr/SKILL.md) step 6
 needs it. Ask again when a slice reaches an owner path it did not list.
 
@@ -215,7 +215,7 @@ follows the prompt or admission rule, every worker is collected and destroyed,
 and friction is deduplicated
 and posted under [the friction inbox rules](../../../docs/sdlc/friction.md#friction-inbox).
 Cleanup behavior questions become linked issues. Send the phase report to the
-epic planner too. Update the handoff and call `cezar_done`.
+epic planner too. Update the handoff and call `squawk_done`.
 
 ## Holds
 

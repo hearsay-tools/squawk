@@ -16,7 +16,7 @@ describe('RunManager idle close', () => {
   const { SINGLE_STEP, waitFor } = fixture;
   it.each(['fresh', 'continuation'].flatMap(mode => ['zero-config', 'delegated root'].flatMap(delegation => [
     { mode, delegation, name: 'markerless wait', task: 'just do the thing' },
-    { mode, delegation, name: 'cezar_ask wait', task: 'mock:cezar-ask choose' },
+    { mode, delegation, name: 'squawk_ask wait', task: 'mock:cezar-ask choose' },
   ])))('idle-closes a $mode $delegation $name without completing it, matching restart recovery (#280)', async ({ mode, delegation, task }) => {
     const clock = observeIdleClose(fixture.store);
     const idle = fixture.observeIdleTimers();

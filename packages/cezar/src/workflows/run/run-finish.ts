@@ -49,7 +49,7 @@ export class RunFinish {
     private readonly maxAutoContinues = 40) {}
 
   /**
-   * `cezar_done` (hearsay-tools/cezarion#1234). Accepted, the run records the done
+   * `squawk_done` (hearsay-tools/cezarion#1234). Accepted, the run records the done
    * (`doneAccepted`, hearsay-tools/squawk#2587) and finishes at the end of a turn with no new wait
    * or question, through the done branch, which cancels every open wait; in a workflow step that is
    * not the last, that branch completes the step and the next one starts
@@ -86,7 +86,7 @@ export class RunFinish {
 
   private refuseDone(runId: string, code: DoneErrorCode, message: string, workers: { worker_id: string; reason: 'outstanding' | 'uncollected' | 'question' }[] = [], owed: DoneOwedInput[] = []): SquawkDoneAnswer {
     // Fixed codes only, as for wait registration.
-    console.warn(`[hsq] cezar_done refused: ${code}`);
+    console.warn(`[hsq] squawk_done refused: ${code}`);
     const open_waits = openWaitList(this.context.store.getRun(runId)?.waits ?? []);
     return { ok: false, code, message, ...(workers.length ? { workers: workers.slice(0, 64) } : {}), open_waits, ...(owed.length ? { owed } : {}) };
   }
@@ -97,7 +97,7 @@ export class RunFinish {
     if (session || !run || !state?.liveSession.session) return this.refuseDone(runId, session ?? 'run_missing', doneErrorMessage(session ?? 'run_missing'));
     if (this.host.executionBlockedByRootFinish(run)) return this.refuseDone(runId, 'root_finish_pending', doneErrorMessage('root_finish_pending'));
     // The answer a continuation opened with is not a pending question while its turn runs.
-    // A cezar_ask this turn registered is pending too, before its turn end shows it
+    // A squawk_ask this turn registered is pending too, before its turn end shows it
     // (hearsay-tools/cezarion#2442).
     if (state.boundary.pendingHumanAsk || this.host.hasUnansweredHumanAsk(runId) || askedThisTurn(run)) {
       return this.refuseDone(runId, 'human_question_pending', doneErrorMessage('human_question_pending'));
@@ -133,7 +133,7 @@ export class RunFinish {
     this.finishDirectDelivery(runId, state, batch, spent);
     const after = this.context.store.getRun(runId) ?? run;
     const remainingOwed = owedAtDone(after, state);
-    console.warn('[hsq] cezar_done refused: input_pending');
+    console.warn('[hsq] squawk_done refused: input_pending');
     return {
       ok: false, code: 'input_pending', message: doneInputPendingMessage(batch.items, remainingOwed),
       open_waits: openWaitList(after.waits ?? []), delivered: batch.items,
@@ -142,7 +142,7 @@ export class RunFinish {
   }
 
   private plainInputPendingRefusal(runId: string, owed: DoneOwedInput[]): SquawkDoneAnswer {
-    if (this.context.store.getRun(runId)?.doneAccepted) retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at cezar_done');
+    if (this.context.store.getRun(runId)?.doneAccepted) retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at squawk_done');
     return this.refuseDone(runId, 'input_pending', doneInputPendingMessage([], owed), [], owed);
   }
 
@@ -151,7 +151,7 @@ export class RunFinish {
     // committed payload from the agent or turn the refusal into `unavailable`.
     const step = (label: string, fn: () => void) => {
       try { fn(); }
-      catch (error) { console.warn(`[hsq] cezar_done post-commit ${label} failed: ${error instanceof Error ? error.message : String(error)}`); }
+      catch (error) { console.warn(`[hsq] squawk_done post-commit ${label} failed: ${error instanceof Error ? error.message : String(error)}`); }
     };
     if (spent !== undefined) {
       step('wake-note', () => {
@@ -159,7 +159,7 @@ export class RunFinish {
       });
     }
     if (this.context.store.getRun(runId)?.doneAccepted) {
-      step('retire-done', () => retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at cezar_done'));
+      step('retire-done', () => retireDoneAccepted(this.context.store, runId, 'reconsidered', 'input pending at squawk_done'));
     }
     if (batch.hasCycleResetInput) step('completion-cycle', () => startCompletionCycle(state));
     step('reconcile', () => this.host.reconcileWorkerWaits());
@@ -337,7 +337,7 @@ export class RunFinish {
   }
 }
 
-/** The only writer of `doneAccepted` (ADR 0064): an accepted `cezar_done`, committed before the
+/** The only writer of `doneAccepted` (ADR 0064): an accepted `squawk_done`, committed before the
  *  tool answers, so a restart still finishes the run on it. The last event, the waits and the last
  *  agent input then (`factsAtDone`) order what is new to the done. A done that replaces one still on record keeps its spent
  *  free turn, so calling done again earns no second free delivery. */

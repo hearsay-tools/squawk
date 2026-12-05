@@ -76,7 +76,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
 
   const controlDirs: string[] = [];
   /** The resumed turn, which no longer repeats the task (hearsay-tools/squawk#3882), answers
-   *  Squawk's no-wait nudge with cezar_done. */
+   *  Squawk's no-wait nudge with squawk_done. */
   function resumedTurnFinishes(): void {
     vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'done');
   }
@@ -880,7 +880,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     // run for its result; the usage limit holds it until the resume.
     const timerId = '99999999-9999-4999-8999-999999999999';
     const due = new Date(Date.now() - 1_000).toISOString();
-    seedWaits(store, record.id, { waits: [{ id: timerId, kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: due, deadline: due, phase: WAIT_PHASE.open, turnId: 'turn', seconds: 60 }] });
+    seedWaits(store, record.id, { waits: [{ id: timerId, kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: due, deadline: due, phase: WAIT_PHASE.open, turnId: 'turn', seconds: 60 }] });
 
     manager = createFixtureManager(store, repoRoot);
     await manager.recover();

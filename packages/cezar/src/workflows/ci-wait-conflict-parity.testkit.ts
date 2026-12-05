@@ -88,7 +88,7 @@ describe('native conflict observation durability and wake parity', { timeout: 35
         expect(manager.continueRun(run.id, { text: HARNESS_ADAPTERS[runner]!.scenarios.baseline! }).ok).toBe(true);
         await until(() => store.getRun(run.id)?.status === 'waiting' && manager.isActive(run.id) && [...work.liveSessions].some(session => session.open));
       }
-      const wait = await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 120 }, 'cezar_wait', toolGenerationOf(run.id));
+      const wait = await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 120 }, 'squawk_wait', toolGenerationOf(run.id));
       if (mode === 'recovered') {
         await restart();
         expect(manager.isActive(run.id)).toBe(false);

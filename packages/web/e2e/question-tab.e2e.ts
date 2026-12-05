@@ -52,7 +52,7 @@ function transcript(runId: string, sessionId: string, ask: Record<string, unknow
   const askSeq = lines.length
   lines.push(...after.map(line => ({ ...line, askSeq })))
   return {
-    // The record's open wait carries the card, as a live `cezar_ask` wait does: a question waits.
+    // The record's open wait carries the card, as a live `squawk_ask` wait does: a question waits.
     wait: { askSeq, context: ask.context, questions: ask.questions },
     ndjson: lines.map((line, index) => JSON.stringify({ ...line, seq: index + 1, ts: new Date(Date.parse(now) + index * 10).toISOString(), runId })).join('\n') + '\n',
   }

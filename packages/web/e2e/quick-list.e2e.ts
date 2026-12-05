@@ -724,7 +724,7 @@ describe('the tasks table under worst-case row content', () => {
       status: RUN_STATUS.waiting, createdAt: ago(49 * 60_000), tokensUsed: 0, archived: false, steps: [],
       delegation: { role: 'worker', parentRunId: 'worst-wrapping', permissions: [],
         workspace: { ownerRunId: '22222222-2222-4222-8222-222222222222', resourceId: '44444444-4444-4444-8444-444444444444', kind: 'owned-isolated', path: '/tmp/worst-awaited-worker', branch: 'cez/22222222', baselineSha: 'a'.repeat(40) } },
-      waits: [{ id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: ago(49 * 60_000), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: new Date(now + 3_600_000).toISOString() }],
+      waits: [{ id: '55555555-5555-4555-8555-555555555555', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ago(49 * 60_000), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: new Date(now + 3_600_000).toISOString() }],
     } satisfies Partial<RunRecord>),
     ({
       id: 'worst-unbroken',

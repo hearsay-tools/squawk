@@ -9,9 +9,9 @@ type Schema = { properties: Record<string, { description?: string }> };
 const fields = () => (waitToolDefinition.inputSchema as Schema).properties;
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 
-// `cezar_wait` names `hsq job` only while that command can run (spec
+// `squawk_wait` names `hsq job` only while that command can run (spec
 // 2026-11-26-launch-slot-and-bundled-jobs § 7). This file seals the CLI without the jobs feature.
-describe('cezar_wait without the jobs feature', () => {
+describe('squawk_wait without the jobs feature', () => {
   it('names hsq job while the CLI table is unsealed, as a contract test or a tool server sees it', () => {
     expect(waitToolDefinition.description).toContain('`hsq job start <name> -- <command> [args...]`');
     expect(fields().exit_file!.description).toContain('`hsq job start`');

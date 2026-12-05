@@ -16,7 +16,7 @@ function nativeGroups(source: string, file = 'inline-native.test.ts'): string[] 
 function assertNativeCoverage(sources: readonly string[]) {
   const groups = sources.flatMap(source => { return nativeGroups(source); });
   const tools = groups.flatMap(group => CI_NATIVE_GROUPS[group as keyof typeof CI_NATIVE_GROUPS] ?? []);
-  expect([...tools].sort()).toEqual(['cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_wait']);
+  expect([...tools].sort()).toEqual(['squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_wait']);
 }
 
 describe('native CI tool row coverage', () => {

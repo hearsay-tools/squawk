@@ -42,7 +42,7 @@ describe('Codex approvals over the native mock wire (hearsay-tools/cezarion#1049
       // bound: wait for the fixture's native process receipt on a loaded host.
       await vi.waitFor(() => expect(ui.some(e => e.type === 'turn.completed')).toBe(true), { timeout: 10_000 });
       session.end();
-      // The mock then calls cezar_done; a bare session has no tool controller, so only its first line is the echo.
+      // The mock then calls squawk_done; a bare session has no tool controller, so only its first line is the echo.
       expect((await session.result).text.split('\n')[0]).toBe(`Approval response: ${JSON.stringify({ decision })}`);
       expect(ui).toContainEqual({ type: 'permission.resolved', requestId: event.requestId, optionId: event.options[index]!.id });
     } finally { session.interrupt(); await session.result; }

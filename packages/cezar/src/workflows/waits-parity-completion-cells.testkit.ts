@@ -169,7 +169,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
 
     // Review round 1 (hearsay-tools/cezarion#1301): a blocked done never opens the completion wait
     // beside an open timer (U11), but the reverse order is reachable. A worker message wakes a parent
-    // parked on its completion wait (U21m), and an explicit cezar_wait in that turn opens the
+    // parked on its completion wait (U21m), and an explicit squawk_wait in that turn opens the
     // agent's timer beside it.
     it(`${runner} U21t an agent timer registered beside a completion-wait park keeps its deadline and wakes beside it`, async () => {
       checkpoint('u21t-completion-refusal');
@@ -179,7 +179,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
         await until(predicate, () => timeline(f.p.id));
       };
       let turns = turnEnds(f.p.id);
-      const timerPrompt = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u21t explicit timer' });
+      const timerPrompt = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u21t explicit timer' });
       checkpoint('u21t-timer-admission');
       const id = await f.progress(timerPrompt);
       await waitAt('timer-native-prompt', () => prompted(runner, timerPrompt).length > 0);
@@ -187,7 +187,7 @@ export function completionCells(runners: string[], it: typeof registerTest = reg
       await waitAt('timer-turn-end', () => turnEnds(f.p.id) > turns);
       await waitAt('timer-repark', () => parkedOn(f.p.id, waitOfKind(f.p.id, 'timer')));
       const timer = timed(waitOfKind(f.p.id, 'timer')!);
-      expect(timer).toMatchObject({ via: WAIT_VIA.cezar_wait, note: 'u21t explicit timer' });
+      expect(timer).toMatchObject({ via: WAIT_VIA.squawk_wait, note: 'u21t explicit timer' });
       expect(store.getRun(f.p.id)?.waits).toEqual([
         expect.objectContaining({ id: entry.id, via: WAIT_VIA.completion, phase: WAIT_PHASE.open }),
         expect.objectContaining({ id: timer.id, source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open, deadline: timer.deadline }),

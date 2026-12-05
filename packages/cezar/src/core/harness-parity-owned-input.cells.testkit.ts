@@ -43,7 +43,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       // #505: input queued before the session opened steers into the opening turn on a
       // `steer` runner. A `boundary` runner holds it to the turn end, where the question is
       // already pending: the parent's instruction is no message beside it, so it waits for the
-      // answer, on a native ask and on cezar_ask alike (hearsay-tools/squawk#2444).
+      // answer, on a native ask and on squawk_ask alike (hearsay-tools/squawk#2444).
       const steer = inputDeliveryOf(await runnersUnderTest()(backend)).mode === 'steer';
       const delivered = (id: string) => !!store.getRun(runId)?.agentInputs?.find(input => input.id === id)?.deliveredAt;
       // The opening turn's acknowledgement records the delivery.
@@ -90,7 +90,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       vi.spyOn(store, 'commitWait').mockImplementation((...args: Parameters<typeof store.commitWait>) => {
         const result = commitWait(...args);
         const [id, wait] = args;
-        if (steered === undefined && id === runId && wait.kind === WAIT_KIND.human && wait.via === WAIT_VIA.cezar_ask && wait.phase === WAIT_PHASE.open) {
+        if (steered === undefined && id === runId && wait.kind === WAIT_KIND.human && wait.via === WAIT_VIA.squawk_ask && wait.phase === WAIT_PHASE.open) {
           for (const session of fixtureWork(manager).liveSessions) {
             const send = session.sendAgentMessage.bind(session);
             vi.spyOn(session, 'sendAgentMessage').mockImplementation((content, inputIds) => {

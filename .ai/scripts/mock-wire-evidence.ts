@@ -51,7 +51,7 @@ function prompt(scenario: string, runner: string, park: string): string {
   if (scenario === 'resume-cezar-done') return `${runner === 'codex' ? 'mock:native-codex-ask' : runner === 'opencode' ? 'mock:ask' : 'mock:cezar-ask'} mock:resume-cezar-done`;
   if (scenario === 'subagent-after-park') return `mock:subagent-after-park parity-release=${park}`;
   if (scenario === 'provider-error') return runner === 'claude' ? 'mock:auth-error' : 'mock:provider-error';
-  if (scenario === 'cezar-tool') return `mock:cezar-tool cezar_done ${Buffer.from('{}').toString('base64')}`;
+  if (scenario === 'cezar-tool') return `mock:cezar-tool squawk_done ${Buffer.from('{}').toString('base64')}`;
     return `mock:${scenario}`;
 }
 

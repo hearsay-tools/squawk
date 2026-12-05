@@ -19,24 +19,24 @@ export async function callSquawkWait(input: unknown, env: NodeJS.ProcessEnv = pr
   const unknown: SquawkWaitAnswer = { ok: false, effect: 'unknown', code: 'outcome_unknown', ...(operationId ? { operation_id: operationId } : {}),
     message: 'Registration outcome is unknown. Retry the same operation_id and arguments to recover its receipt. Do not assume nothing was created, cancel a retained wait, or add a fallback timer.' };
   const deadline = Date.now() + WAIT_REGISTRATION_BUDGET_MS;
-  const first = await callTool(identified, env, 'cezar_wait', squawkWaitAnswerSchema, unknown, 32_768, WAIT_FIRST_ATTEMPT_MS, true);
+  const first = await callTool(identified, env, 'squawk_wait', squawkWaitAnswerSchema, unknown, 32_768, WAIT_FIRST_ATTEMPT_MS, true);
   if (first.ok || first.code !== 'outcome_unknown' || !operationId || Date.now() >= deadline) return first;
-  return callTool(identified, env, 'cezar_wait', squawkWaitAnswerSchema, unknown, 32_768, Math.max(1, deadline - Date.now()), true);
+  return callTool(identified, env, 'squawk_wait', squawkWaitAnswerSchema, unknown, 32_768, Math.max(1, deadline - Date.now()), true);
 }
 
 export function callSquawkCancelWait(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkCancelWaitAnswer> {
-  return callTool(input, env, 'cezar_cancel_wait', squawkCancelWaitAnswerSchema, { cancelled: false, code: 'unavailable', message: UNAVAILABLE });
+  return callTool(input, env, 'squawk_cancel_wait', squawkCancelWaitAnswerSchema, { cancelled: false, code: 'unavailable', message: UNAVAILABLE });
 }
 
 /** hearsay-tools/cezarion#1234: unparsed too, so the server names an unknown field.
  *  hearsay-tools/squawk#4697: `input_pending` can carry up to 100k chars of delivered input. */
 export function callSquawkDone(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkDoneAnswer> {
-  return callTool(input, env, 'cezar_done', squawkDoneAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE }, 4_194_304);
+  return callTool(input, env, 'squawk_done', squawkDoneAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE }, 4_194_304);
 }
 
 /** hearsay-tools/cezarion#1234: unparsed too, so the server names the failing question. */
 export function callSquawkAsk(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkAskAnswer> {
-  return callTool(input, env, 'cezar_ask', squawkAskAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
+  return callTool(input, env, 'squawk_ask', squawkAskAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
 }
 
 export function callTool<T>(input: unknown, env: NodeJS.ProcessEnv, route: string, schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } }, unavailable: T, maxAnswerBytes = 32_768, timeoutMs = 15_000, typedErrors = false, method = 'POST', formatted = false): Promise<T> {
@@ -89,7 +89,7 @@ export async function fetchToolCatalog(env: NodeJS.ProcessEnv = process.env) {
 }
 export async function invokeRemoteTool(name: string, input: unknown, env: NodeJS.ProcessEnv = process.env, policy?: { timeoutMs: number; unavailable: AgentToolResult }) {
   // Core wait calls recover a committed registration receipt after a lost IPC response.
-  if (name === 'cezar_wait') {
+  if (name === 'squawk_wait') {
     const { formatWaitTool } = await import('./tools.ts');
     return formatWaitTool(await callSquawkWait(input, env));
   }

@@ -9,7 +9,7 @@ import type { UiEvent } from '../../core/ui-events.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 
 /** A runner's declared `nativeTimerTool` (Claude's `ScheduleWakeup`) is the backend-level
- * equivalent of a `cezar_wait` timer. Keep this recognition here, at the workflow boundary, so the
+ * equivalent of a `squawk_wait` timer. Keep this recognition here, at the workflow boundary, so the
  * v1 event protocol stays unchanged and other backends do not acquire semantics from a
  * coincidentally named tool (#46). Undefined: not the scheduler; null: the scheduler without a
  * usable `delaySeconds`; otherwise that delay (hearsay-tools/cezarion#1233). */
@@ -58,7 +58,7 @@ export function humanWaitCard(wait: Pick<HumanWaitEntry, 'questions' | 'context'
 export type TurnEndRead = { ask: AskRequest | null; done: boolean; monitoring: boolean; humanGate: boolean };
 /** One turn-end decision for fresh and Continue, also retained until an input ACK settles. Only
  * the lifecycle tools and native runner signals count; the turn's text is never read
- * (hearsay-tools/cezarion#2397). An accepted `cezar_done` is DONE. A human wait this turn registered
+ * (hearsay-tools/cezarion#2397). An accepted `squawk_done` is DONE. A human wait this turn registered
  * and nobody has seen yet (hearsay-tools/cezarion#1234) raises its card, or the human gate when it
  * has none, unless DONE wins. DONE and human gates take precedence over a scheduled wake or live
  * workers; a false pending-ASK flag alone proves nothing. */
@@ -75,7 +75,7 @@ export function classifyTurnEnd(options: {
     (options.scheduledWake || options.liveWorkers);
   return { ask, done, monitoring, humanGate };
 }
-/** A surfaced question — a `cezar_ask` card or the human gate — means the user must answer. Drop
+/** A surfaced question — a `squawk_ask` card or the human gate — means the user must answer. Drop
  *  follow-ups queued mid-turn so they cannot start a new turn the moment idle fires (OpenCode
  *  serializes `sendMessage` that way). */
 export function discardQueuedMessagesOnAsk(session: AgentSession | undefined, outcome: Pick<TurnEndRead, 'ask' | 'humanGate'>): void {

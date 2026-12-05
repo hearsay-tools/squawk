@@ -110,9 +110,9 @@ proves this boot (Linux, the worker scope's rule in ADR 0032); elsewhere it repo
 signals nothing. Agents stop a job with it, never with
 `kill <pid>`: that signal reaches only the command, and a child that ignores SIGTERM keeps running.
 The launch prompt's
-"Long commands" part (`features/jobs/command.ts`) gives agents the full command; the `cezar_wait`
+"Long commands" part (`features/jobs/command.ts`) gives agents the full command; the `squawk_wait`
 description names it only as `hsq job start`, because the tool list also loads inside omp. Without
-the jobs feature, the launch prompt has no such part and `cezar_wait` names no job command. A result is one JSON object on stdout and an error is one on stderr; `--help` prints text. The rules are in
+the jobs feature, the launch prompt has no such part and `squawk_wait` names no job command. A result is one JSON object on stdout and an error is one on stderr; `--help` prints text. The rules are in
 [the unified waits spec](../../.ai/specs/2026-10-17-unified-waits.md#the-job-command-2026-11-10).
 
 ## Orchestrator MCP server (`hsq mcp`)
@@ -206,7 +206,7 @@ Discovery's missing-cockpit hint uses the preferred command.
 
 ## Dependency wait bounds
 
-`cezar_wait` (`kind: "task"` and `kind: "request"`), `hsq worker wait` and `hsq message wait`
+`squawk_wait` (`kind: "task"` and `kind: "request"`), `hsq worker wait` and `hsq message wait`
 accept task (supervised worker or peer) and request deadlines of 1–7,200 seconds, default 600.
 Ordinary `hsq message request` deadlines use the same range; a settled worker resume request can
 reach 86,400 seconds. Timeout refusals name the accepted range. A wait does not extend a request
@@ -337,7 +337,7 @@ heartbeats, retrying transient `503`/transport drops with `500 ms → 1 s → 2 
 `log --follow` checks terminal status on its SSE stream) — for `--autonomous` runs,
 or a bot that wants an outcome. `--for` is repeatable or comma-separated (e.g.
 `--for attention,settled`), and `--until` is removed with no alias. `wait` defaults to
-`--mode any` (matching MCP `task_wait`, `POST /runs/wait`, and `cezar_wait`), and also
+`--mode any` (matching MCP `task_wait`, `POST /runs/wait`, and `squawk_wait`), and also
 accepts `--mode one` (requires exactly 1 id) and `--mode all`:
 
 ```bash
@@ -460,7 +460,7 @@ the schedule starts on the next boot only within its **Latest start** (no limit 
 minutes to 30 days); after that it is marked **Missed** and stays until you edit, cancel or run it.
 A launch that fails marks it **Failed**, and nothing retries on its own; **Retry** or **Run now**
 relaunches the same receipt, so one schedule starts at most one task. Agents can create and manage
-one-time schedules with the `cezar_schedule_task` and `cezar_scheduled_tasks` tools, which exist
+one-time schedules with the `squawk_schedule_task` and `squawk_scheduled_tasks` tools, which exist
 by default unless `HSQ_AUTOMATIONS=0` (`CEZ_AUTOMATIONS` fallback) and also create schedules paused unless the user asked for them to run.
 These tools take and answer the due time in UTC, like every other time in a Squawk tool; the
 schedule keeps a wall time in the cockpit's time zone, so the cockpit shows it in local time.

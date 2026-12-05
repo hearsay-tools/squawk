@@ -68,7 +68,7 @@ beforeAll(async () => {
     // A settled parent refuses to continue its worker: it waits on a timer far ahead instead.
     record(parentId, 'Ship the parser rewrite', {
       status: RUN_STATUS.waiting, worktreePath: root, delegation,
-      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: hourAhead }],
+      waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: hourAhead }],
     }),
     // Its step records the agent session that a Continue resumes.
     record(taskId, 'Audit the parser grammar', { status: RUN_STATUS.review, worktreePath: root, delegation: worker(taskId, head), steps: [{ ...step[0]!, sessionId: randomUUID() }] }),

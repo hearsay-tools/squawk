@@ -70,7 +70,7 @@ describe('cez task watching', () => {
     deadline: '2026-09-06T00:00:00.000Z', timeoutSeconds: 600, phase: WAIT_PHASE.open, turnId: 'turn-1',
     ids: ['00000000-0000-4000-8000-000000000001'], mode: 'any', for: ['settled'], relation: 'supervised', revisions: [], outcomes: [],
   }, { delegation: { role: 'root', permissions: [], receipts: [] }, ...(asks ? { waits: [
-    ...(harness.store.getRun(id)?.waits ?? []), { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' },
+    ...(harness.store.getRun(id)?.waits ?? []), { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' },
   ] } : {}) });
   const parkOnTimer = (id: string) => parkOn(id, {
     kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000ab', source: WAIT_SOURCE.agent, via: WAIT_VIA['monitoring-line'], registeredAt: new Date().toISOString(),
@@ -522,7 +522,7 @@ describe('cez task watching against a scripted cockpit', () => {
         res.write(`event: run\ndata: ${JSON.stringify(apiRun('running'))}\n\n`);
         // A last frame for a record that is gone by the time the CLI reads it.
         // A changed record that is still not attention: a timer park reads `monitoring`.
-        const monitoring = { ...apiRun('waiting'), waits: [{ id: '00000000-0000-4000-8000-0000000000d1', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+        const monitoring = { ...apiRun('waiting'), waits: [{ id: '00000000-0000-4000-8000-0000000000d1', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
           registeredAt: '2026-01-01T00:00:00.000Z', deadline: '2026-01-01T00:05:00.000Z', phase: WAIT_PHASE.open, turnId: 't', seconds: 300 }] };
         setTimeout(() => { deleted = true; res.write(`event: run\ndata: ${JSON.stringify(monitoring)}\n\n`); }, 50);
         return;

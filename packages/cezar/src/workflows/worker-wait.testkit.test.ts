@@ -85,7 +85,7 @@ describe('the event timeline in assertion messages (hearsay-tools/cezarion#1292)
     const wakeId = randomUUID();
     const wait = {
       id: waitId, kind: WAIT_KIND.task, relation: 'supervised', ids: [workerId], for: ['settled'], mode: 'any',
-      source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: ts, deadline: late, phase: WAIT_PHASE.open,
+      source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ts, deadline: late, phase: WAIT_PHASE.open,
       revisions: [], outcomes: [], wakeId,
     };
     const makeRun = (agentInputs: RunRecord['agentInputs'], settled = false): RunRecord => ({

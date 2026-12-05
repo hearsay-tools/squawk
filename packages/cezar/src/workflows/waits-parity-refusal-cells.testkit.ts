@@ -145,11 +145,11 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
       await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
     });
 
-    it(`${runner} R13 repeated cezar_done tool refusals park on sent requests`, async () => {
+    it(`${runner} R13 repeated squawk_done tool refusals park on sent requests`, async () => {
       const p = await parentOn(runner); const peer = await parentOn(runner);
       const request = seedCompletionRequest(p.id, peer.id);
       const answers = vi.spyOn(manager, 'acceptDone');
-      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('cezar_done', {})} ${toolCall('cezar_done', {})}` }])).toBe(true);
+      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('squawk_done', {})} ${toolCall('squawk_done', {})}` }])).toBe(true);
       await until(() => workerWaits(p.id)[0]?.phase === 'open' && store.getRun(p.id)?.status === 'waiting');
       expect(workerWaits(p.id)[0]).toMatchObject({ source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, requestIds: [request.id] });
       expect(answers.mock.results.map(result => result.value)).toEqual([
@@ -158,11 +158,11 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
       ]);
     });
 
-    it(`${runner} R17 a second cezar_done tool call passes after the incoming refusal`, async () => {
+    it(`${runner} R17 a second squawk_done tool call passes after the incoming refusal`, async () => {
       const p = await parentOn(runner); const peer = await parentOn(runner);
       const request = seedCompletionRequest(peer.id, p.id);
       const answers = vi.spyOn(manager, 'acceptDone');
-      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('cezar_done', {})} ${toolCall('cezar_done', {})}` }])).toBe(true);
+      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${toolCall('squawk_done', {})} ${toolCall('squawk_done', {})}` }])).toBe(true);
       await until(() => store.getRun(p.id)?.status === 'done' && !manager.isActive(p.id));
       expect(answers.mock.results.map(result => result.value)).toEqual([
         expect.objectContaining({ ok: false, code: 'requests_unanswered', message: expect.stringContaining(request.id) }),
@@ -171,9 +171,9 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
     });
 
     it(`${runner} R13 open sent requests refuse done, park without a wait deadline, and a reply wakes the root`, async () => {
-      // The reply's cezar_done is refused by the tool again; a second refusal while requests are
+      // The reply's squawk_done is refused by the tool again; a second refusal while requests are
       // outstanding is a done its turn end takes to the second step (recordRequestRefusal).
-      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('cezar_done', {})} ${thenSay('Still done.')}`;
+      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Still done.')}`;
       const p = await parentOn(runner);
       const peer = await parentOn(runner);
       const request = await blockedDone(p.id, () => seedCompletionRequest(p.id, peer.id));
@@ -194,13 +194,13 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
       manager.reconcileWorkerWaits(p.id);
       await until(() => settled(p.id, entry.id)?.phase === 'delivered');
       await until(() => store.getRun(p.id)?.status === 'waiting');
-      expect(manager.sendMessage(p.id, [{ type: 'text', text: toolCall('cezar_done', {}) }])).toBe(true);
+      expect(manager.sendMessage(p.id, [{ type: 'text', text: toolCall('squawk_done', {}) }])).toBe(true);
       await until(() => store.getRun(p.id)?.status === 'done');
     });
 
     it(`${runner} R17 incoming requests refuse once then complete and settle the requester obligation`, async () => {
-      // The reply's cezar_done is accepted: an incoming request refuses a done once per cycle.
-      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('cezar_done', {})} ${thenSay('Finish without replying.')}`;
+      // The reply's squawk_done is accepted: an incoming request refuses a done once per cycle.
+      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Finish without replying.')}`;
       const p = await parentOn(runner);
       const peer = await parentOn(runner);
       const request = await blockedDone(p.id, () => seedCompletionRequest(peer.id, p.id));

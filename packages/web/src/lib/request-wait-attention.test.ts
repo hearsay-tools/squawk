@@ -95,7 +95,7 @@ it('keeps monitoring quiet and notifies for later human and completion gates (fo
   const base = summaryOf({ ...waiting('root'), waits: undefined, delegation: undefined, status: RUN_STATUS.running })
   const previous = diffRunTransitions(new Map(), [base]).statuses
   const timer = {
-    kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     registeredAt: '2026-10-17T15:00:00.000Z', deadline: '2026-10-17T15:05:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 300,
   }
   const monitor = { ...base, status: RUN_STATUS.waiting, waits: [timer] } as typeof base

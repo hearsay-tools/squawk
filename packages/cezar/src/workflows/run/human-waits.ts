@@ -170,7 +170,7 @@ export class HumanWaits {
    * Squawk's own human wait (`no-wait`, `budget`) is shown as a note, recorded as its `askSeq`, and
    * raises no human gate (hearsay-tools/cezarion#1234). The agent asked nothing: the run waits for
    * the user as the plain park did before these waits, so worker messages still wake it and its
-   * wait registrations, `cezar_done` and the user's Finish are not refused. The user's message
+   * wait registrations, `squawk_done` and the user's Finish are not refused. The user's message
    * settles it, and the agent's own wait or question replaces it (`withdrawSquawkHumanWaits`).
    */
   showSquawkHumanWait(runId: string, state: ActiveRun | undefined, wait: HumanWaitEntry, note?: string): void {

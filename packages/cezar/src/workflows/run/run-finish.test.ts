@@ -45,7 +45,7 @@ function createFinishFixture(opts: { automaticWakes?: number; maxAutoContinues?:
 afterEach(() => vi.restoreAllMocks());
 
 describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squawk#4697)', () => {
-  it('delivers resolved wait results and queued messages directly, commits receipts, and accepts the next same-turn cezar_done', () => {
+  it('delivers resolved wait results and queued messages directly, commits receipts, and accepts the next same-turn squawk_done', () => {
     const f = createFinishFixture();
     const wait = resolved(makePrWait({
       result: { outcome: 'passed', headSha: 'a'.repeat(40), observedAt: new Date().toISOString(), checks: [], totalChecks: 1, truncated: false },
@@ -160,7 +160,7 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
     expect(atCap.store.getRun(atCap.run.id)?.lastWaits).toEqual([expect.objectContaining({ id: cappedTimer.id, phase: WAIT_PHASE.cancelled })]);
   });
 
-  it('accepts cezar_done immediately when a capped charging wait is the only pending item', () => {
+  it('accepts squawk_done immediately when a capped charging wait is the only pending item', () => {
     const onlyCapped = createFinishFixture({ automaticWakes: 5, maxAutoContinues: 5 });
     const loneTimer = resolved(makeTimerWait({ note: 'lone-capped' }));
     seedWaits(onlyCapped.store, onlyCapped.run.id, { waits: [loneTimer] });
@@ -168,7 +168,7 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
     expect(onlyCapped.finish.acceptDone(onlyCapped.run.id, 'generation', {})).toMatchObject({ ok: true, finishes: 'at_turn_end' });
   });
 
-  it('bounds direct delivery to 100,000 chars and leaves overflow items in owed for the next cezar_done call', () => {
+  it('bounds direct delivery to 100,000 chars and leaves overflow items in owed for the next squawk_done call', () => {
     const f = createFinishFixture();
     const first = makeInput(f.run.id, { text: 'a'.repeat(60_000) });
     const second = makeInput(f.run.id, { text: 'b'.repeat(60_000) });
@@ -181,7 +181,7 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
       delivered: [{ kind: 'queued', input_id: first.id, source: AGENT_SOURCE, text: first.text }],
       owed: [{ kind: 'queued', input_id: second.id, source: AGENT_SOURCE }],
     });
-    expect(batch1.ok === false && batch1.message).toContain('call cezar_done again');
+    expect(batch1.ok === false && batch1.message).toContain('call squawk_done again');
 
     const batch2 = f.finish.acceptDone(f.run.id, 'generation', {});
     expect(batch2).toMatchObject({
@@ -196,7 +196,7 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
 
   it('falls back to plain input_pending without claiming delivery when commitOutcome throws, and retires stale doneAccepted on refusal', () => {
     const f = createFinishFixture();
-    // Accept done first, then queue new input before calling cezar_done again.
+    // Accept done first, then queue new input before calling squawk_done again.
     expect(f.finish.acceptDone(f.run.id, 'generation', { summary: 'first' })).toMatchObject({ ok: true });
     expect(f.store.getRun(f.run.id)?.doneAccepted).toBeDefined();
 
@@ -221,7 +221,7 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
     const prepared = f.delivery.prepareOpeningWake(f.run.id, f.state, { id: randomUUID(), origin: 'lifecycle', text: '', waitWake: true, createdAt: new Date().toISOString() }, '');
     expect(prepared.kind).toBe('wake');
     expect(f.state.inputState.openingWake?.wakeReserved).toBe(true);
-    // Calling cezar_done during the last permitted opening wake (4 + 1 reserved = 5) neither cancels the timer nor blocks.
+    // Calling squawk_done during the last permitted opening wake (4 + 1 reserved = 5) neither cancels the timer nor blocks.
     expect(f.finish.acceptDone(f.run.id, 'generation', {})).toMatchObject({ ok: true, finishes: 'at_turn_end' });
     expect(f.cancelAutomaticAtCap).not.toHaveBeenCalled();
     // If a later message arrives while openingWake is still active, only the later message is delivered.

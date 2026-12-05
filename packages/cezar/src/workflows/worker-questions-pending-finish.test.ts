@@ -18,11 +18,11 @@ sealTestRunners(claudeRunner);
 describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { timeout: 45_000 }, () => {
   useWorkerQuestionsFixture();
 
-// A worker's question that arrives after the parent's cezar_done was accepted is a new request:
+// A worker's question that arrives after the parent's squawk_done was accepted is a new request:
   // it withdraws the done (hearsay-tools/squawk#2587), beside an open wait or not, and reaches the
   // parent in that turn; the turn end then has no done to refuse, so no refusal note, never a wait
   // on that worker, and no completion nudge.
-  for (const besideWait of [true, false]) it(`withdraws a cezar_done accepted before a worker question arrives${besideWait ? ' beside an open wait' : ''}: the question delivered, never a wait on that worker`, async () => {
+  for (const besideWait of [true, false]) it(`withdraws a squawk_done accepted before a worker question arrives${besideWait ? ' beside an open wait' : ''}: the question delivered, never a wait on that worker`, async () => {
     // The worker asks while the parent's turn holds its slot.
     const sessionOf = captureSessions();
     const accepted = new Set<string>();
@@ -47,8 +47,8 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
         return real(content, ...rest);
       }) as AgentSession['sendAgentMessage'];
       const opened = join(root, `gate-${randomUUID()}`);
-      const timer = toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'Re-check the worker.' });
-      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${besideWait ? `${timer} ` : ''}${toolCall('cezar_done', {})} ${gate(opened)} ${thenSay('All done.')}` }])).toBe(true);
+      const timer = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'Re-check the worker.' });
+      expect(manager.sendMessage(p.id, [{ type: 'text', text: `${besideWait ? `${timer} ` : ''}${toolCall('squawk_done', {})} ${gate(opened)} ${thenSay('All done.')}` }])).toBe(true);
       await until(() => accepted.has(p.id));
       const w = await worker(p.id, 'mock:cezar-ask'); manager.enqueueOwnedRun(w.id);
       await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 1);
@@ -58,15 +58,15 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
       const refusal = 'Your supervised tasks asked questions you have not answered';
       const refusedNotes = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith('Completion blocked: ') && String(event.message).includes(refusal));
       const nudges = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith(COMPLETION_NUDGE_NOTE));
-      const withdrawn = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith('cezar_done withdrawn: ')).map(event => event.message);
+      const withdrawn = () => eventsOf(p.id, 'note').filter(event => String(event.message).startsWith('squawk_done withdrawn: ')).map(event => event.message);
       await until(() => withdrawn().length === 1 && !!store.getRun(p.id)?.agentInputs?.find(input => input.id === questionId)?.deliveredAt && store.getRun(p.id)?.status === 'waiting');
-      expect(withdrawn()).toEqual(['cezar_done withdrawn: a supervised task question']);
+      expect(withdrawn()).toEqual(['squawk_done withdrawn: a supervised task question']);
       expect(store.getRun(p.id)?.doneAccepted).toBeUndefined();
       expect(refusedNotes()).toEqual([]);
       expect(nudges()).toEqual([]);
       expect(sent.filter(text => text.includes(refusal))).toEqual([]);
       // The agent's own timer stays; without it, only the timer live workers open.
-      expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === WAIT_KIND.timer && wait.phase === 'open' && wait.via === WAIT_VIA.cezar_wait)).toHaveLength(besideWait ? 1 : 0);
+      expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === WAIT_KIND.timer && wait.phase === 'open' && wait.via === WAIT_VIA.squawk_wait)).toHaveLength(besideWait ? 1 : 0);
       expect(waitOf(store.getRun(p.id))).toBeUndefined();
       expect(store.getRun(p.id)?.waits?.filter(wait => wait.kind === 'task' || wait.kind === 'request') ?? []).toEqual([]);
       expect(manager.finishBlockedReason(p.id)).toContain(w.id);

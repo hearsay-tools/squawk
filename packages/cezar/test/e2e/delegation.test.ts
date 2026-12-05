@@ -196,9 +196,9 @@ rl.on('line', line => {
       while (!existsSync(join(wire, id + '.release'))) await sleep(20);
       if (!parent) writeFileSync('tracked.txt', 'worker change\\n');
     }
-    // hearsay-tools/cezarion#2397: the worker finishes through cezar_done over its MCP config.
+    // hearsay-tools/cezarion#2397: the worker finishes through squawk_done over its MCP config.
     const finish = !parent && turn > 1 && text.includes('finish worker');
-    const reply = finish ? 'Worker complete' + await (await import(${JSON.stringify(pathToFileURL(join(packageRoot, 'scripts/mock-ci-tool.mjs')).href)})).lifecycleCall('claude', process.argv.slice(2), 'cezar_done', {}) : 'Turn yielded';
+    const reply = finish ? 'Worker complete' + await (await import(${JSON.stringify(pathToFileURL(join(packageRoot, 'scripts/mock-ci-tool.mjs')).href)})).lifecycleCall('claude', process.argv.slice(2), 'squawk_done', {}) : 'Turn yielded';
     emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: reply }], usage: { input_tokens: 1, output_tokens: 1 } } });
     emit({ type: 'result', subtype: 'success', result: reply, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0 });
   });

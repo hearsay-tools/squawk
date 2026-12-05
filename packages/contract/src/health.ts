@@ -48,7 +48,7 @@ export const capabilitiesSchema = z.object({
    */
   automations: z.boolean().optional(),
   /**
-   * `true` means `CEZ_PREVIEW=1` opted this server into live preview (#781): the `cezar_preview_serve`
+   * `true` means `CEZ_PREVIEW=1` opted this server into live preview (#781): the `squawk_preview_serve`
    * tool is listed, its route answers, the preview WebSocket upgrades and the cockpit offers the
    * pane. Off — the default — every one of those is absent.
    *

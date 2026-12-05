@@ -25,14 +25,14 @@ const processText = (wait: Wait, rest: string) => `Process wait ${wait.id} for P
 
 export function processCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
-    it(`${runner} U1p a process wait registers through cezar_wait on the native wire, parks keeping its slot, and wakes with its exit code`, async () => {
+    it(`${runner} U1p a process wait registers through squawk_wait on the native wire, parks keeping its slot, and wakes with its exit code`, async () => {
       const external = processes();
       nativeWire(runner);
       const pid = sleeper();
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.process, pid, exit_file: 'u1p.exit', note: 'u1p' }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.process, pid, exit_file: 'u1p.exit', note: 'u1p' }), runner });
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'process')));
       const wait = waitOfKind(run.id, 'process')!;
-      expect(wait).toMatchObject({ via: WAIT_VIA.cezar_wait, source: WAIT_SOURCE.agent, pid, note: 'u1p', startToken: expect.any(String),
+      expect(wait).toMatchObject({ via: WAIT_VIA.squawk_wait, source: WAIT_SOURCE.agent, pid, note: 'u1p', startToken: expect.any(String),
         exitFile: join(store.getRun(run.id)!.worktreePath!, 'u1p.exit') });
       await expectPoolCapacity(runner, run.id, true);
       expect(deriveAttention(store.getRun(run.id)!).label).toBe('waiting for a command');
@@ -42,7 +42,7 @@ export function processCells(runners: string[], it: typeof registerTest = regist
       await until(() => store.getRun(run.id)?.status === 'waiting');
 
       const other = sleeper();
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_wait', { kind: WAIT_KIND.process, pid: other }) }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_wait', { kind: WAIT_KIND.process, pid: other }) }])).toBe(true);
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'process')));
       const second = waitOfKind(run.id, 'process')!;
       expect(second).toMatchObject({ pid: other });
@@ -56,7 +56,7 @@ export function processCells(runners: string[], it: typeof registerTest = regist
       const external = processes();
       nativeWire(runner);
       const pid = sleeper();
-      const opened = `${toolCall('cezar_wait', { kind: WAIT_KIND.process, pid })} ${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u2p' })}`;
+      const opened = `${toolCall('squawk_wait', { kind: WAIT_KIND.process, pid })} ${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u2p' })}`;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: opened, runner });
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'process')) && waitOfKind(run.id, 'timer')?.phase === 'open');
       const wait = waitOfKind(run.id, 'process')!, timer = waitOfKind(run.id, 'timer')!;
@@ -73,14 +73,14 @@ export function processCells(runners: string[], it: typeof registerTest = regist
       await until(() => store.getRun(run.id)?.status === 'waiting' && !agentWaits(run.id).length);
     });
 
-    it(`${runner} U4p cezar_cancel_wait cancels a process wait, aborts its watch, and no result is delivered`, async () => {
+    it(`${runner} U4p squawk_cancel_wait cancels a process wait, aborts its watch, and no result is delivered`, async () => {
       const external = processes();
       nativeWire(runner);
       const pid = sleeper();
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: `${toolCall('cezar_wait', { kind: WAIT_KIND.process, pid })} ${toolCall('cezar_cancel_wait', { wait_id: 'last' })}`, runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: `${toolCall('squawk_wait', { kind: WAIT_KIND.process, pid })} ${toolCall('squawk_cancel_wait', { wait_id: 'last' })}`, runner });
       await until(() => store.getRun(run.id)?.lastWaits?.some(wait => wait.kind === 'process') === true && store.getRun(run.id)?.status === 'waiting');
       const wait = store.getRun(run.id)!.lastWaits!.find(entry => entry.kind === 'process')!;
-      expect(wait).toMatchObject({ phase: WAIT_PHASE.cancelled, via: WAIT_VIA.cezar_wait });
+      expect(wait).toMatchObject({ phase: WAIT_PHASE.cancelled, via: WAIT_VIA.squawk_wait });
       expect(external.aborted()).toBe(true);
       external.settle({ outcome: 'exited' });
       await flushMicrotasks();
@@ -95,7 +95,7 @@ export function processCells(runners: string[], it: typeof registerTest = regist
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios['provider-error-controlled']! });
       await until(wire.held);
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.process, pid: sleeper(), timeout_seconds: 60 }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.process, pid: sleeper(), timeout_seconds: 60 }, 'squawk_wait', new AbortController().signal);
       expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.process });
       if (!('wait' in registered)) throw Error('registration refused');
       const wait = registered.wait;
@@ -116,7 +116,7 @@ export function processCells(runners: string[], it: typeof registerTest = regist
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));
-      const registered = await tools.registerWait({ kind: WAIT_KIND.process, pid: sleeper(), timeout_seconds: 60 }, 'cezar_wait', new AbortController().signal);
+      const registered = await tools.registerWait({ kind: WAIT_KIND.process, pid: sleeper(), timeout_seconds: 60 }, 'squawk_wait', new AbortController().signal);
       if (!('wait' in registered)) throw Error('registration refused');
       const wait = registered.wait;
       sessionOf(run.id).end();
@@ -132,7 +132,7 @@ export function processCells(runners: string[], it: typeof registerTest = regist
       const external = processes();
       nativeWire(runner);
       const pid = sleeper();
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_wait', { kind: WAIT_KIND.process, pid, note: 'u9pr' }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_wait', { kind: WAIT_KIND.process, pid, note: 'u9pr' }), runner });
       await until(() => parkedOn(run.id, waitOfKind(run.id, 'process')));
       const wait = waitOfKind(run.id, 'process')!;
       await restart();

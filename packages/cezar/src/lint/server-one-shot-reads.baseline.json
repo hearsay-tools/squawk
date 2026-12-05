@@ -232,7 +232,7 @@
     {
       "file": "workflows/execution-account-engine.test.ts",
       "rule": "one-shot-read",
-      "site": "const otherWait = await manager.registerWait(other.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'cezar_wait', generations.get(other.id)!);",
+      "site": "const otherWait = await manager.registerWait(other.id, { kind: WAIT_KIND.timer, seconds: 60 }, 'squawk_wait', generations.get(other.id)!);",
       "count": 1
     },
     {

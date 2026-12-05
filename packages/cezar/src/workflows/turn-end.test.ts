@@ -78,6 +78,6 @@ describe('decideTurnEnd decides both nudge causes (hearsay-tools/cezarion#1234, 
 
   it('the tool nudge advertises exactly the wait kinds accepted by the contract', () => {
     expectNoWaitNudgeKinds(NO_WAIT_NUDGE);
-    for (const tool of ['cezar_ask', 'cezar_wait', 'cezar_done']) expect(NO_WAIT_NUDGE).toContain(tool);
+    for (const tool of ['squawk_ask', 'squawk_wait', 'squawk_done']) expect(NO_WAIT_NUDGE).toContain(tool);
   });
 });

@@ -676,7 +676,7 @@ export class InputDelivery {
     return [...content, ...[footer, done].flatMap(note => note ? [{ type: 'text' as const, text: `\n\n${note}` }] : [])];
   }
 
-  /** Input delivered while a `cezar_done` is on record (hearsay-tools/squawk#2587): how it goes
+  /** Input delivered while a `squawk_done` is on record (hearsay-tools/squawk#2587): how it goes
    *  (`acceptedDoneDelivery`). The turn end decides whether the done still holds; delivery spends
    *  only its one free turn. */
   private noteAcceptedDone(runId: string, inputIds: readonly string[]): ReturnType<typeof acceptedDoneDelivery> {

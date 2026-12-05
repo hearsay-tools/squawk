@@ -119,14 +119,14 @@ export function provisionWorkflowFixture() {
     await f.releaseAdmission();
     return { manager: f.manager, store: f.store };
   }
-  /** The fake session calls cezar_done, then its turn ends, which completes an earlier workflow step
+  /** The fake session calls squawk_done, then its turn ends, which completes an earlier workflow step
    *  (hearsay-tools/cezarion#1620, hearsay-tools/cezarion#2397). */
   const doneTurn = (entry: { spec: AgentRunSpec; emit(event: AgentEvent): void }, text: string) => void (async () => {
     const runId = entry.spec.env!.CEZ_TASK_ID!;
     const tools = toolSessions.get(runId);
     if (!tools) throw new Error(`no tool launch for ${runId}`);
     const answer = await tools.manager.squawkToolHandlers(runId, tools.generation).finishTurn({}, new AbortController().signal);
-    if (!answer.ok) throw new Error(`cezar_done refused: ${answer.code}`);
+    if (!answer.ok) throw new Error(`squawk_done refused: ${answer.code}`);
     entry.emit({ type: 'text', text });
     entry.emit({ type: 'turn-end' });
   })();

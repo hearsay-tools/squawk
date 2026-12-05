@@ -15,7 +15,7 @@ const selected: DeadlinedRequestWaitEntry = {
   id: randomUUID(),
   kind: WAIT_KIND.request,
   source: WAIT_SOURCE.agent,
-  via: WAIT_VIA.cezar_wait,
+  via: WAIT_VIA.squawk_wait,
   registeredAt: now,
   deadline: '2026-09-06T12:10:00.000Z',
   timeoutSeconds: 600,

@@ -49,7 +49,7 @@ export const RUN_ROWS = [
   { id: 'R3', scenario: 'ask', name: 'R3 parks as waiting and emits exactly one ask card' },
   { id: 'R4', scenario: 'ask-bad', name: 'R4 renders no card for a malformed ask and still ends the turn' },
   { id: 'R5', scenario: 'cezar-wait', name: 'R5 parks a declared monitoring turn on an open monitoring timer, not as a plain wait' },
-  { id: 'R12', scenario: 'subagent', name: 'R12 keeps monitoring parked when child text follows the parent cezar_wait' },
+  { id: 'R12', scenario: 'subagent', name: 'R12 keeps monitoring parked when child text follows the parent squawk_wait' },
   // hearsay-tools/squawk#3337: a provider error on a step holds the run and retries it with back-off.
   { id: 'R126', scenario: 'provider-rate-limit', name: 'R126 holds the run on a provider rate limit and retries it with back-off' },
   { id: 'R127', scenario: 'provider-not-found', name: 'R127 holds the run on a model endpoint 404 and retries it with back-off' },
@@ -95,7 +95,7 @@ export const CONTROL_CRITERIA = [
   { id: 'R45', scenario: 'skill-warning' },
   { id: 'R46', scenario: 'provider-error' },
   { id: 'R6', scenario: 'ask' },
-  // hearsay-tools/squawk#2444: the open human wait holds input queued after cezar_ask.
+  // hearsay-tools/squawk#2444: the open human wait holds input queued after squawk_ask.
   { id: 'R131', scenario: 'cezar-ask' },
   { id: 'R7', scenario: 'ask' },
   { id: 'R8', scenario: 'hold' },
@@ -167,7 +167,7 @@ export const CONTROL_CRITERIA = [
   { id: 'R35', scenario: 'baseline' },
   // hearsay-tools/cezarion#784: the session's preview CDP address reaches each native process.
   { id: 'R125', scenario: 'baseline' },
-  // core/ci-tools-wait-cancel.test.ts (hearsay-tools/cezarion#1233): `cezar_wait` and `cezar_cancel_wait`
+  // core/ci-tools-wait-cancel.test.ts (hearsay-tools/cezarion#1233): `squawk_wait` and `squawk_cancel_wait`
   // reach the session's handlers through each native wire, fresh and resumed.
   { id: 'U0', scenario: 'baseline' },
   // #399: shared monitoring instructions on each native prompt channel.

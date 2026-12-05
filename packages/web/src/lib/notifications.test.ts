@@ -107,7 +107,7 @@ describe('diffRunTransitions (attention → notify mapping)', () => {
   })
 
   it('entering monitoring never notifies — it is a running sub-state, not attention (#490)', () => {
-    const monitoring = run({ status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    const monitoring = run({ status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       registeredAt: '2026-10-17T15:00:00.000Z', deadline: '2026-10-17T15:05:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 300 }] })
     // From active running (no status change) and from waiting (leaving attention): neither notifies.
     expect(diffRunTransitions(seen([['r1', 'running']]), [monitoring]).entering).toEqual([])

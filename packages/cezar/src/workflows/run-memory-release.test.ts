@@ -125,7 +125,7 @@ describe('run memory release (hearsay-tools/squawk#2064)', () => {
   it('keeps the memory of a failed run with an open wait until the wait goes', () => {
     const record = settledWithSlot(RUN_STATUS.failed);
     const due = new Date(Date.now() + 60_000).toISOString();
-    seedWaits(store, record.id, { waits: [{ id: 'w1', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    seedWaits(store, record.id, { waits: [{ id: 'w1', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       registeredAt: due, deadline: due, phase: WAIT_PHASE.open, turnId: 'turn', seconds: 60 }] });
     memory.write(record.id, 'retainedNote', 'still retained');
     expect(memory.holds(record.id)).toBe(true);

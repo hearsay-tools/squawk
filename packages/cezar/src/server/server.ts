@@ -176,7 +176,7 @@ export interface ServerDeps extends ActivityServerDeps {
    *  host-global. Present only under `CEZ_PREVIEW=1`; absent, the preview WebSocket answers 404
    *  and every run manager answers `headless`. */
   previewHost?: PreviewHost | undefined;
-  /** The port the cockpit listens on, once it does: `cezar_preview_serve` refuses it. */
+  /** The port the cockpit listens on, once it does: `squawk_preview_serve` refuses it. */
   squawkPort?: () => number | undefined;
   /** Shared workspace identity and upgrade lookup; direct createApp callers get a local instance. */
   workspaceProjects?: WorkspaceProjects;

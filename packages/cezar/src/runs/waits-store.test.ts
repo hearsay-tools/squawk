@@ -69,19 +69,19 @@ function parseOne(row: Record<string, unknown>): RunRecord {
 
 function ciEntry(overrides: Partial<Extract<Wait, { kind: 'pr' }>> = {}): Extract<Wait, { kind: 'pr' }> {
   return {
-    id: randomUUID(), kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: iso(0), deadline: iso(1_800_000), phase: WAIT_PHASE.open,
+    id: randomUUID(), kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: iso(0), deadline: iso(1_800_000), phase: WAIT_PHASE.open,
     turnId: 'turn-1', prUrl: legacyCi.prUrl, repository: legacyCi.repository, prNumber: legacyCi.prNumber, headSha: legacyCi.headSha,
     generation: 'session', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, ...overrides,
   } as Extract<Wait, { kind: 'pr' }>;
 }
 
 function humanEntry(overrides: Partial<Extract<Wait, { kind: 'human' }>> = {}): Wait {
-  return { id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: iso(0), phase: WAIT_PHASE.open, turnId: 'turn-1', ...overrides } as Wait;
+  return { id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: iso(0), phase: WAIT_PHASE.open, turnId: 'turn-1', ...overrides } as Wait;
 }
 
 function timerEntry(overrides: Partial<Extract<Wait, { kind: 'timer' }>> = {}): Wait {
   return {
-    id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, registeredAt: iso(0), deadline: iso(300_000), phase: WAIT_PHASE.open,
+    id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: iso(0), deadline: iso(300_000), phase: WAIT_PHASE.open,
     turnId: 'turn-1', seconds: 300, ...overrides,
   } as Wait;
 }

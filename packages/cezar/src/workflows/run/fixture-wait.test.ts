@@ -7,7 +7,7 @@ import { makePluginWait, WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/c
 import type { WaitKindRegistration, WaitLifecycle, WaitWatchContext } from './wait-kind-registry.ts';
 
 // hearsay-tools/squawk#4160: a plugin wait kind registered from outside the core, through the
-// wait-kind registry only. It must reach `cezar_wait`, the wait list, the engine's watch and the
+// wait-kind registry only. It must reach `squawk_wait`, the wait list, the engine's watch and the
 // contract's attention without an edit to any core file.
 
 beforeEach(() => vi.resetModules());
@@ -39,7 +39,7 @@ async function deployRuntime(lifecycle: Partial<WaitLifecycle> = {}) {
   return { f: waitRegistryFixture(), watches, arm, disarm };
 }
 
-it('advertises a registered plugin kind and its fields in the sealed cezar_wait schema', async () => {
+it('advertises a registered plugin kind and its fields in the sealed squawk_wait schema', async () => {
   await deployRuntime();
   const { flatWaitInputSchema } = await import('../../ci-wait/tool-catalog.ts');
   const schema = flatWaitInputSchema();
@@ -47,9 +47,9 @@ it('advertises a registered plugin kind and its fields in the sealed cezar_wait 
   expect(schema.properties.environment).toEqual({ type: 'string', description: 'kind "deploy": the environment whose rollout ends the wait.' });
 });
 
-it('opens, watches and resolves a plugin wait through cezar_wait and the engine, with attention from the contract', async () => {
+it('opens, watches and resolves a plugin wait through squawk_wait and the engine, with attention from the contract', async () => {
   const { f, watches, disarm } = await deployRuntime();
-  const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   if (!('wait' in opened) || opened.wait.kind !== WAIT_KIND.plugin) throw new Error(JSON.stringify(opened.answer));
   expect(opened.answer).toMatchObject({ ok: true, kind: 'deploy' });
   expect(opened.wait).toMatchObject({ pluginKind: 'deploy', phase: WAIT_PHASE.open, summary: 'deploy to staging', payload: { environment: 'staging' } });
@@ -78,7 +78,7 @@ it('clears a replaced timer when armTimer is called again for the same wait', as
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   try {
     const { f, watches } = await deployRuntime();
-    const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+    const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.squawk_wait, new AbortController().signal);
     if (!('wait' in opened)) throw new Error(JSON.stringify(opened.answer));
     const first = vi.fn();
     const second = vi.fn();
@@ -100,7 +100,7 @@ it('clears a replaced timer when armTimer is called again for the same wait', as
 it('arms a plugin wait on rearm even when an open hook already created its watch context', async () => {
   const open = vi.fn();
   const { f, arm } = await deployRuntime({ open });
-  const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+  const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.squawk_wait, new AbortController().signal);
   if (!('wait' in opened)) throw new Error(JSON.stringify(opened.answer));
   expect(open).toHaveBeenCalledOnce();
   expect(arm).not.toHaveBeenCalled();
@@ -128,7 +128,7 @@ it('preserves lifecycle receiver on arm, clears timers before a throwing disarm,
     };
     const watches: WaitWatchContext[] = [];
     const { f } = await deployRuntime(lifecycle);
-    const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+    const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.squawk_wait, new AbortController().signal);
     if (!('wait' in opened)) throw new Error(JSON.stringify(opened.answer));
     expect(reconcile).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(1);
@@ -154,7 +154,7 @@ it('keeps the first accepted result ahead of a later settlement while a checkpoi
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   try {
     const { f, watches } = await deployRuntime();
-    const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.cezar_wait, new AbortController().signal);
+    const opened = await f.tools().registerWait({ kind: 'deploy', environment: 'staging' }, WAIT_VIA.squawk_wait, new AbortController().signal);
     if (!('wait' in opened)) throw new Error(JSON.stringify(opened.answer));
     vi.spyOn(f.store, 'commitWait').mockImplementationOnce(() => { throw new Error('disk busy'); });
 

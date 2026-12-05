@@ -75,8 +75,8 @@ describe('guarded automatic archive', () => {
     const fresh = store.archive.archiveOnMergeSnapshot(id, repo)!;
     expect(store.archive.archiveAfterMerge(fresh, observations(fresh), repo)).toBe(false);
   });
-  it.each([{ status: RUN_STATUS.waiting }, { activity: 'monitoring' }, { waits: [{ id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
-    registeredAt: '2026-12-31T23:55:00.000Z', deadline: '2027-01-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn', seconds: 300 }] }, { waits: [{ id: '33333333-3333-4333-8333-333333333333', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_ask, registeredAt: '2026-12-31T23:55:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn' }] }, { hasPendingPermission: true }, { delegation: { role: 'invalid', reason: 'bad' } }])('defers live/uncertain evidence %j', overrides => {
+  it.each([{ status: RUN_STATUS.waiting }, { activity: 'monitoring' }, { waits: [{ id: '22222222-2222-4222-8222-222222222222', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+    registeredAt: '2026-12-31T23:55:00.000Z', deadline: '2027-01-01T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn', seconds: 300 }] }, { waits: [{ id: '33333333-3333-4333-8333-333333333333', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-12-31T23:55:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn' }] }, { hasPendingPermission: true }, { delegation: { role: 'invalid', reason: 'bad' } }])('defers live/uncertain evidence %j', overrides => {
     const { store, id } = setup(overrides as Partial<RunRecord>);
     expect(store.archive.archiveOnMergeSnapshot(id, repo)).toBeUndefined();
   });

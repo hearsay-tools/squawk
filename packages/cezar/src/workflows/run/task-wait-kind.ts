@@ -46,8 +46,8 @@ import { repeatRegistration, type RegistrationIdentity } from './wait-registrati
  */
 
 type TaskWaitRequest = Extract<SquawkWaitRequest, { kind: 'task' }>;
-type TaskListVia = 'cezar_wait' | 'cez-worker-wait' | 'cez-message-wait';
-const TASK_ENDS_WAITS = ['cezar_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
+type TaskListVia = 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
+const TASK_ENDS_WAITS = ['squawk_cancel_wait', 'a done is accepted', 'Stop', 'Finish', 'delete'] as const;
 
 function taskWaitBuilder(
   request: TaskWaitEntryRequest,
@@ -184,11 +184,11 @@ function registerTaskWait(
     Date.now(),
     state.waitIdentity.ensureCiTurn(),
   );
-  const onCommitFailure = via === 'cezar_wait' ? 'persistence' as const : { capacity: waitCapacityPolicyError };
+  const onCommitFailure = via === 'squawk_wait' ? 'persistence' as const : { capacity: waitCapacityPolicyError };
   return port.engine.open(runId, state, entry, { withdraw: true, receipt: registration, onCommitFailure, park: true }).wait!;
 }
 
-/** Squawk's deadline-less completion wait on the live supervised workers that block `cezar_done`. */
+/** Squawk's deadline-less completion wait on the live supervised workers that block `squawk_done`. */
 function registerTaskCompletionWait(port: WaitRegistryPort, runId: string, workerIds: string[]): TaskWaitEntry | undefined {
   if (!port.engine.hasRoom(port.store.getRun(runId) ?? {})) return undefined;
   const state = port.active(runId)!;
@@ -223,7 +223,7 @@ function registerTaskRequest(request: TaskWaitRequest, context: WaitRequestConte
         ...(request.for === undefined ? {} : { for: request.for }),
         timeoutSeconds: request.timeout_seconds,
       },
-      'cezar_wait',
+      'squawk_wait',
       context.registration,
     );
   } catch (error) {

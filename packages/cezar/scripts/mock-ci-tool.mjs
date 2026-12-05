@@ -9,7 +9,7 @@ import { productEnv } from './product-env.mjs';
 
 export async function probeCiTool(backend, wire, pr = process.env.CEZ_MOCK_CI_PR) {
   if (!pr) return;
-  return probeSquawkTool(backend, wire, 'cezar_wait', { kind: 'pr', pr });
+  return probeSquawkTool(backend, wire, 'squawk_wait', { kind: 'pr', pr });
 }
 
 // Calls one Squawk tool the way the real harness would: through the wired MCP server (or Pi/OMP extension),
@@ -29,7 +29,7 @@ async function probeFixtureSocketTool(name, args) {
   const socketPath = productEnv('TOOL_SOCKET');
   const token = productEnv('TOOL_TOKEN');
   if (!socketPath || !token) throw new Error('CI server absent');
-  const body = name === 'cezar_wait' && args && typeof args === 'object' && !Array.isArray(args) && !('operation_id' in args)
+  const body = name === 'squawk_wait' && args && typeof args === 'object' && !Array.isArray(args) && !('operation_id' in args)
     ? { ...args, operation_id: randomUUID() }
     : args;
   const response = await new Promise((resolve, reject) => {
@@ -130,9 +130,9 @@ export async function lifecycleCall(backend, wire, name, args) {
 /** The one-question card the portable ask scenarios send. */
 export const LIBRARY_QUESTIONS = [{ header: 'Library', question: 'Which test library?', options: [{ label: 'Vitest' }, { label: 'Node test' }] }];
 export const ASK_CONTEXT = 'A choice is needed before I continue.';
-export const DONE = ['cezar_done', {}];
-export const ask = (questions = LIBRARY_QUESTIONS, context = ASK_CONTEXT) => ['cezar_ask', { context, questions }];
-export const wait = (note = 'Re-check the downstream work.') => ['cezar_wait', { kind: 'timer', seconds: 60, note }];
+export const DONE = ['squawk_done', {}];
+export const ask = (questions = LIBRARY_QUESTIONS, context = ASK_CONTEXT) => ['squawk_ask', { context, questions }];
+export const wait = (note = 'Re-check the downstream work.') => ['squawk_wait', { kind: 'timer', seconds: 60, note }];
 
 // pi reads --tools as an allowlist and --no-tools as an empty one; with neither (Squawk's default
 // list sends --no-builtin-tools), an extension's tools are active once registered
@@ -172,10 +172,10 @@ export async function toolPrompt(backend, wire, text) {
     if (gate) { await gateOpen(Buffer.from(gate, 'base64').toString('utf8')); continue; }
     const args = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
     if (args.wait_id === 'last') args.wait_id = last;
-    if (name === 'cezar_automation' && args.id === 'last') args.id = lastAutomation;
+    if (name === 'squawk_automation' && args.id === 'last') args.id = lastAutomation;
     const result = await probeSquawkTool(backend, wire, name, args);
     try { last = JSON.parse(result.response.content[0].text.split('\n')[0]).wait_id ?? last; } catch { /* a refusal names no wait */ }
-    if (name === 'cezar_automation') {
+    if (name === 'squawk_automation') {
       try { lastAutomation = JSON.parse(result.response.content[0].text.split('\n')[0]).automation?.id ?? lastAutomation; } catch { /* a refusal names no automation */ }
     }
     responses.push(JSON.stringify(result.response));
@@ -198,6 +198,6 @@ async function gateOpen(path) {
 export async function previewPrompt(backend, wire, text) {
   const port = Number(/mock:preview-serve\s+(\d+)/.exec(text)?.[1]);
   const fixture = fileURLToPath(new URL('../../web/e2e/fixtures/preview-app.mjs', import.meta.url));
-  const result = await probeSquawkTool(backend, wire, 'cezar_preview_serve', { command: `node "${fixture}" ${port}`, port, label: 'web' });
+  const result = await probeSquawkTool(backend, wire, 'squawk_preview_serve', { command: `node "${fixture}" ${port}`, port, label: 'web' });
   return JSON.stringify(result.response);
 }

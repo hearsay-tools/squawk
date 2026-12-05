@@ -96,11 +96,11 @@ async function lifecycle([name, args]) {
 const scenarioContext = {
   runner: 'codex', lifecycle, session: {}, unsupported: ['cezar-wait'], nativeFailureControl: Boolean(failureControl),
   async toolPrompt(prompt) {
-    const tool = (await tools()).squawkToolName(prompt) ?? 'cezar_wait';
+    const tool = (await tools()).squawkToolName(prompt) ?? 'squawk_wait';
     return await mcpToolGate(tool) ? (await tools()).toolPrompt('codex', ciWire, prompt) : 'user rejected MCP tool call';
   },
   async ciPrompt(prompt) {
-    return await mcpToolGate('cezar_wait') ? (await tools()).ciPrompt('codex', ciWire, prompt) : 'user rejected MCP tool call';
+    return await mcpToolGate('squawk_wait') ? (await tools()).ciPrompt('codex', ciWire, prompt) : 'user rejected MCP tool call';
   },
   async crash(prompt) {
     const { crashWithStderr } = await import('./mock-runner-crash.mjs');

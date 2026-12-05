@@ -427,7 +427,7 @@ async function replyWithPlan(userText, uuid) {
 }
 
 // `mock:schedule-wakeup` → Claude's native park tool, without also calling
-// cezar_wait. The workflow engine must recognize the completed turn's
+// squawk_wait. The workflow engine must recognize the completed turn's
 // native tool use (#46).
 // `mock:schedule-wakeup:<n>` sends the tool's `delaySeconds` (hearsay-tools/cezarion#1233).
 async function replyWithScheduleWakeup(userText, uuid) {

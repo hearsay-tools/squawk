@@ -25,7 +25,7 @@ export const { describeWaitParity } = waitPartDescribers('done', doneCells);
 
 export function doneCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
-    it(`${runner} U6 cezar_done is refused with live workers and with settled but uncollected workers, accepted once collected, and open waits are cancelled`, async () => {
+    it(`${runner} U6 squawk_done is refused with live workers and with settled but uncollected workers, accepted once collected, and open waits are cancelled`, async () => {
       const external = github();
       nativeWire(runner);
       const answers = join(root, 'done-answers');
@@ -41,39 +41,39 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
         await until(() => turnEnds(p.id) > turns && existsSync(answers) && store.getRun(p.id)?.status !== 'running');
         return JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0]);
       };
-      const outstanding = await turn(toolCall('cezar_done', {}));
+      const outstanding = await turn(toolCall('squawk_done', {}));
       expect(outstanding).toMatchObject({ ok: false, code: 'workers_outstanding', workers: [{ worker_id: w.id, reason: 'outstanding' }] });
       expect(outstanding.message).toContain('worker wait');
       expect(outstanding.message).toContain(`worker stop ${w.id}`);
       expect(manager.isActive(p.id)).toBe(true);
       manager.requestWorkerStop(w.id);
       expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
-      const uncollected = await turn(toolCall('cezar_done', {}));
+      const uncollected = await turn(toolCall('squawk_done', {}));
       expect(uncollected).toMatchObject({ ok: false, code: 'workers_uncollected', workers: [{ worker_id: w.id, reason: 'uncollected' }] });
       expect(uncollected.message).toContain(`worker collect ${w.id}`);
       await collect(w.id);
-      const accepted = await turn(`${toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr })} ${toolCall('cezar_done', {})}`);
+      const accepted = await turn(`${toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr })} ${toolCall('squawk_done', {})}`);
       const ci = store.getRun(p.id)?.lastWaits?.find(wait => wait.kind === 'pr');
       expect(accepted).toMatchObject({ ok: true, finishes: 'at_turn_end' });
       expect(accepted.open_waits).toEqual(expect.arrayContaining([expect.objectContaining({ wait_id: ci?.id, kind: WAIT_KIND.pr })]));
       await until(() => terminal.includes(store.getRun(p.id)?.status ?? '') && !manager.isActive(p.id));
-      expect(ci).toMatchObject({ phase: WAIT_PHASE.cancelled, via: WAIT_VIA.cezar_wait });
+      expect(ci).toMatchObject({ phase: WAIT_PHASE.cancelled, via: WAIT_VIA.squawk_wait });
       expect(store.getRun(p.id)?.waits ?? []).toEqual([]);
       expect(external.aborted()).toBe(true);
       const closed = store.eventLog.readEvents(p.id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed');
-      expect(closed).toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+      expect(closed).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
     });
 
     // hearsay-tools/squawk#2587: the incident. The PR wait resolves after the agent's done was
     // accepted and before its turn ends, with the wake budget spent. Its result is delivered with
     // the done note, and the turn that receives it ends the task: no budget human wait, no Needs you.
-    it(`${runner} U6r a wait result that arrives after an accepted cezar_done is delivered with the done note, and the run finishes when that turn ends, also with the wake budget spent`, async () => {
+    it(`${runner} U6r a wait result that arrives after an accepted squawk_done is delivered with the done note, and the run finishes when that turn ends, also with the wake budget spent`, async () => {
       const external = github();
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const prWait = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === 'pr');
-      await parentTurn(run.id, toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), () => prWait()?.phase === WAIT_PHASE.open);
+      await parentTurn(run.id, toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), () => prWait()?.phase === WAIT_PHASE.open);
       await blockedDone(run.id, async () => {
         // The human message that opened this turn restarted the budget: spend it again.
         store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES });
@@ -88,19 +88,19 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       expect(finished.doneAccepted).toBeUndefined();
       expect(prompted(runner, DONE_KEPT_NOTE)).toHaveLength(1);
       const closed = store.eventLog.readEvents(run.id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed');
-      expect(closed).toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+      expect(closed).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
     });
 
-    // hearsay-tools/squawk#2587, hearsay-tools/squawk#4697: cezar_done delivers ready wait results
+    // hearsay-tools/squawk#2587, hearsay-tools/squawk#4697: squawk_done delivers ready wait results
     // and queued messages directly inside input_pending, commits receipts and wait retirement
-    // without redelivering at turn end, and lets a second same-turn cezar_done finish the run.
-    it(`${runner} U6p cezar_done delivers ready wait results and queued messages inside input_pending without redelivering at turn end`, async () => {
+    // without redelivering at turn end, and lets a second same-turn squawk_done finish the run.
+    it(`${runner} U6p squawk_done delivers ready wait results and queued messages inside input_pending without redelivering at turn end`, async () => {
       const external = github();
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const prWait = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === 'pr');
-      await parentTurn(run.id, toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr }), () => prWait()?.phase === WAIT_PHASE.open);
+      await parentTurn(run.id, toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), () => prWait()?.phase === WAIT_PHASE.open);
       const wait = prWait()!;
       const doneSpy = vi.spyOn(manager, 'acceptDone');
       const queuedText = 'Queued peer progress before done';
@@ -113,10 +113,10 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
         conversation: { senderRunId: randomUUID(), recipientRunId: run.id, kind: 'progress' as const, relationship: 'peer' as const },
       };
       // Hold the turn at the gate until both the PR wait result and a queued message are ready,
-      // then call cezar_done twice in the same turn.
+      // then call squawk_done twice in the same turn.
       const held = join(root, `gate-pending-${randomUUID()}`);
       const turns = turnEnds(run.id);
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('cezar_done', {})} ${toolCall('cezar_done', { summary: 'handled in same turn' })}` }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${gate(held)} ${toolCall('squawk_done', {})} ${toolCall('squawk_done', { summary: 'handled in same turn' })}` }])).toBe(true);
       store.commitAgentInputs(run.id, enqueueAgentInput(store.getRun(run.id)!, queuedInput));
       external.settle();
       await until(() => prWait()?.phase === WAIT_PHASE.resolved);
@@ -150,7 +150,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
 
     // hearsay-tools/cezarion#1620: every agent step accepts the done. In a step that is not the
     // last, it completes that step, says which step starts, and the next step runs.
-    it(`${runner} U6s cezar_done in a workflow step that is not the last completes that step, and the next step runs`, async () => {
+    it(`${runner} U6s squawk_done in a workflow step that is not the last completes that step, and the next step runs`, async () => {
       nativeWire(runner);
       const answers = join(root, 'done-answers');
       process.env.CEZ_MOCK_CI_RESULT = answers;
@@ -158,20 +158,20 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
         { id: 'implement', prompt: '{{task}}' },
         { id: 'review', name: 'Review', prompt: HARNESS_ADAPTERS[runner]!.scenarios.baseline! },
       ] });
-      const run = manager.startRun(chain, { task: toolCall('cezar_done', { summary: 'step shipped' }), runner });
+      const run = manager.startRun(chain, { task: toolCall('squawk_done', { summary: 'step shipped' }), runner });
       await until(() => stepStatus(run.id, 'review') === 'waiting' && existsSync(answers));
       const answer = JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0]);
       expect(answer).toMatchObject({ ok: true, finishes: 'at_turn_end', completes: 'step', next_step: 'Review' });
       expect(store.getRun(run.id)!.steps.map(step => [step.id, step.status])).toEqual([['implement', 'done'], ['review', 'waiting']]);
       const closings = store.eventLog.readEvents(run.id).filter(event => event.type === 'lifecycle' && String(event.message).endsWith('session closed'));
-      expect(closings).toEqual([expect.objectContaining({ message: 'step complete — session closed', via: 'cezar_done' })]);
+      expect(closings).toEqual([expect.objectContaining({ message: 'step complete — session closed', via: 'squawk_done' })]);
       expect(store.eventLog.readEvents(run.id).some(event => event.type === 'note' && event.message === 'step shipped')).toBe(true);
       // The step that signalled done is never nudged; only the next step's quiet turn end is.
       const noWaitNudges = store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE));
       expect(noWaitNudges.map(event => event.stepId)).toEqual(['review']);
     });
 
-    it(`${runner} U7d cezar_done finishes through the done path in a message turn and in a Continue`, async () => {
+    it(`${runner} U7d squawk_done finishes through the done path in a message turn and in a Continue`, async () => {
       nativeWire(runner);
       const closings = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed');
       const finished = (id: string) => terminal.includes(store.getRun(id)?.status ?? '') && !manager.isActive(id);
@@ -179,29 +179,29 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       await until(() => store.getRun(run.id)?.status === 'waiting');
       // A turn that ends on an accepted done gets no no-wait nudge, fresh or continued.
       const nudged = prompted(runner, NO_WAIT_NUDGE).length;
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('cezar_done', { summary: 'u7d shipped' }) }])).toBe(true);
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_done', { summary: 'u7d shipped' }) }])).toBe(true);
       await until(() => finished(run.id));
       const status = store.getRun(run.id)!.status;
-      expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+      expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
       expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(nudged);
       // The summary is the note right before the closing event.
       const events = store.eventLog.readEvents(run.id);
       expect(events[events.findIndex(event => event.seq === closings(run.id)[0]!.seq) - 1]).toMatchObject({ type: 'note', message: 'u7d shipped' });
       // A Continue turn finishes through the same path on its own handler.
-      expect(manager.continueRun(run.id, { text: toolCall('cezar_done', {}) }).ok).toBe(true);
+      expect(manager.continueRun(run.id, { text: toolCall('squawk_done', {}) }).ok).toBe(true);
       await until(() => closings(run.id).length === 2 && finished(run.id));
-      expect(closings(run.id).map(event => event.via)).toEqual(['cezar_done', 'cezar_done']);
+      expect(closings(run.id).map(event => event.via)).toEqual(['squawk_done', 'squawk_done']);
       expect(store.getRun(run.id)!.status).toBe(status);
       expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(nudged);
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE))).toHaveLength(nudged);
     });
 
-    // The answer a Continue opens with is no longer a pending question to cezar_done.
-    it(`${runner} U7d a Continue that answers the question finishes through cezar_done`, async () => {
+    // The answer a Continue opens with is no longer a pending question to squawk_done.
+    it(`${runner} U7d a Continue that answers the question finishes through squawk_done`, async () => {
       nativeWire(runner);
       const answers = join(root, 'done-answers');
       process.env.CEZ_MOCK_CI_RESULT = answers;
-      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('cezar_ask', { context: ASK_CONTEXT, questions }), runner });
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
       await until(() => pendingQuestion(run.id) && humanOpen(run.id)[0]?.askSeq !== undefined);
       const [wait] = humanOpen(run.id);
       sessionOf(run.id).end();
@@ -210,7 +210,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES, waitDeliveryFailures: 2 });
       // What a crash after any commit would leave (hearsay-tools/cezarion#1805): every committed row.
       const commits = recordCommits(join(root, '.ai/cezar'));
-      const answer = toolCall('cezar_done', { summary: 'answered and shipped' });
+      const answer = toolCall('squawk_done', { summary: 'answered and shipped' });
       expect(manager.continueRun(run.id, { text: answer }).ok).toBe(true);
       commits.stop();
       commits.expectEveryCommit(run.id, row => !row.lastWaits?.some(entry => entry.id === wait!.id && entry.phase === 'delivered') ||
@@ -225,7 +225,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       await until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id));
       expect(JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0])).toMatchObject({ ok: true, finishes: 'at_turn_end' });
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed'))
-        .toEqual([expect.objectContaining({ via: 'cezar_done' })]);
+        .toEqual([expect.objectContaining({ via: 'squawk_done' })]);
       expect(settled(run.id, wait!.id)?.phase).toBe('delivered');
     });
 

@@ -32,7 +32,7 @@ import { isGithubAutomation, isScheduleAutomation, isOnceSchedule, type Automati
 
 export { AUTOMATION_TOOL_SERVICE_KEY };
 
-/** Service contract for `cezar_automation`, `cezar_schedule_task`, and `cezar_scheduled_tasks`. */
+/** Service contract for `squawk_automation`, `squawk_schedule_task`, and `squawk_scheduled_tasks`. */
 export type AutomationToolService = {
   automation?: (request: AutomationToolRequest, signal: AbortSignal) => Promise<AutomationToolAnswer>;
   scheduleTask(request: ScheduleTaskRequest): Promise<ScheduleTaskAnswer>;
@@ -40,7 +40,7 @@ export type AutomationToolService = {
 };
 
 /**
- * hearsay-tools/cezarion#1465: `cezar_schedule_task` and `cezar_scheduled_tasks` over the same
+ * hearsay-tools/cezarion#1465: `squawk_schedule_task` and `squawk_scheduled_tasks` over the same
  * service the HTTP routes call, bound to one project. The agent sees one-time schedules only: a
  * repeating automation's id answers `not_found`, so these tools never change one. The agent gives
  * and reads times in UTC, as in every other Squawk tool; the schedule is stored as a wall time in
@@ -109,7 +109,7 @@ export function createAutomationToolService(
     const found = service.get(project, request.id);
     if (!found.ok) return fromStatus(found);
     const stored = found.body.automation;
-    if (isOnceSchedule(stored)) return refuse('not_found', 'Use cezar_scheduled_tasks for a one-time schedule.');
+    if (isOnceSchedule(stored)) return refuse('not_found', 'Use squawk_scheduled_tasks for a one-time schedule.');
     if (request.action === 'show') return repeatingView(stored);
     if (request.action === 'enable') {
       if (request.explicit !== true) return { ok: false, code: 'explicit_required', message: 'Pass explicit: true only when the user explicitly asked to enable this automation.' };

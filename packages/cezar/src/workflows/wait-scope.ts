@@ -136,7 +136,7 @@ export function runsAwaitingTaskAttention(targetId: string, runs: () => readonly
   return { supervised, peerIds };
 }
 
-/** A task or request wait's refusal under `cezar_wait`'s own codes. Anything but a policy refusal is
+/** A task or request wait's refusal under `squawk_wait`'s own codes. Anything but a policy refusal is
  *  rethrown, for the tool server to answer `unavailable`. */
 export function delegationWaitRefusal(error: unknown, finishing: () => boolean): WaitErrorCode {
   if (error instanceof WaitCapacityError) return 'capacity';

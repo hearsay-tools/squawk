@@ -24,7 +24,7 @@ let id: string;
 
 const committed = (): RunRecord => readPersistedRuns(directory).find((record) => record.id === id);
 const input = (overrides: Partial<AgentInput> = {}): AgentInput => ({ id: randomUUID(), parentRunId: id, source: 'lifecycle', text: 'wake', createdAt: at, ...overrides });
-const timer = (overrides: Partial<TimerWaitEntry> = {}): Wait => makeTimerWait({ id: randomUUID(), via: WAIT_VIA.cezar_wait, registeredAt: at, deadline: at, ...overrides });
+const timer = (overrides: Partial<TimerWaitEntry> = {}): Wait => makeTimerWait({ id: randomUUID(), via: WAIT_VIA.squawk_wait, registeredAt: at, deadline: at, ...overrides });
 const human = (): Wait => makeHumanWait({ id: randomUUID(), registeredAt: at });
 
 beforeEach(() => {

@@ -22,7 +22,7 @@ const OBSOLETE_HUMAN_WAIT_KIND = 'human';
 const HANG_GUARD_MS = 15_000;
 
 const wait = { id: '11111111-1111-4111-8111-111111111111', generation: 'generation', turnId: 'turn', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, prUrl: 'https://github.com/owner/repo/pull/1', repository: 'owner/repo', prNumber: 1, headSha: 'a'.repeat(40), registeredAt: '2026-09-22T00:00:00.000Z', deadline: '2026-09-22T00:30:00.000Z', phase: 'registered' as const };
-const entry: Wait = { kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, ...wait, phase: WAIT_PHASE.open };
+const entry: Wait = { kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, ...wait, phase: WAIT_PHASE.open };
 const openWait = { wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, summary: 'CI for owner/repo#1' };
 const registered: WaitRegistration = { answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [openWait] }, wait: entry };
 const cancelled: SquawkCancelWaitAnswer = { cancelled: true, wait_id: wait.id, open_waits: [] };
@@ -38,7 +38,7 @@ afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(controllers.splice
 async function controller() { const value = await CiToolController.start(); controllers.push(value); return value; }
 // One connection per call, as client.ts does (hearsay-tools/cezarion#1484): the server closes a
 // connection after it refuses an oversized body, and a pooled keep-alive socket then resets the next call.
-function raw(env: Record<string,string>, body: string, token = env.CEZ_TOOL_TOKEN, route = 'cezar_wait') {
+function raw(env: Record<string,string>, body: string, token = env.CEZ_TOOL_TOKEN, route = 'squawk_wait') {
   return new Promise<{status:number;body:string}>((resolve, reject) => {
     const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route.startsWith('cezar_') ? route : `cezar_${route.replaceAll('-', '_')}`}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
       let body = ''; res.on('data', chunk => body += chunk); res.on('end', () => resolve({ status: res.statusCode!, body }));
@@ -54,8 +54,8 @@ describe('private CI controller', () => {
     try {
       await client.connect(new StdioClientTransport({ ...session.descriptor, env: session.env, stderr: 'pipe' }));
       const names = (await client.listTools()).tools.map(tool => tool.name);
-      expect(names.includes('cezar_schedule_task')).toBe(value !== '0');
-      expect(names.includes('cezar_scheduled_tasks')).toBe(value !== '0');
+      expect(names.includes('squawk_schedule_task')).toBe(value !== '0');
+      expect(names.includes('squawk_scheduled_tasks')).toBe(value !== '0');
     } finally { await client.close(); }
   });
 
@@ -152,25 +152,25 @@ describe('private CI controller', () => {
     try {
       await client.connect(transport);
       const listed = await client.listTools();
-      expect(listed.tools.map(tool => tool.name)).toEqual(['cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done', 'cezar_schedule_task', 'cezar_automation', 'cezar_scheduled_tasks']);
+      expect(listed.tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
       for (const tool of listed.tools) expect(tool.inputSchema.additionalProperties).toBe(false);
       expect(register).not.toHaveBeenCalled();
-      const invalid = await client.callTool({ name: 'cezar_wait', arguments: { kind: WAIT_KIND.pr, pr: wait.prUrl, runId: 'evil' } });
+      const invalid = await client.callTool({ name: 'squawk_wait', arguments: { kind: WAIT_KIND.pr, pr: wait.prUrl, runId: 'evil' } });
       expect(invalid.isError).toBe(true); expect(register).not.toHaveBeenCalled();
-      const opened = await client.callTool({ name: 'cezar_wait', arguments: { kind: WAIT_KIND.pr, pr: wait.prUrl } });
+      const opened = await client.callTool({ name: 'squawk_wait', arguments: { kind: WAIT_KIND.pr, pr: wait.prUrl } });
       expect(opened.isError).not.toBe(true);
       const [text] = (opened.content as Array<{ text: string }>).map(part => part.text);
       const [json, hint] = text!.split('\n');
       expect(squawkWaitAnswerSchema.parse(JSON.parse(json!))).toEqual(registered.answer);
       expect(hint).toBe('Registered. End your turn to wait; any open wait wakes you when it resolves.');
-      expect(register).toHaveBeenLastCalledWith({ kind: WAIT_KIND.pr, pr: wait.prUrl, until: 'checks', wake_on_conflict: true, checks: 'required', timeout_seconds: 1800, operation_id: expect.any(String) }, 'cezar_wait', expect.any(AbortSignal));
-      const closed = await client.callTool({ name: 'cezar_cancel_wait', arguments: { wait_id: wait.id } });
+      expect(register).toHaveBeenLastCalledWith({ kind: WAIT_KIND.pr, pr: wait.prUrl, until: 'checks', wake_on_conflict: true, checks: 'required', timeout_seconds: 1800, operation_id: expect.any(String) }, 'squawk_wait', expect.any(AbortSignal));
+      const closed = await client.callTool({ name: 'squawk_cancel_wait', arguments: { wait_id: wait.id } });
       expect(closed.isError).not.toBe(true);
       expect(squawkCancelWaitAnswerSchema.parse(JSON.parse((closed.content as Array<{ text: string }>)[0]!.text.split('\n')[0]!))).toEqual(cancelled);
       expect(cancel).toHaveBeenCalledWith({ wait_id: wait.id }, expect.any(AbortSignal));
-      const refused = await client.callTool({ name: 'cezar_wait', arguments: { kind: WAIT_KIND.timer, seconds: 59 } });
+      const refused = await client.callTool({ name: 'squawk_wait', arguments: { kind: WAIT_KIND.timer, seconds: 59 } });
       expect(refused.isError).toBe(true); expect(register).toHaveBeenCalledTimes(1);
-      const done = await client.callTool({ name: 'cezar_done', arguments: {} });
+      const done = await client.callTool({ name: 'squawk_done', arguments: {} });
       expect(done.isError).not.toBe(true);
       const [doneJson, doneHint] = (done.content as Array<{ text: string }>)[0]!.text.split('\n');
       expect(squawkDoneAnswerSchema.parse(JSON.parse(doneJson!))).toEqual(accepted);
@@ -179,7 +179,7 @@ describe('private CI controller', () => {
   }, 15000);
 });
 
-// hearsay-tools/cezarion#1233: `cezar_wait` and `cezar_cancel_wait` reach the session's own handlers.
+// hearsay-tools/cezarion#1233: `squawk_wait` and `squawk_cancel_wait` reach the session's own handlers.
 describe('private wait routes', () => {
   it('routes POST /tools/wait and /tools/cancel-wait to the capability handlers', async () => {
     const register = vi.fn(async () => registered); const cancel = vi.fn(async () => cancelled);
@@ -187,9 +187,9 @@ describe('private wait routes', () => {
     const opened = await raw(session.env, JSON.stringify({ kind: WAIT_KIND.pr, pr: wait.prUrl }), undefined, 'wait');
     expect(opened.status).toBe(200);
     expect(squawkWaitAnswerSchema.parse(JSON.parse(opened.body))).toEqual(registered.answer);
-    expect(register).toHaveBeenLastCalledWith({ kind: WAIT_KIND.pr, pr: wait.prUrl, until: 'checks', wake_on_conflict: true, checks: 'required', timeout_seconds: 1800 }, 'cezar_wait', expect.any(AbortSignal));
+    expect(register).toHaveBeenLastCalledWith({ kind: WAIT_KIND.pr, pr: wait.prUrl, until: 'checks', wake_on_conflict: true, checks: 'required', timeout_seconds: 1800 }, 'squawk_wait', expect.any(AbortSignal));
     await expect(callSquawkWait({ kind: WAIT_KIND.timer, seconds: 600, note: 'deploy' }, session.env)).resolves.toEqual(registered.answer);
-    expect(register).toHaveBeenLastCalledWith({ kind: WAIT_KIND.timer, seconds: 600, note: 'deploy', operation_id: expect.any(String) }, 'cezar_wait', expect.any(AbortSignal));
+    expect(register).toHaveBeenLastCalledWith({ kind: WAIT_KIND.timer, seconds: 600, note: 'deploy', operation_id: expect.any(String) }, 'squawk_wait', expect.any(AbortSignal));
     const closed = await raw(session.env, JSON.stringify({ wait_id: wait.id }), undefined, 'cancel-wait');
     expect(closed.status).toBe(200);
     expect(squawkCancelWaitAnswerSchema.parse(JSON.parse(closed.body))).toEqual(cancelled);
@@ -236,7 +236,7 @@ describe('private wait routes', () => {
     expect(await callSquawkCancelWait({ wait_id: wait.id }, session.env)).toMatchObject({ cancelled: false, code: 'unavailable' });
   });
 
-  // hearsay-tools/cezarion#1234: `cezar_done` is the same shape of route: refusals answer 200.
+  // hearsay-tools/cezarion#1234: `squawk_done` is the same shape of route: refusals answer 200.
   it('POST /tools/done answers the handler\'s refusal with 200 and ok false', async () => {
     const refusal: SquawkDoneAnswer = { ok: false, code: 'workers_outstanding', message: 'Worker w is still running.', workers: [{ worker_id: 'w', reason: 'outstanding' }], open_waits: [] };
     const finish = vi.fn(async (): Promise<SquawkDoneAnswer> => refusal);
@@ -276,7 +276,7 @@ describe('private wait routes', () => {
     const session = (await controller()).provision(handlers({ finishTurn: finish }));
     const unknown = await raw(session.env, JSON.stringify({ force: true }), undefined, 'done');
     expect(unknown.status).toBe(200);
-    expect(JSON.parse(unknown.body)).toEqual({ ok: false, code: 'invalid_request', message: 'Unknown field "force": cezar_done takes only an optional summary of at most 2000 characters.' });
+    expect(JSON.parse(unknown.body)).toEqual({ ok: false, code: 'invalid_request', message: 'Unknown field "force": squawk_done takes only an optional summary of at most 2000 characters.' });
     expect(await callSquawkDone({ summary: 'x'.repeat(2001) }, session.env)).toEqual({ ok: false, code: 'invalid_request', message: '`summary` must be a string of at most 2000 characters.' });
     expect(JSON.parse((await raw(session.env, '{', undefined, 'done')).body)).toMatchObject({ ok: false, code: 'invalid_request' });
     expect(JSON.parse((await raw(session.env, ' '.repeat(16385), undefined, 'done')).body)).toMatchObject({ ok: false, code: 'invalid_request' });
@@ -284,9 +284,9 @@ describe('private wait routes', () => {
     expect(finish).not.toHaveBeenCalled();
   });
 
-  // hearsay-tools/cezarion#1234: `cezar_ask` is the same shape of route; its card is required.
+  // hearsay-tools/cezarion#1234: `squawk_ask` is the same shape of route; its card is required.
   const card = { context: '## Findings\n\n- one', questions: [{ header: 'Area', question: 'Which area?', options: [{ label: 'Parser' }, { label: 'Lexer' }] }, { header: 'Name', question: 'What should it be called?' }] };
-  const askTail = 'The user never sees a rejected call. Put the draft, findings, evidence and option meanings in context, and keep each question short. cezar_ask takes context and questions: context of 1–20000 characters of Markdown, shown above the card, and 1–4 questions with unique texts, each with a header of 1–12 characters, a question of 1–400 characters, an optional id of 1–64 characters, and either 2–4 options with unique labels of 1–60 characters and descriptions of at most 280 characters, or no options for an open question.';
+  const askTail = 'The user never sees a rejected call. Put the draft, findings, evidence and option meanings in context, and keep each question short. squawk_ask takes context and questions: context of 1–20000 characters of Markdown, shown above the card, and 1–4 questions with unique texts, each with a header of 1–12 characters, a question of 1–400 characters, an optional id of 1–64 characters, and either 2–4 options with unique labels of 1–60 characters and descriptions of at most 280 characters, or no options for an open question.';
   it('POST /tools/ask routes the card to the ask handler and answers its refusal with 200', async () => {
     const ask = vi.fn(async (): Promise<SquawkAskAnswer> => asked);
     const session = (await controller()).provision(handlers({ ask }));

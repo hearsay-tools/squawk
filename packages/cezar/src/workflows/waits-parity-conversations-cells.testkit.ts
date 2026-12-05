@@ -128,6 +128,6 @@ export function conversationsCells(runners: string[], it: typeof registerTest = 
     });
 
     // hearsay-tools/cezarion#1301: a blocked done at the turn end is answered with the refusal
-    // `cezar_done` gives mid-turn, as one automatic turn, and Squawk opens no wait.
+    // `squawk_done` gives mid-turn, as one automatic turn, and Squawk opens no wait.
   }
 }

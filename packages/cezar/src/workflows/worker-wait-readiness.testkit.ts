@@ -85,7 +85,7 @@ export function recordAgentInput(id: string): string[] {
   return sent;
 }
 
-/** hearsay-tools/cezarion#2397: cezar_done refuses a done that workers already block, and that answer
+/** hearsay-tools/cezarion#2397: squawk_done refuses a done that workers already block, and that answer
  *  is the agent's. The turn end's refusal comes from a done the tool accepted before `block` added
  *  the blocker later in the same turn, as an agent that spawns a worker after its done does. `send`
  *  opens the turn: a human message unless the test sends straight to the session. */
@@ -94,7 +94,7 @@ export async function blockedDone<T>(id: string, block: () => Promise<T>, send: 
   const answer = answers.get(id);
   if (!answer) throw new Error(`No tool-result wire observed for ${id}`);
   rmSync(answer, { force: true });
-  expect(send(`${toolCall('cezar_done', {})} ${gate(opened)} ${thenSay('All done.')}`)).toBe(true);
+  expect(send(`${toolCall('squawk_done', {})} ${gate(opened)} ${thenSay('All done.')}`)).toBe(true);
   await until(() => existsSync(answer));
   const result = JSON.parse(readFileSync(answer, 'utf8'));
   expect(JSON.parse(result.response.content[0].text.split('\n')[0])).toMatchObject({ ok: true, finishes: 'at_turn_end' });

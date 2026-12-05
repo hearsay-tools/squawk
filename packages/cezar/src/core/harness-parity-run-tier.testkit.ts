@@ -33,8 +33,8 @@ export const TERMINAL: readonly string[] = ['review', 'done', 'failed', 'cancell
 const askEvents = (obs: RunObservation) =>
   obs.events.filter((e) => e.type === 'ask.requested');
 
-/** The open timer wait a declared park registered: a cezar_wait timer, or a monitoring timer. Since
- *  the lifecycle markers went (hearsay-tools/cezarion#2397) every scenario parks through cezar_wait;
+/** The open timer wait a declared park registered: a squawk_wait timer, or a monitoring timer. Since
+ *  the lifecycle markers went (hearsay-tools/cezarion#2397) every scenario parks through squawk_wait;
  *  `waiting` with an open timer reads as monitoring (hearsay-tools/cezarion#1233). */
 export const openTimerWait = (run?: { waits?: readonly unknown[] | undefined } | null): TimerWaitEntry | undefined =>
   (run?.waits as TimerWaitEntry[] | undefined)?.find(wait => wait.kind === WAIT_KIND.timer && wait.phase === WAIT_PHASE.open);
@@ -134,7 +134,7 @@ const RUN_CELLS: Cells<typeof RUN_ROWS, RunCriterion> = {
     // Group 3 / #6, #473 — an ask has to reach the cockpit as exactly one card
     // and park the run for the user. The two wires differ underneath: codex and
     // opencode have native asks their runners map; claude, pi, omp and cursor call
-    // cezar_ask, whose human wait `workflows/run.ts` opens. Above the seam that
+    // squawk_ask, whose human wait `workflows/run.ts` opens. Above the seam that
     // difference must be invisible.
     settled: (record) => record?.status === 'waiting' || TERMINAL.includes(record?.status ?? ''),
     assert: (obs) => {
@@ -154,7 +154,7 @@ const RUN_CELLS: Cells<typeof RUN_ROWS, RunCriterion> = {
     },
   },
   R5: {
-    // Group 6 / #48 — a declared park is a non-attention state: a cezar_wait timer parks
+    // Group 6 / #48 — a declared park is a non-attention state: a squawk_wait timer parks
     // the run as monitoring, never as Needs You.
     settled: (record) => record?.status === 'waiting',
     assert: (obs) => {
@@ -165,7 +165,7 @@ const RUN_CELLS: Cells<typeof RUN_ROWS, RunCriterion> = {
     },
   },
   R12: {
-    // #149: the child message lands before the parent's turn-end, after its cezar_wait.
+    // #149: the child message lands before the parent's turn-end, after its squawk_wait.
     settled: (record) => record?.status === 'waiting',
     assert: (obs) => {
       expect(obs.record).toMatchObject({ status: RUN_STATUS.waiting });

@@ -18,10 +18,10 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
     it(`${runner} U2w ci and worker open: the worker resolving wakes the agent with ci still open and in the footer, and the later ci result is delivered`, async () => {
       const external = github();
       const { p, w } = await parentWithWorker(runner);
-      const opened = `${toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr })} ${toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 })}`;
+      const opened = `${toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr })} ${toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 })}`;
       await parentTurn(p.id, opened, () => waitOfKind(p.id, 'pr')?.phase === 'open' && workerWaits(p.id)[0]?.phase === 'open');
       const ci = waitOfKind(p.id, 'pr')!, workers = workerWaits(p.id)[0]!;
-      expect(workers).toMatchObject({ via: WAIT_VIA.cezar_wait, source: WAIT_SOURCE.agent, ids: [w.id] });
+      expect(workers).toMatchObject({ via: WAIT_VIA.squawk_wait, source: WAIT_SOURCE.agent, ids: [w.id] });
       const turns = turnEnds(p.id);
       fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
       await until(() => settled(p.id, workers.id)?.phase === 'delivered' && prompted(runner, workerWake(workers)).length > 0);
@@ -40,7 +40,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
 
     it(`${runner} U2t timer and worker open: the timer resolving wakes the agent with the worker wait still open and in the footer, and the later worker result is delivered`, async () => {
       const { p, w } = await parentWithWorker(runner);
-      const opened = `${toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 })} ${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u2t' })}`;
+      const opened = `${toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 })} ${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'u2t' })}`;
       await parentTurn(p.id, opened, () => waitOfKind(p.id, 'timer')?.phase === 'open' && workerWaits(p.id)[0]?.phase === 'open');
       const timer = waitOfKind(p.id, 'timer')!, workers = workerWaits(p.id)[0]!;
       const turns = turnEnds(p.id);
@@ -60,7 +60,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
     it(`${runner} U2c ci and worker open: the ci result wakes the agent with the worker wait still open and in the footer, and the later worker result is delivered`, async () => {
       const external = github();
       const { p, w } = await parentWithWorker(runner);
-      const opened = `${toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 })} ${toolCall('cezar_wait', { kind: WAIT_KIND.pr, pr })}`;
+      const opened = `${toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 })} ${toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr })}`;
       await parentTurn(p.id, opened, () => waitOfKind(p.id, 'pr')?.phase === 'open' && workerWaits(p.id)[0]?.phase === 'open');
       const ci = waitOfKind(p.id, 'pr')!, workers = workerWaits(p.id)[0]!;
       const turns = turnEnds(p.id);
@@ -81,7 +81,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
     // Ticket criterion 2: messages are not waits.
     it(`${runner} U3w a worker message during a worker wait wakes the parent and the worker wait stays open`, async () => {
       const f = await conversingParent(runner);
-      await parentTurn(f.p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
+      await parentTurn(f.p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [f.w.id], timeout_seconds: 600 }), () => parkedOn(f.p.id, workerWaits(f.p.id)[0]));
       const workers = workerWaits(f.p.id)[0]!;
       const turns = turnEnds(f.p.id);
       const id = await f.progress('Worker progress u3w');
@@ -101,10 +101,10 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
     // hearsay-tools/cezarion#1327: the worker runs on this runner's wire too, since its turn end parks.
     it(`${runner} U3n a worker that parks on a timer while its parent waits on it wakes the parent with one notice naming its timer, the wait stays open, a second park sends none, and settlement resolves the wait`, async () => {
       const p = await parentOn(runner);
-      const parkOnTimer = (text: string) => `${toolCall('cezar_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u3n' })} ${thenSay(text)}`;
+      const parkOnTimer = (text: string) => `${toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u3n' })} ${thenSay(text)}`;
       const timerOf = () => store.getRun(w.id)?.waits?.filter((wait): wait is TimedWait => wait.kind === WAIT_KIND.timer && wait.phase === WAIT_PHASE.open) ?? [];
       const w = await worker(p.id, parkOnTimer('Squeal is still pending u3n.'), runner);
-      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
+      await parentTurn(p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
       const workers = workerWaits(p.id)[0]!;
       // A worker that has not parked yet sends nothing when the wait opens.
       expect(parkNotices(p.id, w.id)).toEqual([]);
@@ -143,7 +143,7 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       await until(() => store.getRun(w.id)?.status === 'waiting' && turnEnds(w.id) > 0, () => timeline(w.id));
       // No wait is open on the worker yet, so its park sends nothing.
       expect(parkNotices(p.id, w.id)).toEqual([]);
-      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => workerWaits(p.id)[0]?.phase === 'open');
+      await parentTurn(p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => workerWaits(p.id)[0]?.phase === 'open');
       const workers = workerWaits(p.id)[0]!;
       // The wait opens inside the parent's turn, so the notice reaches that open turn: Codex
       // takes it as a steer, every other wire as a prompt.
@@ -160,8 +160,8 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
 
     it(`${runner} U3d a worker that finishes while its parent waits on it sends no notice`, async () => {
       const p = await parentOn(runner);
-      const w = await worker(p.id, `${toolCall('cezar_done', {})} ${thenSay('Finished u3d.')}`, runner);
-      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
+      const w = await worker(p.id, `${toolCall('squawk_done', {})} ${thenSay('Finished u3d.')}`, runner);
+      await parentTurn(p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [w.id], timeout_seconds: 600 }), () => parkedOn(p.id, workerWaits(p.id)[0]));
       const workers = workerWaits(p.id)[0]!;
       manager.enqueueOwnedRun(w.id);
       await until(() => settled(p.id, workers.id)?.phase === 'delivered' && prompted(runner, workerWake(workers)).length > 0, () => timeline(w.id));
@@ -172,22 +172,22 @@ export function mixedCells(runners: string[], it: typeof registerTest = register
       expect(prompted(runner, `Squawk notice:`)).toEqual([]);
     });
 
-    it(`${runner} U7w cez worker wait and cezar_wait kind worker land in the same wait list`, async () => {
+    it(`${runner} U7w cez worker wait and squawk_wait kind worker land in the same wait list`, async () => {
       const { p, w } = await parentWithWorker(runner);
       const other = await worker(p.id, undefined, 'fixture');
       const alias = manager.registerWorkerWait(p.id, { workerIds: [w.id], timeoutSeconds: 600 });
-      await parentTurn(p.id, toolCall('cezar_wait', { kind: WAIT_KIND.task, ids: [other.id], timeout_seconds: 600 }), () => workerWaits(p.id).length === 2);
-      expect(workerWaits(p.id).map(wait => [wait.via, wait.kind === 'task' ? wait.ids : wait.requestIds]).sort()).toEqual([['cez-worker-wait', [w.id]], ['cezar_wait', [other.id]]]);
+      await parentTurn(p.id, toolCall('squawk_wait', { kind: WAIT_KIND.task, ids: [other.id], timeout_seconds: 600 }), () => workerWaits(p.id).length === 2);
+      expect(workerWaits(p.id).map(wait => [wait.via, wait.kind === 'task' ? wait.ids : wait.requestIds]).sort()).toEqual([['cez-worker-wait', [w.id]], ['squawk_wait', [other.id]]]);
       expect(workerWaits(p.id).find(wait => wait.via === 'cez-worker-wait')).toMatchObject({ id: alias.id, phase: WAIT_PHASE.open, source: WAIT_SOURCE.agent, deadline: alias.deadline });
       // One engine resolves both, each on its own worker.
       fixtureUpdateRun(w.id, { status: RUN_STATUS.done });
       await until(() => settled(p.id, alias.id)?.phase === 'delivered' && prompted(runner, `Worker wait ${alias.id}`).length > 0);
-      expect(workerWaits(p.id)).toEqual([expect.objectContaining({ via: WAIT_VIA.cezar_wait, phase: WAIT_PHASE.open })]);
+      expect(workerWaits(p.id)).toEqual([expect.objectContaining({ via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open })]);
       const tool = workerWaits(p.id)[0]!;
       await until(() => store.getRun(p.id)?.status === 'waiting');
       fixtureUpdateRun(other.id, { status: RUN_STATUS.done });
       await until(() => settled(p.id, tool.id)?.phase === 'delivered' && prompted(runner, workerWake(tool)).length > 0);
-      expect(store.getRun(p.id)?.lastWaits?.filter(wait => wait.kind === 'task').map(wait => wait.via).sort()).toEqual(['cez-worker-wait', 'cezar_wait']);
+      expect(store.getRun(p.id)?.lastWaits?.filter(wait => wait.kind === 'task').map(wait => wait.via).sort()).toEqual(['cez-worker-wait', 'squawk_wait']);
       await until(() => store.getRun(p.id)?.status === 'waiting');
     });
 

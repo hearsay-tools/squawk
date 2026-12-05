@@ -59,7 +59,7 @@ const run = (status: RunStatus, extra: Partial<ApiRun> = {}): ApiRun => ({
 /** A failed run still holding a wait result after the delivery bound (hearsay-tools/cezarion#1233). */
 const heldWait = (phase: 'open' | 'resolved'): NonNullable<ApiRun['waits']>[number] => ({
   id: phase === 'open' ? '00000000-0000-4000-8000-0000000000e1' : '00000000-0000-4000-8000-0000000000e2',
-  kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait, seconds: 60, phase, turnId: 'turn-1',
+  kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, seconds: 60, phase, turnId: 'turn-1',
   registeredAt: '2026-07-14T12:00:00.000Z', deadline: '2026-07-14T12:01:00.000Z',
   ...(phase === 'resolved' ? { resolvedAt: '2026-07-14T12:01:00.000Z' } : {}),
 })

@@ -234,7 +234,7 @@ it.each([true, false])('shows the automatic reason only for its matching archive
 describe('simplified header (hearsay-tools/cezarion#1333)', () => {
   type TimerEntry = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'timer' }>
   const timer: TimerEntry = {
-    id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+    id: '00000000-0000-4000-8000-000000000005', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
     turnId: 'turn-1', seconds: 300, registeredAt: '2026-09-22T12:00:00.000Z',
     deadline: '2026-09-22T12:05:00.000Z', phase: WAIT_PHASE.open,
   }
@@ -924,7 +924,7 @@ describe('the promoted actions, per tab (#281)', () => {
   // the header still carries Archive, and the kebab still offers Delete.
   const heldFailed = (extra: Partial<ApiRun> = {}) => run('failed', {
     waits: [{
-      id: '00000000-0000-4000-8000-0000000000e2', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.cezar_wait,
+      id: '00000000-0000-4000-8000-0000000000e2', kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
       turnId: 'turn-1', seconds: 60, registeredAt: '2026-09-22T12:00:00.000Z',
       deadline: '2026-09-22T12:01:00.000Z', resolvedAt: '2026-09-22T12:01:00.000Z', phase: WAIT_PHASE.resolved,
     }],

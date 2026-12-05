@@ -80,7 +80,7 @@ describe('createAutomationToolService', () => {
   });
 
   // hearsay-tools/squawk#4547: a scheduled prompt that needs the user's answers runs non-autonomous,
-  // so its cezar_ask parks the task instead of being refused with autonomous_run.
+  // so its squawk_ask parks the task instead of being refused with autonomous_run.
   it('creates the task non-autonomous when asked', async () => {
     const { project, tools } = fixture();
     const answer = await tools.scheduleTask({ name: 'Check', prompt: 'Check it', delay: '1d', autonomous: false });
