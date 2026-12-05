@@ -401,7 +401,11 @@
     {
       "project": "e2e",
       "tests": ["packages/web/e2e/*.e2e.ts"],
-      "paths": [".ai/qa/test-env.json"]
+      "paths": [
+        ".ai/qa/test-env.json",
+        ".ai/qa/cez-home/config/.migrating",
+        ".ai/qa/cez-home/config/install.json"
+      ]
     }
   ],
   "daemon": {

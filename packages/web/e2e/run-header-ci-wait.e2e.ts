@@ -1,24 +1,23 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_SOURCE, WAIT_VIA, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import { type ChildProcess } from 'node:child_process'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { waitForSettledSample } from './visual-ready'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { stopFixtureServer } from './fixture-server'
 import { AgentBrowser } from './agent-browser'
 import { pollFor } from './poll'
-import { spawnViteFixture, waitForViteFixture } from './vite-fixture'
+import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
 
 // Browser component coverage of the real wait details + production CSS. They moved from the run
 // header into the Session activity card's status row (hearsay-tools/cezarion#1333). The parent integration
 // suite owns server lifecycle/SSE evidence; this fixture deliberately needs no CI controller.
 const webRoot = resolve(import.meta.dirname, '..')
-// The fixture must sit under the Vite root to share its config and `./src` imports, but in a
-// gitignored directory: a tracked-tree file would be a new worktree revision on every run.
-const fixtureDir = resolve(webRoot, '.e2e-fixtures', `ci-header-${process.pid}`)
+// The fixture loads under the Vite root to share its config and `../../src` imports, but its
+// files stay in a temp folder (vite-fixture.ts, hearsay-tools/squawk#4768).
+const fixtureName = `ci-header-${process.pid}`
 const artifacts = resolve(webRoot, '../../.ai/qa/artifacts_e2e/run-header-ci-wait')
 const repository = `${'long-owner-'.repeat(3)}/${'long-repository-'.repeat(5)}`
 type CiWait = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'pr' }>
@@ -49,9 +48,8 @@ const link = `${status} a`
 
 beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
-  mkdirSync(fixtureDir, { recursive: true })
-  writeFileSync(resolve(fixtureDir, 'index.html'), `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>`)
-  writeFileSync(resolve(fixtureDir, 'fixture.tsx'), `
+  const html = `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>`
+  const tsx = `
     import React, { useState } from 'react';
     import { createRoot } from 'react-dom/client';
     import { QueryClientProvider } from '@tanstack/react-query';
@@ -70,10 +68,10 @@ beforeAll(async () => {
       return <QueryClientProvider client={client}><MemoryRouter><main className="h-dvh min-w-0 overflow-y-auto p-4"><RunWaitDetails run={run} /></main></MemoryRouter></QueryClientProvider>;
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
-  `)
-  server = spawnViteFixture()
+  `
+  server = spawnViteFixture({ name: fixtureName, html, tsx })
   const origin = await waitForViteFixture(server)
-  url = `${origin}/.e2e-fixtures/ci-header-${process.pid}/index.html`
+  url = `${origin}${viteFixturePath({ name: fixtureName })}`
   await pollFor(async signal => (await fetch(url, { signal })).ok || undefined,
     () => 'CI header browser fixture did not start', { tries: 60 })
   browser = AgentBrowser.open(`ci-header-${process.pid}`)
@@ -83,8 +81,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   browser?.close()
-  await stopFixtureServer(server)
-  rmSync(fixtureDir, { recursive: true, force: true })
+  await stopViteFixture(server)
 })
 
 describe('CI header browser accessibility', () => {

@@ -90,6 +90,19 @@ describe('TaskTable', () => {
     expect(screen.getByText('feat/unified-task-table')).toBeTruthy()
   })
 
+  it('shows full Changes counts below 10,000 and the compact form above, with exact counts in the title', () => {
+    const small = projectRunToTaskModel({ run: makeRun({ id: 'small', diffStat: { adds: 9_999, dels: 1_007, files: 3 } }), runners: RUNNERS_RESPONSE, now })
+    const large = projectRunToTaskModel({ run: makeRun({ id: 'large', diffStat: { adds: 606, dels: 85_669, files: 90 } }), runners: RUNNERS_RESPONSE, now })
+
+    const { container } = renderWithRouter(
+      <TaskTable items={[small, large]} density="table" now={now} liveUsageSource="snapshot" showReferences={false} />,
+    )
+
+    const stats = [...container.querySelectorAll('[data-column-id="diff"][role="cell"] [data-slot="diff-stat"]')]
+    expect(stats.map((stat) => stat.textContent)).toEqual(['+9,999 −1,007', '+606 −85k'])
+    expect(stats[1]?.getAttribute('title')).toBe('+606 −85669 across 90 files')
+  })
+
   it('respects column visibility choices (Branch, Runner, Usage) in table and compact densities', () => {
     const item = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
     const { container } = renderWithRouter(
@@ -105,9 +118,8 @@ describe('TaskTable', () => {
     const headers = [...container.querySelectorAll('[role="columnheader"]')].map((el) => el.textContent)
     expect(headers).toEqual(['Task', 'Runner', 'Workflow', 'Branch', 'Changes', 'Started'])
     expect(screen.getByText('feat/unified-task-table')).toBeTruthy()
-    // Folding the Usage column keeps per-row telemetry and actions reachable from the Task cell.
-    fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Unify task lists' }))
-    expect(screen.getByText('Task telemetry')).toBeTruthy()
+    // An unchecked Usage column hides the row's Usage control; it does not move into the Task cell.
+    expect(screen.queryByRole('button', { name: 'Usage and telemetry for Unify task lists' })).toBeNull()
   })
 
   it('preserves horizontal scrolling with a computed minimum table width when Runner and Branch are expanded', () => {

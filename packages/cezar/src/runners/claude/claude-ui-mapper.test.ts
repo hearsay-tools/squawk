@@ -275,6 +275,24 @@ describe('mapClaudeMessage edge cases', () => {
     expect(mapClaudeMessage({ type: 'user', message: { content: [{ type: 'tool_result' }] } }, state).events).toEqual([]);
   });
 
+  it('a Skill call that loads its skill inline is not a subagent; only a fork promotes it', () => {
+    const skillCall = (id: string) => ({
+      type: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Skill', input: { skill: 'plan-issue' } }] },
+    });
+    let s = mapClaudeMessage(skillCall('toolu_inline'), createClaudeUiState()).state;
+    const inline = mapClaudeMessage(
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_inline', content: 'Launching skill' }] } },
+      s,
+    );
+    expect(inline.events).toMatchObject([{ type: 'item.completed', item: { id: 'toolu_inline', toolKind: 'other', status: TOOL_STATUS.completed } }]);
+
+    s = mapClaudeMessage(skillCall('toolu_fork'), inline.state).state;
+    const fork = mapClaudeMessage({ type: 'system', subtype: 'task_started', tool_use_id: 'toolu_fork', task_id: 't1' }, s);
+    expect(fork.events).toMatchObject([{ type: 'item.updated', item: { id: 'toolu_fork', toolKind: 'task', status: TOOL_STATUS.running } }]);
+    expect(mapClaudeMessage({ type: 'system', subtype: 'task_started', tool_use_id: 'toolu_fork', task_id: 't1' }, fork.state).events).toEqual([]);
+  });
+
   it('state carries across messages: a tool opened earlier is completed by a later result', () => {
     let s = createClaudeUiState();
     s = mapClaudeMessage({ type: 'system', subtype: 'init', session_id: 's1' }, s).state;

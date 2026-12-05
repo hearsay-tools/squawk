@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, readTestEnv, servedRoot } from './agent-browser'
+import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { servedRoot } from './served-project'
 import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
 
 /** Registry → rail → scoped project header, tabs and task list in a real browser. */

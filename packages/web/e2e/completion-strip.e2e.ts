@@ -1,5 +1,5 @@
 import { type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -10,7 +10,7 @@ import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from
 import { seedRuns } from './seed-runs'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor } from './poll'
-import { spawnViteFixture, waitForViteFixture } from './vite-fixture'
+import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
@@ -18,17 +18,16 @@ import { waitForSettledSample } from './visual-ready'
 // The real component and the real stylesheet render against a local API double; the banner needs a
 // run with an archive blocker or a pending completion action, which no mock scenario produces.
 const webRoot = resolve(import.meta.dirname, '..')
-const fixtureDir = resolve(webRoot, '.e2e-fixtures', `completion-strip-${process.pid}`)
+const fixtureName = `completion-strip-${process.pid}`
 const artifacts = resolve(webRoot, '../../.ai/qa/artifacts_e2e/completion-strip')
 let browser: AgentBrowser
 let server: ChildProcess
 let url: string
 
 beforeAll(async () => {
-  mkdirSync(fixtureDir, { recursive: true })
   mkdirSync(artifacts, { recursive: true })
-  writeFileSync(resolve(fixtureDir, 'index.html'), '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>')
-  writeFileSync(resolve(fixtureDir, 'fixture.tsx'), `
+  const html = '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>'
+  const tsx = `
     import React, { useState } from 'react';
     import { createRoot } from 'react-dom/client';
     import { QueryClientProvider } from '@tanstack/react-query';
@@ -66,18 +65,17 @@ beforeAll(async () => {
       </main><Toaster /></MemoryRouter></QueryClientProvider>;
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
-  `)
-  server = spawnViteFixture()
+  `
+  server = spawnViteFixture({ name: fixtureName, html, tsx })
   const origin = await waitForViteFixture(server)
-  url = `${origin}/.e2e-fixtures/completion-strip-${process.pid}/index.html`
+  url = `${origin}${viteFixturePath({ name: fixtureName })}`
   await pollFor(async signal => (await fetch(url, { signal })).ok || undefined, () => 'completion strip fixture did not start', { tries: 60 })
   browser = AgentBrowser.open(`completion-strip-${process.pid}`)
 })
 
 afterAll(async () => {
   browser?.close()
-  await stopFixtureServer(server)
-  rmSync(fixtureDir, { recursive: true, force: true })
+  await stopViteFixture(server)
 })
 
 const banner = '[data-slot="completion-status"]'
