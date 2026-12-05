@@ -343,7 +343,7 @@ export function AskCommentStep({
   return (
     <div data-slot="ask-comment-step" className="flex flex-col gap-2.5">
       <div className="rounded-lg border border-border bg-card p-2.5">
-        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <p data-slot="ask-step-start" className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Selected answers
         </p>
         <ul className="flex flex-col gap-1">
