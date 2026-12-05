@@ -167,9 +167,15 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   return (
     <div data-slot="review-actions" className="flex flex-col gap-2">
       {!continuation.canContinue ? (
+        // While providers load, the reason stays for screen readers only: a visible line would
+        // grow the dock for a state that usually lasts a moment (hearsay-tools/squawk#4944).
+        // The disabled Send back button and its title carry it for sighted users.
         <p
           id="review-provider-guidance"
-          className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+          data-slot="review-provider-guidance"
+          className={continuation.providerPending
+            ? 'sr-only'
+            : 'flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground'}
         >
           <span>{continuation.reason}</span>
           {!continuation.providerPending ? (
@@ -199,6 +205,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
             (notesOpen ? "Send the notes back into the agent's session" : 'Write notes for the agent')
           }
           aria-describedby={!continuation.canContinue ? 'review-provider-guidance' : undefined}
+          aria-busy={continuation.providerPending || undefined}
           aria-expanded={notesOpen}
           aria-controls={notesOpen ? 'review-notes' : undefined}
           disabled={sendBack.isPending || !continuation.canContinue}
