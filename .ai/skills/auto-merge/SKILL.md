@@ -36,6 +36,10 @@ Arm `gh pr merge <n> --auto --match-head-commit <sha>` (no `--squash`; the merge
 
 Before pushing to an armed PR, run `gh pr merge <n> --disable-auto` first (and dequeue only if this task armed the queued head); re-arm only after re-checking the new head.
 
+Leave auto-merge immediately if the owner removes the `auto-merge` label, comments or asks for changes, a decision rule stops holding, or a review thread stays unresolved after the reviewer answers:
+1. Run `gh pr merge <n> --disable-auto` and, if `isInMergeQueue` is `true` for a head this task armed, dequeue it via `dequeuePullRequest(input: {id: "<PR node id>"})` (leave owner-queued entries alone).
+2. Remove the label if still present (`gh pr edit <n> --remove-label auto-merge`), post a PR comment naming the rule or event that stopped auto-merge, and follow the PR as an ordinary PR for owner review.
+
 ## 3. Merge queue boundaries
 
 Never enqueue or dequeue any PR except arming/dequeuing your own `auto-merge`-labeled PR on its current head. If a push fails with `GH006` (`queued for merging cannot be updated`), the owner queued it — do not dequeue or push again; ask the parent/owner or land a follow-up PR.
