@@ -82,10 +82,10 @@
   }
 
   /* Reply mode has no option to cover, so its footer stays at the bottom of the view while the
-   * reply grows under the keyboard (hearsay-tools/squawk#5053). The scroll padding keeps the
-   * typed line above the footer. */
+   * reply grows under the keyboard (hearsay-tools/squawk#5053). The scroll padding, the footer's
+   * height that question-view.tsx publishes, keeps the typed line above the footer. */
   [data-slot='question-view']:has([data-slot='ask-card'][data-ask-mode='reply']) {
-    scroll-padding-block-end: 4rem;
+    scroll-padding-block-end: calc(var(--ask-footer-block-size, 4rem) + 0.5rem);
   }
 
   [data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer'] {
