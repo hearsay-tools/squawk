@@ -366,4 +366,18 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     expect(cancelled.wait).toMatchObject({ id: registered.wait.id, phase: WAIT_PHASE.cancelled });
     release();
   });
+
+  it('lets a root task with peer messaging but no wait grant cancel its own peer wait', async () => {
+    const { service, callerFor } = conversations();
+    const { run, release } = await heldParent();
+    const current = store.getRun(run.id)!;
+    if (current.delegation?.role !== 'root') throw new Error('expected root delegation');
+    store.commitDelegation([{ id: run.id, delegation: { ...current.delegation, permissions: [] } }]);
+    const b = peer();
+    const registered = await service.waitPeers(callerFor(run.id), { peerIds: [b], timeoutSeconds: 600 });
+    expect(registered.wait).toMatchObject({ peerIds: [b], phase: WAIT_PHASE.open });
+    const cancelled = await service.cancelWait(callerFor(run.id), { waitId: registered.wait.id });
+    expect(cancelled.wait).toMatchObject({ id: registered.wait.id, phase: WAIT_PHASE.cancelled });
+    release();
+  });
 });

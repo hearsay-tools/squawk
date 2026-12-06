@@ -122,10 +122,15 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
     // pending ask is answered by anything but its legacy reply, or closed unanswered. A legacy
     // reply has already written its `replied` outcome, which the close keeps.
     'run.event': ({ runId, event }) => {
+      let closedRootId: string | undefined;
       if (event.type === 'human-input-delivered' && typeof event.askSeq === 'number') {
-        closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, 'completed-without-reply');
+        closedRootId = closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, 'completed-without-reply');
       } else if (event.type === 'human-ask-closed' && typeof event.askSeq === 'number') {
-        closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, event.reason === 'parent-stopped' ? 'parent-stopped' : 'completed-without-reply');
+        closedRootId = closeLegacyRoutedQuestionOutcome(project.store, runId, event.askSeq, event.reason === 'parent-stopped' ? 'parent-stopped' : 'completed-without-reply');
+      }
+      if (closedRootId && !disposed) {
+        try { project.reconcileWorkerWaits(closedRootId); }
+        catch { if (!disposed) armDeadline(closedRootId, RETRY_DELAY_MS); }
       }
     },
     'run.deleted': ({ runId }) => {

@@ -509,10 +509,11 @@ export class ConversationsService {
     const supervisorId = supervisorIdOf(sender);
     const requestWait = supervisorId === undefined ? undefined : (WAIT_KINDS.request?.select(entries) ?? []).find(entry => entry.id === waitId);
     const requestIds = requestWait?.requestIds ?? [];
+    const isPeerWait = (WAIT_KINDS.task?.select(entries) ?? []).some(entry => entry.id === waitId && entry.relation === 'peer');
     if (supervisorId !== undefined) this.conversationPair(caller, supervisorId);
     for (const requestId of requestIds) this.ownRequest(caller, requestId);
-    if (!requestIds.length) authorizeTaskCancelWait(caller, sender, project.id);
-    if ((WAIT_KINDS.task?.select(entries) ?? []).some(entry => entry.id === waitId && entry.relation === 'peer')) {
+    if (!requestIds.length) authorizeTaskCancelWait(caller, sender, project.id, isPeerWait ? 'peer' : undefined);
+    if (isPeerWait) {
       return { wait: peerWaitView(project.manager.cancelPeerWait(caller.runId, waitId)) };
     }
     return { wait: project.manager.cancelWorkerWait(caller.runId, waitId) };
