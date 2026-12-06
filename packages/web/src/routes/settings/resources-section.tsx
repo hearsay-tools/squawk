@@ -167,15 +167,16 @@ function ResourcesForm({ config }: { config: WorkspaceConfigResponse }) {
         title="Auto-resume after a usage limit"
         hint="Resumes eligible tasks at the reset time the provider reports."
         saved={autoResumeCue.saved}
-      >
-        <Switch
-          aria-label="Auto-resume after a usage limit"
-          data-slot="resources-auto-resume"
-          checked={autoResume}
-          disabled={save.isPending}
-          onCheckedChange={saveAutoResume}
-        />
-      </SettingsField>
+        toggle={
+          <Switch
+            aria-label="Auto-resume after a usage limit"
+            data-slot="resources-auto-resume"
+            checked={autoResume}
+            disabled={save.isPending}
+            onCheckedChange={saveAutoResume}
+          />
+        }
+      />
 
       <MemoryField
         memory={memory}
@@ -296,8 +297,7 @@ function WakeField({
       title="Monitoring wake-up"
       hint="Wake monitoring sessions periodically."
       saved={saved}
-    >
-      <div data-reports-dirty="" className="settings-resource-controls flex flex-wrap items-center gap-2">
+      toggle={
         <Switch
           aria-label="Monitoring wake-up"
           data-slot="resources-monitoring-wake-mode"
@@ -305,25 +305,26 @@ function WakeField({
           disabled={saveIsPending}
           onCheckedChange={(enabled) => setWakeMode(enabled ? 'interval' : 'park')}
         />
-        {wakeMode === 'interval' ? (
-          <>
-            <label htmlFor="monitoring-wake-interval" className={`w-full ${SETTINGS_LABEL_CLASS}`}>Wake interval</label>
-            <input
-              id="monitoring-wake-interval"
-              type="number"
-              min={WAKE_INTERVAL_MIN}
-              max={WAKE_INTERVAL_MAX}
-              aria-label="Wake interval in minutes"
-              data-slot="resources-monitoring-wake-interval"
-              value={wakeInterval}
-              disabled={saveIsPending}
-              onChange={(event) => setWakeInterval(event.target.value)}
-              className="block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
-            />
-            <span className="text-xs text-muted-foreground">minutes</span>
-          </>
-        ) : null}
-      </div>
+      }
+    >
+      {wakeMode === 'interval' ? (
+        <div data-reports-dirty="" className="settings-resource-controls flex flex-wrap items-center gap-2">
+          <label htmlFor="monitoring-wake-interval" className={`w-full ${SETTINGS_LABEL_CLASS}`}>Wake interval</label>
+          <input
+            id="monitoring-wake-interval"
+            type="number"
+            min={WAKE_INTERVAL_MIN}
+            max={WAKE_INTERVAL_MAX}
+            aria-label="Wake interval in minutes"
+            data-slot="resources-monitoring-wake-interval"
+            value={wakeInterval}
+            disabled={saveIsPending}
+            onChange={(event) => setWakeInterval(event.target.value)}
+            className="block rounded-md border border-input bg-card px-3 py-1.5 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+          />
+          <span className="text-xs text-muted-foreground">minutes</span>
+        </div>
+      ) : null}
       {showInvalid ? (
         <p data-slot="resources-monitoring-wake-invalid" className="text-xs text-danger">Enter a whole number from 1 to 60 minutes.</p>
       ) : null}

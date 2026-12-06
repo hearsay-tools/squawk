@@ -205,7 +205,7 @@ function PromptTemplatesForm({ initial }: { initial: PromptTemplate[] }) {
                   value={template.text}
                   maxLength={2000}
                   onChange={(event) => updateTemplate(template.id, { text: event.target.value })}
-                  className="min-h-14 rounded-md border border-border bg-background text-[13px]"
+                  className="min-h-24 rounded-md border border-border bg-background text-[13px]"
                 />
                 <p className={SETTINGS_LABEL_CLASS}>Apply automatically with skills</p>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
