@@ -466,7 +466,8 @@ install (2) and server install (2). They are three cases:
 - **Core code in a feature layer.** Autosave, and the two agent config files that a launch
   reads, move to the core layer.
 - **An import in the wrong place.** `home/migrate.ts` and `home/migration-boot.ts`, the
-  one-time home migration, read four helpers from the install code.
+  one-time home migration, import from four modules of the install code (five functions and two
+  constants).
 
 The epic then deletes the baseline file and its support in `cez/layer-import`, so a core
 import of a feature fails with no exception. Step 5 ends with it. The feature layers that only
