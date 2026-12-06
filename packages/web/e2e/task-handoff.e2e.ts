@@ -185,15 +185,15 @@ describe('Hand off to webhook', () => {
     browser.waitForFunction(`document.querySelector(${JSON.stringify(mark)}) !== null`)
     const glyph = `document.querySelector('[data-run-id="desktop"] [data-slot="task-row-notify"]')`
     browser.waitForFunction(`${glyph} !== null`)
-    // With the list response held below, the only path that clears the glyph is the stop's `run`
-    // event on the workspace stream. The mark and glyph above come from REST, so they do not show
-    // the stream is attached: a stop clicked before the first post-open `ping` (written only after
-    // the server's store listeners attach, #795) is never delivered, and the barrier's recovery
-    // GET is the off-state response this test holds, so the glyph can never clear
-    // (hearsay-tools/cezarion#1069).
+    // The stop's `run` event reaches the list only once the stream is attached: the server writes
+    // the first post-open `ping` after its store listeners attach (#795). The mark and glyph above
+    // come from REST, so they do not show that (hearsay-tools/cezarion#1069).
     browser.waitForFunction(`window.__cezLive === true`)
-    // Hold only the real server's off-state list response, leaving POST, SSE and detail native.
-    // This is a route-response fixture, not a rewrite of any React-owned node.
+    // Hold the FIRST off-state list response: the stop's `runs.all` invalidation always reads the
+    // list. Later list reads pass, because the stop may also reach the list through REST (a
+    // stream reconnect or gap reconciles the list), and holding those would keep the glyph forever.
+    // POST, SSE and detail stay native. This is a route-response fixture, not a rewrite of any
+    // React-owned node.
     browser.evaluate(`(() => {
       window.__handoffFetch = window.fetch;
       window.__offListHeld = false; window.__offListReleased = false;
@@ -201,9 +201,9 @@ describe('Hand off to webhook', () => {
         const response = await window.__handoffFetch(...args);
         const url = String(args[0]?.url ?? args[0]);
         // The list asks for its window (\`?archived=recent\`, #864): match the path, not the URL.
-        if (new URL(url, location.href).pathname.endsWith('/run-summaries')) {
+        if (!window.__offListHeld && new URL(url, location.href).pathname.endsWith('/run-summaries')) {
           const rows = await response.clone().json();
-          if (rows.some(row => row.id === 'desktop' && row.notify !== true)) {
+          if (!window.__offListHeld && rows.some(row => row.id === 'desktop' && row.notify !== true)) {
             window.__offListHeld = true;
             await new Promise(resolve => { window.__releaseOffList = resolve; });
             window.__offListReleased = true;
