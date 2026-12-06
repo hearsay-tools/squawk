@@ -12,7 +12,7 @@ Require no config file, wizard, external DB, or cloud service; degrade quietly o
 
 ### Validation
 
-Use `npm run lint`, `npm run typecheck`, Squeal verdicts (`squeal start` if dormant, then `squeal run tests <paths> --wait 60000`; fall back to focused Vitest only when Squeal is not installed or unavailable), and `npm run prepr` before opening a PR. Document any bounded sleep in wait-discipline tests with `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
+Never run a test runner by hand (no daemon: `squeal start`); never loop Squeal waits on timeout ([wait bound](docs/sdlc/ci.md#squeal-wait-bound)). Commit and run `npm run prepr` as the sole pre-PR gate (covers Squeal, lint, typecheck, complexity; CI runs `browser` and the full gate). Document any bounded sleep in wait-discipline tests with `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
 
 ### Architecture
 
@@ -24,7 +24,7 @@ Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, 
 | --- | --- |
 | Default branch | `main` |
 | Code host / Tracker / CI | GitHub (`hearsay-tools/squawk`) / GitHub Issues / GitHub Actions |
-| Verification | Local: Squeal, else focused npm checks. Full gate in CI: `npm run typecheck`, `npm test -- --shard=N/8 --maxWorkers=4` (N=1..8), `npm run test:unit`, `npm run build`, `npm run test:package`, `npm run test:e2e` |
+| Verification | Local: Squeal and `npm run prepr`. Full gate in CI: `npm run typecheck`, `npm test -- --shard=N/8 --maxWorkers=4` (N=1..8), `npm run test:unit`, `npm run build`, `npm run test:package`, `npm run test:e2e` |
 | Commit convention | Conventional Commits |
 | Board | **Cezarion**, org `hearsay-tools`, project #1. Open PRs ready (no `--draft`). |
 | Auto-merge | `.ai/skills/auto-merge/check.mjs` & `arm-check.mjs` (every merge is a squash). |
