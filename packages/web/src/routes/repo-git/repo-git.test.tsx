@@ -351,7 +351,7 @@ describe('the Git view Recently on main section', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-slot="commit-source"]')).toHaveLength(1))
     const [fromTask] = [...document.querySelectorAll<HTMLElement>('[data-slot="commit-source"]')]
     expect(fromTask?.getAttribute('href')).toBe('/tasks/run-698')
-    expect(fromTask?.textContent).toBe('PR #698Picker pill prefixes')
+    expect(fromTask?.textContent).toBe('#698Picker pill prefixes')
     expect(screen.queryByText('no task found')).toBeNull()
     // The source is a sibling of the commit link, never nested inside it.
     expect(document.querySelector('[data-slot="commit-row"] a')).toBeNull()
@@ -938,7 +938,7 @@ describe('the Git view Not landed section', () => {
     expect(noPr.querySelector('[data-action="not-landed-create-pr"]')).not.toBeNull()
     const withPr = document.querySelector<HTMLElement>('[data-slot="not-landed-row"][data-branch="cez/7c1e09aa"]')!
     expect(withPr.querySelector('[data-action="not-landed-create-pr"]')).toBeNull()
-    expect(withPr.querySelector('[data-slot="not-landed-pr"]')?.textContent).toContain('PR #705')
+    expect(withPr.querySelector('[data-slot="not-landed-pr"]')?.textContent).toContain('#705')
     const orphan = document.querySelector<HTMLElement>('[data-slot="not-landed-row"][data-branch="cez/9d04c1f2"]')!
     expect(orphan.querySelector('[data-slot="not-landed-title"]')?.textContent).toBe('No task · last commit “feat(git): worktree sizes in the panel”')
     expect(orphan.querySelector('[data-action="not-landed-copy"]')).not.toBeNull()

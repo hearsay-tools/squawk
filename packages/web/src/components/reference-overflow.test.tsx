@@ -7,7 +7,7 @@ import { ReferenceList } from './reference-overflow'
 beforeAll(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }))
 afterEach(cleanup)
 const references = [812, 813, 814, 815, 816].map(number => ({ kind: 'PR' as const, number, url: `https://github.com/o/r/pull/${number}` }))
-const list = (maxVisible = 2) => render(<MemoryRouter><ReferenceList references={references} maxVisible={maxVisible} taskTitle="Split work" projectId="other-project" runId="run" repoBase="https://github.com/o/r" plain compact /></MemoryRouter>)
+const list = (maxVisible = 2) => render(<MemoryRouter><ReferenceList references={references} maxVisible={maxVisible} taskTitle="Split work" projectId="other-project" runId="run" repoBase="https://github.com/o/r" plain /></MemoryRouter>)
 
 describe('shared reference overflow', () => {
   it('restores the last inline reference when removing overflow frees enough space', async () => {
@@ -27,7 +27,7 @@ describe('shared reference overflow', () => {
     function FittingRow() {
       const [overflow, setOverflow] = useState<HTMLSpanElement | null>(null)
       return <><span data-slot="fit-line"><ReferenceList references={references.slice(0, 1)} maxVisible={2}
-        taskTitle="Split work" runId="run" plain compact fitContainer overflowContainer={overflow} /></span>
+        taskTitle="Split work" runId="run" plain fitContainer overflowContainer={overflow} /></span>
         <span data-slot="fit-overflow" ref={setOverflow} /></>
     }
     try {
@@ -51,7 +51,7 @@ describe('shared reference overflow', () => {
     })
     try {
       const { container } = render(<MemoryRouter><span data-slot="fit-line">
-        <ReferenceList references={references.slice(0, 1)} maxVisible={2} taskTitle="Split work" runId="run" plain compact fitContainer />
+        <ReferenceList references={references.slice(0, 1)} maxVisible={2} taskTitle="Split work" runId="run" plain fitContainer />
       </span></MemoryRouter>)
       await waitFor(() => expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(1))
       expect(container.querySelector('[data-slot="reference-overflow"]')).toBeNull()
@@ -66,7 +66,7 @@ describe('shared reference overflow', () => {
     })
     try {
       const { container } = render(<MemoryRouter><span data-slot="fit-line">
-        <ReferenceList references={references.slice(0, 1)} maxVisible={2} taskTitle="Split work" runId="run" plain compact fitContainer />
+        <ReferenceList references={references.slice(0, 1)} maxVisible={2} taskTitle="Split work" runId="run" plain fitContainer />
         <span data-slot="separator" aria-hidden="true"> · </span><span data-slot="task-row-age">30m</span>
       </span></MemoryRouter>)
       await waitFor(() => expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(1))

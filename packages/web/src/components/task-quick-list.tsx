@@ -768,7 +768,7 @@ function RunRowMetaLine({
   if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
   if (references.length) parts.push(<ReferenceList key="references" references={references} maxVisible={2}
     taskTitle={title} projectId={scope ?? referenceScope.projectId} repoBase={referenceScope.repoBase} runId={run.id}
-    plain compact inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
+    plain inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
   if (age && !ageDropped) parts.push(<span key="age" data-slot="task-row-age" className="tabular-nums">{age}</span>)
 
   return (

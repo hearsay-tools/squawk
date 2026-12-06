@@ -12,7 +12,7 @@ import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { runTitle } from '@/lib/task-groups'
-import { isOwnRepoReference, taskPrUrl } from '@/lib/tasks-table'
+import { taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
 import { cn, isHttpUrl } from '@/lib/utils'
 
@@ -240,7 +240,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
                 startsNewConversation={continueAction.startsNewConversation}
                 removedRunnerNotice={removedRunnerNotice}
               />
-              {SETTLED.includes(run.status) ? <DockReferences run={run} phone={fold.phone} /> : null}
+              {SETTLED.includes(run.status) ? <DockReferences run={run} /> : null}
             </div>
           </>
         ) : null}
@@ -321,15 +321,13 @@ export function askCardActions(
 /** A settled run has no live status to show beside its references. */
 const SETTLED: readonly ApiRun['status'][] = ['done', 'cancelled', 'failed']
 
-/** The issues and pull requests of a settled task, above the composer: the same chips, order
- *  and statuses the task lists show. Desktop shows own-repository references as tabs beside
- *  Session, so only the others appear here; a phone's tab strip scrolls away, so all do. */
-function DockReferences({ run, phone }: { run: ApiRun; phone: boolean }) {
-  const { referenceProjectId, repoBase, references: all, requests } = useRunReferenceRequests(run)
-  const references = phone ? all : all.filter((reference) => !isOwnRepoReference(reference, repoBase))
+/** The issues and pull requests of a settled task, above the composer, on phone and desktop:
+ *  the same chips, order and statuses the task lists show. */
+function DockReferences({ run }: { run: ApiRun }) {
+  const { referenceProjectId, repoBase, references, requests } = useRunReferenceRequests(run)
   // A forge whose PR URL ends in no number has no numbered reference; it keeps a plain PR chip.
   const prUrl = taskPrUrl(run)
-  const urlOnlyPr = prUrl !== undefined && isHttpUrl(prUrl) && !all.some((reference) => reference.url === prUrl) ? prUrl : undefined
+  const urlOnlyPr = prUrl !== undefined && isHttpUrl(prUrl) && !references.some((reference) => reference.url === prUrl) ? prUrl : undefined
   if (references.length === 0 && urlOnlyPr === undefined) return null
   return (
     <ReferenceStatusProvider projectId={referenceProjectId} repoBase={repoBase} requests={requests}>

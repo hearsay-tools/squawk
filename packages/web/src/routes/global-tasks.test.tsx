@@ -817,8 +817,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     expect(chips.map((chip) => chip.textContent?.trim())).toEqual([
       '#42',
       '#40',
-      'Issue #12',
-      'Issue #99',
+      '#12',
+      '#99',
     ])
     expect(chips[2]!.getAttribute('href')).toBe('/p/api/tasks/a1/issue/12')
     // Known only by number, but the project's own repo makes it a real link too — every

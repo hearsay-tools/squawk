@@ -152,10 +152,10 @@ export function ReferenceOverflow({
 
 
 function renderReferenceChip({
-  reference, taskTitle, projectId, hostId, runId, repoBase, plain, compact = false, inert = false, className,
+  reference, taskTitle, projectId, hostId, runId, repoBase, plain, inert = false, className,
 }: {
   reference: TaskReference; taskTitle: string; projectId?: string | undefined; hostId?: string | undefined;
-  runId: string; repoBase?: string | undefined; plain: boolean; compact?: boolean; inert?: boolean; className: string;
+  runId: string; repoBase?: string | undefined; plain: boolean; inert?: boolean; className: string;
 }) {
   const dest = referenceDestination(projectId, runId, reference, repoBase, hostId)
   return (
@@ -169,7 +169,6 @@ function renderReferenceChip({
       to={dest.to}
       fullPage={dest.fullPage}
       plain={plain}
-      compact={compact}
       inert={inert}
       className={className}
       conflictAction={projectId && isOwnRepoReference(reference, repoBase) ? <ResolveConflictsForRun projectId={projectId} hostId={hostId} runId={runId} prNumber={reference.number} /> : undefined}
@@ -179,10 +178,10 @@ function renderReferenceChip({
 
 /** Both surfaces share partitioning, so hidden counts and destinations cannot diverge. */
 export function ReferenceList({ references, maxVisible, taskTitle, projectId, hostId, runId, repoBase,
-  plain = false, compact = false, inertInline = false, fitContainer = false, overflowContainer,
+  plain = false, inertInline = false, fitContainer = false, overflowContainer,
 }: {
   references: readonly TaskReference[]; maxVisible: number; taskTitle: string; projectId?: string | undefined;
-  hostId?: string | undefined; runId: string; repoBase?: string | undefined; plain?: boolean; compact?: boolean; inertInline?: boolean; fitContainer?: boolean; overflowContainer?: HTMLElement | null;
+  hostId?: string | undefined; runId: string; repoBase?: string | undefined; plain?: boolean; inertInline?: boolean; fitContainer?: boolean; overflowContainer?: HTMLElement | null;
 }) {
   const container = React.useRef<HTMLSpanElement>(null)
   const [visibleCount, setVisibleCount] = React.useState(maxVisible)
@@ -244,7 +243,7 @@ export function ReferenceList({ references, maxVisible, taskTitle, projectId, ho
     hostId={hostId} runId={runId} repoBase={repoBase} plain={plain} />
   return <span ref={container} data-slot="reference-list" className="inline-flex max-w-full flex-nowrap items-center gap-1 align-middle">
       {references.slice(0, count).map((reference) => renderReferenceChip({
-        reference, taskTitle, projectId, hostId, runId, repoBase, plain, compact, inert: inertInline, className: 'shrink-0',
+        reference, taskTitle, projectId, hostId, runId, repoBase, plain, inert: inertInline, className: 'shrink-0',
       }))}
       {overflowContainer === undefined ? overflow : overflowContainer ? createPortal(overflow, overflowContainer) : null}
     </span>

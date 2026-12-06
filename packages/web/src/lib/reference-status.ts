@@ -85,7 +85,8 @@ export const REFERENCE_STATUS: Record<ReferenceStatus, ReferenceStatusPresentati
   completed: {
     label: 'Closed as completed',
     hint: 'the issue was resolved',
-    tone: 'accent',
+    // The same purple as a merged pull request, on every surface: both mean "finished, landed".
+    tone: 'merged',
   },
   'not-planned': {
     label: 'Closed as not planned',

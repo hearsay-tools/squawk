@@ -162,16 +162,12 @@ export function TaskReferenceChip({
   run,
   reference,
   className,
-  compact = false,
   plain = false,
   inert = false,
 }: {
   run: Pick<RunSummary, 'id' | 'title' | 'titleSummary' | 'titleOrigin'>
   reference: { kind: 'PR' | 'Issue'; number?: number | undefined; url?: string | undefined }
   className?: string | undefined
-  /** The narrow sidebar row — the chip's own abbreviation. The panel it opens is the full one:
-   *  there is room for words in a panel wherever the row it hangs off is. */
-  compact?: boolean
   /** The sidebar meta line's plain-text reference (#617) — see `ReferenceChip`. */
   plain?: boolean
   /** Plain text only — the sidebar row on a device that cannot hover (#617 01b). */
@@ -191,7 +187,6 @@ export function TaskReferenceChip({
       to={to}
       conflictAction={isOwnRepoReference({ ...reference, number: reference.number ?? 0 }, repoBase) ? <ResolveConflictsForListRun runId={run.id} prNumber={reference.number} /> : undefined}
       className={className}
-      compact={compact}
       plain={plain}
       inert={inert}
     />

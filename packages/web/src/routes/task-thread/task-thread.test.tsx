@@ -1005,7 +1005,7 @@ describe('ThreadView', () => {
     )
   })
 
-  it('desktop shows only another repository\'s references above the composer: the tab strip has the rest', async () => {
+  it('desktop shows the references above the composer too, own repository and others', async () => {
     const health = { repo: { root: '/repo', branch: 'main', remote: 'git@github.com:open-mercato/cezar.git' } }
     const { queryClient } = renderView(
       <ThreadView
@@ -1016,7 +1016,7 @@ describe('ThreadView', () => {
       health,
     )
     await waitFor(() => expect(queryClient.getQueryData(queryKeys.health)).toBeDefined())
-    expect(document.querySelector('[data-slot="dock-references"]')).toBeNull()
+    expect(document.querySelector('[data-slot="dock-references"] [data-slot="pr-chip"]')?.textContent).toBe('#900')
     cleanup()
 
     renderView(

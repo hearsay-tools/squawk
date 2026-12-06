@@ -1,5 +1,3 @@
-import { CircleIcon, CircleCheckIcon, CircleDotIcon, CircleSlashIcon, CircleXIcon, GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon, MessageSquareWarningIcon, TriangleAlertIcon } from '@/components/design-icons'
-import type { ComponentType } from 'react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type * as React from 'react'
 import { Link as RouterLink } from 'react-router'
@@ -15,37 +13,23 @@ import {
   type ReferenceStatusPresentation,
   type ReferenceStatusTone,
 } from '@/lib/reference-status'
+import { ReferenceMark, ReferenceProblemMark, REFERENCE_TONE_TEXT } from '@/components/reference-mark'
 import { cn, isHttpUrl } from '@/lib/utils'
 
-/** Border + text per status tone. `accent` IS the chip's own resting look, which is why a
- *  reference with no status known keeps it: nothing has been learned, so nothing changes. */
-const TONE_CLASS: Record<ReferenceStatusTone, string> = {
-  success: 'border-success/40 text-semantic-green',
-  danger: 'border-danger/40 text-semantic-red',
-  accent: 'border-accent-strong/35 text-accent-text',
-  merged: 'border-merged-strong/35 text-merged-text',
-  info: 'border-info/40 text-semantic-info',
-  neutral: 'border-border text-muted-foreground',
-  // The WHOLE chip goes amber while checks run, not just its dot: "something is happening to this
-  // right now" is the state a table is scanned for, and a neutral chip with a coloured dot reads
-  // as neutral at a glance. `text-semantic-amber` stays >= 4.5:1 across all surfaces in both themes.
-  pending: 'border-pending-strong/45 text-semantic-amber',
+/** Border per status tone; the text colour is `REFERENCE_TONE_TEXT`, shared with every other
+ *  surface. `accent` IS the chip's own resting look, which is why a reference with no status
+ *  known keeps it: nothing has been learned, so nothing changes. */
+const TONE_BORDER: Record<ReferenceStatusTone, string> = {
+  success: 'border-success/40',
+  danger: 'border-danger/40',
+  accent: 'border-accent-strong/35',
+  merged: 'border-merged-strong/35',
+  info: 'border-info/40',
+  neutral: 'border-border',
+  pending: 'border-pending-strong/45',
   // Orange, and its own token: this is the mergeability axis, not a shade of failure. See
   // `REFERENCE_CONFLICT`.
-  conflict: 'border-conflict/45 text-semantic-conflict',
-}
-
-/** Sidebar glyphs carry status without colouring the meta label. Completed issues use
- * purple here only; full chips keep their brand accent (#677). */
-const PLAIN_GLYPH_CLASS: Record<ReferenceStatusTone, string> = {
-  success: 'text-semantic-green',
-  danger: 'text-semantic-red',
-  accent: 'text-merged-text',
-  merged: 'text-merged-text',
-  info: 'text-semantic-info',
-  neutral: 'text-soft-foreground',
-  pending: 'text-semantic-amber',
-  conflict: 'text-semantic-conflict',
+  conflict: 'border-conflict/45',
 }
 
 /** The hover wash, per tone — a LINK chip only; the inert one has nothing to hover into. It
@@ -60,23 +44,6 @@ const TONE_HOVER: Record<ReferenceStatusTone, string> = {
   neutral: 'hover:bg-muted',
   pending: 'hover:bg-pending-strong/10',
   conflict: 'hover:bg-conflict/10',
-}
-
-/** One glyph per status, borrowed from the vocabulary GitHub itself uses, so the icon is legible
- *  before the tooltip is read. `checks-pending` has none: it renders the pulsing dot instead,
- *  which is the design system's own mark for a state that is still moving. */
-const STATUS_ICON: Record<ReferenceStatus, ComponentType<React.SVGProps<SVGSVGElement>> | null> = {
-  draft: GitPullRequestDraftIcon,
-  'review-required': GitPullRequestIcon,
-  'changes-requested': MessageSquareWarningIcon,
-  'checks-pending': null,
-  'checks-failing': CircleXIcon,
-  ready: CircleCheckIcon,
-  merged: GitMergeIcon,
-  closed: GitPullRequestClosedIcon,
-  open: CircleDotIcon,
-  completed: CircleCheckIcon,
-  'not-planned': CircleSlashIcon,
 }
 
 type ChipKind = 'PR' | 'Issue'
@@ -110,36 +77,36 @@ function chipIsConflicting(
 function chipClassName({
   plain,
   inert,
-  conflicting,
+  toned,
   className,
   tone,
 }: {
   plain: boolean
   inert: boolean
-  conflicting: boolean
+  /** A status is known, so the plain reference takes its colour. Unknown stays the row's own. */
+  toned: boolean
   className: string | undefined
   tone: ReferenceStatusTone
 }): string {
   if (plain) {
     return cn(
-      'inline-flex items-center gap-1 rounded-[2px] text-inherit',
-      conflicting && 'text-conflict font-medium',
+      'inline-flex items-center gap-1 rounded-[2px]',
+      toned ? cn(REFERENCE_TONE_TEXT[tone], 'font-medium') : 'text-inherit',
       !inert && 'group/reference focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground',
       className,
     )
   }
   return cn(
     'inline-flex h-[22px] items-center gap-1 rounded-md border px-1.5 font-mono text-[12px] font-normal',
-    TONE_CLASS[tone],
+    TONE_BORDER[tone],
+    REFERENCE_TONE_TEXT[tone],
     className,
   )
 }
 
-function chipLabel(kind: ChipKind, number: number | undefined, plain: boolean, compact: boolean): string {
-  if (plain && !compact) {
-    return number ? `${kind === 'PR' ? 'PR ' : ''}#${number}` : kind
-  }
-  return number ? `${!compact && kind === 'Issue' ? 'Issue ' : ''}#${number}` : kind
+/** `#402`, on every surface: the mark tells the kind. Without a number the kind is the label. */
+function chipLabel(kind: ChipKind, number: number | undefined): string {
+  return number ? `#${number}` : kind
 }
 
 function chipKindWord(kind: ChipKind): 'pull request' | 'issue' {
@@ -155,52 +122,34 @@ function chipAriaLabel(
   return `Open the ${kindWord}${number ? ` #${number}` : ''} for ${taskTitle}${presentation ? ` — ${presentation.label}` : ''}`
 }
 
-function chipGlyphClass(
-  plain: boolean,
-  presentation: ReferenceStatusPresentation | undefined,
-): string | undefined {
-  return plain && presentation ? PLAIN_GLYPH_CLASS[presentation.tone] : undefined
-}
-
 function chipIsUnlinked(to: string | undefined, url: string | undefined): boolean {
   return !to && (!url || !isHttpUrl(url))
 }
 
+/** Mark, number, problem mark: the one order, on every surface (see `reference-mark.tsx`). */
 function ReferenceChipBody({
   conflicting,
-  presentation,
   status,
   plain,
-  compact,
   inert,
   kind,
   label,
-  glyphClass,
 }: {
   conflicting: boolean
-  presentation: ReferenceStatusPresentation | undefined
+  /** Only a status this bundle can describe; an unknown one draws the kind's resting mark. */
   status: ReferenceStatus | undefined
   plain: boolean
-  compact: boolean
   inert: boolean
   kind: ChipKind
   label: string
-  glyphClass: string | undefined
 }) {
   return (
     <>
-      {/* Unknown statuses paint nothing; a conflict overrides even the pending dot. */}
-      {conflicting ? (
-        <TriangleAlertIcon className={cn('size-2.5 shrink-0', glyphClass)} aria-hidden="true" />
-      ) : (
-        <StatusGlyph status={presentation ? status : undefined} className={plain ? cn('size-2.5', glyphClass) : undefined} />
-      )}
-      {plain && compact ? kind === 'PR'
-        ? <GitPullRequestIcon data-slot="reference-kind" className="size-2.5 shrink-0" aria-hidden="true" />
-        : <CircleDotIcon data-slot="reference-kind" className="size-2.5 shrink-0" aria-hidden="true" /> : null}
+      <ReferenceMark kind={kind} status={status} />
       {plain ? (
         <span className={inert ? undefined : 'underline-offset-2 group-hover/reference:underline group-focus-visible/reference:underline'}>{label}</span>
       ) : label}
+      <ReferenceProblemMark status={status} conflicting={conflicting} />
     </>
   )
 }
@@ -285,7 +234,6 @@ export function ReferenceChip({
   to,
   fullPage = false,
   className,
-  compact = false,
   plain = false,
   inert = false,
 }: {
@@ -315,19 +263,8 @@ export function ReferenceChip({
   fullPage?: boolean
   className?: string | undefined
   /**
-   * The narrow sidebar row (#788, option C): the number ALONE — `#402` — with no `Issue ` word
-   * and no `PR` label. There the chip is the row's leading identifier and every glyph it spends
-   * is a glyph the task's name does not get, and which kind of reference it is stays carried by
-   * the accessible name ("Open the pull request for …" / "Open the issue for …") and the
-   * `data-slot` — plus the `title` (the URL) on a chip with no status, where nothing richer has
-   * claimed the hover. Without a number there is nothing shorter to say, so the kind is the
-   * label, exactly as in the full treatment.
-   */
-  compact?: boolean
-  /**
-   * The sidebar row's meta line (#617): the reference as plain muted text — `PR #594`, `#451` —
-   * with a coloured status glyph and no border or background (#677). Only conflicts colour the
-   * label too. The label underlines on hover and focus; the status panel and accessible name
+   * The sidebar row's meta line (#617): the reference as plain text — mark, `#594`, problem mark, in the
+   * state colour — with no border or background. The label underlines on hover and focus; the status panel and accessible name
    * stay the same as the full chip.
    */
   plain?: boolean
@@ -361,25 +298,21 @@ export function ReferenceChip({
   const conflicting = chipIsConflicting(kind, explicitConflicting, entry.conflicting)
   const presentation = conflicting ? REFERENCE_CONFLICT : statusPresentation
   const tone = presentation?.tone ?? 'accent'
-  const chipClass = chipClassName({ plain, inert, conflicting, className, tone })
+  const chipClass = chipClassName({ plain, inert, toned: presentation !== undefined, className, tone })
   // The overridden status rides along into the tooltip whenever the conflict took the chip.
   const tooltip = statusTooltip(entry, presentation, conflicting ? statusPresentation : undefined)
-  const label = chipLabel(kind, number, plain, compact)
+  const label = chipLabel(kind, number)
   const kindWord = chipKindWord(kind)
   // The accessible name carries the status too — a screen reader gets what the color says.
   const ariaLabel = chipAriaLabel(kindWord, number, taskTitle, presentation)
-  const glyphClass = chipGlyphClass(plain, presentation)
   const body = (
     <ReferenceChipBody
       conflicting={conflicting}
-      presentation={presentation}
-      status={status}
+      status={statusPresentation ? status : undefined}
       plain={plain}
-      compact={compact}
       inert={inert}
       kind={kind}
       label={label}
-      glyphClass={glyphClass}
     />
   )
 
@@ -687,52 +620,36 @@ function lowerFirst(text: string): string {
 }
 
 /**
- * A reference's status as a bare glyph, coloured like the sidebar's plain chip — for a surface
- * that names the reference itself and wants only the state beside it (the task page's item tabs,
- * #692). Reads the same provider the chips do, so it adds no request; outside one, or with nothing
- * known, it renders nothing. A conflict takes the glyph over, as it takes the chip over.
+ * The reference grammar around a label the caller draws: mark, label, problem mark, in the state
+ * colour. For a surface that is itself the link and names the reference in its own words, such as
+ * the task page's item tabs (#692). Reads the same provider the chips do, so it adds no request;
+ * with nothing known it draws the kind's mark in the surface's own colour.
  */
-export function ReferenceStatusGlyph({
+export function ReferenceInline({
   kind,
   number,
   className,
+  children,
 }: {
   kind: 'PR' | 'Issue'
   number: number
   className?: string | undefined
+  children: ReactNode
 }) {
   const entry = useReferenceStatus(kind, number)
   const statusPresentation = referenceStatusPresentation(entry.status)
-  const conflicting = kind === 'PR' && entry.conflicting === true
+  const conflicting = chipIsConflicting(kind, undefined, entry.conflicting)
   const presentation = conflicting ? REFERENCE_CONFLICT : statusPresentation
-  if (!presentation) return null
-  const glyphClass = cn('size-2.5', PLAIN_GLYPH_CLASS[presentation.tone])
   return (
     <span
-      data-slot="reference-status-glyph"
+      data-slot="reference-inline"
       data-status={entry.status}
-      {...(conflicting ? { 'data-conflicting': 'true' } : {})}
-      // Hidden: the surface names the reference, and the spec pins that name ("Pull request
-      // #801"). A `title` here would leak into it through accname's tooltip fallback.
-      aria-hidden="true"
-      className={cn('inline-flex items-center', className)}
+      {...chipConflictingProps(conflicting)}
+      className={cn('inline-flex items-center gap-1', presentation && REFERENCE_TONE_TEXT[presentation.tone], className)}
     >
-      {conflicting ? (
-        <TriangleAlertIcon className={cn('shrink-0', glyphClass)} aria-hidden="true" />
-      ) : (
-        <StatusGlyph status={entry.status} className={glyphClass} />
-      )}
+      <ReferenceMark kind={kind} status={statusPresentation ? entry.status : undefined} />
+      {children}
+      <ReferenceProblemMark status={statusPresentation ? entry.status : undefined} conflicting={conflicting} />
     </span>
   )
-}
-
-/** The status channel that is not color: an icon, or — for checks still running — the pulsing dot
- *  the design system reserves for a transitioning state, inside its now-amber chip. */
-function StatusGlyph({ status, className }: { status?: ReferenceStatus | undefined; className?: string | undefined }) {
-  if (!status) return null
-  if (status === 'checks-pending') {
-    return <CircleIcon data-slot="status-dot" data-tone="pending" className={cn('size-3 animate-pulse motion-reduce:animate-none', className)} aria-hidden="true" />
-  }
-  const Icon = STATUS_ICON[status]
-  return Icon ? <Icon className={cn('size-2.5 shrink-0', className)} aria-hidden="true" /> : null
 }
