@@ -21,6 +21,25 @@ beforeEach(async () => {
 afterAll(async () => { browser?.close(); await fixture?.stop() })
 
 type Request = Parameters<Parameters<AgentBrowser['withCdp']>[0]>[0]
+const homePageTarget = async (request: Request): Promise<string> => {
+  const { targetInfos } = await request('Target.getTargets')
+  const page = targetInfos.find((target: { type: string; url: string; targetId: string }) => target.type === 'page' && target.url === 'about:blank')
+  if (!page) throw new Error('no initial about:blank page target in tab-coordination browser')
+  return page.targetId as string
+}
+/** Return agent-browser to its initial tab before closing raw CDP targets so the session
+ *  never stays bound to a detached window when the next test resets the page (hearsay-tools/squawk#4991). */
+const closeTargets = async (request: Request, homeTargetId: string, targetIds: readonly string[]) => {
+  if (targetIds.length === 0) return
+  try { browser.switchTab(homeTargetId) } finally {
+    await Promise.all(targetIds.map(targetId => request('Target.closeTarget', { targetId }).catch(() => {})))
+  }
+  const closed = new Set(targetIds)
+  await pollFor(async () => {
+    const { targetInfos } = await request('Target.getTargets')
+    return targetInfos.some((target: { targetId: string }) => closed.has(target.targetId)) ? undefined : true
+  }, () => 'closed CDP targets remained open', { timeoutMs: 10_000, tries: 100 })
+}
 const read = async (request: Request, session: string, expression: string) => {
   const { result, exceptionDetails } = await request('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, session)
   if (exceptionDetails) throw new Error(`CDP evaluation failed: ${JSON.stringify(exceptionDetails)}; expression: ${expression}`)
@@ -67,6 +86,7 @@ const expectFiniteProjectsResponse = async (request: Request, session: string, d
 
 it.each([false, true])('ten mixed tabs (separate visible windows: %s) share worker transport and preserve project transcripts', async windows => {
   await browser.withCdp(async (request, subscribe) => {
+    const homeTargetId = await homePageTarget(request)
     const pages: Array<{ targetId: string; sessionId: string }> = []
     const streams = new Set<string>(), sockets = new Set<string>(), workers = new Set<string>(), protocols = new Set<string>()
     const workerSetupErrors: unknown[] = []
@@ -146,7 +166,7 @@ it.each([false, true])('ten mixed tabs (separate visible windows: %s) share work
       expect(await read(request, pages[2]!.sessionId, `document.body.innerText.split(${JSON.stringify(navigated)}).length - 1`)).toBe(1)
       expect(workerSetupErrors).toEqual([])
     } finally {
-      await Promise.all(pages.map(page => request('Target.closeTarget', { targetId: page.targetId })))
+      await closeTargets(request, homeTargetId, pages.map(page => page.targetId))
       await pollFor(async () => {
         const current = await fixture.control()
         return JSON.stringify(current.listeners) === JSON.stringify(baseline.listeners) ? true : undefined
@@ -164,6 +184,7 @@ it('blocked SharedWorker uses finite HTTP in ten visible windows and aborts on p
   // within the shared 50 s deadline instead of accumulating ten fresh budgets.
   const deadline = Date.now() + 50_000
   await browser.withCdp(async (request, subscribe) => {
+    const homeTargetId = await homePageTarget(request)
     const pages: Array<{ targetId: string; sessionId: string }> = []
     const persistent: string[] = []
     const projects = new Map<string, { url: string; status?: number | undefined; failure?: unknown | undefined }>()
@@ -211,7 +232,7 @@ it('blocked SharedWorker uses finite HTTP in ten visible windows and aborts on p
       await waitText(request, pages[0]!.sessionId, restored, deadline)
     } catch (error) {
       throw new Error(`${String(error)}; projects network: ${JSON.stringify([...projects])}`, { cause: error })
-    } finally { off(); await Promise.all(pages.map(page => request('Target.closeTarget', { targetId: page.targetId }))) }
+    } finally { off(); await closeTargets(request, homeTargetId, pages.map(page => page.targetId)) }
   })
 })
 
@@ -244,6 +265,7 @@ it('remote mode behind a path that carries cookies uses the shared worker: pushe
   const remote = await createTabFixture(process.cwd(), { remote: true })
   try {
     await browser.withCdp(async (request, subscribe) => {
+      const homeTargetId = await homePageTarget(request)
       const live = await watchSharedWorkers(request, subscribe)
       const reconciliations: string[] = []
       const { targetId } = await request('Target.createTarget', { url: 'about:blank', newWindow: true })
@@ -271,7 +293,7 @@ it('remote mode behind a path that carries cookies uses the shared worker: pushe
         }, () => 'two finite cycles never elapsed', { timeoutMs: 20_000, tries: 100 })
         expect(reconciliations).toEqual([])
         expect(live.workers.size).toBe(1)
-      } finally { off(); live.off(); await request('Target.closeTarget', { targetId }) }
+      } finally { off(); live.off(); await closeTargets(request, homeTargetId, [targetId]) }
     })
   } finally { await remote.stop() }
 })
@@ -280,6 +302,7 @@ it('remote Basic Auth the shared worker cannot carry falls back once to authenti
   const remote = await createTabFixture(process.cwd(), { remote: true, basicAuth: true })
   try {
     await browser.withCdp(async (request, subscribe) => {
+      const homeTargetId = await homePageTarget(request)
       const live = await watchSharedWorkers(request, subscribe)
       const persistent: string[] = [], failures: number[] = []
       const { targetId } = await request('Target.createTarget', { url: 'about:blank', newWindow: true })
@@ -315,7 +338,7 @@ it('remote Basic Auth the shared worker cannot carry falls back once to authenti
         // stayed on finite HTTP instead of trying the worker again.
         expect(live.workers.size).toBeLessThanOrEqual(1)
         expect(live.sockets.size).toBe(0)
-      } finally { off(); live.off(); await request('Target.closeTarget', { targetId }) }
+      } finally { off(); live.off(); await closeTargets(request, homeTargetId, [targetId]) }
     })
   } finally { await remote.stop() }
 })
@@ -323,6 +346,7 @@ it('remote Basic Auth the shared worker cannot carry falls back once to authenti
 
 it('a frozen document releases its demand and rehydrates after native resume', async () => {
   await browser.withCdp(async request => {
+    const homeTargetId = await homePageTarget(request)
     const { targetId } = await request('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await request('Target.attachToTarget', { targetId, flatten: true })
     const sibling = await request('Target.createTarget', { url: 'about:blank' })
@@ -352,6 +376,6 @@ it('a frozen document releases its demand and rehydrates after native resume', a
       const reconnected = `${text}-reconnect`
       await fixture.control({ publish: reconnected, runs: [run] })
       await waitText(request, sessionId, reconnected)
-    } finally { await request('Target.closeTarget', { targetId }).catch(error => console.log(String(error))); await request('Target.closeTarget', { targetId: sibling.targetId }).catch(() => {}) }
+    } finally { await closeTargets(request, homeTargetId, [targetId, sibling.targetId]) }
   })
 })
