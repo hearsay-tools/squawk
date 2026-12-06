@@ -70,13 +70,12 @@ describe('AppShell', () => {
     ['/git/commits', 'Git'],
     ['/workflows', 'Workflows'],
     ['/reports', 'Reports'],
-  ])('names the overflow page %s in visible text under the fixed More slot (hearsay-tools/squawk#4947)', (entry, label) => {
+  ])('marks the overflow page %s with its icon in the fixed More slot, adding no row (hearsay-tools/squawk#5009)', (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
-    const current = nav().querySelector('[data-slot="view-tabs-current"]') as HTMLElement
-    expect(current.textContent).toBe(label)
-    // Not a second link to the open page: More still lists the siblings.
-    expect(current.querySelector('a')).toBeNull()
-    expect(within(nav()).getByRole('button', { name: `More views: ${label}` }).querySelector('svg.lucide-ellipsis')).not.toBeNull()
+    expect(nav().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
+    const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
+    expect(more.querySelector('[data-slot="view-tabs-overflow-mark"]')).not.toBeNull()
+    expect(more.querySelector('svg.lucide-ellipsis')).toBeNull()
   })
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(

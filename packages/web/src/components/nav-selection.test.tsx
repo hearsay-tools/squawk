@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -65,19 +65,49 @@ describe('sidebar nav selection (#619)', () => {
     ['/p/acme/automations', 'Automations'],
     ['/p/acme/workflows/feature-delivery', 'Workflows'],
     ['/p/acme/reports', 'Reports'],
-  ])('names the active overflow page %s in a row under a fixed More slot (hearsay-tools/squawk#4947)', (entry, label) => {
+  ])('shows the active overflow page %s as its icon and a chevron inside the fixed More slot (hearsay-tools/squawk#5009)', async (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
     expect(more.getAttribute('aria-current')).toBe('page')
     expect(more.className).toContain('bg-sidebar-row-selected')
+    // The same 28px slot as every other tab: no label widens it.
     expect(more.className.split(' ')).toContain('w-7')
     expect(more.textContent).toBe('')
-    // The slot keeps the ellipsis on every page, so it always means "more views".
-    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
-    expect(more.querySelector('[data-slot="more-views-chevron"]')).toBeNull()
-    // The page's name is visible text, not only a tooltip or an accessible name.
-    const current = within(nav()).getByText(label)
-    expect(current.closest('[data-slot="view-tabs-current"]')).not.toBeNull()
+    expect(more.querySelector('svg.lucide-ellipsis')).toBeNull()
+    const mark = more.querySelector('[data-slot="view-tabs-overflow-mark"]')!
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
+    expect(mark.querySelector('svg.lucide-chevron-down')).not.toBeNull()
+    expect(mark.querySelectorAll('svg')).toHaveLength(2)
+    // The tooltip names the menu and the page, on keyboard focus too.
+    fireEvent.focus(more)
+    expect((await screen.findByRole('tooltip')).textContent).toBe(`More views: ${label}`)
+  })
+
+  it.each(['/p/acme/', '/p/acme/activity', '/p/acme/git', '/p/acme/automations', '/p/acme/workflows', '/p/acme/reports'])(
+    'keeps the strip one row of fixed 30px slots on %s, so the list below never moves (hearsay-tools/squawk#5009)',
+    (entry) => {
+      renderShell(entry, { automationsAvailable: true })
+      // The strip holds exactly one row: no name row joins it on an overflow page.
+      expect(Array.from(nav().children).map((child) => child.getAttribute('data-slot'))).toEqual(['view-tabs-row'])
+      expect(sidebar().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
+      const slots = nav().querySelectorAll('[data-view-tab]')
+      expect(slots).toHaveLength(6)
+      for (const slot of slots) {
+        expect(slot.className.split(' ')).toEqual(expect.arrayContaining(['h-[30px]', 'w-7']))
+      }
+    },
+  )
+
+  it('names every sidebar view tab in a tooltip on keyboard focus (hearsay-tools/squawk#5009)', async () => {
+    renderShell('/p/acme/', { automationsAvailable: true })
+    for (const slot of Array.from(nav().querySelectorAll<HTMLElement>('[data-view-tab]'))) {
+      const name = slot.getAttribute('aria-label')!
+      expect(name).not.toBe('')
+      fireEvent.focus(slot)
+      expect((await screen.findByRole('tooltip')).textContent).toBe(name)
+      fireEvent.blur(slot)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
   })
 
   it.each([
@@ -105,12 +135,7 @@ describe('sidebar nav selection (#619)', () => {
     expect(more.className.split(' ')).toContain('w-7')
     expect(more.textContent).toBe('')
     expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
-    expect(sidebar().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
-  })
-
-  it.each(['/p/acme/', '/p/acme/activity', '/p/acme/skills'])('adds no overflow name row on the primary page %s', (entry) => {
-    renderShell(entry, { automationsAvailable: true })
-    expect(sidebar().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
+    expect(more.querySelector('[data-slot="view-tabs-overflow-mark"]')).toBeNull()
   })
 
   it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {

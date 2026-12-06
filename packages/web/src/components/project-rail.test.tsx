@@ -176,6 +176,19 @@ describe('ProjectRail layout', () => {
     vi.unstubAllGlobals()
   })
 
+  it('names the collapsed Add project button in the bottom group tooltip on focus, not a native title (hearsay-tools/squawk#5009)', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    renderRail()
+    const add = document.querySelector('[data-origin="rail"]') as HTMLElement
+    expect(add.getAttribute('aria-label')).toBe('Add project')
+    expect(add.getAttribute('title')).toBeNull()
+    fireEvent.focus(add)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Add project')
+    fireEvent.blur(add)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    vi.unstubAllGlobals()
+  })
+
   it('keeps the current project and lights no bottom link on a project route', () => {
     renderRail({}, '/p/toolkit-dev/activity')
     expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-current')).toBe('page')

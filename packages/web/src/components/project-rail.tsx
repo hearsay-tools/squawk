@@ -423,13 +423,17 @@ function RailAddProject({ expanded }: { expanded: boolean }) {
       triggerClassName={cn('h-[44px] w-full shrink-0 justify-start gap-[10px] rounded-[8px] px-[6px] text-[13px] font-normal text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:[&>span:last-child]:rail-text-in')}
     />
   ) : (
-    <AddProjectMenu
-      origin="rail"
-      icon={PlusIcon}
-      iconClassName="size-[15px]"
-      side="right"
-      triggerClassName="shrink-0 rounded-[9px] border border-border text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    />
+    // The bottom group's tooltip, not a native title that waits and never shows on focus.
+    <TooltipProvider><RailTip label="Add project" expanded={false}>
+      <AddProjectMenu
+        origin="rail"
+        icon={PlusIcon}
+        iconClassName="size-[15px]"
+        side="right"
+        tooltip
+        triggerClassName="shrink-0 rounded-[9px] border border-border text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      />
+    </RailTip></TooltipProvider>
   )
 }
 
