@@ -35,7 +35,7 @@ false entries. For each mutation commit:
   that the real response returns. Reject invented padding, size or timing.
 - An input the product can produce kills each killed mutant.
 - Each deletion and each new `.github/mutants/equivalent/` entry has the
-  brief's item 8 record: every listed input and its outcome. Check each
+  mutation brief's item 6 record: every listed input and its outcome. Check each
   outcome against the code. A reason that names none of the inputs is
   incomplete.
 - Reject an equivalent entry on a boundary or contract check.

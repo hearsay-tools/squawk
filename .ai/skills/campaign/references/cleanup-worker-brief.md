@@ -213,7 +213,7 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
    or layout the real browser does not render. Build a fixture from a real
    response or the contract schema, and name that source in the PR. If only an
    impossible input kills a mutant, leave it surviving or delete its code under
-   item 8. Never invent the input.
+   item 6. Never invent the input.
 6. Before you delete code as dead or add an entry under
    .github/mutants/equivalent/, try each of these inputs and record the outcome
    in the PR body: a crash between two writes; a symlink at a checked path; two
