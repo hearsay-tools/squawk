@@ -1,0 +1,40 @@
+import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
+import { useRunRelationships } from '@/api/queries'
+
+type Worker = NonNullable<ReturnType<typeof useRunRelationships>['data']>['workers'][number]
+
+/** What Delete does to one worker before it deletes the worker's history. */
+function workerFate(worker: Worker): string {
+  if (!worker.settled) return 'stopped, then deleted'
+  const cleaned = worker.destroy?.phase === 'complete' && worker.destroy.remaining.length === 0
+  return cleaned || !ownsDirectory(worker.workspace) ? 'deleted' : 'worktree and branch removed, then deleted'
+}
+
+/** The Delete dialog's note for a task that started workers: Delete removes each worker first. */
+export function DeleteWorkerFamilyNote({ run }: { run: ApiRun }) {
+  // Only a root's Delete removes workers; a worker that started workers is refused until they are gone.
+  const root = run.delegation?.role === 'root'
+  const relationships = useRunRelationships(run.id, { enabled: root })
+  const workers = relationships.data?.workers ?? []
+  if (!root || workers.length === 0) return null
+  const titles = new Map((relationships.data?.titles ?? []).map((entry) => [entry.id, entry.title]))
+  const discards = workers.some((worker) => workerFate(worker) !== 'deleted')
+  return (
+    <div data-slot="delete-worker-family" className="mt-3 text-sm">
+      <p>
+        It also deletes the {workers.length === 1 ? 'worker' : `${workers.length} workers`} this task started.
+        {discards ? ' Uncommitted changes and unlanded commits in their worktrees are discarded.' : ''}
+      </p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {workers.map((worker) => (
+          <li key={worker.workerId}>
+            <span className="font-medium text-foreground">{titles.get(worker.workerId) ?? worker.workerId}</span>
+            {' — '}
+            {workerFate(worker)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}

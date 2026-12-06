@@ -23,6 +23,7 @@ import type { TaskCleanupFactory, TaskCleanupPort } from '../workspaces/task-cle
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import type { ProjectContext } from './project-context.ts';
+import { deleteWorkerFamily } from './delete-worker-family.ts';
 import { adoptFallbackControl } from './project-run-files.ts';
 import { continueRunProviders } from './provider-action-gate.ts';
 import { runCheckout } from './run-checkout.ts';
@@ -246,9 +247,16 @@ export async function deleteOperatorRun(
   discardWork: boolean,
   home: Home,
   previewHost: PreviewHost | undefined,
+  cleanup?: TaskCleanupPort | undefined,
 ): Promise<{ status: 200; body: TaskRemoveResult } | { status: 404 | 409; body: { error: string } }> {
   const fallbackError = project.store.retention.fallbackDeleteError(id, 'record');
   if (fallbackError) return { status: 409, body: { error: fallbackError } };
+  const familyRefusal = await deleteWorkerFamily(project, id, discardWork, cleanup,
+    async workerId => {
+      const deleted = await deleteOperatorRun(project, workerId, discardWork, home, previewHost);
+      return deleted.status === 200 ? undefined : deleted.body.error;
+    });
+  if (familyRefusal) return { status: 409, body: { error: familyRefusal } };
   const checkout = admitOperatorRemoval(project, id, 'record');
   if ('status' in checkout) return checkout;
   const { run, release } = checkout;

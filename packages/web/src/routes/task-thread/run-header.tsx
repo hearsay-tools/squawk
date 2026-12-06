@@ -54,6 +54,7 @@ import { cn } from '@/lib/utils'
 
 import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun } from './archive-action'
 import { CompletionStatus } from './completion-status'
+import { DeleteWorkerFamilyNote } from './delete-worker-family'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
@@ -828,6 +829,7 @@ function ConfirmDialog({ run, actions }: { run: ApiRun; actions: RunActions }) {
                 ” and its transcript{run.delegation?.role === 'worker' && !ownsDirectory(run.delegation.workspace) ? '' : ', worktree and branch'}. This cannot be undone.
               </>
           </AlertDialogDescription>
+          {confirming === 'delete' ? <DeleteWorkerFamilyNote run={run} /> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

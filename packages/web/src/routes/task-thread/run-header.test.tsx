@@ -588,6 +588,28 @@ describe('actions hit their endpoints', () => {
     expect(within(dialog).getByText(longTitle)).not.toBeNull()
   })
 
+  it('Delete of a task that started workers lists each worker and what Delete does to it', async () => {
+    const running = '10000000-0000-4000-8000-000000000002'
+    const cleaned = '10000000-0000-4000-8000-000000000003'
+    const parent = '10000000-0000-4000-8000-000000000001'
+    const workspace = (id: string) => ({ ownerRunId: id, resourceId: id, kind: 'owned-isolated' as const, path: `/managed/${id}`, branch: `cez/${id}`, baselineSha: 'a'.repeat(40) })
+    stubFetch({ '/api/v1/runs/r1/relationships': () => jsonResponse({
+      workers: [
+        { workerId: running, parentRunId: parent, settled: false, status: RUN_STATUS.running, workspace: workspace(running) },
+        { workerId: cleaned, parentRunId: parent, settled: true, status: RUN_STATUS.done, workspace: workspace(cleaned),
+          destroy: { requestedAt: run('done').createdAt, phase: 'complete', remaining: [] } },
+      ],
+      titles: [{ id: running, title: 'Review round 2' }, { id: cleaned, title: 'Review round 1' }],
+    }) })
+    renderHeader(run('cancelled', { delegation: { role: 'root', permissions: [], receipts: [] } }))
+    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(await dialog.findByText(/also deletes the 2 workers this task started/)).not.toBeNull()
+    expect(dialog.getByText(/unlanded commits in their worktrees are discarded/)).not.toBeNull()
+    const rows = [...document.querySelectorAll('[data-slot="delete-worker-family"] li')].map(row => row.textContent)
+    expect(rows).toEqual(['Review round 2 — stopped, then deleted', 'Review round 1 — deleted'])
+  })
+
   it('dismissing the confirm keeps the run', async () => {
     const sent = stubFetch()
     renderHeader(run('done'))

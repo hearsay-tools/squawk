@@ -990,7 +990,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return removed.status === 200 ? c.json(removed.body, 200) : c.json(removed.body, 409);
         } catch (error) { return taskFailure(c, error); }
       }
-      const deleted = await deleteOperatorRun(project, id, discardParam ?? true, home, previewHost);
+      const deleted = await deleteOperatorRun(project, id, discardParam ?? true, home, previewHost, resolveCleanup(c, project));
       return deleted.status === 200 ? c.json(deleted.body, 200) : c.json(deleted.body, deleted.status);
     });
 }
