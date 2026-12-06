@@ -47,7 +47,7 @@ import * as sessionEvents from './session-events.ts';
 import type { PendingContinuation, ContinuationOpening, OpeningAnswer, ContinuationSettings, ContinuationSkills } from './types.ts';
 import { existsSync } from 'node:fs';
 import type { RunRecord, StepState } from '../../runs/store.ts';
-import { rematerializeReclaimedWorktree } from '../../runs/retention.ts';
+import { rematerializeReclaimedWorktreeResult } from '../../runs/retention.ts';
 import { isOwnedWorkspaceRemoved, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { ownedContinuationWorkspace } from './run-workspace.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
@@ -133,14 +133,14 @@ export class ContinuationSession {
     record: RunRecord | undefined,
   ): Promise<{ cwd: string; rematerialized: boolean } | undefined> {
     // Retention (#483) rebuilt a reclaimed directory: a bare checkout that needs setup again (#917).
-    const rematerialized = await rematerializeReclaimedWorktree(this.context.repoRoot, this.context.store, runId);
+    const remat = await rematerializeReclaimedWorktreeResult(this.context.repoRoot, this.context.store, runId);
     const current = this.context.store.getRun(runId) ?? record;
     if (current?.workspace?.kind === 'owned' && current.workspace.baselineSha !== undefined) {
-      const cwd = await this.verifiedPlainContinuationWorkspace(runId, stepId, current);
-      return cwd === undefined ? undefined : { cwd, rematerialized };
+      const cwd = await this.verifiedPlainContinuationWorkspace(runId, stepId, current, remat.error);
+      return cwd === undefined ? undefined : { cwd, rematerialized: remat.rematerialized };
     }
     const cwd = current?.worktreePath && existsSync(current.worktreePath) ? current.worktreePath : this.context.repoRoot;
-    return { cwd, rematerialized };
+    return { cwd, rematerialized: remat.rematerialized };
   }
 
   /** A receipted plain task's owned workspace for Continue, verified via `verifyOwnedWorkspace`.
@@ -149,6 +149,7 @@ export class ContinuationSession {
     runId: string,
     stepId: string,
     record: RunRecord,
+    rematerializeError?: string,
   ): Promise<string | undefined> {
     try {
       if (record.workspaceRemoval) throw new Error('Workspace removal has begun');
@@ -156,6 +157,7 @@ export class ContinuationSession {
         this.failWorkspace(runId, stepId, "the task's worktree was removed; Continue is not possible");
         return undefined;
       }
+      if (rematerializeError !== undefined) throw new Error(rematerializeError);
       const verified = await verifyOwnedWorkspace(this.context.repoRoot, record);
       if (record.worktreeReclaimedAt) {
         this.context.store.updateRun(runId, { worktreeReclaimedAt: undefined });

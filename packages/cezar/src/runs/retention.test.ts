@@ -12,7 +12,7 @@ import { liveGitDir } from '../workspaces/workspace-git.ts';
 import { readIdentityFile, readReceipt, receiptLocation } from '../workspaces/workspace-record.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord, type RunStatus } from './store.ts';
-import { isReclaimable, reclaimWorktree, rematerializeReclaimedWorktree, selectReclaimableWorktrees } from './retention.ts';
+import { isReclaimable, reclaimWorktree, rematerializeReclaimedWorktree, rematerializeReclaimedWorktreeResult, selectReclaimableWorktrees } from './retention.ts';
 
 /**
  * The pure retention selector (#483). It only reads a handful of fields, so the
@@ -344,5 +344,46 @@ describe('rematerializeReclaimedWorktree for receipted plain tasks (E4 S4)', { t
     expect(existsSync(legacyWt.path)).toBe(true);
     expect(legacyRepo.store.getRun(legacy.id)?.workspace).toBeUndefined();
     expect(existsSync(join(legacyRepo.root, '.git', 'cezar-owned-workspaces'))).toBe(false);
+  });
+
+  it('recreates a swept receipted plain branch from the current base, updates baselineSha, and reports real rematerialize errors (hearsay-tools/squawk#5011)', async () => {
+    const { root, baseSha, store } = initRepo();
+    const rec = store.createRun({ title: 'swept plain', workflow: 'quick-task', task: 'work', steps: [] });
+    const planned = rec.workspace!;
+    if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+    const owned = await createOwnedWorkspace(root, rec.id, baseSha, {
+      ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+      path: planned.path, branch: planned.branch, baselineSha: baseSha,
+    });
+    setRunStatus(store, rec.id, RUN_STATUS.done, {
+      worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+      workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+    });
+
+    expect(await reclaimWorktree(root, store, store.getRun(rec.id)!)).toEqual(expect.any(String));
+    writeFileSync(join(root, 'merged.txt'), 'merged\n');
+    execFileSync('git', ['add', 'merged.txt'], { cwd: root });
+    execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'merged on main'], { cwd: root });
+    const mergedSha = execFileSync('git', ['rev-parse', 'main'], { cwd: root, encoding: 'utf8' }).trim();
+    execFileSync('git', ['branch', '-D', owned.branch], { cwd: root });
+
+    // Failure path surfaces the real rematerialize error instead of swallowing it.
+    execFileSync('git', ['branch', owned.branch, mergedSha], { cwd: root });
+    expect(await rematerializeReclaimedWorktreeResult(root, store, rec.id)).toEqual({
+      rematerialized: false,
+      error: 'Branch ownership changed',
+    });
+    expect(await rematerializeReclaimedWorktree(root, store, rec.id)).toBe(false);
+    execFileSync('git', ['branch', '-D', owned.branch], { cwd: root });
+
+    // Swept branch recreates from current main, updates run.workspace.baselineSha, and passes verifyOwnedWorkspace.
+    expect(await rematerializeReclaimedWorktreeResult(root, store, rec.id)).toEqual({ rematerialized: true });
+    const updated = store.getRun(rec.id)!;
+    expect(updated.worktreeReclaimedAt).toBeUndefined();
+    expect(updated.workspace).toEqual({
+      kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: mergedSha,
+    });
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: owned.path, encoding: 'utf8' }).trim()).toBe(mergedSha);
+    expect(await verifyOwnedWorkspace(root, updated)).toEqual({ ...owned, baselineSha: mergedSha });
   });
 });

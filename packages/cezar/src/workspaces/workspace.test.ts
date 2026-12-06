@@ -518,4 +518,145 @@ describe('owned workspace committed isolation', { timeout: WORKSPACE_TEST_TIMEOU
       store.close();
     }
   });
+
+  it('recreates a swept reclaimed branch from the current base with a fresh receipt while keeping fail-closed guards (hearsay-tools/squawk#5011)', async () => {
+    const { root, second } = await fixture();
+    const store = RunStore.open(projectPaths(root).write);
+    try {
+      const rec = store.createRun({ title: 'swept remat', workflow: 'quick-task', task: 'work', steps: [] });
+      const planned = rec.workspace!;
+      if (planned.kind !== 'owned') throw new Error('expected owned workspace');
+      const owned = await createOwnedWorkspace(root, rec.id, second, {
+        ownerRunId: rec.id, resourceId: planned.resourceId, kind: 'owned-isolated',
+        path: planned.path, branch: planned.branch, baselineSha: second,
+      });
+      store.updateRun(rec.id, {
+        worktreePath: owned.path, branch: owned.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned.resourceId, path: owned.path, branch: owned.branch, baselineSha: owned.baselineSha },
+      });
+
+      const stamp = '2026-12-06T09:00:00.000Z';
+      expect((await removeOwnedWorkspace(root, owned, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      store.updateRun(rec.id, { worktreeReclaimedAt: stamp });
+      const loc = receiptPath(root, owned);
+      const beforeReceipt = (await readReceipt(loc))!;
+      const beforeIno = (await lstat(loc)).ino;
+
+      // Advance main (simulating PR merge) and sweep the merged branch.
+      await writeFile(join(root, 'merged.txt'), 'merged pr\n');
+      git(root, 'add', 'merged.txt');
+      git(root, 'commit', '-q', '-m', 'merge pr');
+      const mergedSha = git(root, 'rev-parse', 'main');
+      git(root, 'branch', '-D', owned.branch);
+
+      // Guard: workspaceRemoval in progress refuses without recreating branch or directory.
+      store.updateRun(rec.id, { workspaceRemoval: { mode: 'remove', requestedAt: '2026-12-06T09:01:00.000Z' } });
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/removal has begun/);
+      expect(existsSync(owned.path)).toBe(false);
+      expect(git(root, 'branch', '--list', owned.branch)).toBe('');
+      store.updateRun(rec.id, { workspaceRemoval: undefined });
+
+      // Guard: foreign directory at workspace.path refuses without touching it or creating the branch.
+      await mkdir(owned.path, { recursive: true });
+      await writeFile(join(owned.path, 'foreign.txt'), 'keep me\n');
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/already exists/);
+      expect(await readFile(join(owned.path, 'foreign.txt'), 'utf8')).toBe('keep me\n');
+      expect(git(root, 'branch', '--list', owned.branch)).toBe('');
+      await rm(owned.path, { recursive: true, force: true });
+
+      // Guard: branch recreated externally with a different identity fails closed.
+      git(root, 'branch', owned.branch, mergedSha);
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/Branch ownership changed/);
+      expect(existsSync(owned.path)).toBe(false);
+      git(root, 'branch', '-D', owned.branch);
+
+      // Guard: symbolic ref at the branch path fails closed.
+      git(root, 'symbolic-ref', `refs/heads/${owned.branch}`, 'refs/heads/main');
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/symbolic ref/);
+      expect(existsSync(owned.path)).toBe(false);
+      git(root, 'symbolic-ref', '-d', `refs/heads/${owned.branch}`);
+
+      // Guard: proof failure during swept recreate rolls back worktree + branch and clears rematerializing.
+      const writeSpy = vi.spyOn(identityFileStore(), 'write').mockRejectedValueOnce(new Error('injected swept proof failure'));
+      try {
+        await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow('injected swept proof failure');
+      } finally {
+        writeSpy.mockRestore();
+      }
+      expect(existsSync(owned.path)).toBe(false);
+      expect(git(root, 'branch', '--list', owned.branch)).toBe('');
+      expect((await readReceipt(loc))?.reclaimedAt).toBe(stamp);
+      expect((await readReceipt(loc))?.rematerializing).toBeUndefined();
+
+      // Guard: unreclaimed receipt with missing branch fails closed.
+      await writeFile(loc, JSON.stringify({ workspace: beforeReceipt.workspace, gitDir: beforeReceipt.gitDir, branchIdentity: beforeReceipt.branchIdentity }), { mode: 0o600 });
+      await expect(rematerializeOwnedWorkspace(root, store.getRun(rec.id)!)).rejects.toThrow(/branch is missing/);
+      expect(existsSync(owned.path)).toBe(false);
+      await writeFile(loc, JSON.stringify(beforeReceipt), { mode: 0o600 });
+
+      // Happy path: recreates cez/<id8> at current main with a fresh receipt and admin marker.
+      const recreated = await rematerializeOwnedWorkspace(root, store.getRun(rec.id)!);
+      expect(recreated).toEqual({ ...owned, baselineSha: mergedSha });
+      expect(git(recreated.path, 'rev-parse', 'HEAD')).toBe(mergedSha);
+      expect(git(recreated.path, 'symbolic-ref', '--short', 'HEAD')).toBe(owned.branch);
+      const newGitDir = await liveGitDir(root, recreated);
+      expect(await readIdentityFile(join(newGitDir, 'cezar-owned-resource'), 36, false)).toBe(owned.resourceId);
+      const afterReceipt = (await readReceipt(loc))!;
+      expect(afterReceipt.workspace).toEqual(recreated);
+      expect(afterReceipt.gitDir).toBe(newGitDir);
+      expect(afterReceipt.reclaimedAt).toBeUndefined();
+      expect(afterReceipt.rematerializing).toBeUndefined();
+      expect(afterReceipt.branchIdentity).toBeTruthy();
+      expect(afterReceipt.branchIdentity).not.toEqual(beforeReceipt.branchIdentity);
+      expect((await lstat(loc)).ino).not.toBe(beforeIno);
+
+      store.updateRun(rec.id, {
+        worktreeReclaimedAt: undefined,
+        workspace: { kind: 'owned', resourceId: recreated.resourceId, path: recreated.path, branch: recreated.branch, baselineSha: recreated.baselineSha },
+      });
+      expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(recreated);
+      // Fresh receipt supports subsequent verified full removal cleanly.
+      expect((await removeOwnedWorkspace(root, recreated)).state).toBe('complete');
+
+      // D1 & D2 crash recovery for swept-branch recreate:
+      const rec2 = store.createRun({ title: 'swept crash', workflow: 'quick-task', task: 'work', steps: [] });
+      const planned2 = rec2.workspace!;
+      if (planned2.kind !== 'owned') throw new Error('expected owned workspace');
+      const owned2 = await createOwnedWorkspace(root, rec2.id, second, {
+        ownerRunId: rec2.id, resourceId: planned2.resourceId, kind: 'owned-isolated',
+        path: planned2.path, branch: planned2.branch, baselineSha: second,
+      });
+      store.updateRun(rec2.id, {
+        worktreePath: owned2.path, branch: owned2.branch, baseBranch: 'main',
+        workspace: { kind: 'owned', resourceId: owned2.resourceId, path: owned2.path, branch: owned2.branch, baselineSha: second },
+      });
+      expect((await removeOwnedWorkspace(root, owned2, undefined, undefined, undefined, { removeBranch: false, reclaimedAt: stamp })).state).toBe('complete');
+      store.updateRun(rec2.id, { worktreeReclaimedAt: stamp });
+      git(root, 'branch', '-D', owned2.branch);
+      const loc2 = receiptPath(root, owned2);
+      const sweptIntent = { workspace: { ...owned2, baselineSha: mergedSha }, gitDir: (await readReceipt(loc2))!.gitDir, reclaimedAt: stamp, rematerializing: true as const };
+
+      // D1: crash right after `worktree add -b` (before marker and final receipt replace) recovers cleanly.
+      await writeFile(loc2, JSON.stringify(sweptIntent), { mode: 0o600 });
+      git(root, 'worktree', 'add', '--quiet', '--no-track', '-b', owned2.branch, owned2.path, mergedSha);
+      const recoveredD1 = await rematerializeOwnedWorkspace(root, store.getRun(rec2.id)!);
+      expect(recoveredD1).toEqual({ ...owned2, baselineSha: mergedSha });
+      const d1Receipt = (await readReceipt(loc2))!;
+      expect(d1Receipt.reclaimedAt).toBeUndefined();
+      expect(d1Receipt.rematerializing).toBeUndefined();
+      expect(d1Receipt.branchIdentity).toBeTruthy();
+
+      // D2: crash after final receipt replace but before store.updateRun persisted the new baselineSha recovers cleanly.
+      // (`rec2` in store still holds `baselineSha: second` and `worktreeReclaimedAt: stamp`.)
+      const recoveredD2 = await rematerializeOwnedWorkspace(root, store.getRun(rec2.id)!);
+      expect(recoveredD2).toEqual({ ...owned2, baselineSha: mergedSha });
+      store.updateRun(rec2.id, {
+        worktreeReclaimedAt: undefined,
+        workspace: { kind: 'owned', resourceId: owned2.resourceId, path: owned2.path, branch: owned2.branch, baselineSha: mergedSha },
+      });
+      expect(await verifyOwnedWorkspace(root, store.getRun(rec2.id)!)).toEqual({ ...owned2, baselineSha: mergedSha });
+    } finally {
+      store.close();
+    }
+  });
 });
