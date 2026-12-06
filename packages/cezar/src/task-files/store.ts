@@ -379,6 +379,50 @@ async function readStoredTaskFile<TRecord extends TaskFileRecord>(
   } catch (error) { if (strict) throw error; return null; } finally { await root?.close(); }
 }
 
+export type TaskFileReadStatus<TRecord extends TaskFileRecord> =
+  | { state: 'available'; metadata: TRecord; bytes: Buffer }
+  | { state: 'missing' }
+  | { state: 'unreadable' };
+
+async function isEntryAbsent(root: Directory, id: string): Promise<boolean> {
+  return lstat(join(root.path, id)).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+  );
+}
+
+/** Read a stored task file while distinguishing confirmed absence from unreadable or corrupt storage. */
+export async function readTaskFileStatus<TRecord extends TaskFileRecord>(
+  kind: ReadableTaskFileKind<TRecord>,
+  directory: string,
+  runId: string,
+  id: string,
+): Promise<TaskFileReadStatus<TRecord>> {
+  let root: Directory | undefined;
+  try {
+    validateContext(kind, directory, runId);
+    if (!z.uuid().safeParse(id).success) return { state: 'unreadable' };
+    try {
+      root = await storageDirectory(directory);
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'missing' } : { state: 'unreadable' };
+    }
+    try {
+      const entry = await readEntry(kind, root, runId, id, false, true);
+      return entry ? { state: 'available', ...entry } : { state: 'unreadable' };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT' && await isEntryAbsent(root, id)) {
+        return { state: 'missing' };
+      }
+      return { state: 'unreadable' };
+    }
+  } catch {
+    return { state: 'unreadable' };
+  } finally {
+    await root?.close();
+  }
+}
+
 export async function readTaskFile<TRecord extends TaskFileRecord>(
   kind: ReadableTaskFileKind<TRecord>,
   directory: string,

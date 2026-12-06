@@ -28,7 +28,7 @@ import { DIFF_CAP } from '../git-worktree.ts';
 import { commandText } from '../home/command.ts';
 import { runDataDir } from '../legacy-runs.ts';
 import { projectPaths } from '../project-paths.ts';
-import { artifactContentPath, artifactDirectory, listArtifacts, readArtifact } from '../task-files/artifact-kind.ts';
+import { artifactContentPath, artifactDirectory, listArtifacts, readArtifactStatus } from '../task-files/artifact-kind.ts';
 import { isAttachmentFileName, resolveAttachmentPath } from '../workflows/attachment-path.ts';
 import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-core.ts';
 import { readOwnedDiff, readOwnedHead } from '../workspaces/workspace.ts';
@@ -305,10 +305,10 @@ async function revalidateStoredItem(
     ...(item.path === undefined ? {} : { path: item.path }),
   };
   if (item.kind === 'published' && item.id.startsWith('published:') && z.uuid().safeParse(runId).success) {
-    const found = await readArtifact(artifactDirectory(dataDir, runId), runId, item.id.slice('published:'.length));
-    return found
-      ? { state: 'available', id: item.id, kind: 'published', ...meta }
-      : { state: 'deleted', reason: 'missing', id: item.id, kind: 'published', ...meta };
+    const status = await readArtifactStatus(artifactDirectory(dataDir, runId), runId, item.id.slice('published:'.length));
+    if (status.state === 'available') return { state: 'available', id: item.id, kind: 'published', ...meta };
+    if (status.state === 'unreadable') return { state: 'unavailable', reason: 'unreadable', id: item.id, kind: 'published', ...meta };
+    return { state: 'deleted', reason: 'missing', id: item.id, kind: 'published', ...meta };
   }
   return attachmentItem(dataDir, runId, item.id);
 }
@@ -842,11 +842,12 @@ export async function revalidateRetainedWorkerResult(
       : {
           ...previous.artifacts,
           items: await Promise.all(previous.artifacts.items.map(async (item) => {
+            if (item.state === 'unavailable' && item.detail === 'History deletion is in progress') return item;
             if (item.id.startsWith('published:')) {
-              const available = await readArtifact(artifactDirectory(dataDir, previous.workerId), previous.workerId, item.id.slice('published:'.length));
-              return available
-                ? { state: 'available' as const, id: item.id, path: item.path }
-                : { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
+              const status = await readArtifactStatus(artifactDirectory(dataDir, previous.workerId), previous.workerId, item.id.slice('published:'.length));
+              if (status.state === 'available') return { state: 'available' as const, id: item.id, path: item.path };
+              if (status.state === 'unreadable') return { state: 'unavailable' as const, reason: 'unreadable' as const, id: item.id, path: item.path };
+              return { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
             }
             return resolveAttachmentPath(dataDir, previous.workerId, item.id)
               ? { state: 'available' as const, id: item.id, path: item.path }
