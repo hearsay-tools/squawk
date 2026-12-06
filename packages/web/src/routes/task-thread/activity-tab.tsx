@@ -4,17 +4,22 @@ import { useLocation, useParams } from 'react-router'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { useRun } from '@/api/queries'
-import { MAX_HISTORY_PAGES, useRunHistory, type RunHistoryState } from '@/api/run-history'
+import { MAX_HISTORY_PAGES, type RunHistoryState } from '@/api/run-history'
 import { ReadingPage } from '@/components/page-shell'
 
 import { ActivityAgent, findActivityAgent } from './activity-agent-view'
 import { activityView, type ActivityView } from './activity-route'
 import { ActivityTaskView, useActivityTask } from './activity-task-view'
 import { ActivityBoard } from './activity-board'
-import { reduceThread, type ThreadState } from './thread-state'
+import { reduceThreadOnce } from './shared-thread'
+import { useTaskHistory } from './task-history'
+import type { ThreadState } from './thread-state'
 
-/** The task's transcript, reduced: what Session and the Activity tab read. Each caller reduces it
- *  for itself, because the Activity tab also shows where Session is not mounted. */
+/** The task's transcript, reduced: what Session, the Activity tab and the Question view read. The
+ *  task layout holds the task's one history (`TaskHistoryProvider`), and `reduceThreadOnce` reduces
+ *  each of its events arrays once, so Session and the Activity side tab share one reduction per
+ *  history change (hearsay-tools/squawk#4794). Each view still calls this hook, because Activity
+ *  and Question also show on the whole page, where Session is not mounted. */
 export function useTaskThreads(id: string | undefined): {
   run: ReturnType<typeof useRun>
   history: RunHistoryState
@@ -22,10 +27,10 @@ export function useTaskThreads(id: string | undefined): {
   currentThread: ThreadState
 } {
   const run = useRun(id)
-  const history = useRunHistory(id)
+  const history = useTaskHistory(id)
   const activeTurn = run.data?.status === 'running'
-  const thread = useMemo(() => reduceThread(history.visibleEvents, { activeTurn }), [history.visibleEvents, activeTurn])
-  const currentThread = useMemo(() => reduceThread(history.currentEvents, { activeTurn }), [history.currentEvents, activeTurn])
+  const thread = useMemo(() => reduceThreadOnce(history.visibleEvents, activeTurn), [history.visibleEvents, activeTurn])
+  const currentThread = useMemo(() => reduceThreadOnce(history.currentEvents, activeTurn), [history.currentEvents, activeTurn])
   return { run, history, thread, currentThread }
 }
 

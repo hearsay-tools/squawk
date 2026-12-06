@@ -20,6 +20,7 @@ import { ThreadLoading } from '../thread-loading'
 import { GitTabLoading } from '../../task-git/git-tab-loading'
 import { QuestionPaneContext, QuestionPaneSlot } from '../question-pane'
 import { useReportMissingNotice } from '../report-notice'
+import { TaskHistoryProvider } from '../task-history'
 
 import { PreviewErrorBoundary } from './preview-error-boundary'
 import { PreviewSplit } from './preview-split'
@@ -83,7 +84,9 @@ type RevealRef = { current: ((path: string) => boolean) | null }
  * above the split, so the tab row controls both panes. `deriveTaskPage` decides what shows: the
  * route's view on the whole page, or Session on the left and the side tab on the right. Each
  * report the task published is a tab (hearsay-tools/squawk#4744); only live preview reads the
- * opt-in event stream. The review strip holds the review gate's actions while `showsReviewGate`
+ * opt-in event stream. The layout holds the task's one history (`TaskHistoryProvider`), which
+ * Session, the tabs, the header's Activity control and the preview hooks read, so a side-tab switch
+ * opens no new run-event subscription (hearsay-tools/squawk#4794). The review strip holds the review gate's actions while `showsReviewGate`
  * holds (hearsay-tools/squawk#4375), on every tab but a report on the whole page and the reader of
  * a worktree file; the accept celebration plays on every tab.
  */
@@ -127,18 +130,20 @@ export function TaskPreviewLayout() {
   const main = page.main === 'session' ? <SessionView /> : page.preview === 'main' ? <div data-slot="preview-page" className="h-full min-h-0">{livePreview}</div> : <Outlet />
   const reviewRun = run.data && showsReviewGate(run.data) && stripShows(page) ? run.data : undefined
   return <QuestionPaneContext.Provider value={page.side === 'question' ? questionSlot : null}>
-    <SplitWorkbenchContext.Provider value={workbench}>
-      <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
-        <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
-          <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, reports.reports)} reportTabs={reportTabs(reports.reports)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
-            <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
-              {main}
-            </PreviewSplit>
-          </TaskHeaderFrame>
-          {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
-        </div>
-      </PreviewProvider>
-    </SplitWorkbenchContext.Provider>
+    <TaskHistoryProvider runId={page.route === 'reader' ? undefined : id}>
+      <SplitWorkbenchContext.Provider value={workbench}>
+        <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
+          <div data-slot="task-layout" data-session-layout={locked ? '' : undefined}>
+            <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, reports.reports)} reportTabs={reportTabs(reports.reports)} preview={preview === true} question={question === true} onSwitch={workbench.setOn}>
+              <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
+                {main}
+              </PreviewSplit>
+            </TaskHeaderFrame>
+            {reviewRun ? <Suspense fallback={null}><ReviewStrip key={reviewRun.id} run={reviewRun} /></Suspense> : null}
+          </div>
+        </PreviewProvider>
+      </SplitWorkbenchContext.Provider>
+    </TaskHistoryProvider>
     {run.data ? <Suspense fallback={null}><AcceptCelebration key={run.data.id} status={run.data.status} /></Suspense> : null}
     </QuestionPaneContext.Provider>
 }

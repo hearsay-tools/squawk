@@ -4,7 +4,6 @@ import { ChevronDownIcon } from '@/components/design-icons'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useHostOffline } from '@/api/host-connection'
 import { useRunRelationships } from '@/api/queries'
-import { useRunHistory } from '@/api/run-history'
 import { Pill } from '@/components/pill'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -14,7 +13,9 @@ import { RunActivityDock, useActivityStatusFacts } from './run-activity-dock'
 import { listsWorkers } from './run-relationships'
 import { SessionHeaderPortal } from './session-header'
 import { activeStepIndex, railSteps, stepGlyph } from './step-rail'
-import { reduceThread, type ThreadState } from './thread-state'
+import { reduceThreadOnce } from './shared-thread'
+import { useTaskHistory } from './task-history'
+import type { ThreadState } from './thread-state'
 
 export interface ThreadActivityProps {
   run: ApiRun
@@ -299,10 +300,10 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
 /** Portals the Activity header control into `RunHeader`'s status slots on tabs where Session is
  *  not mounted, so every task tab shares one consistent status, facts and popover. */
 export function TaskHeaderActivity({ run, interactive }: { run: ApiRun; interactive: boolean }) {
-  const history = useRunHistory(run.id)
+  const history = useTaskHistory(run.id)
   const activeTurn = run.status === 'running'
-  const thread = useMemo(() => reduceThread(history.visibleEvents, { activeTurn }), [history.visibleEvents, activeTurn])
-  const currentThread = useMemo(() => reduceThread(history.currentEvents, { activeTurn }), [history.currentEvents, activeTurn])
+  const thread = useMemo(() => reduceThreadOnce(history.visibleEvents, activeTurn), [history.visibleEvents, activeTurn])
+  const currentThread = useMemo(() => reduceThreadOnce(history.currentEvents, activeTurn), [history.currentEvents, activeTurn])
   const { open, setOpen } = useActivityPopoverState(run.id, interactive)
   const props: ThreadActivityProps = {
     run,

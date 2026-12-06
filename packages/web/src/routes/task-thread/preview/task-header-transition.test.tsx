@@ -7,6 +7,8 @@ vi.mock('@/api/queries', () => ({
   useHealth: () => ({ data: { capabilities: { preview: true } }, isError: false }),
 }))
 vi.mock('./use-agent-page-live', () => ({ useAgentPageLive: () => false }))
+/** The task's shared history reads the network; the header tests render none. */
+vi.mock('../task-history', () => ({ TaskHistoryProvider: ({ children }: { children: import('react').ReactNode }) => children }))
 vi.mock('@/api/reports', () => ({ useTaskReports: () => ({ reports: [], status: 'success' }) }))
 vi.mock('../task-thread', () => ({ TaskThreadRoute: () => <p data-testid="session">session body</p> }))
 vi.mock('../run-header', () => ({
