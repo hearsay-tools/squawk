@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ATTENTION_BUCKETS } from './attention.ts';
+import { ATTENTION_BUCKETS } from './attention-constants.ts';
 import { runStatusSchema } from './run-status.ts';
 
 /**

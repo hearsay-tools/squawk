@@ -1,4 +1,4 @@
-import { WEBHOOK_TRIGGERS } from './attention.ts';
+import { WEBHOOK_TRIGGERS } from './attention-constants.ts';
 import { checkoutProgressEventSchema } from './events.ts';
 import { z } from 'zod';
 import {

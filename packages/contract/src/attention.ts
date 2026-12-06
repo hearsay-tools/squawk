@@ -1,29 +1,33 @@
+import {
+  ATTENTION_BUCKETS,
+  ATTENTION_RANK,
+  ATTENTION_RUNGS,
+  DEFAULT_WEBHOOK_TRIGGERS,
+  WEBHOOK_TRIGGERS,
+  type AttentionBucket,
+  type AttentionRung,
+  type WebhookTrigger,
+} from './attention-constants.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
 import type { RunIndexEntry, RunRecord, RunSummary } from './runs.ts';
 import type { WaitingOn } from './waits.ts';
 import { hasResolvedWait, resolveWaitingOn } from './waiting-on.ts';
 
+export {
+  ATTENTION_BUCKETS,
+  ATTENTION_RANK,
+  ATTENTION_RUNGS,
+  DEFAULT_WEBHOOK_TRIGGERS,
+  WEBHOOK_TRIGGERS,
+  type AttentionBucket,
+  type AttentionRung,
+  type WebhookTrigger,
+};
+
 /**
  * Canonical Node-free attention classification for browser and CLI. Map run facts to bucket,
  * tone and pulse without UI state or backend-specific inference.
  */
-
-/**
- * The attention priority ladder, highest first (spec: permission > error > waiting/review >
- * running > unseen). `rank` is exported because it *is* the contract — a table test asserts the
- * order rather than trusting the if-chain below to be read correctly.
- */
-export const ATTENTION_RANK = {
-  permission: 0,
-  error: 1,
-  waiting: 2,
-  running: 3,
-  unseen: 4,
-  none: 5,
-} as const;
-
-export type AttentionBucket = keyof typeof ATTENTION_RANK;
-export const ATTENTION_BUCKETS = ['permission', 'error', 'waiting', 'running', 'unseen', 'none'] as const satisfies readonly AttentionBucket[];
 
 /** The dot tones the cockpit's design system defines (`--success`/`--pending`/`--danger`/
  *  `--accent-strong`/`--info`/`--status-running`, plus the neutral `--soft-foreground`). Named
@@ -41,36 +45,6 @@ export type AttentionTone = 'success' | 'pending' | 'danger' | 'accent' | 'info'
  * Shape is what separates rungs that share a hue: running vs monitoring, queued vs cancelled.
  */
 export type AttentionShape = 'filled' | 'ring' | 'workers';
-
-/**
- * One id per rung of the ladder (spec 2026-10-17-unified-waits, "Status and display"), in its
- * order (hearsay-tools/cezarion#1496). A rung's label is copy and can carry a count; a reader that
- * decides something reads the id. Rung 8 has an id per PR target (merge since
- * hearsay-tools/cezarion#1425) and the process rung sits between CI and timer
- * (hearsay-tools/cezarion#1446). Native subagents a turn left running sit right after workers
- * (hearsay-tools/cezarion#2431). `unseen` is reserved: `isUnseen` never matches.
- */
-export const ATTENTION_RUNGS = [
-  'needs-permission',
-  'failed',
-  'needs-you',
-  'needs-review',
-  'running',
-  'usage-limit',
-  'waiting-on-workers',
-  'waiting-on-subagents',
-  'waiting-for-ci',
-  'waiting-for-merge',
-  'waiting-for-command',
-  'monitoring',
-  'waiting-for-capacity',
-  'queued',
-  'done',
-  'cancelled',
-  'unseen',
-] as const;
-
-export type AttentionRung = (typeof ATTENTION_RUNGS)[number];
 
 export interface Attention {
   /** Which rung the run is on: what a reader compares, never `label`. */
@@ -271,29 +245,6 @@ export function rungNeedsYou(rung: AttentionRung): boolean {
 export function needsYou(run: AttentionInput & { archived?: boolean }): boolean {
   return run.archived !== true && rungNeedsYou(deriveAttention(run).rung);
 }
-
-/**
- * The task states a project's webhook can send deliveries for (hearsay-tools/cezarion#1356),
- * named as the cockpit names them. `waiting-other` is every wait kind without an option of its
- * own, including kinds added later. A change that gives a kind its own option adds that option,
- * by config migration, to every stored list holding `waiting-other`.
- */
-export const WEBHOOK_TRIGGERS = [
-  'needs-you',
-  'failed',
-  'done',
-  'cancelled',
-  'running',
-  'waiting-workers',
-  'waiting-ci',
-  'waiting-timer',
-  'waiting-other',
-] as const;
-
-export type WebhookTrigger = (typeof WEBHOOK_TRIGGERS)[number];
-
-/** What a webhook with no stored `triggers` sends: the states that end a task or need a person. */
-export const DEFAULT_WEBHOOK_TRIGGERS: readonly WebhookTrigger[] = ['needs-you', 'failed', 'done', 'cancelled'];
 
 /**
  * The webhook state of each rung (hearsay-tools/cezarion#1356). A run the dot shows as parked on a

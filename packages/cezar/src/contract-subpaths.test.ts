@@ -76,6 +76,7 @@ describe('contract module subpaths', () => {
 /** The pure helpers moved out of `runs.ts`, `live.ts` and `projects.ts`, by their new module. */
 const MOVED: Record<string, string[]> = {
   attachments: ['FILE_ATTACHMENT_MEDIA_TYPES', 'isImageMediaType', 'isAttachmentMediaType', 'attachmentExtension', 'isImageAttachmentName'],
+  'attention-constants': ['ATTENTION_RANK', 'ATTENTION_BUCKETS', 'ATTENTION_RUNGS', 'WEBHOOK_TRIGGERS', 'DEFAULT_WEBHOOK_TRIGGERS'],
   'run-labels': ['runWorkflowLabel'],
   'run-limits': ['ARCHIVED_RUNS_PAGE_DEFAULT', 'ARCHIVED_RUNS_PAGE_MAX'],
   'live-limits': ['LIVE_RUN_LIMIT', 'LIVE_EVENT_LIMIT', 'LIVE_BYTE_LIMIT'],
@@ -110,5 +111,23 @@ describe('pure helpers in their own modules', () => {
       return mismatched;
     })()`);
     expect(result).toEqual([]);
+  });
+
+  it('api-client/contract/attention-constants loads only its shim and attention-constants', () => {
+    expect(probe('@open-mercato/cezar-api-client/contract/attention-constants').loaded).toEqual([
+      'api-client/src/contract/attention-constants.ts',
+      'contract/src/attention-constants.ts',
+    ]);
+  });
+
+  it.each([
+    '@open-mercato/cezar-contract/projects',
+    '@open-mercato/cezar-contract/waits',
+    '@open-mercato/cezar-contract/task-wait',
+    '@open-mercato/cezar-contract/activity',
+  ])('%s loads attention-constants without loading attention.ts', (specifier) => {
+    const { loaded } = probe(specifier);
+    expect(loaded).toContain('contract/src/attention-constants.ts');
+    expect(loaded).not.toContain('contract/src/attention.ts');
   });
 });
