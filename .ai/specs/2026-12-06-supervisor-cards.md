@@ -282,21 +282,21 @@ Ship incrementally in four standalone slices, keeping `main` green and usable af
 
 ### Transitions out — affected `RUN_EXITS` and `run-states.ts` rows
 
-`waiting:card` joins `PARKS` in `packages/cezar/src/workflows/run-states.ts` and is added explicitly to `waiting.idle` (`186`) and `waiting.restart` (`188`).
+`waiting:card` joins `PARKS` in `packages/cezar/src/workflows/run-states.ts` (so `waiting.restart` at line `188` includes it automatically via `parksBut(...)`), and is added explicitly to `waiting.idle` (`186`) and `waiting.wake-no-session` (`189`).
 
 | State | Trigger | Who / what fires it | Behavior at shipped defaults (`RUN_EXITS`) |
 | --- | --- | --- | --- |
 | `running` | Turn ends with an open `blocking: true` card (`kind: 'card'` wait) | runner | Parks in `waiting:card` (`exit: 'park'`, `parkReason: 'turn'`), Needs you, idle timer armed; refuses `squawk_done` (`blocking_card_pending`). |
 | `waiting:card` | Supervisor or operator submits the open blocking card (live session) | human / parent | Handler executes, `card` wait resolves, outcome delivered, run resumes (`exit: 'resume'`, `to: ['running']`). |
-| `waiting:card` | Supervisor or operator submits the open blocking card (session closed after idle) (`waiting.wake-no-session`) | human / parent | Handler executes, `card` wait resolves, outcome queued as continuation (`exit: 'continue-line'`, `to: ['queued']`, then `running`). |
-| `waiting:card` | Human message beside an open blocking card (`waiting.message`) | human | Held behind the blocking card (same ask-precedence rule as `waiting:human`); stays `waiting:card` until the card submits or clears. |
+| `waiting:card` | Supervisor or operator submits the open blocking card (session closed after idle) (`waiting.wake-no-session` — add `waiting:card` to state list) | human / parent | Handler executes, `card` wait resolves, outcome queued as continuation (`exit: 'continue-line'`, `to: ['queued']`, then `running`). |
+| `waiting:card` | Human message beside an open blocking card (`waiting.message`, `run-states.ts:178`) | human | Delivered and resumes the run (`exit: 'resume'`, `to: ['running']`); the blocking `card` wait stays open until submitted or cleared (same rule as `waiting:human`; ask precedence at `human-waits.ts:64-65` holds worker input and wait results, not the human's own message). |
 | `waiting:card` | Worker message or routed reply beside an open blocking card (`waiting.worker-wake`) | worker | Held in inbox behind the blocking card (same ask-precedence rule as `waiting:human`); delivered once the card submits. |
 | `waiting:card` | Unsolicited runner background activity (`waiting.runner-activity`) | runner | Cancels open timer waits, keeps `card` wait open, moves to `running` (`exit: 'resume'`), re-parks in `waiting:card` at turn end. |
 | `waiting:card` | Operator Stop (`waiting.stop`) | human | Cancels `card` wait, marks blocking card `cleared` (`resolvedBy: 'stop'` — intentional difference from `waiting.stop` keeping a `squawk_ask` question pending), moves to `cancelled` (`exit: 'cancel'`). Non-blocking cards survive. |
 | `waiting:card` | Operator Stop during pending root Finish (`waiting.stop-root-finish`) | human | Cancels `card` wait, closes blocking card (`resolvedBy: 'stop'`), retires pending Finish, moves to `cancelled` (`exit: 'cancel-root'`). |
 | `waiting:card` | Operator Finish (`waiting.finish`, `waiting.finish-root`, `waiting.finish-root-review`) | human | Refused while blocking card is open (same rule as open question in `waiting.finish`). |
 | `waiting:card` | 15 minutes idle without a slot (`waiting.idle` — add `waiting:card` to state list) | timer | Session closes; run stays `waiting:card` with `parkReason: 'turn'` (card stays open; submit reopens via continuation). |
-| `waiting:card` | Process restart (`waiting.restart` — add `waiting:card` to state list) | recovery | Re-parks in `waiting:card` (`exit: 'park'`) with `card` wait re-armed. |
+| `waiting:card` | Process restart (`waiting.restart` — included via `parksBut(...)`) | recovery | Re-parks in `waiting:card` (`exit: 'park'`) with `card` wait re-armed. |
 | `done` / `review` / `failed` | Human submits a `notify: 'always'` card on a root task | human | Card commits `submitted`, then invokes operator `Continue` with formatted outcome `text`: moves to `running` (`exit: 'continue-now'`) or `queued` (`exit: 'continue-line'`), or stays settled if `no_session`. |
 | `done` | Background PR-merge auto-clear clears a `notify: 'always'` card | watcher | Card transitions `cleared` (`resolvedBy: 'auto-clear'`); run stays `done` (background sweeps never trigger `Continue`). |
 
