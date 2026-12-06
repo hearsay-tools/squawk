@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { askContextSchema, askRequestSchema } from './ask-schema.ts';
-import { ATTENTION_BUCKETS } from './attention.ts';
+import { ATTENTION_BUCKETS } from './attention-constants.ts';
 import { ciPrIdentitySchema, ciWaitErrorCodeSchema, ciWaitResultSchema, prWaitChecksSchema, prWaitUntilSchema } from './ci-wait.ts';
 import { listsWorkers, peerWaitResultSchema, refinePeerWaitResult, workerIdsSchema } from './delegation.ts';
 import { runStatusSchema } from './run-status.ts';
