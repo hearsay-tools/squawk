@@ -1,8 +1,9 @@
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { acquireServeListener, ignoreHangupOffTerminal, onTerminal, waitForHealth } from './serve-listener.ts';
+import { createServer as createNetServer } from 'node:net';
+import { acquireServeListener, cockpitPortLockName, ignoreHangupOffTerminal, onTerminal, waitForHealth } from './serve-listener.ts';
 
 const { createServerMock } = vi.hoisted(() => ({ createServerMock: vi.fn() }));
 vi.mock('node:http', async (importOriginal) => {
@@ -60,6 +61,32 @@ describe('acquireServeListener', () => {
       'or pass --port <free-port> to deliberately start another cockpit.',
     );
     expect(server.listening).toBe(true);
+  });
+
+  it('names the port lock within the socket name limit for any valid host', () => {
+    const longHost = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`;
+    expect(Buffer.byteLength(cockpitPortLockName(65_535, longHost))).toBeLessThanOrEqual(107);
+    expect(cockpitPortLockName(4321, '127.0.0.1')).not.toBe(cockpitPortLockName(4321, '127.0.0.2'));
+    expect(cockpitPortLockName(4321, '127.0.0.1')).not.toBe(cockpitPortLockName(4322, '127.0.0.1'));
+  });
+
+  it.runIf(process.platform === 'linux')('admits one contender per exact port through its lock', async () => {
+    const probe = await acquireServeListener(0);
+    const { port } = probe.address() as AddressInfo;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    // A contender that holds the lock but has not listened yet: the TCP port is still free.
+    const contender = createNetServer();
+    servers.push(contender as unknown as Server);
+    contender.listen(cockpitPortLockName(port, '127.0.0.1'));
+    await once(contender, 'listening');
+    await expect(acquireServeListener(port)).rejects.toThrow(`Cockpit port ${port} on 127.0.0.1 is already in use.`);
+    servers.splice(servers.indexOf(contender as unknown as Server), 1);
+    await new Promise<void>((resolve) => contender.close(() => resolve()));
+
+    const winner = await acquireServeListener(port);
+    await expect(acquireServeListener(port)).rejects.toThrow('is already in use');
+    await new Promise<void>((resolve) => winner.close(() => resolve()));
+    servers.push(await acquireServeListener(port));
   });
 
   it.each(['throw', 'emit'])('closes its listener and preserves an arbitrary bind error (%s)', async (mode) => {
