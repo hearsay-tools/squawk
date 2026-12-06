@@ -49,14 +49,14 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 
 ## Steps
 
-| Step | What | State on 2026-11-30 |
+| Step | What | State on 2026-12-06 |
 | --- | --- | --- |
 | 0 | Draw the line: define the core, add the layer map and `cez/layer-import` | Done: hearsay-tools/squawk#3706, ADR 0065 |
 | 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
 | 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Later epics are not filed |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Last epic filed: hearsay-tools/squawk#5014, empty `layer-import.baseline.json` (preview and activity as bundled feature plugins; autosave and the launch part of agent config in the core) |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -78,6 +78,13 @@ artifacts directly, so the artifact store cannot be a feature that is absent. Th
 shape: one general store for the files of a task, with a kind for each file (published by the
 agent today; later a file the user attaches or a file a tool generates), not a store tied to
 today's artifacts. The reports index is the feature. Epic hearsay-tools/squawk#4559 builds it.
+
+Autosave is core (owner decision, 2026-12-06). It commits a task's unsaved work to the task
+branch at the end of a turn, when the task finishes and before a draft PR is pushed, and an
+install without it can lose work. A hook that lets a plugin act when a turn ends is a later
+option, added when a second feature needs it. Agent config is split (owner decision,
+2026-12-06): the model settings and the seed that every launch reads are core, and the service
+behind Settings → Agent config stays a feature. Epic hearsay-tools/squawk#5014 does both.
 
 Remote execution is on the roadmap (owner decision, 2026-11-27): the agent of a task runs on
 another host than the cockpit. It is a track beside the steps, not a numbered step.
@@ -447,6 +454,35 @@ and `.selection.complete`):
 | `packages/cezar/src/server/start-server.ts` | 147 | `true` | 148 | `true` | +1 |
 | `packages/cezar/src/core/server-hook-registry.ts` | 655 | `true` | 660 | `true` | +5 |
 | `packages/cezar/src/features/automations/index.ts` (floor of a feature folder) | 149 | `true` | 153 | `true` | +4 |
+
+The last epic (hearsay-tools/squawk#5014, filed on 2026-12-06) empties the baseline. At
+`6fdd5bd20` it holds 17 entries; the first baseline, on 2026-11-16, held 145. By the layer of
+each entry's target they are preview (5), autosave (4), activity (2), agent config (2), runner
+install (2) and server install (2). They are three cases:
+
+- **A feature that can be absent.** Preview (21 files, on with `HSQ_PREVIEW=1`) and activity
+  (7 files) become bundled feature plugins. The run engine holds a preview host and a tool
+  activity feed today; both features subscribe instead.
+- **Core code in a feature layer.** Autosave, and the two agent config files that a launch
+  reads, move to the core layer.
+- **An import in the wrong place.** `home/migrate.ts` and `home/migration-boot.ts`, the
+  one-time home migration, import from four modules of the install code (five functions and two
+  constants).
+
+The epic then deletes the baseline file and its support in `cez/layer-import`, so a core
+import of a feature fails with no exception. Step 5 ends with it. The feature layers that only
+the CLI entry, the server or another feature imports stay outside `features/`: the task CLI,
+the project migration, the install code, release, discovery and similar command tooling. One
+moves only when a reason appears.
+
+Preview later becomes two features (owner direction, 2026-12-06): the browser, and the part
+that starts the dev server and drives the browser. `preview/host.ts` owns both today. The
+epic moves preview as one folder and must not make that split harder.
+
+After step 5 the next direction is open (owner, 2026-12-06: decide later). Two candidates
+exist. One is plugins that someone can install: first a proof that one bundled feature loads
+unchanged from outside the product, as [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)
+did for runners, then installation with a trust decision. The other is step 6.
 
 ### Step 6: cockpit slots
 
