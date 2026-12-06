@@ -2,7 +2,7 @@ import { execFileSync, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
@@ -105,6 +105,19 @@ beforeAll(async () => {
   browser.setViewport(1440, 900)
 }, 120_000)
 
+// Both tests share one browser profile, and the composer keeps drafts in browser storage per
+// host and project. Clear them on a page without the composer, so no mounted composer writes
+// its draft back, and every test starts with empty root and host drafts in any order.
+beforeEach(() => {
+  browser.goto(`${mainOrigin}/api/v1/workspace/identity`)
+  browser.evaluate(`(() => {
+    const isDraftKey = (key) => /^(cez-host:[^:]+:)?cez-new-task-(draft|handoff)(:|$)/.test(key);
+    for (const store of [localStorage, sessionStorage]) {
+      for (const key of Object.keys(store)) if (isDraftKey(key)) store.removeItem(key);
+    }
+  })()`)
+})
+
 afterAll(async () => {
   browser?.close()
   await stopFixtureServer(mainServer)
@@ -158,10 +171,12 @@ describe('Run on in the root composer across two servers (hearsay-tools/squawk#4
     // Choose the connected host -> full page load into /h/remote-b/p/<remoteProjectId>/new with no query string.
     browser.click('[data-testid="run-on-pill-menu"] [role="menuitemradio"]:nth-of-type(2)')
     browser.waitForFunction(`location.pathname === '/h/remote-b/p/${remoteProjectId}/new' && location.search === ''`)
-    const arrivedDraft = browser.waitForValue(
-      `document.querySelector('[data-slot="composer"] textarea')?.value || null`,
-    )
-    expect(arrivedDraft).toBe(draftText)
+    const arrival = browser.waitForValue(`(() => {
+      const value = document.querySelector('[data-slot="composer"] textarea')?.value;
+      if (!value) return null;
+      return { value, dialog: document.querySelector('[data-slot="run-on-arrival-dialog"]') !== null };
+    })()`) as { value: string; dialog: boolean }
+    expect(arrival).toEqual({ value: draftText, dialog: false })
     expect(browser.count('[data-slot="run-on-pill"]')).toBe(0)
 
     // Wait for workflows/skills and composer readiness before starting the task on the host.
