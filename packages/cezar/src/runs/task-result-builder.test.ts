@@ -436,18 +436,15 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     });
   });
 
-  it('reports corrupt or unreadable published artifacts as unavailable instead of deleted during revalidation', async () => {
+  it('reports corrupt published artifacts as unavailable instead of deleted during revalidation', async () => {
     const workerId = randomUUID();
     const parentId = randomUUID();
     const artifactsDir = artifactDirectory(dataDir, workerId);
     const corruptSrc = join(root, 'corrupt.md');
-    const unreadableSrc = join(root, 'unreadable.md');
     const deletedSrc = join(root, 'deleted.md');
     writeFileSync(corruptSrc, 'original bytes');
-    writeFileSync(unreadableSrc, 'secret bytes');
     writeFileSync(deletedSrc, 'gone bytes');
     const corrupt = await publishArtifact(artifactsDir, workerId, corruptSrc);
-    const unreadable = await publishArtifact(artifactsDir, workerId, unreadableSrc);
     const deleted = await publishArtifact(artifactsDir, workerId, deletedSrc);
 
     const previous: WorkerCollectedResult = {
@@ -471,31 +468,73 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         truncated: false,
         items: [
           { state: 'available', id: `published:${corrupt.id}`, path: artifactContentPath(artifactsDir, corrupt.id) },
-          { state: 'available', id: `published:${unreadable.id}`, path: artifactContentPath(artifactsDir, unreadable.id) },
           { state: 'available', id: `published:${deleted.id}`, path: artifactContentPath(artifactsDir, deleted.id) },
         ],
       },
     };
 
-    // Tamper content bytes (sha256 mismatch), remove read bits on the second entry, and delete the third entry.
+    // Tamper content bytes (sha256 mismatch) and delete the second entry.
     writeFileSync(artifactContentPath(artifactsDir, corrupt.id), 'tampered bytes');
-    const unreadableContent = artifactContentPath(artifactsDir, unreadable.id);
     rmSync(join(artifactsDir, deleted.id), { recursive: true, force: true });
-    chmodSync(unreadableContent, 0o000);
-    try {
-      const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
-      expect(revalidated.artifacts).toMatchObject({
-        state: 'available',
-        items: [
-          { state: 'unavailable', reason: 'unreadable', id: `published:${corrupt.id}` },
-          { state: 'unavailable', reason: 'unreadable', id: `published:${unreadable.id}` },
-          { state: 'deleted', reason: 'missing', id: `published:${deleted.id}` },
-        ],
-      });
-    } finally {
-      chmodSync(unreadableContent, 0o600);
-    }
+    const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+    expect(revalidated.artifacts).toMatchObject({
+      state: 'available',
+      items: [
+        { state: 'unavailable', reason: 'unreadable', id: `published:${corrupt.id}` },
+        { state: 'deleted', reason: 'missing', id: `published:${deleted.id}` },
+      ],
+    });
   });
+
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+    'reports unreadable published artifacts as unavailable instead of deleted during revalidation',
+    async () => {
+      const workerId = randomUUID();
+      const parentId = randomUUID();
+      const artifactsDir = artifactDirectory(dataDir, workerId);
+      const unreadableSrc = join(root, 'unreadable.md');
+      writeFileSync(unreadableSrc, 'secret bytes');
+      const unreadable = await publishArtifact(artifactsDir, workerId, unreadableSrc);
+      const unreadableContent = artifactContentPath(artifactsDir, unreadable.id);
+      const previous: WorkerCollectedResult = {
+        workerId,
+        parentRunId: parentId,
+        revision: 0,
+        observedAt: '2026-12-01T10:00:00.000Z',
+        status: RUN_STATUS.done,
+        outcome: 'completed',
+        lastExecutionOutcome: 'completed',
+        partial: false,
+        settled: true,
+        baselineSha: baseSha,
+        workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
+        cleanup: 'complete',
+        summary: { state: 'unavailable', reason: 'no-assistant-output' },
+        head: { state: 'unavailable', reason: 'unverified', sha: baseSha },
+        diff: { state: 'deleted', reason: 'missing' },
+        artifacts: {
+          state: 'available',
+          truncated: false,
+          items: [
+            { state: 'available', id: `published:${unreadable.id}`, path: unreadableContent },
+          ],
+        },
+      };
+
+      chmodSync(unreadableContent, 0o000);
+      try {
+        const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+        expect(revalidated.artifacts).toMatchObject({
+          state: 'available',
+          items: [
+            { state: 'unavailable', reason: 'unreadable', id: `published:${unreadable.id}` },
+          ],
+        });
+      } finally {
+        chmodSync(unreadableContent, 0o600);
+      }
+    },
+  );
 
   it('keeps artifacts masked as History deletion is in progress when files still exist on disk', async () => {
     const workerId = randomUUID();

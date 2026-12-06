@@ -11,7 +11,7 @@ import '../../core/created-runners.testkit.ts';
 import { FakeRunManager } from '../../server/fake-run-manager.testkit.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { workerSpawnRequestSchema } from "@open-mercato/cezar-contract/delegation";
 import { agentInputSchema } from "@open-mercato/cezar-contract/agent-input";
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
@@ -157,8 +157,9 @@ describe('delegation service durable authority', () => {
       expect(f.store.queries.listRuns()).toHaveLength(1);
     });
     it('validates skills for a shared-workspace worker against the parent worktree directory, not project root', async () => {
-      const host = join(f.root, '.ai/cezar/worktrees/parent-wt');
-      execFileSync('git', ['worktree', 'add', '-q', '-b', 'parent-skill-wt', host], { cwd: f.root });
+      const hostPath = join(f.root, '.ai/cezar/worktrees/parent-wt');
+      execFileSync('git', ['worktree', 'add', '-q', '-b', 'parent-skill-wt', hostPath], { cwd: f.root });
+      const host = realpathSync(hostPath);
       f.store.updateRun(f.parent.id, { worktreePath: host, branch: 'parent-skill-wt' });
       vi.mocked(f.manager.delegationExecutionSettings).mockReturnValue({
         cwd: host,
