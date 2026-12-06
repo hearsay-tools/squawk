@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
 // fixture-server starts: 3
@@ -61,6 +61,19 @@ const RUNNER_NAME = 'OpenCode'
 type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number }
 type Layout = { runner: Box; model: Box; effort: Box; group: Box; editorWidth: number; editorBottom: number; executionTop: number; sidebarWidth: number; viewportOverflow: boolean; clipped: string[]; truncated: string[]; incorrectPrefixes: string[]; stacked: boolean }
 
+/** Wait until providers and accounts have settled so every picker pill is enabled and unwrapped
+ *  from `<span data-slot="picker-pill-disabled-wrapper">` (hearsay-tools/squawk#4960). */
+function waitForAgentOptionsReady(): void {
+  browser.waitForFunction(`(() => {
+    const group = document.querySelector('[data-slot="agent-options"]');
+    if (!group || group.getAttribute('aria-busy') === 'true') return false;
+    return ['runner-pill', 'model-pill', 'effort-pill'].every((slot) => {
+      const pill = group.querySelector('[data-slot="' + slot + '"]');
+      return pill?.checkVisibility() === true && !pill.disabled;
+    });
+  })()`)
+}
+
 function layout(): Layout {
   return waitForSettledSample(browser, `(() => {
     const group = document.querySelector('[data-slot="agent-options"]');
@@ -111,7 +124,7 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       browser.setViewport(viewportWidth(width), 900)
       browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
       browser.goto(`${baseUrl}/new`)
-      browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.checkVisibility() === true`)
+      waitForAgentOptionsReady()
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
       // Exercise the long selected values at every layout size, not just on desktop.
       browser.click('[data-slot="runner-pill"]')
@@ -222,7 +235,7 @@ it('Tabs through picker controls in their visual reading order across compact an
     browser.setViewport(viewportWidth(width), 900)
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
     browser.goto(`${baseUrl}/new`)
-    browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.checkVisibility() === true`)
+    waitForAgentOptionsReady()
     const boxes = layout()
     if (order[1] === 'model-pill') expect(boxes.runner.top, `${width}px/${sidebar}px sidebar`).toBe(boxes.model.top)
     else expect(boxes.effort.top, `${width}px/${sidebar}px sidebar`).toBeGreaterThanOrEqual(boxes.runner.bottom)
@@ -236,8 +249,10 @@ it('Tabs through picker controls in their visual reading order across compact an
 
 it('lets Model occupy the freed desktop track when Runner is unavailable', () => {
   browser.setViewport(1440, 900)
+  browser.evaluate(`localStorage.setItem('cez-sidebar-width', '264')`)
   browser.goto(`${baseUrl}/new`)
-  browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.checkVisibility() === true`)
+  waitForAgentOptionsReady()
+  settleVisual(browser, '[data-slot="agent-options"]')
   // The real app renders no Runner pill with a single provider. Clone the rendered controls
   // into a test-owned container so Chrome applies the route CSS without mutating React's tree.
   const boxes = browser.evaluate(`(() => {
@@ -247,7 +262,8 @@ it('lets Model occupy the freed desktop track when Runner is unavailable', () =>
     container.dataset.slot = 'composer-agent-options';
     container.style.width = '734px';
     const group = document.querySelector('[data-slot="agent-options"]').cloneNode(true);
-    group.querySelector('[data-slot="runner-pill"]').remove();
+    const runner = group.querySelector('[data-slot="runner-pill"]');
+    (runner.closest('[data-slot="picker-pill-disabled-wrapper"]') ?? runner).remove();
     container.append(group); wrapper.append(container); document.body.append(wrapper);
     const bounds = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
     const result = {
@@ -278,7 +294,7 @@ it('shows the fractional-width Model prefix when pi / grok-4.6 fits at three-col
     browser.setViewport(viewportWidth(1440), 900)
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '420')`)
     browser.goto(`${baseUrl}/new`)
-    browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.checkVisibility() === true`)
+    waitForAgentOptionsReady()
     browser.click('[data-slot="runner-pill"]')
     browser.waitForFunction(`document.querySelector('[data-testid="runner-pill-menu"] [role="menuitemradio"]') !== null`)
     const index = browser.evaluate(`[...document.querySelectorAll('[data-testid="runner-pill-menu"] [role="menuitemradio"]')].findIndex(el => el.textContent.includes('pi CLI')) + 1`) as number
