@@ -288,5 +288,15 @@ describe('Supervisor Cards persistence, lifecycle, webhooks, Activity, CLI, task
     expect(retentionStore.eventLog.readEvents(worker.id).some(
       (event) => event.type === 'card.cleared' && event.cardId === workerCard.id && event.resolvedBy === 'archive',
     )).toBe(true);
+
+    // Also verify manual Archive on an in-memory held run snapshots prior open cards before commitIndex mutates it.
+    const heldRun = retentionStore.createRun({ title: 'held manual archive', workflow: 'quick-task', task: 'held', steps: [] });
+    const heldCard = makeCard(heldRun.id, { title: 'Held open card' });
+    retentionStore.updateRun(heldRun.id, { cards: [heldCard] });
+    setRunStatus(retentionStore, heldRun.id, RUN_STATUS.done);
+    retentionStore.archive.setArchived(heldRun.id, true);
+    expect(retentionStore.eventLog.readEvents(heldRun.id).some(
+      (event) => event.type === 'card.cleared' && event.cardId === heldCard.id && event.resolvedBy === 'archive',
+    )).toBe(true);
   });
 });

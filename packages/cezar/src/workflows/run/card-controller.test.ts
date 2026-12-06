@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CARD_OPEN_LIMIT, CARD_RECENT_CLOSED_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import { CARD_OPEN_LIMIT, CARD_PHASES, CARD_RECENT_CLOSED_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { manualCardKind } from '../../core/manual-card.ts';
 import { OPERATOR_ACTOR } from '../../core/task-actor-policy.ts';
@@ -33,6 +33,7 @@ describe('CardController', () => {
   let active: Map<string, ActiveRun>;
   let deliverConversationInput: ReturnType<typeof vi.fn>;
   let continueRun: ReturnType<typeof vi.fn>;
+  let memory: RunMemory;
   let controller: CardController;
 
   beforeEach(() => {
@@ -41,6 +42,7 @@ describe('CardController', () => {
     active = new Map();
     deliverConversationInput = vi.fn();
     continueRun = vi.fn(() => ({ ok: true }));
+    memory = new RunMemory();
     controller = new CardController(
       {
         home: testHome(),
@@ -55,10 +57,16 @@ describe('CardController', () => {
       {
         active,
         deliverConversationInput: deliverConversationInput as (runId: string) => void,
-        continueRun: continueRun as (runId: string, opts: { text: string }) => { ok: boolean; error?: string },
+        continueRun: continueRun as (runId: string, opts: { text: string }, defer?: boolean) => { ok: boolean; error?: string },
       },
-      new RunMemory(),
+      memory,
     );
+    store.lifecycle.subscribe({
+      'run.updated': ({ run }) => {
+        memory.releaseIfEnded(run.id, () => store.getRun(run.id), () => active.has(run.id));
+        controller.onRunUpdated(run);
+      },
+    });
   });
 
   afterEach(() => {
@@ -290,6 +298,65 @@ describe('CardController', () => {
     } finally {
       spy.mockRestore();
     }
+
+    // Submit on a settled (done) run keeps the in-process guard even when `run.updated` runs `memory.releaseIfEnded`.
+    const doneRun = store.createRun({ title: 'settled concurrent', workflow: 'quick-task', task: 'work', steps: [] });
+    const doneCardId = randomUUID();
+    setRunStatus(store, doneRun.id, RUN_STATUS.done, {
+      cards: [{
+        id: doneCardId,
+        kind: 'manual',
+        authority: 'supervisor',
+        blocking: false,
+        notify: 'never',
+        phase: CARD_PHASES[0],
+        title: 'Settled once only',
+        payload: {},
+        createdAt: '2026-12-06T22:00:00.000Z',
+        updatedAt: '2026-12-06T22:00:00.000Z',
+        createdByRunId: doneRun.id,
+      }],
+    });
+    let releaseDone!: (value: { outcomeSummary: string }) => void;
+    let startedDone!: () => void;
+    const doneExecuteStarted = new Promise<void>((resolve) => { startedDone = resolve; });
+    const spyDone = vi.spyOn(manualCardKind, 'execute').mockImplementationOnce(() => {
+      startedDone();
+      return new Promise((resolve) => { releaseDone = resolve; });
+    });
+    try {
+      const firstDone = controller.submitCard(doneRun.id, doneCardId, {}, OPERATOR_ACTOR);
+      await doneExecuteStarted;
+      expect(await controller.submitCard(doneRun.id, doneCardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'card_already_submitting' } });
+      expect(spyDone).toHaveBeenCalledTimes(1);
+      releaseDone({ outcomeSummary: 'Settled ok' });
+      expect(await firstDone).toMatchObject({ status: 200, body: { submitted: true } });
+      expect(memory.holds(doneRun.id)).toBe(false);
+    } finally {
+      spyDone.mockRestore();
+    }
+
+    // Operator submit/dismiss is refused on stopping or history-deleting tasks.
+    const stoppingRun = store.createRun({ title: 'stopping', workflow: 'quick-task', task: 'work', steps: [] });
+    const stoppingCardId = randomUUID();
+    setRunStatus(store, stoppingRun.id, RUN_STATUS.running, {
+      stopping: true,
+      cards: [{
+        id: stoppingCardId,
+        kind: 'manual',
+        authority: 'supervisor',
+        blocking: false,
+        notify: 'while-open',
+        phase: CARD_PHASES[0],
+        title: 'Do not run while stopping',
+        payload: {},
+        createdAt: '2026-12-06T22:00:00.000Z',
+        updatedAt: '2026-12-06T22:00:00.000Z',
+        createdByRunId: stoppingRun.id,
+      }],
+    });
+    expect(await controller.submitCard(stoppingRun.id, stoppingCardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'incompatible_state' } });
+    expect(controller.dismissCard(stoppingRun.id, stoppingCardId, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'incompatible_state' } });
   });
 
   it('redacts secrets in card fields and preserves full card history in transcript events', async () => {
@@ -346,11 +413,44 @@ describe('CardController', () => {
     expect(fullRes).toMatchObject({ status: 200, body: { submitted: true } });
     expect(store.getRun(runId)?.cards?.find(c => c.id === cardId)?.deliveryPending).toBe('notify');
 
-    // Free inbox space and reconcile -> delivers notice once and clears deliveryPending.
+    // Free inbox space -> run.updated subscriber delivers automatically without requiring restart.
     store.commitAgentInputs(runId, []);
-    await controller.reconcilePendingCards();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // bound: allow queueMicrotask delivery drain to settle
     expect(store.getRun(runId)?.cards?.find(c => c.id === cardId)?.deliveryPending).toBeUndefined();
-    expect(store.getRun(runId)?.agentInputs).toHaveLength(1);
+    expect(store.getRun(runId)?.agentInputs?.some(i => i.text.includes('Full inbox card'))).toBe(true);
+
+    // Worker card whose creation notice was lost before crash is replayed once on recovery.
+    const parent = store.createRun({ title: 'live parent', workflow: 'quick-task', task: 'p', steps: [] });
+    setRunStatus(store, parent.id, RUN_STATUS.running, {
+      delegation: { role: 'root', permissions: ['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'wait'], receipts: [] },
+    });
+    const worker = store.createRun({ title: 'crashed worker', workflow: 'quick-task', task: 'w', steps: [] });
+    const workerCardId = randomUUID();
+    setRunStatus(store, worker.id, RUN_STATUS.running, {
+      delegation: {
+        role: 'worker',
+        parentRunId: parent.id,
+        workspace: { kind: 'shared', path: dataDir, ownerRunId: worker.id, resourceId: randomUUID(), hostRunId: parent.id, baselineSha: 'a'.repeat(40) },
+        permissions: ['inspect'],
+      },
+      cards: [{
+        id: workerCardId,
+        kind: 'manual',
+        authority: 'supervisor',
+        blocking: false,
+        notify: 'while-open',
+        phase: CARD_PHASES[0],
+        title: 'Missed parent notice',
+        payload: {},
+        createdAt: '2026-12-06T22:00:00.000Z',
+        updatedAt: '2026-12-06T22:00:00.000Z',
+        createdByRunId: worker.id,
+      }],
+    });
+    await controller.reconcilePendingCards();
+    await controller.reconcilePendingCards();
+    const expectedNoticeId = workerCardNoticeId(worker.id, workerCardId);
+    expect((store.getRun(parent.id)?.agentInputs ?? []).filter(i => i.id === expectedNoticeId)).toHaveLength(1);
 
     // Simulate crash on a done run: one card stuck in `submitting`, one card `submitted` with `deliveryPending: 'continue'`.
     const doneRun = store.createRun({ title: 'crashed done', workflow: 'quick-task', task: 'work', steps: [] });

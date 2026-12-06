@@ -316,6 +316,9 @@ export class RunManager {
         },
       }),
       this.#store.lifecycle.subscribe({
+        'run.updated': ({ run }) => this.#modules.cards.onRunUpdated(run),
+      }),
+      this.#store.lifecycle.subscribe({
         'run.created': ({ run }) => this.#releaseEndedRunMemory(run),
         'run.updated': ({ run }) => this.#releaseEndedRunMemory(run),
         'run.execution-ended': ({ runId, run }) => {

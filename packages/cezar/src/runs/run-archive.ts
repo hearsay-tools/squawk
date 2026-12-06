@@ -302,30 +302,31 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
   /** Parent + owned workers; returns how many records flipped `archived`. */
   private applyArchivedCascade(run: RunRecord, archived: boolean): number {
     const staged = new Map<string, RunRecord | null>(), exits = new Map<string, RunExitId | undefined>();
-    const before = new Map<string, RunRecord>();
+    const priorOpenByRun = new Map<string, Set<string>>();
     this.stageArchive(staged, run, archived, exits);
     let changed = 0;
     for (const [id, next] of staged) {
       const prior = this.state.peek(id);
-      if (prior) before.set(id, prior);
+      if (archived && prior?.cards?.length) {
+        const openIds = new Set(prior.cards.filter(isCardOpen).map(card => card.id));
+        if (openIds.size > 0) priorOpenByRun.set(id, openIds);
+      }
       if (next && prior?.archived !== archived) changed++;
       if (next) next.completionAction = undefined; // an explicit filing/restoration retires pending work
     }
     this.state.commitIndex(staged, undefined, { exits });
-    if (archived) this.appendArchiveClearedCardEvents(before, staged);
+    if (archived) this.appendArchiveClearedCardEvents(priorOpenByRun, staged);
     return changed;
   }
 
   private appendArchiveClearedCardEvents(
-    before: ReadonlyMap<string, Readonly<RunRecord>>,
+    priorOpenByRun: ReadonlyMap<string, ReadonlySet<string>>,
     staged: ReadonlyMap<string, RunRecord | null>,
   ): void {
     if (!this.state.appendEvent) return;
     for (const [id, next] of staged) {
-      if (!next?.cards?.length) continue;
-      const priorCards = before.get(id)?.cards;
-      if (!priorCards?.length) continue;
-      const priorOpen = new Set(priorCards.filter(isCardOpen).map(card => card.id));
+      const priorOpen = priorOpenByRun.get(id);
+      if (!priorOpen || !next?.cards?.length) continue;
       this.appendClearedCards(id, priorOpen, next.cards);
     }
   }

@@ -31,6 +31,8 @@ export interface RunSlot {
   questionNotice?: { supervisorId: string; noticeId: string };
   /** Card IDs currently executing `submit` in this process, owned by `CardController`. */
   activeCardSubmits?: Set<string>;
+  /** Pending card delivery drain currently queued or running, owned by `CardController`. */
+  deliveryReconcileInFlight?: true;
 }
 
 /** The fields an execution owns: `dropActive` forgets them, as each owner did before. */
@@ -80,12 +82,23 @@ export class RunMemory {
     if (value === undefined) {
       if (!slot) return;
       delete slot[field];
-      if (Object.keys(slot).length === 0) { this.#slots.delete(runId); this.#heldReleases.delete(runId); }
+      if (Object.keys(slot).length === 0) { this.#slots.delete(runId); this.#heldReleases.delete(runId); return; }
+      if ((field === 'activeCardSubmits' || field === 'deliveryReconcileInFlight') && !this.#isHeldByWork(runId, slot)) {
+        const retry = this.#heldReleases.get(runId);
+        this.#heldReleases.delete(runId);
+        retry?.();
+      }
       return;
     }
     const next = slot ?? {};
     next[field] = value;
     if (!slot) this.#slots.set(runId, next);
+  }
+
+  #isHeldByWork(runId: string, slot: RunSlot): boolean {
+    return this.liveness.armedIn(runId, 'run').length > 0
+      || Boolean(slot.activeCardSubmits?.size)
+      || Boolean(slot.deliveryReconcileInFlight);
   }
 
   /** Forget what the run's last execution held: called when it leaves the active registry. */
@@ -100,8 +113,9 @@ export class RunMemory {
    *  liveness bound is armed. While one is, the decision is held and runs again, reading the run
    *  afresh, when the last one ends. `read` and `live` are asked only when the run holds a slot. */
   releaseIfEnded(runId: string, read: () => Pick<RunRecord, 'status' | 'waits'> | undefined, live: () => boolean): void {
-    if (!this.#slots.has(runId)) return;
-    if (this.liveness.armedIn(runId, 'run').length) {
+    const slot = this.#slots.get(runId);
+    if (!slot) return;
+    if (this.#isHeldByWork(runId, slot)) {
       this.#heldReleases.set(runId, () => this.releaseIfEnded(runId, read, live));
       return;
     }

@@ -130,7 +130,26 @@ export class CardController {
     private readonly memory: RunMemory,
   ) {}
 
-  /** Reconcile stale `submitting` cards and pending `deliveryPending` intents after restart or adoption. */
+  /** Trigger pending card outcome delivery when a run's inbox drains or its status settles. */
+  onRunUpdated(run: RunRecord): void {
+    if (this.context.disposed() || run.archived || !run.cards?.length) return;
+    if (this.memory.read(run.id, 'deliveryReconcileInFlight')) return;
+    const activeSet = this.memory.read(run.id, 'activeCardSubmits');
+    const hasPending = run.cards.some(
+      (card) => card.phase === 'submitted' && card.deliveryPending !== undefined && !activeSet?.has(card.id),
+    );
+    if (!hasPending) return;
+    const undelivered = (run.agentInputs ?? []).filter((entry) => !entry.deliveredAt).length;
+    if (undelivered >= INBOX_LIMIT && LIVE_STATUSES.has(run.status) && !run.stopping) return;
+    this.memory.write(run.id, 'deliveryReconcileInFlight', true);
+    queueMicrotask(() => {
+      void this.reconcilePendingDeliveries(run.id).finally(() => {
+        this.memory.write(run.id, 'deliveryReconcileInFlight', undefined);
+      });
+    });
+  }
+
+  /** Reconcile stale `submitting` cards, missed worker notices, and pending deliveries after restart or adoption. */
   async reconcilePendingCards(familyRootId?: string): Promise<void> {
     if (this.context.disposed()) return;
     const candidateIds = this.context.store.queries.listRunsNeedingCardReconcile();
@@ -143,20 +162,46 @@ export class CardController {
     }
   }
 
-  /** Reconcile stale `submitting` cards and pending post-submit delivery for one unarchived run. */
+  /** Reconcile stale `submitting` cards, missed worker notices, and pending post-submit delivery for one unarchived run. */
   async reconcileRunCards(runId: string, continueOp?: CardContinueOp, deferContinue = false): Promise<void> {
     const run = this.context.store.getRun(runId);
     if (!run || run.archived || !run.cards?.length) return;
-    const activeSet = this.memory.read(runId, 'activeCardSubmits');
-    const hasStaleSubmitting = run.cards.some((card) => card.phase === 'submitting' && !activeSet?.has(card.id));
-    const hasPendingDelivery = run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined);
-    if (!hasStaleSubmitting && !hasPendingDelivery) return;
+    if (!this.needsCardReconcile(run)) return;
     if (this.claimFamilyRefusal(run)) return;
 
-    if (hasStaleSubmitting) this.reconcileStaleSubmittingSync(runId);
-    const afterRevert = this.context.store.getRun(runId);
-    if (!afterRevert || afterRevert.archived || !afterRevert.cards?.length) return;
-    const pending = afterRevert.cards.filter((card) => card.phase === 'submitted' && card.deliveryPending !== undefined);
+    this.reconcileStaleSubmittingSync(runId);
+    this.reconcileWorkerCardNotices(runId);
+    await this.reconcilePendingDeliveries(runId, continueOp, deferContinue);
+  }
+
+  private needsCardReconcile(run: RunRecord): boolean {
+    const cards = run.cards ?? [];
+    const activeSet = this.memory.read(run.id, 'activeCardSubmits');
+    return cards.some((card) =>
+      (card.phase === 'submitting' && !activeSet?.has(card.id))
+      || (card.phase === 'submitted' && card.deliveryPending !== undefined)
+      || (run.delegation?.role === 'worker' && card.phase === 'open'));
+  }
+
+  private reconcileWorkerCardNotices(runId: string): void {
+    const run = this.context.store.getRun(runId);
+    if (!run || run.archived || run.delegation?.role !== 'worker' || !run.cards?.length) return;
+    for (const card of run.cards) {
+      if (card.phase === 'open') this.deliverWorkerCreatedNotice(run, card);
+    }
+  }
+
+  /** Deliver any persisted `deliveryPending` card intents on an unarchived run under family claim. */
+  async reconcilePendingDeliveries(runId: string, continueOp?: CardContinueOp, deferContinue = false): Promise<void> {
+    if (this.context.disposed()) return;
+    const run = this.context.store.getRun(runId);
+    if (!run || run.archived || !run.cards?.length) return;
+    const activeSet = this.memory.read(runId, 'activeCardSubmits');
+    const pending = run.cards.filter(
+      (card) => card.phase === 'submitted' && card.deliveryPending !== undefined && !activeSet?.has(card.id),
+    );
+    if (pending.length === 0) return;
+    if (this.claimFamilyRefusal(run)) return;
     for (const card of pending) {
       const current = this.context.store.getRun(runId);
       if (!current || current.archived) break;
@@ -218,10 +263,20 @@ export class CardController {
     return { run };
   }
 
+  private targetStateRefusal(run: RunRecord, action: 'submit' | 'dismiss'): { status: 409; body: { code: string; error: string } } | undefined {
+    const destroy = run.delegation?.role === 'worker' ? run.delegation.destroy : undefined;
+    if (destroy || run.stopping || historyDeletionPending(this.context.store, run.id)) {
+      return { status: 409, body: { code: 'incompatible_state', error: `Task cannot ${action} cards while stopping, destroying, or deleting history` } };
+    }
+    return undefined;
+  }
+
   /** Dismiss an open non-blocking card (`POST /runs/:id/cards/:cardId/dismiss`). */
   dismissCard(runId: string, cardId: string, actor: TaskActor): CardRouteResult<CardDismissResponse> {
     const loaded = this.loadClaimedRun(runId);
     if ('status' in loaded) return loaded;
+    const stateRefusal = this.targetStateRefusal(loaded.run, 'dismiss');
+    if (stateRefusal) return stateRefusal;
     this.reconcileStaleSubmittingSync(runId);
     const run = this.context.store.getRun(runId);
     if (!run) return { status: 404, body: { error: 'not found' } };
@@ -267,6 +322,8 @@ export class CardController {
   ): Promise<CardRouteResult<CardSubmitResponse>> {
     const loaded = this.loadClaimedRun(runId);
     if ('status' in loaded) return loaded;
+    const stateRefusal = this.targetStateRefusal(loaded.run, 'submit');
+    if (stateRefusal) return stateRefusal;
 
     const activeSet = this.memory.read(runId, 'activeCardSubmits');
     if (activeSet?.has(cardId)) {
@@ -546,6 +603,8 @@ export class CardController {
     const supervisor = this.context.store.getRun(supervisorId);
     if (!this.supervisorAcceptsCardNotice(supervisor)) return;
     const noticeId = workerCardNoticeId(worker.id, card.id);
+    const projectionId = `card-notice-sent:${card.id}`;
+    if (this.context.store.eventLog.hasProjection(worker.id, projectionId)) return;
     if ((supervisor.agentInputs ?? []).some((entry) => entry.id === noticeId)) return;
     const undelivered = (supervisor.agentInputs ?? []).filter((entry) => !entry.deliveredAt).length;
     if (undelivered >= INBOX_LIMIT) return;
@@ -558,6 +617,12 @@ export class CardController {
     };
     try {
       this.context.store.commitAgentInputs(supervisorId, enqueueAgentInput(supervisor, input));
+      this.context.store.eventLog.appendEvent(worker.id, {
+        type: 'card.notice-sent',
+        projectionId,
+        cardId: card.id,
+        supervisorId,
+      });
       if (supervisor.status === 'running' || supervisor.status === 'waiting') {
         this.host.deliverConversationInput(supervisorId);
       }
