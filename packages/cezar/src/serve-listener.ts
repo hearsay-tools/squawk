@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'node:http';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer as createNetServer, type Server as NetServer } from 'node:net';
 
@@ -20,10 +21,11 @@ export function ignoreHangupOffTerminal(): void {
  * Linux name of the lock that admits one cockpit contender per host and port. libuv sets
  * SO_REUSEADDR, so two processes can both bind one port; when both then call listen(), the
  * kernel can refuse both (hearsay-tools/squawk#4996). An abstract Unix socket bind is atomic
- * and the kernel releases it when its process exits.
+ * and the kernel releases it when its process exits. The host is hashed: a socket name holds at
+ * most 107 bytes, and a valid DNS name alone can be longer.
  */
 export function cockpitPortLockName(port: number, bindHost: string): string {
-  return `\0squawk-cockpit-port/${bindHost}/${port}`;
+  return `\0squawk-cockpit-port/${createHash('sha256').update(bindHost).digest('hex')}/${port}`;
 }
 
 function portInUse(port: number, bindHost: string): Error {

@@ -63,6 +63,13 @@ describe('acquireServeListener', () => {
     expect(server.listening).toBe(true);
   });
 
+  it('names the port lock within the socket name limit for any valid host', () => {
+    const longHost = `${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`;
+    expect(Buffer.byteLength(cockpitPortLockName(65_535, longHost))).toBeLessThanOrEqual(107);
+    expect(cockpitPortLockName(4321, '127.0.0.1')).not.toBe(cockpitPortLockName(4321, '127.0.0.2'));
+    expect(cockpitPortLockName(4321, '127.0.0.1')).not.toBe(cockpitPortLockName(4322, '127.0.0.1'));
+  });
+
   it.runIf(process.platform === 'linux')('admits one contender per exact port through its lock', async () => {
     const probe = await acquireServeListener(0);
     const { port } = probe.address() as AddressInfo;
