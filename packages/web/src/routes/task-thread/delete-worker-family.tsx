@@ -15,14 +15,15 @@ const NOTE_CLASS = 'mt-3 text-sm text-muted-foreground'
 
 /** The Delete dialog's note for a task that started workers: Delete removes each worker first.
  *  Until the worker list loads, or when it fails, the note still warns, without the list. */
-export function DeleteWorkerFamilyNote({ run }: { run: ApiRun }) {
+export function DeleteWorkerFamilyNote({ run, id }: { run: ApiRun; id: string }) {
   // Only a root's Delete removes workers; a worker that started workers is refused until they are gone.
   const root = run.delegation?.role === 'root'
   const relationships = useRunRelationships(run.id, { enabled: root })
   if (!root) return null
-  if (!relationships.isSuccess) {
+  // A cached empty list may be stale while it refreshes: a worker started since then would go unwarned.
+  if (!relationships.isSuccess || (relationships.isFetching && relationships.data.workers.length === 0)) {
     return (
-      <p data-slot="delete-worker-family" className={NOTE_CLASS}>
+      <p id={id} data-slot="delete-worker-family" className={NOTE_CLASS}>
         It also stops and deletes any worker this task started. Uncommitted changes and unlanded commits in their worktrees are discarded.
       </p>
     )
@@ -32,7 +33,7 @@ export function DeleteWorkerFamilyNote({ run }: { run: ApiRun }) {
   const titles = new Map((relationships.data.titles ?? []).map((entry) => [entry.id, entry.title]))
   const discards = workers.some((worker) => workerFate(worker) !== 'deleted')
   return (
-    <div data-slot="delete-worker-family" className={NOTE_CLASS}>
+    <div id={id} data-slot="delete-worker-family" className={NOTE_CLASS}>
       <p>
         It also deletes the {workers.length === 1 ? 'worker' : `${workers.length} workers`} this task started.
         {discards ? ' Uncommitted changes and unlanded commits in their worktrees are discarded.' : ''}

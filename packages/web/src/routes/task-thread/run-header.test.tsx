@@ -608,6 +608,8 @@ describe('actions hit their endpoints', () => {
     expect(dialog.getByText(/unlanded commits in their worktrees are discarded/)).not.toBeNull()
     const rows = [...document.querySelectorAll('[data-slot="delete-worker-family"] li')].map(row => row.textContent)
     expect(rows).toEqual(['Review round 2 — stopped, then deleted', 'Review round 1 — deleted'])
+    // Screen readers hear the worker note as part of the dialog's description.
+    expect(screen.getByRole('alertdialog', { description: /also deletes the 2 workers this task started/ })).not.toBeNull()
   })
 
   it('Delete of a task that started workers still warns when the worker list cannot load', async () => {
