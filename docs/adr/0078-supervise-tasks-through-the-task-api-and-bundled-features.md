@@ -127,9 +127,12 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
     `{ done: false, timedOut: false, parked: true, waitId, deadline, for, mode, runs, deduplicated? }`
     (`taskWaitHttpResponseSchema`) so the agent ends its turn and Squawk wakes it on match or
     deadline.
-  - An **operator or outside MCP client** never parks and receives
-    `{ done: false, timedOut: true, ... }` (outside `hsq task wait` keeps re-holding until
-    `--timeout-seconds`).
+  - An **operator or outside MCP client** never parks: direct `POST /runs/wait` returns
+    `{ done: false, timedOut: false, ... }` when an unmatched hold ends before `timeoutSeconds`
+    (so direct HTTP callers and outside `hsq task wait` re-hold until `timeoutSeconds`, when the
+    final hold returns `timedOut: true`), whereas the outside MCP `task_wait` wrapper uses a single
+    hold (`singleHold: true`) and returns `{ done: false, timedOut: true, ... }` after the first
+    unmatched hold.
 - **`cezar_*` -> `squawk_*` rename and saved-run codec (P3):** all nine built-in agent tools take
   the `squawk_*` prefix (`squawk_wait`, `squawk_ask`, `squawk_cancel_wait`, `squawk_done`,
   `squawk_preview_serve`, `squawk_preview_stop`, `squawk_schedule_task`, `squawk_scheduled_tasks`,
@@ -216,8 +219,9 @@ gates and completion obligations evaluate directly; both features share `prepare
   both problems.
 - **Write new `'squawk_*'`/`'task_wait'` `via` strings directly to SQLite (P3 Option B):**
   Rejected. `waitRegistrations` is not per-entry salvaged on decode, so direct writes would become
-  a one-way door or require a schema bump. Mapping at `src/runs/task-wait-codec.ts` keeps every slice
-  downgrade-safe.
+  a one-way door or require a schema bump. Mapping at `src/runs/task-wait-codec.ts` keeps saved
+  runs readable across binaries that support the current database schema; a binary for an older
+  schema still rejects a newer database schema before reading wait entries.
 - **One combined `src/features/workers/` folder holding conversations too (P4 Option B):** Rejected.
   ADR 0058 already defines two independent switches (`allowWorkers` and `allowMessaging`), and
   splitting `src/features/workers/` and `src/features/conversations/` lets each load and degrade
