@@ -44,14 +44,21 @@ export function TaskTelemetryPopover({
           data-task-control="usage"
           aria-expanded={open}
           aria-label={`Usage and telemetry for ${model.title}`}
-          className={cn(
-            'inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-muted-foreground tabular-nums transition-colors hover:border-control-border hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-md:min-h-tap max-md:px-2.5',
-            open && 'border-accent-strong bg-accent-strong/10 text-foreground',
-            className,
-          )}
+          // The touch floor (styles/accessibility.css) makes this box 44px tall on touch screens.
+          // The box stays transparent; the inner span draws the 28px pill.
+          className="group/usage inline-flex max-w-full items-center rounded-md font-mono text-xs text-muted-foreground tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <span className="min-w-0 truncate">{model.usageSummary}</span>
-          <ChevronDownIcon className={cn('size-3 shrink-0 opacity-70 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden="true" />
+          <span
+            data-slot="task-usage-pill"
+            className={cn(
+              'inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-md border border-border bg-background px-2 transition-colors group-hover/usage:border-control-border group-hover/usage:bg-muted group-hover/usage:text-foreground',
+              open && 'border-accent-strong bg-accent-strong/10 text-foreground',
+              className,
+            )}
+          >
+            <span className="min-w-0 truncate">{model.usageSummary}</span>
+            <ChevronDownIcon className={cn('size-3 shrink-0 opacity-70 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden="true" />
+          </span>
         </button>
       </PopoverTrigger>
       {open ? (

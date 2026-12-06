@@ -782,12 +782,12 @@ describe('TasksOverview — header', () => {
         run({ id: 'cancelled', status: RUN_STATUS.cancelled, finishedAt: FINISHED }),
       ],
     })
-    // Keyed on the aria-label, not on the tone alone: the marker wears the run's OUTCOME colour
-    // (#617), which is exactly the colour the attention pill's own dot has, so a tone-only
-    // selector would be matching two different signals.
+    // The marker is one neutral mark, not a second dot in the outcome colour: the status dot
+    // already says done, so the row never shows two identical green dots (hearsay-tools/squawk#5028).
     const unreadDot = (id: string) =>
-      tableRow(id)?.querySelector('[data-slot="status-dot"][aria-label="unread"]')
+      tableRow(id)?.querySelector('[data-slot="unread-marker"][aria-label="unread"]')
     expect(unreadDot('unread')).not.toBeNull()
+    expect(unreadDot('unread')!.hasAttribute('data-tone')).toBe(false)
     expect(unreadDot('read')).toBeNull()
     expect(unreadDot('cancelled')).toBeNull()
   })

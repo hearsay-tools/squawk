@@ -106,7 +106,7 @@ export const TASK_COLUMNS = [
     width: '76px',
     icon: 'branch',
   },
-  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '96px', resourceWidth: '70px', icon: 'diff' },
+  { id: 'diff', label: '±', summaryLabel: 'Changes', canFold: true, defaultExpanded: true, align: 'left', width: '84px', resourceWidth: '70px', icon: 'diff' },
   {
     id: 'reference',
     label: 'Ref',
@@ -114,7 +114,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'left',
-    width: '136px',
+    width: '112px',
     resourceWidth: '64px',
     icon: 'reference',
   },
@@ -124,7 +124,7 @@ export const TASK_COLUMNS = [
     canFold: true,
     defaultExpanded: true,
     align: 'right',
-    width: '144px',
+    width: '128px',
     icon: 'usage',
   },
   {

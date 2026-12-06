@@ -10,12 +10,12 @@ import type {
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { runnerDisplayName } from '@/api/runners'
-import { deriveAttention, needsYou, type Attention, type AttentionTone } from '@/lib/attention'
+import { deriveAttention, needsYou, type Attention } from '@/lib/attention'
 import { compactTokens } from '@/lib/format'
 import type { GlobalTask } from '@/lib/global-tasks'
 import { hostProjectHref, hostTaskHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
-import { canBeUnread, isReadDoneItem, isUnread, unreadMarkerTone } from '@/lib/read-state'
+import { canBeUnread, isReadDoneItem, isUnread } from '@/lib/read-state'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import {
@@ -69,7 +69,6 @@ export interface TaskRowModel {
   unread: boolean
   readDone: boolean
   canToggleRead: boolean
-  unreadTone: AttentionTone
   attention: Attention
   status: StatusPresentation
   urgent: boolean
@@ -209,7 +208,6 @@ export function projectRunToTaskModel({
     unread: isUnread(run),
     readDone: isReadDoneItem(run),
     canToggleRead: canBeUnread(run),
-    unreadTone: unreadMarkerTone(run),
     attention,
     status,
     urgent: needsYou(run),

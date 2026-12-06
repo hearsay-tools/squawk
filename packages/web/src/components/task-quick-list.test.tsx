@@ -1255,7 +1255,7 @@ describe('the calmer row (#617)', () => {
     waits: [workerWait({ workerIds: Array.from({ length: workers }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`) })],
   } as Partial<RunRecord>)
 
-  it('marks an unread row in its outcome tone', () => {
+  it('marks an unread row with one neutral mark, not a second outcome-coloured dot', () => {
     renderList({
       runs: [
         run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
@@ -1264,8 +1264,11 @@ describe('the calmer row (#617)', () => {
       onTogglePin: vi.fn(),
     })
     const marker = (id: string) => row(id)?.querySelector('[data-slot="unread-marker"]') as HTMLElement
-    expect(marker('d').getAttribute('data-tone')).toBe('success')
-    expect(marker('f').getAttribute('data-tone')).toBe('danger')
+    for (const id of ['d', 'f']) {
+      expect(marker(id).getAttribute('aria-label')).toBe('unread')
+      expect(marker(id).hasAttribute('data-tone')).toBe(false)
+      expect(marker(id).className).toContain('bg-foreground')
+    }
   })
 
   it('shows the workers glyph for a parent waiting on its workers, with a counted label', () => {
