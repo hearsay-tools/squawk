@@ -279,14 +279,15 @@ describe('task thread', () => {
   it.each([[320, 640], [360, 640], [390, 844], [1280, 900]] as const)('Session activity fits %ipx closed and open without shifting composer or transcript', (width, height) => {
     browser.setViewport(width, height)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
-    browser.waitForFunction(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}') !== null && document.querySelector('[data-slot="composer"]') !== null`)
+    const threadComposer = '[data-route="task-thread"] [data-slot="composer"]'
+    browser.waitForFunction(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}') !== null && document.querySelector('${threadComposer}') !== null && document.querySelector('[data-slot="thread-rows"]') !== null`)
     const boxOf = `((sel) => { const r = document.querySelector(sel)?.getBoundingClientRect(); return r ? { left: Math.round(r.left), width: Math.round(r.width) } : null })`
     const closed = waitForSettledSample<{ overflow: number; triggerHeight: number; composer: { left: number; width: number }; transcript: { left: number; width: number } | null }>(browser, `(() => {
       const trigger = document.querySelector('${SESSION_ACTIVITY_SUMMARY}')
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
         triggerHeight: Math.round(trigger.getBoundingClientRect().height),
-        composer: ${boxOf}('[data-slot="composer"]'),
+        composer: ${boxOf}('${threadComposer}'),
         transcript: ${boxOf}('[data-slot="thread-rows"]'),
       }
     })()`)
@@ -302,7 +303,7 @@ describe('task thread', () => {
       return {
         overflow: document.documentElement.scrollWidth - innerWidth,
         small,
-        composer: ${boxOf}('[data-slot="composer"]'),
+        composer: ${boxOf}('${threadComposer}'),
         transcript: ${boxOf}('[data-slot="thread-rows"]'),
       }
     })()`)

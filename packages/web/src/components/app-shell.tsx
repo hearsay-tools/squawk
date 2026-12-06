@@ -366,7 +366,7 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
   const signal = scope === null ? undefined : (scopedSignal(mobileProjects, scope) ?? undefined)
   return (
     <div
-      data-slot="composer"
+      data-slot="composer-row"
       // On a list screen below `md` the row IS the tab bar's surface, so the inset padding
       // sits under the bar on the bar's own fill. `md:` sheds all of it: the desktop row stays
       // the empty gutter it was.
