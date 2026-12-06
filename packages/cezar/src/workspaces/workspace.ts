@@ -213,6 +213,85 @@ function finalizeReceiptFields(receipt: Receipt, gitDir: string): Receipt {
   return { ...kept, gitDir };
 }
 
+function isSweptRecreateReceipt(receipt: Receipt): boolean {
+  return receipt.rematerializing === true && Boolean(receipt.reclaimedAt) && receipt.branchIdentity === undefined;
+}
+
+async function readBranchIdentity(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+): Promise<NonNullable<Receipt['branchIdentity']>> {
+  const log = await branchLog(repoRoot, workspace);
+  const prefix = log.content.subarray(0, Math.min(4096, log.content.length));
+  return { file: log.file, prefixBytes: prefix.length, prefixHash: hash(prefix) };
+}
+
+async function matchRematerializeReceipt(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  receipt: Receipt | undefined,
+  hasWorktreePath: boolean,
+): Promise<OwnedWorkerWorkspace> {
+  if (!receipt) throw new Error('Owned workspace provisioning receipt missing or mismatched');
+  if (JSON.stringify(receipt.workspace) === JSON.stringify(workspace)) return workspace;
+  // A swept-branch rematerialize updates `baselineSha` on the private receipt before `store.updateRun`
+  // persists the new baseline. Allow a baselineSha-only transition only while that swept recreate is
+  // in progress or has just completed with the checkout on disk.
+  const baselineTransition =
+    isSweptRecreateReceipt(receipt) ||
+    (!receipt.reclaimedAt && !receipt.rematerializing && hasWorktreePath);
+  if (!baselineTransition) throw new Error('Owned workspace provisioning receipt missing or mismatched');
+  const sameIdentity = JSON.stringify({ ...receipt.workspace, baselineSha: workspace.baselineSha }) === JSON.stringify(workspace);
+  if (!sameIdentity) throw new Error('Owned workspace provisioning receipt missing or mismatched');
+  return validateIntent(repoRoot, receipt.workspace);
+}
+
+async function verifyCrashInterruptedBranch(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  receipt: Receipt,
+  mutationGit: WorktreeGit,
+): Promise<Receipt['branchIdentity']> {
+  if (!isSweptRecreateReceipt(receipt)) {
+    await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+    return receipt.branchIdentity;
+  }
+  const branch = await readBranchRefEntry(repoRoot, workspace.branch, mutationGit);
+  if (!branch.ok) throw new Error('Cannot verify owned workspace branch');
+  if (!branch.entry) throw new Error('Owned workspace branch is missing');
+  if (branch.entry[1]) throw new Error('Owned workspace branch is a symbolic ref');
+  if (branch.entry[2] !== workspace.baselineSha) throw new Error('Branch ownership changed');
+  return readBranchIdentity(repoRoot, workspace);
+}
+
+async function assertRegisteredRematerializeBranch(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  mutationGit: WorktreeGit,
+): Promise<void> {
+  const listed = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
+  if (!listed.ok) throw new Error('Cannot verify existing worktree registrations');
+  if (registeredBranchFor(worktreeEntries(listed.stdout), workspace.path) !== `refs/heads/${workspace.branch}`) {
+    throw new Error('Owned workspace path already exists');
+  }
+}
+
+async function verifyCompletedCrashCheckout(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  receipt: Receipt,
+  mutationGit: WorktreeGit,
+  baselineChanged: boolean,
+): Promise<void> {
+  if (await liveGitDir(repoRoot, workspace) !== receipt.gitDir ||
+      await readIdentityFile(join(receipt.gitDir, 'cezar-owned-resource'), 36, false) !== workspace.resourceId) {
+    throw new Error('Owned workspace path already exists');
+  }
+  if (!baselineChanged) return;
+  await assertRegisteredRematerializeBranch(repoRoot, workspace, mutationGit);
+  await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+}
+
 async function finishCrashInterruptedRematerialize(
   repoRoot: string,
   workspace: OwnedWorkerWorkspace,
@@ -220,23 +299,18 @@ async function finishCrashInterruptedRematerialize(
   receiptPath: string,
   mutationGit: WorktreeGit,
   assertCurrent?: () => void,
+  baselineChanged = false,
 ): Promise<void> {
   if (!receipt.reclaimedAt && !receipt.rematerializing) {
-    // Crash occurred after atomic receipt replace and before run.worktreeReclaimedAt was cleared.
-    if (await liveGitDir(repoRoot, workspace) !== receipt.gitDir ||
-        await readIdentityFile(join(receipt.gitDir, 'cezar-owned-resource'), 36, false) !== workspace.resourceId) {
-      throw new Error('Owned workspace path already exists');
-    }
+    // Crash occurred after atomic receipt replace and before store.updateRun cleared worktreeReclaimedAt
+    // (or persisted the swept baselineSha).
+    await verifyCompletedCrashCheckout(repoRoot, workspace, receipt, mutationGit, baselineChanged);
     return;
   }
   // Never adopt a checkout recreated outside an in-progress Squawk rematerialize transaction.
   if (!receipt.rematerializing) throw new Error('Owned workspace path already exists');
-  const listed = await mutationGit(repoRoot, ['worktree', 'list', '--porcelain', '-z'], 30_000);
-  if (!listed.ok) throw new Error('Cannot verify existing worktree registrations');
-  if (registeredBranchFor(worktreeEntries(listed.stdout), workspace.path) !== `refs/heads/${workspace.branch}`) {
-    throw new Error('Owned workspace path already exists');
-  }
-  await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+  await assertRegisteredRematerializeBranch(repoRoot, workspace, mutationGit);
+  const branchIdentity = await verifyCrashInterruptedBranch(repoRoot, workspace, receipt, mutationGit);
   if (await uncommittedFiles(workspace.path) > 0) throw new Error('Owned workspace path has uncommitted changes');
   const gitDir = await liveGitDir(repoRoot, workspace);
   const markerPath = join(gitDir, 'cezar-owned-resource');
@@ -247,7 +321,22 @@ async function finishCrashInterruptedRematerialize(
   } else {
     await writeIdentityFile(markerPath, workspace.resourceId, false);
   }
-  await replaceIdentityFile(receiptPath, JSON.stringify(finalizeReceiptFields(receipt, gitDir)), assertCurrent);
+  const nextReceipt = finalizeReceiptFields(
+    branchIdentity ? { ...receipt, branchIdentity } : receipt,
+    gitDir,
+  );
+  await replaceIdentityFile(receiptPath, JSON.stringify(nextReceipt), assertCurrent);
+}
+
+async function inspectSweptRecreateBranchAbsent(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  mutationGit: WorktreeGit,
+): Promise<'missing'> {
+  const branch = await readBranchRefEntry(repoRoot, workspace.branch, mutationGit);
+  if (!branch.ok) throw new Error('Cannot verify owned workspace branch');
+  if (branch.entry) throw new Error('Branch ownership changed');
+  return 'missing';
 }
 
 async function readBranchRefEntry(
@@ -347,7 +436,15 @@ async function rematerializeSweptCheckout(
   if (!reflog.ok) throw new Error(`Owned workspace reflog unavailable: ${reflog.reason}`);
   const baselineSha = await resolveRematerializeBaseSha(repoRoot, baseBranch, mutationGit);
   const nextWorkspace: OwnedWorkerWorkspace = { ...workspace, baselineSha };
-  await replaceIdentityFile(receiptPath, JSON.stringify({ ...baseReceipt, rematerializing: true }), assertCurrent);
+  const { branchIdentity: _oldBranchIdentity, ...recreatingBase } = baseReceipt;
+  const rollbackReceipt: Receipt = baseReceipt.branchIdentity ? baseReceipt : { ...baseReceipt, rematerializing: true };
+  // Record the new baseline and drop the old branchIdentity while rematerializing: true is set,
+  // so crash recovery after `worktree add -b` recognizes the new branch generation safely.
+  await replaceIdentityFile(receiptPath, JSON.stringify({
+    ...recreatingBase,
+    workspace: nextWorkspace,
+    rematerializing: true,
+  }), assertCurrent);
   let reserved = false;
   let rollbackAllowed = false;
   let deleteBranchOnRollback = true;
@@ -366,23 +463,18 @@ async function rematerializeSweptCheckout(
       if (/already exists/i.test(created.stderr)) deleteBranchOnRollback = false;
       throw new Error(`Owned workspace rematerialize failed: ${created.stderr.trim() || 'git worktree add failed'}`);
     }
-    const log = await branchLog(repoRoot, nextWorkspace);
-    const prefix = log.content.subarray(0, Math.min(4096, log.content.length));
+    const branchIdentity = await readBranchIdentity(repoRoot, nextWorkspace);
     const gitDir = await liveGitDir(repoRoot, nextWorkspace);
     await writeIdentityFile(join(gitDir, 'cezar-owned-resource'), nextWorkspace.resourceId, false);
-    const freshReceipt: Receipt = {
-      workspace: nextWorkspace,
-      gitDir,
-      branchIdentity: { file: log.file, prefixBytes: prefix.length, prefixHash: hash(prefix) },
-    };
+    const freshReceipt: Receipt = { workspace: nextWorkspace, gitDir, branchIdentity };
     await replaceIdentityFile(receiptPath, JSON.stringify(freshReceipt), assertCurrent);
     return nextWorkspace;
   } catch (error) {
     if (!reserved) {
-      await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
+      await replaceIdentityFile(receiptPath, JSON.stringify(rollbackReceipt)).catch(() => undefined);
     } else if (rollbackAllowed) {
       const rolledBack = await rollBackRecreatedWorktree(repoRoot, nextWorkspace, baselineSha, deleteBranchOnRollback, mutationGit).catch(() => false);
-      if (rolledBack) await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
+      if (rolledBack) await replaceIdentityFile(receiptPath, JSON.stringify(rollbackReceipt)).catch(() => undefined);
     }
     throw error;
   }
@@ -446,21 +538,27 @@ export async function rematerializeOwnedWorkspace(
     const receiptPath = await receiptLocation(repoRoot, workspace);
     if (await exists(receiptPath.replace(/\.json$/, '.cleanup.json'))) throw new Error('Owned workspace cleanup checkpoint already exists');
     const receipt = await readReceipt(receiptPath);
-    if (!receipt || JSON.stringify(receipt.workspace) !== JSON.stringify(workspace)) throw new Error('Owned workspace provisioning receipt missing or mismatched');
-    if (await exists(workspace.path)) {
-      await finishCrashInterruptedRematerialize(repoRoot, workspace, receipt, receiptPath, mutationGit, assertCurrent);
-      return workspace;
+    const hasWorktreePath = await exists(workspace.path);
+    const targetWorkspace = await matchRematerializeReceipt(repoRoot, workspace, receipt, hasWorktreePath);
+    if (hasWorktreePath) {
+      await finishCrashInterruptedRematerialize(
+        repoRoot, targetWorkspace, receipt!, receiptPath, mutationGit, assertCurrent,
+        targetWorkspace.baselineSha !== workspace.baselineSha,
+      );
+      return targetWorkspace;
     }
-    await assertRematerializeSlotFree(repoRoot, workspace, mutationGit);
-    const branchState = await inspectRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+    await assertRematerializeSlotFree(repoRoot, targetWorkspace, mutationGit);
+    const branchState = isSweptRecreateReceipt(receipt!)
+      ? await inspectSweptRecreateBranchAbsent(repoRoot, targetWorkspace, mutationGit)
+      : await inspectRematerializeBranch(repoRoot, targetWorkspace, receipt!, mutationGit);
     assertCurrent?.();
-    const { rematerializing: _prevRemat, ...baseReceipt } = receipt;
+    const { rematerializing: _prevRemat, ...baseReceipt } = receipt!;
     if (branchState === 'missing') {
-      if (!receipt.reclaimedAt) throw new Error('Owned workspace branch is missing');
-      return rematerializeSweptCheckout(repoRoot, workspace, run.baseBranch, baseReceipt, receiptPath, mutationGit, assertCurrent);
+      if (!receipt!.reclaimedAt) throw new Error('Owned workspace branch is missing');
+      return rematerializeSweptCheckout(repoRoot, targetWorkspace, run.baseBranch, baseReceipt, receiptPath, mutationGit, assertCurrent);
     }
-    await rematerializeFreshCheckout(repoRoot, workspace, baseReceipt, receiptPath, mutationGit, assertCurrent);
-    return workspace;
+    await rematerializeFreshCheckout(repoRoot, targetWorkspace, baseReceipt, receiptPath, mutationGit, assertCurrent);
+    return targetWorkspace;
   }, { label: { operation: 'task-worktree-rematerialize', owner: run.id } });
 }
 
