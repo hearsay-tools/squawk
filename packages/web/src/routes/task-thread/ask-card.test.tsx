@@ -928,6 +928,25 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(document.querySelector('[data-slot="ask-resume-hint"]')?.textContent).toBe('Reopens the closed session.')
   })
 
+  it('keeps Back and Next on the phone footer\'s own step row at every step', () => {
+    renderFoldable(twoQuestionAsk)
+    const nav = () => document.querySelector('[data-slot="ask-step-nav"]')!
+    const labels = (root: Element | null) => [...(root?.querySelectorAll('button') ?? [])].map((button) => button.textContent?.trim())
+    expect(labels(nav())).toEqual(['Next'])
+    expect(nav().querySelector('[data-slot="ask-progress-dots"]')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    expect(labels(nav())).toEqual(['Back', 'Send answer'])
+    // The comment and the run controls never share the step row.
+    expect(labels(document.querySelector('[data-slot="ask-secondary-actions"]'))).toContain('+ Comment')
+    expect(nav().contains(document.querySelector('[data-slot="ask-secondary-actions"]'))).toBe(false)
+    // Fully answered and back on an earlier step: the step row keeps one action, and Send moves below.
+    fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
+    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    expect(labels(nav())).toEqual(['Next'])
+    expect(labels(document.querySelector('[data-slot="ask-secondary-actions"]'))).toContain('Send answer')
+  })
+
   it('supports folding in the desktop header when compact is explicitly false', () => {
     function DesktopFoldHost() {
       const [folded, setFolded] = useState(false)
