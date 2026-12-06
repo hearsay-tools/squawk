@@ -22,8 +22,9 @@ export function UnreadMark({ className }: { className?: string | undefined }) {
   )
 }
 
-/** One button of the action group: a 20px target that takes its own fill under the pointer. */
-const ROW_ACTION_CLASS = 'size-5 rounded-[5px] hover:bg-muted'
+/** One button of the action group: an 18px by 20px target that takes its own fill under the
+ *  pointer. Narrow on purpose: every pixel here comes out of the meta line's references. */
+const ROW_ACTION_CLASS = 'h-5 w-[18px] rounded-[5px] hover:bg-muted'
 
 /** An action the row does not carry yet (pin an unpinned task, archive) is quiet until the
  *  pointer or keyboard focus is in the row. It is never hidden: the control can be found

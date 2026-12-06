@@ -517,7 +517,7 @@ function RunRow({
           />
           {/* Line 2: the meta line, then what trails it. Where a pointer can hover that is the
               reference overflow and the action group; elsewhere both sit in the row's 44px slot. */}
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1">
             <RunRowMetaLine
               run={run}
               meta={meta}
