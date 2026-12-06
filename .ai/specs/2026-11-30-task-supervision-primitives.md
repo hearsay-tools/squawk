@@ -1,5 +1,5 @@
 # Task supervision: the core primitives behind workers
-Status: active
+Status: done
 
 Track: task supervision of [the plugin core roadmap](2026-11-18-plugin-core-roadmap.md#track-task-supervision).
 Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
@@ -7,6 +7,7 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) and the
 [orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
+Recorded in [ADR 0078](../../docs/adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) (amending ADR 0058).
 Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627. E3: hearsay-tools/squawk#4702. E4: hearsay-tools/squawk#4760. E5: hearsay-tools/squawk#4774. E6: hearsay-tools/squawk#4804.
 Baseline: `main` at `b546e98c4` (2026-11-30). The owner approved the direction on 2026-11-30
 (task `78ea27fd`). Paths are under `packages/cezar/src/` unless noted.
@@ -371,10 +372,10 @@ column is under `delegation/` unless it has a folder.
 | --- | --- | --- | --- |
 | E1, hearsay-tools/squawk#4590 | Done. Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
 | E2, hearsay-tools/squawk#4627 ([spec](2026-12-01-task-results.md)) | Done. A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
-| E3, hearsay-tools/squawk#4702 ([spec](2026-12-02-task-waits.md)) | Approved. The execution-ended and attention facts; one wait on tasks with one match function; `task wait` and `task_wait` held by the server | 3: `wait.ts` 1, `conversations.ts` 2 (from `run-settlement.ts` and `wake-admission.ts`) | Both ends; Transitions out; Resume cases |
+| E3, hearsay-tools/squawk#4702 ([spec](2026-12-02-task-waits.md)) | Done. The execution-ended and attention facts; one wait on tasks with one match function; `task wait` and `task_wait` held by the server | 3: `wait.ts` 1, `conversations.ts` 2 (from `run-settlement.ts` and `wake-admission.ts`) | Both ends; Transitions out; Resume cases |
 | E4, hearsay-tools/squawk#4760 ([spec](2026-12-03-task-workspaces.md)) | Done. Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |
 | E5, hearsay-tools/squawk#4774 ([spec](2026-12-03-task-supervisor.md)) | Done. Top-level `supervisorRunId` on records; pinned launch settings and session credentials in core; core done gate and `CompletionObligationRegistry`; relation-based question routing (`hsq worker answer`) and lifecycle park/hold notices; `delegation/conversation-reconciler.ts` behind core `FamilyReconcileParticipant` (`41 -> 17` total baseline, `24 -> 0` `delegation/`, no schema bump by E5; main is at `17` because of hearsay-tools/squawk#4879) | 24: `execution-identity.ts` 10, `provision.ts` 4, `conversations.ts` 4, `questions.ts` 2, `execution-settings.ts` 1, `effort.ts` 1, `readiness.ts` 1, `park-notice.ts` 1 | Both ends; Transitions out; Resume cases |
-| E6 | A task as an actor of the task API; `features/workers/` and `features/conversations/`; the acceptance with both folders absent and present; the ADR | Any entry left; `cez/bundled-feature-import` at zero | Both ends; Removed rule text |
+| E6, hearsay-tools/squawk#4804 ([spec](2026-12-03-task-actors.md)) | Done. Task actors on the one `/runs*` task API (`core/task-actor-policy.ts`, `core/session-controller.ts`); inside-task `hsq task` credential binding and `remove`; `cezar_*` -> `squawk_*` rename with saved-run codec (no E6 schema bump; `main` is at schema `17` due to unrelated hearsay-tools/squawk#4879, confirmed for S7); shared `task_*` MCP surface with credential-decided `task_wait` parking; `features/workers/` and `features/conversations/` as bundled features with `delegation/` deleted; cockpit capability gating; [ADR 0078](../../docs/adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) amending ADR 0058 | 0 left (`17` non-worker / `0` `delegation/` or `worker-scope/` entries); `cez/bundled-feature-import` at zero | Both ends; Removed rule text |
 
 E2, E3 and E4 each give the operator's surfaces an ability and are useful with no later epic.
 E5 needs the facts of E3 and the removal of E4. E6 needs all of them.

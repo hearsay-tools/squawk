@@ -1,30 +1,46 @@
 # Gate Cezar workers and task messaging per task
 
-`CEZ_DELEGATION=1` was one process-wide switch for three things: the private loopback listener,
-`cez message` between tasks, and every root task's authority to spawn and resume Cezar workers
-(hearsay-tools/cezarion#2784). A user could not turn workers on from the cockpit, or keep them
-off for one task while another used them.
+> **Amended by [ADR 0078](0078-supervise-tasks-through-the-task-api-and-bundled-features.md):**
+> the separate `/api/v1/delegation` worker stack, ledger-routed worker questions, and `cez worker`
+> / `cez message` as the sole task-supervision API are superseded. Task supervision now runs
+> through the unified `/runs*` task API, shared `task_*` MCP tools, and `hsq task`, with
+> `features/workers/` and `features/conversations/` loaded as bundled feature plugins (and a thin
+> `hsq worker` CLI over `/runs*`). The per-task default-on switches (now gated on their bundled
+> features and hidden in the cockpit when absent), flat family, grants-as-data, worker survival
+> across parent failure, shared workspaces, verified destroy, and cooperative supervision below
+> remain in effect.
 
-Each task now carries two settings on its run record: `allowWorkers` ("Allow cezar workers") and
+`CEZ_DELEGATION=1` was one process-wide switch for the private loopback listener, task messaging,
+and every root task's authority to start and resume supervised tasks (hearsay-tools/cezarion#2784).
+A user could not turn workers on from the cockpit, or keep them off for one task while another
+used them.
+
+Each task now carries two settings on its run record: `allowWorkers` ("Allow Squawk workers") and
 `allowMessaging` ("Allow task messaging"). Both are on by default. A new task stores the explicit
-value; a record without the field reads as on. The listener always starts, and `CEZ_DELEGATION`
-has no effect.
+value; a record without the field reads as on. The core loopback listener always starts, and
+`CEZ_DELEGATION` has no effect. Each switch requires its bundled feature (`features/workers/` or
+`features/conversations/`); when a feature is absent, the cockpit hides its switch while keeping
+saved values intact on disk ([ADR 0078](0078-supervise-tasks-through-the-task-api-and-bundled-features.md)).
 
-The delegation service reads the settings on every call, so a change applies at once through a
-session's existing credential:
+The task-actor policy (`core/task-actor-policy.ts`) and conversations service read the settings on
+every call, so a change applies at once through a session's existing credential:
 
-- Workers off refuses new `spawn`, `--resume` of a settled worker and model/runner discovery. The
-  serial queue reads the setting again just before acceptance, so a spawn that waited is refused
-  too. A replayed request ID still returns its receipt. The task keeps listing, messaging,
-  waiting on, inspecting, collecting, stopping and destroying the workers it owns.
+- Workers off refuses new task-actor starts (`POST /runs`, `task_start`, `hsq worker spawn`),
+  resumes of settled tasks (`POST /runs/:id/continue`, `task_send` with `resume: true`,
+  `hsq worker resume`), and host model/runner discovery (`POST /discover`). The serial queue reads
+  the setting again just before acceptance, so a start that waited is refused too. A replayed
+  request ID still returns its receipt. The task keeps listing, messaging, waiting on, inspecting,
+  collecting, stopping and removing the supervised tasks it owns.
 - Messaging off refuses new peer sends, peer discovery and new peer waits from the task, and sends
   to it are recorded as not delivered. A reply to a request accepted earlier passes in both
-  directions. Messages between a task and its own workers are never gated by either setting.
+  directions. Messages between a task and its own supervised tasks are never gated by either
+  setting.
 - A root session with both off, no worker receipt (a deleted worker's receipt counts, so its
-  retained result stays collectable) and no open peer request gets the endpoint but no credential, so
-  `cez discover` refuses rather than reach the cockpit; worker sessions and roots with owned
-  workers keep theirs. The session keeps the governed-session cross-session controls, whose
-  reach is runner-specific (`AGENT_PROTOCOL.md` D1); this path does not widen or narrow them.
+  retained result stays collectable) and no open peer request gets the endpoint (`DELEGATION_URL`)
+  but no credential (`DELEGATION_TOKEN`), so `hsq discover` and inside-task `hsq task` refuse
+  rather than reach the cockpit; worker sessions and roots with owned workers keep theirs. The
+  session keeps the governed-session cross-session controls, whose reach is runner-specific; this
+  path does not widen or narrow them.
 
 Every task becomes a root at its first provisioned session. Rules that protect a family, such
 as holding Finish or the agent's done while the parent's question is pending, apply only to a root

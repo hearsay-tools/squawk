@@ -14,7 +14,13 @@ records the launch slot and bundled feature plugins; [ADR 0073](adr/0073-add-ser
 records the server slots (`registerHttpRoute` bundles, `registerServerHook`, `registerCapability`),
 typed client composition, and `automations` as a bundled feature;
 [ADR 0074](adr/0074-put-the-git-forge-behind-the-plugin-api.md) records the forge registry
-(`registerForge`) and GitHub as a bundled forge.
+(`registerForge`) and GitHub as a bundled forge;
+[ADR 0075](adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md) records
+the core task file store, live WebSocket topics (`registerLiveTopic`), and bundled `reports` and
+`webhooks`; and
+[ADR 0078](adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) records task
+supervision over `/runs*`, the shared `task_*` / `squawk_*` tool surfaces, and bundled `workers`
+and `conversations`.
 
 ## Trust: a plugin runs as Squawk
 
@@ -62,8 +68,10 @@ export default function setup(api) {
 The fields of each registration are in the types that `@hearsay-tools/squawk/plugin` exports
 (`packages/cezar/src/plugin/index.ts`). The API object has `registerRunner`,
 `registerAgentTool`, `registerWaitKind`, `registerStepKind`, `registerCliCommand`,
-`registerHttpRoute`, `registerServerHook`, `registerCapability`, `registerRemovalSlots`,
-`registerLaunchPart`, `registerForge` and `onRunLifecycle`. The setup function may be `async`.
+`registerHttpRoute`, `registerLiveTopic`, `registerServerHook`, `registerCapability`,
+`registerForge`, `registerRemovalSlots`, `registerLaunchPart`, `registerCompletionObligation`,
+`registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
+`registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
 A plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
 `/runtime`, `/model-settings`, `/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to its own running

@@ -1,10 +1,10 @@
 # E6 — Tasks as actors of the task API, bundled workers and conversations features, and ADR 0078
-Status: active
+Status: done
 
-- **Epic:** E6 (hearsay-tools/squawk#4804) of [the task supervision track](2026-11-30-task-supervision-primitives.md), under hearsay-tools/squawk#4589. Approved by the owner on 2026-12-03 (P1, P3 to P6 as proposed; P2 revised: the credential decides whether `task_wait` parks).
-- **Builds on:** E1 (hearsay-tools/squawk#4590, done); E2 ([task results](2026-12-01-task-results.md), hearsay-tools/squawk#4627, done); E3 ([task waits](2026-12-02-task-waits.md), hearsay-tools/squawk#4702, done); E4 ([task workspaces](2026-12-03-task-workspaces.md), hearsay-tools/squawk#4760, active: S1 and S2 merged, S3–S6 open); E5 ([task supervisor](2026-12-03-task-supervisor.md), hearsay-tools/squawk#4774, approved, starts after E4 S5). **E6 starts after E5 (hearsay-tools/squawk#4774) merges.**
+- **Epic:** E6 (hearsay-tools/squawk#4804) of [the task supervision track](2026-11-30-task-supervision-primitives.md), under hearsay-tools/squawk#4589. Approved by the owner on 2026-12-03 (P1, P3 to P6 as proposed; P2 revised: the credential decides whether `task_wait` parks). Completed across S1–S7 (S1 PR hearsay-tools/squawk#4925, S2 PR hearsay-tools/squawk#4942, S3 PR hearsay-tools/squawk#4949, S4 PR hearsay-tools/squawk#4955, S5 PR hearsay-tools/squawk#4972, S6 PR hearsay-tools/squawk#4982, and S7 PR hearsay-tools/squawk#4993 for issue hearsay-tools/squawk#4811). Note on schema version: E5 and E6 added zero schema bump (keeping P3 Option A); `RUN_DATABASE_SCHEMA_VERSION` is `17` on `main` solely due to unrelated hearsay-tools/squawk#4879 (confirmed as a binding constraint for S7).
+- **Builds on:** E1 (hearsay-tools/squawk#4590, done); E2 ([task results](2026-12-01-task-results.md), hearsay-tools/squawk#4627, done); E3 ([task waits](2026-12-02-task-waits.md), hearsay-tools/squawk#4702, done); E4 ([task workspaces](2026-12-03-task-workspaces.md), hearsay-tools/squawk#4760, done); E5 ([task supervisor](2026-12-03-task-supervisor.md), hearsay-tools/squawk#4774, done).
 - **Coordinates with:** multi-host epic hearsay-tools/squawk#4536 (S1–S6 merged on `main`; E6 cockpit work no longer waits on it) and cockpit epic hearsay-tools/squawk#4693 (open slices: hearsay-tools/squawk#4712, hearsay-tools/squawk#4713, hearsay-tools/squawk#4714, hearsay-tools/squawk#4729 in PR hearsay-tools/squawk#4788, hearsay-tools/squawk#4744).
-- **ADRs:** [0046](../../docs/adr/0046-guard-local-http-and-websocket-authority.md), [0055](../../docs/adr/0055-grant-remote-settings-administration-from-the-host.md), [0058](../../docs/adr/0058-task-workers.md), [0065](../../docs/adr/0065-define-the-core-by-a-layer-map.md), [0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md), [0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md), [0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md), [0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md), [0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md), [0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md), and new **ADR 0078**.
+- **ADRs:** [0046](../../docs/adr/0046-guard-local-http-and-websocket-authority.md), [0055](../../docs/adr/0055-grant-remote-settings-administration-from-the-host.md), [0058](../../docs/adr/0058-task-workers.md), [0065](../../docs/adr/0065-define-the-core-by-a-layer-map.md), [0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md), [0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md), [0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md), [0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md), [0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md), [0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md), and [0078](../../docs/adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) (amending ADR 0058).
 - **Baseline:** verified on `origin/main` at `6c36ddb74` (2026-12-03, after E4 S2 PR hearsay-tools/squawk#4787 merged; initial sweep and Rule-5 counts measured at `5cd550ed1`).
 - Paths are under `packages/cezar/src/` unless noted.
 
@@ -135,6 +135,37 @@ Measured at `5cd550ed1` (2026-12-03) via `squeal status <path> --wait 60000 --js
 | `packages/cezar/src/features/jobs/command.ts` (folder floor) | 166 | 48 | 118 | `true` |
 
 Reduction targets apply only to files moving into `features/workers/` and `features/conversations/` above the `48`-unit folder floor (`routes.ts`, `service.ts`, `cli.ts`, `policy.ts`, `provision.ts`, `conversations.ts`, `request-wait-kind.ts`).
+
+### 6. After Squeal Rule-5 selection counts (E6 close-out)
+
+Measured on `main` at `b85fc16e2` (2026-12-06, after E6 S1–S6 merged; S7 edits docs, ADRs, and specs only) via `squeal status <path> --wait 60000 --json` (`.selection.testFiles.length`, split by `project === 'e2e'` vs non-e2e, and `.selection.complete`; all 24 rows `complete: true`; each after total includes `124` browser E2E specs vs `118` at `5cd550ed1`). Moved routes, service, CLIs, ledger, and request-wait modules (`delegation/{routes,service,cli,conversations,request-wait-kind}.ts` -> `features/{workers,conversations}/`) dropped `−38%` to `−80%` in unit-test selection; the `delegation/provision.ts` splits dropped `−9%` to `−17%` on `features/workers/` and grew `+4` / `+13` on `features/conversations/` versus the pre-E5 `5cd550ed1` baseline (down from `444` unit tests after E5); and core shared API/policy files (`task-cli/operations.ts`, `server/runs-routes.ts`, `core/task-actor-policy.ts`) grew because session `task_*` tools and task-actor routes now share the unified `/runs*` stack.
+
+| File (`5cd550ed1` -> `b85fc16e2`) | Baseline total (`5cd550ed1`) | Baseline unit | After total (`b85fc16e2`) | After unit (non-e2e) | Unit delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `delegation/routes.ts` -> `features/conversations/routes.ts` (S5; worker routes retired onto `/runs*`) | 385 | 267 | 252 | 128 | −139 (−52%) | `true` |
+| `delegation/service.ts` -> `features/conversations/service.ts` (S5; worker endpoints retired onto `/runs*`) | 573 | 455 | 252 | 128 | −327 (−72%) | `true` |
+| `delegation/cli.ts` -> `features/workers/cli.ts` (S5 split) | 300 | 182 | 215 | 91 | −91 (−50%) | `true` |
+| `delegation/cli.ts` -> `features/conversations/cli.ts` (S5 split) | 300 | 182 | 237 | 113 | −69 (−38%) | `true` |
+| `delegation/policy.ts` -> deleted in S5 (replaced by core `core/task-actor-policy.ts`) | 579 | 461 | 609 | 485 | +24 (moved to core) | `true` |
+| `delegation/provision.ts` -> `features/workers/index.ts` (S5 split) | 241 | 123 | 236 | 112 | −11 (−9%) | `true` |
+| `delegation/provision.ts` -> `features/workers/task-spawn.ts` (S5 split) | 241 | 123 | 231 | 107 | −16 (−13%) | `true` |
+| `delegation/provision.ts` -> `features/workers/launch-part.ts` (S5 split) | 241 | 123 | 226 | 102 | −21 (−17%) | `true` |
+| `delegation/provision.ts` -> `features/conversations/index.ts` (S5 split) | 241 | 123 | 260 | 136 | +13 | `true` |
+| `delegation/provision.ts` -> `features/conversations/launch-part.ts` (S5 split) | 241 | 123 | 251 | 127 | +4 | `true` |
+| `delegation/provision.ts` -> `core/session-controller.ts` (S1/S5 controller moved to core) | 241 | 123 | 448 | 324 | +201 (moved to core) | `true` |
+| `delegation/conversations.ts` -> `features/conversations/conversations.ts` (S5) | 753 | 635 | 267 | 143 | −492 (−77%) | `true` |
+| `delegation/request-wait-kind.ts` -> `features/conversations/request-wait-kind.ts` (S5) | 764 | 646 | 255 | 131 | −515 (−80%) | `true` |
+| `runs/task-rights.ts` | 954 | 836 | 977 | 853 | +17 | `true` |
+| `task-cli/operations.ts` | 229 | 111 | 409 | 285 | +174 | `true` |
+| `task-cli/cli.ts` | 228 | 110 | 360 | 236 | +126 | `true` |
+| `task-cli/task-tools.ts` | — | — | 388 | 264 | new (S4) | `true` |
+| `features/mcp/tools.ts` | 155 | 37 | 163 | 39 | +2 | `true` |
+| `features/mcp/http.ts` | 152 | 34 | 159 | 35 | +1 | `true` |
+| `ci-wait/tool-catalog.ts` | 723 | 605 | 745 | 621 | +16 | `true` |
+| `ci-wait/controller.ts` | 559 | 441 | 576 | 452 | +11 | `true` |
+| `server/runs-routes.ts` | 298 | 180 | 578 | 454 | +274 | `true` |
+| `server/server.ts` | 305 | 187 | 316 | 192 | +5 | `true` |
+| `features/jobs/command.ts` (folder floor) | 166 | 48 | 173 | 49 | +1 | `true` |
 
 ---
 
@@ -299,6 +330,8 @@ Recorded on 2026-12-03. The owner accepted Option A for P1, P3, P4, P5 and P6, a
 | **Operator (cockpit / host `hsq task`)** | Starts top-level task (`supervisorRunId` absent) behind ADR 0046 / ADR 0055, even with `features/workers/` absent. | Bounded `POST /runs/wait` (`hsq task wait`, `start --wait`). | Reads any task; cockpit renders live or stored diff. | Sends human input, answers pending ask, or resumes (`--resume`). | Calls `DELETE /runs/:id` (`hsq task remove`, cockpit Delete) with `discardWork: true` default and `teardownWarning` toast. |
 
 ### 2. Removed rule text
+
+> Close-out note (2026-12-06, S7 PR hearsay-tools/squawk#4993): `docs/areas/*.md` and `docs/sdlc/regression-proof.md` were deleted on `main` in hearsay-tools/squawk#4917 (which also pruned `AGENTS.md` and `AGENT_PROTOCOL.md`), so those rows are superseded by deletion rather than moved to updated `docs/areas/` files. All surviving live docs (`docs/adr/0058-task-workers.md`, `docs/workers.md`, `docs/waits.md`, `docs/plugins.md`, `docs/configuration.md`, `docs/runners/antigravity-wire.md`, `docs/sdlc/{ci,friction}.md`, `.ai/skills/**`, and the specs/roadmap) were updated across S3–S7.
 
 | Document and paragraph | Disposition |
 | --- | --- |
