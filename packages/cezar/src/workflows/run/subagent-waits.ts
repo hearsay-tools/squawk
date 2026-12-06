@@ -80,6 +80,13 @@ export function backgroundChildEvent(event: UiEvent): ChildEvent | undefined {
   return { id: item.id, status, background: item.background === true };
 }
 
+/** Whether a child event concerns a running child: a new background item, a tracked child that
+ *  runs, or an ended background child the runner reports running again. */
+function isLiveChildEvent(known: BackgroundChild | undefined, child: ChildEvent): boolean {
+  if (!known) return child.background;
+  return known.status === 'running' || (child.status === 'running' && child.background);
+}
+
 /** The live children of the session the run holds now. */
 export function liveSubagents(state: ActiveRun): number {
   let live = 0;
@@ -99,19 +106,22 @@ export class SubagentWaits {
 
   /**
    * One UI event of the run's session. A background root task item is tracked from its first event;
-   * a later event of a tracked item updates its status, and a terminal one is final, so a duplicate
-   * or late end changes nothing. A change while the subagent wait is open is saved in it and moves
-   * its deadline; once no child runs, a parked run waits out the grace. Any event of a running child,
-   * its progress included, moves a native ask's hold deadline.
+   * a later event of a tracked item updates its status. An end is final, so a duplicate or late end
+   * changes nothing, unless the runner reports the child running again in this session: Claude
+   * resumes an ended background agent when the parent sends it a message. A change while the
+   * subagent wait is open is saved in it and moves its deadline; once no child runs, a parked run
+   * waits out the grace. Any event of a running child, its progress included, moves a native ask's
+   * hold deadline.
    */
   trackEvent(runId: string, state: ActiveRun, event: UiEvent): void {
     const child = backgroundChildEvent(event);
     if (!child) return;
     const known = state.children.backgroundChildren.get(child.id);
-    if (!known && !child.background) return;
-    if ((!known || known.status === 'running') && this.timers.has('subagent-ask-hold', runId)) this.boundNativeAskHold(runId, state);
-    if (known && (known.status !== 'running' || known.status === child.status)) return;
-    observeBackgroundChild(state.children, child.id, { session: known ? known.session : state.liveSession.session, status: child.status });
+    if (!isLiveChildEvent(known, child)) return;
+    if (this.timers.has('subagent-ask-hold', runId)) this.boundNativeAskHold(runId, state);
+    if (known && known.status === child.status) return;
+    // A resumed child runs in the session that resumed it.
+    observeBackgroundChild(state.children, child.id, { session: known?.status === 'running' ? known.session : state.liveSession.session, status: child.status });
     // A child that runs again voids the grace: the next time none runs, a full grace starts.
     const live = liveSubagents(state);
     if (live) this.clearGrace(runId);
