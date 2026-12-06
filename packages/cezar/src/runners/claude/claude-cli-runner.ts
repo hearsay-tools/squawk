@@ -23,10 +23,9 @@ import {
   claudeTurnStarted,
   createClaudeUiState,
   mapClaudeMessage,
-  stringifyToolResultContent,
-  toolResultImageBlocks,
   type ClaudeUiMapping,
 } from './claude-ui-mapper.ts';
+import { stringifyToolResultContent, toolResultImageBlocks } from './claude-tool-result.ts';
 
 import { closeClaudeStreams } from './claude-partial-messages.ts';
 

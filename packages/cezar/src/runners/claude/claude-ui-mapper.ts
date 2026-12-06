@@ -35,6 +35,7 @@ import {
 } from './claude-forked-command.ts';
 
 import { mapClaudePartial, completeClaudeStreams, reconcileClaudeAssistant, type ClaudePartialState } from './claude-partial-messages.ts';
+import { stringifyToolResultContent, toolResultImageBlocks } from './claude-tool-result.ts';
 
 export interface ClaudeUiMapperState extends ForkedCommandState, ClaudePartialState {
   /** Used when `system/init` lacks `session_id` (the dry-run mock does). */
@@ -68,10 +69,12 @@ export interface ClaudeUiMapperState extends ForkedCommandState, ClaudePartialSt
   /** Backgrounded root task items still running after their spawn call, keyed by tool_use id
    *  (hearsay-tools/cezarion#2431). `task_notification` completes each one exactly once. */
   readonly backgroundTasks: ReadonlyMap<string, UiToolItem>;
-  /** Claude's task id (the Agent's `agentId`) → tool_use id: the notification's fallback key. */
+  /** Claude's task id (the Agent's `agentId`) → tool_use id: the notification's fallback key. Kept
+   *  after the child ends, so a `SendMessage` resume finds its item. */
   readonly backgroundTaskIds: ReadonlyMap<string, string>;
-  /** tool_use ids whose background child already ended: later frames for them emit nothing. */
-  readonly endedBackgroundTasks: ReadonlySet<string>;
+  /** The last item of each background child that ended at least once, keyed by tool_use id. A late
+   *  spawn result for one emits nothing; a `SendMessage` resume runs it again. */
+  readonly endedBackgroundTasks: ReadonlyMap<string, UiToolItem>;
 }
 
 export interface ClaudeUiMapping {
@@ -96,7 +99,7 @@ export function createClaudeUiState(opts: { fallbackSessionId?: string | undefin
     pendingTaskCreates: new Map(),
     backgroundTasks: new Map(),
     backgroundTaskIds: new Map(),
-    endedBackgroundTasks: new Set(),
+    endedBackgroundTasks: new Map(),
     forkedCommandStarts: new Map(),
     openForkedCommands: new Map(),
     forkedCommandIds: new Set(),
@@ -346,12 +349,32 @@ function mapTaskNotification(msg: Record<string, unknown>, state: ClaudeUiMapper
   if (status === 'failed' && summary !== undefined) item.error = summary;
   const backgroundTasks = new Map(state.backgroundTasks);
   backgroundTasks.delete(id);
-  const backgroundTaskIds = new Map([...state.backgroundTaskIds].filter(([, toolId]) => toolId !== id));
   const openTools = new Map(state.openTools);
   openTools.delete(id);
   return {
     events: [{ type: 'item.completed', item }],
-    state: { ...state, backgroundTasks, backgroundTaskIds, openTools, endedBackgroundTasks: new Set(state.endedBackgroundTasks).add(id) },
+    state: { ...state, backgroundTasks, openTools, endedBackgroundTasks: new Map(state.endedBackgroundTasks).set(id, item) },
+  };
+}
+
+/**
+ * Claude resumes an ended background child when the parent sends it a message: the `SendMessage`
+ * result names it in `resumedAgentId`, and its frames keep the spawn's tool_use id as their parent.
+ * Its root item runs again until the next `task_notification`, which names the `SendMessage` call
+ * and so finds the item by its task id.
+ */
+function resumeBackgroundTask(msg: Record<string, unknown>, mapping: ClaudeUiMapping): ClaudeUiMapping {
+  const result = isRecord(msg.tool_use_result) ? msg.tool_use_result : undefined;
+  const agentId = result === undefined ? undefined : str(result.resumedAgentId);
+  const { state } = mapping;
+  const id = agentId === undefined ? undefined : state.backgroundTaskIds.get(agentId);
+  const ended = id === undefined || state.backgroundTasks.has(id) ? undefined : state.endedBackgroundTasks.get(id);
+  if (ended === undefined) return mapping;
+  const item: UiToolItem = { ...ended, status: 'running' };
+  delete item.error;
+  return {
+    events: [...mapping.events, { type: 'item.updated', item }],
+    state: withBackgroundTask(state, item, agentId),
   };
 }
 
@@ -721,10 +744,10 @@ function mapToolResults(msg: Record<string, unknown>, state: ClaudeUiMapperState
 
   if (events.length === 0) return { events, state };
   const { backgroundTasks, backgroundTaskIds } = background;
-  return {
+  return resumeBackgroundTask(msg, {
     events,
     state: { ...state, openTools: openTools ?? state.openTools, tasks, pendingTaskCreates, backgroundTasks, backgroundTaskIds },
-  };
+  });
 }
 
 /**
@@ -925,47 +948,6 @@ function rawTokenUsage(usage: unknown): TokenUsage | undefined {
   if (cacheRead !== undefined) result.cacheRead = cacheRead;
   if (cacheWrite !== undefined) result.cacheWrite = cacheWrite;
   return result;
-}
-
-// ---- shared wire helpers (also used by the v1 path in the runner) ----------
-
-/** Flatten a `tool_result.content` (string or block array) to display text.
- *  Image blocks become a placeholder — they ride as their own events. */
-export function stringifyToolResultContent(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((c) => {
-        const b = c as { type?: string; text?: string } | null;
-        if (b?.type === 'text' && typeof b.text === 'string') return b.text;
-        if (b?.type === 'image') return '[screenshot]'; // emitted as its own image event
-        try {
-          return JSON.stringify(b);
-        } catch {
-          return String(b);
-        }
-      })
-      .join('\n');
-  }
-  try {
-    // `JSON.stringify(undefined)` is `undefined`: a result without content is empty text.
-    return JSON.stringify(content) ?? '';
-  } catch {
-    return String(content);
-  }
-}
-
-/** base64 image blocks inside a tool_result's content, if any. */
-export function toolResultImageBlocks(content: unknown): Array<{ media_type: string; data: string }> {
-  if (!Array.isArray(content)) return [];
-  const out: Array<{ media_type: string; data: string }> = [];
-  for (const c of content) {
-    const b = c as { type?: string; source?: { type?: string; media_type?: string; data?: string } } | null;
-    if (b?.type === 'image' && b.source?.type === 'base64' && b.source.media_type && b.source.data) {
-      out.push({ media_type: b.source.media_type, data: b.source.data });
-    }
-  }
-  return out;
 }
 
 // ---- tiny guards ------------------------------------------------------------

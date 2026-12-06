@@ -305,6 +305,23 @@ describe('the subagent wait (hearsay-tools/cezarion#2431)', () => {
     expect(turnEnds(id)).toBe(turns + 1 + nudges(id));
   });
 
+  it('a child the runner reports running again after its end voids the grace, and its new end settles the wait', async () => {
+    const grace = graceClock();
+    const { id, wait } = await parkedOnSubagents();
+    endChild(id, 'toolu_bg_01', 'failed');
+    expect(grace.pending).toBe(1);
+    // Claude resumes an ended background agent when the parent sends it a message.
+    emitUi(id, { type: 'item.updated', item: child('toolu_bg_01', 'running') });
+    expect(grace.pending).toBe(0);
+    expect(entryOf(id, wait.id)).toMatchObject({ phase: WAIT_PHASE.open, children: [{ id: 'toolu_bg_01', status: SUBAGENT_STATUS.running }] });
+    expect(deriveAttention(store.getRun(id)!).label).toBe('waiting for 1 subagent');
+    endChild(id, 'toolu_bg_01');
+    await grace.advance(50);
+    await until(() => settledOf(id, wait.id)?.phase === WAIT_PHASE.delivered);
+    expect(settledOf(id, wait.id)).toMatchObject({ result: { reason: 'settled' }, children: [{ id: 'toolu_bg_01', status: SUBAGENT_STATUS.completed }] });
+    expect(inputsNaming(id, `Subagent wait ${wait.id}`)).toHaveLength(1);
+  });
+
   it('a parent turn the runner starts closes the subagent wait and every timer, and takes no wake', async () => {
     let timerId = '';
     const { id, wait } = await parkedOnSubagents(['toolu_bg_01'], async runId => {

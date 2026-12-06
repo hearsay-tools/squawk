@@ -1,6 +1,7 @@
 import '../../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { SUBAGENT_STATUS } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,8 +20,8 @@ let root: string;
 let store: RunStore;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cez-child-owner-')); store = RunStore.open(root); });
 afterEach(() => { store.persistence.flush(); rmSync(root, { recursive: true, force: true }); });
-const event = (status: ToolStatus): UiEvent => ({ type: 'item.updated', item: {
-  kind: 'tool', id: 'child', name: 'Agent', toolKind: 'task', title: 'research', status, background: true,
+const event = (status: ToolStatus, background = true): UiEvent => ({ type: 'item.updated', item: {
+  kind: 'tool', id: 'child', name: 'Agent', toolKind: 'task', title: 'research', status, ...(background ? { background: true as const } : {}),
 } });
 
 it('keeps a live read view, immutable child records and independent owner state', () => {
@@ -53,8 +54,12 @@ it('keeps a live read view, immutable child records and independent owner state'
   expect(view.get('child')).not.toBe(child);
   expect(child.status).toBe('running');
   expect(liveSubagents(state)).toBe(0);
-  owner.trackEvent('run', state, event('running'));
+  owner.trackEvent('run', state, event('running', false));
   expect(view.get('child')!.status).toBe('completed');
+  // A background child the runner reports running again was resumed: it runs in this session.
+  owner.trackEvent('run', state, event('running'));
+  expect(view.get('child')).toEqual({ session, status: SUBAGENT_STATUS.running });
+  expect(liveSubagents(state)).toBe(1);
   expect(other.children.backgroundChildren.size).toBe(0);
   expect(Object.isFrozen(state.children)).toBe(true);
   expect(Object.isFrozen(Object.getPrototypeOf(state.children))).toBe(true);

@@ -39,6 +39,16 @@ const notification = (status: string, fields: Record<string, unknown> = { task_i
   type: 'system', subtype: 'task_notification', status, summary: 'Agent "Research" stopped', ...fields,
 });
 const turnEnd = { type: 'result', subtype: 'success', is_error: false, result: 'Waiting.', usage: { input_tokens: 1, output_tokens: 1 } };
+/** The parent's `SendMessage` to an agent, and Claude's result: `resumedAgentId` when it resumed an ended agent. */
+const sendMessage = (to = 'agent-a', id = 'toolu_send') => ({
+  type: 'assistant', parent_tool_use_id: null,
+  message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'SendMessage', input: { to, summary: 'Resume', message: 'Continue.' } }] },
+});
+const sendResult = (resumedAgentId: string | undefined, id = 'toolu_send') => ({
+  type: 'user', parent_tool_use_id: null,
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: '{"success":true}' }] },
+  tool_use_result: { success: true, message: 'Sent.', ...(resumedAgentId ? { resumedAgentId } : {}) },
+});
 
 describe('claude background subagents (hearsay-tools/cezarion#2431)', () => {
   it('marks the root task item on task_started and keeps it running through the acknowledgement and the turn end', () => {
@@ -80,6 +90,29 @@ describe('claude background subagents (hearsay-tools/cezarion#2431)', () => {
   it('emits nothing for a repeated notification or a late result of an ended child', () => {
     const { state } = fold([spawn(), started(true), ack(), notification('completed')]);
     expect(fold([notification('completed'), notification('failed'), ack()], state).events).toEqual([]);
+  });
+
+  it('runs an ended child again when SendMessage resumes it, and ends it on its next notification', () => {
+    const { state: ended } = fold([spawn(), started(true), ack(), turnEnd, notification('failed')]);
+    const resumed = fold([sendMessage(), sendResult('agent-a')], ended);
+    expect(toolItems(resumed.events).map(({ type, item }) => [type, item.id, item.status])).toEqual([
+      ['item.started', 'toolu_send', 'running'],
+      ['item.completed', 'toolu_send', 'completed'],
+      ['item.updated', 'toolu_a', 'running'],
+    ]);
+    const reopened = toolItems(resumed.events).at(-1)!.item;
+    expect(reopened).toMatchObject({ background: true, toolKind: 'task', output: 'Async agent launched successfully.' });
+    expect(reopened.error).toBeUndefined();
+    // The resumed child's notification names the SendMessage call, not the spawn: its task id finds the item.
+    const { events, state } = fold([notification('completed', { task_id: 'agent-a', tool_use_id: 'toolu_send' })], resumed.state);
+    expect(toolItems(events).map(({ type, item }) => [type, item.id, item.status, item.background])).toEqual([['item.completed', 'toolu_a', 'completed', true]]);
+    expect(state.backgroundTasks.size).toBe(0);
+  });
+
+  it('reopens nothing for a SendMessage to a running, unknown or never-backgrounded agent', () => {
+    const { state: running } = fold([spawn(), started(true), ack()]);
+    const sends = [sendMessage(), sendResult('agent-a'), sendMessage('agent-x', 'toolu_x'), sendResult('agent-x', 'toolu_x'), sendMessage('agent-a', 'toolu_y'), sendResult(undefined, 'toolu_y')];
+    expect(toolItems(fold(sends, running).events).filter(({ item }) => item.id === 'toolu_a')).toEqual([]);
   });
 
   it('emits nothing for a notification it cannot match', () => {
