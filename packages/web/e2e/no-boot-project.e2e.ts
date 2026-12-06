@@ -2,7 +2,7 @@ import { execFileSync, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { applyContrastQaVariant, restoreContrastQaDefaults } from './contrast'
@@ -18,11 +18,17 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 
 let browser: AgentBrowser
-let server: ChildProcess
-let fixtureRoot: string
+let server: ChildProcess | undefined
+let fixtureRoot: string | undefined
 let baseUrl: string
 
-beforeAll(async () => {
+beforeAll(() => {
+  browser = AgentBrowser.open(`e2e-no-boot-project-${process.pid}`)
+  browser.setViewport(1440, 900)
+})
+
+// Each test owns its fixture root and server, so a project one test adds is never seen by another.
+beforeEach(async () => {
   fixtureRoot = mkdtempSync(join(tmpdir(), 'squawk-e2e-no-boot-'))
   const env = fixtureServeEnv(fixtureRoot, { HSQ_REMOTE: '1' })
   // Create a git repository inside the hosted browse root (`~`, which is `.server-home`).
@@ -36,15 +42,17 @@ beforeAll(async () => {
     stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)
-
-  browser = AgentBrowser.open(`e2e-no-boot-project-${process.pid}`)
-  browser.setViewport(1440, 900)
 }, 90_000)
 
-afterAll(async () => {
-  browser?.close()
+afterEach(async () => {
   await stopFixtureServer(server)
+  server = undefined
   if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true })
+  fixtureRoot = undefined
+})
+
+afterAll(() => {
+  browser?.close()
 })
 
 describe('hosted server with no boot project', () => {
