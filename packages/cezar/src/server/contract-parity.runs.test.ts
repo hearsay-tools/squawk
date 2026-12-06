@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import type {
   apiRunSchema,
+  dismissCardResponseSchema,
   permissionDecisionResponseSchema,
+  submitCardResponseSchema,
   fileLinkResultSchema,
   filePreviewDataSchema,
   artifactListSchema,
@@ -83,6 +85,8 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
   type QueuedDelete200 = InferResponseType<Run['queued-messages'][':msgId']['$delete'], 200>;
   type Finish200 = InferResponseType<Run['finish']['$post'], 200>;
   type Continue200 = InferResponseType<Run['continue']['$post'], 200>;
+  type CardSubmit200 = InferResponseType<Run['cards'][':cardId']['submit']['$post'], 200>;
+  type CardDismiss200 = InferResponseType<Run['cards'][':cardId']['dismiss']['$post'], 200>;
   type OpenInCli200 = InferResponseType<Run['open-in-cli']['$post'], 200>;
   type Commits200 = InferResponseType<Run['commits']['$get'], 200>;
   type GitCommit200 = InferResponseType<Run['git']['commit']['$post'], 200>;
@@ -108,6 +112,8 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
     Assert<Exact<z.infer<typeof runSummarySchema>[], RunSummaries200[number][]>>,
     // the archived roots past the list's window (#864), a page at a time
     Assert<Exact<z.infer<typeof archivedRunsResponseSchema>, ArchivedRuns200>>,
+    Assert<ExactWire<z.infer<typeof submitCardResponseSchema>, CardSubmit200>>,
+    Assert<ExactWire<z.infer<typeof dismissCardResponseSchema>, CardDismiss200>>,
     Assert<ExactWire<z.infer<typeof runRecordSchema>, RunArchive200>>,
     // the pin (#935) answers the record too — pinned here is what stops it drifting into a
     // bespoke `{pinned: true}` payload the moment someone finds that shorter to write

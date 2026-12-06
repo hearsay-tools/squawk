@@ -9,6 +9,7 @@ import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import { askErrorCodeSchema, type WaitVia, type HumanWaitEntry, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type RequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkWaitRequestInput, type SquawkAskRequest, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
+import type { SquawkActionAnswer, SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
 import type { PreviewServeRequest, PreviewServeResult, PreviewStopRequest, PreviewStopResult } from '@open-mercato/cezar-contract/preview';
 import { CANCEL_MESSAGES, openWaitList } from '../waits.ts';
 
@@ -65,6 +66,7 @@ export type ToolHost = {
   registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<HumanWaitEntry>;
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
+  handleCardAction?(runId: string, generation: string, request: SquawkActionRequest, signal?: AbortSignal): SquawkActionAnswer;
   registerPreviewServer(runId: string, request: PreviewServeRequest, signal?: AbortSignal): Promise<PreviewServeResult>;
   stopPreviewServer(runId: string, request: PreviewStopRequest, signal?: AbortSignal): Promise<PreviewStopResult>;
   awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined>;
@@ -96,6 +98,9 @@ export function squawkToolHandlers(runId: string, generation: string, host: Tool
       return { cancelled: false, code: outcome.code, message: CANCEL_MESSAGES[outcome.code], open_waits: listOpen() } satisfies SquawkCancelWaitAnswer;
     },
     finishTurn: async (request, signal) => host.acceptDone(runId, generation, request, signal),
+    action: async (request, signal) => host.handleCardAction
+      ? host.handleCardAction(runId, generation, request, signal)
+      : { ok: false, code: 'unavailable', message: 'Supervisor cards are unavailable in this session.' },
     ...featureHandlers,
   };
 }

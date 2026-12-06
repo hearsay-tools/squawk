@@ -7,8 +7,16 @@
  */
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
+import {
+  cardPullRequestIdentity,
+  hasCardArchiveBlocker,
+  isOpenCard,
+  trimClosedCards,
+  type SupervisorCard,
+} from '@open-mercato/cezar-contract/cards';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
+import { guardedJsonSql } from './guarded-json-sql.ts';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -85,7 +93,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     for (const run of family) {
       const facts = this.state.transcriptFacts.factsFor(run.id).peek(run.id);
       if (!facts || !['done', 'review', 'failed', 'cancelled'].includes(run.status) || run.waits?.some(wait => wait.phase === 'open') ||
-        run.hasPendingPermission || facts.pendingAsk !== undefined)
+        run.hasPendingPermission || facts.pendingAsk !== undefined || hasCardArchiveBlocker(run))
         return 'Task or worker work still needs attention. Open the task or archive manually.';
       if (run.delegation?.role === 'invalid' || (run.delegation?.role === 'worker' && this.state.readWorkerExecution(run.id)?.phase !== 'complete'))
         return 'Worker execution has not settled. Open the worker or archive manually.';
@@ -104,6 +112,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       if (!member) continue;
       if (!archived) { this.compressor.cancel(id); restoreHistory(this.dataDir, id); }
       const next = { ...member, archiveBlocker: undefined };
+      if (archived && next.cards?.length) next.cards = clearArchiveCards(next.cards, now);
       const exit = archiveFields(next, archived, now);
       if (exit) exits?.set(id, exit);
       staged.set(id, next);
@@ -210,6 +219,15 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       this.setArchiveBlocker(family[0]!.id, { message: 'PR associations cannot be resolved. Check task and worker PRs, or archive manually.' });
       return undefined;
     }
+    const prKeys = new Set(pullRequests.map(pullRequestKey));
+    const cardBlockerMember = family.find((member) => hasUnsettledCardForPrs(member, prKeys));
+    if (cardBlockerMember) {
+      this.setArchiveBlocker(family[0]!.id, {
+        message: 'Task has an open action card. Open it to respond, or archive manually.',
+        runId: cardBlockerMember.id,
+      });
+      return undefined;
+    }
     const fingerprint = archiveDigest(pullRequests);
     if (family[0]!.autoArchive?.fingerprint === fingerprint) return undefined;
     return { rootId: family[0]!.id, fingerprint, pullRequests, token: archiveDigest(family.map(({ archiveBlocker: _blocker, ...run }) => run)) };
@@ -281,6 +299,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     for (const member of family) {
       before.set(member.id, snapshotRun(member)!);
       const next = { ...member, archiveBlocker: undefined };
+      if (next.cards?.length) next.cards = clearArchiveCards(next.cards, now);
       const exit = archiveFields(next, true, now);
       if (exit) exits.set(member.id, exit);
       staged.set(member.id, next);
@@ -390,7 +409,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     const picked: Array<readonly [Parameters<typeof isSweepable>[0] & { id: string }, ListOrder]> =
       [...this.state.held.values()].filter((run) => SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation))
         .map((run) => [run, this.state.listOrder(run)]);
-    for (const row of this.state.db()?.listWhere(SWEEPABLE_RUN_RULE.sql) ?? []) {
+    for (const row of this.state.db()?.listWhere(guardedJsonSql(SWEEPABLE_RUN_RULE.sql, 0)) ?? []) {
       if (this.state.held.has(row.id) || this.state.deleted.has(row.id)) continue;
       const summary = parseStoredSummary(row.summary);
       if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, automation)) picked.push([summary, row]);
@@ -406,6 +425,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       // or a prior cascade may already have archived this id.
       const run = this.state.record(candidate.id);
       if (!run || !SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation)) continue;
+      if (this.state.listWorkersOf(run.id).some(hasCardArchiveBlocker)) continue;
       ids.push(run.id);
       if (run.pinned) pinnedIds.push(run.id);
       archived += this.applyArchivedCascade(run, true);
@@ -419,6 +439,37 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       this.compressor.enqueue(run.id);
     }
   }
+}
+
+function clearArchiveCards(cards: readonly SupervisorCard[], now: string): SupervisorCard[] {
+  const next = cards.map((card): SupervisorCard => {
+    const clearNonBlocking = isOpenCard(card) && !card.blocking;
+    const clearPending = card.deliveryPending !== undefined;
+    if (!clearNonBlocking && !clearPending) return card;
+    const { deliveryPending: _pending, submitToken: _token, submitStartedAt: _started, ...rest } = card;
+    if (clearNonBlocking) {
+      return {
+        ...rest,
+        phase: 'cleared',
+        resolvedBy: 'archive',
+        resolvedAt: now,
+        updatedAt: now,
+      };
+    }
+    return { ...rest, updatedAt: now };
+  });
+  return trimClosedCards(next);
+}
+
+function hasUnsettledCardForPrs(run: RunRecord, settledPrKeys: ReadonlySet<string>): boolean {
+  if (!run.cards?.length) return false;
+  return run.cards.some((card) => {
+    if (card.deliveryPending !== undefined) return true;
+    if (!isOpenCard(card)) return false;
+    if (card.blocking) return true;
+    const pr = cardPullRequestIdentity(card);
+    return !pr || !settledPrKeys.has(pullRequestKey(pr));
+  });
 }
 
 function storedPullRequestUrl(run: RunRecord, identity: ArchivePullRequestIdentity): string | undefined {

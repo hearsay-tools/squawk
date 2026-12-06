@@ -211,11 +211,18 @@ export class TaskWebhook {
   private attentionChanged({ run, before, previous, current }: RunLifecycleEvents['run.attention-changed']): void {
     if (!run.notify || this.disposed) return;
     const state = current.webhookState;
-    if (state === undefined || previous.webhookState === state) return;
-    // One delivery per entry: a question that parks the run is one `task.question`, not a
-    // `task.status` to `waiting` beside it.
-    const event = state === 'needs-you' && current.asksQuestion ? 'task.question' : 'task.status';
-    this.enqueue({ event, run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
+    if (state !== undefined && previous.webhookState !== state) {
+      // One delivery per entry: a question that parks the run is one `task.question`, not a
+      // `task.status` to `waiting` beside it.
+      const event = state === 'needs-you' && current.asksQuestion ? 'task.question' : 'task.status';
+      this.enqueue({ event, run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
+      return;
+    }
+    if (!run.archived && run.delegation?.role !== 'worker' &&
+      previous.openCardCount === 0 && current.openCardCount > 0 &&
+      previous.webhookState !== 'needs-you' && state !== 'needs-you') {
+      this.enqueue({ event: 'task.status', run, previousStatus: before.status, state: 'needs-you', occurredAt: new Date().toISOString() });
+    }
   }
 
   private enqueue(pending: Pending): void {

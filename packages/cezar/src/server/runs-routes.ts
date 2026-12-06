@@ -61,6 +61,7 @@ import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
 import { createDraftPr } from './draft-pr.ts';
+import { createRunsCardRoutes } from './runs-card-routes.ts';
 import { forgetPullRequestStatuses } from './forge-pr-states.ts';
 import { projectForgeWebRoot, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, fileEntryJson, fileReadAnswer, pushCurrentBranch, readCommitFile, readWorktreePath } from './git-changes.ts';
@@ -581,6 +582,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ continued: true });
     })
+
+    .route('/', createRunsCardRoutes())
 
     .post('/runs/:id/open-in-cli', async (c) => {
       const project = c.get('project');

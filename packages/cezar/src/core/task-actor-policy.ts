@@ -113,6 +113,7 @@ const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/runs\/[^/]+\/cancel$/,
     /^\/runs\/[^/]+\/messages$/,
     /^\/runs\/[^/]+\/continue$/,
+    /^\/runs\/[^/]+\/cards\/[^/]+\/(submit|dismiss)$/,
     /^\/runs\/[^/]+\/result\/acknowledge$/,
     /^\/discover$/,
   ],
@@ -188,6 +189,17 @@ export function authorizeTaskOperation(
   }
 }
 
+function requireDirectSupervisor(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: RunRecord | undefined,
+  projectId: string,
+): asserts actorRun is RunRecord {
+  const validCaller = isAuthenticatedCaller(caller) && caller.projectId === projectId && actorRun?.id === caller.runId;
+  if (!validCaller || actorRun.delegation?.role === 'invalid') denyTaskScope();
+  if (!target || target.delegation?.role === 'invalid' || supervisorIdOf(target) !== actorRun.id) denyTaskScope();
+}
+
 /** Direct-supervisor answer to a supervised task's open `pendingAsk` (`POST /runs/:id/messages` with `askSeq`). */
 export function authorizeTaskAnswer(
   caller: Caller,
@@ -195,15 +207,48 @@ export function authorizeTaskAnswer(
   target: RunRecord | undefined,
   projectId: string,
 ): asserts actorRun is RunRecord {
-  if (!isAuthenticatedCaller(caller) || caller.projectId !== projectId || !actorRun || caller.runId !== actorRun.id) {
-    denyTaskScope();
-  }
-  if (actorRun.delegation?.role === 'invalid') denyTaskScope();
-  if (!target || target.delegation?.role === 'invalid' || supervisorIdOf(target) !== actorRun.id) denyTaskScope();
+  requireDirectSupervisor(caller, actorRun, target, projectId);
   requireActiveActor(actorRun);
-  const destroy = target.delegation?.role === 'worker' ? target.delegation.destroy : undefined;
-  if (destroy || target.stopping || !['queued', 'running', 'waiting'].includes(target.status)) {
+  const destroy = target!.delegation?.role === 'worker' ? target!.delegation.destroy : undefined;
+  if (destroy || target!.stopping || !['queued', 'running', 'waiting'].includes(target!.status)) {
     throw new DelegationPolicyError('incompatible_state', 'Supervised task is no longer accepting answers');
+  }
+}
+
+export type TaskCardAction = 'submit' | 'dismiss';
+
+function assertCardActorActive(actorRun: RunRecord, familyRoot: RunRecord | undefined): void {
+  if (historyDeleting(actorRun) || historyDeleting(familyRoot)) {
+    throw new DelegationPolicyError('incompatible_state', 'Parent history deletion is pending; retry deletion');
+  }
+  if (finishing(actorRun) || finishing(familyRoot)) {
+    throw new DelegationPolicyError('incompatible_state', 'root_finish_pending');
+  }
+  if (actorRun.stopping || actorRun.status !== 'running') {
+    throw new DelegationPolicyError('incompatible_state', 'Parent session is not active');
+  }
+}
+
+/** Direct-supervisor submit/dismiss on a supervised task's supervisor-authority card. */
+export function authorizeTaskCardAction(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: RunRecord | undefined,
+  projectId: string,
+  card: { readonly authority: 'supervisor' | 'operator' } | undefined,
+  action: TaskCardAction,
+  getRun?: Lookup,
+): asserts actorRun is RunRecord {
+  if (card?.authority === 'operator') denyTaskScope();
+  requireDirectSupervisor(caller, actorRun, target, projectId);
+  const familyRoot = getRun ? familyRecordOf(actorRun, getRun) : actorRun;
+  assertCardActorActive(actorRun, familyRoot);
+  const destroy = target!.delegation?.role === 'worker' ? target!.delegation.destroy : undefined;
+  if (destroy || target!.stopping) {
+    throw new DelegationPolicyError('incompatible_state', 'Supervised task cannot accept card actions');
+  }
+  if (action === 'submit' && target!.status === 'cancelled') {
+    throw new DelegationPolicyError('incompatible_state', 'Cancelled task does not accept card submission');
   }
 }
 

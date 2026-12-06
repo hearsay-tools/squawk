@@ -18,6 +18,7 @@ const SEAL_ALLOWLIST = new Set([
   'built-in-run-slots.ts',
   'core/activity-requests-registry.ts',
   'core/capability-registry.ts',
+  'core/card-kind-registry.ts',
   'core/cli-registry.ts',
   'core/completion-obligation-registry.ts',
   'core/family-reconcile-registry.ts',
@@ -69,12 +70,13 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   const sessionRoutes = await import('./core/session-route-registry.ts');
   const familyReconcileParticipants = await import('./core/family-reconcile-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
+  const cardKinds = await import('./core/card-kind-registry.ts');
   const sealed = () => ({
     cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), taskSpawnGates: taskSpawnGates.taskSpawnGatesSealed(), activityRequestReaders: activityRequestReaders.activityRequestReadersSealed(), sessionRoutes: sessionRoutes.sessionRoutesSealed(), familyReconcileParticipants: familyReconcileParticipants.familyReconcileParticipantsSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
-    taskFileKinds: taskFileKinds.taskFileKindsSealed(),
+    taskFileKinds: taskFileKinds.taskFileKindsSealed(), cardKinds: cardKinds.cardKindsSealed(),
   });
   expect(Object.values(sealed()).some(Boolean)).toBe(false);
   await boot.bootRuntime({ beforeSeal: () => {
@@ -84,7 +86,7 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, activityRequestReaders: true, sessionRoutes: true, familyReconcileParticipants: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, activityRequestReaders: true, sessionRoutes: true, familyReconcileParticipants: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true, cardKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
     'core:session-credential', 'automations', 'webhooks', 'workers', 'conversations', 'artifacts', 'jobs',
@@ -93,6 +95,7 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
   expect(completionObligations.registeredCompletionObligations().map(obligation => obligation.id)).toEqual(['conversations:open-requests']);
   expect(taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id)).toEqual(['workers:spawn']);
   expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
+  expect(cardKinds.registeredCardKinds().map(kind => kind.kind)).toEqual(['manual']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });
   expect(order).toEqual(['hook']);
 });
@@ -128,6 +131,7 @@ it('seals only the CLI command table on a cold boot', async () => {
   const sessionRoutes = await import('./core/session-route-registry.ts');
   const familyReconcile = await import('./core/family-reconcile-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
+  const cardKinds = await import('./core/card-kind-registry.ts');
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), taskSpawnGates.taskSpawnGatesSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
@@ -136,7 +140,8 @@ it('seals only the CLI command table on a cold boot', async () => {
     forges.forgesSealed(), completionObligations.completionObligationsSealed(),
     activityRequests.activityRequestReadersSealed(), sessionRoutes.sessionRoutesSealed(),
     familyReconcile.familyReconcileParticipantsSealed(), taskFileKinds.taskFileKindsSealed(),
-  ]).toEqual(Array(18).fill(false));
+    cardKinds.cardKindsSealed(),
+  ]).toEqual(Array(19).fill(false));
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });

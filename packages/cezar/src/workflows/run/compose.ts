@@ -51,6 +51,7 @@ import { beginUsageInvocation, recordUsagePeaks } from './usage-accounting.ts';
 import * as inputReceipts from './input-receipts.ts';
 import { ContinuationAcceptance } from './continuation-acceptance.ts';
 import { AutoResumeScheduler } from './auto-resume.ts';
+import { SupervisorCardsController } from './supervisor-cards.ts';
 import type { RunModuleContext } from './types.ts';
 import * as launchContext from './launch-context.ts';
 import { clearUnreadInputTimer, clearHeldHumanInputTimer } from './input-timers.ts';
@@ -121,6 +122,7 @@ export interface RunModules {
   runFinish: RunFinish;
   runCancel: RunCancel;
   inputDelivery: InputDelivery;
+  supervisorCards: SupervisorCardsController;
   squawkToolsHost: ToolHost;
 }
 
@@ -595,9 +597,18 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reconcileWorkerWaits: () => host.reconcileWorkerWaits(), unreadInputGraceMs: () => host.unreadInputGraceMs(),
     submitAgentInput: (id, state, content, inputs, budget) => modules.inputDelivery.submitAgentInput(id, state, content, inputs, budget),
   }, MAX_AUTO_CONTINUES, modules.liveness, modules.memory);
+  modules.supervisorCards = new SupervisorCardsController({
+    store: context.store,
+    active: host.active,
+    memory: modules.memory,
+    disposed: () => context.disposed(),
+    deliverConversationInput: id => host.deliverConversationInput(id),
+    continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
+  });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),
     cancelWait: (...args) => host.cancelWait(...args), acceptDone: (...args) => host.acceptDone(...args),
+    handleCardAction: (...args) => modules.supervisorCards.handleAction(...args),
     registerPreviewServer: (...args) => registerPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args), stopPreviewServer: (...args) => stopPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args),
     awaitToolService: (key, signal) => modules.toolServicesSlot.awaitToolService(key, signal) };
   return modules;

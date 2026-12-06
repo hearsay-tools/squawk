@@ -7,6 +7,7 @@
  */
 import type { DelegationState, RunRecord } from '@open-mercato/cezar-contract';
 import { RETENTION_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
+import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
 import { randomUUID } from 'node:crypto';
 import { realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -254,7 +255,7 @@ export class RunRetentionTopic implements RunRetention {
   private archiveSettledFamily(root: RunRecord): void {
     assertRunSlotsSealed();
     const workers = this.state.listWorkersOf(root.id), family = [root, ...workers];
-    if (family.some((run) => isLiveRecord(run) || run.pinned) || (root.delegation?.role === 'root' && root.delegation.historyDeletion)) return;
+    if (family.some((run) => isLiveRecord(run) || run.pinned || hasCardArchiveBlocker(run)) || (root.delegation?.role === 'root' && root.delegation.historyDeletion)) return;
     for (const id of family.map((run) => run.id)) {
       const member = this.state.record(id);
       if (!member || member.archived || isLiveRecord(member) || member.pinned) continue;

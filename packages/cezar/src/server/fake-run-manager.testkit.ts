@@ -10,6 +10,8 @@ import { extractTaskRefs, refineTaskRefs } from '../runs/task-refs.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { atDelegation, atTaskHead } from '../workflows/run/launch-read-resolver.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
+import { RunMemory } from '../workflows/run/run-memory.ts';
+import { SupervisorCardsController } from '../workflows/run/supervisor-cards.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { assertProjectAdmitted } from './cockpit-ownership.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -42,6 +44,7 @@ export class FakeRunManager implements ProjectRunManager {
   readonly #root: string;
   readonly #options: Options;
   readonly #queued = new Set<string>();
+  readonly #cards: SupervisorCardsController;
   #skillCatalog: RunnerSkillCatalog | undefined;
   #cockpit: { origin: string; projectId: string } | undefined;
   #disposed = false;
@@ -52,6 +55,14 @@ export class FakeRunManager implements ProjectRunManager {
     this.#options = options;
     this.#skillCatalog = options.skillCatalog;
     this.#cockpit = options.cockpit;
+    this.#cards = new SupervisorCardsController({
+      store,
+      active: new Map(),
+      memory: new RunMemory(),
+      disposed: () => this.#disposed,
+      deliverConversationInput: () => this.deliverConversationInput(),
+      continueRun: (id, opts, defer) => this.continueRun(id, opts, defer),
+    });
   }
 
   get disposed(): boolean { return this.#disposed; }
@@ -77,6 +88,12 @@ export class FakeRunManager implements ProjectRunManager {
   retirePendingQuestionNotice(): void {}
   answerPendingQuestion(): ReturnType<RunManager['answerPendingQuestion']> {
     return { ok: false, code: 'incompatible_state', error: 'fake run manager' };
+  }
+  submitCard(...args: Method<'submitCard'>): ReturnType<RunManager['submitCard']> {
+    return this.#cards.submitCard(...args);
+  }
+  dismissCard(...args: Method<'dismissCard'>): ReturnType<RunManager['dismissCard']> {
+    return this.#cards.dismissCard(...args);
   }
 
   // --- Accepting runs -----------------------------------------------------------------------------

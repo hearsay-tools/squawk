@@ -21,6 +21,9 @@ export type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTermi
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
 import { type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
+import { type SquawkActionAnswer, type SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
+import type { TaskActor } from '../core/task-actor-policy.ts';
+import type { DismissCardOutcome, SubmitCardOutcome } from './run/supervisor-cards.ts';
 import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, type TurnEndOutcome } from './turn-end.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
 export { nativeTimerDelay, appendTurnText, classifyTurnEnd } from './run/turn-markers.ts';
@@ -444,6 +447,18 @@ export class RunManager {
   squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers { return squawkToolHandlers(runId, generation, this.#modules.squawkToolsHost); }
 
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer { return this.#modules.runFinish.acceptDone(runId, generation, request, signal); }
+
+  handleCardAction(runId: string, generation: string, request: SquawkActionRequest, signal?: AbortSignal): SquawkActionAnswer {
+    return this.#modules.supervisorCards.handleAction(runId, generation, request, signal);
+  }
+
+  submitCard(runId: string, cardId: string, values: Record<string, unknown> | undefined, actor: TaskActor, signal?: AbortSignal): Promise<SubmitCardOutcome> {
+    return this.#modules.supervisorCards.submitCard(runId, cardId, values, actor, signal);
+  }
+
+  dismissCard(runId: string, cardId: string, actor: TaskActor): DismissCardOutcome {
+    return this.#modules.supervisorCards.dismissCard(runId, cardId, actor);
+  }
 
   async registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry> { return this.#modules.waitRegistry.registerWait(runId, request, via, generation, capabilitySignal); }
   cancelWait(runId: string, waitId: string, generation: string) { return this.#modules.waitRegistry.cancelWait(runId, waitId, generation); }

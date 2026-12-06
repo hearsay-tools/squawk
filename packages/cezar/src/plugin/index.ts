@@ -9,6 +9,13 @@ export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescrip
 export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../workflows/step-kind-registry.ts';
 export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
 export type {
+  AnyCardKindDefinition,
+  CardExecuteContext,
+  CardExecutionResult,
+  CardKindDefinition,
+  CardUiContext,
+} from '../core/card-kind-registry.ts';
+export type {
   ForgeAvailability,
   ForgeCreatePullRequestInput,
   ForgeCreatePullRequestOutcome,

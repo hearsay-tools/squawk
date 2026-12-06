@@ -53,6 +53,7 @@ import { RunEventLogTopic } from './event-log.ts';
 import { RunRedaction } from './run-redaction.ts';
 import { RunArchiveTopic } from './run-archive.ts';
 import { RunReadFlagsTopic } from './run-read-flags.ts';
+import { RunCardsTopic } from './run-cards.ts';
 import { replaceRecord, RunPersistenceTopic, type RunStorePersistence } from './run-persistence.ts';
 import { closeClaimSession, openClaimSession, type ClaimOwner } from './run-claims.ts';
 import { RunColdReadsTopic } from './run-cold-reads.ts';
@@ -146,6 +147,8 @@ export class RunStore {
   readonly archive: RunArchiveTopic;
   /** The pinned and read flags (hearsay-tools/squawk#4041). */
   readonly readFlags: RunReadFlagsTopic;
+  /** Supervisor cards durable topic (spec 2026-12-06-supervisor-cards). */
+  readonly cards: RunCardsTopic;
   /** What the transcript says about a run (hearsay-tools/squawk#4036). */
   readonly transcriptFacts: RunTranscriptFacts;
   /** Whether a run may go, and its deletion; the count-based archive (hearsay-tools/squawk#4037). */
@@ -266,6 +269,11 @@ export class RunStore {
       db: () => this.db, held: this.held, deleted: this.deleted, record: (id) => this.rows.record(id),
       claimFamilies: (families) => this.claims.claimFamilies(families), touch: (run, before) => this.persistence.touch(run, before),
       change: (id, apply) => this.change(id, apply),
+    });
+    this.cards = new RunCardsTopic({
+      record: (id) => this.rows.record(id),
+      missingRunError: (id) => this.claims.missingRunError(id),
+      commitIndex: (staged, source) => this.persistence.commitIndex(staged, source),
     });
     this.persistence = new RunPersistenceTopic(dataDir, persist, {
       db: () => this.db, owner: () => this.owner, openFailure: () => this.openFailure, repoHandle: () => this.repoScope.repoHandle,
