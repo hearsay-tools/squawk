@@ -88,6 +88,14 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tasks.getAttribute('href')).toBe('/tasks')
   })
 
+  it.each(['/tools', '/tools/'])('lights More, with its indicator, on Workspace Tools at %s (hearsay-tools/squawk#5006)', (entry) => {
+    renderShell(entry)
+    const more = tabBar()!.querySelector('[data-tab="more"]')!
+    expect(more.getAttribute('data-active')).toBe('true')
+    expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
+    expect(tabBar()!.querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
+  })
+
   it('keeps the Tasks tab on the project list on a project route', () => {
     renderShell('/p/cezarion/activity')
     expect(tabBar()!.querySelector('[data-tab="/"]')!.getAttribute('href')).toBe('/p/cezarion/')

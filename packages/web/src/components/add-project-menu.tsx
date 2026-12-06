@@ -43,6 +43,8 @@ export function AddProjectMenu({
   origin,
   label,
   iconFrameClassName,
+  tooltip = false,
+  ...trigger
 }: {
   /** Extra trigger classes, merged over the footer's. The project rail (#618) restyles it. */
   triggerClassName?: string
@@ -59,7 +61,11 @@ export function AddProjectMenu({
   /** Wraps the icon in a framed box: the expanded project rail (#711) shows the collapsed rail's
    *  bordered 36px square beside its label. */
   iconFrameClassName?: string
-} = {}) {
+  /** A tooltip wraps the trigger and names it on hover and focus, so it drops the native `title`
+   *  that would double it. The tooltip trigger's handlers, state and ref arrive in `trigger`. */
+  tooltip?: boolean
+} & Omit<React.ComponentPropsWithRef<'button'>, 'children' | 'className' | 'title' | 'type'> = {}) {
+  const title = tooltip ? undefined : 'Add project'
   const [browsing, setBrowsing] = React.useState(false)
   const [cloning, setCloning] = React.useState(false)
   const [creating, setCreating] = React.useState(false)
@@ -77,9 +83,10 @@ export function AddProjectMenu({
             the drawer: the row class owns its height, like the sibling rows. */}
         {label ? (
           <button
+            {...trigger}
             type="button"
             aria-label="Add project"
-            title="Add project"
+            title={title}
             data-origin={origin}
             className={cn('inline-flex shrink-0 items-center whitespace-nowrap outline-hidden', triggerClassName)}
           >
@@ -88,10 +95,11 @@ export function AddProjectMenu({
           </button>
         ) : (
           <Button
+            {...trigger}
             variant="ghost"
             size="icon"
             aria-label="Add project"
-            title="Add project"
+            title={title}
             data-origin={origin}
             className={cn('p-0 text-muted-foreground', triggerClassName)}
           >

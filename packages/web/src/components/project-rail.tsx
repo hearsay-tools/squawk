@@ -410,26 +410,28 @@ function RailIdentity({ expanded, resolvedTheme, version }: { expanded: boolean;
 }
 
 /** The Add project trigger: a full-width labelled row when expanded, a compact icon square when
- *  not. */
+ *  not. One element tree in both widths, so toggling the rail keeps the menu and any dialog it
+ *  opened, with what was typed in it. Collapsed, the bottom group's tooltip names it, not a native
+ *  title that waits and never shows on focus; expanded, the label is on screen. */
 function RailAddProject({ expanded }: { expanded: boolean }) {
-  return expanded ? (
-    <AddProjectMenu
-      origin="rail"
-      icon={PlusIcon}
-      iconClassName="size-[15px] text-soft-foreground"
-      iconFrameClassName="flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-border"
-      label="Add project"
-      side="right"
-      triggerClassName={cn('h-[44px] w-full shrink-0 justify-start gap-[10px] rounded-[8px] px-[6px] text-[13px] font-normal text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:[&>span:last-child]:rail-text-in')}
-    />
-  ) : (
-    <AddProjectMenu
-      origin="rail"
-      icon={PlusIcon}
-      iconClassName="size-[15px]"
-      side="right"
-      triggerClassName="shrink-0 rounded-[9px] border border-border text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    />
+  return (
+    <TooltipProvider><RailTip label="Add project" expanded={expanded}>
+      <AddProjectMenu
+        origin="rail"
+        icon={PlusIcon}
+        side="right"
+        tooltip={!expanded}
+        {...(expanded ? {
+          iconClassName: 'size-[15px] text-soft-foreground',
+          iconFrameClassName: 'flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-border',
+          label: 'Add project',
+          triggerClassName: 'h-[44px] w-full shrink-0 justify-start gap-[10px] rounded-[8px] px-[6px] text-[13px] font-normal text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:[&>span:last-child]:rail-text-in',
+        } : {
+          iconClassName: 'size-[15px]',
+          triggerClassName: 'shrink-0 rounded-[9px] border border-border text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        })}
+      />
+    </RailTip></TooltipProvider>
   )
 }
 

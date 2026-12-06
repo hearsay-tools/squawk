@@ -9,6 +9,11 @@ import { PROJECT_RAIL_EXPANDED_STORAGE_KEY } from '@/lib/project-rail-expanded'
 import type { ProjectSignal } from '@/lib/project-signal'
 
 const sortableChunk = vi.hoisted(() => ({ pending: Promise.resolve() }))
+// A stand-in with an uncontrolled input: a remount would reset what was typed.
+vi.mock('./create-project-dialog', () => ({
+  CreateProjectDialog: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="New project"><input aria-label="Project name" /></div> : null,
+}))
+
 vi.mock('./project-rail-sortable', async (importOriginal) => {
   await sortableChunk.pending
   return importOriginal()
@@ -176,6 +181,19 @@ describe('ProjectRail layout', () => {
     vi.unstubAllGlobals()
   })
 
+  it('names the collapsed Add project button in the bottom group tooltip on focus, not a native title (hearsay-tools/squawk#5009)', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    renderRail()
+    const add = document.querySelector('[data-origin="rail"]') as HTMLElement
+    expect(add.getAttribute('aria-label')).toBe('Add project')
+    expect(add.getAttribute('title')).toBeNull()
+    fireEvent.focus(add)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Add project')
+    fireEvent.blur(add)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    vi.unstubAllGlobals()
+  })
+
   it('keeps the current project and lights no bottom link on a project route', () => {
     renderRail({}, '/p/toolkit-dev/activity')
     expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-current')).toBe('page')
@@ -307,6 +325,29 @@ describe('ProjectRail expand toggle (#711)', () => {
     fireEvent.click(toggle()!)
     expect(nav().style.width).toBe('60px')
     expect(localStorage.getItem('cez-project-rail-expanded')).toBe('0')
+  })
+
+  it.each([
+    ['expanded to collapsed', 1440, 1024, '60px'],
+    ['collapsed to expanded', 1024, 1440, '232px'],
+  ])('keeps the New project dialog and its typed name when the rail goes %s (pre-PR review B1)', (_name, from, to, width) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
+    setViewport(from)
+    renderRail()
+    fireEvent.pointerDown(document.querySelector('[data-origin="rail"]')!, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New project…' }))
+    const input = within(screen.getByRole('dialog', { name: 'New project' })).getByLabelText('Project name') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'billing-api' } })
+    act(() => {
+      setViewport(to)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(nav().style.width).toBe(width)
+    const after = within(screen.getByRole('dialog', { name: 'New project' })).getByLabelText('Project name') as HTMLInputElement
+    expect(after).toBe(input)
+    expect(after.value).toBe('billing-api')
+    vi.unstubAllGlobals()
   })
 
   it('opens expanded after a reload when that was the stored choice', () => {

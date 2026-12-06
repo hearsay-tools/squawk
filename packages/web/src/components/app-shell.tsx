@@ -23,7 +23,7 @@ import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { visibleNavItems, type NavItem } from '@/components/nav-items'
-import { isTaskPathname, isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
+import { isTaskPathname, isTaskSessionPathname, isToolsPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
@@ -813,7 +813,7 @@ function globalRouteFallbackLabel(pathname: string): string | null {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
   if (clean === '/tasks') return 'All tasks'
   if (clean === '/activity') return 'Activity'
-  if (clean === '/tools') return 'Tools'
+  if (isToolsPathname(clean)) return 'Tools'
   if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
   return null
 }

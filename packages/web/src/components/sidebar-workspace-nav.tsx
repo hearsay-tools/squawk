@@ -11,6 +11,7 @@ import {
   SIDEBAR_LIST_ROW_HOVER_CLASS,
   SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
+import { isToolsPathname } from '@/lib/app-shell-route'
 import { cn } from '@/lib/utils'
 
 type WorkspaceLink = {
@@ -25,7 +26,7 @@ type WorkspaceLink = {
 const WORKSPACE_LINKS: readonly WorkspaceLink[] = [
   { to: '/tasks', label: 'All tasks', icon: LayersIcon, matches: path => path === '/tasks' },
   { to: '/activity', label: 'All activity', icon: ActivityIcon, matches: path => path === '/activity' },
-  { to: '/tools', label: 'Tools', icon: WrenchIcon, matches: path => path === '/tools' },
+  { to: '/tools', label: 'Tools', icon: WrenchIcon, matches: isToolsPathname },
   { to: '/settings/global/appearance', label: 'Global settings', icon: Settings2Icon, matches: path => path === '/settings/global' || path.startsWith('/settings/global/') },
 ]
 

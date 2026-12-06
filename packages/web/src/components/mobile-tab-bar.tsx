@@ -7,6 +7,7 @@ import { AttentionBadge, FOR_YOU_CATEGORIES, attentionBadgeParts } from '@/compo
 import type { ProjectSignal } from '@/lib/project-signal'
 import { Link } from '@/lib/project-router'
 import { useLocation } from 'react-router'
+import { isToolsPathname } from '@/lib/app-shell-route'
 import { cn } from '@/lib/utils'
 
 /** Tailwind's `md`, the same breakpoint the wrapper's `md:hidden` expresses in CSS. */
@@ -62,10 +63,13 @@ export function MobileTabBar({
     return () => query.removeEventListener('change', onChange)
   }, [])
   const tabs = items.filter((item) => TAB_BAR_PATHS.includes(item.to))
-  const moreActive = activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo)
+  // Workspace Tools has no tab of its own; More is the bar's home for every view off the bar.
+  const moreActive = isToolsPathname(pathname)
+    || (activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo))
   const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
-  // The active tab: an accent bar on the bar's top edge and the selected fill behind its icon
+  // The active tab: an accent bar on the bar's top edge, as wide as and centered over the
+  // selected fill behind its icon
   // (hearsay-tools/squawk#4945), not only brighter ink. Both are the cockpit's own: the accent is
   // the line tabs' underline, the fill the sidebar's selected row.
   const tabClass = (active: boolean) =>
@@ -73,7 +77,7 @@ export function MobileTabBar({
       'relative flex h-full min-h-tap min-w-tap flex-1 flex-col items-center justify-center gap-[3px] text-xs leading-none focus-visible:outline-2 focus-visible:outline-ring',
       active ? 'font-semibold text-foreground' : 'font-medium text-soft-foreground',
     )
-  const indicator = (active: boolean) => active ? <span aria-hidden="true" data-slot="mobile-tab-indicator" className="absolute inset-x-[22%] top-0 h-[3px] rounded-b-[3px] bg-accent-strong" /> : null
+  const indicator = (active: boolean) => active ? <span aria-hidden="true" data-slot="mobile-tab-indicator" className="absolute top-0 left-1/2 h-[3px] w-[48px] -translate-x-1/2 rounded-b-[3px] bg-accent-strong" /> : null
   const iconClass = (active: boolean) => cn('flex h-[26px] w-[48px] items-center justify-center rounded-full', active && 'bg-sidebar-row-selected')
 
   return (

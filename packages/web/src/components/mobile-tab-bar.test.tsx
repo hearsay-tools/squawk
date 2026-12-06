@@ -85,6 +85,26 @@ describe('MobileTabBar', () => {
     expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
   })
 
+  it.each(['/', '/p/cezarion/activity', '/github', '/p/cezarion/git'])(
+    'centers the indicator over the 48px icon pill on %s (hearsay-tools/squawk#5006)',
+    (entry) => {
+      renderBar(entry)
+      const indicator = bar().querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
+      const pill = indicator.parentElement!.querySelector('[data-slot="mobile-tab-icon"]') as HTMLElement
+      expect(indicator.className.split(' ')).toEqual(expect.arrayContaining(['left-1/2', 'w-[48px]', '-translate-x-1/2']))
+      expect(indicator.className).not.toMatch(/inset-x-/)
+      expect(pill.className.split(' ')).toContain('w-[48px]')
+    },
+  )
+
+  it.each(['/tools', '/tools/', '/Tools'])('lights More on Workspace Tools at %s, a view with no tab of its own (hearsay-tools/squawk#5006)', (entry) => {
+    renderBar(entry, { forge: true }, { activeTo: null })
+    const more = within(bar()).getByRole('button', { name: 'More' })
+    expect(more.getAttribute('data-active')).toBe('true')
+    expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
+    expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
+  })
+
   it('lights nothing on /new', () => {
     renderBar('/new', { forge: true }, { activeTo: '/new' })
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)

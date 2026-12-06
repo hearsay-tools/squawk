@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { EllipsisIcon } from 'lucide-react'
+import { ChevronDownIcon, EllipsisIcon } from 'lucide-react'
 import type { NavItem } from './nav-items'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -109,14 +109,14 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
   // Every tab is one fixed 28px slot (hearsay-tools/squawk#4884): the active tab takes the selected
   // fill, never a label, so no tab moves when the page changes. The row keeps a fixed 8px gap and
   // promotes overflow views inline as the sidebar widens or density tightens; More hides once all
-  // views fit. More always wears the ellipsis, so the last slot means one thing on every page
-  // (hearsay-tools/squawk#4947). While an overflow page is still in More, the slot takes the
-  // selected fill and a labelled row under the strip names the page; one click on More still
-  // opens the other overflow views.
+  // views fit. While an overflow page is still in More, the same 28px slot takes the selected fill
+  // and wears that page's icon with a menu chevron, and its name says both ("More views: Git");
+  // on every other page it wears the ellipsis. Nothing is added under the row, so the strip keeps
+  // one height on every route and the list below it never moves (hearsay-tools/squawk#5009).
   const activeOverflow = overflow.find(item => item.to === activeTo)
   const overflowActive = activeOverflow !== undefined
   const moreLabel = activeOverflow ? `More views: ${activeOverflow.label}` : 'More views'
-  return <TooltipProvider><nav ref={nav} aria-label="Main" data-slot="view-tabs" onKeyDown={moveFocus} className="flex shrink-0 flex-col border-b border-border px-3 pt-2.5 pb-2">
+  return <TooltipProvider><nav ref={nav} aria-label="Main" data-slot="view-tabs" onKeyDown={moveFocus} className="shrink-0 border-b border-border px-3 pt-2.5 pb-2">
   <div data-slot="view-tabs-row" className="flex items-center gap-[8px] max-md:gap-1 max-md:overflow-x-auto">
     {inline.map(item => {
       const active = item.to === activeTo
@@ -130,7 +130,7 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
     {overflow.length ? <DropdownMenu open={menuOpen} onOpenChange={setOpen}>
       <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><button type="button" data-view-tab aria-label={moreLabel} aria-current={activeOverflow ? 'page' : undefined} data-active={overflowActive ? 'true' : undefined}
         className={cn(TAB_CLASS, 'w-7', (menuOpen || overflowActive) && TAB_ACTIVE_CLASS)}>
-        <EllipsisIcon className="size-[15px] shrink-0" aria-hidden="true" />
+        {activeOverflow ? <ActiveOverflowMark item={activeOverflow} /> : <EllipsisIcon className="size-[15px] shrink-0" aria-hidden="true" />}
       </button></DropdownMenuTrigger></TooltipTrigger><TooltipContent side="bottom" sideOffset={6} style={{ pointerEvents: 'none' }}>{moreLabel}</TooltipContent></Tooltip>
       <DropdownMenuContent align="end" sideOffset={4} className="w-48 rounded-[10px] border-border bg-sidebar p-[5px] shadow-[0_10px_28px_#00000047]">
         {overflow.map(item => { const Icon = item.icon; const active = item.to === activeTo
@@ -141,16 +141,15 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
       </DropdownMenuContent>
     </DropdownMenu> : null}
   </div>
-    {activeOverflow ? <ActiveOverflowView item={activeOverflow} /> : null}
   </nav></TooltipProvider>
 }
 
-/** The overflow page in view, named under the strip: the More slot's fill says "in More", this
- *  row says which page. Not a link: the page is already open, and More lists its siblings. */
-function ActiveOverflowView({ item }: { item: NavItem }) {
+/** The More slot's glyph while an overflow page is open: that page's icon and a menu chevron,
+ *  sized to fit the 28px slot every other tab uses. */
+function ActiveOverflowMark({ item }: { item: NavItem }) {
   const Icon = item.icon
-  return <p data-slot="view-tabs-current" className="mt-2 flex h-7 min-w-0 items-center gap-2 rounded-[7px] bg-sidebar-row-selected px-[9px] text-[13px] font-medium text-foreground">
-    <Icon className="size-[15px] shrink-0 text-soft-foreground" aria-hidden="true" />
-    <span className="truncate">{item.label}</span>
-  </p>
+  return <span data-slot="view-tabs-overflow-mark" className="flex items-center gap-px" aria-hidden="true">
+    <Icon className="size-[13px] shrink-0" />
+    <ChevronDownIcon className="size-[9px] shrink-0" strokeWidth={2.5} />
+  </span>
 }
