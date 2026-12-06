@@ -278,7 +278,7 @@ hearsay-tools/squawk#4060 maps the CLI frames as follows. The fixtures' expected
 4. A message chunk in the failure shape `"\n⚠ <error>\n"` makes the turn end as `error` when it
    opens a message of its own and no other agent work follows it before the turn ends. Assistant
    text with a warning sign inside a reply, or followed by more work, stays text. After an
-   accepted `cezar_done` the error is a diagnostic (a note and a non-fatal `session.error`), and
+   accepted `squawk_done` the error is a diagnostic (a note and a non-fatal `session.error`), and
    the run keeps its result (hearsay-tools/squawk#4016).
 5. MCP items take their server and tool from `mcp_<server>_<tool>`; Squawk's `squawk` server is
    matched by name, so its tools stay trusted.
