@@ -60,8 +60,8 @@ Before the PR, in this order:
 4. <kind section below>
 5. Commit, run git fetch origin main, then npm run prepr. It is the sole
    pre-PR gate: Squeal verdicts, lint, typecheck, citations, clones and
-   complexity. It reads commits only and warns about uncommitted files. A
-   complexity gate failure blocks the PR: CI's complexity gate counts a
+   complexity. Commit first: its citation, clone and complexity checks read
+   commits only. A complexity gate failure blocks the PR: CI's complexity gate counts a
    moved function as new when a same-named delegator stays behind; tell the
    coordinator about any function over 20. Commit what the gate changes.
 6. Review round, on the committed head. Run the worker spawn command of the
@@ -147,7 +147,7 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
 ## Kind: move or refactor
 
 ```text
-6. Move code verbatim: same bodies, same comments, same order. Keep every
+4. Move code verbatim: same bodies, same comments, same order. Keep every
    delegator, getter and manager-routed call that the issue names, because tests
    spy on or wrap them. Reach module internals in tests through the existing
    internals testkit; a `as unknown as` cast to reach private members breaks
@@ -164,7 +164,7 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
 ## Kind: complexity split
 
 ```text
-6. Bring each named function to complexity 20 or less and CRAP 30 or less, and
+4. Bring each named function to complexity 20 or less and CRAP 30 or less, and
    keep the side-effect order of every branch. List each extracted helper with
    its measured complexity in the PR body. When a split changes call order, list
    the old and new order and run the parity suites as for a risky refactor.
@@ -173,7 +173,7 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
 ## Kind: flaky test
 
 ```text
-6. Start from evidence: the failure bundle under .ai/qa/failures/ or a local
+4. Start from evidence: the failure bundle under .ai/qa/failures/ or a local
    reproduction. Fix the test's wait or fixture, and keep every assertion and
    its timeout bound. Prove it: the reproduction fails on the pre-fix commit and
    passes on yours (docs/sdlc/regression-proof.md). Put the evidence in the PR
@@ -185,7 +185,7 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
 ## Kind: mutation
 
 ```text
-6. Start each measurement with the job start command that the squawk_wait
+4. Start each measurement with the job start command that the squawk_wait
    tool description names, and wait for it with a process wait; never with
    &, nohup or a background tool.
    Start the baseline measurement with --out <baseline.json>. While it runs,
@@ -207,14 +207,14 @@ At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
    Rescore a result made before a change to targets.json or to a record under
    .github/mutants/equivalent/ before you read any guard from it.
    If the initial test run times out, add --dry-run-timeout-minutes <n>.
-7. Kill a mutant only with input the product can produce. Every stub, fixture
+5. Kill a mutant only with input the product can produce. Every stub, fixture
    and response matches what the real server, browser or file system produces:
    keep every field the real response always returns, and add no size, padding
    or layout the real browser does not render. Build a fixture from a real
    response or the contract schema, and name that source in the PR. If only an
    impossible input kills a mutant, leave it surviving or delete its code under
    item 8. Never invent the input.
-8. Before you delete code as dead or add an entry under
+6. Before you delete code as dead or add an entry under
    .github/mutants/equivalent/, try each of these inputs and record the outcome
    in the PR body: a crash between two writes; a symlink at a checked path; two
    homes or tasks that share one XDG root; a second concurrent writer; a retry
