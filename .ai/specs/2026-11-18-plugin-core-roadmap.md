@@ -554,7 +554,7 @@ core `FamilyReconcileParticipant` (E6 S5 moves its registration onto `SquawkPlug
 E6 (hearsay-tools/squawk#4804, [spec](2026-12-03-task-actors.md)) is done on 2026-12-06 across S1–S7
 (issues hearsay-tools/squawk#4805 to hearsay-tools/squawk#4811; PRs hearsay-tools/squawk#4925,
 hearsay-tools/squawk#4942, hearsay-tools/squawk#4949, hearsay-tools/squawk#4955,
-hearsay-tools/squawk#4972, hearsay-tools/squawk#4982, and S7): `CoreSessionController` and
+hearsay-tools/squawk#4972, hearsay-tools/squawk#4982, and S7 PR hearsay-tools/squawk#4993): `CoreSessionController` and
 `core/task-actor-policy.ts` serve task actors on the unified `/runs*` API (18-route default-deny
 allowlist, uniform `403 denied_scope`), inside-task `hsq task` binds strictly to session credentials
 and adds `remove`, all nine `cezar_*` agent tools become `squawk_*` with no runtime alias (stored

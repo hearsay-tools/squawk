@@ -23,9 +23,9 @@ Builds on [ADR 0046](0046-guard-local-http-and-websocket-authority.md),
 "Worker" is no longer a separate concept owned by a private `/api/v1/delegation` stack. A worker
 is a task supervised by another task. Core owns seven supervision primitives and one `/runs*` task
 API shared by every actor; sessions and outside MCP clients share one `task_*` tool surface; all
-nine `cezar_*` agent tools become `squawk_*`; and `features/workers/` and `features/conversations/`
-load as two bundled feature plugins registered solely through `SquawkPluginApi`. Paths below are
-under `packages/cezar/` unless noted.
+nine `cezar_*` agent tools become `squawk_*`; and `src/features/workers/` and
+`src/features/conversations/` load as two bundled feature plugins registered solely through
+`SquawkPluginApi`. Paths below are under `packages/cezar/` unless noted.
 
 ### 1. Seven core primitives and the top-level supervisor relation
 
@@ -46,8 +46,9 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
   (`RUN_DATABASE_SCHEMA_VERSION` stays `17`). Supervised task questions stay ordinary pending asks
   notifying the direct supervisor via `source: 'lifecycle'` inbox notices, and the core done gate
   reads `supervisorRunId` plus registered completion obligations.
-- **Inbox:** typed, idempotent agent inputs (`src/runs/agent-input.ts`) with deterministic notice
-  IDs for questions, park notices, and hold notices.
+- **Inbox:** typed, idempotent agent inputs (`packages/contract/src/agent-input.ts`,
+  `src/core/agent-input-queue.ts`) with deterministic notice IDs for questions, park notices, and
+  hold notices.
 - **Events and waits:** `run.attention-changed` and `run.execution-ended` on `store.lifecycle`,
   one core `kind: 'task'` wait evaluated by `matchTaskWait`, and server-held `POST /runs/wait`.
 - **Result:** per-task stored results under `runs/<runId>-results/` with pre-removal capture and
@@ -80,7 +81,7 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
     `403 denied_scope`; peer waits stay gated on `conversationsAvailable`).
   - `POST /discover` (feature-gated): read-only host runner/model discovery with no run target and
     no credentials, token paths, or env values in its response, gated behind
-    `authorizeTaskSpawnReplay` and `requireWorkersAllowed` so `features/workers/` absence returns
+    `authorizeTaskSpawnReplay` and `requireWorkersAllowed` so `src/features/workers/` absence returns
     `403 denied_scope`.
 - **Read-only results and explicit acknowledgement:** `GET /runs/:id/result` stays strictly
   read-only; a direct supervisor calling `task_result`, `hsq task result`, or `hsq worker collect`
@@ -106,18 +107,26 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
   - Live Squawk sessions (`CiToolController`, `src/built-in-tools.ts`, `src/workflows/run/squawk-tools.ts`)
     expose the credential-bound subset (`task_wait`, `task_status`, `task_log`, `task_diff`,
     `task_result`, `task_send`, `task_stop`, `task_remove`, `task_list`, plus `task_start`
-    registered only by `features/workers/`), omitting `project`, `project_list`, `task_finish`,
+    registered only by `src/features/workers/`), omitting `project`, `project_list`, `task_finish`,
     and `task_archive`. Sessions without a task credential advertise no `task_*` tool.
-  - `task_start`, `task_wait`, `task_result`, and `task_remove` share contract shapes across both
-    surfaces (outside MCP adds top-level `project`).
+  - `task_start`, `task_wait`, `task_result`, and `task_remove` share contract output shapes across
+    both surfaces (outside MCP adds top-level `project`). Input schemas remain surface-specific
+    (`src/task-cli/task-tools-schemas.ts`): session `task_start` accepts `workspace: 'owned' |
+    'shared'`, `baseline`, and `context`, whereas outside MCP `task_start` requires `project` and
+    accepts `workspace: 'owned' | 'project'`, `autonomous`, `worktree`, `allowWorkers`,
+    `allowMessaging`, `archiveWhenDone`, and `autoMergePr`; session `task_wait` accepts `for`
+    including `'message'` (for peer task actors) with `timeoutSeconds` `1`–`7,200` (default `600`),
+    whereas outside MCP `task_wait` restricts `for` to `'attention'`/`'settled'` with
+    `timeoutSeconds` `1`–`3,600`.
 - **Credential-decided `task_wait` parking (P2):** `task_wait` takes no `park` input. Every call
   holds `POST /runs/wait` for one bounded hold (`<= 25 s`, `timeoutMs: 35_000` on the tool
   definition) and returns `{ done: true, timedOut: false, for, mode, runs }` on an inline match.
   When the hold ends unmatched, the server reads the actor from the credential:
   - A **task actor** parks in the same call (`via: 'task_wait'`, `timeoutSeconds` 1–7,200, default
     600, deduplicating identical open waits before holding) and receives
-    `{ done: false, timedOut: false, parked: true, waitId, deadline }` so the agent ends its turn
-    and Squawk wakes it on match or deadline.
+    `{ done: false, timedOut: false, parked: true, waitId, deadline, for, mode, runs, deduplicated? }`
+    (`taskWaitHttpResponseSchema`) so the agent ends its turn and Squawk wakes it on match or
+    deadline.
   - An **operator or outside MCP client** never parks and receives
     `{ done: false, timedOut: true, ... }` (outside `hsq task wait` keeps re-holding until
     `--timeout-seconds`).
@@ -126,7 +135,7 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
   `squawk_preview_serve`, `squawk_preview_stop`, `squawk_schedule_task`, `squawk_scheduled_tasks`,
   `squawk_automation`) with no runtime alias (calling `cezar_*` returns `404 unknown_tool` on IPC
   and `isError: true` `'Unknown tool'` on MCP). `squawk_wait` drops `kind: 'task'` and keeps `pr`,
-  `timer`, `process`, plugin kinds, and `request` (only when `features/conversations/` loads). The
+  `timer`, `process`, plugin kinds, and `request` (only when `src/features/conversations/` loads). The
   session MCP server name is `squawk-session` / `squawk_<32hex>` (Antigravity keeps `squawk` and
   legacy `mcp_cezar_ci_<32hex>_` normalization). To keep saved runs and downgrade safety intact
   without a schema bump, `waitViaSchema` retains `'cezar_wait'`, `'cezar_wait_for_ci'`, and
@@ -134,15 +143,15 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
   `'cezar_wait'` and `'squawk_ask'` -> `'cezar_ask'` across every wait kind at the store boundary,
   and saved `.events.ndjson` transcripts stay readable unchanged.
 
-### 4. Two bundled features (`features/workers/` and `features/conversations/`)
+### 4. Two bundled features (`src/features/workers/` and `src/features/conversations/`)
 
 `src/delegation/` and `/api/v1/delegation` are deleted. Four new register-then-seal registries join
 `src/boot.ts` (bringing it to 18 sealed registries, beside `taskFileKinds` sealed via
-`sealBuiltInRunSlots`): `core/task-spawn-registry.ts` (`registerTaskSpawnGate`),
-`core/activity-requests-registry.ts` (`registerActivityRequestReader`),
-`core/session-route-registry.ts` (`registerSessionRoute`), and
-`core/family-reconcile-registry.ts` (`registerFamilyReconcileParticipant`), alongside E5's
-`core/completion-obligation-registry.ts` (`registerCompletionObligation`). Session routes
+`sealBuiltInRunSlots`): `src/core/task-spawn-registry.ts` (`registerTaskSpawnGate`),
+`src/core/activity-requests-registry.ts` (`registerActivityRequestReader`),
+`src/core/session-route-registry.ts` (`registerSessionRoute`), and
+`src/core/family-reconcile-registry.ts` (`registerFamilyReconcileParticipant`), alongside E5's
+`src/core/completion-obligation-registry.ts` (`registerCompletionObligation`). Session routes
 (`src/core/session-controller.ts`), Activity request readers (`src/activity/requests.ts`), and
 family reconcile participants (`src/workflows/run/family-reconciler.ts`) run behind one
 secret-redacting error boundary (`runPluginSeam` in `src/core/registry.ts`), while task-spawn
@@ -189,7 +198,7 @@ gates and completion obligations evaluate directly; both features share `prepare
 - **Saved data preserved:** pre-E6 `runs.db` rows (`delegation`, `cezar_wait`/`cezar_ask` `via`
   values, `waitRegistrations`, `<parentId>-worker-results/`) and saved `.events.ndjson` transcripts
   keep opening without a schema bump.
-- **Unchanged boundaries:** flat families, grants-as-data (`runs/task-rights.ts`), default-on
+- **Unchanged boundaries:** flat families, grants-as-data (`src/runs/task-rights.ts`), default-on
   per-task switches, worker survival across parent failure, shared workspaces, verified destroy,
   and cooperative supervision remain as decided in [ADR 0058](0058-task-workers.md). Cross-host
   supervision, an outside MCP supervisor identity, and moving cockpit views into plugins remain
@@ -198,7 +207,7 @@ gates and completion obligations evaluate directly; both features share `prepare
 ## Considered options
 
 - **Retire `hsq worker` completely (P1 Option B):** Rejected. Keeping a thin `hsq worker` CLI in
-  `features/workers/` over `/runs*` preserves shell-oriented skills and absent-feature CLI proof
+  `src/features/workers/` over `/runs*` preserves shell-oriented skills and absent-feature CLI proof
   (`unknown command: worker`) while still deleting `DelegationService` and `/api/v1/delegation`.
 - **Explicit `park: true` input or surface-dependent `park` default on `task_wait` (P2 drafts):**
   Rejected. An explicit flag forces every prompt to teach it and lets outside clients send a flag
@@ -207,18 +216,18 @@ gates and completion obligations evaluate directly; both features share `prepare
   both problems.
 - **Write new `'squawk_*'`/`'task_wait'` `via` strings directly to SQLite (P3 Option B):**
   Rejected. `waitRegistrations` is not per-entry salvaged on decode, so direct writes would become
-  a one-way door or require a schema bump. Mapping at `runs/task-wait-codec.ts` keeps every slice
+  a one-way door or require a schema bump. Mapping at `src/runs/task-wait-codec.ts` keeps every slice
   downgrade-safe.
-- **One combined `features/workers/` folder holding conversations too (P4 Option B):** Rejected.
+- **One combined `src/features/workers/` folder holding conversations too (P4 Option B):** Rejected.
   ADR 0058 already defines two independent switches (`allowWorkers` and `allowMessaging`), and
-  splitting `features/workers/` and `features/conversations/` lets each load and degrade
+  splitting `src/features/workers/` and `src/features/conversations/` lets each load and degrade
   independently.
 - **Delete run history for task-actor `task_remove` or keep history for operator `task_remove`
   (P5 Options B and C):** Rejected. Actor-specific defaults on one `DELETE /runs/:id` and one
   `TaskRemoveResult` preserve operator history deletion and ADR 0058's human-controlled worker
   history retention.
 - **Rename cockpit "Workers" labels to "Supervised tasks" (P6 Option B):** Rejected. Keeping
-  "Workers" aligns with `features/workers/`, ADR 0058, and `docs/workers.md`.
+  "Workers" aligns with `src/features/workers/`, ADR 0058, and `docs/workers.md`.
 
 Implementation: [task-actor-policy.ts](../../packages/cezar/src/core/task-actor-policy.ts),
 [session-controller.ts](../../packages/cezar/src/core/session-controller.ts),
