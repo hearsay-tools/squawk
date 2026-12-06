@@ -173,6 +173,9 @@ export async function preparePublishCheckout({ root, store }: RunCheckoutHost, i
   return { run };
 }
 
+/** A removal's refusal while the run waits on a usage-limit hold: it may still resume. */
+export const USAGE_HOLD_REMOVAL_REFUSAL = 'run is waiting on a usage-limit hold — choose Don’t resume in the task’s usage-limit hint, then retry';
+
 function removalRefusal(store: RunCheckoutHost['store'], run: RunRecord, id: string, deletion: RemoveOptions['deletion']): string | undefined {
   if (deletion === 'inline') return store.retention.fallbackDeleteError(run.id, 'worktree') ?? store.claims.writeRefusal(run.id);
   if (deletion === 'worktree') {
@@ -200,7 +203,7 @@ function removeCheckout({ store, manager }: RunCheckoutHost, id: string, options
   if (hostsLiveSharedWorker(run, (rootId) => store.queries.listWorkersOf(rootId))) return { status: 409, body: { error: SHARED_HOST_REFUSAL } };
   const refused = removalRefusal(store, run, id, options.deletion);
   if (refused) return { status: 409, body: { error: refused } };
-  if (isUsageLimitHold(run)) return { status: 409, body: { error: 'run is waiting on a usage-limit hold — choose Don’t resume in the task’s usage-limit hint, then retry' } };
+  if (isUsageLimitHold(run)) return { status: 409, body: { error: USAGE_HOLD_REMOVAL_REFUSAL } };
   // Claimed, not merely checked: the claim holds Continue off until the directory is gone.
   const release = options.claim === 'reclaim' ? manager.claimWorktreeReclaim(run.id) : manager.claimForPublish(id);
   if (!release) return { status: 409, body: { error: options.nullClaimError } };

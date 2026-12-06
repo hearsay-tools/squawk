@@ -169,7 +169,7 @@ export class FakeRunManager implements ProjectRunManager {
   takeWorkerTerminationBlocker(): ReturnType<RunManager['takeWorkerTerminationBlocker']> { return undefined; }
   settleOrphanedWorkerExecution(): boolean { return false; }
   claimWorkerCleanup(): () => void { return () => {}; }
-  claimForPublish(): () => void { return () => {}; }
+  claimForPublish(_runId: string): (() => void) | null { return () => {}; }
   claimWorktreeReclaim(): () => void { return () => {}; }
   claimForBranchCleanup(): () => void { return () => {}; }
 

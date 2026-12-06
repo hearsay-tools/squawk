@@ -2,7 +2,7 @@ import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArchiveRestoreIcon, ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
 import { ArchiveIcon, CopyIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
 import { deleteRun } from '@/api/client'
@@ -54,6 +54,7 @@ import { cn } from '@/lib/utils'
 
 import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun } from './archive-action'
 import { CompletionStatus } from './completion-status'
+import { DeleteWorkerFamilyNote } from './delete-worker-family'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
@@ -816,18 +817,22 @@ function ActionsKebab({
 /** Deleting history and work still requires confirmation. */
 function ConfirmDialog({ run, actions }: { run: ApiRun; actions: RunActions }) {
   const confirming = actions.confirming
+  // The worker note is block content, so it sits beside the description; both describe the dialog.
+  const descriptionId = useId()
+  const workersNoteId = useId()
   return (
     <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && actions.setConfirming(null)}>
-      <AlertDialogContent data-slot="task-confirmation" className="sm:max-w-[660px]">
+      <AlertDialogContent data-slot="task-confirmation" className="sm:max-w-[660px]" aria-describedby={`${descriptionId} ${workersNoteId}`}>
         <AlertDialogHeader>
           <AlertDialogTitle className="text-danger">Delete task permanently?</AlertDialogTitle>
-          <AlertDialogDescription>
+          <AlertDialogDescription id={descriptionId}>
               <>
                 Delete “
                 <span className="font-medium text-foreground" title={runTitle(run)}>{runTitle(run)}</span>
                 ” and its transcript{run.delegation?.role === 'worker' && !ownsDirectory(run.delegation.workspace) ? '' : ', worktree and branch'}. This cannot be undone.
               </>
           </AlertDialogDescription>
+          <div aria-live="polite" className="empty:hidden">{confirming === 'delete' ? <DeleteWorkerFamilyNote run={run} id={workersNoteId} /> : null}</div>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
