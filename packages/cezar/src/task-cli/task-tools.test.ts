@@ -46,6 +46,7 @@ import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
 import { reconcileTaskWait } from '../workflows/run/task-wait-reconcile.ts';
 import type { RunManager } from '../workflows/run.ts';
+import { noWaitNudge } from '../workflows/turn-end.ts';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
 import { runTaskCommand, type TaskIo } from './cli.ts';
 import { TASK_TOOL_WAIT_TIMEOUT_MS } from './task-tools.ts';
@@ -729,12 +730,12 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const turnsBeforePeer = h.completedTurns.get(h.parentId) ?? 0;
     enqueuePeerMessage(h, peer1.id, 'peer1 update', 'a');
     h.manager.deliverConversationInput(h.parentId);
-    // Wait for both the wake turn and any autonomous no-wait nudge turn to park before enqueuing
-    // peer2; otherwise the nudge turn-end flushes peer2's message before task_wait reads it.
-    await until(() => (h.deliveredPrompts.get(h.parentId)?.length ?? 0) > promptsBeforePeer
-      && (h.completedTurns.get(h.parentId) ?? 0) > turnsBeforePeer
-      && h.isQuiet());
-    expect(h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforePeer).join('\n')).toContain(`Peer wait ${peerWaitId}`);
+    // The wake turn ends without a wait or done, so Squawk sends the no-wait nudge as one more turn.
+    // Step 3 must start after that turn: its turn end delivers input queued while it runs.
+    await until(() => (h.completedTurns.get(h.parentId) ?? 0) >= turnsBeforePeer + 2 && h.isQuiet());
+    const wakePrompts = h.deliveredPrompts.get(h.parentId)!.slice(promptsBeforePeer);
+    expect(wakePrompts.join('\n')).toContain(`Peer wait ${peerWaitId}`);
+    expect(wakePrompts.at(-1)).toBe(noWaitNudge());
 
     // 3. Undelivered peer message from peer2 already queued -> task_wait returns immediately inline (reason: 'message').
     enqueuePeerMessage(h, peer2.id, 'peer2 inline', 'b');
