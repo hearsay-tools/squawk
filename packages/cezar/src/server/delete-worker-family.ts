@@ -7,12 +7,17 @@ import { destroyWorkerForOperator } from './task-actor-runs.ts';
 /** Deletes one worker's history; answers the refusal, or undefined once it is deleted. */
 type DeleteHistory = (workerId: string) => Promise<string | undefined>;
 
+/** The family's outcome: a refusal, or the root's maintenance claim, still held, for the caller to release. */
+export type FamilyDeletion = { refusal: string } | { release?: (() => void) | undefined };
+
 /**
  * An operator's Delete of a root first removes its whole worker family. Each worker that is not
  * destroyed yet is destroyed (stopped, its worktree and branch removed, its result kept on the
  * root), then its history is deleted. Workers that other workers started go first, because a
  * worker's history is kept while the history of a worker it started exists.
- * Answers the refusal that stopped it, or undefined when no worker of the family remains.
+ * The root's maintenance claim is held from before the first worker to the end, so a Continue
+ * cannot resume the root while its workers go. On success the claim stays held: the caller
+ * releases it in the same synchronous step as the root's own admission, which claims it again.
  */
 export async function deleteWorkerFamily(
   project: ProjectContext,
@@ -20,10 +25,26 @@ export async function deleteWorkerFamily(
   discardWork: boolean,
   cleanup: TaskCleanupPort | undefined,
   deleteHistory: DeleteHistory,
-): Promise<string | undefined> {
+): Promise<FamilyDeletion> {
   const root = project.store.getRun(rootId);
-  // An active root is refused by the root's own admission, before any worker is touched.
-  if (root?.delegation?.role !== 'root' || project.manager.isActive(rootId)) return undefined;
+  // A root without workers, or an active one, is left to the root's own admission.
+  if (root?.delegation?.role !== 'root' || !project.store.queries.listWorkersOf(rootId).length || project.manager.isActive(rootId)) return {};
+  const release = project.manager.claimForPublish(rootId);
+  if (!release) return { refusal: 'the task is in use — stop it, or retry after its cleanup finishes' };
+  try {
+    const refusal = await deleteWorkers(project, rootId, discardWork, cleanup, deleteHistory);
+    if (refusal) { release(); return { refusal }; }
+    return { release };
+  } catch (error) { release(); throw error; }
+}
+
+async function deleteWorkers(
+  project: ProjectContext,
+  rootId: string,
+  discardWork: boolean,
+  cleanup: TaskCleanupPort | undefined,
+  deleteHistory: DeleteHistory,
+): Promise<string | undefined> {
   for (;;) {
     const workers = project.store.queries.listWorkersOf(rootId);
     if (!workers.length) return undefined;

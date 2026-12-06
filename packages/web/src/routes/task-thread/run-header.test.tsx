@@ -610,6 +610,14 @@ describe('actions hit their endpoints', () => {
     expect(rows).toEqual(['Review round 2 — stopped, then deleted', 'Review round 1 — deleted'])
   })
 
+  it('Delete of a task that started workers still warns when the worker list cannot load', async () => {
+    stubFetch({ '/api/v1/runs/r1/relationships': () => jsonResponse({ error: 'unavailable' }, 500) })
+    renderHeader(run('cancelled', { delegation: { role: 'root', permissions: [], receipts: [] } }))
+    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Delete task…' }))
+    const dialog = within(await screen.findByRole('alertdialog'))
+    expect(dialog.getByText(/also stops and deletes any worker this task started/)).not.toBeNull()
+  })
+
   it('dismissing the confirm keeps the run', async () => {
     const sent = stubFetch()
     renderHeader(run('done'))

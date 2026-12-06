@@ -251,12 +251,14 @@ export async function deleteOperatorRun(
 ): Promise<{ status: 200; body: TaskRemoveResult } | { status: 404 | 409; body: { error: string } }> {
   const fallbackError = project.store.retention.fallbackDeleteError(id, 'record');
   if (fallbackError) return { status: 409, body: { error: fallbackError } };
-  const familyRefusal = await deleteWorkerFamily(project, id, discardWork, cleanup,
+  const family = await deleteWorkerFamily(project, id, discardWork, cleanup,
     async workerId => {
       const deleted = await deleteOperatorRun(project, workerId, discardWork, home, previewHost);
       return deleted.status === 200 ? undefined : deleted.body.error;
     });
-  if (familyRefusal) return { status: 409, body: { error: familyRefusal } };
+  if ('refusal' in family) return { status: 409, body: { error: family.refusal } };
+  // Release the family's hold and claim the root again in one synchronous step: no Continue fits between.
+  family.release?.();
   const checkout = admitOperatorRemoval(project, id, 'record');
   if ('status' in checkout) return checkout;
   const { run, release } = checkout;

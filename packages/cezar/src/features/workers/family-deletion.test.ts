@@ -42,6 +42,29 @@ describe('operator Delete of a task removes its worker family first', { timeout:
     expect(existsSync(pending.workspace.path)).toBe(false);
   });
 
+  it('holds the root against Continue from before the first worker until its own admission', async () => {
+    const worker = await completedWorker(f);
+    stopRoot();
+    const held = new Set<string>();
+    const claims: string[] = [];
+    vi.spyOn(f.manager, 'claimForPublish').mockImplementation((id: string) => {
+      claims.push(id);
+      if (held.has(id)) return null;
+      held.add(id);
+      return () => { held.delete(id); };
+    });
+    const deleteRun = f.store.retention.deleteRun.bind(f.store.retention);
+    const heldDuringWorker: boolean[] = [];
+    vi.spyOn(f.store.retention, 'deleteRun').mockImplementation((id: string) => {
+      if (id === worker.workerId) heldDuringWorker.push(held.has(f.parent.id));
+      return deleteRun(id);
+    });
+    expect(await deleteRoot(true)).toMatchObject({ status: 200 });
+    expect(heldDuringWorker).toEqual([true]);
+    expect(claims).toEqual([f.parent.id, worker.workerId, f.parent.id]);
+    expect(held.size).toBe(0);
+  });
+
   it('refuses an active root before it touches any worker', async () => {
     const worker = await completedWorker(f);
     vi.spyOn(f.manager, 'isActive').mockImplementation(id => id === f.parent.id);
