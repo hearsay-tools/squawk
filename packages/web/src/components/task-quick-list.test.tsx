@@ -1673,6 +1673,35 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
       expect(age('t')).not.toBeNull()
     })
 
+    it('takes a zero-size report for an inline child (the state word) as no change: no re-measure loop', async () => {
+      const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Element[] }> = []
+      vi.stubGlobal('ResizeObserver', class {
+        private w = { cb: undefined as unknown as (entries?: unknown[]) => void, targets: [] as Element[] }
+        constructor(cb: (entries?: unknown[]) => void) { this.w.cb = cb; watchers.push(this.w); observers.push(() => cb()) }
+        observe(target: Element) { this.w.targets.push(target) }
+        unobserve() {}
+        disconnect() {}
+      })
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return { width: this.dataset.slot === 'task-row-state' ? 36 : 0 } as DOMRect
+      })
+      renderList({ runs: [run({ id: 't', status: RUN_STATUS.failed })] })
+      expect(age('t')).toBeNull()
+      const state = metaEl('t').querySelector('[data-slot="task-row-state"]') as Element
+      expect(watchers.some((w) => w.targets.includes(state))).toBe(true)
+      let restored = 0
+      const mutations = new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
+        if (n instanceof Element && n.matches('[data-slot="task-row-age"]')) restored += 1
+      })))
+      mutations.observe(metaEl('t'), { childList: true })
+      // What a browser delivers first for an inline element: no box of its own.
+      act(() => watchers.filter((w) => w.targets.includes(state)).forEach((w) => w.cb([{ target: state, borderBoxSize: [{ inlineSize: 0 }], contentRect: { width: 0 } }])))
+      await act(async () => { await Promise.resolve() })
+      mutations.disconnect()
+      expect(restored).toBe(0)
+      expect(age('t')).toBeNull()
+    })
+
     it('follows a chip the real registry replaces while it hydrates (idle anchor → hover card), not the detached first one', async () => {
       // Live watchers only: a disconnected observer, or one on a detached node, reports nothing.
       const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Set<Element>; live: boolean }> = []

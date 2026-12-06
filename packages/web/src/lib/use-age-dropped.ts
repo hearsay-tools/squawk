@@ -67,8 +67,10 @@ export function useAgeDropped(ref: React.RefObject<HTMLElement | null>, enabled:
     const children = new ResizeObserver((entries) => {
       let changed = false
       for (const entry of entries ?? []) {
-        // The border box, the same convention `bind` seeds with.
-        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width
+        // The border box, the same convention `bind` seeds with. An inline element (the state
+        // word) has no box of its own for the observer and reports 0: read its rect instead, or
+        // every first delivery is a change and the line re-measures in a loop while the age is off.
+        const width = (entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width) || entry.target.getBoundingClientRect().width
         const previous = seen.get(entry.target)
         seen.set(entry.target, width)
         if (previous !== undefined && previous !== width) changed = true

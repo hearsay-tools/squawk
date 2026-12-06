@@ -255,8 +255,9 @@ export function QuickListBuckets({
             {onSweep && sweepCounts ? <GroupSweepButton label={bucket.label} headingId={id} projectName={projectName} counts={sweepCounts} onSweep={onSweep} sweeping={sweeping} /> : null}
           </div>
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
-              a row's hover deepens it. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && 'rounded-[8px] bg-pending/[0.07] [&_[data-slot=task-row]:not([data-active]):hover]:bg-pending/[0.08]')}>
+              a row's hover deepens it. On the tint the meta line steps up one ink, as it does
+              on the selected fill, to keep 4.5:1. */}
+          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && 'rounded-[8px] bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-pending/[0.08]')}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
