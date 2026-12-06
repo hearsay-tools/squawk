@@ -132,9 +132,12 @@ function ReferenceChipBody({
   status,
   plain,
   inert,
+  named,
   kind,
   label,
 }: {
+  /** The chip is not a link, so nothing else names its kind: the mark does. */
+  named: boolean
   conflicting: boolean
   /** Only a status this bundle can describe; an unknown one draws the kind's resting mark. */
   status: ReferenceStatus | undefined
@@ -145,7 +148,7 @@ function ReferenceChipBody({
 }) {
   return (
     <>
-      <ReferenceMark kind={kind} status={status} />
+      <ReferenceMark kind={kind} status={status} named={named} />
       {plain ? (
         <span className={inert ? undefined : 'underline-offset-2 group-hover/reference:underline group-focus-visible/reference:underline'}>{label}</span>
       ) : label}
@@ -311,6 +314,7 @@ export function ReferenceChip({
       status={statusPresentation ? status : undefined}
       plain={plain}
       inert={inert}
+      named={inert || chipIsUnlinked(to, url)}
       kind={kind}
       label={label}
     />

@@ -63,11 +63,15 @@ export const REFERENCE_TONE_TEXT: Record<ReferenceStatusTone, string> = {
 export function ReferenceMark({
   kind,
   status,
+  named = false,
   className,
 }: {
   kind: ReferenceKind
   /** Absent = nothing known: the kind's resting shape, with no claim about state. */
   status?: ReferenceStatus | undefined
+  /** The mark names the kind to a screen reader. For a reference whose own element has no
+   *  accessible name (plain text, not a link), where `#402` alone would not say what it is. */
+  named?: boolean
   className?: string | undefined
 }) {
   const Icon = referenceMarkIcon(kind, status)
@@ -76,7 +80,7 @@ export function ReferenceMark({
       data-slot="reference-mark"
       data-kind={kind === 'PR' ? 'pr' : 'issue'}
       className={cn('size-[1.1em] shrink-0', status === 'checks-pending' && 'animate-pulse motion-reduce:animate-none', className)}
-      aria-hidden="true"
+      {...(named ? { 'aria-label': kind === 'PR' ? 'Pull request' : 'Issue' } : { 'aria-hidden': true })}
     />
   )
 }

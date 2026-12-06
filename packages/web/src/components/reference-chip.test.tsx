@@ -380,6 +380,17 @@ describe.each([false, true])('plain status visibility (#677), inert=%s', (inert)
   })
 })
 
+it('names the kind through its mark when the chip is not a link', () => {
+  const inert = chipOf(<ReferenceChip reference={{ kind: 'Issue', number: 451 }} taskTitle="t" inert />)
+  expect(inert.textContent).toBe('#451')
+  expect(screen.getByRole('img', { name: 'Issue' }).getAttribute('data-slot')).toBe('reference-mark')
+  cleanup()
+  // A link carries the kind in its own accessible name, so its mark stays hidden.
+  const link = chipOf(<ReferenceChip reference={PR} taskTitle="t" />)
+  expect(link.querySelector('[data-slot="reference-mark"]')?.getAttribute('aria-hidden')).toBe('true')
+  expect(screen.queryByRole('img')).toBeNull()
+})
+
 it('renders a status chip without controls when inert', () => {
   const chip = chipOf(<ReferenceChip reference={PR} taskTitle="t" status="merged" inert />)
   expect(chip.tagName).toBe('SPAN')
