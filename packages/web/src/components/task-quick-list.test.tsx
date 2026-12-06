@@ -322,7 +322,7 @@ describe('TaskQuickList', () => {
     expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
   })
 
-  it('wraps a title to two lines before the ellipsis, beside a stable trailing column', () => {
+  it('wraps a title to two lines before the ellipsis, above the meta line that carries the actions', () => {
     renderList({ runs: [run({ id: 'long', title: 'Add 5s grace window to refresh rotation for every token family', pinned: true })], onTogglePin: vi.fn() })
 
     const title = document.querySelector('[data-run-id="long"] [data-slot="task-row-title"]') as HTMLElement
@@ -334,11 +334,13 @@ describe('TaskQuickList', () => {
     expect(link.className).toContain('min-h-[19px]')
     expect(link.className).toContain('items-start')
     expect(link.className).not.toMatch(/(^|\s)h-\[19px\]/)
-    // The pin sits in its own trailing slot, a sibling of the title column, so the title never runs under it.
-    const trailing = document.querySelector('[data-run-id="long"] [data-slot="task-row-trailing"]') as HTMLElement
-    expect(trailing.className).toContain('shrink-0')
-    expect(trailing.contains(title)).toBe(false)
-    expect(trailing.querySelector('button')).not.toBeNull()
+    // The pin sits in the action group on the meta line, so the title keeps the whole row width.
+    const actions = document.querySelector('[data-run-id="long"] [data-slot="task-row-actions"]') as HTMLElement
+    expect(actions.className).toContain('shrink-0')
+    expect(actions.contains(title)).toBe(false)
+    expect(actions.querySelector('button')).not.toBeNull()
+    expect(actions.parentElement?.querySelector('[data-slot="task-row-meta"]')).not.toBeNull()
+    expect(document.querySelector('[data-run-id="long"] [data-slot="task-row-trailing"]')).toBeNull()
     // The meta line stays one truncated line below the title.
     const meta = document.querySelector('[data-run-id="long"] [data-slot="task-row-meta"]') as HTMLElement
     expect(meta.className).toContain('truncate')
@@ -780,17 +782,40 @@ describe('TaskQuickList', () => {
       expect(onTogglePin.mock.calls[1]?.[0]).toMatchObject({ id: 'kept' })
     })
 
+    // Rule: A row control is never hidden: it can be found without a pointer over the row.
+    it('is always painted: quiet while unpinned, amber and full strength while pinned', () => {
+      renderList({
+        runs: [run({ id: 'plain', status: RUN_STATUS.done }), run({ id: 'kept', status: RUN_STATUS.done, pinned: true })],
+        onTogglePin: vi.fn(),
+        onArchiveRun: vi.fn(),
+      })
+      const pinOf = (id: string) => row(id)?.querySelector('[data-slot="pin-toggle"]') as HTMLElement
+      for (const control of [pinOf('plain'), row('plain')?.querySelector('[data-action="archive-run"]') as HTMLElement]) {
+        expect(control.className).not.toMatch(/(^|\s)opacity-0(\s|$)/)
+        expect(control.className).toContain('opacity-70')
+        expect(control.className).toContain('group-hover/task-row:opacity-100')
+        expect(control.className).toContain('group-has-[:focus-visible]/task-row:opacity-100')
+      }
+      expect(pinOf('kept').className).not.toContain('opacity-70')
+      expect(pinOf('kept').className).toContain('data-[pinned=true]:text-semantic-amber')
+    })
+
     // Rule: Touch and phone rules: a finger can reach every control.
-    it('stays reachable on a device that cannot hover — the drawer has no pointer', () => {
-      // The bug this pins: the control was revealed by `group-hover` and focus alone, so on a
-      // phone (where this same list IS the drawer) there was no way to reach it at all. The
-      // honest axis is the pointer, not the viewport — the drawer keeps the sidebar's fixed
-      // 232px, so a `md:` rule would have been wrong in both directions.
-      renderList({ runs: [run({ id: 'plain', status: RUN_STATUS.done })], onTogglePin: vi.fn() })
-      const pin = document.querySelector('[data-slot="pin-toggle"]') as HTMLElement
-      expect(pin.className).toContain('no-hover:opacity-100')
-      // The quiet default survives for pointer devices: invisible until hovered.
-      expect(pin.className).toContain('opacity-0')
+    it('is a 44px target in the row slot on a device that cannot hover', () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('hover: none'), media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+      try {
+        renderList({ runs: [run({ id: 'plain', status: RUN_STATUS.done })], onTogglePin: vi.fn(), onArchiveRun: vi.fn() })
+        const slot = row('plain')?.querySelector('[data-slot="task-row-trailing"]') as HTMLElement
+        const pin = slot.querySelector('[data-slot="pin-toggle"]') as HTMLElement
+        expect(slot.className).toContain('w-tap')
+        expect(pin.className).toContain('min-h-tap')
+        expect(pin.className).not.toContain('opacity-')
+        // Archive is a swipe there, not a button.
+        expect(row('plain')?.querySelector('[data-slot="task-row-actions"]')).toBeNull()
+        expect(row('plain')?.querySelector('[data-action="archive-run"]')).toBeNull()
+      } finally {
+        vi.unstubAllGlobals()
+      }
     })
 
     it('paints no pin control at all when no container wired one', () => {
@@ -1646,6 +1671,35 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
       needsAge = 120
       resizeChip(chip, 40)
       expect(age('t')).not.toBeNull()
+    })
+
+    it('takes a zero-size report for an inline child (the state word) as no change: no re-measure loop', async () => {
+      const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Element[] }> = []
+      vi.stubGlobal('ResizeObserver', class {
+        private w = { cb: undefined as unknown as (entries?: unknown[]) => void, targets: [] as Element[] }
+        constructor(cb: (entries?: unknown[]) => void) { this.w.cb = cb; watchers.push(this.w); observers.push(() => cb()) }
+        observe(target: Element) { this.w.targets.push(target) }
+        unobserve() {}
+        disconnect() {}
+      })
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return { width: this.dataset.slot === 'task-row-state' ? 36 : 0 } as DOMRect
+      })
+      renderList({ runs: [run({ id: 't', status: RUN_STATUS.failed })] })
+      expect(age('t')).toBeNull()
+      const state = metaEl('t').querySelector('[data-slot="task-row-state"]') as Element
+      expect(watchers.some((w) => w.targets.includes(state))).toBe(true)
+      let restored = 0
+      const mutations = new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
+        if (n instanceof Element && n.matches('[data-slot="task-row-age"]')) restored += 1
+      })))
+      mutations.observe(metaEl('t'), { childList: true })
+      // What a browser delivers first for an inline element: no box of its own.
+      act(() => watchers.filter((w) => w.targets.includes(state)).forEach((w) => w.cb([{ target: state, borderBoxSize: [{ inlineSize: 0 }], contentRect: { width: 0 } }])))
+      await act(async () => { await Promise.resolve() })
+      mutations.disconnect()
+      expect(restored).toBe(0)
+      expect(age('t')).toBeNull()
     })
 
     it('follows a chip the real registry replaces while it hydrates (idle anchor → hover card), not the detached first one', async () => {

@@ -80,10 +80,11 @@ describe('sidebar meta line fitting', () => {
     // nothing is hidden-but-hit-testable. If this fails, a reference fell out of the fit again.
     expect(point.fits, `marked hidden: ${point.hidden.join(', ')}`).toBe(true)
     expect(point.hidden).toEqual([])
-    // The reference the line still paints stays a link; the space at the line's right edge
-    // belongs to the row (or the +N button), never to a reference nobody can see.
+    // The reference the line still paints stays a link. The line ends where the +N button and
+    // the row actions start, so its right edge is free space or that painted reference, never
+    // a reference nobody can see.
     expect(point.firstChip).toBe('https://github.com/o/r/pull/47240001')
-    expect(point.hit).toBeNull()
+    expect([null, point.firstChip]).toContain(point.hit)
     // The references the line could not fit stay reachable: the +N popover lists every one.
     browser.click(`${row} [data-slot="reference-overflow"]`)
     const destinations = browser.waitForValue<string[]>(`(() => {
