@@ -133,7 +133,7 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       expect(runnerIndex).toBeGreaterThan(0)
       browser.click(`[data-testid="runner-pill-menu"] [role="menuitemradio"]:nth-child(${runnerIndex})`)
       browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.textContent?.includes('${RUNNER_NAME}') === true`)
-      // Stacked pickers put Effort under the closing runner menu: click it once the menu is gone.
+      // The closing runner menu can cover the stacked pickers below it: click Effort once the menu is gone.
       browser.waitForFunction(`document.querySelector('[data-testid="runner-pill-menu"]') === null`)
       browser.click('[data-slot="effort-pill"]')
       browser.waitForFunction(`document.querySelector('[data-testid="effort-pill-menu"] [role="menuitemradio"]') !== null`)
@@ -181,8 +181,8 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
         // Narrow: one full-width pill per line, each keeping its field name, so two
         // `Runner default` values stay told apart (hearsay-tools/squawk#4839).
         expect(boxes.stacked, `${width}px ${theme}: one picker per line`).toBe(true)
-        expect(boxes.effort.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
-        expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.effort.bottom)
+        expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
+        expect(boxes.effort.top).toBeGreaterThanOrEqual(boxes.model.bottom)
         for (const pill of [boxes.runner, boxes.model, boxes.effort]) {
           expect(pill.left).toBeCloseTo(boxes.group.left, 0)
           expect(pill.right).toBeCloseTo(boxes.group.right, 0)
