@@ -525,6 +525,28 @@ describe('the Question tab', () => {
     shootBothThemes('question-390-short')
   })
 
+  // hearsay-tools/squawk#5053: 390 × 500 is a phone with its keyboard open (the viewport shrinks
+  // under the keyboard). A growing reply keeps the footer on the screen and the typed line above it.
+  it('keeps the reply footer and the typed line in view as a long reply grows at 390 × 500', () => {
+    open(WAITING, 390, 500, 'off', 'question')
+    sampleView((value) => value.context !== null && value.folded === 'false')
+    browser.click(`${VIEW} [data-slot="ask-mode-reply"]`)
+    const reply = `${VIEW} [data-slot="ask-free-text"] textarea`
+    browser.fill(reply, Array.from({ length: 14 }, (_, index) => `Reply line ${index + 1}`).join('\n'))
+    // Enter types a new line at the caret, so the browser scrolls the caret into view.
+    browser.press('Enter')
+    expect(browser.waitForValue(`(() => {
+      const view = document.querySelector('${VIEW}'), area = document.querySelector('${reply}');
+      if (!area?.value.endsWith('14\\n')) return null;
+      const box = view.getBoundingClientRect(), footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
+      const send = [...view.querySelectorAll('[data-slot="ask-footer"] button')].find(el => el.textContent.includes('Send'));
+      return { scrolled: view.scrollTop > 0, footerInView: footer.top >= box.top - 1 && footer.bottom <= Math.min(innerHeight, box.bottom) + 1,
+        sendShown: send !== undefined && send.getBoundingClientRect().bottom <= innerHeight + 1,
+        typedLineAboveFooter: area.getBoundingClientRect().bottom <= footer.top + 1 };
+    })()`, (value): value is object => value !== null)).toEqual({ scrolled: true, footerInView: true, sendShown: true, typedLineAboveFooter: true })
+    shootBothThemes('question-reply-390x500')
+  })
+
   it('shows the new step after Next at 390 px: the one-page view keeps the footer and the question in view', () => {
     open(STEPPED, 390, 844, 'off', 'question')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-step-start"]') !== null`)

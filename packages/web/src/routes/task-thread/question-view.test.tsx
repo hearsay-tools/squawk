@@ -223,7 +223,17 @@ describe('Question view card on a phone', () => {
 
   it('pins nothing over the options: the footer follows them at the end of the card', () => {
     const footer = rules().filter((rule) => rule.selector.endsWith("[data-slot='ask-footer']") && rule.at.join() === PHONE)
-    expect(footer.some((rule) => 'position' in rule.declarations)).toBe(false)
+    const pinned = footer.filter((rule) => 'position' in rule.declarations)
+    // Only reply mode pins the footer: it has no option to cover.
+    expect(pinned.map((rule) => rule.selector)).toEqual(["[data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer']"])
+  })
+
+  // hearsay-tools/squawk#5053: a growing reply keeps its footer above the keyboard, and the typed line above the footer.
+  it('pins the reply footer to the bottom of the view and pads the view\'s scroll by its height', () => {
+    expect(phoneRule("[data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer']"))
+      .toMatchObject({ position: 'sticky', 'inset-block-end': '0' })
+    expect(phoneRule("[data-slot='question-view']:has([data-slot='ask-card'][data-ask-mode='reply'])"))
+      .toEqual({ 'scroll-padding-block-end': '4rem' })
   })
 
   it('keeps the options scrolling inside the card from 768 px', () => {

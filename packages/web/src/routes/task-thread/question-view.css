@@ -81,6 +81,26 @@
     padding-block: 0.375rem;
   }
 
+  /* Reply mode has no option to cover, so its footer stays at the bottom of the view while the
+   * reply grows under the keyboard (hearsay-tools/squawk#5053). The scroll padding keeps the
+   * typed line above the footer. */
+  [data-slot='question-view']:has([data-slot='ask-card'][data-ask-mode='reply']) {
+    scroll-padding-block-end: 4rem;
+  }
+
+  [data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer'] {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    background-color: var(--background);
+    background-image: linear-gradient(color-mix(in oklch, var(--accent-strong) 4%, transparent));
+  }
+
+  html:not(.light) [data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer'] {
+    background-color: var(--card);
+    background-image: none;
+  }
+
   @container question-card-dock (max-width: 359px) {
     [data-slot='ask-header'][data-compact] { gap: 4px; padding-inline: 4px; }
     [data-slot='ask-header'][data-compact] ~ [data-slot='ask-footer'] { padding-inline: 8px; }
