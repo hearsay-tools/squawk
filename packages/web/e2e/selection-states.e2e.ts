@@ -289,9 +289,9 @@ describe('selection and control states (#171)', () => {
         return { title: [t.left, t.top, t.width, t.height].map(Math.round).join(','), row: Math.round(row.getBoundingClientRect().height),
           bg: getComputedStyle(row).backgroundColor, pin: pin && getComputedStyle(pin).opacity }
       })()`
-      // At rest: no fill, pin invisible (its slot is still reserved).
+      // At rest: no fill, pin quiet but painted.
       const rest = waitForSettledSample(browser, geometry(other)) as Geometry
-      expect(rest.pin).toBe('0')
+      expect(rest.pin).toBe('0.7')
       const selectedBg = colorSample(`getComputedStyle(document.querySelector('${selected}')).backgroundColor`)
       expect(selectedBg).not.toBe(rest.bg)
       hoverVisiblePoint(browser, other)
