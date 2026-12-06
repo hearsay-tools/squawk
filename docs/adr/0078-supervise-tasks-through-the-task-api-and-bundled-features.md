@@ -117,7 +117,7 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
     `allowMessaging`, `archiveWhenDone`, and `autoMergePr`; session `task_wait` accepts `for`
     including `'message'` (for peer task actors) with `timeoutSeconds` `1`–`7,200` (default `600`),
     whereas outside MCP `task_wait` restricts `for` to `'attention'`/`'settled'` with
-    `timeoutSeconds` `1`–`3,600`.
+    `timeoutSeconds` `1`–`1,800`.
 - **Credential-decided `task_wait` parking (P2):** `task_wait` takes no `park` input. Every call
   holds `POST /runs/wait` for one bounded hold (`<= 25 s`, `timeoutMs: 35_000` on the tool
   definition) and returns `{ done: true, timedOut: false, for, mode, runs }` on an inline match.
