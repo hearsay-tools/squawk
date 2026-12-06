@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ATTENTION_RUNGS } from './attention.ts';
+import { ATTENTION_RUNGS } from './attention-constants.ts';
 import { prWaitUntilSchema } from './ci-wait.ts';
 import { requestOutcomeSchema } from './conversations.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
