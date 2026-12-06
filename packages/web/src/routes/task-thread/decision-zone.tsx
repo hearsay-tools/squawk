@@ -65,24 +65,25 @@ export interface ThreadDecisionZoneProps {
 
 export type PendingAskFold = ReturnType<typeof usePendingAskFold>
 
-/** Each question's fold for the page's life, newest last. Session remounts while its history
- *  reloads (Jump to latest), and the question must come back as the user left it. */
+/** Each question's fold for the page's life, by run and question id, newest last: a runner's
+ *  question ids are session-local (`codex-1`), so two tasks can share one. Session remounts while
+ *  its history reloads (Jump to latest), and the question must come back as the user left it. */
 const askFolds = new Map<string, boolean>()
 const MAX_ASK_FOLDS = 64
 
-function rememberAskFold(askId: string, folded: boolean) {
-  askFolds.delete(askId)
-  askFolds.set(askId, folded)
+function rememberAskFold(key: string, folded: boolean) {
+  askFolds.delete(key)
+  askFolds.set(key, folded)
   const oldest = askFolds.keys().next().value
   if (askFolds.size > MAX_ASK_FOLDS && oldest !== undefined) askFolds.delete(oldest)
 }
 
-/** The fold of `askId`: the one recorded for it, else folded on a phone and open on desktop. */
-function arrivalAskFold(askId: string | undefined, phone: boolean): boolean {
-  if (askId === undefined) return false
-  const known = askFolds.get(askId)
+/** The fold of `key`: the one recorded for it, else folded on a phone and open on desktop. */
+function arrivalAskFold(key: string | undefined, phone: boolean): boolean {
+  if (key === undefined) return false
+  const known = askFolds.get(key)
   if (known !== undefined) return known
-  rememberAskFold(askId, phone)
+  rememberAskFold(key, phone)
   return phone
 }
 
@@ -95,23 +96,23 @@ function arrivalAskFold(askId: string | undefined, phone: boolean): boolean {
  * opens the card at once, so a focus that follows finds its answer controls: every path that moves
  * to the pending question ("Go to the question", Jump to latest) calls it first.
  */
-export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
-  const askId = ask?.id
+export function usePendingAskFold(runId: string, ask: Pick<ThreadAsk, 'id'> | undefined) {
+  const key = ask === undefined ? undefined : `${runId}:${ask.id}`
   const phone = !useIsDesktop()
-  const [state, setState] = useState(() => ({ askId, folded: arrivalAskFold(askId, phone) }))
+  const [state, setState] = useState(() => ({ key, folded: arrivalAskFold(key, phone) }))
   let current = state
   // A history reload leaves no question for a moment: the same id coming back keeps its fold.
-  if (askId !== undefined && state.askId !== askId) {
-    current = { askId, folded: arrivalAskFold(askId, phone) }
+  if (key !== undefined && state.key !== key) {
+    current = { key, folded: arrivalAskFold(key, phone) }
     setState(current)
   }
   const setFolded = useCallback((next: boolean) => {
-    if (askId === undefined) return
-    rememberAskFold(askId, next)
-    flushSync(() => setState({ askId, folded: next }))
-  }, [askId])
+    if (key === undefined) return
+    rememberAskFold(key, next)
+    flushSync(() => setState({ key, folded: next }))
+  }, [key])
   const open = useCallback(() => setFolded(false), [setFolded])
-  return { phone, folded: askId !== undefined && current.folded, open, setFolded }
+  return { phone, folded: key !== undefined && current.folded, open, setFolded }
 }
 
 /** The side pane's Question view: its card's first answer control, in the mode it shows. If the

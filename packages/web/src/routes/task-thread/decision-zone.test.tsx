@@ -21,7 +21,7 @@ function resizableViewport(phone: boolean) {
 describe('usePendingAskFold (hearsay-tools/squawk#4584)', () => {
   it('starts each question folded on a phone, and keeps a tapped open for that question', () => {
     stubPhone(true)
-    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold(ask), { initialProps: { ask: { id: 'first-1' } as { id: string } | undefined } })
+    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold('run-1', ask), { initialProps: { ask: { id: 'first-1' } as { id: string } | undefined } })
     expect(result.current).toMatchObject({ phone: true, folded: true })
     act(() => result.current.setFolded(false))
     expect(result.current.folded).toBe(false)
@@ -35,7 +35,7 @@ describe('usePendingAskFold (hearsay-tools/squawk#4584)', () => {
 
   it('keeps the fold of a question that comes back after a history reload', () => {
     stubPhone(true)
-    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold(ask), { initialProps: { ask: undefined as { id: string } | undefined } })
+    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold('run-1', ask), { initialProps: { ask: undefined as { id: string } | undefined } })
     expect(result.current.folded).toBe(false)
     rerender({ ask: { id: 'only-2' } })
     expect(result.current.folded).toBe(true)
@@ -47,16 +47,28 @@ describe('usePendingAskFold (hearsay-tools/squawk#4584)', () => {
 
   it('keeps the fold when Session remounts while history reloads', () => {
     stubPhone(true)
-    const first = renderHook(() => usePendingAskFold({ id: 'remount' }))
+    const first = renderHook(() => usePendingAskFold('run-1', { id: 'remount' }))
     expect(first.result.current.folded).toBe(true)
     act(() => first.result.current.open())
     first.unmount()
-    expect(renderHook(() => usePendingAskFold({ id: 'remount' })).result.current.folded).toBe(false)
+    expect(renderHook(() => usePendingAskFold('run-1', { id: 'remount' })).result.current.folded).toBe(false)
+  })
+
+  it('keeps two runs apart when their question ids match', () => {
+    stubPhone(true)
+    const first = renderHook(() => usePendingAskFold('run-a', { id: 'codex-1' }))
+    act(() => first.result.current.open())
+    expect(first.result.current.folded).toBe(false)
+    const other = renderHook(() => usePendingAskFold('run-b', { id: 'codex-1' }))
+    expect(other.result.current.folded).toBe(true)
+    act(() => other.result.current.setFolded(false))
+    act(() => first.result.current.setFolded(true))
+    expect(renderHook(() => usePendingAskFold('run-b', { id: 'codex-1' })).result.current.folded).toBe(false)
   })
 
   it('decides the fold when a question arrives: a resize does not change it', () => {
     const resize = resizableViewport(true)
-    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold(ask), { initialProps: { ask: { id: 'first-3' } } })
+    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold('run-1', ask), { initialProps: { ask: { id: 'first-3' } } })
     expect(result.current.folded).toBe(true)
     resize(false)
     expect(result.current).toMatchObject({ phone: false, folded: true })
@@ -74,7 +86,7 @@ describe('usePendingAskFold (hearsay-tools/squawk#4584)', () => {
 
   it('open() opens a folded question at once', () => {
     stubPhone(true)
-    const { result } = renderHook(() => usePendingAskFold({ id: 'only-4' }))
+    const { result } = renderHook(() => usePendingAskFold('run-1', { id: 'only-4' }))
     act(() => result.current.setFolded(true))
     act(() => result.current.open())
     expect(result.current.folded).toBe(false)
@@ -82,7 +94,7 @@ describe('usePendingAskFold (hearsay-tools/squawk#4584)', () => {
 
   it('folds on desktop too, and opens on open() or when a new question arrives', () => {
     stubPhone(false)
-    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold(ask), { initialProps: { ask: { id: 'first-5' } as { id: string } | undefined } })
+    const { result, rerender } = renderHook(({ ask }) => usePendingAskFold('run-1', ask), { initialProps: { ask: { id: 'first-5' } as { id: string } | undefined } })
     expect(result.current).toMatchObject({ phone: false, folded: false })
     act(() => result.current.setFolded(true))
     expect(result.current).toMatchObject({ phone: false, folded: true })
