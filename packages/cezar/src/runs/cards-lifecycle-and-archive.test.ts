@@ -285,5 +285,8 @@ describe('Supervisor Cards persistence, lifecycle, webhooks, Activity, CLI, task
       phase: 'cleared',
       resolvedBy: 'archive',
     });
+    expect(retentionStore.eventLog.readEvents(worker.id).some(
+      (event) => event.type === 'card.cleared' && event.cardId === workerCard.id && event.resolvedBy === 'archive',
+    )).toBe(true);
   });
 });

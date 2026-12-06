@@ -20,6 +20,7 @@ import { enqueueAgentInput } from '../../core/agent-input-queue.ts';
 import { cardKind, validateCardPolicy, type CardKindDefinition } from '../../core/card-kind-registry.ts';
 import type { TaskActor } from '../../core/task-actor-policy.ts';
 import { INBOX_LIMIT, uuidFrom } from '../../core/uuid-from.ts';
+import { redactSupervisorCard } from '../../runs/record-write-rules.ts';
 import { finishing, historyDeleting, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -34,7 +35,7 @@ const CONTINUABLE_STATUSES = new Set(['done', 'review', 'failed']);
 export interface CardControllerHost {
   active: ReadonlyMap<string, ActiveRun>;
   deliverConversationInput(runId: string): void;
-  continueRun(runId: string, opts: { text: string }): { ok: boolean; error?: string };
+  continueRun(runId: string, opts: { text: string }, defer?: boolean): { ok: boolean; error?: string };
 }
 
 export type CardRouteResult<T> =
@@ -129,6 +130,62 @@ export class CardController {
     private readonly memory: RunMemory,
   ) {}
 
+  /** Reconcile stale `submitting` cards and pending `deliveryPending` intents after restart or adoption. */
+  async reconcilePendingCards(familyRootId?: string): Promise<void> {
+    if (this.context.disposed()) return;
+    const candidateIds = this.context.store.queries.listRunsNeedingCardReconcile();
+    for (const runId of candidateIds) {
+      if (this.context.disposed()) return;
+      const run = this.context.store.getRun(runId);
+      if (!run || run.archived || !run.cards?.length) continue;
+      if (familyRootId !== undefined && familyOf(run) !== familyRootId) continue;
+      await this.reconcileRunCards(runId, undefined, true);
+    }
+  }
+
+  /** Reconcile stale `submitting` cards and pending post-submit delivery for one unarchived run. */
+  async reconcileRunCards(runId: string, continueOp?: CardContinueOp, deferContinue = false): Promise<void> {
+    const run = this.context.store.getRun(runId);
+    if (!run || run.archived || !run.cards?.length) return;
+    const activeSet = this.memory.read(runId, 'activeCardSubmits');
+    const hasStaleSubmitting = run.cards.some((card) => card.phase === 'submitting' && !activeSet?.has(card.id));
+    const hasPendingDelivery = run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined);
+    if (!hasStaleSubmitting && !hasPendingDelivery) return;
+    if (this.claimFamilyRefusal(run)) return;
+
+    if (hasStaleSubmitting) this.reconcileStaleSubmittingSync(runId);
+    const afterRevert = this.context.store.getRun(runId);
+    if (!afterRevert || afterRevert.archived || !afterRevert.cards?.length) return;
+    const pending = afterRevert.cards.filter((card) => card.phase === 'submitted' && card.deliveryPending !== undefined);
+    for (const card of pending) {
+      const current = this.context.store.getRun(runId);
+      if (!current || current.archived) break;
+      await this.deliverAfterSubmit(runId, card, current.status, card.submitToken ?? card.id, continueOp, deferContinue);
+    }
+  }
+
+  /** Synchronously revert any `submitting` card not held by an active in-process guard back to `open`. */
+  private reconcileStaleSubmittingSync(runId: string, allowCardId?: string): void {
+    const run = this.context.store.getRun(runId);
+    if (!run || run.archived || !run.cards?.length) return;
+    const activeSet = this.memory.read(runId, 'activeCardSubmits');
+    const isStale = (card: SupervisorCard) =>
+      card.phase === 'submitting' && (card.id === allowCardId || !activeSet?.has(card.id));
+    if (!run.cards.some(isStale)) return;
+    if (this.claimFamilyRefusal(run)) return;
+    const now = new Date().toISOString();
+    const nextCards = run.cards.map((card) => {
+      if (!isStale(card)) return card;
+      const { submitToken: _t, submitStartedAt: _s, submittedValues: _v, effectiveTarget: _e, ...rest } = card;
+      return { ...rest, phase: 'open' as const, updatedAt: now };
+    });
+    this.context.store.updateRun(runId, { cards: nextCards });
+  }
+
+  private redactCard(card: SupervisorCard): SupervisorCard {
+    return redactSupervisorCard(card, (text) => this.context.store.redaction.redactText(text));
+  }
+
   /** Handle one `squawk_action` tool call from a live agent session. */
   handleAction(runId: string, generation: string, request: SquawkActionRequest, signal?: AbortSignal): SquawkActionAnswer {
     const run = this.context.store.getRun(runId);
@@ -147,6 +204,7 @@ export class CardController {
     if (writeRefusal) {
       return this.fail('persistence', writeRefusal, run);
     }
+    this.reconcileStaleSubmittingSync(runId);
     return request.action === 'set'
       ? this.handleSet(runId, request)
       : this.handleClear(runId, request);
@@ -164,7 +222,9 @@ export class CardController {
   dismissCard(runId: string, cardId: string, actor: TaskActor): CardRouteResult<CardDismissResponse> {
     const loaded = this.loadClaimedRun(runId);
     if ('status' in loaded) return loaded;
-    const { run } = loaded;
+    this.reconcileStaleSubmittingSync(runId);
+    const run = this.context.store.getRun(runId);
+    if (!run) return { status: 404, body: { error: 'not found' } };
 
     const cards = run.cards ?? [];
     const index = cards.findIndex((entry) => entry.id === cardId);
@@ -177,13 +237,13 @@ export class CardController {
 
     const now = new Date().toISOString();
     const resolvedBy = actor.kind === 'operator' ? 'operator' as const : 'parent' as const;
-    const dismissed: SupervisorCard = {
+    const dismissed = this.redactCard({
       ...card,
       phase: 'dismissed',
       resolvedAt: now,
       resolvedBy,
       updatedAt: now,
-    };
+    });
     const nextCards = retainCards(cards.map((entry, idx) => (idx === index ? dismissed : entry)));
     this.context.store.updateRun(runId, { cards: nextCards });
     this.context.store.eventLog.appendEvent(runId, {
@@ -192,6 +252,7 @@ export class CardController {
       kind: dismissed.kind,
       title: dismissed.title,
       resolvedBy,
+      card: dismissed,
     });
     return { status: 200, body: { dismissed: true, card: dismissed } };
   }
@@ -218,6 +279,7 @@ export class CardController {
     nextActive.add(cardId);
     if (!activeSet) this.memory.write(runId, 'activeCardSubmits', nextActive);
     try {
+      this.reconcileStaleSubmittingSync(runId, cardId);
       return await this.runSubmit(runId, cardId, rawValues, actor, continueOp);
     } finally {
       const held = this.memory.read(runId, 'activeCardSubmits');
@@ -334,7 +396,7 @@ export class CardController {
     const now = new Date().toISOString();
     const resolvedBy = actor.kind === 'operator' ? 'operator' as const : 'parent' as const;
     const deliveryPending = this.plannedDelivery(current.notify, latest.status);
-    const submitted: SupervisorCard = {
+    const submitted = this.redactCard({
       ...current,
       phase: 'submitted',
       resolvedAt: now,
@@ -343,7 +405,7 @@ export class CardController {
       outcomeSummary: execution.outcomeSummary.slice(0, CARD_LIMITS.outcomeSummary),
       ...(execution.outcomeData !== undefined ? { outcomeData: execution.outcomeData } : {}),
       ...(deliveryPending !== undefined ? { deliveryPending } : {}),
-    };
+    });
     const nextCards = retainCards(cards.map((entry, idx) => (idx === index ? submitted : entry)));
     this.context.store.updateRun(runId, { cards: nextCards });
     this.context.store.eventLog.appendEvent(runId, {
@@ -353,6 +415,7 @@ export class CardController {
       title: submitted.title,
       resolvedBy,
       outcomeSummary: submitted.outcomeSummary,
+      card: submitted,
     });
     return { card: submitted, statusBeforeDelivery: latest.status };
   }
@@ -370,20 +433,32 @@ export class CardController {
     statusBeforeDelivery: RunRecord['status'],
     submitToken: string,
     continueOp?: CardContinueOp,
+    deferContinue = false,
   ): Promise<CardRouteResult<CardSubmitResponse>> {
     if (card.notify === 'always' && statusBeforeDelivery === 'cancelled') {
-      return { status: 200, body: { submitted: true, card, resumed: false, resumeRefusal: 'cancelled' } };
+      const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
+      return { status: 200, body: { submitted: true, card: cleared, resumed: false, resumeRefusal: 'cancelled' } };
     }
     if (card.deliveryPending === 'notify') {
-      this.deliverOutcomeNotice(runId, card, submitToken);
-      const cleared = this.clearDeliveryPending(runId, card.id) ?? card;
+      const delivery = this.deliverOutcomeNotice(runId, card, submitToken);
+      if (delivery === 'inbox_full') {
+        return { status: 200, body: { submitted: true, card, ...(card.notify === 'always' ? { resumed: false } : {}) } };
+      }
+      if (delivery === 'terminal' && card.notify === 'always') {
+        const latestStatus = this.context.store.getRun(runId)?.status;
+        if (latestStatus && CONTINUABLE_STATUSES.has(latestStatus)) {
+          const switched = this.updateDeliveryPending(runId, card.id, 'continue') ?? card;
+          return await this.deliverContinue(runId, switched, submitToken, continueOp, deferContinue);
+        }
+      }
+      const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
       return {
         status: 200,
         body: { submitted: true, card: cleared, ...(card.notify === 'always' ? { resumed: false } : {}) },
       };
     }
     if (card.deliveryPending === 'continue') {
-      return await this.deliverContinue(runId, card, submitToken, continueOp);
+      return await this.deliverContinue(runId, card, submitToken, continueOp, deferContinue);
     }
     return { status: 200, body: { submitted: true, card } };
   }
@@ -393,24 +468,31 @@ export class CardController {
     card: SupervisorCard,
     submitToken: string,
     continueOp?: CardContinueOp,
+    deferContinue = false,
   ): Promise<CardRouteResult<CardSubmitResponse>> {
     const text = formatCardOutcomeText(card);
-    const result = await (continueOp ? continueOp(runId, text) : this.host.continueRun(runId, { text }));
+    const result = await (continueOp
+      ? continueOp(runId, text)
+      : deferContinue ? this.host.continueRun(runId, { text }, true) : this.host.continueRun(runId, { text }));
     if (result.ok) {
-      const cleared = this.clearDeliveryPending(runId, card.id) ?? card;
+      const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
       return { status: 200, body: { submitted: true, card: cleared, resumed: true } };
     }
     if (isNoSessionRefusal(result.error)) {
-      const cleared = this.clearDeliveryPending(runId, card.id) ?? card;
+      const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
       return { status: 200, body: { submitted: true, card: cleared, resumed: false, resumeRefusal: 'no_session' } };
     }
     const latest = this.context.store.getRun(runId);
     if (isContinueActiveRace(result.error, latest?.status)) {
-      this.deliverOutcomeNotice(runId, card, submitToken);
-      const cleared = this.clearDeliveryPending(runId, card.id) ?? card;
+      const delivery = this.deliverOutcomeNotice(runId, card, submitToken);
+      if (delivery === 'inbox_full') {
+        const kept = this.updateDeliveryPending(runId, card.id, 'notify') ?? card;
+        return { status: 200, body: { submitted: true, card: kept, resumed: false } };
+      }
+      const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
       return { status: 200, body: { submitted: true, card: cleared, resumed: false } };
     }
-    const cleared = this.clearDeliveryPending(runId, card.id) ?? card;
+    const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
     return {
       status: 200,
       body: {
@@ -423,26 +505,27 @@ export class CardController {
     };
   }
 
-  private clearDeliveryPending(runId: string, cardId: string): SupervisorCard | undefined {
+  private updateDeliveryPending(runId: string, cardId: string, intent: CardDeliveryPending | undefined): SupervisorCard | undefined {
     const latest = this.context.store.getRun(runId);
     if (!latest?.cards) return undefined;
     const index = latest.cards.findIndex((entry) => entry.id === cardId);
     if (index < 0) return undefined;
     const current = latest.cards[index]!;
-    if (current.deliveryPending === undefined) return current;
-    const { deliveryPending: _pending, ...clean } = current;
-    const nextCards = retainCards(latest.cards.map((entry, idx) => (idx === index ? clean : entry)));
+    if (current.deliveryPending === intent) return current;
+    const { deliveryPending: _pending, ...base } = current;
+    const updated: SupervisorCard = intent === undefined ? base : { ...base, deliveryPending: intent };
+    const nextCards = retainCards(latest.cards.map((entry, idx) => (idx === index ? updated : entry)));
     this.context.store.updateRun(runId, { cards: nextCards });
-    return clean;
+    return updated;
   }
 
-  private deliverOutcomeNotice(runId: string, card: SupervisorCard, submitToken: string): void {
+  private deliverOutcomeNotice(runId: string, card: SupervisorCard, submitToken: string): 'delivered' | 'inbox_full' | 'terminal' {
     const target = this.context.store.getRun(runId);
-    if (!target || !LIVE_STATUSES.has(target.status) || target.stopping) return;
+    if (!target || !LIVE_STATUSES.has(target.status) || target.stopping) return 'terminal';
     const noticeId = cardOutcomeNoticeId(runId, card.id, submitToken);
-    if ((target.agentInputs ?? []).some((entry) => entry.id === noticeId)) return;
+    if ((target.agentInputs ?? []).some((entry) => entry.id === noticeId)) return 'delivered';
     const undelivered = (target.agentInputs ?? []).filter((entry) => !entry.deliveredAt).length;
-    if (undelivered >= INBOX_LIMIT) return;
+    if (undelivered >= INBOX_LIMIT) return 'inbox_full';
     const input: AgentInput = {
       id: noticeId,
       source: 'lifecycle',
@@ -454,6 +537,7 @@ export class CardController {
     if (target.status === 'running' || target.status === 'waiting') {
       this.host.deliverConversationInput(runId);
     }
+    return 'delivered';
   }
 
   private deliverWorkerCreatedNotice(worker: RunRecord, card: SupervisorCard): void {
@@ -531,7 +615,7 @@ export class CardController {
     const now = new Date().toISOString();
     const pr = deriveCardPr(definition.kind, payload);
     const updated = existingIndex >= 0;
-    const card: SupervisorCard = updated
+    const rawCard: SupervisorCard = updated
       ? (() => {
           const { context: _oldContext, pr: _oldPr, ...base } = cards[existingIndex]!;
           return {
@@ -563,6 +647,7 @@ export class CardController {
           updatedAt: now,
           createdByRunId: current.id,
         };
+    const card = this.redactCard(rawCard);
     const nextCards = retainCards(updated ? cards.map((entry, idx) => (idx === existingIndex ? card : entry)) : [...cards, card]);
     this.context.store.updateRun(current.id, { cards: nextCards });
     const summary = toSupervisorCardSummary(card)!;
@@ -572,7 +657,7 @@ export class CardController {
       kind: card.kind,
       title: card.title,
       ...(card.key ? { key: card.key } : {}),
-      card: summary,
+      card,
     });
     if (!updated) this.deliverWorkerCreatedNotice(current, card);
     return {
@@ -599,13 +684,13 @@ export class CardController {
       return this.fail('card_submitting', 'Cannot clear a card while submission is in progress.', current);
     }
     const now = new Date().toISOString();
-    const cleared: SupervisorCard = {
+    const cleared = this.redactCard({
       ...target,
       phase: 'cleared',
       resolvedAt: now,
       resolvedBy: 'agent',
       updatedAt: now,
-    };
+    });
     const nextCards = retainCards(cards.map((entry, idx) => (idx === index ? cleared : entry)));
     this.context.store.updateRun(runId, { cards: nextCards });
     this.context.store.eventLog.appendEvent(runId, {
@@ -614,6 +699,7 @@ export class CardController {
       kind: cleared.kind,
       title: cleared.title,
       resolvedBy: 'agent',
+      card: cleared,
     });
     return {
       ok: true,

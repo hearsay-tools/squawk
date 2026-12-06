@@ -52,6 +52,7 @@ export interface RunQueries {
   heldIds(): string[];
   listWorkerIds(): string[];
   listQuarantinedRunIds(): string[];
+  listRunsNeedingCardReconcile(): string[];
   countAutomationRuns(automationId: string): number;
   findNonArchivedRunByIssue(repo: string, number: number): string | undefined;
   findRunIdsByAutomationReceipt(receiptIds: readonly string[]): Map<string, string>;

@@ -460,7 +460,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       finishNonWorkerExecution: (...args) => host.finishNonWorkerExecution(...args),
       pump: (...args) => modules.line.pump(...args),
       recover: (...args) => host.recover(...args),
-    }, RESTART_CONTINUATION_PROMPT);
+    }, RESTART_CONTINUATION_PROMPT, (family) => modules.cards.reconcilePendingCards(family));
   modules.wakeAdmission = new WakeAdmission(context, {
     waitEngine: modules.waitEngine,
     active: host.active, retries: modules.retries, line: modules.line,
@@ -578,7 +578,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.cards = new CardController(context, {
     active: host.active,
     deliverConversationInput: id => host.deliverConversationInput(id),
-    continueRun: (id, opts) => host.continueRun(id, opts),
+    continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
   }, memory);
   modules.inputDelivery = new InputDelivery(context, {
     active: host.active, line: modules.line, workerExecutions: modules.workerExecutions, runSkills: modules.runSkills,

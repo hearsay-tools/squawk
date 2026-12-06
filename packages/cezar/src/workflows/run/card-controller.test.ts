@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CARD_OPEN_LIMIT, CARD_RECENT_CLOSED_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { manualCardKind } from '../../core/manual-card.ts';
 import { OPERATOR_ACTOR } from '../../core/task-actor-policy.ts';
+import { INBOX_LIMIT } from '../../core/uuid-from.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { openTestRunStore } from '../../runs/run-store-open.testkit.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
@@ -263,14 +265,142 @@ describe('CardController', () => {
     expect(continueRun).not.toHaveBeenCalled();
   });
 
-  it('rejects concurrent double-submit and re-submission of already submitted cards', async () => {
+  it('rejects concurrent double-submit while handler is pending and re-submission after completion', async () => {
     const { runId, generation } = createRunningRun();
     const created = controller.handleAction(runId, generation, { action: 'set', kind: 'manual', title: 'Once only', notify: 'never' });
     if (!created.ok || created.action !== 'set') throw new Error('failed');
     const cardId = created.card.id;
 
-    // Submit once succeeds, second returns 409 card_already_submitted.
-    expect(await controller.submitCard(runId, cardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 200, body: { submitted: true } });
-    expect(await controller.submitCard(runId, cardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'card_already_submitted' } });
+    let release!: (value: { outcomeSummary: string }) => void;
+    let started!: () => void;
+    const executeStarted = new Promise<void>((resolve) => { started = resolve; });
+    const spy = vi.spyOn(manualCardKind, 'execute').mockImplementationOnce(() => {
+      started();
+      return new Promise((resolve) => { release = resolve; });
+    });
+    try {
+      const firstPromise = controller.submitCard(runId, cardId, {}, OPERATOR_ACTOR);
+      await executeStarted;
+      expect(store.getRun(runId)?.cards?.find(c => c.id === cardId)?.phase).toBe('submitting');
+      expect(await controller.submitCard(runId, cardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'card_already_submitting' } });
+      expect(spy).toHaveBeenCalledTimes(1);
+      release({ outcomeSummary: 'Done once' });
+      expect(await firstPromise).toMatchObject({ status: 200, body: { submitted: true } });
+      expect(await controller.submitCard(runId, cardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'card_already_submitted' } });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('redacts secrets in card fields and preserves full card history in transcript events', async () => {
+    const secret = 'ghp_SecretTokenValue1234567890abcd';
+    store.redaction.registerSessionSecret(secret);
+    const { runId, generation } = createRunningRun();
+
+    const setRes = controller.handleAction(runId, generation, {
+      action: 'set',
+      kind: 'manual',
+      key: 'secret-check',
+      title: `Verify ${secret}`,
+      context: `Context with ${secret}`,
+      payload: { description: `Payload ${secret}` },
+      notify: 'never',
+    });
+    expect(setRes.ok).toBe(true);
+    if (!setRes.ok || setRes.action !== 'set') throw new Error('failed');
+    const cardId = setRes.card.id;
+
+    const stored = store.getRun(runId)?.cards?.find(c => c.id === cardId);
+    expect(JSON.stringify(stored)).not.toContain(secret);
+    expect(stored?.context).toContain('[REDACTED]');
+
+    const eventsAfterCreate = store.eventLog.readEvents(runId);
+    const createdEvent = eventsAfterCreate.find(e => e.type === 'card.created');
+    expect(createdEvent?.card).toMatchObject({ id: cardId, context: expect.stringContaining('[REDACTED]'), payload: { description: expect.stringContaining('[REDACTED]') } });
+    expect(JSON.stringify(eventsAfterCreate)).not.toContain(secret);
+
+    const submitRes = await controller.submitCard(runId, cardId, { note: `Submit ${secret}` }, OPERATOR_ACTOR);
+    expect(submitRes.status).toBe(200);
+    expect(JSON.stringify(submitRes)).not.toContain(secret);
+    expect(JSON.stringify(store.getRun(runId)?.cards)).not.toContain(secret);
+    expect(JSON.stringify(store.eventLog.readEvents(runId))).not.toContain(secret);
+  });
+
+  it('keeps deliveryPending when inbox is full and reconciles stale submitting + pending deliveries after restart', async () => {
+    const { runId, generation } = createRunningRun();
+    const created = controller.handleAction(runId, generation, { action: 'set', kind: 'manual', title: 'Full inbox card', notify: 'while-open' });
+    if (!created.ok || created.action !== 'set') throw new Error('failed');
+    const cardId = created.card.id;
+
+    // Fill the worker/run inbox to INBOX_LIMIT so outcome notice cannot be durably enqueued yet.
+    const fullInputs = Array.from({ length: INBOX_LIMIT }, (_, i) => ({
+      id: randomUUID(),
+      source: 'lifecycle' as const,
+      parentRunId: runId,
+      text: `pending ${i}`,
+      createdAt: '2026-12-06T22:00:00.000Z',
+    }));
+    store.commitAgentInputs(runId, fullInputs);
+
+    const fullRes = await controller.submitCard(runId, cardId, {}, OPERATOR_ACTOR);
+    expect(fullRes).toMatchObject({ status: 200, body: { submitted: true } });
+    expect(store.getRun(runId)?.cards?.find(c => c.id === cardId)?.deliveryPending).toBe('notify');
+
+    // Free inbox space and reconcile -> delivers notice once and clears deliveryPending.
+    store.commitAgentInputs(runId, []);
+    await controller.reconcilePendingCards();
+    expect(store.getRun(runId)?.cards?.find(c => c.id === cardId)?.deliveryPending).toBeUndefined();
+    expect(store.getRun(runId)?.agentInputs).toHaveLength(1);
+
+    // Simulate crash on a done run: one card stuck in `submitting`, one card `submitted` with `deliveryPending: 'continue'`.
+    const doneRun = store.createRun({ title: 'crashed done', workflow: 'quick-task', task: 'work', steps: [] });
+    setRunStatus(store, doneRun.id, RUN_STATUS.done);
+    const stuckId = randomUUID();
+    const pendingContinueId = randomUUID();
+    store.updateRun(doneRun.id, {
+      cards: [
+        {
+          id: stuckId,
+          kind: 'manual',
+          authority: 'supervisor',
+          blocking: false,
+          notify: 'never',
+          phase: 'submitting',
+          title: 'Crashed mid-submit',
+          payload: {},
+          createdAt: '2026-12-06T22:00:00.000Z',
+          updatedAt: '2026-12-06T22:00:00.000Z',
+          createdByRunId: doneRun.id,
+          submitToken: randomUUID(),
+          submitStartedAt: '2026-12-06T22:00:00.000Z',
+        },
+        {
+          id: pendingContinueId,
+          kind: 'manual',
+          authority: 'supervisor',
+          blocking: false,
+          notify: 'always',
+          phase: 'submitted',
+          title: 'Crashed before continue',
+          payload: {},
+          createdAt: '2026-12-06T22:00:00.000Z',
+          updatedAt: '2026-12-06T22:00:00.000Z',
+          createdByRunId: doneRun.id,
+          resolvedAt: '2026-12-06T22:00:01.000Z',
+          resolvedBy: 'operator',
+          submitToken: randomUUID(),
+          deliveryPending: 'continue',
+        },
+      ],
+    });
+    store.persistence.flush();
+
+    continueRun.mockClear();
+    await controller.reconcilePendingCards();
+    const recoveredCards = store.getRun(doneRun.id)?.cards ?? [];
+    expect(recoveredCards.find(c => c.id === stuckId)?.phase).toBe('open');
+    expect(recoveredCards.find(c => c.id === stuckId)?.submitToken).toBeUndefined();
+    expect(recoveredCards.find(c => c.id === pendingContinueId)?.deliveryPending).toBeUndefined();
+    expect(continueRun).toHaveBeenCalledWith(doneRun.id, { text: expect.stringContaining('Crashed before continue') }, true);
   });
 });

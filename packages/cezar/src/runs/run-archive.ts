@@ -7,7 +7,7 @@
  */
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
-import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
+import { hasCardArchiveBlocker, isCardOpen } from '@open-mercato/cezar-contract/cards';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { guardedJsonSql } from './guarded-json-sql.ts';
@@ -70,6 +70,7 @@ export interface ArchiveState {
   listOrder(run: RunRecord): ListOrder;
   commitIndex(input: ReadonlyMap<string, RunRecord | null>, source?: undefined, write?: { before?: ReadonlyMap<string, Readonly<RunRecord>>; exits?: ReadonlyMap<string, RunExitId | undefined> }): void;
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void;
+  appendEvent?(runId: string, event: { type: string; [key: string]: unknown }): unknown;
   readWorkerExecution(id: string): WorkerExecution | undefined;
 }
 
@@ -301,21 +302,60 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
   /** Parent + owned workers; returns how many records flipped `archived`. */
   private applyArchivedCascade(run: RunRecord, archived: boolean): number {
     const staged = new Map<string, RunRecord | null>(), exits = new Map<string, RunExitId | undefined>();
+    const before = new Map<string, RunRecord>();
     this.stageArchive(staged, run, archived, exits);
     let changed = 0;
     for (const [id, next] of staged) {
-      if (next && this.state.peek(id)?.archived !== archived) changed++;
+      const prior = this.state.peek(id);
+      if (prior) before.set(id, prior);
+      if (next && prior?.archived !== archived) changed++;
       if (next) next.completionAction = undefined; // an explicit filing/restoration retires pending work
     }
     this.state.commitIndex(staged, undefined, { exits });
+    if (archived) this.appendArchiveClearedCardEvents(before, staged);
     return changed;
+  }
+
+  private appendArchiveClearedCardEvents(
+    before: ReadonlyMap<string, Readonly<RunRecord>>,
+    staged: ReadonlyMap<string, RunRecord | null>,
+  ): void {
+    if (!this.state.appendEvent) return;
+    for (const [id, next] of staged) {
+      if (!next?.cards?.length) continue;
+      const priorCards = before.get(id)?.cards;
+      if (!priorCards?.length) continue;
+      const priorOpen = new Set(priorCards.filter(isCardOpen).map(card => card.id));
+      this.appendClearedCards(id, priorOpen, next.cards);
+    }
+  }
+
+  private appendClearedCards(runId: string, priorOpen: ReadonlySet<string>, cards: readonly NonNullable<RunRecord['cards']>[number][]): void {
+    if (!this.state.appendEvent || priorOpen.size === 0) return;
+    for (const card of cards) {
+      if (card.phase === 'cleared' && card.resolvedBy === 'archive' && priorOpen.has(card.id)) {
+        this.state.appendEvent(runId, {
+          type: 'card.cleared',
+          cardId: card.id,
+          kind: card.kind,
+          title: card.title,
+          resolvedBy: 'archive',
+          card,
+        });
+      }
+    }
   }
 
   applyArchived(run: RunRecord, archived: boolean, before = snapshotRun(run), exit?: RunExitId): boolean {
     const changed = run.archived !== archived;
-    // Transcript first: a restore throw aborts with the record unchanged (#818 S3).
-    this.syncTranscriptForm(run.id, archived);
+    const priorOpen = archived && before?.cards?.length
+      ? new Set(before.cards.filter(isCardOpen).map(card => card.id))
+      : undefined;
+    // Restore transcript first: a restore throw aborts with the record unchanged (#818 S3).
+    if (!archived) this.syncTranscriptForm(run.id, false);
     this.state.touch(run, before, archiveFields(run, archived, new Date().toISOString()) ?? exit);
+    if (priorOpen && run.cards?.length) this.appendClearedCards(run.id, priorOpen, run.cards);
+    if (archived) this.syncTranscriptForm(run.id, true);
     return changed;
   }
 

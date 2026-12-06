@@ -260,6 +260,7 @@ export class RunStore {
       assertWritable: (staged) => this.persistence.assertWritable(staged), decodeCold: (row) => this.rows.decodeCold(row),
       listOrder: (run) => this.queries.listOrder(run), commitIndex: (input, source, write) => this.persistence.commitIndex(input, source, write),
       touch: (run, before, exit) => this.persistence.touch(run, before, exit),
+      appendEvent: (runId, event) => this.eventLog.appendEvent(runId, event),
       readWorkerExecution: (id) => this.workerExecutions.readWorkerExecution(id),
     });
     this.readFlags = new RunReadFlagsTopic({

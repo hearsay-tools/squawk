@@ -365,6 +365,22 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     return [...ids];
   }
 
+  /** Unarchived runs holding open/submitting cards or pending card delivery (boot recovery without altering `live`). */
+  listRunsNeedingCardReconcile(): string[] {
+    const sql = guardedJsonSql(
+      "archived = 0 AND (IFNULL(json_array_length(json_extract(summary, '$.openCards')), 0) > 0 OR json_extract(summary, '$.hasPendingCardDelivery') = 1)",
+      0,
+    );
+    const ids = new Set((this.db?.listKeysWhere(sql) ?? []).map((key) => key.id));
+    for (const id of this.deleted) ids.delete(id);
+    for (const [id, run] of this.held) {
+      const needs = !run.archived && (run.cards?.some((c) => c.phase === 'submitting' || (c.phase === 'submitted' && c.deliveryPending !== undefined)) ?? false);
+      if (needs) ids.add(id);
+      else if (run.archived) ids.delete(id);
+    }
+    return [...ids];
+  }
+
   /** All retained tasks this automation started, including variants, finished and archived runs.
    * Logs and receipts may compact independently. Read only matching keys in SQLite and overlay
    * held records so a debounced provenance update or deletion is reflected immediately. */

@@ -66,7 +66,7 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
      const optedOut = controller.provision(handlers);
      delete process.env.HSQ_AUTOMATIONS;
      await optedOutClient.connect(new StdioClientTransport({ ...optedOut.descriptor, env:optedOut.env, stderr:'pipe' }));
-     assert.deepEqual((await optedOutClient.listTools()).tools.map(tool => tool.name), defaultTools.slice(0, 4));
+     assert.deepEqual((await optedOutClient.listTools()).tools.map(tool => tool.name), defaultTools.slice(0, 5));
    } finally { await optedOutClient.close(); }
    // Flag unset: neither preview tool appears in the listing or in the instructions.
    assert.ok(!tools.tools.some(tool => tool.name === 'squawk_preview_serve'));
@@ -81,7 +81,7 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
      const preview = controller.provision(handlers);
      delete process.env.HSQ_PREVIEW;
      await previewClient.connect(new StdioClientTransport({ ...preview.descriptor, env:preview.env, stderr:'pipe' }));
-     assert.deepEqual((await previewClient.listTools()).tools.map(tool => tool.name), [...defaultTools.slice(0, 4), 'squawk_preview_serve', 'squawk_preview_stop', ...defaultTools.slice(4)]);
+     assert.deepEqual((await previewClient.listTools()).tools.map(tool => tool.name), [...defaultTools.slice(0, 5), 'squawk_preview_serve', 'squawk_preview_stop', ...defaultTools.slice(5)]);
      assert.match(previewClient.getInstructions() ?? '', /^- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through\.$/m);
      assert.match(previewClient.getInstructions() ?? '', /^- squawk_preview_stop: load when your (Cezar|Squawk)-started preview server needs stopping or restarting\.$/m);
    } finally { await previewClient.close(); }

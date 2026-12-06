@@ -27,7 +27,7 @@ import { isCardOpen } from '@open-mercato/cezar-contract/cards';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
-import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
+import type { AgentInput, ConversationState, DelegationState, RunPullRequest, SupervisorCard } from '@open-mercato/cezar-contract';
 import { redactMcpTokenPattern, redactSecrets } from '../core/secret-redaction.ts';
 import { ConversationIdInUseError } from './conversation-identity.ts';
 import { mergePullRequests, repositoryWebRoot } from './pull-requests.ts';
@@ -380,6 +380,31 @@ function resolveEditedTaskRefs(run: RunRecord, handle: RepoHandle | null | undef
  *
  * `StepState.error` is the step-level counterpart, scrubbed by `redact-step-error`.
  */
+function redactCardValue(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map((item) => redactCardValue(item, redact));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = redactCardValue(v, redact);
+    return out;
+  }
+  return value;
+}
+
+/** Scrub free-text fields and nested payloads of a SupervisorCard before persistence or transcript output. */
+export function redactSupervisorCard(card: SupervisorCard, redact: (text: string) => string): SupervisorCard {
+  return {
+    ...card,
+    title: redact(card.title),
+    ...(card.context !== undefined ? { context: redact(card.context) } : {}),
+    ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary) } : {}),
+    payload: redactCardValue(card.payload, redact) as Record<string, unknown>,
+    ...(card.submittedValues !== undefined ? { submittedValues: redactCardValue(card.submittedValues, redact) as Record<string, unknown> } : {}),
+    ...(card.outcomeData !== undefined ? { outcomeData: redactCardValue(card.outcomeData, redact) as Record<string, unknown> } : {}),
+    ...(card.effectiveTarget !== undefined ? { effectiveTarget: redactCardValue(card.effectiveTarget, redact) as Record<string, unknown> } : {}),
+  };
+}
+
 export function redactPatch(
   patch: RecordPatch, redact: (text: string) => string,
 ): Partial<Omit<RunRecord, 'id' | 'steps'>> {
@@ -390,6 +415,7 @@ export function redactPatch(
   }
   // A patched input queue persists as written, so its text is scrubbed like a delivered input.
   if (out.agentInputs) out.agentInputs = out.agentInputs.map(input => ({ ...input, text: redact(input.text) }));
+  if (out.cards) out.cards = out.cards.map(card => redactSupervisorCard(card, redact));
   return out;
 }
 

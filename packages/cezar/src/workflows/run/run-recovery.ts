@@ -59,7 +59,8 @@ export class RunRecovery {
 
   constructor(private readonly context: RunModuleContext, private readonly familyReconciler: FamilyReconciler,
     private readonly workerQuestions: WorkerQuestions, private readonly autoResumeScheduler: AutoResumeScheduler,
-    private readonly host: RunRecoveryHost, private readonly restartContinuationPrompt: string) {}
+    private readonly host: RunRecoveryHost, private readonly restartContinuationPrompt: string,
+    private readonly reconcilePendingCards?: (family?: string) => Promise<void>) {}
 
   /** Whether any recovery is in progress: one at a time (`recover`), and `pump` waits for it. */
   get recovering(): boolean {
@@ -155,6 +156,8 @@ export class RunRecovery {
     // The rest re-arms wakes from durable state and is idempotent, so it runs for every live run
     // even after one adopted family: anything the recovery window held back goes out now.
     this.rearmRecoveredWakes();
+    // Reconcile cards stuck in `submitting` or carrying `deliveryPending` across crashes (spec Lock table).
+    await this.reconcilePendingCards?.(familyRootId);
     // Re-arm usage-limit resumes (spec 2026-08-03-auto-resume-after-usage-limit): the wait is
     // routinely longer than a Squawk session, so the deadline is durable and the timer is rebuilt
     // from it. `pump()` reconciles again on every sweep, so this is the fast path, not the only
