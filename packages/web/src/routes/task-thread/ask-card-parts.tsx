@@ -455,6 +455,62 @@ function AskFooterHint({
   )
 }
 
+function StepProgress({
+  stepIndex,
+  answeredCount,
+  hasComment,
+  questions,
+  selections,
+  otherAnswers,
+}: {
+  stepIndex: number
+  answeredCount: number
+  hasComment: boolean
+  questions: readonly UiAskQuestion[]
+  selections: Readonly<Record<number, string[]>>
+  otherAnswers: Readonly<Record<number, string>>
+}) {
+  const onCommentStep = stepIndex === questions.length
+  return (
+    <>
+      {/* Decorative progress dots (non-button spans so mobile touch-target sweeps never flag them). */}
+      <span
+        data-slot="ask-progress-dots"
+        aria-hidden="true"
+        className="flex items-center gap-1.5 px-1 md:hidden"
+      >
+        {questions.map((question, index) => {
+          const active = index === stepIndex
+          const answered = questionAnswered(index, selections, otherAnswers)
+          return (
+            <span
+              key={question.id ?? index}
+              className={cn(
+                'size-2 rounded-full motion-safe:transition-colors',
+                active
+                  ? 'bg-accent-strong'
+                  : answered
+                    ? 'bg-success'
+                    : 'bg-border',
+              )}
+            />
+          )
+        })}
+        <span
+          className={cn(
+            'size-2 rounded-full motion-safe:transition-colors',
+            onCommentStep ? 'bg-accent-strong' : hasComment ? 'bg-success' : 'bg-border/60',
+          )}
+        />
+      </span>
+
+      <span data-slot="ask-progress-summary" className="hidden text-xs text-soft-foreground tabular-nums sm:inline">
+        {answeredCount} of {questions.length} answered
+      </span>
+    </>
+  )
+}
+
 export function SteppedFooterControls({
   stepIndex,
   questionCount,
@@ -518,47 +574,21 @@ export function SteppedFooterControls({
     </Button>
   ) : null
   const progress = (
-    <>
-      {/* Decorative progress dots (non-button spans so mobile touch-target sweeps never flag them). */}
-      <span
-        data-slot="ask-progress-dots"
-        aria-hidden="true"
-        className="flex items-center gap-1.5 px-1 md:hidden"
-      >
-        {questions.map((question, index) => {
-          const active = index === stepIndex
-          const answered = questionAnswered(index, selections, otherAnswers)
-          return (
-            <span
-              key={question.id ?? index}
-              className={cn(
-                'size-2 rounded-full motion-safe:transition-colors',
-                active
-                  ? 'bg-accent-strong'
-                  : answered
-                    ? 'bg-success'
-                    : 'bg-border',
-              )}
-            />
-          )
-        })}
-        <span
-          className={cn(
-            'size-2 rounded-full motion-safe:transition-colors',
-            onCommentStep ? 'bg-accent-strong' : hasComment ? 'bg-success' : 'bg-border/60',
-          )}
-        />
-      </span>
-
-      <span data-slot="ask-progress-summary" className="hidden text-xs text-soft-foreground tabular-nums sm:inline">
-        {answeredCount} of {questionCount} answered
-      </span>
-    </>
+    <StepProgress
+      stepIndex={stepIndex}
+      answeredCount={answeredCount}
+      hasComment={hasComment}
+      questions={questions}
+      selections={selections}
+      otherAnswers={otherAnswers}
+    />
   )
 
   if (compact) {
-    // A phone keeps Back, the progress and Next or Send on one row of their own at every step, so
-    // they hold their place from step to step; the comment, Finish and Stop take the row below.
+    // A phone keeps Back, the progress and one step action (Next, or Send at the end) on one row
+    // of their own at every step, so they hold their place and fit 320 px. The comment, Finish,
+    // Stop and the early Send of a fully answered question take the row below.
+    const earlySendButton = nextButton ? sendButton : null
     return (
       <div className="flex flex-col gap-y-1.5">
         <AskFooterHint resuming={resuming} oneTap={false} compact />
@@ -566,12 +596,12 @@ export function SteppedFooterControls({
           {backButton}
           {progress}
           <div data-slot="ask-step-actions" className="ms-auto flex items-center gap-2">
-            {nextButton}
-            {sendButton}
+            {nextButton ?? sendButton}
           </div>
         </div>
-        {commentButton || stopControl ? (
-          <div data-slot="ask-secondary-actions" className="flex items-center justify-end gap-2">
+        {earlySendButton || commentButton || stopControl ? (
+          <div data-slot="ask-secondary-actions" className="flex flex-wrap items-center justify-end gap-2">
+            {earlySendButton}
             {commentButton}
             {stopControl}
           </div>
