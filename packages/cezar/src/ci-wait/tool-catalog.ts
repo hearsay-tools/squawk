@@ -1,6 +1,7 @@
 import { agentToolMetadata, enabledAgentTools } from './tool-registry.ts';
 import { squawkAskRequestSchema, squawkCancelWaitRequestSchema, squawkDoneRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
+import { CARD_LIMITS, CARD_NOTIFIES, CARD_OPEN_LIMIT } from '@open-mercato/cezar-contract/cards';
 import { hasRegisteredWaitKind, registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
 import { cliCommandAdvertised } from '../core/cli-registry.ts';
 import { z } from 'zod';
@@ -77,6 +78,28 @@ export const doneToolDefinition = {
   name: 'squawk_done',
   description: `Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, your question to the user is still pending, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling squawk_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call squawk_done again when the task is complete.`,
   inputSchema: { ...z.toJSONSchema(squawkDoneRequestSchema, { io: 'input' }), type: 'object' as const },
+};
+
+/** Flat object schema for `squawk_action` (Anthropic tool API forbids top-level unions). */
+export const actionToolDefinition = {
+  name: 'squawk_action',
+  description: `Attach or clear a Supervisor Card on this task (up to ${CARD_OPEN_LIMIT} open cards). Use action "set" with a registered kind (such as "manual") and title (and optional key to update in place, context Markdown, payload, blocking, and notify: "never" | "while-open" | "always") to surface a human or supervisor action item in Needs you that survives turns and done. Use action "clear" with cardId or key to close an open card when it is no longer needed.`,
+  inputSchema: {
+    type: 'object' as const,
+    properties: {
+      action: { type: 'string', enum: ['set', 'clear'], description: '"set" creates or updates an open card; "clear" closes an open card.' },
+      kind: { type: 'string', minLength: 1, maxLength: CARD_LIMITS.kind, description: 'action "set": registered card kind (e.g. "manual").' },
+      title: { type: 'string', minLength: 1, maxLength: CARD_LIMITS.title, description: 'action "set": short card title (1–160 chars).' },
+      key: { type: 'string', minLength: 1, maxLength: CARD_LIMITS.key, description: 'Optional per-run deduplication key; updates an existing open card with the same key or selects it for "clear".' },
+      context: { type: 'string', minLength: 1, maxLength: CARD_LIMITS.context, description: 'action "set": optional Markdown context rendered on the card.' },
+      payload: { type: 'object', additionalProperties: true, description: 'action "set": optional kind-specific payload (e.g. { url, description, label } for "manual").' },
+      blocking: { type: 'boolean', description: 'action "set": whether the card blocks turn/task completion (defaults to the kind default).' },
+      notify: { type: 'string', enum: [...CARD_NOTIFIES], description: 'action "set": post-submit notification policy ("never", "while-open", or "always").' },
+      cardId: { type: 'string', format: 'uuid', description: 'action "clear": UUID of the open card to clear.' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
 };
 
 /** Tool definitions in registration order, evaluated only after boot seals. */

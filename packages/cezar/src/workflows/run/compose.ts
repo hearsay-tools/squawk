@@ -3,6 +3,7 @@ import { transitionTurnBoundary } from './turn-boundary.ts';
 import { MemoryGuard } from './memory-guard.ts';
 import type { RunMemory } from './run-memory.ts';
 import { RunCancel } from './run-cancel.ts';
+import { CardController } from './card-controller.ts';
 import { IDLE_TIMEOUT_MS, NO_WAIT_NUDGE_REPLY_MS, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES, SCHEDULE_WAKEUP_MAX_SECONDS, MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, WAKE_SESSION_CLOSED_ERROR, RESTART_CONTINUATION_PROMPT } from './constants.ts';
 import { isSyntheticContinuation } from './workflow-position.ts';
 import { repositoryRootLockDisabled } from './repo-root-lease.ts';
@@ -43,6 +44,7 @@ import { TaskOrphans } from './task-orphans.ts';
 import type { StartRunInput } from './types.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import { type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
+import { type SquawkActionAnswer, type SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import { type TurnEndOutcome } from '../turn-end.ts';
 import { type ActiveRun } from '../active-run.ts';
@@ -120,6 +122,7 @@ export interface RunModules {
   turnSettler: TurnSettler;
   runFinish: RunFinish;
   runCancel: RunCancel;
+  cards: CardController;
   inputDelivery: InputDelivery;
   squawkToolsHost: ToolHost;
 }
@@ -170,6 +173,7 @@ export interface FacadeHost {
   registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
   cancelWait(runId: string, waitId: string, generation: string): ReturnType<WaitRegistry['cancelWait']>;
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
+  handleCardAction(runId: string, generation: string, request: SquawkActionRequest, signal?: AbortSignal): SquawkActionAnswer;
   preview?: PreviewHostLike | undefined;
   squawkPort?: (() => number | undefined) | undefined;
 }
@@ -571,6 +575,11 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     waitEngine: modules.waitEngine, historyDeletionPending: id => host.historyDeletionPending(id),
     move: (id, exit, patch) => host.move(id, exit, patch),
   });
+  modules.cards = new CardController(context, {
+    active: host.active,
+    deliverConversationInput: id => host.deliverConversationInput(id),
+    continueRun: (id, opts) => host.continueRun(id, opts),
+  }, memory);
   modules.inputDelivery = new InputDelivery(context, {
     active: host.active, line: modules.line, workerExecutions: modules.workerExecutions, runSkills: modules.runSkills,
     attachments: modules.attachments, humanWaits: modules.humanWaits, workerQuestions: modules.workerQuestions,
@@ -598,6 +607,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),
     cancelWait: (...args) => host.cancelWait(...args), acceptDone: (...args) => host.acceptDone(...args),
+    handleCardAction: (...args) => host.handleCardAction(...args),
     registerPreviewServer: (...args) => registerPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args), stopPreviewServer: (...args) => stopPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args),
     awaitToolService: (key, signal) => modules.toolServicesSlot.awaitToolService(key, signal) };
   return modules;

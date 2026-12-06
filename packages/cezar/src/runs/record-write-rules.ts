@@ -23,6 +23,7 @@ import { productEnv } from '../core/product-env.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
+import { isCardOpen } from '@open-mercato/cezar-contract/cards';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
@@ -168,6 +169,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
   }),
   rule('withdraw-hold', ['archiveFields'], (write) => { if (write.archived && withdrawHold(write.run)) write.exit = 'withdraw-hold'; }),
   rule('clear-pin', ['archiveFields'], ({ run, archived }) => { if (archived) clearPin(run); }),
+  rule('clear-cards', ['archiveFields'], ({ run, archived, now }) => { if (archived && run.cards?.length) clearCardsOnArchive(run, now); }),
   // The ledger is staged before its recipient input, also when both are the same run.
   rule('redact-messages', ['conversation'], (write) => {
     write.state = { ...write.state, messages: write.state.messages.map(message => ({ ...message, text: write.redact(message.text) })) };
@@ -279,6 +281,26 @@ export function stageArchiveFields(run: RunRecord, archived: boolean, now: strin
  *  the appointment of a `waiting` run, so any time that is not a usage-limit hold is stale. */
 function isStaleResume(run: RunRecord): boolean {
   return run.autoResumeAt !== undefined && !isUsageLimitHold(run);
+}
+
+/** Manual Archive clears open/submitting non-blocking cards and strips pending delivery silently. */
+function clearCardsOnArchive(run: RunRecord, now: string): void {
+  if (!run.cards?.length) return;
+  let changed = false;
+  const next = run.cards.map((card) => {
+    if (!card.blocking && isCardOpen(card)) {
+      changed = true;
+      const { submitToken: _t, submitStartedAt: _s, submittedValues: _v, deliveryPending: _d, ...rest } = card;
+      return { ...rest, phase: 'cleared' as const, resolvedAt: now, resolvedBy: 'archive' as const, updatedAt: now };
+    }
+    if (card.deliveryPending !== undefined) {
+      changed = true;
+      const { deliveryPending: _d, ...rest } = card;
+      return rest;
+    }
+    return card;
+  });
+  if (changed) run.cards = next;
 }
 
 export function redactText(text: string, sessionSecrets: readonly string[], hostSecrets: () => readonly string[]): string {

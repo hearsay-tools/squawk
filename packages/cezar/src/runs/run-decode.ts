@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runPullRequestSchema, runRecordSchema as contractRunRecordSchema, stepStateSchema as contractStepStateSchema } from '@open-mercato/cezar-contract/runs';
 import { previewServerSchema } from '@open-mercato/cezar-contract/preview';
+import { supervisorCardSchema } from '@open-mercato/cezar-contract/cards';
 import { workerAcknowledgementSchema } from '@open-mercato/cezar-contract/task-result';
 import { waitSchema } from '@open-mercato/cezar-contract/waits';
 import { LEGACY_RUNNER_IDS } from '../core/runner-ids.ts';
@@ -105,6 +106,14 @@ export function parseRunRecords(raw: unknown) {
     if (row.previewServers !== undefined) {
       if (Array.isArray(row.previewServers)) row.previewServers = row.previewServers.filter((entry: unknown) => previewServerSchema.safeParse(entry).success);
       else delete row.previewServers;
+    }
+    // One unreadable card must not quarantine the run, nor drop its readable siblings.
+    if (row.cards !== undefined) {
+      if (Array.isArray(row.cards)) {
+        const readable = row.cards.filter((entry: unknown) => supervisorCardSchema.safeParse(entry).success);
+        if (readable.length) row.cards = readable;
+        else delete row.cards;
+      } else delete row.cards;
     }
   }
   return z.array(runRecordSchema).safeParse(raw);

@@ -7,8 +7,10 @@
  */
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
+import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
+import { guardedJsonSql } from './guarded-json-sql.ts';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -85,7 +87,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     for (const run of family) {
       const facts = this.state.transcriptFacts.factsFor(run.id).peek(run.id);
       if (!facts || !['done', 'review', 'failed', 'cancelled'].includes(run.status) || run.waits?.some(wait => wait.phase === 'open') ||
-        run.hasPendingPermission || facts.pendingAsk !== undefined)
+        run.hasPendingPermission || facts.pendingAsk !== undefined || hasCardArchiveBlocker(run))
         return 'Task or worker work still needs attention. Open the task or archive manually.';
       if (run.delegation?.role === 'invalid' || (run.delegation?.role === 'worker' && this.state.readWorkerExecution(run.id)?.phase !== 'complete'))
         return 'Worker execution has not settled. Open the worker or archive manually.';
@@ -390,7 +392,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     const picked: Array<readonly [Parameters<typeof isSweepable>[0] & { id: string }, ListOrder]> =
       [...this.state.held.values()].filter((run) => SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation))
         .map((run) => [run, this.state.listOrder(run)]);
-    for (const row of this.state.db()?.listWhere(SWEEPABLE_RUN_RULE.sql) ?? []) {
+    for (const row of this.state.db()?.listWhere(guardedJsonSql(SWEEPABLE_RUN_RULE.sql, 0)) ?? []) {
       if (this.state.held.has(row.id) || this.state.deleted.has(row.id)) continue;
       const summary = parseStoredSummary(row.summary);
       if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, automation)) picked.push([summary, row]);
@@ -406,6 +408,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       // or a prior cascade may already have archived this id.
       const run = this.state.record(candidate.id);
       if (!run || !SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation)) continue;
+      if (this.state.listWorkersOf(run.id).some((worker) => hasCardArchiveBlocker(worker))) continue;
       ids.push(run.id);
       if (run.pinned) pinnedIds.push(run.id);
       archived += this.applyArchivedCascade(run, true);

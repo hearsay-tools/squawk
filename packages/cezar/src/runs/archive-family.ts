@@ -4,6 +4,7 @@ import { isUserAnsweredWait } from './wait-helpers.ts';
  * `archiveStoreFamily`; unnormalized evidence, ownership and activity checks stay here.
  */
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
+import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { isLiveRecord } from './run-row.ts';
 import type { RunRow } from './run-database.ts';
@@ -129,6 +130,9 @@ function archiveMemberPendingBlocker(
 ): string | undefined {
   if (run.waits?.some((wait) => isUserAnsweredWait(wait) && wait.phase === 'open') || run.hasPendingPermission) {
     return 'Task needs an answer or permission. Open it to respond, or archive manually.';
+  }
+  if (hasCardArchiveBlocker(run)) {
+    return 'Task has open action cards or pending card delivery. Open it to resolve them, or archive manually.';
   }
   if (run.delegation?.role === 'invalid') return 'Worker ownership is invalid. Inspect the task or archive manually.';
   const facts = state.factsPeek(memberId);

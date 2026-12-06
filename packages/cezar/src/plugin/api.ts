@@ -7,6 +7,7 @@
 import { checkActivityRequestReaderRegistration, registerActivityRequestReader, type ActivityRequestReaderDefinition } from '../core/activity-requests-registry.ts';
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCapabilityRegistration, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
+import { checkCardKindRegistration, registerCardKind, type CardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
@@ -36,6 +37,8 @@ export interface SquawkPluginApi {
   registerLiveTopic(topic: LiveTopicDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
   registerCapability(capability: CapabilityDefinition): void;
+  /** Add a Supervisor Card kind handled by `squawk_action` and `/runs/:id/cards/:cardId/*`. */
+  registerCardKind(definition: CardKindDefinition<any, any>): void;
   /** Add a git forge. A project's forge is the first registered forge whose `matchRemote` accepts its remote. */
   registerForge(definition: ForgeDefinition): void;
   registerRemovalSlots(slots: Partial<RunSlots>): void;
@@ -99,6 +102,9 @@ const serverHooks: KeyedTable<ServerHookDefinition> = {
 const capabilities: KeyedTable<CapabilityDefinition> = {
   name: 'Capabilities', key: value => value.name, check: checkCapabilityRegistration, commit: registerCapability,
 };
+const cardKinds: KeyedTable<CardKindDefinition<any, any>> = {
+  name: 'Card kinds', key: value => value.kind, check: checkCardKindRegistration, commit: registerCardKind,
+};
 const forges: KeyedTable<ForgeDefinition> = {
   name: 'Forges', key: value => value.id, check: checkForgeRegistration, commit: registerForge,
 };
@@ -132,6 +138,7 @@ interface StagedPlugin {
   liveTopics: LiveTopicDefinition[];
   serverHooks: ServerHookDefinition[];
   capabilities: CapabilityDefinition[];
+  cardKinds: CardKindDefinition<any, any>[];
   forges: ForgeDefinition[];
   launchParts: LaunchPartDefinition[];
   completionObligations: CompletionObligationDefinition[];
@@ -207,6 +214,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(liveTopics, staged.liveTopics);
   checkKeyed(serverHooks, staged.serverHooks);
   checkKeyed(capabilities, staged.capabilities);
+  checkKeyed(cardKinds, staged.cardKinds);
   checkKeyed(forges, staged.forges);
   checkKeyed(launchParts, staged.launchParts);
   checkKeyed(completionObligations, staged.completionObligations);
@@ -232,6 +240,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.liveTopics) liveTopics.commit(value);
   for (const value of staged.serverHooks) serverHooks.commit(value);
   for (const value of staged.capabilities) capabilities.commit(value);
+  for (const value of staged.cardKinds) cardKinds.commit(value);
   for (const value of staged.forges) forges.commit(value);
   for (const value of staged.launchParts) launchParts.commit(value);
   for (const value of staged.completionObligations) completionObligations.commit(value);
@@ -258,6 +267,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerLiveTopic: stage(staged.liveTopics),
     registerServerHook: stage(staged.serverHooks),
     registerCapability: stage(staged.capabilities),
+    registerCardKind: stage(staged.cardKinds),
     registerForge: stage(staged.forges),
     registerRemovalSlots: stage(staged.removalSlots),
     registerLaunchPart: stage(staged.launchParts),
@@ -281,6 +291,7 @@ export interface PluginContributions {
   liveTopics: string[];
   serverHooks: string[];
   capabilities: string[];
+  cardKinds: string[];
   forges: string[];
   removalSlots: number;
   runLifecycleListeners: number;
@@ -303,6 +314,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     liveTopics: staged.liveTopics.map(value => value.id),
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
+    cardKinds: staged.cardKinds.map(value => value.kind),
     forges: staged.forges.map(value => value.id),
     removalSlots: staged.removalSlots.length,
     runLifecycleListeners: staged.lifecycle.length,
@@ -322,7 +334,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], cardKinds: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

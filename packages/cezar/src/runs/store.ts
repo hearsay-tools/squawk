@@ -845,6 +845,7 @@ export class RunStore {
     if (!run) return undefined;
     const committed = (patch.status === 'done' && doneCommits(run)) || patch.handoffRecords !== undefined ||
       patch.executionEnded !== undefined ||
+      'cards' in patch ||
       'workspace' in patch ||
       'workspaceRemoval' in patch ||
       'worktreeReclaimedAt' in patch ||

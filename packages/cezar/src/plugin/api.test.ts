@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z as zod } from 'zod';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
-import type { AgentToolDefinition, CapabilityDefinition, CliCommandDefinition, CompletionObligationDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, TaskSpawnGateDefinition, WaitKindRow } from './index.ts';
+import type { AgentToolDefinition, CapabilityDefinition, CardKindDefinition, CliCommandDefinition, CompletionObligationDefinition, ForgeDefinition, HttpRouteDefinition, LaunchPartDefinition, LiveTopicDefinition, RunnerDefinition, ServerHookDefinition, StepKindDefinition, TaskSpawnGateDefinition, WaitKindRow } from './index.ts';
 
 /** Fresh process-wide registries and the api that writes them. */
 async function fresh() {
@@ -16,6 +16,7 @@ async function fresh() {
   const liveTopics = await import('../core/live-topic-registry.ts');
   const serverHooks = await import('../core/server-hook-registry.ts');
   const capabilities = await import('../core/capability-registry.ts');
+  const cardKinds = await import('../core/card-kind-registry.ts');
   const forges = await import('../core/forge-registry.ts');
   const slots = await import('../runs/removal-slots.ts');
   const lifecycle = await import('../runs/lifecycle-registry.ts');
@@ -25,7 +26,7 @@ async function fresh() {
   /** Seal every registry and read what it holds. */
   const committed = () => {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
-    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts(); completionObligations.sealCompletionObligations(); taskSpawnGates.sealTaskSpawnGates();
+    cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks(); capabilities.sealCapabilities(); cardKinds.sealCardKinds(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners(); launch.sealLaunchParts(); completionObligations.sealCompletionObligations(); taskSpawnGates.sealTaskSpawnGates();
     return {
       runners: runners.knownRunnerIds(),
       tools: tools.agentToolNames(),
@@ -36,6 +37,7 @@ async function fresh() {
       liveTopics: liveTopics.registeredLiveTopics().map(topic => topic.id),
       serverHooks: serverHooks.registeredServerHooks().map(hook => hook.id),
       capabilities: capabilities.registeredCapabilities().map(cap => cap.name),
+      cardKinds: cardKinds.registeredCardKinds().map(kind => kind.kind),
       forges: forges.registeredForges().map(forge => forge.id),
       gates: slots.deletionRefusal('run', 'history', '/data'),
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
@@ -44,7 +46,7 @@ async function fresh() {
       taskSpawnGates: taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id),
     };
   };
-  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges, slots, lifecycle, launch, completionObligations, taskSpawnGates, committed };
+  return { ...api, runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, cardKinds, forges, slots, lifecycle, launch, completionObligations, taskSpawnGates, committed };
 }
 
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
@@ -56,6 +58,16 @@ const httpRoute = (id: string, path = `/api/v1/${id}`): HttpRouteDefinition => (
 const liveTopic = (id: string): LiveTopicDefinition => ({ id, scope: 'project', publisher: () => ({ snapshot: async () => ({}), start: () => () => undefined }) });
 const serverHook = (id: string): ServerHookDefinition => ({ id, onAppCreated: () => {} });
 const capability = (name: string): CapabilityDefinition => ({ name, evaluate: () => true });
+const cardKind = (kind: string): CardKindDefinition => ({
+  kind,
+  authority: 'supervisor',
+  defaultBlocking: false,
+  defaultNotify: 'while-open',
+  inputSchema: zod.object({}).strict(),
+  submitSchema: zod.object({}).strict(),
+  describeUi: () => ({ fields: [] }),
+  execute: async () => ({ outcomeSummary: 'done' }),
+});
 const forge = (id: string): ForgeDefinition => ({
   id, label: id, matchRemote: () => false, parsePullRequestUrl: () => null, pullRequestUrl: () => '',
   readPullRequest: async () => ({ state: 'open', headSha: '', headRef: '', baseRef: '' }), mergedPullRequests: async () => [],
@@ -78,6 +90,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerLiveTopic(liveTopic('fixture-topic'));
     api.registerServerHook(serverHook('fixture-hook'));
     api.registerCapability(capability('fixture-cap'));
+    api.registerCardKind(cardKind('fixture-card'));
     api.registerForge(forge('fixture-forge'));
     api.registerRemovalSlots({ gates: [gate] });
     api.onRunLifecycle({ 'store.closed': () => {} });
@@ -88,7 +101,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
   };
 }
 
-const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0, launch: [], completionObligations: [], taskSpawnGates: [] };
+const empty = { runners: [], tools: [], waits: [], steps: [], cli: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], cardKinds: [], forges: [], gates: undefined, lifecycle: 0, launch: [], completionObligations: [], taskSpawnGates: [] };
 
 describe('runPluginSetup', () => {
   it('commits every staged entry once setup ends cleanly', async () => {
@@ -102,6 +115,7 @@ describe('runPluginSetup', () => {
       env.liveTopics.checkLiveTopicRegistration(liveTopic('fixture-topic'));
       env.serverHooks.checkServerHookRegistration(serverHook('fixture-hook'));
       env.capabilities.checkCapabilityRegistration(capability('fixture-cap'));
+      env.cardKinds.checkCardKindRegistration(cardKind('fixture-card'));
       env.forges.checkForgeRegistration(forge('fixture-forge'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
       env.completionObligations.checkCompletionObligationRegistration(completionObligation('fixture-obligation'));
@@ -110,7 +124,7 @@ describe('runPluginSetup', () => {
     await env.runPluginSetup(everywhere(liveDuringSetup));
     expect(env.committed()).toEqual({
       runners: ['fixture'], tools: ['fixture_tool'], waits: ['fixture-wait'], steps: ['fixture-step'],
-      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'], completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
+      cli: ['fixture-cmd'], httpRoutes: ['fixture-route'], liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'], cardKinds: ['fixture-card'], forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'], completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
     });
   });
 
@@ -153,6 +167,8 @@ describe('runPluginSetup', () => {
     ['a launch part with a non-finite order', api => api.registerLaunchPart(launchPart('bad-order', Infinity)), /finite number order/],
     ['a launch part without contribute', api => api.registerLaunchPart({ id: 'no-contribute' } as unknown as LaunchPartDefinition), /contribute function/],
     ['a duplicate forge id in the plugin', api => api.registerForge(forge('fixture-forge')), /registers 'fixture-forge' twice/],
+    ['a duplicate card kind in the plugin', api => api.registerCardKind(cardKind('fixture-card')), /registers 'fixture-card' twice/],
+    ['a card kind without execute', api => api.registerCardKind({ ...cardKind('no-exec'), execute: undefined } as unknown as CardKindDefinition), /execute function/],
     ['a forge without a required member', api => api.registerForge({ ...forge('no-open'), open: undefined } as unknown as ForgeDefinition), /'no-open' open must be a function/],
     ['removal slots that are not arrays', api => api.registerRemovalSlots({ gates: 'x' as never }), /must be an array/],
   ];

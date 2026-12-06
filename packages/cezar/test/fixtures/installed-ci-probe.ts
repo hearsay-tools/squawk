@@ -58,7 +58,7 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
    // hearsay-tools/cezarion#1236: the deprecated CI alias is gone.
    assert.ok(!(client.getInstructions() ?? '').includes('cezar_wait_for_ci'));
    const tools = await client.listTools();
-   const defaultTools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
+   const defaultTools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
    assert.deepEqual(tools.tools.map(tool => tool.name), defaultTools);
    const optedOutClient = new Client({ name:'installed-opt-out-smoke', version:'1' });
    try {

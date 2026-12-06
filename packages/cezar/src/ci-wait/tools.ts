@@ -1,9 +1,10 @@
 import { agentToolInstructions, agentToolMetadata, enabledAgentTools, type AgentToolResult } from './tool-registry.ts';
+import type { SquawkActionAnswer } from '@open-mercato/cezar-contract/cards';
 import type { SquawkAskAnswer, SquawkWaitAnswer } from '@open-mercato/cezar-contract/wait-tools';
-import { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition } from './tool-catalog.ts';
-export { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition } from './tool-catalog.ts';
+import { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition, actionToolDefinition } from './tool-catalog.ts';
+export { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition, actionToolDefinition } from './tool-catalog.ts';
 export { squawkToolNames, squawkToolEnvNames } from './tool-names.ts';
-import { callSquawkAsk, callSquawkCancelWait, callSquawkDone, callSquawkWait } from './client.ts';
+import { callSquawkAction, callSquawkAsk, callSquawkCancelWait, callSquawkDone, callSquawkWait } from './client.ts';
 
 /**
  * The one list of Squawk tools (#781). The MCP adapter lists it, Pi's extension registers it, and
@@ -67,11 +68,23 @@ export function formatDoneTool(answer: Awaited<ReturnType<typeof callSquawkDone>
     : `Accepted. End your turn; Squawk finishes the task at its end.`;
   return { content: [{ type: 'text' as const, text: `${JSON.stringify(answer)}\n${hint}` }], isError: !answer.ok, details: answer };
 }
+export async function invokeActionTool(input: unknown) {
+  return formatActionTool(await callSquawkAction(input));
+}
+export function formatActionTool(answer: SquawkActionAnswer) {
+  const hint = !answer.ok
+    ? 'Action card request refused. Follow the message before retrying.'
+    : answer.action === 'set'
+      ? (answer.updated ? 'Card updated. You may keep working.' : 'Card created in Needs you. You may keep working.')
+      : 'Card cleared.';
+  return { content: [{ type: 'text' as const, text: `${JSON.stringify(answer)}\n${hint}` }], isError: !answer.ok, details: answer };
+}
 
 export const WAIT_TOOL: SquawkTool = { definition: waitToolDefinition, trigger: 'load when you are waiting on CI for a PR or on a background job you started, or want to re-check something later; end your turn after it answers.', label: 'Wait', invoke: invokeWaitTool };
 export const ASK_TOOL: SquawkTool = { definition: askToolDefinition, trigger: 'load for a user decision or missing input; provide the full draft or findings in its rendered context field.', label: 'Ask the user', invoke: invokeAskTool };
 export const CANCEL_WAIT_TOOL: SquawkTool = { definition: cancelWaitToolDefinition, trigger: 'load when a wait you registered is no longer needed.', label: 'Cancel wait', invoke: invokeCancelWaitTool };
 export const DONE_TOOL: SquawkTool = { definition: doneToolDefinition, trigger: 'load when the task is complete and verified.', label: 'Done', invoke: invokeDoneTool };
+export const ACTION_TOOL: SquawkTool = { definition: actionToolDefinition, trigger: 'load to attach or clear a supervisor follow-up card in Needs you.', label: 'Action card', invoke: invokeActionTool };
 export function squawkTools(env: NodeJS.ProcessEnv = process.env): SquawkTool[] {
   return enabledAgentTools(env).map(tool => ({ definition: agentToolMetadata(tool), trigger: tool.trigger, label: tool.label, invoke: tool.invoke }));
 }

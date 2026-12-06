@@ -9,6 +9,10 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { extractTaskRefs, refineTaskRefs } from '../runs/task-refs.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { atDelegation, atTaskHead } from '../workflows/run/launch-read-resolver.ts';
+import { CardController } from '../workflows/run/card-controller.ts';
+import { RunMemory } from '../workflows/run/run-memory.ts';
+import { TrackedWork } from '../workflows/run/tracked-work.ts';
+import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { assertProjectAdmitted } from './cockpit-ownership.ts';
@@ -42,6 +46,7 @@ export class FakeRunManager implements ProjectRunManager {
   readonly #root: string;
   readonly #options: Options;
   readonly #queued = new Set<string>();
+  readonly #cards: CardController;
   #skillCatalog: RunnerSkillCatalog | undefined;
   #cockpit: { origin: string; projectId: string } | undefined;
   #disposed = false;
@@ -52,6 +57,24 @@ export class FakeRunManager implements ProjectRunManager {
     this.#options = options;
     this.#skillCatalog = options.skillCatalog;
     this.#cockpit = options.cockpit;
+    this.#cards = new CardController(
+      {
+        home: options.home,
+        createRunner: options.createRunner,
+        store,
+        repoRoot: root,
+        dataDir: projectPaths(root).write,
+        semaphore: options.semaphore ?? new WorkspaceSemaphore({ home: options.home }),
+        disposed: () => this.#disposed,
+        work: options.work ?? new TrackedWork(),
+      },
+      {
+        active: new Map(),
+        deliverConversationInput: id => this.deliverConversationInput(id),
+        continueRun: (id, opts) => this.continueRun(id, opts),
+      },
+      new RunMemory(),
+    );
   }
 
   get disposed(): boolean { return this.#disposed; }
@@ -77,6 +100,12 @@ export class FakeRunManager implements ProjectRunManager {
   retirePendingQuestionNotice(): void {}
   answerPendingQuestion(): ReturnType<RunManager['answerPendingQuestion']> {
     return { ok: false, code: 'incompatible_state', error: 'fake run manager' };
+  }
+  submitCard(...args: Method<'submitCard'>): ReturnType<RunManager['submitCard']> {
+    return this.#cards.submitCard(...args);
+  }
+  dismissCard(...args: Method<'dismissCard'>): ReturnType<RunManager['dismissCard']> {
+    return this.#cards.dismissCard(...args);
   }
 
   // --- Accepting runs -----------------------------------------------------------------------------
@@ -238,7 +267,7 @@ export class FakeRunManager implements ProjectRunManager {
   reconcileWorkerWaits(): void {}
   reconcileTaskWaits(): void {}
   activeWaitTurnId(): string | undefined { return undefined; }
-  deliverConversationInput(): void {}
+  deliverConversationInput(_runId?: string): void {}
 
   registerWorkerWait(...[parentId]: Method<'registerWorkerWait'>): never { return this.#refuseWait(parentId); }
   registerRequestWait(...[runId]: Method<'registerRequestWait'>): never { return this.#refuseWait(runId); }

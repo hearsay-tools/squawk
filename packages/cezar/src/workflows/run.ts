@@ -20,6 +20,7 @@ import type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTermi
 export type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
 import { type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
+import { type SquawkActionAnswer, type SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, type TurnEndOutcome } from './turn-end.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
@@ -44,6 +45,8 @@ import * as workflowPosition from './run/workflow-position.ts';
 import { type RunExitId, type RunPatch, type ExitCall } from '../runs/run-exits.ts';
 import { deriveAccountHolds } from './run-scheduling.ts';
 export { runAccountKey } from './run-scheduling.ts';
+import type { CardContinueOp } from './run/card-controller.ts';
+import type { TaskActor } from '../core/task-actor-policy.ts';
 import { type PreviewHostLike } from '../preview/registration.ts';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
@@ -262,6 +265,7 @@ export class RunManager {
       registerWait: (...args) => this.registerWait(...args),
       cancelWait: (...args) => this.cancelWait(...args),
       acceptDone: (...args) => this.acceptDone(...args),
+      handleCardAction: (...args) => this.handleCardAction(...args),
       get preview() { return facade.#preview; },
       get squawkPort() { return facade.#squawkPort; },
     }, options.memory ?? new RunMemory());
@@ -444,6 +448,16 @@ export class RunManager {
   squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers { return squawkToolHandlers(runId, generation, this.#modules.squawkToolsHost); }
 
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer { return this.#modules.runFinish.acceptDone(runId, generation, request, signal); }
+
+  handleCardAction(runId: string, generation: string, request: SquawkActionRequest, signal?: AbortSignal): SquawkActionAnswer { return this.#modules.cards.handleAction(runId, generation, request, signal); }
+
+  submitCard(runId: string, cardId: string, values: Record<string, unknown> | undefined, actor: TaskActor, continueOp?: CardContinueOp) {
+    return this.#modules.cards.submitCard(runId, cardId, values, actor, continueOp);
+  }
+
+  dismissCard(runId: string, cardId: string, actor: TaskActor) {
+    return this.#modules.cards.dismissCard(runId, cardId, actor);
+  }
 
   async registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry> { return this.#modules.waitRegistry.registerWait(runId, request, via, generation, capabilitySignal); }
   cancelWait(runId: string, waitId: string, generation: string) { return this.#modules.waitRegistry.cancelWait(runId, waitId, generation); }

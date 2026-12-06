@@ -183,7 +183,7 @@ describe('buildClaudeArgs empty tool list', () => {
   });
 
   it('pre-approves the Squawk tools', () => {
-    const allowed = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']
+    const allowed = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']
       .map(tool => `mcp__squawk_probe__${tool}`).join(',');
     expect(toolFlags(buildClaudeArgs({ ...empty, squawkTools }, {}))).toEqual(['--tools', '', '--allowedTools', allowed]);
   });

@@ -1,4 +1,5 @@
 import { deriveAttention, type AttentionBucket } from '@open-mercato/cezar-contract/attention';
+import { projectOpenCards } from '@open-mercato/cezar-contract/cards';
 import type { ApiRun, RunStatus, RunSummary } from '@open-mercato/cezar-contract';
 import { askStatusFields, type AskContent } from '@open-mercato/cezar-contract/pending-ask';
 
@@ -44,6 +45,13 @@ export function attentionFields(run: Parameters<typeof deriveAttention>[0] & { a
   return { attention: attention.bucket, attentionLabel: label };
 }
 
+function openCardFields(run: Pick<ApiRun, 'cards'> | Pick<RunSummary, 'openCards'>) {
+  const openCards = 'cards' in run && run.cards !== undefined
+    ? projectOpenCards(run.cards)
+    : ('openCards' in run && run.openCards?.length ? run.openCards : undefined);
+  return openCards ? { openCardCount: openCards.length, openCards } : {};
+}
+
 /** The pending ask names its fields `question` and `questionContext` here and in the task webhook
  *  (`askStatusFields`, hearsay-tools/cezarion#1808), so a field it gains reaches both. */
 export function projectStatus(run: ApiRun, url: string, pending?: AskContent) {
@@ -52,6 +60,7 @@ export function projectStatus(run: ApiRun, url: string, pending?: AskContent) {
     title: runTitle(run),
     status: run.status,
     ...attentionFields(run),
+    ...openCardFields(run),
     currentStepId: run.currentStepId,
     ...askStatusFields(pending),
     branch: run.branch,
@@ -81,6 +90,7 @@ export function projectListRow(run: RunSummary | ApiRun) {
     title: runTitle(run),
     status: run.status,
     ...attentionFields(run),
+    ...openCardFields(run),
     // One next-action datum per status; details such as branch/diff/tokens stay on status.
     currentStepId: run.status === 'running' ? run.currentStepId : undefined,
     pullRequestUrl: SUCCESS_STATUSES.includes(run.status) ? run.pullRequestUrl : undefined,

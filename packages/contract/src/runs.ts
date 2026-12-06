@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentInputSchema } from './agent-input.ts';
+import { cardPullRequestIdentitySchema, projectOpenCards, supervisorCardSchema, supervisorCardSummarySchema } from './cards.ts';
 import { projectDelegationSummary, delegationStateSchema, runDelegationSummarySchema, workerContextSchema, workerDestroyRetrySchema } from './delegation.ts';
 import { runnerSchema } from './runner.ts';
 import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
@@ -46,9 +47,7 @@ export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, ste
  * Canonical PR authority retained with an automatic archive receipt. A missing `host` means
  * `github.com`, so identities saved before hosts existed read unchanged (hearsay-tools/squawk#4472).
  */
-export const archivePullRequestIdentitySchema = z.object({
-  host: z.string().min(1).optional(), owner: z.string().min(1), repo: z.string().min(1), number: z.number().int().positive(),
-});
+export const archivePullRequestIdentitySchema = cardPullRequestIdentitySchema;
 export type ArchivePullRequestIdentity = z.infer<typeof archivePullRequestIdentitySchema>;
 export const mergedPullRequestSchema = archivePullRequestIdentitySchema.extend({ mergedAt: z.string().datetime() });
 export type MergedPullRequest = z.infer<typeof mergedPullRequestSchema>;
@@ -440,6 +439,8 @@ export const runRecordSchema = z.object({
   workflowDef: workflowDefSchema.optional(),
   /** Squawk's autosave records for the handoff file (hearsay-tools/cezarion#1809). */
   handoffRecords: handoffRecordsSchema.optional(),
+  /** Supervisor cards attached to this run (`.ai/specs/2026-12-06-supervisor-cards.md`). */
+  cards: z.array(supervisorCardSchema).optional(),
 });
 export type RunRecord = z.infer<typeof runRecordSchema>;
 
@@ -596,6 +597,10 @@ export const runSummarySchema = z.object({
   statePreview: runStatePreviewSchema.optional(),
   /** Present while the run's isolated worktree exists — the breadcrumb says "Isolated worktree". */
   worktreePath: z.string().optional(),
+  /** Open and submitting supervisor cards projected for list and activity views. */
+  openCards: z.array(supervisorCardSummarySchema).optional(),
+  /** True only while a submitted card still owes post-submit notification or continuation delivery. */
+  hasPendingCardDelivery: z.literal(true).optional(),
 });
 export type RunSummary = z.infer<typeof runSummarySchema>;
 
@@ -692,6 +697,11 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   const statePreview = deriveRunStatePreview(run, waitingOn);
   if (statePreview) summary.statePreview = statePreview;
   if (hasResolvedWait(run)) summary.waitWakePending = true;
+  const openCards = projectOpenCards(run.cards);
+  if (openCards) summary.openCards = openCards;
+  if (run.cards?.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined)) {
+    summary.hasPendingCardDelivery = true;
+  }
   if (run.usage) summary.usage = run.usage;
   const automationId = automationIdOf(run);
   if (automationId !== undefined) summary.automationId = automationId;
@@ -800,52 +810,34 @@ export type CancelResponse = z.infer<typeof cancelResponseSchema>;
  * nothing pending answers 200 as well — "this task will not resume itself" is equally true either
  * way. Only an unknown run refuses, with 404.
  */
-export const cancelAutoResumeResponseSchema = z.object({ cancelled: z.literal(true) });
-export type CancelAutoResumeResponse = z.infer<typeof cancelAutoResumeResponseSchema>;
-
-/** Which finished runs a sweep takes: unpinned (the sidebar's Finished group), pinned (the pinned
- *  rows that have ended), or both when absent. Scheduled runs and owned workers are never swept. */
-export const archiveFinishedScopeSchema = z.enum(['unpinned', 'pinned']);
-export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
-
-/** `POST /runs/archive-finished` body — optional, an absent body sweeps both scopes. `automation`
- *  narrows the sweep to tasks an automation launched (`true`) or to every other task (`false`):
- *  the sidebar's Automations and Active tabs (hearsay-tools/cezarion#1332). Absent takes both. */
-export const archiveFinishedRequestSchema = z.object({
-  scope: archiveFinishedScopeSchema.optional(),
-  automation: z.boolean().optional(),
-});
-export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
-
-/** `POST /runs/archive-finished` — `archived` counts every record flipped (owned workers
- *  included), `ids` the top-level runs the sweep picked, `pinnedIds` the subset that carried a
- *  pin before archiving dropped it (so an Undo can restore it). */
-export const archiveFinishedResponseSchema = z.object({
-  archived: z.number(),
-  ids: z.array(z.string()),
-  pinnedIds: z.array(z.string()),
-});
-export type ArchiveFinishedResponse = z.infer<typeof archiveFinishedResponseSchema>;
-
-/** `POST /runs/read-all` — how many unread finished runs the sweep marked read. */
-/** `POST /runs/read-all` body — optional, an absent body stamps every origin. `automation` narrows
- *  the sweep the same way `archiveFinishedRequestSchema` does: the Tasks pages' origin filter
- *  (hearsay-tools/cezarion#1616). */
-export const markAllReadRequestSchema = z.object({ automation: z.boolean().optional() });
-export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
-
-export const markAllReadResponseSchema = z.object({ read: z.number() });
-export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
-
-export { deleteRunQuerySchema, type DeleteRunQuery, taskRemoveResultSchema, type TaskRemoveResult, deleteRunResponseSchema, type DeleteRunResponse } from './run-requests.ts';
-
-/** `POST /runs/:id/finish` — "no open session" is a 409. */
-export const finishResponseSchema = z.object({ finished: z.literal(true) });
-export type FinishResponse = z.infer<typeof finishResponseSchema>;
-
-/** `POST /runs/:id/continue` — a refusal to reopen is a 409 carrying the engine's reason. */
-export const continueResponseSchema = z.object({ continued: z.literal(true) });
-export type ContinueResponse = z.infer<typeof continueResponseSchema>;
+export {
+  archiveFinishedRequestSchema,
+  archiveFinishedResponseSchema,
+  archiveFinishedScopeSchema,
+  cancelAutoResumeResponseSchema,
+  continueResponseSchema,
+  deleteRunQuerySchema,
+  deleteRunResponseSchema,
+  finishResponseSchema,
+  markAllReadRequestSchema,
+  markAllReadResponseSchema,
+  notifyRunInputSchema,
+  pinRunInputSchema,
+  taskRemoveResultSchema,
+  type ArchiveFinishedRequest,
+  type ArchiveFinishedResponse,
+  type ArchiveFinishedScope,
+  type CancelAutoResumeResponse,
+  type ContinueResponse,
+  type DeleteRunQuery,
+  type DeleteRunResponse,
+  type FinishResponse,
+  type MarkAllReadRequest,
+  type MarkAllReadResponse,
+  type NotifyRunInput,
+  type PinRunInput,
+  type TaskRemoveResult,
+} from './run-requests.ts';
 
 /**
  * `POST /runs/:id/pr` (201, spec 009) — the draft PR's URL; `dryRun` marks the CEZ_DRY_RUN fake
@@ -982,18 +974,3 @@ export const patchRunInputSchema = z.object({
   ...completionControlsShape, ...taskAccessShape,
 });
 export type PatchRunInput = z.input<typeof patchRunInputSchema>;
-
-/** Per-project pin mutation. An absent flag pins; false removes both pin fields. */
-export const pinRunInputSchema = z.object({ pinned: z.boolean().optional() });
-export type PinRunInput = z.infer<typeof pinRunInputSchema>;
-
-/**
- * `POST /runs/:id/notify` (#589) — turn the task webhook on or off for one run, in any state.
- * `message` is the hand-off note: it goes to the webhook only (never into the agent session)
- * and is recorded as a `handoff` thread event. Bounded like a session message.
- */
-export const notifyRunInputSchema = z.object({
-  notify: z.boolean(),
-  message: z.string().trim().max(100_000).optional().transform((text) => (text ? text : undefined)),
-});
-export type NotifyRunInput = z.input<typeof notifyRunInputSchema>;

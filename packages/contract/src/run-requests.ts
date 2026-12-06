@@ -68,3 +68,53 @@ export type TaskRemoveResult = z.infer<typeof taskRemoveResultSchema>;
 
 export const deleteRunResponseSchema = taskRemoveResultSchema;
 export type DeleteRunResponse = TaskRemoveResult;
+
+/** `DELETE /runs/:id/auto-resume` — clears a pending usage-limit resume; 200 even when none is pending. */
+export const cancelAutoResumeResponseSchema = z.object({ cancelled: z.literal(true) });
+export type CancelAutoResumeResponse = z.infer<typeof cancelAutoResumeResponseSchema>;
+
+/** Which finished runs a sweep takes: unpinned (the sidebar's Finished group), pinned (the pinned
+ *  rows that have ended), or both when absent. Scheduled runs and owned workers are never swept. */
+export const archiveFinishedScopeSchema = z.enum(['unpinned', 'pinned']);
+export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
+
+/** `POST /runs/archive-finished` body — optional, an absent body sweeps both scopes. */
+export const archiveFinishedRequestSchema = z.object({
+  scope: archiveFinishedScopeSchema.optional(),
+  automation: z.boolean().optional(),
+});
+export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
+
+/** `POST /runs/archive-finished` response. */
+export const archiveFinishedResponseSchema = z.object({
+  archived: z.number(),
+  ids: z.array(z.string()),
+  pinnedIds: z.array(z.string()),
+});
+export type ArchiveFinishedResponse = z.infer<typeof archiveFinishedResponseSchema>;
+
+/** `POST /runs/read-all` body — optional, an absent body stamps every origin. */
+export const markAllReadRequestSchema = z.object({ automation: z.boolean().optional() });
+export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
+
+export const markAllReadResponseSchema = z.object({ read: z.number() });
+export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
+
+/** `POST /runs/:id/finish` — "no open session" is a 409. */
+export const finishResponseSchema = z.object({ finished: z.literal(true) });
+export type FinishResponse = z.infer<typeof finishResponseSchema>;
+
+/** `POST /runs/:id/continue` — a refusal to reopen is a 409 carrying the engine's reason. */
+export const continueResponseSchema = z.object({ continued: z.literal(true) });
+export type ContinueResponse = z.infer<typeof continueResponseSchema>;
+
+/** Per-project pin mutation. An absent flag pins; false removes both pin fields. */
+export const pinRunInputSchema = z.object({ pinned: z.boolean().optional() });
+export type PinRunInput = z.infer<typeof pinRunInputSchema>;
+
+/** `POST /runs/:id/notify` (#589) — turn the task webhook on or off for one run, in any state. */
+export const notifyRunInputSchema = z.object({
+  notify: z.boolean(),
+  message: z.string().trim().max(100_000).optional().transform((text) => (text ? text : undefined)),
+});
+export type NotifyRunInput = z.input<typeof notifyRunInputSchema>;

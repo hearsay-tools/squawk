@@ -1,3 +1,4 @@
+import type { CardAuthority } from '@open-mercato/cezar-contract/cards';
 import {
   delegationStateSchema,
   WORKSPACE_CHOICES,
@@ -113,6 +114,7 @@ const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/runs\/[^/]+\/cancel$/,
     /^\/runs\/[^/]+\/messages$/,
     /^\/runs\/[^/]+\/continue$/,
+    /^\/runs\/[^/]+\/cards\/[^/]+\/(submit|dismiss)$/,
     /^\/runs\/[^/]+\/result\/acknowledge$/,
     /^\/discover$/,
   ],
@@ -205,6 +207,60 @@ export function authorizeTaskAnswer(
   if (destroy || target.stopping || !['queued', 'running', 'waiting'].includes(target.status)) {
     throw new DelegationPolicyError('incompatible_state', 'Supervised task is no longer accepting answers');
   }
+}
+
+const CARD_SUBMIT_TARGET_STATUSES: ReadonlySet<string> = new Set(['queued', 'running', 'waiting', 'review', 'done', 'failed']);
+const CARD_DISMISS_TARGET_STATUSES: ReadonlySet<string> = new Set(['queued', 'running', 'waiting', 'review', 'done', 'failed', 'cancelled']);
+
+function requireCardSupervisorScope(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: RunRecord | undefined,
+  projectId: string,
+  card: { authority: CardAuthority } | undefined,
+): asserts actorRun is RunRecord {
+  const validCaller = isAuthenticatedCaller(caller) && caller.projectId === projectId && actorRun !== undefined && caller.runId === actorRun.id;
+  if (!validCaller || actorRun.delegation?.role === 'invalid') denyTaskScope();
+  if (!target || target.delegation?.role === 'invalid' || supervisorIdOf(target) !== actorRun.id) denyTaskScope();
+  if (card?.authority === 'operator') denyTaskScope();
+}
+
+function assertCardActionState(actorRun: RunRecord, target: RunRecord, action: 'submit' | 'dismiss'): void {
+  if (historyDeleting(actorRun)) {
+    throw new DelegationPolicyError('incompatible_state', 'Parent history deletion is pending; retry deletion');
+  }
+  if (finishing(actorRun)) {
+    throw new DelegationPolicyError('incompatible_state', 'Parent finish is pending');
+  }
+  if (actorRun.stopping || actorRun.status !== 'running') {
+    throw new DelegationPolicyError('incompatible_state', 'Parent session is not active');
+  }
+  const destroy = target.delegation?.role === 'worker' ? target.delegation.destroy : undefined;
+  if (destroy || target.stopping || historyDeleting(target)) {
+    throw new DelegationPolicyError('incompatible_state', 'Supervised task is no longer accepting card actions');
+  }
+  const allowed = action === 'submit' ? CARD_SUBMIT_TARGET_STATUSES : CARD_DISMISS_TARGET_STATUSES;
+  if (!allowed.has(target.status)) {
+    throw new DelegationPolicyError('incompatible_state', `Cannot ${action} a card on a ${target.status} task`);
+  }
+}
+
+/**
+ * Direct-supervisor card action (`POST /runs/:id/cards/:cardId/submit|dismiss`, spec §7 & Case Tables 1a/1b).
+ * Modeled on `authorizeTaskAnswer` (NOT `'steer'`): denies `operator` cards with `403 denied_scope`,
+ * requires an active direct supervisor, and allows `submit` on live/review/done/failed workers
+ * (plus `dismiss` on `cancelled`).
+ */
+export function authorizeTaskCardAction(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: RunRecord | undefined,
+  projectId: string,
+  card: { authority: CardAuthority } | undefined,
+  action: 'submit' | 'dismiss',
+): asserts actorRun is RunRecord {
+  requireCardSupervisorScope(caller, actorRun, target, projectId, card);
+  assertCardActionState(actorRun, target!, action);
 }
 
 /** Task-actor resume (`POST /runs/:id/continue`): requires `steer`, `!finishing`, `allowWorkers`, and a settled/held target. */

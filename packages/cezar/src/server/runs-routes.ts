@@ -60,6 +60,7 @@ import { toPastedContent, type PastedContent } from '../workflows/pasted-content
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
+import { createCardRoutes } from './card-routes.ts';
 import { createDraftPr } from './draft-pr.ts';
 import { forgetPullRequestStatuses } from './forge-pr-states.ts';
 import { projectForgeWebRoot, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
@@ -453,6 +454,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       }
       return c.json({ delivered: true as const });
     })
+
+    .route('/', createCardRoutes({ home, providerActionError }))
 
     .post('/runs/:id/messages', jsonZodValidator(messageSchema), async (c) => {
       const project = c.get('project');

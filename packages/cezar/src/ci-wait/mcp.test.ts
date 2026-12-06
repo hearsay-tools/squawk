@@ -23,7 +23,7 @@ async function connect(env: NodeJS.ProcessEnv) {
 function expectNoSchemaKeyIn(instructions: string, env: NodeJS.ProcessEnv) {
   for (const { definition } of squawkTools(env)) {
     const keys = Object.keys(definition.inputSchema.properties ?? {})
-      .filter(key => !(definition.name === 'squawk_ask' && key === 'context') && !(definition.name === 'squawk_wait' && key === 'for'));
+      .filter(key => !((definition.name === 'squawk_ask' || definition.name === 'squawk_action') && key === 'context') && !(definition.name === 'squawk_wait' && key === 'for'));
     for (const key of keys) expect(instructions).not.toMatch(new RegExp(`\\b${key}\\b`));
   }
 }
@@ -52,7 +52,7 @@ describe('squawk-session MCP server instructions', () => {
   it('lists squawk_preview_serve with its trigger line only when CEZ_PREVIEW=1', async () => {
     const on = await connect({ CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '0' });
     try {
-      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_preview_serve', 'squawk_preview_stop']);
+      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
       const instructions = on.client.getInstructions()!;
       expect(instructions).toContain('- squawk_wait: load when you are waiting on CI for a PR or on a background job you started, or want to re-check something later; end your turn after it answers.');
       expect(instructions).toContain('- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through.');
@@ -60,7 +60,7 @@ describe('squawk-session MCP server instructions', () => {
     for (const value of [undefined, '0', 'true']) {
       const off = await connect({ CEZ_PREVIEW: value, CEZ_AUTOMATIONS: '0' });
       try {
-        expect((await off.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
+        expect((await off.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
         expect(off.client.getInstructions()).not.toContain('squawk_preview_serve');
       } finally { await off.close(); }
     }
@@ -90,7 +90,7 @@ describe('squawk-session MCP server instructions', () => {
   it.each([undefined, '', '1', 'true', 'false'])('lists schedule tools by default: %j', async (value) => {
     const on = await connect(value === undefined ? {} : { CEZ_AUTOMATIONS: value });
     try {
-      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
     } finally { await on.close(); }
   });
 
@@ -134,6 +134,7 @@ describe('squawk-session MCP server instructions', () => {
         'squawk_ask',
         'squawk_cancel_wait',
         'squawk_done',
+        'squawk_action',
         'task_wait',
         'task_status',
         'task_log',
@@ -165,7 +166,7 @@ describe('squawk-session MCP server instructions', () => {
     const off = await connect({ CEZ_AUTOMATIONS: '0' });
     try {
       const names = (await off.client.listTools()).tools.map(tool => tool.name);
-      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
+      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
     } finally { await off.close(); }
   });
 

@@ -55,14 +55,14 @@ export type ProjectRunManager = Pick<RunManager,
   | 'acknowledgeInbox' | 'activeWaitTurnId' | 'adoptOrphanedRun' | 'answerPendingQuestion' | 'awaitRunTermination' | 'canClaimInboxInput'
   | 'cancel' | 'cancelAutoResume' | 'cancelPeerWait' | 'cancelWorkerWait' | 'ciProgress' | 'claimForBranchCleanup'
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
-  | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dispose' | 'editQueuedMessage' | 'editTask'
+  | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dismissCard' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
   | 'previewHost' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
   | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
   | 'setLaunchSession' | 'setSkillCatalog' | 'setToolService' | 'setWorkerWorkspaces'
-  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'takeWorkerTerminationBlocker'>;
+  | 'settleOrphanedWorkerExecution' | 'startRun' | 'startRunIdempotent' | 'steerWorker' | 'submitCard' | 'takeWorkerTerminationBlocker'>;
 
 /** Minimal registry shape the context map needs — matches
  *  `workspace/projects.ts` `ProjectListEntry` structurally, but injected so
