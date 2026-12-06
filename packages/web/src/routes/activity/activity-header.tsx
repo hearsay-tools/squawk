@@ -47,7 +47,7 @@ export function ScopeSwitch({ scope, projectId, projectName }: { scope: 'project
   )
 }
 
-/** Explicit project grouping toggle shared by project and global Activity (hearsay-tools/squawk#4376). */
+/** Explicit project grouping toggle of global Activity (hearsay-tools/squawk#4376); one project has nothing to group. */
 export function GroupByProjectToggle({ grouped, onToggle }: { grouped: boolean; onToggle: () => void }) {
   return (
     <button
@@ -111,8 +111,8 @@ export function ActivityLegendTrigger() {
   )
 }
 
-/** Shared header action row, in one order on every view: ScopeSwitch, the optional Group by project
- *  toggle and the Legend icon button. */
+/** Shared header action row, in one order on every view: ScopeSwitch, the Group by project toggle
+ *  (global scope only) and the Legend icon button. */
 export function ActivityHeaderActions({
   scope,
   projectId,
@@ -129,7 +129,7 @@ export function ActivityHeaderActions({
   return (
     <div data-slot="activity-header-actions" className="flex min-w-0 items-center gap-2 max-md:w-full">
       <ScopeSwitch scope={scope} projectId={projectId} projectName={projectName} />
-      {onToggleGroup ? <GroupByProjectToggle grouped={Boolean(grouped)} onToggle={onToggleGroup} /> : null}
+      {scope === 'all' && onToggleGroup ? <GroupByProjectToggle grouped={Boolean(grouped)} onToggle={onToggleGroup} /> : null}
       <ActivityLegendTrigger />
     </div>
   )

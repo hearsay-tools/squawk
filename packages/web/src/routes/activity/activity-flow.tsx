@@ -378,13 +378,12 @@ function Card({ card, flow }: { card: FlowCard; flow: FlowContext }) {
 }
 
 export interface ActivityFlowProps extends ActivityListSharedProps {
+  /** The lines of work: the section's count, so a drawn card never sits under a 0. */
   cards: readonly FlowCard[]
-  /** The agents that run a turn now: the section's count. */
-  agents: number
   home: ReadonlyMap<string, number>
 }
 
-export function ActivityFlow({ cards, agents, home, requestsByProject, waitsByProject, indexByProject, now, global, grouped, projectOrder, motion = EMPTY_MOTION }: ActivityFlowProps) {
+export function ActivityFlow({ cards, home, requestsByProject, waitsByProject, indexByProject, now, global, grouped, projectOrder, motion = EMPTY_MOTION }: ActivityFlowProps) {
   const [highlighted, setHighlighted] = React.useState<string | undefined>(undefined)
   const order = React.useMemo(() => new Map(cards.map((card, at) => [card, at] as const)), [cards])
   if (cards.length === 0) return null
@@ -414,7 +413,7 @@ export function ActivityFlow({ cards, agents, home, requestsByProject, waitsByPr
 
   return (
     <section data-slot="activity-working" aria-label="Agents at work" className="flex min-w-0 flex-col gap-2.5">
-      <SectionHeading title="Agents at work" count={agents} countSlot="activity-working-count" help="Read down a line: each task waits for what is below it" />
+      <SectionHeading title="Agents at work" count={cards.length} countSlot="activity-working-count" help="Read down a line: each task waits for what is below it" />
       <ActivityProjectGroups
         items={cards}
         grouped={grouped}

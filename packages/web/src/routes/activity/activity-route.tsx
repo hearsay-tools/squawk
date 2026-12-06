@@ -29,7 +29,6 @@ export function ProjectActivityRoute() {
   const scopeId = queryScope()
   const activity = useActivityLive({ kind: 'project', projectId: scopeId })
   const projectId = useActiveProjectId()
-  const [grouped, setGrouped] = React.useState(false)
   const now = useServerNow(activity.data?.generatedAt, activity.dataUpdatedAt)
   const { motion, feed, paused } = useActivityMotion(activity.data, scopeId)
   const project = activity.data?.projects[0]
@@ -74,8 +73,6 @@ export function ProjectActivityRoute() {
             scope="project"
             projectId={projectId ?? project.projectId}
             projectName={project.name}
-            grouped={grouped}
-            onToggleGroup={() => setGrouped((value) => !value)}
           />
         ),
       })}
@@ -104,7 +101,7 @@ export function ProjectActivityRoute() {
           flow={flow}
           now={now}
           global={false}
-          grouped={grouped}
+          grouped={false}
           projectOrder={[project.projectId]}
           motion={motion}
           feed={feed}

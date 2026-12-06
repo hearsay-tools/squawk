@@ -161,6 +161,23 @@ describe('GlobalActivityRoute', () => {
     expect(workingGroups).toEqual(['gamma', 'alpha'])
   })
 
+  it('puts the projects the counts leave out directly under the summary, and says so in it', async () => {
+    serve()
+    renderRoute()
+    await waitFor(() => expect(panelIds()).toEqual(['beta', 'eps']))
+    const summary = document.querySelector('[data-slot="activity-summary"]') as HTMLElement
+    expect(summary.nextElementSibling?.getAttribute('data-slot')).toBe('activity-panels')
+    expect(within(summary).getByText('1 project not loaded · 1 project could not be read — not counted').getAttribute('data-slot')).toBe('activity-summary-scope')
+  })
+
+  it('adds no scope caveat when every project is read', async () => {
+    serve({ body: snapshot(...SNAPSHOT.projects.filter((project) => project.loaded && !project.unavailable)) })
+    renderRoute()
+    await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })
+    expect(document.querySelector('[data-slot="activity-summary-scope"]')).toBeNull()
+    expect(document.querySelector('[data-slot="activity-panels"]')).toBeNull()
+  })
+
   it('collapses loaded idle projects into one line, and never an unloaded or unavailable one', async () => {
     serve()
     renderRoute()

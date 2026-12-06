@@ -67,8 +67,17 @@ describe('Activity sections', () => {
     expect(chip('Waiting outside')).toBe('1Waiting outside')
     // The solo task, the coordinator's one live worker and the wave's eight.
     expect(chip('Agents working')).toBe('10Agents workingon 3 lines of work')
-    expect(slot('activity-working-count').textContent).toBe('10')
+    // The section counts the lines of work it draws; the band counts the agents.
+    expect(slot('activity-working-count').textContent).toBe('3')
     expect(within(slot('activity-pulse-bars')).getByRole('img').getAttribute('aria-label')).toBe('3 tool calls by all agents in the last 30 s')
+  })
+
+  it('never shows 0 above a drawn line of work when no agent runs a turn', () => {
+    // The parent waits for a worker that waits for review: one line, no agent working.
+    renderView([waiting('lead', 'Lead the review', { workers: [worker({ runId: 'rev', title: 'Review me', status: RUN_STATUS.review, rung: 'needs-review' })] })])
+    expect(chip('Agents working')).toBe('0Agents workingon 1 line of work')
+    expect(document.querySelectorAll('[data-slot="activity-flow-card"]')).toHaveLength(1)
+    expect(slot('activity-working-count').textContent).toBe('1')
   })
 
   it('lists the tasks that wait behind a question and behind an outside wait, each with what it waits for', () => {
