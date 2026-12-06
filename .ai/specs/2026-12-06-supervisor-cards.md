@@ -1,5 +1,5 @@
 # Supervisor Cards
-Status: draft
+Status: active
 
 ## Goal
 
@@ -224,19 +224,21 @@ export type CardField =
 
 ## Plan
 
-Ship incrementally in four standalone slices, keeping `main` green and usable after every slice:
+Ship incrementally in five standalone slices, keeping `main` green and usable after every slice:
 
-1. **Slice 1 — Card envelope, `manual` kind, Needs You + Activity + archive guards:**
+1. **Slice 1a — Card envelope, `manual` kind, server routes, and archive guards:**
    - Add `packages/contract/src/cards.ts`, wire optional `cards` on `runRecordSchema` and `openCards` on `runSummarySchema`, `SUMMARY_OPTIONAL_KEYS`, `RunIndexEntry`, host index rows, and `ActivityRun` (no SQLite schema bump).
    - Add `packages/cezar/src/core/card-kind-registry.ts` (sealed in `boot.ts`, exposed on `SquawkPluginApi`) with built-in `manual` kind.
-   - Add `squawk_action` tool, non-blocking controller (`notify: never | while-open | always`), submit/dismiss routes + `authorizeTaskCardAction`, worker lifecycle notice routing, `AttentionSnapshot` / webhook / notification / Activity / Needs-you comparator / 5-path archive guards, and the grouped card stack UI.
-2. **Slice 2 — Blocking barrier (`kind: 'card'` wait) + `start_task` operator kind:**
+   - Add `squawk_action` tool, non-blocking controller (`notify: never | while-open | always`), submit/dismiss routes + `authorizeTaskCardAction`, worker lifecycle notice routing, `AttentionSnapshot`/webhooks/CLI projections, and the 5-path archive/retention guards.
+2. **Slice 1b — Cockpit UI, Needs You ordering, Activity drawer, and E2E:**
+   - Render the grouped card stack in the task thread and Activity drawer, wire the 5-tier Needs-you comparator preserving pinned order and `loudestMember`, add browser notification transitions (`wantsAttention`), and verify desktop/mobile layouts in light and dark mode.
+3. **Slice 2 — Blocking barrier (`kind: 'card'` wait) + `start_task` operator kind:**
    - Add the dedicated `card` barrier wait kind supporting multiple open blocking cards (waking once with bundled outcomes when all blocking cards close, `blocking_card_pending`, Stop/Finish transitions).
    - Register `start_task` in `shell` with editable declarative fields, `proposedByRunId` on `RunRecord`/`RunSummary`, fresh UUID `submitToken` per `open → submitting` claim, and crash reconciliation.
-3. **Slice 3 — `merge_pr` shell kind + PR-merge auto-clear:**
+4. **Slice 3 — `merge_pr` shell kind + PR-merge auto-clear:**
    - Register `merge_pr` in `shell` reusing `CompletionActionCoordinator`'s merge checks and guarding optional `ForgeProjectClient.mergePR`.
    - Add the unarchived `openCards` auto-clear sweep reusing `mergedPullRequestsByHost` (independent of `archiveOnMerge`; never auto-runs `Continue`).
-4. **Slice 4 — Converge `question` (`squawk_ask`) onto the shared Card model:**
+5. **Slice 4 — Converge `question` (`squawk_ask`) onto the shared Card model:**
    - Register `question` (`authority: 'supervisor'`) on `CardKindRegistry` and render questions inside the unified thread card stack while preserving `squawk_ask`, stored `ask.requested` events, and `worker answer`.
 
 ## Case tables
@@ -335,11 +337,14 @@ Every family claim is keyed by `familyOf(record)` (`workflows/run/run-guards.ts:
 | `POST /runs/:id/cards/:cardId/dismiss` | 1. Verify actor (`OPERATOR_ACTOR` for `operator` kinds; `authorizeTaskCardAction` for `supervisor` kinds). 2. Acquire `claimFamilies([familyOf(run)])`. 3. Verify `phase === 'open'` and `blocking === false`; commit `phase: 'dismissed'`. | Refuses `submitting` (`409`) and `blocking: true` (`409`). Missing/unreadable record fails closed (`404` / `403 denied_scope`). |
 | Slice 3 PR-merge auto-clear sweep | 1. Query unarchived candidates with `openCards` (no write lock). 2. Batch-query `mergedPullRequestsByHost`. 3. Per matched run, acquire `claimFamilies([familyOf(run)])`, verify card still `open` and matching PR identity, commit `phase: 'cleared', resolvedBy: 'auto-clear'`, deliver lifecycle notice if `while-open` and live. | Missing, unreadable, or foreign-claimed runs are skipped cleanly (`claimFamilies` skips foreign ownership) with zero writes. |
 
-## Open decisions
+## Recorded decisions
 
-| # | Decision | Recommended default | Alternative |
-| --- | --- | --- | --- |
-| D1 | Name of the third `notify` value (`always` vs `reopen`) | `notify: 'never' \| 'while-open' \| 'always'` (clean monotonic triad; button always shows `& continue` on `done` tasks) | `notify: 'never' \| 'while-open' \| 'reopen'` (explicit about reopening in the field value itself) |
-| D2 | Open card cap per run | `5` open cards (deduplicated by `key`) | `3` open cards, or `1` manual slot + `3` operator cards |
-| D3 | Archive sweeps (`archiveWhenDone`, `archiveFinished`, `archiveOnMerge`, retention) when cards are open | Block all automatic sweeps while open cards exist; manual Archive always clears them silently | Allow `archiveFinished` / retention to clear non-blocking cards silently |
-| D4 | `blocking: true` + `notify: 'always'` handling | Reject explicitly with `invalid_card_policy` so callers never pass redundant flags | Silently normalize to `notify: 'while-open'` |
+Approved by the owner on 2026-12-06:
+
+| # | Decision | Accepted choice |
+| --- | --- | --- |
+| D1 | Name of the third `notify` value | `notify: 'never' \| 'while-open' \| 'always'` (button always shows `& continue` on settled tasks) |
+| D2 | Open card cap per run | `5` open cards (deduplicated by `key`) |
+| D3 | Archive sweeps (`archiveWhenDone`, `archiveFinished`, `archiveOnMerge`, retention) when cards are open | Block all automatic sweeps while open cards exist; manual Archive always clears them silently |
+| D4 | `blocking: true` + `notify: 'always'` handling | Reject explicitly with `invalid_card_policy` |
+| D5 | Multiple concurrent blocking cards | Allowed up to `CARD_OPEN_LIMIT = 5` behind one `kind: 'card'` barrier wait (wakes once with all bundled outcomes when the last blocking card closes) |
