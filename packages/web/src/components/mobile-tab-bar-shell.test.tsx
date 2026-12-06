@@ -88,8 +88,8 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tasks.getAttribute('href')).toBe('/tasks')
   })
 
-  it('lights More, with its indicator, on Workspace Tools (hearsay-tools/squawk#5006)', () => {
-    renderShell('/tools')
+  it.each(['/tools', '/tools/'])('lights More, with its indicator, on Workspace Tools at %s (hearsay-tools/squawk#5006)', (entry) => {
+    renderShell(entry)
     const more = tabBar()!.querySelector('[data-tab="more"]')!
     expect(more.getAttribute('data-active')).toBe('true')
     expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()

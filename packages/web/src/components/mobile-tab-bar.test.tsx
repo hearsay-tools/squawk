@@ -97,8 +97,8 @@ describe('MobileTabBar', () => {
     },
   )
 
-  it('lights More on Workspace Tools, a view with no tab of its own (hearsay-tools/squawk#5006)', () => {
-    renderBar('/tools', { forge: true }, { activeTo: null })
+  it.each(['/tools', '/tools/', '/Tools'])('lights More on Workspace Tools at %s, a view with no tab of its own (hearsay-tools/squawk#5006)', (entry) => {
+    renderBar(entry, { forge: true }, { activeTo: null })
     const more = within(bar()).getByRole('button', { name: 'More' })
     expect(more.getAttribute('data-active')).toBe('true')
     expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
