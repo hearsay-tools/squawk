@@ -550,9 +550,27 @@ interactive cockpit `AskCard` with `"Supervisor notified"` badge and `readOnly` 
 conversation reconciliation moves to `delegation/conversation-reconciler.ts` behind a per-project
 core `FamilyReconcileParticipant` (E6 S5 moves its registration onto `SquawkPluginApi`).
 `layer-import.baseline.json` drops to **17** entries (**0** in `delegation/`). E5 adds no
-`RUN_DATABASE_SCHEMA_VERSION` bump; main is at **17** because of hearsay-tools/squawk#4879, not E5. Each later part gets its issue when it can start.
-The spec of each later part confirms its part of the design, and the task supervision spec says
-which part waits for hearsay-tools/squawk#4559 and hearsay-tools/squawk#4536.
+`RUN_DATABASE_SCHEMA_VERSION` bump; main is at **17** because of hearsay-tools/squawk#4879, not E5.
+E6 (hearsay-tools/squawk#4804, [spec](2026-12-03-task-actors.md)) is done on 2026-12-06 across S1–S7
+(issues hearsay-tools/squawk#4805 to hearsay-tools/squawk#4811; PRs hearsay-tools/squawk#4925,
+hearsay-tools/squawk#4942, hearsay-tools/squawk#4949, hearsay-tools/squawk#4955,
+hearsay-tools/squawk#4972, hearsay-tools/squawk#4982, and S7): `CoreSessionController` and
+`core/task-actor-policy.ts` serve task actors on the unified `/runs*` API (18-route default-deny
+allowlist, uniform `403 denied_scope`), inside-task `hsq task` binds strictly to session credentials
+and adds `remove`, all nine `cezar_*` agent tools become `squawk_*` with no runtime alias (stored
+through `runs/task-wait-codec.ts` with no schema bump; `RUN_DATABASE_SCHEMA_VERSION` stays **17**),
+live sessions and outside MCP clients share one `task_*` catalog (`task-cli/task-tools.ts`) with
+credential-decided `task_wait` parking and `squawk_wait` dropping `kind: 'task'`, `delegation/` and
+`/api/v1/delegation` are deleted while `features/workers/` (`feature:workers`, thin `hsq worker` CLI
+over `/runs*`) and `features/conversations/` (`feature:conversations`, `hsq message`,
+`/api/v1/conversations/*`) load solely through `SquawkPluginApi` (`boot.ts` seals 18 registries,
+`layer-import.baseline.json` holds **17** non-worker / **0** `delegation/` or `worker-scope/`
+entries, and `cez/bundled-feature-import` is at zero), and the cockpit gates **Allow Squawk
+workers** and **Allow task messaging** on `capabilities.workers` / `capabilities.conversations`
+while keeping the "Workers" label. Track complete (epic hearsay-tools/squawk#4589);
+[ADR 0078](../../docs/adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md)
+records the final supervision architecture and amends
+[ADR 0058](../../docs/adr/0058-task-workers.md).
 
 Squeal rule-5 selection counts for E2 (`squeal status <path> --json`, `.selection.testFiles | length`
 and `.selection.complete`; all `complete: true`, no `unsynced` reason; measured on S4 branch head
@@ -669,6 +687,40 @@ browser specs vs `118` at the `0f5e58dd5` baseline; S7 alone drops `delegation/c
 | `packages/cezar/src/core/completion-obligation-registry.ts` | — | 872 | 751 | new (S4) | `true` |
 | `packages/cezar/src/delegation/completion-obligations.ts` | — | 777 | 656 | new (S4) | `true` |
 | `packages/cezar/src/delegation/conversation-reconciler.ts` | — | 553 | 432 | new (S7) | `true` |
+
+Squeal rule-5 selection counts for E6 (`squeal status <path> --wait 60000 --json`, stdout
+`.selection.testFiles | length` and `.selection.complete`; all 24 rows `complete: true`; measured
+on `main` `b85fc16e2` after S1–S6 merged — S7 edits docs, ADRs, and specs only; each after total
+includes `124` `/e2e/` browser specs vs `118` at the `5cd550ed1` baseline; every file moved into
+`features/workers/` or `features/conversations/` above the `49`-unit folder floor dropped by
+`−38%` to `−80%` unit-test selection):
+
+| File (`5cd550ed1` → `b85fc16e2`) | Baseline unit (`5cd550ed1`) | After total (`b85fc16e2`) | After unit (non-e2e) | Unit delta | `complete` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `delegation/routes.ts` → `features/conversations/routes.ts` (S5) | 267 | 252 | 128 | −139 (−52%) | `true` |
+| `delegation/service.ts` → `features/conversations/service.ts` (S5) | 455 | 252 | 128 | −327 (−72%) | `true` |
+| `delegation/cli.ts` → `features/workers/cli.ts` (S5 split) | 182 | 215 | 91 | −91 (−50%) | `true` |
+| `delegation/cli.ts` → `features/conversations/cli.ts` (S5 split) | 182 | 237 | 113 | −69 (−38%) | `true` |
+| `delegation/policy.ts` → deleted in S5 (`core/task-actor-policy.ts`) | 461 | 609 | 485 | +24 (core) | `true` |
+| `delegation/provision.ts` → `features/workers/index.ts` (S5 split) | 123 | 236 | 112 | −11 (−9%) | `true` |
+| `delegation/provision.ts` → `features/workers/task-spawn.ts` (S5 split) | 123 | 231 | 107 | −16 (−13%) | `true` |
+| `delegation/provision.ts` → `features/workers/launch-part.ts` (S5 split) | 123 | 226 | 102 | −21 (−17%) | `true` |
+| `delegation/provision.ts` → `features/conversations/index.ts` (S5 split) | 123 | 260 | 136 | +13 | `true` |
+| `delegation/provision.ts` → `features/conversations/launch-part.ts` (S5 split) | 123 | 251 | 127 | +4 | `true` |
+| `delegation/provision.ts` → `core/session-controller.ts` (S1/S5, core) | 123 | 448 | 324 | +201 (core) | `true` |
+| `delegation/conversations.ts` → `features/conversations/conversations.ts` (S5) | 635 | 267 | 143 | −492 (−77%) | `true` |
+| `delegation/request-wait-kind.ts` → `features/conversations/request-wait-kind.ts` (S5) | 646 | 255 | 131 | −515 (−80%) | `true` |
+| `runs/task-rights.ts` | 836 | 977 | 853 | +17 | `true` |
+| `task-cli/operations.ts` | 111 | 409 | 285 | +174 | `true` |
+| `task-cli/cli.ts` | 110 | 360 | 236 | +126 | `true` |
+| `task-cli/task-tools.ts` | — | 388 | 264 | new (S4) | `true` |
+| `features/mcp/tools.ts` | 37 | 163 | 39 | +2 | `true` |
+| `features/mcp/http.ts` | 34 | 159 | 35 | +1 | `true` |
+| `ci-wait/tool-catalog.ts` | 605 | 745 | 621 | +16 | `true` |
+| `ci-wait/controller.ts` | 441 | 576 | 452 | +11 | `true` |
+| `server/runs-routes.ts` | 180 | 578 | 454 | +274 | `true` |
+| `server/server.ts` | 187 | 316 | 192 | +5 | `true` |
+| `features/jobs/command.ts` (folder floor) | 48 | 173 | 49 | +1 | `true` |
 
 ## Evidence
 
