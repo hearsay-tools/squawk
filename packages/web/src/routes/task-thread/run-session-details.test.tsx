@@ -202,7 +202,7 @@ describe('Workspace — tracker chips', () => {
     }
     if (issueChip) {
       expect(issueChip.getAttribute('href')).toBe('https://github.com/open-mercato/cezar/issues/544')
-      expect(issueChip.textContent).toContain('Issue #544')
+      expect(issueChip.textContent).toContain('#544')
     }
   })
 

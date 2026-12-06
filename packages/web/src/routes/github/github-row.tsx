@@ -133,7 +133,7 @@ export function GithubRow({
       >
         {/* 18px tall like the title's first line; the 22px chip centres on it. */}
         <span data-slot="gh-row-ref" title={stateLabel} className="flex h-[18px] items-center">
-          <ReferenceChip reference={{ kind: chipKind, number: item.number }} taskTitle={item.title} status={status} compact inert />
+          <ReferenceChip reference={{ kind: chipKind, number: item.number }} taskTitle={item.title} status={status} inert />
           {stateLabel ? <span className="sr-only">{stateLabel}</span> : null}
         </span>
         <span

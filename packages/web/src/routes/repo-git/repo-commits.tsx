@@ -1,5 +1,5 @@
 import { ArrowDownToLineIcon, LoaderCircleIcon } from 'lucide-react'
-import { ArrowDownIcon, BotIcon, GitCommitHorizontalIcon, GitMergeIcon } from '@/components/design-icons'
+import { ArrowDownIcon, BotIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import { useMemo, useRef } from 'react'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { useParams } from 'react-router'
@@ -10,6 +10,7 @@ import { getRepoCommitFile } from '@/api/client'
 import { useRepoCommit } from '@/api/queries'
 import type { LogEntry, RepoInfo, RepoResponse, RepoTracking } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { ReferenceChip } from '@/components/reference-chip'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
 import { CommitDetail } from '@/components/diff/commit-detail'
 import { fileTextOf } from '@/components/diff/file-text'
@@ -133,10 +134,7 @@ function CommitSource({ source, stacked }: { source: LogEntry['source']; stacked
       className={cn(cell, 'rounded-[4px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring')}
     >
       {source.prNumber !== null ? (
-        <>
-          <GitMergeIcon aria-hidden="true" className="size-[11px] shrink-0 text-merged-text" />
-          <span className="shrink-0 text-muted-foreground">PR #{source.prNumber}</span>
-        </>
+        <ReferenceChip reference={{ kind: 'PR', number: source.prNumber }} taskTitle={source.title} status="merged" plain inert className="shrink-0" />
       ) : null}
       <BotIcon aria-hidden="true" className="size-[12px] shrink-0" />
       <span className="min-w-0 truncate">{source.title}</span>

@@ -1,5 +1,6 @@
 import { CircleCheckIcon, CircleXIcon, Clock3Icon } from 'lucide-react'
-import { GitBranchIcon, GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon, SearchIcon } from '@/components/design-icons'
+import { GitBranchIcon, SearchIcon } from '@/components/design-icons'
+import { referenceMarkIcon } from '@/components/reference-mark'
 import { useState } from 'react'
 
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -138,20 +139,22 @@ const commits = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
 
 type BranchPr = NonNullable<RepoBranchEntry['pr']>
 
-const PR_STATE: Record<BranchPr['state'], { icon: typeof GitPullRequestIcon; className: string }> = {
-  open: { icon: GitPullRequestIcon, className: 'border-success/40 text-semantic-green' },
-  draft: { icon: GitPullRequestDraftIcon, className: 'border-border text-muted-foreground' },
-  merged: { icon: GitMergeIcon, className: 'border-merged-strong/35 text-merged-text' },
-  closed: { icon: GitPullRequestClosedIcon, className: 'border-danger/40 text-semantic-red' },
+const PR_STATE: Record<BranchPr['state'], string> = {
+  open: 'border-success/40 text-semantic-green',
+  draft: 'border-border text-muted-foreground',
+  merged: 'border-merged-strong/35 text-merged-text',
+  closed: 'border-danger/40 text-semantic-red',
 }
 
 /** `#<number> <state>`, a link to the PR when its URL is http(s) (#431), else inert. On touch the
  *  link's box is 44px tall around the 24px chip. */
 function BranchPrChip({ pr }: { pr: BranchPr }) {
-  const { icon: Icon, className } = PR_STATE[pr.state]
+  // The mark every other surface draws for this state; `open` is the kind's resting shape.
+  const Icon = referenceMarkIcon('PR', pr.state === 'open' ? undefined : pr.state)
+  const className = PR_STATE[pr.state]
   const chip = (
     <span className={cn('inline-flex h-6 items-center gap-1 rounded-[4px] border px-1.5 text-xs font-medium group-hover:bg-muted', className)}>
-      <Icon size={12} aria-hidden="true" className="size-3 shrink-0" />
+      <Icon aria-hidden="true" className="size-3 shrink-0" />
       <span className="font-mono">#{pr.number}</span>
       <span>{pr.state}</span>
     </span>

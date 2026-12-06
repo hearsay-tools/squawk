@@ -1,7 +1,7 @@
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArchiveRestoreIcon, ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
-import { ArchiveIcon, CircleDotIcon, CopyIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
+import { ArchiveIcon, CopyIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
@@ -19,7 +19,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { TitleEditInput, useTitleEditor } from '@/components/editable-title'
 import { Pill } from '@/components/pill'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
-import { ReferenceStatusGlyph } from '@/components/reference-chip'
+import { ReferenceInline } from '@/components/reference-chip'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
@@ -96,8 +96,9 @@ export type RunTab = 'session' | 'overview' | 'changes' | 'commits' | 'files' | 
 
 const itemTabPath = (runId: string, tab: ItemTab) => `/tasks/${runId}/${tab.kind}/${tab.kind === 'report' ? encodeURIComponent(tab.id) : tab.number}`
 
-/** An item tab's content: kind icon, `#n`, status glyph. The kind word is screen-reader text, so
- *  the accessible name is "Pull request #801" while the row stays as short as the design draws.
+/** An item tab's content: the shared reference grammar (mark, `#n`, problem mark) in the state
+ *  colour. The kind word is screen-reader text, so the accessible name is "Pull request #801"
+ *  while the row stays as short as the design draws.
  *  A report shows its title, cut to a short width so the row keeps its height. */
 function ItemTabLabel({ tab }: { tab: ItemTab }) {
   if (tab.kind === 'report') return (
@@ -107,15 +108,12 @@ function ItemTabLabel({ tab }: { tab: ItemTab }) {
       <span data-slot="report-tab-title" className="max-w-40 truncate" title={tab.title}>{tab.title}</span>
     </>
   )
-  const KindIcon = tab.kind === 'pr' ? GitPullRequestIcon : CircleDotIcon
   return (
-    <>
-      <KindIcon aria-hidden="true" className="mr-1 size-3.5 shrink-0" />
-      {/* The space stays OUTSIDE the sr-only span: accname drops it from inside, and a flex
-          row trims it from the visible run, so it lands in the name alone. */}
-      <span className="sr-only">{tab.kind === 'pr' ? 'Pull request' : 'Issue'}</span> #{tab.number}
-      <ReferenceStatusGlyph kind={tab.kind === 'pr' ? 'PR' : 'Issue'} number={tab.number} className="ml-1" />
-    </>
+    <ReferenceInline kind={tab.kind === 'pr' ? 'PR' : 'Issue'} number={tab.number}>
+      {/* The space stays OUTSIDE the sr-only span: accname drops it from inside, and the visible
+          run trims it at the line start, so it lands in the name alone. */}
+      <span><span className="sr-only">{tab.kind === 'pr' ? 'Pull request' : 'Issue'}</span> #{tab.number}</span>
+    </ReferenceInline>
   )
 }
 

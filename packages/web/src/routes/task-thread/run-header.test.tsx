@@ -1187,7 +1187,7 @@ describe('linked issue and PR tabs (#692)', () => {
     expect(within(tabRow()).queryByRole('button')).toBeNull()
   })
 
-  it('paints the reference status glyph on the item tab', async () => {
+  it('paints the shared reference mark and state colour on the item tab', async () => {
     stubFetch({
       '/api/v1/health': () => jsonResponse({ bootProject: 'acme' }),
       '/api/v1/p/acme/github/ref-status?prs=801': () =>
@@ -1195,7 +1195,12 @@ describe('linked issue and PR tabs (#692)', () => {
     })
     renderHeader(run('done', { prNumber: 801 }), undefined, 'session', null, null, 'unseeded')
     const tab = within(tabRow()).getByRole('link', { name: 'Pull request #801' })
-    await waitFor(() => expect(tab.querySelector('[data-slot="reference-status-glyph"]')?.getAttribute('data-status')).toBe('merged'))
+    await waitFor(() => expect(tab.querySelector('[data-slot="reference-inline"]')?.getAttribute('data-status')).toBe('merged'))
+    const inline = tab.querySelector('[data-slot="reference-inline"]') as HTMLElement
+    expect(inline.className).toContain('text-merged-text')
+    // One mark, before the number: the kind and the state in one glyph.
+    expect([...inline.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-design-icon'))).toEqual(['git-merge'])
+    expect(inline.firstElementChild?.getAttribute('data-slot')).toBe('reference-mark')
   })
 })
 

@@ -84,21 +84,19 @@ function sample(theme: string, state: string, status: string) {
   const selector = chip(status)
   const result = waitForSettledSample(browser, `(() => {
     const el = document.querySelector(${JSON.stringify(selector)})
-    const glyph = el?.querySelector('svg:not([data-slot="reference-kind"])'), label = el?.querySelector('span')
+    const glyph = el?.querySelector('svg[data-slot="reference-mark"]'), label = el?.querySelector('span')
     if (!glyph || !label) return null
     const rect = glyph.getBoundingClientRect()
-    return { glyph: ${contrastSampleExpression(`${selector} svg:not([data-slot="reference-kind"])`)}, label: ${contrastSampleExpression(`${selector} > span`)},
-      width: rect.width, height: rect.height,
-      color: getComputedStyle(label).color, metaColor: getComputedStyle(el.parentElement).color }
-  })()`) as { glyph: ContrastSample; label: ContrastSample; width: number; height: number; color: string; metaColor: string }
+    return { glyph: ${contrastSampleExpression(`${selector} svg[data-slot="reference-mark"]`)}, label: ${contrastSampleExpression(`${selector} > span`)},
+      width: rect.width, height: rect.height }
+  })()`) as { glyph: ContrastSample; label: ContrastSample; width: number; height: number }
   samples.push({ theme, state, status, glyph: result.glyph, label: result.label })
   expect(result.glyph.ratio, `${theme}/${state}/${status} glyph`).toBeGreaterThanOrEqual(3)
   expect(result.width).toBeGreaterThan(0)
   expect(result.height).toBeGreaterThan(0)
-  if (status === 'conflict') {
-    expect(result.label.ratio, `${theme}/${state} conflict label`).toBeGreaterThanOrEqual(4.5)
-    expect(result.label.foreground).toBe(result.glyph.foreground)
-  } else expect(result.color).toBe(result.metaColor)
+  // The number takes the state colour on every status, not only on a conflict.
+  expect(result.label.ratio, `${theme}/${state}/${status} label`).toBeGreaterThanOrEqual(4.5)
+  expect(result.label.foreground).toBe(result.glyph.foreground)
 }
 
 describe('sidebar reference status (#677)', () => {
@@ -177,14 +175,14 @@ describe('sidebar reference status (#677)', () => {
           const selector = `[data-slot="sidebar"] ${chip(status)}`
           const inert = waitForSettledSample(browser, `(() => {
             const el = document.querySelector(${JSON.stringify(selector)})
-            if (!el?.querySelector('svg:not([data-slot="reference-kind"])')) return null
+            if (!el?.querySelector('svg[data-slot="reference-mark"]')) return null
             return { focusable: el.matches('a[href], button, [tabindex]'), inert: el.dataset.inert, links: el.querySelectorAll('a, button, [tabindex]').length,
               rowHeight: el.closest('[data-slot="task-row"]').getBoundingClientRect().height }
           })()`) as { focusable: boolean; inert: string; links: number; rowHeight: number }
           expect(inert).toMatchObject({ focusable: false, inert: 'true', links: 0 })
           expect(inert.rowHeight).toBeGreaterThanOrEqual(44)
         }
-        expect(browser.waitForValue(`getComputedStyle(document.querySelector('[data-slot="sidebar"] ${chip('checks-pending')} svg:not([data-slot="reference-kind"])')).animationName`)).toBe('none')
+        expect(browser.waitForValue(`getComputedStyle(document.querySelector('[data-slot="sidebar"] ${chip('checks-pending')} svg[data-slot="reference-mark"]')).animationName`)).toBe('none')
         browser.screenshot(join(artifacts, `${theme}-touch-inert.png`), { viewport: true })
         browser.evaluate(`document.querySelector('[data-slot="sidebar"] ${chip('conflict')}').scrollIntoView({ block: 'center' })`)
         browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] ${chip('conflict')}').getBoundingClientRect().bottom < innerHeight`)

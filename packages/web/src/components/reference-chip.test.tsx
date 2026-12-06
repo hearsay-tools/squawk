@@ -45,9 +45,10 @@ describe('ReferenceChip without a status', () => {
     expect(chip.textContent).toBe('#402')
   })
 
-  it('carries no status glyph', () => {
+  it('draws the kind mark alone: no problem mark, no pulse', () => {
     const chip = chipOf(<ReferenceChip reference={PR} taskTitle="Add checkout" />)
-    expect(chip.querySelector('[data-slot="status-dot"]')).toBeNull()
+    expect(chip.querySelector('[data-slot="reference-mark"]')?.getAttribute('data-design-icon')).toBe('git-pull-request')
+    expect(chip.querySelector('[data-slot="reference-problem"]')).toBeNull()
   })
 })
 
@@ -61,9 +62,9 @@ describe('ReferenceChip with a status', () => {
     expect(chip.getAttribute('aria-label')).toContain('Checks failing')
   })
 
-  it('keeps merged on reserved purple and completed on brand accent', () => {
+  it('paints merged and completed in the same reserved purple', () => {
     expect(REFERENCE_STATUS.merged.tone).toBe('merged')
-    expect(REFERENCE_STATUS.completed.tone).toBe('accent')
+    expect(REFERENCE_STATUS.completed.tone).toBe('merged')
   })
 
   it('does not give "waiting for review" the tone of "merged"', () => {
@@ -73,11 +74,43 @@ describe('ReferenceChip with a status', () => {
     expect(REFERENCE_STATUS['review-required'].tone).not.toBe('accent')
   })
 
-  it('shows the pending dot while checks run', () => {
+  it('pulses the pull request mark while checks run', () => {
     const chip = chipOf(<ReferenceChip reference={PR} taskTitle="t" status="checks-pending" />)
-    const dot = chip.querySelector('[data-slot="status-dot"]')
+    const mark = chip.querySelector('[data-slot="reference-mark"]')
 
-    expect(dot?.getAttribute('data-tone')).toBe('pending')
+    expect(mark?.getAttribute('data-design-icon')).toBe('git-pull-request')
+    expect(mark?.getAttribute('class')).toContain('animate-pulse')
+  })
+
+  it('draws one mark before the number and no second kind glyph, in the sidebar form too', () => {
+    for (const plain of [false, true]) {
+      const chip = chipOf(<ReferenceChip reference={PR} taskTitle="t" status="merged" plain={plain} />)
+      expect([...chip.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-design-icon'))).toEqual(['git-merge'])
+      expect(chip.firstElementChild?.getAttribute('data-slot')).toBe('reference-mark')
+      expect(chip.textContent).toBe('#402')
+      cleanup()
+    }
+  })
+
+  it('gives the plain reference the state colour, and leaves an unknown one to the row', () => {
+    expect(chipOf(<ReferenceChip reference={PR} taskTitle="t" status="merged" plain />).className).toContain('text-merged-text')
+    cleanup()
+    expect(chipOf(<ReferenceChip reference={PR} taskTitle="t" plain />).className).toContain('text-inherit')
+  })
+
+  it('adds a problem mark after the number only when something needs work', () => {
+    const problem = (status: ReferenceStatus, conflicting = false) => {
+      const chip = chipOf(<ReferenceChip reference={PR} taskTitle="t" status={status} conflicting={conflicting} />)
+      const mark = chip.querySelector('[data-slot="reference-problem"]')
+      const result = mark ? { icon: mark.getAttribute('data-design-icon'), last: chip.lastElementChild === mark } : null
+      cleanup()
+      return result
+    }
+    expect(problem('checks-failing')).toEqual({ icon: 'circle-x', last: true })
+    expect(problem('changes-requested')).toEqual({ icon: 'message-square-warning', last: true })
+    expect(problem('ready', true)).toEqual({ icon: 'triangle-alert', last: true })
+    expect(problem('ready')).toBeNull()
+    expect(problem('merged')).toBeNull()
   })
 
   it('drops the native title so the two tooltips cannot fight', () => {
@@ -105,7 +138,8 @@ describe('ReferenceChip with a status', () => {
       <ReferenceChip reference={PR} taskTitle="Add checkout" status={'queued-for-merge' as ReferenceStatus} />,
     )
 
-    expect(chip.querySelector('svg[data-slot="status-dot"]')).toBeNull()
+    expect(chip.querySelector('[data-slot="reference-mark"]')?.getAttribute('data-design-icon')).toBe('git-pull-request')
+    expect(chip.querySelector('[data-slot="reference-problem"]')).toBeNull()
     // The neutral chip's own tooltip, not a described status: the URL, exactly as before statuses.
     expect(chip.getAttribute('title')).toBe('https://github.com/o/r/pull/402')
     expect(chip.getAttribute('aria-label')).toBe('Open the pull request #402 for Add checkout')
@@ -279,9 +313,9 @@ describe('the conflict chip’s offered action', () => {
 })
 
 describe('ReferenceChip plain (the sidebar meta line, #617)', () => {
-  it('spells the label PR #N and #N', () => {
+  it('spells the label #N for both kinds: the mark tells the kind', () => {
     const pr = chipOf(<ReferenceChip reference={PR} taskTitle="Add checkout" status="checks-failing" plain />)
-    expect(pr.textContent).toBe('PR #402')
+    expect(pr.textContent).toBe('#402')
     cleanup()
     const issue = chipOf(<ReferenceChip reference={{ kind: 'Issue', number: 451, url: 'https://github.com/o/r/issues/451' }} taskTitle="t" plain />)
     expect(issue.textContent).toBe('#451')
@@ -344,6 +378,17 @@ describe.each([false, true])('plain status visibility (#677), inert=%s', (inert)
     const chip = chipOf(<ReferenceChip reference={PR} taskTitle="t" status={status as ReferenceStatus} conflicting plain inert={inert} />)
     expect(chip.getAttribute('data-conflicting')).toBe('true')
   })
+})
+
+it('names the kind through its mark when the chip is not a link', () => {
+  const inert = chipOf(<ReferenceChip reference={{ kind: 'Issue', number: 451 }} taskTitle="t" inert />)
+  expect(inert.textContent).toBe('#451')
+  expect(screen.getByRole('img', { name: 'Issue' }).getAttribute('data-slot')).toBe('reference-mark')
+  cleanup()
+  // A link carries the kind in its own accessible name, so its mark stays hidden.
+  const link = chipOf(<ReferenceChip reference={PR} taskTitle="t" />)
+  expect(link.querySelector('[data-slot="reference-mark"]')?.getAttribute('aria-hidden')).toBe('true')
+  expect(screen.queryByRole('img')).toBeNull()
 })
 
 it('renders a status chip without controls when inert', () => {
