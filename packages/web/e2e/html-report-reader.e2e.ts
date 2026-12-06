@@ -256,7 +256,7 @@ const readerPath = () => `${threadPath()}/report`
 const tabPath = (id = publication.id) => `${readerPath()}/${id}`
 const SESSION_TAB = () => `[data-slot="run-tabs"] > a[href="${threadPath()}"]`
 
-it('opens the published link in the report tab inside cezarion, with no request leaving the frame', () => {
+it('opens the published link in the report tab inside cezarion, with no request leaving the frame', async () => {
   browser.goto(baseUrl + threadPath())
   const href = browser.waitForValue<string>(`document.querySelector(${JSON.stringify(LINK)})?.getAttribute('href')`)
   // The publication link keeps its form; the reader route sends it on to the report's tab.
@@ -274,9 +274,12 @@ it('opens the published link in the report tab inside cezarion, with no request 
   // An in-page anchor scrolls the report and adds a history entry; the tab row still leads away.
   const box = browser.evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(FRAME)}).getBoundingClientRect())`) as string
   const frame = JSON.parse(box) as { left: number; top: number }
-  const length = browser.evaluate('history.length') as number
   browser.tapAt(frame.left + 60, frame.top + 20)
-  browser.waitForFunction(`history.length === ${length + 1}`)
+  await waitInReport<string>('s2', 'location.hash', value => value === '#s2')
+  // Back undoes the anchor inside the report and leaves the tab where it is.
+  browser.evaluate('history.back()')
+  await waitInReport<string>('s2', 'location.hash', value => value === '')
+  expect(browser.url()).toBe(`${baseUrl}${tabPath()}`)
   browser.click(SESSION_TAB())
   browser.waitForFunction(`location.pathname === ${JSON.stringify(threadPath())} && document.querySelector(${JSON.stringify(LINK)}) !== null`)
 })
@@ -327,11 +330,10 @@ it('opens the report tab from a cold flat publication link, replacing the link i
     const fresh = browser.newTab()
     try {
       browser.switchTab(fresh)
-      const before = browser.evaluate('history.length') as number
       browser.goto(`${baseUrl}/tasks/${runId}/report?artifact=${publication.id}`)
       browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(tabPath())}`)
       // One entry for the link: the project redirect and the reader's both replace it.
-      expect(browser.evaluate('history.length')).toBe(before + 1)
+      expect(browser.evaluate('navigation.entries().map(entry => new URL(entry.url).pathname)')).toEqual([tabPath()])
     } finally {
       browser.switchTab(original.targetId)
       await request('Target.closeTarget', { targetId: fresh })

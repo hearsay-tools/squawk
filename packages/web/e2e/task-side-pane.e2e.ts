@@ -77,6 +77,10 @@ const SECOND_AGENT = 'toolu_task_b_1'
 const AGENT_VIEW = '[data-slot="activity-agent"]'
 const DIVIDER = '[data-slot="preview-divider"]'
 
+/** The path of the entry Back reaches, read without leaving the page. Not `history.length`: Chrome
+ *  caps it at 50, and the specs of this file share one tab. */
+const PREVIOUS_PATH = 'new URL(navigation.entries()[navigation.currentEntry.index - 1].url).pathname'
+
 const path = (id: string, tab = '') => `/p/${projectId}/tasks/${id}${tab ? `/${tab}` : ''}`
 const tab = (id: string, name = '') => `[data-slot="run-tabs"] > a[href="${path(id, name)}"]`
 
@@ -295,10 +299,10 @@ describe('the switch on at 1440px', () => {
   it('sends /tasks/:id/preview where Preview cannot show to /tasks/:id, replacing the entry', () => {
     open(PLAIN, 1440)
     expectPage({ path: path(PLAIN), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
-    const entries = browser.waitForValue<number>('history.length')
     browser.goto(`${base}${path(PLAIN, 'preview')}`)
     expectPage({ path: path(PLAIN), current: ['session'], main: 'session', side: null, switch: 'false', saved: { pane: null, tab: null } })
-    expect(browser.waitForValue<number>('history.length')).toBe(entries + 1)
+    // Back reaches the page before /preview: the redirect replaced the /preview entry.
+    expect(browser.evaluate(PREVIOUS_PATH)).toBe(path(PLAIN))
   })
 })
 
@@ -311,10 +315,10 @@ describe('below the side pane', () => {
     browser.click(tab(WALK, 'changes'))
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'changes', side: null, switch: null, saved: { pane: 'on', tab: null } })
     // Growing to 1280px: Session comes in on the left, with no navigation.
-    const entries = browser.waitForValue<number>('history.length')
     browser.setViewport(1280, 900)
     expectPage({ path: path(WALK, 'changes'), current: ['changes'], main: 'session', side: 'changes', switch: 'true', saved: { pane: 'on', tab: 'changes' } })
-    expect(browser.waitForValue<number>('history.length')).toBe(entries)
+    // No entry was added: Back still reaches Preview, the entry before Changes.
+    expect(browser.evaluate(PREVIOUS_PATH)).toBe(path(WALK, 'preview'))
   })
 
   it('has no switch at 390px; Preview is a tab and takes the page under the header', () => {
