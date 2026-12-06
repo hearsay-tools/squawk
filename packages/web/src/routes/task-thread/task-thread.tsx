@@ -202,7 +202,7 @@ export function ThreadView({
     [currentThread, sectionsAskId],
   )
   const pendingQuestions = pinnedAsk?.questions.length ?? 0
-  const askFold = usePendingAskFold(pinnedAsk)
+  const askFold = usePendingAskFold(run.id, pinnedAsk)
   const openAsk = askFold.open
   const sections = useMemo(
     () => mainTranscriptSections(run, thread, currentThread, sectionsAskId, { pinPendingAskInTranscript: false }),

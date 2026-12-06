@@ -65,23 +65,54 @@ export interface ThreadDecisionZoneProps {
 
 export type PendingAskFold = ReturnType<typeof usePendingAskFold>
 
+/** Each question's fold for the page's life, by run and question id, newest last: a runner's
+ *  question ids are session-local (`codex-1`), so two tasks can share one. Session remounts while
+ *  its history reloads (Jump to latest), and the question must come back as the user left it. */
+const askFolds = new Map<string, boolean>()
+const MAX_ASK_FOLDS = 64
+
+function rememberAskFold(key: string, folded: boolean) {
+  askFolds.delete(key)
+  askFolds.set(key, folded)
+  const oldest = askFolds.keys().next().value
+  if (askFolds.size > MAX_ASK_FOLDS && oldest !== undefined) askFolds.delete(oldest)
+}
+
+/** The fold of `key`: the one recorded for it, else folded on a phone and open on desktop. */
+function arrivalAskFold(key: string | undefined, phone: boolean): boolean {
+  if (key === undefined) return false
+  const known = askFolds.get(key)
+  if (known !== undefined) return known
+  rememberAskFold(key, phone)
+  return phone
+}
+
 /**
  * Fold state for the pinned question in Session (hearsay-tools/squawk#4584): works on phone and
- * desktop. The state belongs to one question id, so a new question arrives open. Beside the side
- * pane's Question view, `askCardFold` overrides it with `BESIDE_QUESTION_FOLD`. `open` opens the
- * card at once, so a focus that follows finds its answer controls: every path that moves to the
- * pending question ("Go to the question", Jump to latest) calls it first.
+ * desktop. A question starts folded when it arrives on a phone, so the transcript keeps the screen,
+ * and open on desktop. The fold belongs to that question id: a resize, a history reload or a
+ * remount never changes it, so a card the user reads or answers does not close under them. Beside
+ * the side pane's Question view, `askCardFold` overrides it with `BESIDE_QUESTION_FOLD`. `open`
+ * opens the card at once, so a focus that follows finds its answer controls: every path that moves
+ * to the pending question ("Go to the question", Jump to latest) calls it first.
  */
-export function usePendingAskFold(ask: Pick<ThreadAsk, 'id'> | undefined) {
-  const askId = ask?.id
-  const [foldedAskId, setFoldedAskId] = useState<string | undefined>(undefined)
+export function usePendingAskFold(runId: string, ask: Pick<ThreadAsk, 'id'> | undefined) {
+  const key = ask === undefined ? undefined : `${runId}:${ask.id}`
   const phone = !useIsDesktop()
-  const folded = askId !== undefined && foldedAskId === askId
-  const open = useCallback(() => flushSync(() => setFoldedAskId(undefined)), [])
+  const [state, setState] = useState(() => ({ key, folded: arrivalAskFold(key, phone) }))
+  let current = state
+  // A history reload leaves no question for a moment: the same id coming back keeps its fold.
+  if (key !== undefined && state.key !== key) {
+    current = { key, folded: arrivalAskFold(key, phone) }
+    setState(current)
+  }
   const setFolded = useCallback((next: boolean) => {
-    flushSync(() => setFoldedAskId(next ? askId : undefined))
-  }, [askId])
-  return { phone, folded, open, setFolded }
+    if (key === undefined) return
+    rememberAskFold(key, next)
+    flushSync(() => setState({ key, folded: next }))
+  }, [key])
+  const open = useCallback(() => setFolded(false), [setFolded])
+  return { phone, folded: key !== undefined && current.folded, open, setFolded }
 }
 
 /** The side pane's Question view: its card's first answer control, in the mode it shows. If the

@@ -32,6 +32,7 @@ const WAITING = 'abababab-4711-4222-8333-000000000001'
 const WORKER = 'abababab-4711-4222-8333-000000000002'
 const PARENT = 'abababab-4711-4222-8333-000000000003'
 const STEPPED = 'abababab-4711-4222-8333-000000000004'
+const SHORT = 'abababab-4711-4222-8333-000000000005'
 const CONTEXT = Array.from({ length: 40 }, (_, index) => `Context paragraph ${index + 1}: the proposal the question is about.`).join('\n\n')
 
 const VIEW = '[data-slot="question-view"]'
@@ -121,12 +122,24 @@ beforeAll(async () => {
       { header: 'Docs', question: 'Where should the notes go?', options: ['Spec', 'ADR', 'README', 'Guide'].map(label => ({ label, description: tall(label) })) },
     ],
   })
+  // Rubric v3 round 6: short context and four described options, the cockpit audit's question.
+  const short = transcript(SHORT, 'a0000000-0000-4000-8000-000000004714', {
+    context: 'Both in-memory and Redis-backed limiters are wired in `src/rate-limit/sliding-window.ts`. Choose how burst traffic should behave when Redis is temporarily unreachable.',
+    questions: [{ header: 'Fallback', question: 'How should the API handle requests if the rate-limit store is unreachable?', options: [
+      { label: 'Fail open with warning (Recommended)', description: 'Allow requests through and emit a structured degraded-mode metric.' },
+      { label: 'Local in-memory fallback', description: 'Apply conservative per-instance limits until Redis recovers.' },
+      { label: 'Fail closed with 503', description: 'Reject public traffic when quota state cannot be verified.' },
+      { label: 'Bypass authenticated callers only', description: 'Fail open for signed-in accounts and limit anonymous IPs locally.' },
+    ] }],
+  })
+  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${SHORT}.ndjson`), short.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${STEPPED}.ndjson`), stepped.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WAITING}.ndjson`), waiting.ndjson)
   seedTranscript(join(dataRoot, '.ai/cezar/runs', `${WORKER}.ndjson`), routed.ndjson)
   seedRuns(dataRoot, [
     waitingRun(WAITING, 'Answer a question with long context', 'a0000000-0000-4000-8000-000000004711', waiting.wait),
     waitingRun(STEPPED, 'Answer four questions with long context', 'a0000000-0000-4000-8000-000000004713', stepped.wait),
+    waitingRun(SHORT, 'Answer four options with short context', 'a0000000-0000-4000-8000-000000004714', short.wait),
     waitingRun(WORKER, 'Worker asks its parent', 'a0000000-0000-4000-8000-000000004712', routed.wait, {
       delegation: {
         role: 'worker', parentRunId: PARENT, permissions: [],
@@ -170,6 +183,13 @@ const path = (id: string, tab = '') => `/p/${project}/tasks/${id}${tab ? `/${tab
 const questionTab = (id: string) => `[data-slot="run-tabs"] a[href="${path(id, 'question')}"]`
 
 /** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
+/** On a phone Session's question starts folded, so the transcript keeps the screen: tap it open. */
+function unfoldPinned() {
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
+  browser.click('[data-slot="ask-folded-row"]')
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'false'`)
+}
+
 function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'off', tab = '') {
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${path(id)}`)
@@ -426,7 +446,7 @@ describe('the Question tab', () => {
     // Back on Session, Context opens the same Question view under the header.
     browser.click(`[data-slot="run-tabs"] a[href="${path(WAITING)}"]`)
     pathname(path(WAITING))
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    unfoldPinned()
     expect(browser.text(`${PINNED} [data-slot="ask-show-context"]`)).toBe('Context')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
     pathname(path(WAITING, 'question'))
@@ -439,6 +459,11 @@ describe('the Question tab', () => {
     // scroll on its own, and at the end of the scroll the whole card, its last option and its
     // footer are in view, the last option above the footer.
     expect(view.context?.scrolls).toBe(false)
+    // Below 768 px the question's tag sits above its heading, so the heading keeps the full width.
+    expect(browser.evaluate(`(() => { const start = document.querySelector('${VIEW} [data-slot="ask-step-start"]');
+      const [tag, heading] = start.children; return { stacked: tag.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
+        startsTheRow: Math.round(heading.getBoundingClientRect().left) === Math.round(start.getBoundingClientRect().left) } })()`))
+      .toEqual({ stacked: true, startsTheRow: true })
     expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
       const footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
       const last = [...view.querySelectorAll('[data-slot="ask-options"] > *')].at(-1).getBoundingClientRect();
@@ -488,6 +513,18 @@ describe('the Question tab', () => {
     browser.click(next)
   }
 
+  it('fits short context, four described options and the footer inside 390 × 844 at the top of the page', () => {
+    open(SHORT, 390, 844, 'off', 'question')
+    sampleView((value) => value.context !== null && value.folded === 'false')
+    expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = 0;
+      const buttons = [...view.querySelectorAll('[data-slot="ask-footer"] button')].filter(el => el.checkVisibility());
+      return { top: view.scrollTop, labels: buttons.map(el => el.textContent.trim()),
+        footerInView: buttons.length > 0 && buttons.every(el => el.getBoundingClientRect().bottom <= innerHeight),
+        cardInView: view.querySelector('[data-slot="ask-card"]').getBoundingClientRect().bottom <= innerHeight } })()`))
+      .toMatchObject({ top: 0, labels: expect.arrayContaining(['Stop']), footerInView: true, cardInView: true })
+    shootBothThemes('question-390-short')
+  })
+
   it('shows the new step after Next at 390 px: the one-page view keeps the footer and the question in view', () => {
     open(STEPPED, 390, 844, 'off', 'question')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-step-start"]') !== null`)
@@ -505,6 +542,7 @@ describe('the Question tab', () => {
 
   it('shows the new step after Next at 390 px: Session\'s pinned card opens the next question at its first line', () => {
     open(STEPPED, 390, 844, 'off')
+    unfoldPinned()
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-step-start"]') !== null`)
     // The reader scrolls the first question's options to their end inside the pinned card.
     expect(browser.evaluate(`(() => { const body = document.querySelector('${PINNED} [data-slot="ask-body"]'); body.scrollTop = body.scrollHeight; return body.scrollTop > 0 })()`)).toBe(true)
@@ -531,6 +569,7 @@ describe('the Question tab', () => {
     shootBothThemes('question-routed-1440')
     // Phone width: pinned card keeps one-row compact header with Supervisor notified pill visible.
     open(WORKER, 390, 844, 'off')
+    unfoldPinned()
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-supervisor-notified"]') !== null`)
     expect(browser.text(`${PINNED} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
     shootBothThemes('question-supervised-390')
