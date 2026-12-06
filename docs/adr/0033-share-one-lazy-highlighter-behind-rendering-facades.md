@@ -23,6 +23,6 @@ The rationale is present in commit `5493efe038a303e382e32fc05e78a89e00f4dd9c` be
 - **Use the evaluated diff library.** Rejected at that version because the recorded integration did not meet the shared-highlighter boundary.
 - **Load the full Shiki bundle or a second highlighter plugin.** The implementation instead keeps one core and explicit lazy grammars.
 
-Implementation: [diff.tsx](../../packages/web/src/components/diff/diff.tsx), [highlighter.ts](../../packages/web/src/lib/highlighter.ts), [markdown.tsx](../../packages/web/src/routes/task-thread/markdown.tsx), [diff-highlight-tech.md](../../.ai/analysis/cockpit-ui-redesign/diff-highlight-tech.md).
+Implementation: [diff.tsx](../../packages/web/src/components/diff/diff.tsx), [highlighter.ts](../../packages/web/src/lib/highlighter.ts), [markdown.tsx](../../packages/web/src/routes/task-thread/markdown.tsx), [diff-highlight-tech.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/cockpit-ui-redesign/diff-highlight-tech.md).
 
 Coverage: [highlighter.test.ts](../../packages/web/src/lib/highlighter.test.ts), [diff.test.tsx](../../packages/web/src/components/diff/diff.test.tsx).

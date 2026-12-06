@@ -109,7 +109,7 @@ This step:
   repeated path, a tie between two paths, a stale baseline entry).
 - `packages/cezar/src/lint/layer-import.baseline.json`: the 145 entries, each with a reason that
   starts with the imported layer.
-- [`docs/sdlc/lint.md`](../../docs/sdlc/lint.md): the rule, its static scope, and how to update
+- [`docs/sdlc/lint.md`](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/sdlc/lint.md): the rule, its static scope, and how to update
   the map and the baseline.
 
 Later steps, each its own issue, are in the

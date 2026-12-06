@@ -21,6 +21,6 @@ so a moved function stays under every rule that covered it.
 Each module stays under the file-length limit of 1,000 lines. A module whose host would need
 about a dozen manager members waits until its dependencies have moved.
 
-Implementation: [run.ts](../../packages/cezar/src/workflows/run.ts), [2026-10-28-run-ts-decomposition.md](../../.ai/specs/2026-10-28-run-ts-decomposition.md).
+Implementation: [run.ts](../../packages/cezar/src/workflows/run.ts), [2026-10-28-run-ts-decomposition.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-10-28-run-ts-decomposition.md).
 
 Coverage: [run-states.test.ts](../../packages/cezar/src/workflows/run-states.test.ts), the [cez/active-run-map-write](../../packages/cezar/src/lint/active-run.ts) AST rule, [file-length.test.ts](../../packages/cezar/src/file-length.test.ts), [AST rule cases](../../packages/cezar/src/lint/ast-rules.test.ts).

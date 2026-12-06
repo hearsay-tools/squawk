@@ -52,11 +52,11 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | Step | What | State on 2026-12-06 |
 | --- | --- | --- |
 | 0 | Draw the line: define the core, add the layer map and `cez/layer-import` | Done: hearsay-tools/squawk#3706, ADR 0065 |
-| 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
-| 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
-| 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
-| 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
-| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Last epic filed: hearsay-tools/squawk#5014, empty `layer-import.baseline.json` (preview and activity as bundled feature plugins; autosave and the launch part of agent config in the core) |
+| 1 | Runners become definitions that register themselves | Done: epic hearsay-tools/squawk#3824, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-18-runner-definitions.md), [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) |
+| 2 | A typed run lifecycle, and a narrower run store | Done: epic hearsay-tools/squawk#4007, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md), [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md) |
+| 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
+| 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
+| 5 | Move features out of the core, smallest first | First epic done: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Last epic filed: hearsay-tools/squawk#5014, empty `layer-import.baseline.json` (preview and activity as bundled feature plugins; autosave and the launch part of agent config in the core) |
 | 6 | Cockpit slots | Not filed |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
@@ -95,7 +95,7 @@ another host than the cockpit. It is a track beside the steps, not a numbered st
 One definition for each runner holds what the per-runner tables hold now. A registry replaces
 the `switch` in `core/runner-factory.ts`, and the built-in runners register through the same
 call. The contract and the cockpit read the registry. A fixture runner proves that a new runner
-needs no edit outside its own files. The [spec](2026-11-18-runner-definitions.md) records the
+needs no edit outside its own files. The [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-18-runner-definitions.md) records the
 owner's decisions and the slices that did the work;
 [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md) records the result.
 
@@ -122,7 +122,7 @@ plugin.
 
 The epic names the first-party need for a hook that is more than an observer: `runs/` imports
 feature code to decide whether a run may be deleted and to clean up after it. The
-[spec](2026-11-21-run-lifecycle-and-store-ports.md) records the owner's decisions of 2026-11-21:
+[spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md) records the owner's decisions of 2026-11-21:
 six lifecycle events, each with a first-party listener; three removal slots (a deletion gate, a
 reclaim preparation and a removal cleanup) in place of those imports; and topic objects behind
 named ports, until `runs/store.ts` is 1,000 lines or fewer.
@@ -139,7 +139,7 @@ store through testkits.
 
 ### Step 3: open the small tables
 
-Epic hearsay-tools/squawk#4152 ([spec](2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md)).
+Epic hearsay-tools/squawk#4152 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md)).
 
 Slice 0 adopts one two-phase lifecycle rule (**register, then seal, then read**) in `core/registry.ts` and migrates the three existing process-wide registries (`core/runner-registry.ts`, `runs/removal-slots.ts`, and `runs/worker-executions-registry.ts`) onto it before step 3 opens the four new tables (owner decision, 2026-11-23).
 
@@ -173,7 +173,7 @@ load only after a person trusts the project. The API becomes a promise once Squa
 packages from npm or git, so the API stays small.
 
 The first version (epic hearsay-tools/squawk#4188,
-[spec](2026-11-24-plugin-loader-and-runner-kit.md)) is narrower. It loads plugins from one
+[spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md)) is narrower. It loads plugins from one
 host folder, `<config>/plugins/`, and adds a runner kit: one public entry
 (`@hearsay-tools/squawk/plugin`) with what a runner needs from the core. Every built-in runner
 moves onto the kit, because a fixture alone does not show what a real runner needs (step 1 showed
@@ -184,7 +184,7 @@ in-process with Squawk's permissions, to resolve `@hearsay-tools/squawk/plugin` 
 to allow plugin CLI commands while keeping cold commands and `hsq --help` cold, to roll back and
 skip failing or conflicting plugins, and to run the live acceptance check with `pi`.
 
-Preconditions from step 1 ([runner definitions](2026-11-18-runner-definitions.md)):
+Preconditions from step 1 ([runner definitions](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-18-runner-definitions.md)):
 
 - **Register before config.** The stored-config decoders drop a runner id that no runner
   registered, on the next write: the workspace `agentDefaults.runner`, `disabledProviders` and
@@ -213,7 +213,7 @@ full counts.
 
 Between step 4 and step 5, epic hearsay-tools/squawk#4232 made every bundled runner load unchanged
 from a folder outside the product. Done on 2026-11-26
-([spec](2026-11-25-self-contained-runner-folders.md),
+([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md),
 [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)). All six bundled runners
 stay bundled, import `z` from `@hearsay-tools/squawk/plugin`, resolve native mocks via
 `nativeMockPath`, keep their product `.mjs` assets inside their own folders (copied by
@@ -264,7 +264,7 @@ empty `bundledFeaturesDir` omits `jobs` from `hsq plugins`, rejects `hsq job`, o
 `cezar_wait` metadata, and completes a task with no job launch prompt; a live task on the real
 `claude` CLI (`haiku`) started a `live-proof` job via `hsq job start` that outlived the agent
 session and exited `0` (details in the
-[spec's implementation record](2026-11-26-launch-slot-and-bundled-jobs.md#implementation-record)).
+[spec's implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md#implementation-record)).
 Squeal rule-5 selection counts on `main` at `53c272074` (`complete: true`): `core/registry.ts`
 selects 1,191 test files (1,187 at baseline `a1bfe21d2`, +4 from new tests) and
 `core/launch-registry.ts` selects 672 test files.
@@ -314,7 +314,7 @@ Squeal rule-5 selection counts on `main` (`squeal status <path> --json`, all `co
 | `packages/cezar/src/features/automations/index.ts` | — | 141 | new (isolated behind leaf modules & plugin loader) |
 
 The third epic (hearsay-tools/squawk#4425, filed on 2026-11-27) puts the git forge behind the
-plugin API ([spec](2026-11-28-forge-plugin-seam.md)). `core/forge-registry.ts` and
+plugin API ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md)). `core/forge-registry.ts` and
 `registerForge` let a host plugin add a forge for a custom host, Squawk keeps autosave and
 `git push` and calls the matched forge to create the PR, and PR waits resolve through the
 matched forge. GitHub moves to `features/github/`. A measurement at `e1de2a71d` found 21
@@ -338,7 +338,7 @@ archives the task family on merge. `workflows/absent-github-feature.test.ts` boo
 `features/github/`.
 A live task on `github.com` opened draft PR hearsay-tools/squawk#4500 through the Draft PR
 route, registered a `cezar_wait` checks wait on it, and archive-on-merge archived a task that
-declared a merged PR (the [spec's implementation record](2026-11-28-forge-plugin-seam.md#implementation-record)).
+declared a merged PR (the [spec's implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md#implementation-record)).
 
 Squeal rule-5 selection counts (`squeal status <path> --json`, all `result: "pass"`,
 `complete: true`, no `selection.reason`; each count includes 101 browser spec files). The
@@ -438,7 +438,7 @@ and webhook surfaces on `capabilities.reports` and `capabilities.webhooks`;
 `workflows/absent-reports-webhooks-features.test.ts` and `packages/web/e2e/reports-webhooks-absent.e2e.ts`
 prove absent-folder boot; and an isolated live run on a real `claude` CLI delivered
 `task.subscribed` and `task.status` to a local receiver and indexed the published HTML report in
-Reports (the [spec's implementation record](2026-11-30-task-file-store-and-bundled-webhooks-reports.md#implementation-record)).
+Reports (the [spec's implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md#implementation-record)).
 
 Squeal rule-5 selection counts (`squeal status <path> --json`, stdout `.selection.testFiles | length`
 and `.selection.complete`):
@@ -509,9 +509,9 @@ remote browser, and every task still runs on the cockpit's machine.
 The shape is decided (owner decision, 2026-11-30) and shipped (epic hearsay-tools/squawk#4536,
 all six slices merged on `main`): every machine runs a full Squawk server with its own run engine,
 run store, projects and agent logins, and one cockpit reaches the other servers through its own
-server. The [multi-host cockpit spec](2026-11-30-multi-host-cockpit.md),
+server. The [multi-host cockpit spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-multi-host-cockpit.md),
 [ADR 0077](../../docs/adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md), and
-[docs/areas/hosts.md](../../docs/areas/hosts.md) record the design, gateway rules, same-version
+[docs/areas/hosts.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/areas/hosts.md) record the design, gateway rules, same-version
 rule, start claim, and measured limits. It changed no run state.
 
 The other shape, one run store with the agent on another machine behind an execution host
@@ -519,7 +519,7 @@ seam, is not planned. A draft of it drew 15 Critical review findings, and most o
 only because the run engine and the agent would sit on different machines. The spec's Evidence
 section records this.
 
-The orchestrator MCP server ([spec](2026-11-27-orchestrator-mcp-server.md)) stays the way an
+The orchestrator MCP server ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-27-orchestrator-mcp-server.md)) stays the way an
 outside orchestrator drives several Squawk servers: `hsq mcp` over SSH
 (hearsay-tools/squawk#4401) and an HTTP endpoint with bearer tokens (hearsay-tools/squawk#4402).
 
@@ -545,14 +545,14 @@ into the core and removes 23 baseline entries. Its next three epics give every t
 result, a server-held wait and a verified removal, so the orchestrator MCP server gains them.
 Epic hearsay-tools/squawk#4589 tracks the whole track. E1 (hearsay-tools/squawk#4590) is done; it
 changed no behavior and had no spec of its own. E2 (hearsay-tools/squawk#4627,
-[spec](2026-12-01-task-results.md)) is done on 2026-12-02 across S1–S4 (hearsay-tools/squawk#4628,
+[spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-12-01-task-results.md)) is done on 2026-12-02 across S1–S4 (hearsay-tools/squawk#4628,
 hearsay-tools/squawk#4629, hearsay-tools/squawk#4630, hearsay-tools/squawk#4631): every task keeps
 a stored result under `runs/<runId>-results/` with pre-removal capture, top-level
 `workerAcknowledgements` separation, read-only `GET /runs/:id/result` / `hsq task result` / MCP
 `task_result`, and read-only cockpit stored-diff fallback in Changes, Split workbench, and
 `RunDiff`. `layer-import.baseline.json` stays at **47** entries (**30** in `delegation/`), and
 `RUN_DATABASE_SCHEMA_VERSION` stays at **16**. E3 (hearsay-tools/squawk#4702,
-[spec](2026-12-02-task-waits.md)) is done on 2026-12-03 across S1–S4 (hearsay-tools/squawk#4703 to
+[spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-12-02-task-waits.md)) is done on 2026-12-03 across S1–S4 (hearsay-tools/squawk#4703 to
 hearsay-tools/squawk#4706): `runs/lifecycle.ts` publishes `run.attention-changed` and
 `run.execution-ended`, `features/webhooks/` subscribes to `run.attention-changed`, core
 `kind: 'task'` and delegation `kind: 'request'` replace `worker`/`peer` in memory and on
@@ -560,7 +560,7 @@ hearsay-tools/squawk#4706): `runs/lifecycle.ts` publishes `run.attention-changed
 `hsq task wait`, `hsq task start --wait`, and MCP `task_wait` on the server with `--for`/`for`
 and default `mode: 'any'` (plus `one`). `layer-import.baseline.json` drops to **44** entries
 (**27** in `delegation/`), and `RUN_DATABASE_SCHEMA_VERSION` stays at **16**. E4 (hearsay-tools/squawk#4760,
-[spec](2026-12-03-task-workspaces.md)) is done on 2026-12-04 across S1–S6 (issues
+[spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-12-03-task-workspaces.md)) is done on 2026-12-04 across S1–S6 (issues
 hearsay-tools/squawk#4761 to hearsay-tools/squawk#4766; PRs hearsay-tools/squawk#4771,
 hearsay-tools/squawk#4787, hearsay-tools/squawk#4792, hearsay-tools/squawk#4820,
 hearsay-tools/squawk#4826, and S6): every task carries `workspace.kind` (`owned`, `shared`,
@@ -806,7 +806,7 @@ The owner decides each of these in the spec of the step that needs it.
 | Who writes plugins: only this team, or other people | Step 4 | Only this team: the plan ends after step 3 plus step 5 inside the repository, with no loader, trust gate or API promise |
 | Do plugins run inside the Squawk process or in a child process | Step 4 | pi runs an extension with all of pi's permissions. Squawk runs unattended and holds logins, so that answer does not transfer |
 | Is the cockpit part of the core | Step 6 | Decided on 2026-11-26: the shell and the basics are core, and feature views move to their plugins in step 6. The other answer made the core `hsq run` and the API, with the cockpit as the largest built-in plugin |
-| Which shape comes next after the MCP server: a view over several Squawk hosts, an execution host, or both | Remote execution | Decided on 2026-11-30: a view over several Squawk servers. It needs no change to the run engine. The execution host is not planned ([spec](2026-11-30-multi-host-cockpit.md)) |
+| Which shape comes next after the MCP server: a view over several Squawk hosts, an execution host, or both | Remote execution | Decided on 2026-11-30: a view over several Squawk servers. It needs no change to the run engine. The execution host is not planned ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-multi-host-cockpit.md)) |
 | How the cockpit reaches another host, and who may add one | Remote execution | Decided on 2026-11-30: the cockpit's own server forwards the calls through an SSH tunnel, and adding a host needs the settings-administration right of ADR 0055 |
 | What a task does while its host is unreachable | Remote execution | Decided on 2026-11-30: it continues to run on its host, whose server holds the run engine. The cockpit marks the host offline |
 | Where the agent logins live for a remote task | Remote execution | Decided on 2026-11-30: on the host that runs the task. Nothing is copied from the cockpit's machine |
@@ -834,7 +834,7 @@ To prepare a step:
    epic whose first deliverable is a spec and a plan, with one child issue for each slice.
 3. Link the issue in the steps table above.
 4. Before a step moves a file, read
-   [packages.md § Moving a source file](../../docs/areas/packages.md#moving-a-source-file).
+   [packages.md § Moving a source file](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/areas/packages.md#moving-a-source-file).
 
 ## Case tables
 

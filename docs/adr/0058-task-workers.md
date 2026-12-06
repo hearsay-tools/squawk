@@ -50,7 +50,7 @@ A session's instructions follow the settings at launch. Turning a setting on rea
 its next session; turning one off is enforced by the server at once.
 
 Workers outlive a parent failure (hearsay-tools/squawk#3337,
-[spec](../../.ai/specs/2026-11-12-provider-error-hold.md)). A provider error holds the parent
+[spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-12-provider-error-hold.md)). A provider error holds the parent
 instead of failing it, and a parent that fails for any other reason leaves its live workers
 running; only a human Stop of the parent, or a parent that ends `done` or `review`, cancels them.
 `--resume` restarts a `cancelled` worker whose worktree and branch exist, in a fresh session when
@@ -61,7 +61,7 @@ Workspace kinds (hearsay-tools/squawk#3819, amended 2026-11-18). A worker's work
 runs in the directory its parent works in, at the parent's HEAD: it has no worktree, no branch and
 takes no worktree mutation lock, and Squawk reports whether that directory changed during its run
 instead of a diff. This lifts the "shared workspaces" exclusion of the
-[2026-09-06 spec](../../.ai/specs/2026-09-06-owned-workers-isolated-worktrees.md) for this one
+[2026-09-06 spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-09-06-owned-workers-isolated-worktrees.md) for this one
 kind. The settings above gate both kinds alike, and both count toward the same worker limits.
 Squawk does not prevent a shared worker's writes; the guide
 ([docs/workers.md § Shared workspace](../workers.md#shared-workspace)) says so.

@@ -1,6 +1,6 @@
 # Register each runner as one definition
 
-Approved design: [runner definitions](../../.ai/specs/2026-11-18-runner-definitions.md),
+Approved design: [runner definitions](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-18-runner-definitions.md),
 including the owner's five product decisions of 2026-11-18 and the amendment of decision 5 on
 2026-11-20. Epic hearsay-tools/squawk#3824, step 1 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md).
@@ -10,7 +10,7 @@ outside runner take the same path.
 **Amended 2026-11-25** (hearsay-tools/squawk#4209, roadmap step 4): `runners/built-in.ts`,
 `runners/ids.ts` and `cez/runner-ids-import` are removed. Each runner folder has a plugin entry
 `index.ts`, and boot loads the bundled runner folders through the plugin loader
-([plugin loader and runner kit](../../.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md) § 5).
+([plugin loader and runner kit](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md) § 5).
 The rows and rules below that name the two lists record the step 1 design.
 
 ## Decision

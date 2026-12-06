@@ -6,7 +6,7 @@ Builds on [ADR 0058](../../docs/adr/0058-task-workers.md),
 [ADR 0065](../../docs/adr/0065-define-the-core-by-a-layer-map.md),
 [ADR 0068](../../docs/adr/0068-publish-a-run-lifecycle-and-reach-the-run-store-through-ports.md),
 [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) and the
-[orchestrator MCP server](2026-11-27-orchestrator-mcp-server.md).
+[orchestrator MCP server](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-27-orchestrator-mcp-server.md).
 Recorded in [ADR 0078](../../docs/adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) (amending ADR 0058).
 Epic: hearsay-tools/squawk#4589. E1: hearsay-tools/squawk#4590. E2: hearsay-tools/squawk#4627. E3: hearsay-tools/squawk#4702. E4: hearsay-tools/squawk#4760. E5: hearsay-tools/squawk#4774. E6: hearsay-tools/squawk#4804.
 Baseline: `main` at `b546e98c4` (2026-11-30). The owner approved the direction on 2026-11-30
@@ -40,7 +40,7 @@ After the track:
 ## Out of scope
 
 - **Supervision that crosses hosts.** A task on one Squawk server does not supervise a task on
-  another one. The [multi-host cockpit](2026-11-30-multi-host-cockpit.md) excludes work that
+  another one. The [multi-host cockpit](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-multi-host-cockpit.md) excludes work that
   crosses hosts, and this track does not add it. E6 leaves one API that such work can use later.
 - **Full recursive delegation.** The flat family of ADR 0058 stays: one root holds the receipts,
   the limits and the cleanup of everything it started.
@@ -371,9 +371,9 @@ column is under `delegation/` unless it has a folder.
 | Epic | What | Baseline entries removed | Case tables its spec needs |
 | --- | --- | --- | --- |
 | E1, hearsay-tools/squawk#4590 | Done. Move the shared helper code into the core: the input queue, the retry delay, the `SpawnScope` type, the refusal error. The queue's refusal for a worker under destroy stays | 23: `input.ts` 10, `policy.ts` 6, `worker-scope/scope.ts` 4, `retry-backoff.ts` 3 | None: no behavior changes |
-| E2, hearsay-tools/squawk#4627 ([spec](2026-12-01-task-results.md)) | Done. A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
-| E3, hearsay-tools/squawk#4702 ([spec](2026-12-02-task-waits.md)) | Done. The execution-ended and attention facts; one wait on tasks with one match function; `task wait` and `task_wait` held by the server | 3: `wait.ts` 1, `conversations.ts` 2 (from `run-settlement.ts` and `wake-admission.ts`) | Both ends; Transitions out; Resume cases |
-| E4, hearsay-tools/squawk#4760 ([spec](2026-12-03-task-workspaces.md)) | Done. Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |
+| E2, hearsay-tools/squawk#4627 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-12-01-task-results.md)) | Done. A result for every task; `task result`, `task_result`; the cockpit shows the stored diff | 0 | Lock and ownership cases; Worktree cases |
+| E3, hearsay-tools/squawk#4702 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-12-02-task-waits.md)) | Done. The execution-ended and attention facts; one wait on tasks with one match function; `task wait` and `task_wait` held by the server | 3: `wait.ts` 1, `conversations.ts` 2 (from `run-settlement.ts` and `wake-admission.ts`) | Both ends; Transitions out; Resume cases |
+| E4, hearsay-tools/squawk#4760 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-12-03-task-workspaces.md)) | Done. Workspace kinds for every task; one verified removal; one process container for the life of a task | `scratch-cleanup.ts` 3 | Lock and ownership cases; Process exits; Worktree cases |
 | E5, hearsay-tools/squawk#4774 ([spec](2026-12-03-task-supervisor.md)) | Done. Top-level `supervisorRunId` on records; pinned launch settings and session credentials in core; core done gate and `CompletionObligationRegistry`; relation-based question routing (`hsq worker answer`) and lifecycle park/hold notices; `delegation/conversation-reconciler.ts` behind core `FamilyReconcileParticipant` (`41 -> 17` total baseline, `24 -> 0` `delegation/`, no schema bump by E5; main is at `17` because of hearsay-tools/squawk#4879) | 24: `execution-identity.ts` 10, `provision.ts` 4, `conversations.ts` 4, `questions.ts` 2, `execution-settings.ts` 1, `effort.ts` 1, `readiness.ts` 1, `park-notice.ts` 1 | Both ends; Transitions out; Resume cases |
 | E6, hearsay-tools/squawk#4804 ([spec](2026-12-03-task-actors.md)) | Done. Task actors on the one `/runs*` task API (`core/task-actor-policy.ts`, `core/session-controller.ts`); inside-task `hsq task` credential binding and `remove`; `cezar_*` -> `squawk_*` rename with saved-run codec (no E6 schema bump; `main` is at schema `17` due to unrelated hearsay-tools/squawk#4879, confirmed for S7); shared `task_*` MCP surface with credential-decided `task_wait` parking; `features/workers/` and `features/conversations/` as bundled features with `delegation/` deleted; cockpit capability gating; [ADR 0078](../../docs/adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) amending ADR 0058 | 0 left (`17` non-worker / `0` `delegation/` or `worker-scope/` entries); `cez/bundled-feature-import` at zero | Both ends; Removed rule text |
 

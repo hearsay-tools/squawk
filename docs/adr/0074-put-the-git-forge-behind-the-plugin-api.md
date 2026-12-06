@@ -1,6 +1,6 @@
 # Put the git forge behind the plugin API
 
-Approved design: [forge plugin seam and bundled GitHub forge](../../.ai/specs/2026-11-28-forge-plugin-seam.md),
+Approved design: [forge plugin seam and bundled GitHub forge](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md),
 including the owner's eight decisions of 2026-11-28 (task `31e2c6bc`). Epic
 hearsay-tools/squawk#4425, third version of step 5 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). Builds on

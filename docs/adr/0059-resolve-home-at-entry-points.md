@@ -1,7 +1,7 @@
 # Resolve cockpit paths once at entry points
 
 Accepted for hearsay-tools/cezarion#2809, P1a-1 of the
-[home layout spec](../../.ai/specs/2026-11-06-rebrand-and-home-layout.md).
+[home layout spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-06-rebrand-and-home-layout.md).
 This record supersedes the literal `~/.cezar`, no-XDG rule formerly in `paths.ts`
 and the workspace-registry rule that every path must call `cezarHomeDir()` and
 never derive `homedir()` elsewhere. The new layout itself remains deferred to P2a.

@@ -1,7 +1,7 @@
 # Serialize home files through HomeStore
 
 Accepted for hearsay-tools/cezarion#2811, P1b of the
-[home layout spec](../../.ai/specs/2026-11-06-rebrand-and-home-layout.md).
+[home layout spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-06-rebrand-and-home-layout.md).
 Paths keep the legacy layout in ADR 0059. No env variable or user setting changes.
 
 ## Decision

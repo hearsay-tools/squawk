@@ -1,6 +1,6 @@
 # Load host-folder plugins and export the runner kit
 
-Approved design: [plugin loader and runner kit](../../.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md),
+Approved design: [plugin loader and runner kit](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md),
 including the owner's seven decisions of 2026-11-24 (task `e0b9b34a`). Epic
 hearsay-tools/squawk#4188, step 4 (first version) of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). It applies
@@ -152,7 +152,7 @@ npm or git (owner decision 1); ADR 0065 records the amendment.
   folder is host-only, and the first outside runners still find gaps in the kit.
 
 Implementation and reader rules: [plugins](../plugins.md), [AGENT_PROTOCOL.md](../../AGENT_PROTOCOL.md), and
-the spec's [implementation record](../../.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md#implementation-record).
+the spec's [implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md#implementation-record).
 
 Coverage under `packages/cezar/src/`: `boot.test.ts`, `plugin/api.test.ts`,
 `plugin/loader.test.ts`, `plugin/resolve-hook.test.ts`, `plugin/bundled-runners.test.ts`,

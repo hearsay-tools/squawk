@@ -40,7 +40,7 @@ here: `git/commit` and `git/push` refuse a run whose `status` is `running`, and 
 ADR 0002, ADR 0003, ADR 0006, ADR 0009, ADR 0016,
 ADR 0032, ADR 0043 and ADR 0053 still hold.
 
-Implementation: [2026-11-10-run-checkout-module.md](../../.ai/specs/2026-11-10-run-checkout-module.md),
+Implementation: [2026-11-10-run-checkout-module.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-10-run-checkout-module.md),
 `packages/cezar/src/server/run-checkout.ts` (created by the spec's slices),
 [server.ts](../../packages/cezar/src/server/server.ts),
 [open-in-targets.ts](../../packages/cezar/src/server/open-in-targets.ts),

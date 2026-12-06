@@ -23,7 +23,7 @@ is folded, because the table lists it before the running and queued tasks.
 
 - A build: `npm run build` writes `packages/cezar/dist` and `packages/cezar/web/dist`.
 - `agent-browser`, on `PATH` or in the cache that
-  [ensure-installed](../../.ai/browsers/agent-browser.md#ensure-installed) fills.
+  [ensure-installed](../../.ai/browsers/agent-browser.md#setup-and-environment) fills.
   `npm run test:e2e` installs it too.
 - A `gh` login, for `github-issues.png` only. That image shows the public open issues of
   `hearsay-tools/squawk`, so it changes with each capture.

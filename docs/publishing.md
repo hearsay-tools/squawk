@@ -669,7 +669,7 @@ prepare and verify the patch and artifacts; they do not publish, move tags,
 deprecate packages or unpublish versions.
 
 Planner decision X4 interprets the rename table in
-[the approved spec](../.ai/specs/2026-11-06-rebrand-and-home-layout.md#2-new-name-squawk)
+[the approved spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-06-rebrand-and-home-layout.md#2-new-name-squawk)
 as matching forwarding releases throughout the deprecation window. For every
 supported stable, dev, nightly and PR version `V`, publish this set in order:
 

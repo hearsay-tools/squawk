@@ -1,6 +1,6 @@
 # Publish a run lifecycle, ask removal slots and reach the run store through ports
 
-Approved design: [run lifecycle and run store ports](../../.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md),
+Approved design: [run lifecycle and run store ports](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md),
 with the owner's four decisions of 2026-11-21. Epic hearsay-tools/squawk#4007, step 2 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). It applies
 [ADR 0065](0065-define-the-core-by-a-layer-map.md): the core declares a seam, and a feature uses
@@ -118,7 +118,7 @@ at a time. Unlike `RunManager`, the store keeps no forwarding method: a forwardi
 about 213 methods could not reach 1,000 lines (owner decision 3).
 
 Implementation and reader rules: the spec's
-[implementation record](../../.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md#implementation-record).
+[implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md#implementation-record).
 
 Coverage under `packages/cezar/src/`: `runs/lifecycle.test.ts`, `runs/removal-slots.test.ts`,
 `runs/removal-slots-unsealed.test.ts`, `index-run-slots.test.ts`, `run-slot-entries.test.ts`,

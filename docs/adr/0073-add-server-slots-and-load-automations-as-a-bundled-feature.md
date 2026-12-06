@@ -1,6 +1,6 @@
 # Add server slots and load automations as a bundled feature
 
-Approved design: [server slots and bundled automations feature plugin](../../.ai/specs/2026-11-28-server-slots-and-bundled-automations.md),
+Approved design: [server slots and bundled automations feature plugin](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md),
 including the owner's five decisions of 2026-11-28 (task `c6ec1eae`). Epic
 hearsay-tools/squawk#4420, second version of step 5 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). Builds on
@@ -8,7 +8,7 @@ hearsay-tools/squawk#4420, second version of step 5 of the
 [ADR 0069](0069-adopt-register-then-seal-registries-for-extension-tables.md),
 [ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md),
 [ADR 0072](0072-add-a-launch-slot-and-load-bundled-feature-plugins.md), and
-hearsay-tools/squawk#4402 ([MCP spec](../../.ai/specs/2026-11-27-orchestrator-mcp-server.md)).
+hearsay-tools/squawk#4402 ([MCP spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-27-orchestrator-mcp-server.md)).
 
 ## Decision
 

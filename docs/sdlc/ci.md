@@ -391,7 +391,7 @@ exactly the `engines.node` minimum (Node 24.21.0). Every job installs Node witho
 
 On merge groups and manual dispatches, the full Vitest suite runs once across the eight `.node-version` shards. Main pushes reuse eligible exact-SHA queue proof or run full CI as a fallback. PRs select tests as described above. There is no second full-suite floor matrix. The build/package job checks compatibility at the minimum version; it does not claim full Vitest coverage there once `.node-version` moves on. Its Node download keeps a bounded time and retries for stalled downloads (hearsay-tools/cezarion#1214), now inside the node-dist action (§ Transient setup failures). The Vitest sequencer keeps its measured weights, upper-quartile fallback for new files and complete test inventory. Individual test timeouts remain unchanged.
 
-The [four-shard measurement](../benchmarks/vitest-four-shards.md) records the fixed-source
+The [four-shard measurement](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/benchmarks/vitest-four-shards.md) records the fixed-source
 comparison, runner cost, failures and coverage investigation. Four workers per shard,
 coverage settings, duration weights and all required gates remain unchanged. Manual
 review context still recognizes exact skipped three-shard names from older native
@@ -532,7 +532,7 @@ For split files, measure each resulting file separately. Keep browser E2E weight
 in their separate manifest. The paragraph above gives the
 sequencer's balancing-only role and upper-quartile fallback for unlisted files.
 
-The completed CI performance campaign is recorded in [the benchmark report](../benchmarks/ci-performance-156.md). Its temporary workflow and raw archives were removed after the measured improvements shipped.
+The completed CI performance campaign is recorded in [the benchmark report](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/benchmarks/ci-performance-156.md). Its temporary workflow and raw archives were removed after the measured improvements shipped.
 
 No review model keys, commands, provider output artifacts, posting schema or PAT fallback remain. Issue intake keeps its independent model integration.
 
@@ -1034,9 +1034,9 @@ right SHA. The legacy helper reports those results as `verified-only` with
 `mergeEligible: false`. Use native PR CI to unblock merging; see
 [version-bump CI recovery](../publishing.md#recovering-missing-version-bump-ci).
 
-The worker-wait tests are split into three scenario suites with a shared fixture, so the longest indivisible suite no longer constrains shard balance. Case-preservation evidence, the refreshed duration weights and comparative benchmark results are in the [shard-balance report](../benchmarks/shard-balance.md).
+The worker-wait tests are split into three scenario suites with a shared fixture, so the longest indivisible suite no longer constrains shard balance. Case-preservation evidence, the refreshed duration weights and comparative benchmark results are in the [shard-balance report](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/benchmarks/shard-balance.md).
 
-The runner selection and three updated split-suite weights were measured together against the same application revision. Three successful matched pairs reduced median queue-inclusive CI verification workflow time from 208 to 178 seconds; weights alone did not improve the GitHub median. The [Blacksmith comparison](../benchmarks/blacksmith.md) retains all runs, cache conditions and failures. These manual-dispatch measurements exclude npm publication, which keeps its GitHub-hosted runner and existing gate.
+The runner selection and three updated split-suite weights were measured together against the same application revision. Three successful matched pairs reduced median queue-inclusive CI verification workflow time from 208 to 178 seconds; weights alone did not improve the GitHub median. The [Blacksmith comparison](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/benchmarks/blacksmith.md) retains all runs, cache conditions and failures. These manual-dispatch measurements exclude npm publication, which keeps its GitHub-hosted runner and existing gate.
 
 The release workflow's verification job was also benchmarked on `blacksmith-4vcpu-ubuntu-2404`, with its existing commands and default Vitest worker policy. Two successful matched release-verification pairs reduced median queue-inclusive job time from 438 to 354.5 seconds; one failure on each provider is retained in the report. All CI and release verification and publishing jobs now run on GitHub-hosted runners.
 

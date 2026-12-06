@@ -48,7 +48,7 @@ and a wait that resolves during the hold is delivered by the retry.
 ADR 0021 still holds: waits are durable, an outcome commits with what it depends on, and
 `RunManager` owns waits at its public surface. ADR 0053 and ADR 0056 still hold.
 
-Implementation: [2026-11-09-wait-kind-table-and-engine.md](../../.ai/specs/2026-11-09-wait-kind-table-and-engine.md),
+Implementation: [2026-11-09-wait-kind-table-and-engine.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-09-wait-kind-table-and-engine.md),
 `packages/cezar/src/workflows/run/wait-kinds.ts` and `packages/cezar/src/workflows/run/wait-engine.ts`
 (created by the spec's slices; hearsay-tools/cezarion#3153 merged the resolve and cancel classes into the engine), [run-states.ts](../../packages/cezar/src/workflows/run-states.ts),
 [wait-phases.ts](../../packages/cezar/src/runs/wait-phases.ts),

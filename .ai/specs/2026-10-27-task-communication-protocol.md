@@ -84,9 +84,9 @@ Outside the protocol:
 
 ## 2. Reuse and the one abstraction
 
-The parent–worker protocol ([parent and worker conversations](2026-09-08-parent-worker-conversations.md),
-[worker message delivery](2026-09-22-worker-message-delivery.md),
-[immediate worker delivery](2026-09-23-immediate-worker-delivery.md)) already has every part
+The parent–worker protocol ([parent and worker conversations](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-09-08-parent-worker-conversations.md),
+[worker message delivery](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-09-22-worker-message-delivery.md),
+[immediate worker delivery](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-09-23-immediate-worker-delivery.md)) already has every part
 the issue asks for:
 
 - an authenticated sender, from the session credential, never from a request field;
