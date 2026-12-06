@@ -58,6 +58,10 @@ export function GlobalActivityRoute() {
     () => groups.panels.filter((project) => projectNotice(project) !== undefined),
     [groups.panels],
   )
+  const unread = React.useMemo(() => ({
+    notLoaded: noticeProjects.filter((project) => !project.unavailable).length,
+    unavailable: noticeProjects.filter((project) => project.unavailable).length,
+  }), [noticeProjects])
   const flow = React.useMemo(() => buildFlow(activeProjects), [activeProjects])
   const projectOrder = React.useMemo(() => ordered.map((project) => project.projectId), [ordered])
   const { motion, feed, paused, reduced } = useActivityMotion(activity.data, 'workspace')
@@ -107,7 +111,16 @@ export function GlobalActivityRoute() {
           tasksTo="/tasks"
           bumps={motion.bumps}
           readable={readability(snapshot)}
+          unread={unread}
         />
+      ) : null}
+      {/* Directly under the summary, so the projects its counts leave out stay above the fold. */}
+      {noticeProjects.length > 0 ? (
+        <div data-slot="activity-panels" className="flex flex-col gap-3">
+          {noticeProjects.map((project) => (
+            <ProjectPanel key={project.projectId} project={project} now={now} motion={motion} paused={paused || reduced} />
+          ))}
+        </div>
       ) : null}
       {/* The header and the scope switch stay while the snapshot loads: the user can switch away. */}
       {activity.isPending ? <p data-slot="activity-loading" role="status" className="text-xs text-muted-foreground">Loading activity…</p> : null}
@@ -140,13 +153,6 @@ export function GlobalActivityRoute() {
           motion={motion}
           feed={feed}
         />
-      ) : null}
-      {noticeProjects.length > 0 ? (
-        <div data-slot="activity-panels" className="flex flex-col gap-3">
-          {noticeProjects.map((project) => (
-            <ProjectPanel key={project.projectId} project={project} now={now} motion={motion} paused={paused || reduced} />
-          ))}
-        </div>
       ) : null}
       <IdleLine projects={groups.idle} belowPanels={groups.panels.length > 0} />
     </BoardPage>

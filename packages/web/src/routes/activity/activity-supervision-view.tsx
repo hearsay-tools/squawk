@@ -220,7 +220,6 @@ export function ActivitySupervisionView({
           />
           <ActivityFlow
             cards={flow.cards}
-            agents={flow.agents}
             home={flow.home}
             requestsByProject={requestsByProject}
             waitsByProject={waitsByProject}

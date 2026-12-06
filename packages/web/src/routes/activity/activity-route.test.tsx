@@ -57,9 +57,10 @@ describe('ProjectActivityRoute', () => {
     const clock = document.querySelector('[data-slot="activity-clock"]')!
     expect(clock.textContent).toBe('Live· updated just now')
     expect(clock.getAttribute('title')).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone)
-    // The legend lives in a subtle header trigger button, and project grouping is an explicit toggle.
+    // The legend lives in a subtle header trigger button; one project has nothing to group.
     expect(document.querySelector('[data-slot="activity-legend"]')?.tagName).toBe('BUTTON')
-    expect(document.querySelector('[data-slot="activity-group-toggle"]')?.getAttribute('aria-pressed')).toBe('false')
+    expect(document.querySelector('[data-slot="activity-group-toggle"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Group by project' })).toBeNull()
     // One count for each section, in the page's order: the question, the queued task, and the
     // running task with its one live worker, under the task that waits for its reply.
     expect(chip('Needs you')).toBe('1Needs you')

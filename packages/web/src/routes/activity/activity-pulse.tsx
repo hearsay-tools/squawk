@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, MessageSquareIcon } from 'lucide-react'
+import { ArrowUpRightIcon, EyeOffIcon, MessageSquareIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { StatusDot } from '@/components/status-dot'
@@ -83,11 +83,25 @@ export interface ActivityPulseProps {
   tasksTo: string
   bumps?: MotionState['bumps']
   readable?: Readability
+  /** The projects the counts leave out: not loaded in this cockpit, or their store cannot open. */
+  unread?: { notLoaded: number; unavailable: number }
+}
+
+const NO_UNREAD = { notLoaded: 0, unavailable: 0 }
+
+/** The scope caveat: which projects the counts leave out, so a count never contradicts the
+ *  workspace badge without a reason on screen. */
+function unreadText({ notLoaded, unavailable }: { notLoaded: number; unavailable: number }): string | undefined {
+  const parts = [
+    notLoaded > 0 ? `${notLoaded} ${plural(notLoaded, 'project', 'projects')} not loaded` : undefined,
+    unavailable > 0 ? `${unavailable} ${plural(unavailable, 'project', 'projects')} could not be read` : undefined,
+  ].filter((part) => part !== undefined)
+  return parts.length > 0 ? `${parts.join(' · ')} — not counted` : undefined
 }
 
 /** The counts that have no section of their own: the open requests and the tasks in review. */
-function PulseFacts({ openRequests, inReview, tasksTo, bumps }: Required<Pick<ActivityPulseProps, 'openRequests' | 'inReview' | 'tasksTo' | 'bumps'>>) {
-  if (openRequests === 0 && inReview === 0) return null
+function PulseFacts({ openRequests, inReview, tasksTo, bumps, caveat }: Required<Pick<ActivityPulseProps, 'openRequests' | 'inReview' | 'tasksTo' | 'bumps'>> & { caveat: string | undefined }) {
+  if (openRequests === 0 && inReview === 0 && caveat === undefined) return null
   return (
     <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-3 py-1.5 text-xs text-muted-foreground md:px-5">
       {openRequests > 0 ? (
@@ -105,6 +119,12 @@ function PulseFacts({ openRequests, inReview, tasksTo, bumps }: Required<Pick<Ac
           </Link>
         </li>
       ) : null}
+      {caveat ? (
+        <li data-slot="activity-summary-scope" className="inline-flex items-center gap-[7px]">
+          <EyeOffIcon aria-hidden="true" className="size-3.5 text-soft-foreground" />
+          {caveat}
+        </li>
+      ) : null}
     </ul>
   )
 }
@@ -115,7 +135,7 @@ function needsSub(needs: number, behind: number): string | undefined {
   return behind > 0 ? `${behind} ${plural(behind, 'task waits', 'tasks wait')} behind` : undefined
 }
 
-export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {}, readable = 'all' }: ActivityPulseProps) {
+export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {}, readable = 'all', unread = NO_UNREAD }: ActivityPulseProps) {
   const needs = flow.attention.length
   // A task that waits for two decisions is behind both rows and counts once.
   const behind = new Set(flow.attention.flatMap((item) => (flow.behind.get(item.runId) ?? []).map((entry) => entry.task.runId))).size
@@ -161,7 +181,7 @@ export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {
         />
         <PulseBars rate={flow.rate} />
       </ul>
-      <PulseFacts openRequests={openRequests} inReview={inReview} tasksTo={tasksTo} bumps={bumps} />
+      <PulseFacts openRequests={openRequests} inReview={inReview} tasksTo={tasksTo} bumps={bumps} caveat={unreadText(unread)} />
     </div>
   )
 }
