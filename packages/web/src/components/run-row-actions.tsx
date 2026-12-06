@@ -3,9 +3,7 @@ import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predica
 import type * as React from 'react'
 import { ArchiveIcon } from '@/components/design-icons'
 import { PinToggle } from '@/components/pin-toggle'
-import { StatusDot } from '@/components/status-dot'
 import type { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { unreadMarkerTone } from '@/lib/read-state'
 import { cn } from '@/lib/utils'
 
 const ROW_PIN_CLASS =
@@ -29,6 +27,22 @@ const ROW_UNREAD_WITH_PIN_CLASS =
   ' group-hover/task-row:opacity-0 group-has-[:focus-visible]/task-row:opacity-0' +
   ' max-md:absolute max-md:top-1/2 max-md:left-0 max-md:-translate-y-1/2 max-md:opacity-100' +
   ' no-hover:absolute no-hover:top-1/2 no-hover:left-0 no-hover:-translate-y-1/2 no-hover:opacity-100'
+
+/**
+ * The unread mark: a small neutral dot. It is not the outcome colour, so a finished row does not
+ * show two identical dots beside its status dot, which already says done or failed.
+ */
+export function UnreadMark({ className }: { className?: string | undefined }) {
+  return (
+    <span
+      role="img"
+      aria-label="unread"
+      title="Unread — not opened since it finished"
+      data-slot="unread-marker"
+      className={cn('size-1.5 shrink-0 rounded-full bg-foreground', className)}
+    />
+  )
+}
 
 /**
  * The trailing slot of a sidebar task row: the unread marker, the pin and the archive button.
@@ -63,14 +77,7 @@ export function RunRowActions({
       className="relative flex h-[19px] w-[16px] shrink-0 items-center justify-center max-md:h-auto max-md:w-tap max-md:self-stretch no-hover:h-auto no-hover:w-tap no-hover:self-stretch"
     >
       {unread ? (
-        <StatusDot
-          tone={unreadMarkerTone(run)}
-          role="img"
-          aria-label="unread"
-          title="Unread — not opened since it finished"
-          data-slot="unread-marker"
-          className={onTogglePin ? ROW_UNREAD_WITH_PIN_CLASS : undefined}
-        />
+        <UnreadMark className={onTogglePin ? ROW_UNREAD_WITH_PIN_CLASS : undefined} />
       ) : null}
       {/* The pin (#935), a SIBLING of the Link: a button inside an anchor is invalid, and this
           one has its own target. Centred over the slot rather than sized by it, so its 20px

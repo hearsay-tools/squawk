@@ -4,7 +4,6 @@ import { Link as RouterLink, useNavigate as useRouterNavigate } from 'react-rout
 
 import type { RunStatePreview, RunSummary } from '@open-mercato/cezar-api-client'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
-import type { AttentionTone } from '@/lib/attention'
 import { DiffStat, Path, RelativeTime } from '@/components/data-primitives'
 import { ArchiveIcon } from '@/components/design-icons'
 import { TitleEditInput } from '@/components/editable-title'
@@ -13,8 +12,7 @@ import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
-import { guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
-import { StatusDot } from '@/components/status-dot'
+import { guardSwipeStart, RunRowSwipeFrame, UnreadMark } from '@/components/run-row-actions'
 import { TaskListItems } from '@/components/task-list-items'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
 import { Button } from '@/components/ui/button'
@@ -225,7 +223,6 @@ export function EditableRunTitle({
   to,
   title,
   unread,
-  unreadTone,
   readDone,
   isWorker,
   pinned,
@@ -239,7 +236,6 @@ export function EditableRunTitle({
   to: string
   title: string
   unread: boolean
-  unreadTone: AttentionTone
   readDone: boolean
   isWorker: boolean
   pinned: boolean
@@ -278,7 +274,7 @@ export function EditableRunTitle({
       </TaskLink>
       {automationBadge ? <AutomationBadge badge={automationBadge} /> : null}
       {unread ? (
-        <StatusDot tone={unreadTone} role="img" aria-label="unread" title="Unread — not opened since it finished" className="shrink-0" />
+        <UnreadMark />
       ) : null}
       <button
         type="button"
@@ -313,7 +309,6 @@ function EditableTaskTitle({ model, scoped, onTogglePin, compact }: {
       to={model.href}
       title={model.title}
       unread={model.unread}
-      unreadTone={model.unreadTone}
       readDone={model.readDone}
       isWorker={model.isWorker}
       pinned={model.pinned}
@@ -339,7 +334,7 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
       </TaskLink>
       {!clamp && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
       {model.unread ? (
-        <StatusDot tone={model.unreadTone} role="img" aria-label="unread" title="Unread — not opened since it finished" className={cn('shrink-0', clamp && 'mt-1.5')} />
+        <UnreadMark className={clamp ? 'mt-1.5' : undefined} />
       ) : null}
       {!clamp ? <span aria-hidden="true" className="flex-1" /> : null}
       {onTogglePin ? (
@@ -392,7 +387,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
       {runnerModel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <span aria-hidden="true" className="max-md:hidden">·</span>
-          <span data-slot="task-runner-model" className="min-w-0 truncate">{runnerModel}</span>
+          <span data-slot="task-runner-model" title={runnerModel} className="min-w-0 truncate">{runnerModel}</span>
         </span>
       ) : null}
       {model.run.status === 'queued' && queuePosition !== null ? (
@@ -793,7 +788,6 @@ export const TaskTableCard = React.memo(function TaskTableCard({
             showTokens={showTokens}
             showCost={showCost}
             liveUsageSource={liveUsageSource}
-            className="max-md:px-2"
             openLink={
               <TelemetryOpenButton>
                 <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} data-task-control="open">

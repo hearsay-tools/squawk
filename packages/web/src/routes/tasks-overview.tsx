@@ -71,7 +71,7 @@ import { toast } from '@/components/ui/toaster'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { deriveAttention } from '@/lib/attention'
 import { runStatusPresentation } from '@/lib/status-semantics'
-import { isReadDoneItem, isUnread, unreadDoneCount, unreadMarkerTone } from '@/lib/read-state'
+import { isReadDoneItem, isUnread, unreadDoneCount } from '@/lib/read-state'
 import {
   isColumnExpanded,
   normalizeExpandedColumns,
@@ -1028,7 +1028,6 @@ function TitleCell({
       to={to}
       title={runTitle(run)}
       unread={isUnread(run)}
-      unreadTone={unreadMarkerTone(run)}
       readDone={isReadDoneItem(run)}
       isWorker={run.delegation?.role === 'worker'}
       pinned={Boolean(run.pinned)}

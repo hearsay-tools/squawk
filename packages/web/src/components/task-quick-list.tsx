@@ -567,8 +567,8 @@ function RunRow({
   const isActive = run.id === currentRunId
   const { title, displayTitle } = runRowTitle(run)
   // Read/unread (#unread-done-items): an unread done item is promoted (bright + semibold) and
-  // wears a trailing marker in its OUTCOME colour (#617); a read one stays muted so the history
-  // steps back. Both are orthogonal to the leading status dot, which keeps saying done/failed.
+  // wears a neutral trailing mark; a read one stays muted so the history steps back. The leading
+  // status dot alone says done/failed, so the row never shows two identical dots.
   const unread = isUnread(run)
   const meta = runRowMeta({ run, attention, queuePosition, inWorkingGroup, scope, now })
   // The sibling slot below and the meta line's reference list meet through this element.

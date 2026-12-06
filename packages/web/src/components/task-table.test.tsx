@@ -198,6 +198,39 @@ describe('TaskTable', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pin task' }))
     expect(onTogglePin).toHaveBeenCalledWith(globalItem, true)
   })
+
+  it('keeps the card usage pill compact and grows only its touch target (hearsay-tools/squawk#5028)', () => {
+    const item = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
+    renderWithRouter(<TaskTable items={[item]} density="card" now={now} liveUsageSource="snapshot" />)
+    // The button is the touch target; the pill inside it is the 28px visual, chevron included.
+    const trigger = screen.getByRole('button', { name: /^Usage and telemetry for / })
+    expect(trigger.className).not.toContain('min-h-tap')
+    const pill = trigger.querySelector('[data-slot="task-usage-pill"]') as HTMLElement
+    expect(pill.className.split(' ')).toContain('h-7')
+    expect(pill.querySelector('svg')).not.toBeNull()
+  })
+
+  it('names the full runner and model on hover when the single-line meta line truncates it (hearsay-tools/squawk#5028)', () => {
+    const item = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
+    const { container } = renderWithRouter(<TaskTable items={[item]} density="table" now={now} liveUsageSource="snapshot" />)
+    const model = container.querySelector('[data-slot="task-runner-model"]') as HTMLElement
+    expect(model.getAttribute('title')).toBe(model.textContent)
+    expect(model.textContent).toContain('opus-4.6')
+  })
+
+  it('marks an unread finished row with one neutral mark, never a second status dot (hearsay-tools/squawk#5028)', () => {
+    const item = projectRunToTaskModel({
+      run: makeRun({ status: RUN_STATUS.done, waitingOn: undefined, statePreview: undefined, finishedAt: '2026-11-27T10:10:00.000Z' }),
+      runners: RUNNERS_RESPONSE,
+      now,
+    })
+    expect(item.unread).toBe(true)
+    const { container } = renderWithRouter(<TaskTable items={[item]} density="table" now={now} liveUsageSource="snapshot" />)
+    const marker = container.querySelector('[data-slot="unread-marker"]') as HTMLElement
+    expect(marker.getAttribute('aria-label')).toBe('unread')
+    expect(marker.hasAttribute('data-tone')).toBe(false)
+    expect(container.querySelectorAll('[data-slot="status-dot"][data-tone="success"]')).toHaveLength(1)
+  })
 })
 
 describe('TaskStatePreview', () => {
