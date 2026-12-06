@@ -445,14 +445,39 @@ describe('the review gate on the thread', () => {
     expect((screen.getByRole('button', { name: /Draft PR/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('an already-open PR replaces Draft PR with the PR ↗ link (no duplicate PRs)', () => {
+  it('an already-open PR replaces Draft PR with an Open PR #N link (no duplicate PRs)', () => {
     stubFetch()
     renderWithProviders(
       <ReviewPanel run={run('review', { pullRequestUrl: 'https://github.com/x/y/pull/9' })} />,
     )
     const link = document.querySelector('[data-slot="pr-link"]') as HTMLAnchorElement
     expect(link.href).toBe('https://github.com/x/y/pull/9')
+    expect(link.textContent).toBe('Open PR #9')
     expect(screen.queryByRole('button', { name: /Draft PR/ })).toBeNull()
+  })
+
+  it('a created PR in pullRequests without the pullRequestUrl scalar still replaces Draft PR', () => {
+    stubFetch()
+    renderWithProviders(
+      <ReviewPanel
+        run={run('review', { pullRequests: [{ number: 41, url: 'https://github.com/x/y/pull/41', source: 'created' }] })}
+      />,
+    )
+    const link = document.querySelector('[data-slot="pr-link"]') as HTMLAnchorElement
+    expect(link.href).toBe('https://github.com/x/y/pull/41')
+    expect(link.textContent).toBe('Open PR #41')
+    expect(screen.queryByRole('button', { name: /Draft PR/ })).toBeNull()
+  })
+
+  it.each([
+    ['a declared PR the task only reviews', [{ number: 7, url: 'https://github.com/x/y/pull/7', source: 'declared' as const }]],
+    ['a created PR with a non-http URL', [{ number: 8, url: 'ftp://github.com/x/y/pull/8', source: 'created' as const }]],
+    ['no linked PR', undefined],
+  ])('keeps Draft PR visible and enabled with %s', (_label, pullRequests) => {
+    stubFetch()
+    renderWithProviders(<ReviewPanel run={run('review', pullRequests ? { pullRequests } : {})} />)
+    expect(document.querySelector('[data-slot="pr-link"]')).toBeNull()
+    expect((screen.getByRole('button', { name: /Draft PR/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it.each([undefined, 'Collect worker results.'])('hides Accept when Finish is not explicitly allowed: %s', finishBlocked => {

@@ -124,8 +124,9 @@ const PREVIEW_BADGE: Record<RunStatePreview['kind'], { label: string; tone: stri
 }
 
 /**
- * Concise urgent or error preview rendered beneath the row metadata. Table rows keep one
- * truncated line; mobile cards (`multiline`) wrap the text across up to three lines.
+ * Concise urgent or error preview rendered beneath the row metadata. Table rows wrap the text
+ * across up to two lines so a pending question reads in the Task column; mobile cards
+ * (`multiline`) wrap it across up to three lines.
  */
 export function TaskStatePreview({
   preview,
@@ -136,29 +137,19 @@ export function TaskStatePreview({
 }) {
   if (!preview) return null
   const badge = PREVIEW_BADGE[preview.kind]
-  if (multiline) {
-    return (
-      <p
-        data-slot="task-state-preview"
-        data-preview-kind={preview.kind}
-        data-preview-lines="3"
-        title={preview.text}
-        className="mt-1 line-clamp-3 min-w-0 break-words text-xs leading-[1.35] text-muted-foreground"
-      >
-        <span className={cn('mr-1.5 text-xs font-semibold', badge.tone)}>{badge.label}</span>
-        {preview.text}
-      </p>
-    )
-  }
   return (
     <p
       data-slot="task-state-preview"
       data-preview-kind={preview.kind}
+      data-preview-lines={multiline ? '3' : '2'}
       title={preview.text}
-      className="mt-1 flex min-w-0 items-baseline gap-1.5 text-xs leading-[1.35] text-muted-foreground"
+      className={cn(
+        'mt-1 min-w-0 break-words text-xs leading-[1.35] text-muted-foreground',
+        multiline ? 'line-clamp-3' : 'line-clamp-2',
+      )}
     >
-      <span className={cn('shrink-0 text-xs font-semibold', badge.tone)}>{badge.label}</span>
-      <span className="min-w-0 truncate">{preview.text}</span>
+      <span className={cn('mr-1.5 text-xs font-semibold', badge.tone)}>{badge.label}</span>
+      {preview.text}
     </p>
   )
 }

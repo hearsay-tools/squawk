@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { draftPrForgeReason } from '@/lib/git-actions'
+import { prNumber } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
 import { isChordSubmit } from '@/lib/use-submit-shortcut'
 import { cn, isHttpUrl } from '@/lib/utils'
@@ -287,6 +288,16 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   )
 }
 
+/** The PR this task opened, when the record has one with an http(s) URL: the `pullRequestUrl`
+ *  scalar, else the first `created` entry in `pullRequests`. A `declared` entry is a PR the task
+ *  only talks about (for example one it reviews), so it never hides Draft PR. Only http(s) URLs
+ *  count (open-mercato/cezar#431): the URL can come from the agent transcript. */
+export function ownOpenPullRequest(run: ApiRun): { url: string; number: string | null } | undefined {
+  if (isHttpUrl(run.pullRequestUrl)) return { url: run.pullRequestUrl, number: prNumber(run.pullRequestUrl) }
+  const created = run.pullRequests?.find((pr) => pr.source === 'created' && isHttpUrl(pr.url))
+  return created?.url ? { url: created.url, number: String(created.number) } : undefined
+}
+
 /** Draft PR, or the open PR's link once the record has one. `reason` is the task project's forge
  *  refusal, the Changes toolbar's own (`draftPrForgeReason`); while it is unknown the button stays
  *  enabled and the server's refusal says why. */
@@ -296,21 +307,19 @@ function DraftPrControl({ run, pending, reason, onDraft }: {
   reason: string | undefined
   onDraft: () => void
 }) {
-  return isHttpUrl(run.pullRequestUrl) ? (
-    // A PR already exists (agent-opened, spotted in the transcript) — a second Draft PR
-    // click would open a duplicate. Legacy parity: the link replaces the button.
-    // href protocol guard (open-mercato/cezar#431): the URL is scraped from the agent transcript, so link
-    // only for http(s) — a non-http value falls through to the Draft PR button.
+  const open = ownOpenPullRequest(run)
+  // A PR already exists: a second Draft PR click would open a duplicate, so the link replaces it.
+  return open ? (
     <Button asChild variant="outline" size="sm">
       <a
         data-slot="pr-link"
-        href={run.pullRequestUrl}
+        href={open.url}
         target="_blank"
         rel="noopener noreferrer"
         title="The PR for this task is already open"
       >
         <ExternalLinkIcon aria-hidden="true" />
-        PR ↗
+        {open.number === null ? 'Open PR' : `Open PR #${open.number}`}
       </a>
     </Button>
   ) : (

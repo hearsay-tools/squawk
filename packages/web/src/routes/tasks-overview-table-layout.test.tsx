@@ -553,9 +553,15 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
     expect(location()).toBe('/') // clicking into the input is editing, not navigating
   })
 
-  it('wraps the pending ask text on mobile cards', () => {
-    renderOverview({ runs: [run({ id: 'ask1', status: RUN_STATUS.waiting })] })
+  it('wraps the pending ask text on desktop rows and mobile cards', () => {
+    const text = 'How should the API handle requests if the rate-limit store is unreachable: fail open or fail closed?'
+    setOverviewDesktop(true)
+    renderOverview({ runs: [{ ...run({ id: 'ask1', status: RUN_STATUS.waiting }), statePreview: { kind: 'ask', text } }] }, false)
     const slot = (el: Element | null) => el?.querySelector<HTMLElement>('[data-slot="task-state-preview"]')
+    const row = slot(document.querySelector('[data-slot="task-summary-row"][data-run-id="ask1"]'))
+    expect(row?.className).toContain('line-clamp-2')
+    expect(row?.querySelector('.truncate')).toBeNull()
+    expect(row?.textContent).toBe(`Ask${text}`)
     setOverviewDesktop(false)
     expect(slot(card('ask1'))?.className).toContain('line-clamp-3')
   })
