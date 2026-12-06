@@ -70,7 +70,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-header-phone-'))
   mkdirSync(join(root, '.ai/cezar'), { recursive: true })
   seedRuns(root, [
-    // No worktree: no Preview. Measured before the project has a webhook.
+    // No worktree: no Preview. Measured with no project webhook.
     run('plain'),
     run('idle', { worktreePath: root }),
     run('served', { worktreePath: root, ...served }),
@@ -95,13 +95,30 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-const addWebhook = async () => {
+/** The project's webhooks as the server lists them. Shuffled runs reorder the tests, so each test
+ *  sets the webhooks it needs instead of relying on an earlier test to add or leave them. */
+const webhooks = async () => {
+  const { projects } = await getJson<{ projects: Array<{ id: string; webhooks?: Array<{ id: string; name: string }> }> }>(`${baseUrl}/api/v1/projects`)
+  return projects.find(entry => entry.id === project)?.webhooks ?? []
+}
+
+/** The "Ops bot" webhook with task notifications on: the name the notifying mark and the hand-off row read. */
+const withWebhook = async () => {
+  if ((await webhooks()).some(webhook => webhook.name === 'Ops bot')) return
   const saved = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ name: 'Ops bot', url: 'https://bot.example/hooks/cez', token: 'e2e-token', tasks: true }),
   })
   if (!saved.ok) throw new Error(`webhook POST answered ${saved.status}`)
+}
+
+/** A project with no webhook. */
+const withoutWebhook = async () => {
+  for (const webhook of await webhooks()) {
+    const removed = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks/${webhook.id}`, { method: 'DELETE' })
+    if (!removed.ok) throw new Error(`webhook DELETE answered ${removed.status}`)
+  }
 }
 
 const open = (id: string, width: number, theme: 'dark' | 'light' = 'dark') => {
@@ -224,6 +241,7 @@ const expectDropOrder = (h: Header) => {
 
 describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
   it('is two rows with no preview and no webhook', async () => {
+    await withoutWebhook()
     for (const width of WIDTHS) {
       open('plain', width)
       const h = measure()
@@ -234,14 +252,14 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Session activity: /), 'Run actions'])
       browser.screenshot(join(artifacts, `1-default-${width}.png`))
     }
-    await addWebhook()
   })
 
   it.each([
     ['idle', 'Preview', null],
     ['served', 'Preview :5173', null],
     ['notifying', 'Preview :5173', 'Notifying Ops bot'],
-  ] as const)('is two rows for %s: Preview reads %s', (id, preview, notifying) => {
+  ] as const)('is two rows for %s: Preview reads %s', async (id, preview, notifying) => {
+    await withWebhook()
     for (const width of WIDTHS) {
       open(id, width)
       const h = measure()
@@ -255,7 +273,8 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
     }
   })
 
-  it('truncates a long waiting status at 320px beside Preview and the notifying mark', () => {
+  it('truncates a long waiting status at 320px beside Preview and the notifying mark', async () => {
+    await withWebhook()
     for (const width of WIDTHS) {
       open('waiting', width)
       const h = measure()
@@ -380,6 +399,7 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
   })()`, value => value === true)
 
   it('hands off, sends a note and stops notifying from the menu', async () => {
+    await withWebhook()
     open('handoff', 390)
     const items = openMenu()
     expect(items.map(i => i.text)).toContain('Hand off to webhook…')
@@ -435,7 +455,8 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
 })
 
 describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
-  it.each(['dark', 'light'] as const)('takes the 390px states in the %s theme', theme => {
+  it.each(['dark', 'light'] as const)('takes the 390px states in the %s theme', async theme => {
+    await withWebhook()
     for (const id of ['plain', 'idle', 'served', 'notifying', 'facts']) {
       open(id, 390, theme)
       measure()
