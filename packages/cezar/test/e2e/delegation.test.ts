@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
-import { fixtureProcessEnumeration } from '../../src/delegation/process-enumeration.testkit.ts';
+import { fixtureProcessEnumeration } from '../../src/task-scope/process-enumeration.testkit.ts';
 import { readPersistedRuns } from '../../src/runs/run-store.testkit.ts';
 import { execFile as execFileCallback, spawn as spawnProcess } from 'node:child_process';
 import { access, cp, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -39,8 +39,8 @@ test('built worker CLI runs without cez on PATH; headless provision stays local 
     await cp(join(packageRoot, 'dist'), join(copied, 'dist'), { recursive: true });
     await writeFile(join(copied, 'package.json'), '{"type":"module"}');
     await symlink(join(packageRoot, 'node_modules'), join(copied, 'node_modules'), 'dir');
-    const provision = await import(pathToFileURL(join(copied, 'dist/delegation/provision.js')).href);
-    const invocation: string = provision.bundledWorkerInvocation();
+    const launchPart = await import(pathToFileURL(join(copied, 'dist/features/workers/launch-part.js')).href);
+    const invocation: string = launchPart.bundledWorkerInvocation();
     const shell = await execFile('/bin/sh', ['-c', `${invocation} inspect 00000000-0000-4000-8000-000000000000`], {
       cwd, env: { ...cleanEnv, PATH: '' }, timeout: 15_000,
     }).then(result => ({ ...result, code: 0 }), error => ({ stdout: String(error.stdout), stderr: String(error.stderr), code: error.code }));
@@ -78,7 +78,7 @@ test('installed CLI completes owned-worker lifecycle with lost spawn reply and o
   const saved = { ...process.env };
   let manager: import('../../src/workflows/run.ts').RunManager | undefined;
   let store: import('../../src/runs/store.ts').RunStore | undefined;
-  let controller: import('../../src/delegation/provision.ts').DelegationController | undefined;
+  let controller: import('../../src/core/session-controller.ts').CoreSessionController | undefined;
   const { TrackedWork } = await import('../../dist/workflows/run/tracked-work.js') as unknown as typeof import('../../src/workflows/run/tracked-work.ts');
   const work = new TrackedWork();
   const exists = async (path: string) => access(path).then(() => true, () => false);
@@ -118,40 +118,11 @@ test('installed CLI completes owned-worker lifecycle with lost spawn reply and o
     const { RunManager } = await load('workflows/run.js') as typeof import('../../src/workflows/run.ts');
     const { acquireCiResources } = await load('ci-wait/resources.js') as typeof import('../../src/ci-wait/resources.ts');
     const { createRunner } = await load('core/runner-registry.js') as typeof import('../../src/core/runner-registry.ts');
-    const { installPluginResolveHook } = await load('plugin/resolve-hook.js') as typeof import('../../src/plugin/resolve-hook.ts');
-    installPluginResolveHook();
-    const { loadBundledRunners } = await load('plugin/loader.js') as typeof import('../../src/plugin/loader.ts');
-    const { sealRunners } = await load('core/runner-registry.js') as typeof import('../../src/core/runner-registry.ts');
-    await loadBundledRunners();
-    sealRunners();
-    // This process admits and settles workers from the installed tarball, so it seals the removal slots as an entry does.
-    const { registerBuiltInRunSlots, sealBuiltInRunSlots } = await load('built-in-run-slots.js') as typeof import('../../src/built-in-run-slots.ts');
-    // The bundled jobs feature's gate, as boot registers it through the plugin loader.
-    const { registerRunSlots } = await load('runs/removal-slots.js') as typeof import('../../src/runs/removal-slots.ts');
-    const { jobsDeletionGate } = await load('features/jobs/removal-slot.js') as typeof import('../../src/features/jobs/removal-slot.ts');
-    registerRunSlots({ gates: [jobsDeletionGate] });
-    registerBuiltInRunSlots();
-    sealBuiltInRunSlots();
-    const { registerBuiltInLaunchParts, sealBuiltInLaunchParts } = await load('built-in-launch-parts.js') as typeof import('../../src/built-in-launch-parts.ts');
-    registerBuiltInLaunchParts();
-    const { registerLaunchPart } = await load('core/launch-registry.js') as typeof import('../../src/core/launch-registry.ts');
-    const { jobsLaunchPart } = await load('features/jobs/index.js') as typeof import('../../src/features/jobs/index.ts');
-    registerLaunchPart(jobsLaunchPart);
-    sealBuiltInLaunchParts();
-    const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await load('workflows/step-kind-registry.js') as typeof import('../../src/workflows/step-kind-registry.ts');
-    registerBuiltInStepKinds();
-    sealBuiltInStepKinds();
-    const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await load('built-in-wait-kinds.js') as typeof import('../../src/built-in-wait-kinds.ts');
-    registerBuiltInWaitKinds();
-    sealBuiltInWaitKinds();
-    const { registerBuiltInTools, sealBuiltInTools } = await load('built-in-tools.js') as typeof import('../../src/built-in-tools.ts');
-    registerBuiltInTools();
-    sealBuiltInTools();
-    const { registerDelegationCompletionObligations } = await load('delegation/completion-obligations.js') as typeof import('../../src/delegation/completion-obligations.ts');
-    const { sealCompletionObligations } = await load('core/completion-obligation-registry.js') as typeof import('../../src/core/completion-obligation-registry.ts');
-    registerDelegationCompletionObligations();
-    sealCompletionObligations();
-    const { DelegationController, bundledWorkerInvocation } = await load('delegation/provision.js') as typeof import('../../src/delegation/provision.ts');
+    const { bootRuntime } = await load('boot.js') as typeof import('../../src/boot.ts');
+    await bootRuntime();
+    const { CoreSessionController } = await load('core/session-controller.js') as typeof import('../../src/core/session-controller.ts');
+    const { createSessionRunsRouter } = await load('server/session-runs-mount.js') as typeof import('../../src/server/session-runs-mount.ts');
+    const { bundledWorkerInvocation } = await load('features/workers/launch-part.js') as typeof import('../../src/features/workers/launch-part.ts');
     const { productEnvEntries } = await load('core/product-env.js') as typeof import('../../src/core/product-env.ts');
     const { taskCleanups } = await load('workspaces/task-cleanup.js') as typeof import('../../src/workspaces/task-cleanup.ts');
     const { WorkspaceSemaphore } = await load('workspace/semaphore.js') as typeof import('../../src/workspace/semaphore.ts');
@@ -231,8 +202,16 @@ rl.on('close', () => queue.then(() => process.exit(0)));
       },
     });
 
-    controller = await DelegationController.start(taskCleanups());
-    controller.attachProject({ home: selectedHome, id: 'package-project', root: repo, store, manager });
+    controller = await CoreSessionController.start({
+      cleanup: taskCleanups(),
+      buildTaskRoutes: createSessionRunsRouter({
+        home: selectedHome,
+        modelCatalog: { get: async () => ({ runner: 'claude', status: 'unavailable', source: 'cache', models: [], stale: false, updatedAt: new Date(0).toISOString() }) },
+        providerStatus: async () => ({ providers: [], discoveredAt: new Date(0).toISOString() }),
+        workerCleanup: taskCleanups(),
+      }),
+    });
+    controller.attachProject({ home: selectedHome, id: 'package-project', root: repo, dataDir: projectPaths(repo).write, store, manager });
     const parent = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'package parent', runner: 'claude', worktree: false });
     await until(() => exists(join(wire, parent.id + '.started')), 'parent process starts');
     const invocation = bundledWorkerInvocation();
@@ -264,7 +243,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     assert.deepEqual(await command(spawn), { workerId, baselineSha: baseline });
     assert.equal(store.queries.listRuns().length, 2);
     const wait = await command(['wait', workerId]);
-    assert.equal(wait.wait.phase, 'registered'); assert.match(wait.instruction, /End your turn/);
+    assert.equal(wait.done, false); assert.equal(wait.parked, true); assert.ok(typeof wait.waitId === 'string');
     await writeFile(join(wire, parent.id + '.release'), 'yield');
     await until(() => exists(join(wire, workerId + '.started')), 'worker admitted after parent yields');
     // Since #1235 phase 3a the agent's worker wait is an entry in the run's wait list, and the
@@ -274,13 +253,13 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     assert.ok(parked?.waits?.some(entry => entry.kind === 'task' && entry.relation === 'supervised' && entry.phase === 'open' && entry.ids.includes(workerId)), 'an open task wait entry names the worker');
     assert.equal(semaphore.busy(), 1);
     const inspection = await command(['inspect', workerId]);
-    assert.equal(inspection.parentRunId, parent.id); assert.equal(inspection.status, 'running');
-    const workspace = inspection.workspace;
+    assert.equal(inspection.delegation.parentRunId, parent.id); assert.equal(inspection.status, 'running');
+    const workspace = inspection.delegation.workspace;
     assert.equal(workspace.baselineSha, baseline);
     assert.equal(await readFile(join(workspace.path, 'tracked.txt'), 'utf8'), 'committed baseline\n');
     assert.equal(await exists(join(workspace.path, 'untracked.txt')), false);
     const steering = await command(['steer', workerId, 'finish worker']);
-    assert.ok(['queued', 'delivered'].includes(steering.state));
+    assert.ok(['queued', 'deferred', 'delivered'].includes(steering.state));
     await writeFile(join(wire, workerId + '.release'), 'yield');
     await until(() => store!.getRun(workerId)?.status === 'review', 'worker reaches human review');
     await until(() => store!.getRun(parent.id)?.agentInputs?.some(input => input.source === 'lifecycle' && !!input.deliveredAt) === true, 'terminal worker wakes parent');
@@ -289,7 +268,6 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     assert.equal(store.eventLog.readEvents(workerId).filter(event => event.type === 'user-message').length, 0);
     const diff = await command(['diff', workerId]);
     assert.match(diff.diff, /worker change/); assert.doesNotMatch(diff.diff, /dirty parent only|untracked parent only/);
-    assert.equal(diff.baselineSha, baseline); assert.equal(diff.truncated, false);
     assert.equal((await command(['stop', workerId])).state, 'terminated');
     assert.equal(store.getRun(workerId)?.status, 'review', 'stop never accepts review');
     // A process outside the worker's scope works in the installed worker's checkout: it is not the
@@ -301,9 +279,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     `], { cwd: workspace.path, stdio: ['pipe', 'pipe', 'inherit'] });
     const outsiderExit = once(outsider, 'exit');
     await once(outsider.stdout, 'data');
-    const destroyed = { workerId, state: 'complete', remaining: [], deleted: [
-      { kind: 'worktree', path: workspace.path }, { kind: 'branch', ref: `refs/heads/${workspace.branch}` },
-    ] };
+    const destroyed = { id: workerId, state: 'complete', removedWorktree: true, removedHistory: false };
     try {
       // The worker's commit is on no other ref, so the destroy discards it (hearsay-tools/squawk#3553).
       assert.deepEqual(await command(['destroy', workerId, '--discard-work']), destroyed);

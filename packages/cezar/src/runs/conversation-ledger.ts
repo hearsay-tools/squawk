@@ -1,5 +1,6 @@
 import type { ConversationMessage, ConversationState, RequestOutcome, RunRecord } from '@open-mercato/cezar-contract';
 import type { ConversationArchiveRows } from './conversation-archive.ts';
+import type { RunAccess, RunLookup, RunQueries } from './ports.ts';
 import { conversationOf } from './task-rights.ts';
 
 /** A position in the merged history order (`byCreatedAtAndId`). */
@@ -101,4 +102,24 @@ export class StoredConversationLedger implements ConversationLedger {
     return (this.state(rootId)?.messages.some(message => message.senderRunId === senderRunId && message.recipientRunId === recipientRunId && message.createdAt >= since) ?? false) ||
       (this.archive()?.sentSince(rootId, senderRunId, recipientRunId, since) ?? false);
   }
+}
+
+/** Every conversation root, live or settled, with an open peer request to `runId`: the peer's
+ *  settlement or deletion settles each at once (spec § 5, R17). Reconciliation skips roots another
+ *  process owns (`writableOnly: true`, default); read-only callers such as completion checks pass
+ *  `{ writableOnly: false }` so incoming peer requests in foreign-owned ledgers are still seen. */
+export function rootsAwaitingPeer(
+  store: { readonly queries: RunQueries } & RunLookup & { readonly claims: RunAccess },
+  runId: string,
+  options?: { writableOnly?: boolean | undefined },
+): string[] {
+  const writableOnly = options?.writableOnly ?? true;
+  // Only ledgers that name the run are read: the store narrows the candidates before decoding any.
+  return store.queries.listConversationRootIds(runId).filter(id => {
+    const root = writableOnly && store.claims.writeRefusal(id) ? undefined : store.getRun(id);
+    const state = conversationOf(root);
+    // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
+    return !!state?.messages.some(message => message.relationship === 'peer' && message.kind === 'request' && message.state === 'accepted' &&
+      message.recipientRunId === runId && !state.outcomes.some(outcome => outcome.requestId === message.id));
+  });
 }

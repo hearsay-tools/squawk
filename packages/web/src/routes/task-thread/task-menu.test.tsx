@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 
 import { TaskMenu, afterDoneSummary, taskSettingsItem, type TaskMenuGroup } from './task-menu'
 
@@ -51,8 +52,10 @@ function servePatches(answer: (body: unknown) => Response = (body) => json({ ...
 
 function Harness({ desktop, groups, task = run() }: { desktop: boolean; groups: (task: ApiRun) => TaskMenuGroup[]; task?: ApiRun }) {
   const trigger = useRef<HTMLButtonElement | null>(null)
+  const client = createQueryClient()
+  seedHealthCapabilities(client, BUNDLED_FEATURE_CAPABILITIES)
   return (
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <TaskMenu desktop={desktop} run={task} groups={groups(task)} triggerRef={trigger} title="Fix flaky e2e shard" />
       <Toaster />
     </QueryClientProvider>

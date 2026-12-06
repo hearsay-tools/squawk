@@ -43,8 +43,7 @@ function uniqueByNumber(rows: GithubItem[], seen: Set<number>, into: GithubItem[
 /**
  * Every loaded page as one `GithubData`, the shape the tab rendered before paging. Page 1 owns
  * the metadata; rows concatenate with the first copy of a number winning (a row that moved
- * between two fetches appears once); the last page owns the cursors. Board metadata is ready
- * only when every page is, so a project filter stays pending while any page still refreshes.
+ * between two fetches appears once); the last page owns the cursors.
  */
 export function flattenGithubPages(pages: readonly GithubData[]): GithubData | undefined {
   const first = pages[0]
@@ -60,21 +59,11 @@ export function flattenGithubPages(pages: readonly GithubData[]): GithubData | u
     uniqueByNumber(page.prs, seenPrs, prs)
     for (const [name, color] of Object.entries(page.labelColors ?? {})) labelColors[name] ??= color
   }
-  const projects = pages.find((page) => page.projects)?.projects
-  const states = pages.map((page) => page.projectsState)
-  const unavailable = pages.find((page) => page.projectsState === 'unavailable')
-  const projectsState = states.includes('refreshing') ? 'refreshing'
-    : unavailable ? 'unavailable'
-      : states.some((state) => state === 'ready') ? 'ready' : undefined
-  const { projectsGeneration: _generation, projectsReason: _reason, ...head } = first
   return {
-    ...head,
+    ...first,
     issues,
     prs,
     ...(Object.keys(labelColors).length > 0 ? { labelColors } : {}),
-    ...(projects ? { projects } : {}),
-    ...(projectsState ? { projectsState } : {}),
-    ...(projectsState === 'unavailable' && unavailable?.projectsReason ? { projectsReason: unavailable.projectsReason } : {}),
     ...('issuesNextCursor' in last ? { issuesNextCursor: last.issuesNextCursor } : {}),
     ...('prsNextCursor' in last ? { prsNextCursor: last.prsNextCursor } : {}),
   }
@@ -86,7 +75,7 @@ const numbersOf = (rows: readonly GithubItem[]) => rows.map((row) => row.number)
  * Fold a fresh page 1 (`head`, from the live read) into the loaded pages. With later pages
  * loaded, a head whose rows or totals moved would shift every cursor after it, so the caller
  * refetches all loaded pages in order instead (`'refetch'`). Otherwise the head replaces page
- * 1 in place, keeping page 1's verified board membership while the head's own lookup refreshes.
+ * 1 in place.
  */
 export function reconcileGithubHead(pages: readonly GithubData[], head: GithubData): 'refetch' | GithubData[] {
   const current = pages[0]
@@ -96,16 +85,5 @@ export function reconcileGithubHead(pages: readonly GithubData[], head: GithubDa
     || current.issuesTotal !== head.issuesTotal
     || current.prsTotal !== head.prsTotal
   )) return 'refetch'
-  let next = head
-  if (current && head.available && head.projectsState === 'refreshing' && current.repo === head.repo) {
-    const known = new Map(current.issues.map((row) => [row.number, row.projectIds]))
-    next = {
-      ...head,
-      issues: head.issues.map((row) => {
-        const ids = known.get(row.number)
-        return row.projectIds === undefined && ids !== undefined ? { ...row, projectIds: ids } : row
-      }),
-    }
-  }
-  return [next, ...pages.slice(1)]
+  return [head, ...pages.slice(1)]
 }

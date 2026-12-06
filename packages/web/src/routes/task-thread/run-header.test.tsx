@@ -20,12 +20,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
-import type { ApiRun, RunStatus, StepState } from '@open-mercato/cezar-api-client'
+import type { ApiRun, Capabilities, RunStatus, StepState } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 
 import { previewTabLabel, RunHeader, type RunTab } from './run-header'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
+import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 beforeEach(() => {
@@ -114,10 +115,13 @@ function renderHeader(
   tab: RunTab = 'session',
   projectId: string | null = null,
   mobileSlot: HTMLElement | null = null,
+  capabilities: Partial<Capabilities> | 'unseeded' = BUNDLED_FEATURE_CAPABILITIES,
 ) {
   const prefix = projectId ? `/p/${projectId}` : ''
+  const client = createQueryClient()
+  if (capabilities !== 'unseeded') seedHealthCapabilities(client, capabilities, projectId)
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId={projectId}>
       <MemoryRouter initialEntries={[`${prefix}/tasks/${record.id}`]}>
         <Routes>
@@ -1065,7 +1069,7 @@ describe('linked issue and PR tabs (#692)', () => {
 
   it('puts tabs past the third into a +N menu that links to them', async () => {
     withRepo()
-    renderHeader(run('done', fiveRefs()))
+    renderHeader(run('done', fiveRefs()), undefined, 'session', null, null, 'unseeded')
     const tabs = within(tabRow())
     await waitFor(() => expect(tabs.getByRole('link', { name: 'Pull request #3' })).toBeTruthy())
     expect(tabs.queryByRole('link', { name: 'Pull request #4' })).toBeNull()
@@ -1079,7 +1083,7 @@ describe('linked issue and PR tabs (#692)', () => {
 
   it('shows the active overflow tab inline', async () => {
     withRepo()
-    renderHeader(run('done', fiveRefs()), undefined, { kind: 'issue', number: 5 })
+    renderHeader(run('done', fiveRefs()), undefined, { kind: 'issue', number: 5 }, null, null, 'unseeded')
     const tabs = within(tabRow())
     await waitFor(() => expect(tabs.getByRole('link', { name: 'Issue #5' }).getAttribute('aria-current')).toBe('page'))
     expect(tabs.queryByRole('link', { name: 'Pull request #3' })).toBeNull()
@@ -1189,7 +1193,7 @@ describe('linked issue and PR tabs (#692)', () => {
       '/api/v1/p/acme/github/ref-status?prs=801': () =>
         jsonResponse({ available: true, prs: { 801: 'merged' }, issues: {}, recheckAfterMs: null }),
     })
-    renderHeader(run('done', { prNumber: 801 }))
+    renderHeader(run('done', { prNumber: 801 }), undefined, 'session', null, null, 'unseeded')
     const tab = within(tabRow()).getByRole('link', { name: 'Pull request #801' })
     await waitFor(() => expect(tab.querySelector('[data-slot="reference-status-glyph"]')?.getAttribute('data-status')).toBe('merged'))
   })
@@ -1444,6 +1448,44 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
     expect(settings.getAllByRole('switch')).toHaveLength(2)
     expect(settings.getByRole('switch', { name: 'Archive when Done' })).toBeTruthy()
     expect(settings.getByRole('switch', { name: 'Auto-merge PR' })).toBeTruthy()
+  })
+
+  it('hides both items for a task carrying top-level supervisorRunId (hearsay-tools/squawk#4810)', async () => {
+    stubFetch()
+    renderHeader(run('done', { supervisorRunId: parentId }))
+    const settings = await openSettings()
+    expect(settings.queryByRole('switch', { name: `Allow Squawk workers` })).toBeNull()
+    expect(settings.queryByRole('switch', { name: 'Allow task messaging' })).toBeNull()
+    expect(settings.queryByText('Task access')).toBeNull()
+    expect(document.querySelector('[data-slot="task-access-session-note"]')).toBeNull()
+    expect(settings.getByRole('switch', { name: 'Archive when Done' })).toBeTruthy()
+  })
+
+  it.each<{
+    label: string
+    capabilities: Partial<Capabilities> | 'unseeded'
+    showWorkers: boolean
+    showMessaging: boolean
+    showSection: boolean
+  }>([
+    { label: 'both capabilities available', capabilities: { workers: true, conversations: true }, showWorkers: true, showMessaging: true, showSection: true },
+    { label: 'workers absent alone', capabilities: { conversations: true }, showWorkers: false, showMessaging: true, showSection: true },
+    { label: 'conversations absent alone', capabilities: { workers: true }, showWorkers: true, showMessaging: false, showSection: true },
+    { label: 'both capabilities absent', capabilities: {}, showWorkers: false, showMessaging: false, showSection: false },
+    { label: 'health unknown (pending)', capabilities: 'unseeded', showWorkers: false, showMessaging: false, showSection: false },
+  ])('gates TaskAccessControls in Task settings when $label (hearsay-tools/squawk#4810)', async ({ capabilities, showWorkers, showMessaging, showSection }) => {
+    const sent = stubFetch(capabilities === 'unseeded'
+      ? { '/api/v1/health': () => new Promise<Response>(() => undefined) as unknown as Response }
+      : {})
+    renderHeader(run('done', { allowWorkers: false, allowMessaging: false }), undefined, 'session', null, null, capabilities)
+    const settings = await openSettings()
+    expect(settings.queryByRole('switch', { name: 'Allow Squawk workers' }) !== null).toBe(showWorkers)
+    expect(settings.queryByRole('switch', { name: 'Allow task messaging' }) !== null).toBe(showMessaging)
+    expect(settings.queryAllByText('Task access').length > 0).toBe(showSection)
+    expect(document.querySelector('[data-slot="task-access-controls"]') !== null).toBe(showSection)
+    expect(document.querySelector('[data-slot="task-access-session-note"]') !== null).toBe(showSection)
+    expect(settings.getByRole('switch', { name: 'Archive when Done' })).toBeTruthy()
+    expect(sent.some(request => request.method === 'PATCH')).toBe(false)
   })
 })
 

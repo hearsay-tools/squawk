@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { sentRequestInstructions } from '../delegation/completion-obligations.ts';
+import { sentRequestInstructions } from '../features/conversations/completion-obligations.ts';
 
 const argv = process.argv[1]!;
 afterEach(() => { process.argv[1] = argv; });

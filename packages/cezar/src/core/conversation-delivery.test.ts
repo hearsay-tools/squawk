@@ -1,9 +1,10 @@
+import '../features/conversations/boot.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
-import { projectConversationEvents } from '../delegation/conversations.ts';
+import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { WORKER_FALLBACK_HEADER } from '../workflows/run.ts';
 import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';

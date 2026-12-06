@@ -16,9 +16,13 @@ import { promisify } from 'node:util';
 
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
-import { DelegationController } from '../delegation/provision.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
+import type { CoreSessionController } from './session-controller.ts';
+import { startTaskSessionController, TaskSessionClient } from '../server/task-session-client.testkit.ts';
+import { projectPaths } from '../project-paths.ts';
 import { workerWorkflowHash, type WorkerExecutionIdentity } from './execution-identity.ts';
+import { registeredTaskSpawnWorkspaces, taskSpawnGatesSealed } from './task-spawn-registry.ts';
+import { coreWorkerWorkspacePort } from '../workspaces/core-workspace-port.testkit.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { historyPaths } from '../runs/history-file.ts';
@@ -168,6 +172,7 @@ async function restartOwnedInputRun(
   beforeOpen?.(join(repoRoot, '.ai/cezar'));
   state.store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
   state.manager = createFixtureManager(state.store, repoRoot, options);
+  if (!taskSpawnGatesSealed() || !registeredTaskSpawnWorkspaces()) state.manager.setWorkerWorkspaces(coreWorkerWorkspacePort);
   state.drainBookkeeping = trackTurnBookkeeping(state.manager);
   await state.manager.recover();
   return { store: state.store, manager: state.manager };
@@ -235,6 +240,7 @@ export async function withOwnedInputRun(
     state.runId = randomUUID();
     await createOwnedInputWorker(state.store, repoRoot, state.runId, parent.id, sha, backend, scenario, options);
     state.manager = createFixtureManager(state.store, repoRoot, options);
+    if (!taskSpawnGatesSealed() || !registeredTaskSpawnWorkspaces()) state.manager.setWorkerWorkspaces(coreWorkerWorkspacePort);
     state.drainBookkeeping = trackTurnBookkeeping(state.manager);
     const adoptContext = async (context: { store: RunStore; manager: RunManager }) => {
       await state.drainBookkeeping();
@@ -270,7 +276,7 @@ export async function withSkillParentRun(
   delete process.env.CEZ_DRY_RUN;
   let store: RunStore | undefined;
   let manager: RunManager | undefined;
-  let controller: DelegationController | undefined;
+  let controller: CoreSessionController | undefined;
   let drainBookkeeping = async () => {};
   try {
     await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
@@ -284,8 +290,11 @@ export async function withSkillParentRun(
       id: 'probe-project', name: 'probe-project', scope: 'repo', path: join(repoRoot, '.agents/skills/probe-project/SKILL.md'),
     }]) });
     drainBookkeeping = trackTurnBookkeeping(manager);
-    controller = await DelegationController.start();
-    controller.attachProject({ home: testHome(), id: 'project', root: repoRoot, store, manager });
+    const home = testHome();
+    controller = await startTaskSessionController({ home });
+    controller.attachProject({ home, id: 'project', root: repoRoot, dataDir: projectPaths(repoRoot).write, store, manager });
+    const client = new TaskSessionClient();
+    client.registerProject({ home, id: 'project', root: repoRoot, store, manager });
     const parent = manager.startRun(plannedWorkflow(skillTaskSteps('probe-project')), {
       task: promptFor(backend, 'baseline'), runner: backend, worktree: false, systemPrompt: 'parent extra',
     });
@@ -293,7 +302,7 @@ export async function withSkillParentRun(
     // Authenticate a test-owned caller through the real registry. Execution settings still
     // come exclusively from the parent's actual live native session.
     const caller = controller.credentials.authenticate(controller.credentials.issue('project', parent.id, randomUUID()))!;
-    const child = await controller.service.spawn(caller, {
+    const child = await client.spawn(caller, {
       task: promptFor(backend, 'cezar-done'), baseline: 'HEAD', requestId: randomUUID(),
     });
     await body({ repoRoot, parentRunId: parent.id, runId: child.workerId, store, manager });

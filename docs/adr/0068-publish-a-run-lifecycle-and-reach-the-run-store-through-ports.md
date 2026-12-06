@@ -76,9 +76,7 @@ private `change()`, the constructors `open` and `unavailable` (with the private 
 
 **Test rules.** A test never asserts inside a lifecycle handler, because the lifecycle swallows
 the throw; it records, then asserts after the write. `runs/lifecycle-assertion-guard.test.ts`
-refuses an `expect` in a handler. Tests seal the slots and register the worker executions through
-shared testkits (`runs/removal-slots.testkit.ts`, `built-in-run-slots.testkit.ts`,
-`delegation/worker-executions.testkit.ts`), with no global setup. `runs/emitter-guard.test.ts`
+refuses an `expect` in a handler. Tests seal the slots through shared testkits (`runs/removal-slots.testkit.ts`, `built-in-run-slots.testkit.ts`), with no global setup. `runs/emitter-guard.test.ts`
 refuses `on`, `once`, `off`, `addListener`, `removeListener`, `prependListener` and `emit` with
 `run`, `deleted`, `event` or `closed` in a non-test file outside `runs/`.
 
@@ -107,15 +105,13 @@ The ports did not narrow test selection. Squeal selected 895 test files for `run
 `8ff2e7b13` and 889 at `0d92ba360`, because most tests still build the store through testkits. A
 port lowers the count only when the fixtures build only the ports a test uses (roadmap rule 5).
 
-One seam stays open:
+Closed seams:
 
-- `delegation/removal-slot.ts` casts `ReclaimContext.store` to `RunStore` for
-  `collectWorkerEvidence` (hearsay-tools/squawk#4091).
-
-Closed seam: hearsay-tools/squawk#4092 decided to change unheld conflict `before` from the losing
-staged record to the last committed row this store read cold (`coldBase`), decoded as a cold row
-(while held rows keep their held record and plain-deleted or fallback-dropped rows use the winning
-row).
+- Closed in E6 S5 (hearsay-tools/squawk#4809): `delegation/removal-slot.ts` previously cast `ReclaimContext.store` to `RunStore` for `collectWorkerEvidence` (hearsay-tools/squawk#4091) before moving into core `runs/task-result-builder.ts` and `built-in-run-slots.ts`.
+- Closed in hearsay-tools/squawk#4092: changed unheld conflict `before` from the losing
+  staged record to the last committed row this store read cold (`coldBase`), decoded as a cold row
+  (while held rows keep their held record and plain-deleted or fallback-dropped rows use the winning
+  row).
 
 [ADR 0053](0053-keep-runmanager-a-facade-over-run-modules.md) was the model for moving topics one
 at a time. Unlike `RunManager`, the store keeps no forwarding method: a forwarding facade over
@@ -127,5 +123,5 @@ Implementation and reader rules: the spec's
 Coverage under `packages/cezar/src/`: `runs/lifecycle.test.ts`, `runs/removal-slots.test.ts`,
 `runs/removal-slots-unsealed.test.ts`, `index-run-slots.test.ts`, `run-slot-entries.test.ts`,
 `runs/emitter-guard.test.ts`, `runs/ports-guard.test.ts`,
-`runs/lifecycle-assertion-guard.test.ts`, `delegation/worker-sidecars-compat.test.ts`,
+`runs/lifecycle-assertion-guard.test.ts`, `runs/worker-sidecars-compat.test.ts`,
 `runs/run-persistence-saved-runs.test.ts` and `runs/webhook.test.ts`.

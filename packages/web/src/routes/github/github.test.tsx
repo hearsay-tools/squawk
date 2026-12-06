@@ -1204,8 +1204,7 @@ describe('groupCommitRuns', () => {
 })
 
 it('gives issues and pull requests the same narrows: the search box and Labels', async () => {
-  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, viewerLogin: 'alice',
-    projects: [{ id: 'P1', title: 'Delivery', url: 'https://github.com/users/acme/projects/1' }] }) })
+  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, viewerLogin: 'alice' }) })
   renderAt('/github')
   const narrows = () => [...document.querySelectorAll('[data-slot="gh-filter-toolbar"] :is(input, button, [role="combobox"])')]
     .map((control) => control.getAttribute('data-slot'))

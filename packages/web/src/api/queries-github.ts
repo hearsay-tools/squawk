@@ -34,7 +34,6 @@ import {
   getGithubComments,
   getGithubItem,
   getGithubPrChanges,
-  getGithubProjects,
   getGithubRefStatus,
   getGithubSearch,
 } from './client'
@@ -45,11 +44,10 @@ import {
  * cache, so an upstream edit appears within 120 s plus request time while online/visible.
  * Explicit Refresh remains the only list-cache bypass. */
 export function useGithub(params: { limit?: number | undefined } = {}, enabled = true) {
-  const client = useQueryClient()
   const key = queryKeys.github(params)
   useLiveRead(`/api/v1/p/${queryScope()}/github${params.limit === undefined ? '' : `?limit=${params.limit}`}`, key, liveRefetchInterval(enabled ? 60_000 : false))
-  const list = useQuery({
-    queryKey: queryKeys.github(params),
+  return useQuery({
+    queryKey: key,
     queryFn: ({ signal }) => getGithub({ limit: params.limit }, { signal }),
     enabled,
     staleTime: 60_000,
@@ -57,30 +55,6 @@ export function useGithub(params: { limit?: number | undefined } = {}, enabled =
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   })
-  const generation = list.data?.projectsGeneration
-  const metadata = useQuery({
-    queryKey: [...key, 'projects', generation],
-    queryFn: ({ signal }) => getGithubProjects(generation!, { signal }),
-    enabled: enabled && list.data?.projectsState === 'refreshing' && !!generation,
-    staleTime: Infinity,
-    retry: false,
-  })
-  useEffect(() => {
-    if (!generation || (!metadata.data && !metadata.error)) return
-    client.setQueryData<typeof list.data>(key, current => {
-      if (!current || current.projectsGeneration !== generation || current.projectsState !== 'refreshing') return current
-      const result = metadata.data
-      if (result?.generation && result.generation !== generation) return current
-      return result?.state === 'ready' ? {
-        ...current, projectsState: 'ready', projects: result.projects,
-        issues: current.issues.map(issue => ({ ...issue, projectIds: result.membership?.[issue.number] ?? [] })),
-      } : {
-        ...current, projectsState: 'unavailable',
-        projectsReason: result?.reason ?? 'Project boards unavailable. Refresh to try again.',
-      }
-    })
-  }, [client, generation, metadata.data, metadata.error, key])
-  return list
 }
 
 /**
@@ -153,45 +127,6 @@ export function useGithubPages(pageSize = GITHUB_PAGE_SIZE, enabled = true) {
     // `head.dataUpdatedAt` alone decides when a new head arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, head.dataUpdatedAt, refetch])
-
-  const refreshing = (pages.data?.pages ?? []).flatMap((page) =>
-    page.projectsState === 'refreshing' && page.projectsGeneration ? [page.projectsGeneration] : [])
-  const metadata = useQueries({
-    queries: refreshing.map((generation) => ({
-      queryKey: [...key, 'projects', generation],
-      queryFn: ({ signal }: { signal: AbortSignal }) => getGithubProjects(generation, { signal }),
-      enabled,
-      staleTime: Infinity,
-      retry: false,
-    })),
-  })
-  const settled = metadata.map((result, index) => (result.data || result.error ? refreshing[index] : '')).join(',')
-  useEffect(() => {
-    metadata.forEach((result, index) => {
-      const generation = refreshing[index]
-      if (!generation || (!result.data && !result.error)) return
-      client.setQueryData<GithubPages>(key, (current) => {
-        if (!current) return current
-        let changed = false
-        const next = current.pages.map((page) => {
-          if (page.projectsGeneration !== generation || page.projectsState !== 'refreshing') return page
-          const answer = result.data
-          if (answer?.generation && answer.generation !== generation) return page
-          changed = true
-          return answer?.state === 'ready' ? {
-            ...page, projectsState: 'ready' as const, projects: answer.projects,
-            issues: page.issues.map((issue) => ({ ...issue, projectIds: answer.membership?.[issue.number] ?? [] })),
-          } : {
-            ...page, projectsState: 'unavailable' as const,
-            projectsReason: answer?.reason ?? 'Project boards unavailable. Refresh to try again.',
-          }
-        })
-        return changed ? { ...current, pages: next } : current
-      })
-    })
-    // `settled` names exactly the generations with an answer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, settled])
 
   const data = useMemo(() => flattenGithubPages(pages.data?.pages ?? []), [pages.data])
   return { pages, data }

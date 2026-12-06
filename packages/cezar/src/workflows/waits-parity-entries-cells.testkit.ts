@@ -11,7 +11,7 @@ import type { Wait, RunRecord } from '@open-mercato/cezar-contract';
 import { exemptionFor, HARNESS_ADAPTERS, humanPromptReadReleases } from '../core/harness-parity-core.testkit.ts';
 import { store, semaphore, until, manager, timeline, collect, fixtureUpdateRun, terminal } from './worker-wait-core.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { NO_WAIT_NUDGE } from './turn-end.ts';
+import { noWaitNudge } from './turn-end.ts';
 import { withHeldAck } from '../core/owned-input-delivery.testkit.ts';
 import { toolCall } from './waits-parity.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
@@ -79,7 +79,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
     const noWaitNudges = (id: string) => store.eventLog.readEvents(id).filter(event =>
       event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE));
     const noWaitOrder = (id: string, count: number) => observeWaitPublication(id, WAIT_VIA['no-wait'], () => {
-      expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(count);
+      expect(prompted(runner, noWaitNudge())).toHaveLength(count);
       expect(noWaitNudges(id)).toHaveLength(count);
     });
     const completionOrder = (id: string) => observeWaitPublication(id, WAIT_VIA.completion, () => {
@@ -128,7 +128,7 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
       await idleClose(run.id);
       const secondOrder = noWaitOrder(run.id, 2);
       expect(manager.continueRun(run.id, { text: 'carry on' }).ok).toBe(true);
-      await until(() => prompted(runner, NO_WAIT_NUDGE).length === 2 && gated(run.id));
+      await until(() => prompted(runner, noWaitNudge()).length === 2 && gated(run.id));
       expect(store.getRun(run.id)?.steps.some(step => step.id === 'continue-1')).toBe(true);
       expect(humanOpen(run.id)).toEqual([expect.objectContaining({ via: WAIT_VIA['no-wait'], source: WAIT_SOURCE.cezar })]);
       secondOrder();
@@ -142,8 +142,8 @@ export function entriesCells(runners: string[], it: typeof registerTest = regist
         nativeWire(runner);
         const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
         const published = noWaitOrder(run.id, 1);
-        const acknowledged = observeNudgeAcknowledgement(run.id, NO_WAIT_NUDGE);
-        await until(() => prompted(runner, NO_WAIT_NUDGE).length === 1 && turnEnds(run.id) >= 1);
+        const acknowledged = observeNudgeAcknowledgement(run.id, noWaitNudge());
+        await until(() => prompted(runner, noWaitNudge()).length === 1 && turnEnds(run.id) >= 1);
         await heldAfterTurnEnd(run.id, 1, () => humanOpen(run.id).length === 0 && store.getRun(run.id)?.status === 'running');
         expect(noWaitNudges(run.id)).toHaveLength(1);
         expect(semaphore.busy()).toBe(1);

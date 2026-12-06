@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import '../runners/fixture/fixture-runner.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { describeWaitParity } from './waits-parity-cells.testkit.ts';

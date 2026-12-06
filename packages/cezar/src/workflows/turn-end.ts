@@ -10,6 +10,8 @@
  * checks the budget first, and a nudge the wire refuses ends differently for each (`ifRefused`).
  */
 
+import { advertisedWaitInputs, waitKindsSealed } from './run/wait-kind-registry.ts';
+
 /** What a turn end knows when it decides. */
 export type TurnEndFacts = {
   /** The session is still open. A closed one settles elsewhere. */
@@ -70,9 +72,23 @@ export type TurnEndDecision =
 export const AUTONOMOUS_NUDGE =
   'Continue working autonomously until the task is fully complete. Do not ask me for confirmation or clarification — make reasonable assumptions and proceed. When everything is done, end the session with your done signal.';
 
-/** The no-wait nudge. It names every wait kind `squawk_wait` takes. */
-export const NO_WAIT_NUDGE =
-  'Your turn ended without a wait or done. Call squawk_ask if you need the user, squawk_wait (pr, request, timer or process) if you are waiting on something, or squawk_done if the task is complete. If you owe the user a reply, write it in the same turn.';
+function formatWaitKindList(kinds: readonly string[]): string {
+  if (kinds.length <= 1) return kinds[0] ?? '';
+  return `${kinds.slice(0, -1).join(', ')} or ${kinds.at(-1)}`;
+}
+
+/** The `squawk_wait` kinds advertised by this process's sealed wait-kind registry. */
+export function advertisedWaitKinds(): string[] {
+  if (!waitKindsSealed()) return ['pr', 'timer', 'process'];
+  return advertisedWaitInputs().map(input => input.kind);
+}
+
+/** Build the no-wait nudge naming every wait kind `squawk_wait` currently accepts. */
+export function noWaitNudge(): string {
+  const kinds = advertisedWaitKinds();
+  const list = kinds.length > 0 ? ` (${formatWaitKindList(kinds)})` : '';
+  return `Your turn ended without a wait or done. Call squawk_ask if you need the user, squawk_wait${list} if you are waiting on something, or squawk_done if the task is complete. If you owe the user a reply, write it in the same turn.`;
+}
 
 /** Appended to a nudge in a session whose done completes a workflow step, not the task
  *  (hearsay-tools/cezarion#1620). Appended, so the nudge keeps its opening words. */
@@ -115,7 +131,7 @@ function decideWithoutDone(facts: TurnEndFacts): TurnEndDecision {
   const scoped = (text: string) => stepScopedNudge(text, facts.stepScope);
   if (facts.autonomous) return { kind: 'nudge', cause: 'no-wait', text: scoped(AUTONOMOUS_NUDGE), ifRefused: 'readiness' };
   if (facts.noWaitNudgedLastTurn) return { kind: 'human-wait', via: 'no-wait' };
-  return { kind: 'nudge', cause: 'no-wait', text: scoped(NO_WAIT_NUDGE), ifRefused: 'human-wait' };
+  return { kind: 'nudge', cause: 'no-wait', text: scoped(noWaitNudge()), ifRefused: 'human-wait' };
 }
 
 /** Appended to input delivered after an accepted `squawk_done` that the input keeps

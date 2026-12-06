@@ -1,3 +1,5 @@
+import '../features/conversations/boot.testkit.ts';
+import '../features/workers/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { registerDelegationIntegrationGroup } from './delegation-integration.testkit.ts';
 import { workerCleanups } from '../workspaces/task-cleanup.ts';

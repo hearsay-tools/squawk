@@ -35,33 +35,8 @@ try {
   const { projectPaths } = await import(new URL('project-paths.js', runtime.url));
   dataDir = projectPaths(join(root, 'cold-project')).write;
   const { startServer } = await import(new URL('server/start-server.js', runtime.url));
-  const { installPluginResolveHook } = await import(new URL('plugin/resolve-hook.js', runtime.url));
-  installPluginResolveHook();
-  const { loadBundledRunners } = await import(new URL('plugin/loader.js', runtime.url));
-  const { sealRunners } = await import(new URL('core/runner-registry.js', runtime.url));
-  // This measurement is a process entry like index.ts: the server reads every registered runner,
-  // and a reclaim or a deletion asks the removal slots.
-  await loadBundledRunners();
-  sealRunners();
-  const { registerBuiltInRunSlots, sealBuiltInRunSlots } = await import(new URL('built-in-run-slots.js', runtime.url));
-  registerBuiltInRunSlots();
-  sealBuiltInRunSlots();
-  const { registerBuiltInLaunchParts, sealBuiltInLaunchParts } = await import(new URL('built-in-launch-parts.js', runtime.url));
-  registerBuiltInLaunchParts();
-  sealBuiltInLaunchParts();
-  const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await import(new URL('workflows/step-kind-registry.js', runtime.url));
-  registerBuiltInStepKinds();
-  sealBuiltInStepKinds();
-  const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import(new URL('built-in-wait-kinds.js', runtime.url));
-  registerBuiltInWaitKinds();
-  sealBuiltInWaitKinds();
-  const { registerBuiltInTools, sealBuiltInTools } = await import(new URL('built-in-tools.js', runtime.url));
-  registerBuiltInTools();
-  sealBuiltInTools();
-  const { registerDelegationCompletionObligations } = await import(new URL('delegation/completion-obligations.js', runtime.url));
-  const { sealCompletionObligations } = await import(new URL('core/completion-obligation-registry.js', runtime.url));
-  registerDelegationCompletionObligations();
-  sealCompletionObligations();
+  const { bootRuntime } = await import(new URL('boot.js', runtime.url));
+  await bootRuntime();
   const { RunManager } = await import(new URL('workflows/run.js', runtime.url));
   const { acquireCiResources } = await import(new URL('ci-wait/resources.js', runtime.url));
   const { resolveHome } = await import(new URL('home/resolve.js', runtime.url));

@@ -68,8 +68,8 @@ and `createSingleRegistry`. Every process-wide registry follows the same rules:
   registry directly.
 - **Wait kinds (`workflows/run/wait-kind-registry.ts`, open contract `plugin` arm).** Core
   registers `human`, `timer`, `process`, and `subagent` (`workflows/run/wait-kinds.ts`);
-  `ci-wait/pr-wait-kind.ts` (`core` since hearsay-tools/squawk#4474) registers `pr`; `delegation/wait-kinds.ts`
-  (`feature:workers`) registers `worker` and `peer`. Each row supplies policy metadata, `cezar_wait`
+  `ci-wait/pr-wait-kind.ts` (`core` since hearsay-tools/squawk#4474) registers `pr`; `features/conversations/request-wait-kind.ts`
+  (`feature:conversations`) registers `request` (for conversation-request waits; core `workflows/run/task-wait-kind.ts` handles worker and peer task waits). Each row supplies policy metadata, `cezar_wait`
   input descriptors, registration and deduplication hooks, and a `WaitLifecycle` (`arm`, `disarm`,
   `dispose`, optional `open`, `postOpen`, `reconcile`, `rearm`). `flatWaitInputSchema()` in
   `ci-wait/tool-catalog.ts` builds lazily after the wait-kind registry seals, merging every

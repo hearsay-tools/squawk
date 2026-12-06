@@ -10,14 +10,15 @@ export const BUILT_IN_WAIT_KINDS = [
   'timer',
   'human',
   'task',
-  'request',
   'process',
   'subagent',
 ] as const;
 
+export const BUNDLED_FEATURE_WAIT_KINDS = ['request'] as const;
+
 export const LEGACY_WAIT_KINDS = ['ci', 'worker', 'peer'] as const;
 
-export const CONTRACT_WAIT_KINDS = [...BUILT_IN_WAIT_KINDS, 'plugin'] as const;
+export const CONTRACT_WAIT_KINDS = [...BUILT_IN_WAIT_KINDS, ...BUNDLED_FEATURE_WAIT_KINDS, 'plugin'] as const;
 
 export const BUILT_IN_WAIT_VIAS = [
   'squawk_wait',

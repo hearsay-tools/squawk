@@ -84,6 +84,7 @@
     "feature:archive-on-merge": ["archive-on-merge-setting.ts"],
     "feature:automations": ["features/automations/"],
     "feature:autosave": ["autosave-*"],
+    "feature:conversations": ["features/conversations/"],
     "feature:discovery": ["discovery/"],
     "feature:github": ["features/github/"],
     "feature:hosts": ["features/hosts/", "host-server-store.ts"],
@@ -104,6 +105,6 @@
     "feature:task-cli": ["task-cli/"],
     "feature:update-check": ["update-check.ts"],
     "feature:webhooks": ["features/webhooks/"],
-    "feature:workers": ["delegation/"]
+    "feature:workers": ["features/workers/"]
   }
 }

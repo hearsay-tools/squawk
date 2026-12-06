@@ -30,7 +30,7 @@ hsq worker wait <first-id> <second-id> --mode any --timeout-seconds 600
 hsq worker wait <first-id> <second-id> --mode all --timeout-seconds 600
 hsq worker cancel-wait <wait-id>
 hsq message request <recipient-run-id> 'Please check this decision' --id <message-UUID>
-hsq worker resume <worker-id> 'Correct the returned result' --id <new-message-UUID> [--model <model>] [--effort <level>]
+hsq worker resume <worker-id> 'Correct the returned result' [--model <model>] [--effort <level>]
 hsq message progress <recipient-run-id> 'Parser tests pass' --id <message-UUID>
 hsq message follow-up <recipient-run-id> 'Include empty input' --id <message-UUID> --request-id <request-UUID>
 hsq message reply <recipient-run-id> 'Checked; empty input is covered' --id <message-UUID> --request-id <request-UUID>

@@ -7,14 +7,20 @@ import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
 import {
   automationsAvailable,
+  conversationsAvailability,
+  conversationsAvailable,
   reportsAvailability,
   reportsAvailable,
   useAutomationsAvailability,
   useAutomationsAvailable,
+  useConversationsAvailability,
   useReportsAvailability,
   useWebhooksAvailability,
+  useWorkersAvailability,
   webhooksAvailability,
   webhooksAvailable,
+  workersAvailability,
+  workersAvailable,
 } from '@/lib/capabilities'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -76,6 +82,18 @@ describe.each([
     availabilityOf: webhooksAvailability,
     availableOf: webhooksAvailable,
     useAvailability: useWebhooksAvailability,
+  },
+  {
+    name: 'workers',
+    availabilityOf: workersAvailability,
+    availableOf: workersAvailable,
+    useAvailability: useWorkersAvailability,
+  },
+  {
+    name: 'conversations',
+    availabilityOf: conversationsAvailability,
+    availableOf: conversationsAvailable,
+    useAvailability: useConversationsAvailability,
   },
 ])('$name capability reader', ({ name, availabilityOf, availableOf, useAvailability }) => {
   function mount(health?: unknown) {

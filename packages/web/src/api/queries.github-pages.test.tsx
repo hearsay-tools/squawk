@@ -8,8 +8,8 @@ import type { GithubData, GithubItem } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from './query-client'
 import { useGithubCommentCounts, useGithubPages } from './queries'
 
-/** The paged GitHub list (hearsay-tools/cezarion#1183): one infinite query, a live head read,
- *  and per-page board metadata. Every request goes through `fetch`, routed here by URL. */
+/** The paged GitHub list (hearsay-tools/cezarion#1183): one infinite query and a live head read.
+ *  Every request goes through `fetch`, routed here by URL. */
 const fetchMock = vi.fn<typeof fetch>()
 const BASE = '/api/v1/p/shop/github'
 
@@ -100,26 +100,6 @@ describe('useGithubPages', () => {
     expect(githubCalls().slice(2)).toEqual([`${BASE}?limit=50`, `${BASE}?limit=50`, `${BASE}?limit=50&issuesCursor=i3&prsDone=1`])
     expect(result.current.data?.issues.map((row) => row.number)).toEqual([4, 3, 2, 1])
     expect(result.current.data?.issuesTotal).toBe(4)
-  })
-
-  it('page 2 project metadata patches only page 2', async () => {
-    const board = { id: 'P', title: 'Board', url: 'b' }
-    serve({
-      [`${BASE}?limit=50`]: () => page({ issues: [issue(3, { projectIds: [] })], issuesNextCursor: 'i2', projectsState: 'ready', projects: [board], projectsGeneration: 'g1' }),
-      [`${BASE}?limit=50&issuesCursor=i2&prsDone=1`]: () => page({ issues: [issue(1)], projectsState: 'refreshing', projectsGeneration: 'g2' }),
-      [`${BASE}/projects?generation=g2`]: () => ({ generation: 'g2', state: 'ready', projects: [board], membership: { 1: ['P'] } }),
-    })
-    const { result } = renderHook(() => useGithubPages(50), { wrapper: wrapper() })
-    await tick()
-    const first = result.current.pages.data?.pages[0]
-    await act(async () => { await result.current.pages.fetchNextPage() })
-    await tick()
-    await tick()
-    const [page1, page2] = result.current.pages.data!.pages
-    expect(page1).toBe(first)
-    expect(page2).toMatchObject({ projectsState: 'ready', issues: [{ number: 1, projectIds: ['P'] }] })
-    expect(result.current.data?.projectsState).toBe('ready')
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).not.toContain(`${BASE}/projects?generation=g1`)
   })
 })
 

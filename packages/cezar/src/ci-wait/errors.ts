@@ -3,6 +3,7 @@ import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contra
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
 import type { CiWaitErrorCode } from '@open-mercato/cezar-contract';
+import { advertisedWaitInputs, hasRegisteredWaitKind } from '../workflows/run/wait-kind-registry.ts';
 import type { z } from 'zod';
 
 /** Safe diagnostics shared by the manager and private transport. Never forward raw errors. */
@@ -77,6 +78,9 @@ const waitMessages: Partial<Record<WaitErrorCode, string>> = {
 };
 
 export function waitErrorMessage(code: WaitErrorCode): string {
+  if (code === 'denied_scope' && !hasRegisteredWaitKind('request')) {
+    return 'This run cannot wait on those tasks: wait only on workers you own (a parent with the wait permission), or on peer root tasks of this project without mixing supervised and peer ids.';
+  }
   return waitMessages[code] ?? messages[code as CiWaitErrorCode];
 }
 
@@ -204,30 +208,51 @@ export function doneInvalidInput(error?: z.ZodError): string {
 // secret, an environment value or another task's path.
 // hearsay-tools/cezarion#1233: `squawk_wait` and `squawk_cancel_wait` refusals name the first
 // failing field and its rule, never the value the agent sent.
-const WAIT_FIELD_RULES: Record<string, string> = {
-  // hearsay-tools/cezarion#1425, hearsay-tools/squawk#4808: agents using removed kinds learn the current spelling here.
-  kind: 'must be "pr", "request", "timer" or "process" (wait on tasks with task_wait, and kind "ci" was replaced by kind "pr"); ask the user with squawk_ask',
-  pr: 'must be an HTTPS pull request URL (kind "pr")',
-  until: 'must be "checks", "merge" or "merge_or_blocked" (kind "pr")',
-  wake_on_conflict: 'must be true or false (kind "pr")',
-  checks: 'must be "required" or "all" (kind "pr")',
-  timeout_seconds: 'must be an integer between 1 and 7200 (kind "pr", "process" or "request")',
-  request_ids: 'must be 1 to 32 unique ids of requests you sent (kind "request")',
-  mode: 'must be "one", "any" or "all"; "one" takes exactly one id (kind "request")',
-  seconds: `must be an integer between ${TIMER_MIN_SECONDS} and ${TIMER_MAX_SECONDS} (kind "timer")`,
-  note: 'must be a string of at most 512 characters (kind "timer" or "process")',
-  pid: 'must be an integer of at least 2: the `pid` that the job start command printed (kind "process")',
-  exit_file: 'must be a path of 1 to 4096 characters (kind "process")',
-  wait_id: 'must be a wait_id that squawk_wait or task_wait answered',
-};
-const WAIT_FIELDS = 'kind "pr" takes pr, until, wake_on_conflict, checks and timeout_seconds; kind "request" takes request_ids, mode and timeout_seconds; kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note';
+function formatQuotedKinds(kinds: readonly string[]): string {
+  const quoted = kinds.map(kind => `"${kind}"`);
+  if (quoted.length <= 1) return quoted[0] ?? '';
+  return `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}`;
+}
+
+function waitFieldRules(): Record<string, string> {
+  const hasRequest = hasRegisteredWaitKind('request');
+  const advertised = advertisedWaitInputs().map(input => input.kind);
+  const kinds = advertised.length > 0 ? advertised : (hasRequest ? ['pr', 'request', 'timer', 'process'] : ['pr', 'timer', 'process']);
+  return {
+    // hearsay-tools/cezarion#1425, hearsay-tools/squawk#4808: agents using removed kinds learn the current spelling here.
+    kind: `must be ${formatQuotedKinds(kinds)} (wait on tasks with task_wait, and kind "ci" was replaced by kind "pr"); ask the user with squawk_ask`,
+    pr: 'must be an HTTPS pull request URL (kind "pr")',
+    until: 'must be "checks", "merge" or "merge_or_blocked" (kind "pr")',
+    wake_on_conflict: 'must be true or false (kind "pr")',
+    checks: 'must be "required" or "all" (kind "pr")',
+    timeout_seconds: hasRequest
+      ? 'must be an integer between 1 and 7200 (kind "pr", "process" or "request")'
+      : 'must be an integer between 1 and 7200 (kind "pr" or "process")',
+    ...(hasRequest ? {
+      request_ids: 'must be 1 to 32 unique ids of requests you sent (kind "request")',
+      mode: 'must be "one", "any" or "all"; "one" takes exactly one id (kind "request")',
+    } : {}),
+    seconds: `must be an integer between ${TIMER_MIN_SECONDS} and ${TIMER_MAX_SECONDS} (kind "timer")`,
+    note: 'must be a string of at most 512 characters (kind "timer" or "process")',
+    pid: 'must be an integer of at least 2: the `pid` that the job start command printed (kind "process")',
+    exit_file: 'must be a path of 1 to 4096 characters (kind "process")',
+    wait_id: 'must be a wait_id that squawk_wait or task_wait answered',
+  };
+}
+
+function waitFieldsSummary(): string {
+  const requestPart = hasRegisteredWaitKind('request') ? 'kind "request" takes request_ids, mode and timeout_seconds; ' : '';
+  return `kind "pr" takes pr, until, wake_on_conflict, checks and timeout_seconds; ${requestPart}kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
+}
 
 export function waitInvalidInput(error?: z.ZodError): string {
+  const rules = waitFieldRules();
+  const fields = waitFieldsSummary();
   const issue = error?.issues[0];
-  if (issue?.code === 'unrecognized_keys') return `Unknown field ${issue.keys.map(key => JSON.stringify(key.slice(0, 64))).join(', ')}: ${WAIT_FIELDS}.`;
-  const field = error?.issues.map(entry => entry.path[0]).find((key): key is string => typeof key === 'string' && key in WAIT_FIELD_RULES);
-  if (field) return `\`${field}\` ${WAIT_FIELD_RULES[field]}.`;
-  return `The arguments must be a JSON object: ${WAIT_FIELDS}.`;
+  if (issue?.code === 'unrecognized_keys') return `Unknown field ${issue.keys.map(key => JSON.stringify(key.slice(0, 64))).join(', ')}: ${fields}.`;
+  const field = error?.issues.map(entry => entry.path[0]).find((key): key is string => typeof key === 'string' && key in rules);
+  if (field) return `\`${field}\` ${rules[field]}.`;
+  return `The arguments must be a JSON object: ${fields}.`;
 }
 
 /** A safe refusal shared by tool and delegation transports. */

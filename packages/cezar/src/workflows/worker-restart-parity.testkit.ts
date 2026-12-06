@@ -1,4 +1,4 @@
-import { ABSENT_PROCESS_PID } from '../delegation/process-enumeration.testkit.ts';
+import { ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -11,8 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parityRunners } from '../core/parity-classes.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
-import { DelegationService } from '../delegation/service.ts';
-import { groupHolder, orphanedGroupHolder, nonDumpableHolder, readableHolder } from '../delegation/non-dumpable.testkit.ts';
+import { TaskSessionClient } from '../server/task-session-client.testkit.ts';
+import { groupHolder, orphanedGroupHolder, nonDumpableHolder, readableHolder } from '../task-scope/non-dumpable.testkit.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { processStartToken } from '../core/process-stat.ts';
 import * as worktreeLock from '../git-worktree-lock.ts';
@@ -205,7 +205,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       const unreadable = await nonDumpableHolder(scratch);
       setRunStatus(store, w.id, RUN_STATUS.waiting); store.persistence.flush(); reopenRuntime();
       store.taskExecutions.scopes.spawnScope(w.id).started(owned.pid);
-      const service = new DelegationService(workerCleanups({ terminationTimeoutMs: 4_000 })); const detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
+      const service = new TaskSessionClient(workerCleanups({ terminationTimeoutMs: 4_000 })); const detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       try {
         expect(store.workerExecutions.scopes.empty(w.id)).toBe(false);
         expect(await service.destroyForHuman('project', w.id)).toMatchObject({ state: 'complete', remaining: [] });
@@ -255,7 +255,7 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
     setRunStatus(store, w.id, RUN_STATUS.waiting); store.persistence.flush(); reopenRuntime();
     const credentials = new CredentialRegistry();
     const caller = credentials.authenticate(credentials.issue('project', p.id, 'test'))!;
-    let service = new DelegationService(workerCleanups()); let detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
+    let service = new TaskSessionClient(workerCleanups()); let detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
     try {
       const partial = await service.collect(caller, { workerId: w.id });
       expect(partial).toMatchObject({ settled: false });
@@ -267,7 +267,7 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
         processes: [...ledger.processes, { pid: ambient.pid, startToken: `${boot}:1` }] }));
       detach(); manager.dispose(); store.persistence.flush(); reopenRuntime(); await manager.recover();
       // An explicit destroy waits its own bounded time for the lock; 1 s here, so the hang guard below stays far off.
-      service = new DelegationService(workerCleanups({ manualLockWaitMs: 1_000 })); detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
+      service = new TaskSessionClient(workerCleanups({ manualLockWaitMs: 1_000 })); detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       // Exit proof, not abandonment: the generation completes and nothing cancels the task.
       expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation });
       expect(store.workerExecutions.readWorkerExecution(w.id)?.abandoned).toBeUndefined();

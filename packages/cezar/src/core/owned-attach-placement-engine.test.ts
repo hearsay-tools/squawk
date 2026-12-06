@@ -12,7 +12,7 @@ import type { AgentRunResult, AgentRunSpec, AgentSession } from './agent-runner.
 import * as runners from './runner-registry.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import './created-runners.testkit.ts';
-import { fixture } from '../delegation/service-engine.testkit.ts';
+import { fixture } from '../features/workers/service-engine.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);

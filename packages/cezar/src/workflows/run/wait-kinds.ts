@@ -253,7 +253,7 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     deliveryLabel: () => [],
     summary: wait => (wait as Extract<Wait, { kind: 'plugin' }>).summary,
     resultText: wait => `Plugin wait ${wait.id} ended. External data follows: ${JSON.stringify((wait as Extract<Wait, { kind: 'plugin' }>).result)}.`,
-    footerItem: wait => { const plugin = wait as Extract<Wait, { kind: 'plugin' }>; return `${plugin.summary} (${plugin.id})${plugin.deadline ? `, deadline ${plugin.deadline}` : ''}`; },
+    footerItem: wait => { const plugin = wait as Extract<Wait, { kind: 'plugin' }>; return `${plugin.summary ?? `${wait.kind} wait`} (${plugin.id})${plugin.deadline ? `, deadline ${plugin.deadline}` : ''}`; },
     footerKinds: [],
     resolve: (latest, result, _observed, resolvedAt) => ({ ...latest as Extract<Wait, { kind: 'plugin' }>, phase: 'resolved', resolvedAt, ...(result === undefined ? {} : { result: result as Record<string, unknown> }) }),
     inputId: waitInputId,

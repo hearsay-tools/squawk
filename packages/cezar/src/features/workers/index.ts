@@ -1,0 +1,32 @@
+/**
+ * The bundled workers feature (spec 2026-12-03-task-actors Decision 4):
+ * - task-spawn gate (`workers:spawn`, with worker workspace planner/context/port)
+ * - session `task_start` tool
+ * - thin `hsq worker` CLI over `/runs*`
+ * - `workers` capability (for cockpit gating)
+ * - `workers` launch prompt part (`order: 20`)
+ *
+ * Registers solely through `SquawkPluginApi`; nothing outside this folder imports it.
+ */
+import type { CliCommandDefinition, SquawkPluginApi } from '../../plugin/index.ts';
+import { sessionTaskStartAgentTool } from '../../task-cli/task-tools.ts';
+import { workersLaunchPart } from './launch-part.ts';
+import { workersCapability, workersTaskSpawnGate } from './task-spawn.ts';
+
+/** `hsq worker`: thin CLI over the task API (`/runs*`). */
+export const workerCliCommand: CliCommandDefinition = {
+  name: 'worker',
+  usage: ["  cez worker                manage owned workers (see: worker --help)"],
+  parseMode: 'subcommand',
+  homeMode: 'none',
+  runtimeMode: argv => argv.length === 0 || argv.some(arg => arg === '--help' || arg === '-h') || argv[0] === 'help' || argv[0] === 'spawn',
+  load: async () => (await import('./cli.ts')).runWorkerCommand,
+};
+
+export default function setup(api: SquawkPluginApi): void {
+  api.registerCliCommand(workerCliCommand);
+  api.registerTaskSpawnGate(workersTaskSpawnGate);
+  api.registerAgentTool(sessionTaskStartAgentTool);
+  api.registerCapability(workersCapability);
+  api.registerLaunchPart(workersLaunchPart);
+}

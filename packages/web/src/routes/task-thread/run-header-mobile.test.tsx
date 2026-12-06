@@ -11,7 +11,7 @@ import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
-import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 
 import { RunHeader, type RunTab } from './run-header'
 import { SessionHeaderPortal } from './session-header'
@@ -193,6 +193,7 @@ describe('pushed task screen top bar', () => {
   })
 
   it('swaps the sheet to the task settings and back (hearsay-tools/squawk#4962)', async () => {
+    seedHealthCapabilities(queryClientFor('/tasks/r1'), BUNDLED_FEATURE_CAPABILITIES)
     renderScreen()
     const menu = openMenu()
     const row = menu.getByRole('menuitem', { name: 'Task settings' })

@@ -1,7 +1,7 @@
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
-import { fixture } from '../../delegation/service.testkit.ts';
+import { fixture } from '../../features/workers/service.testkit.ts';
 import { selectDelegationExecutionSettings } from './execution-settings.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';

@@ -1,8 +1,10 @@
 import '../features/automations/boot.testkit.ts';
+import '../features/conversations/boot.testkit.ts';
 import '../features/hosts/cli-command.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
 import '../features/mcp/cli-command.testkit.ts';
 import '../features/webhooks/boot.testkit.ts';
+import '../features/workers/boot.testkit.ts';
 import '../cli-boot.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { Home } from '../home/home.ts';
@@ -22,8 +24,9 @@ import { AutomationStore } from '../features/automations/store.ts';
 import { AutomationCoordinator } from '../features/automations/coordinator.ts';
 import { rebaselineIdleAutomations } from '../features/automations/task-template.ts';
 import { publishArtifact } from '../task-files/artifact-kind.ts';
-import { CredentialRegistry } from '../core/session-credentials.ts';
-import { createDelegationRoutes } from '../delegation/routes.ts';
+import { Hono } from 'hono';
+import { CoreSessionController, type TaskActorRouteEnv } from '../core/session-controller.ts';
+import { withProjectAdmission } from './cockpit-ownership.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { ProjectAutomationScheduler, WorkspaceAutomationScheduler } from '../features/automations/scheduler.ts';
 import type { GithubAutomationDefinition } from '../features/automations/types.ts';
@@ -732,10 +735,21 @@ describe('admission sweep', () => {
       'finite run-event read': async () => { const result = await finiteRead(); return result?.type === 'error' && result.status === 409; },
       'automation store lookup': async () => { return automations.store(coldId!, cold.root) === undefined; },
       'delegation listener': async () => {
-        const service = { projectDataDir: () => cold.dataDir, list: vi.fn(async () => ({ workers: [] })) };
-        const credentials = new CredentialRegistry();
-        const response = await createDelegationRoutes(service as never, credentials).request('/list', { headers: { host: '127.0.0.1', authorization: `Bearer ${credentials.issue(coldId!, randomUUID(), 'g')}` } });
-        return response.status === 409 && service.list.mock.calls.length === 0;
+        const controller = await CoreSessionController.start({ withAdmission: withProjectAdmission });
+        try {
+          const runHandler = vi.fn();
+          controller.mountTaskRoutes(() => {
+            const router = new Hono<TaskActorRouteEnv>();
+            router.get('/runs', c => { runHandler(); return c.json([]); });
+            return router;
+          });
+          controller.attachProject({ home: testHome(), id: coldId!, root: cold.root, dataDir: cold.dataDir, store: {} as never, manager: { setLaunchSession: () => () => {} } as never });
+          const token = controller.credentials.issue(coldId!, randomUUID(), 'g');
+          const response = await fetch(`${controller.origin}/api/v1/runs`, { headers: { authorization: `Bearer ${token}` } });
+          return response.status === 409 && runHandler.mock.calls.length === 0;
+        } finally {
+          await controller.close();
+        }
       },
       'archive-on-merge tick': async () => {
         const enabled = vi.fn(async () => true);

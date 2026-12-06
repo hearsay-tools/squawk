@@ -1,6 +1,7 @@
 import { Fragment, useId } from 'react'
 
 import { Switch } from '@/components/ui/switch'
+import type { FeatureAvailability } from '@/lib/capabilities'
 import './completion-controls.css'
 
 export interface TaskAccessPatch {
@@ -24,7 +25,16 @@ const ROWS = [
 ] as const
 
 /** The per-task Squawk access switches (hearsay-tools/cezarion#2784). Both default on. */
-export function TaskAccessControls({ allowWorkers, allowMessaging, onChange, disabled = false, embedded = false, describedBy }: {
+export function TaskAccessControls({
+  allowWorkers,
+  allowMessaging,
+  onChange,
+  disabled = false,
+  embedded = false,
+  describedBy,
+  workers = 'available',
+  conversations = 'available',
+}: {
   allowWorkers: boolean
   allowMessaging: boolean
   onChange: (patch: TaskAccessPatch) => void
@@ -33,13 +43,19 @@ export function TaskAccessControls({ allowWorkers, allowMessaging, onChange, dis
   embedded?: boolean
   /** The id of a note that applies to both switches; each switch names it after its own help. */
   describedBy?: string | undefined
+  /** `capabilities.workers` reading: hidden unless `'available'` so an absent switch never flashes. */
+  workers?: FeatureAvailability
+  /** `capabilities.conversations` reading: hidden unless `'available'` so an absent switch never flashes. */
+  conversations?: FeatureAvailability
 }) {
   const id = useId()
+  const visibleRows = ROWS.filter((row) => (row.key === 'allowWorkers' ? workers : conversations) === 'available')
+  if (visibleRows.length === 0) return null
   const values = { allowWorkers, allowMessaging }
   return (
     <fieldset data-slot="task-access-controls" data-embedded={embedded || undefined} className="grid min-w-0 gap-3">
       <legend className={embedded ? 'sr-only' : 'text-sm font-medium [margin-block-end:0.5rem]'}>Task access</legend>
-      {ROWS.map((row) => (
+      {visibleRows.map((row) => (
         <Fragment key={row.key}>
           <label htmlFor={`${id}-${row.slot}`} data-slot={`task-access-${row.slot}`}
             className="completion-control flex min-h-tap min-w-0 items-center justify-between gap-3 rounded-md text-sm">

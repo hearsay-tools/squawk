@@ -13,7 +13,7 @@ import type {
   TaskWaitHttpResponse,
   TaskWaitRelation,
 } from '@open-mercato/cezar-contract';
-import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
+import { hasTaskDeadline, peerWaitView } from '@open-mercato/cezar-contract/waits';
 import {
   ownsDirectory,
   type WorkerDestroyResult,
@@ -28,11 +28,14 @@ import {
   workerResultToStoredTaskResult,
   type TaskResultQuery,
 } from '@open-mercato/cezar-contract/task-result';
+import { readAgentModelSettings } from '../agent-config/models.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
+import { catalogModelChecker, type HostDiscovery } from '../discovery/choices.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskAnswer,
+  authorizeTaskCancelWait,
   authorizeTaskContinue,
   authorizeTaskList,
   authorizeTaskOperation,
@@ -40,11 +43,8 @@ import {
   authorizeTaskWait,
   denyTaskScope,
 } from '../core/task-actor-policy.ts';
-import { revalidateRetainedWorkerResult } from '../delegation/results.ts';
-import { FRESH_SESSION_NOTICE, freshWorkerSession } from '../delegation/service.ts';
-import { workspaceKindOf } from '../delegation/workspace-kinds.ts';
 import type { Home } from '../home/home.ts';
-import { workerObservation } from '../runs/delegation-state.ts';
+import { FRESH_SESSION_NOTICE, freshWorkerSession, workerObservation } from '../runs/delegation-state.ts';
 import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
@@ -52,6 +52,7 @@ import {
   buildWorkerTaskResult,
   finalTaskMessage,
   readPublicTaskResult,
+  revalidateRetainedWorkerResult,
   taskExecutionRevision,
 } from '../runs/task-result-builder.ts';
 import {
@@ -62,12 +63,13 @@ import {
   supervisorIdOf,
 } from '../runs/task-rights.ts';
 import { summaryPage } from '../runs/task-summary.ts';
+import { prepareWorkerResume } from '../runs/worker-resume.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
-import { identicalTaskWait } from '../workflows/run/wait-kinds.ts';
+import { identicalTaskWait, WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { SHARED_NO_DIFF } from '../workspaces/shared-workspace-core.ts';
-import { verifyOwnedWorkspace } from '../workspaces/workspace.ts';
+import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { collectChanges, type ChangesPayload } from './git-changes.ts';
 import type { ProjectContext } from './project-context.ts';
 import { evaluateTaskWaitSnapshot, holdTaskWait } from './task-wait.ts';
@@ -95,6 +97,39 @@ function scopedRunsForActor(project: ProjectContext, caller: Caller): RunRecord[
     runs.push(target);
   }
   return runs;
+}
+
+function compactTaskActorDelegation(delegation: RunRecord['delegation']): RunRecord['delegation'] {
+  if (!delegation) return undefined;
+  if (delegation.role === 'worker') {
+    const { context: _context, wait: _wait, lastWait: _lastWait, ...slim } = delegation;
+    return slim;
+  }
+  if (delegation.role === 'root') {
+    return { role: 'root', permissions: delegation.permissions, receipts: [] };
+  }
+  return delegation;
+}
+
+/** Bounded `ApiRun` projection for compact task-actor listings (`GET /runs?compact=1`). */
+export function compactTaskActorRun(run: RunRecord): ApiRun {
+  const delegation = compactTaskActorDelegation(run.delegation);
+  return {
+    id: run.id,
+    title: run.title.slice(0, 240),
+    workflow: run.workflow,
+    task: '',
+    status: run.status,
+    createdAt: run.createdAt,
+    tokensUsed: run.tokensUsed,
+    archived: run.archived,
+    steps: [],
+    ...(delegation ? { delegation } : {}),
+    ...(run.supervisorRunId ? { supervisorRunId: run.supervisorRunId } : {}),
+    ...(run.executionRevision !== undefined ? { executionRevision: run.executionRevision } : {}),
+    ...(run.workspace ? { workspace: run.workspace } : {}),
+    ...(run.destroyRetry ? { destroyRetry: run.destroyRetry } : {}),
+  };
 }
 
 export function listTaskActorRuns(
@@ -326,30 +361,33 @@ export async function readTaskSummaryPage(
   };
 }
 
-export async function getTaskActorDiff(project: ProjectContext, caller: Caller, id: string): Promise<string> {
-  const actorRun = project.store.getRun(caller.runId);
-  const target = project.store.getRun(id);
-  authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
-  const diff = await workspaceKindOf(target!).readDiff(project.root, target!);
-  return diff.diff;
-}
-
-export async function getTaskActorChanges(project: ProjectContext, caller: Caller, id: string): Promise<ChangesPayload> {
+function authorizeOwnedWorkerDiff(project: ProjectContext, caller: Caller, id: string): RunRecord {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
   if (target!.delegation?.role !== 'worker' || !ownsDirectory(target!.delegation.workspace)) {
     throw new DelegationPolicyError('unavailable_diff', SHARED_NO_DIFF);
   }
+  return target!;
+}
+
+export async function getTaskActorDiff(project: ProjectContext, caller: Caller, id: string): Promise<string> {
+  const target = authorizeOwnedWorkerDiff(project, caller, id);
+  const diff = await readOwnedDiff(project.root, target);
+  return diff.diff;
+}
+
+export async function getTaskActorChanges(project: ProjectContext, caller: Caller, id: string): Promise<ChangesPayload> {
+  const target = authorizeOwnedWorkerDiff(project, caller, id);
   let workspace;
   try {
-    workspace = await verifyOwnedWorkspace(project.root, target!);
+    workspace = await verifyOwnedWorkspace(project.root, target);
   } catch {
     throw new DelegationPolicyError('unavailable_diff', 'Owned worker diff unavailable: resource missing, unverified or unreadable');
   }
   const result = await collectChanges(workspace.path, workspace.baselineSha, {
     taskBranch: workspace.branch,
-    runStartedAt: target!.startedAt,
+    runStartedAt: target.startedAt,
     beforeLiveIndex: () => 'private diff index unavailable',
   });
   if (!result.ok) {
@@ -358,20 +396,20 @@ export async function getTaskActorChanges(project: ProjectContext, caller: Calle
   return result.changes;
 }
 
-export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: string): { cancelled: true } {
+export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: string): { cancelled: true; state: 'stopping' | 'terminated' } {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'stop');
   assertTaskWriteAllowed(project, id);
-  project.manager.requestWorkerStop(id);
-  return { cancelled: true };
+  const result = project.manager.requestWorkerStop(id);
+  return { cancelled: true, state: result.state };
 }
 
 export function sendTaskActorMessage(
   project: ProjectContext,
   caller: Caller,
   id: string,
-  body: { text: string; images?: readonly unknown[] | undefined; askSeq?: number | undefined },
+  body: { text: string; images?: readonly unknown[] | undefined; askSeq?: number | undefined; answerInputId?: string | undefined },
 ): { status: 200; body: MessageResponse } | { status: 409; body: { code: 'stale_question'; error: string } } {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
@@ -388,6 +426,7 @@ export function sendTaskActorMessage(
       text: body.text,
       source: 'parent',
       askSeq: body.askSeq,
+      ...(body.answerInputId === undefined ? {} : { answerInputId: body.answerInputId }),
     });
     if (!result.ok) {
       if (result.code === 'stale_question') return { status: 409, body: { code: 'stale_question', error: result.error } };
@@ -409,7 +448,7 @@ export function sendTaskActorMessage(
   return { status: 200, body: state === 'delivered' ? { delivered: true } : { deferred: true } };
 }
 
-export function continueTaskActorRun(
+export async function continueTaskActorRun(
   project: ProjectContext,
   caller: Caller,
   id: string,
@@ -421,21 +460,36 @@ export function continueTaskActorRun(
     effort?: string | undefined;
   },
   home: Home,
-): { continued: true } {
-  const actorRun = project.store.getRun(caller.runId);
-  const target = project.store.getRun(id);
-  authorizeTaskContinue(caller, actorRun, target, project.id, runId => project.store.getRun(runId));
-  assertTaskWriteAllowed(project, id);
-  if (body.runner !== undefined) {
-    throw new DelegationPolicyError('invalid_input', 'Task actors cannot change the runner on continue');
-  }
-  if (body.text && project.store.redaction.containsSessionSecret(body.text)) {
-    throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
-  }
-  if (agentModelsLocked(project.root, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
-    throw new DelegationPolicyError('incompatible_state', AGENT_MODELS_LOCKED_ERROR);
-  }
-  const needsFreshSession = freshWorkerSession(target!);
+  discovery?: HostDiscovery | undefined,
+): Promise<{ continued: true }> {
+  const checkAuth = (): RunRecord => {
+    const actorRun = project.store.getRun(caller.runId);
+    const target = project.store.getRun(id);
+    authorizeTaskContinue(caller, actorRun, target, project.id, runId => project.store.getRun(runId));
+    assertTaskWriteAllowed(project, id);
+    if (body.runner !== undefined) {
+      throw new DelegationPolicyError('invalid_input', 'Task actors cannot change the runner on continue');
+    }
+    if (body.text && project.store.redaction.containsSessionSecret(body.text)) {
+      throw new DelegationPolicyError('invalid_input', 'Credentials cannot be included in delegated input');
+    }
+    if (agentModelsLocked(project.root, process.env, home) && (body.model?.trim() || body.effort?.trim())) {
+      throw new DelegationPolicyError('incompatible_state', AGENT_MODELS_LOCKED_ERROR);
+    }
+    return target!;
+  };
+  const requestedModel = body.model?.trim();
+  const prepared = await prepareWorkerResume({
+    store: project.store,
+    root: project.root,
+    home,
+    requestedModel: requestedModel || undefined,
+    checkAuth,
+    readConfiguredProvider: (runner, root, env) => readAgentModelSettings(runner, root, env).then(s => s.provider),
+    checkCatalogModel: catalogModelChecker(discovery),
+  });
+  const target = prepared.target!;
+  const needsFreshSession = freshWorkerSession(target);
   const text = needsFreshSession
     ? (body.text ? `${FRESH_SESSION_NOTICE}\n${body.text}` : FRESH_SESSION_NOTICE)
     : body.text;
@@ -444,7 +498,7 @@ export function continueTaskActorRun(
     {
       text,
       images: body.images?.map(toPastedContent),
-      model: body.model,
+      model: prepared.model ?? body.model,
       effort: body.effort,
       ...(needsFreshSession ? { freshSession: true as const } : {}),
     },
@@ -509,6 +563,12 @@ export async function waitTaskActorRuns(
     return { actorRun, scope };
   };
   const { actorRun, scope } = resolveScope();
+  // Settle any supervised worker whose process exited after recovery before evaluating or holding.
+  if (scope.relation === 'supervised') {
+    for (const id of body.ids) {
+      if (!project.store.claims.writeRefusal(id)) project.manager.settleOrphanedWorkerExecution(id);
+    }
+  }
   const isActive = (id: string) => project.manager.isActive(id);
   const effectiveRequest = { ...body, for: scope.for };
   const existing = identicalTaskWait(actorRun?.waits ?? [], {
@@ -536,6 +596,23 @@ export async function waitTaskActorRuns(
   }
   const { actorRun: currentActor, scope: currentScope } = resolveScope();
   return parkTaskActorWait(project, caller.runId, currentActor, body, currentScope, held.response.runs);
+}
+
+/** Cancel a task actor's supervised or peer task wait (`POST /runs/cancel-wait`). */
+export function cancelTaskActorWait(
+  project: Pick<ProjectContext, 'id' | 'store'> & { manager: Pick<ProjectContext['manager'], 'cancelPeerWait' | 'cancelWorkerWait'> },
+  caller: Caller,
+  waitId: string,
+) {
+  const sender = project.store.getRun(caller.runId);
+  authorizeTaskCancelWait(caller, sender, project.id);
+  const entries = [...sender?.waits ?? [], ...sender?.lastWaits ?? []];
+  const ownTaskWait = (WAIT_KINDS.task?.select(entries) ?? []).find(entry => entry.id === waitId);
+  if (!ownTaskWait) denyTaskScope();
+  if (ownTaskWait.relation === 'peer') {
+    return { wait: peerWaitView(project.manager.cancelPeerWait(caller.runId, waitId)) };
+  }
+  return { wait: project.manager.cancelWorkerWait(caller.runId, waitId) };
 }
 
 export async function removeTaskActorRun(

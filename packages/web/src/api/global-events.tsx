@@ -1,6 +1,6 @@
 import { projectAddress } from './run-address'
 import { LiveWorkspaceSource } from './live-workspace-source'
-import { onLiveReconcile } from './live-coordinator'
+import { onLiveReconcile, onLiveResync } from './live-coordinator'
 import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 
@@ -875,6 +875,12 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
       if (document.visibilityState !== 'visible') return
       // The coordinator authenticates and reconciles on restore. Only flush local
       // queued patches here; a second invalidation would cancel its recovery reads.
+      catchUp()
+    }
+
+    /** Flush local queued patches, and reopen a stream the browser gave up on. True when it
+     *  reopened one: that stream's `open` reconciles. */
+    const catchUp = (): boolean => {
       runListBatcher.flush()
       indexSync.flush()
       hostsSync?.flush()
@@ -883,7 +889,9 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         clearTimeout(reopenTimer)
         reopenTimer = undefined
         connect()
+        return true
       }
+      return false
     }
 
     const onPageHide = (): void => {
@@ -896,6 +904,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
 
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('pagehide', onPageHide)
+    const stopResync = onLiveResync(catchUp)
     const stopReconcile = onLiveReconcile((signal, periodic) => {
       runListBatcher.flush()
       return reconcile(queryClient, signal, periodic)
@@ -903,6 +912,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
     connect()
 
     return () => {
+      stopResync()
       stopReconcile()
       disposed = true
       setWorkspaceLive(false)

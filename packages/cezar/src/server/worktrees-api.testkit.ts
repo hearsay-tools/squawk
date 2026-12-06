@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { onTestFinished } from 'vitest';
 import { autosaveCleanupBlocker } from '../autosave-cleanup.ts';
-import { scopeFixtureProcesses } from '../delegation/process-scope.testkit.ts';
+import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';

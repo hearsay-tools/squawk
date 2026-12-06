@@ -70,7 +70,6 @@ function openProject(driverFactory: GithubDriverFactory, { repoRoot, remote }: {
     discoverRepository: signal => driver.discoverRepository(signal),
     resolveRepository: signal => driver.resolveRepository(signal),
     list: options => driver.list(options),
-    projects: generation => driver.projects(generation),
     item: (kind, number, options) => driver.item(kind, number, options),
     commentCounts: (kind, numbers, options) => driver.commentCounts(kind, numbers, options),
     checks: numbers => driver.checks(numbers),

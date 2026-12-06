@@ -1,3 +1,4 @@
+import '../features/conversations/activity-requests.testkit.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivitySnapshot } from '@open-mercato/cezar-contract';
 import { ACTIVITY_RATE_SECONDS } from '@open-mercato/cezar-contract/activity';

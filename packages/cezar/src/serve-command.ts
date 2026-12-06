@@ -5,7 +5,6 @@ import { npmPackageIdentity, scopedNpxCommand } from './home/identity.ts';
 import { once } from 'node:events';
 import { createHostDiscovery } from './discovery/catalog.ts';
 import { CoreSessionController } from './core/session-controller.ts';
-import { DelegationController } from './delegation/provision.ts';
 import type { TaskCleanupFactory } from './workspaces/task-cleanup.ts';
 import { ProviderAuthService } from './core/provider-auth.ts';
 import { detectEnvironment } from './core/backend-detect.ts';
@@ -49,7 +48,7 @@ function restartCommand(pkgName: string): string {
 
 export const defaultServeDeps = {
   CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, previewToolEnabled, PreviewHost,
-  cockpitOriginFor, ToolActivityTracker, RunManager, createRunner, sweepMergedBranches, CoreSessionController, DelegationController,
+  cockpitOriginFor, ToolActivityTracker, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
   waitForHealth, openUrl, claimHostServerStart, markHostServerRunning, ownProcessStartToken, process, console,
@@ -251,12 +250,11 @@ async function bootServe(
   const discovery = deps.createHostDiscovery(repoRoot ?? deps.process.cwd(), providerAuth, home);
   const sessionController = await deps.CoreSessionController.start({
     cleanup: deps.workerCleanup,
+    discovery,
     withAdmission: (dataDir, operation, onRefused) => withProjectAdmission(dataDir, operation, onRefused),
     buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup)),
   });
   parts.sessionController = sessionController;
-  const delegation = await deps.DelegationController.start(deps.workerCleanup, sessionController);
-  parts.delegation = delegation;
   if (repoRoot !== undefined && bootProject) {
     const projectId = bootProjectId ?? 'default';
     sessionController.attachProject({
@@ -267,9 +265,7 @@ async function bootServe(
       manager: bootProject.manager,
       home,
     });
-    delegation.attachProject({ id: projectId, root: repoRoot, store: bootProject.store, manager: bootProject.manager, home });
   }
-  delegation.service.setDiscovery(discovery);
   const workspaceEvents = new deps.WorkspaceEventBus();
   const providerRuntimeAuth = new deps.ProviderRuntimeAuthObserver(providerAuth, (status) => {
     workspaceEvents.emit('provider-status', status);
@@ -283,7 +279,7 @@ async function bootServe(
     await deps.reconcileServeWorktrees(repoRoot, repo, bootProject.store, bootProject.manager, previewHost, undefined, home);
     // A stopping boot starts no agent and serves nothing: the stop closes what boot built so far.
     if (stop.stopping) return;
-    await deps.recoverServeProject(bootProject.store, bootProject.manager, providerRuntimeAuth, delegation, bootProjectId, undefined, sessionController);
+    await deps.recoverServeProject(bootProject.store, bootProject.manager, providerRuntimeAuth, sessionController, bootProjectId);
   }
   if (stop.stopping) return;
 
@@ -305,7 +301,6 @@ async function bootServe(
     createRunner: deps.createRunner,
     createManager: (store, root, options) => new deps.RunManager(store, root, { ...options, skillCatalog, acquireCiResources }),
     ownership,
-    delegation,
     sessionController,
     ...(repoRoot !== undefined && bootProject
       ? { repoRoot, store: bootProject.store, manager: bootProject.manager, bootProjectId }

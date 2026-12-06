@@ -6,7 +6,6 @@
  * system prompt byte for byte.
  */
 import { coreSessionCredentialLaunchPart } from './core/session-credential-launch-part.ts';
-import { delegationInstructionsLaunchPart } from './delegation/provision.ts';
 import { artifactInstructions, provisionArtifactDirectory } from './task-files/lifecycle.ts';
 import { productEnvEntries } from './core/product-env.ts';
 import { registerLaunchPart, sealLaunchParts, type LaunchPartDefinition } from './core/launch-registry.ts';
@@ -25,7 +24,6 @@ export const artifactsLaunchPart: LaunchPartDefinition = {
 
 export const BUILT_IN_LAUNCH_PARTS: readonly LaunchPartDefinition[] = [
   coreSessionCredentialLaunchPart,
-  delegationInstructionsLaunchPart,
   artifactsLaunchPart,
 ];
 

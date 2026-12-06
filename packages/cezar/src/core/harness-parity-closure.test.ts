@@ -12,8 +12,8 @@ import { HARNESS_PARITY_ROWS_FILE } from './harness-parity-rows.testkit.ts';
  */
 const src = join(import.meta.dirname, '..');
 const WORKFLOW_ENGINE = ['workflows/run.ts', 'workspaces/workspace.ts', 'workflows/fixture-manager.testkit.ts'];
-const ENGINE = ['workflows/run.ts', 'delegation/provision.ts', 'workspaces/workspace.ts', 'workflows/fixture-manager.testkit.ts'];
-const FEATURE_CATALOGS = ['preview/tool-catalog.ts', 'features/automations/tool-catalog.ts', 'delegation/service.ts'];
+const ENGINE = ['workflows/run.ts', 'core/session-controller.ts', 'workspaces/workspace.ts', 'workflows/fixture-manager.testkit.ts'];
+const FEATURE_CATALOGS = ['preview/tool-catalog.ts', 'features/automations/tool-catalog.ts', 'features/conversations/service.ts'];
 
 function filesIn(entry: string, targets: readonly string[]): string[] {
   const closure = importClosure(join(src, entry)).map(path => relative(src, path));

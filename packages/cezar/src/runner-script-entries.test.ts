@@ -42,6 +42,7 @@ describe('runner registry boot in process entries', async () => {
 
   it('boots the benchmarks through prepareBenchmarkRuntime(), which loads the runners before it seals them', () => {
     const entry = processEntries(repoRoot).find(({ path }) => path === BENCHMARK_RUNTIME)!;
-    expect(loadsThenSeals({ entry, calls: startupCalls(readFileSync(join(repoRoot, entry.path), 'utf8'), ['prepareBenchmarkRuntime']) })).toBe(true);
+    const calls = startupCalls(readFileSync(join(repoRoot, entry.path), 'utf8'), ['prepareBenchmarkRuntime']);
+    expect(sharedBoot({ entry, closure: new Set(), calls }) === 'boot' || loadsThenSeals({ entry, calls })).toBe(true);
   });
 });

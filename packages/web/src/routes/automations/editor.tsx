@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 import { Link } from '@/lib/project-router'
 import { useRunnerAvailability } from '@/api/agent-accounts'
 import { modelsForRunner } from '../new-task-form'
@@ -181,6 +182,8 @@ function ExecutionFields({ draft, patch, saving, automation }: {
   saving: boolean
   automation?: AutomationDefinition | undefined
 }) {
+  const workers = useWorkersAvailability()
+  const conversations = useConversationsAvailability()
   const isSchedule = draft.kind === 'schedule'
   const enableLabel = automation ? 'Enabled' : 'Enable after saving'
   const enableHelp = isSchedule && draft.schedule.type === 'once'
@@ -193,7 +196,7 @@ function ExecutionFields({ draft, patch, saving, automation }: {
       <div data-embedded="" className="grid min-w-0">
         <ToggleRow label="Autonomous" help="Runs without waiting for answers." checked={draft.autonomous} onChange={(autonomous) => patch({ autonomous })} />
         <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={patch} disabled={saving} />
-        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={patch} disabled={saving} />
+        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={patch} disabled={saving} workers={workers} conversations={conversations} />
         <ToggleRow label={enableLabel} help={enableHelp} checked={draft.enabled} onChange={(enabled) => patch({ enabled })} />
       </div>
       {automation ? <p className="text-xs break-words text-muted-foreground">These settings apply to future tasks. Existing tasks keep their settings.</p> : null}

@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';

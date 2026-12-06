@@ -19,7 +19,7 @@ on:
       - 'packages/cezar/src/features/jobs/**'
       - 'packages/cezar/src/workflows/grouped-command.ts'
       - 'packages/cezar/src/workflows/run/task-orphans.ts'
-      - 'packages/cezar/src/delegation/worker-cleanup.ts'
+      - 'packages/cezar/src/workspaces/task-cleanup.ts'
       - '.github/workflows/worker-scope-native.yml'
   workflow_dispatch: {}
 permissions:
@@ -63,7 +63,7 @@ jobs:
           NO_COLOR=1 FORCE_COLOR=0 npx vitest run --reporter=verbose src/core/session-process.test.ts src/features/jobs/job.test.ts src/core/runner-shutdown-process-groups-parity.test.ts 2>&1 | tee "$RUNNER_TEMP/session.log"
           grep -q '✓ .*on a contained host, startup failure (exit 1) ends a detached setsid child that ignores SIGTERM' "$RUNNER_TEMP/session.log"
           grep -q '✓ .*a job started inside a worker session survives session SIGKILL while detached leftovers die' "$RUNNER_TEMP/session.log"
-          npx vitest run src/delegation/service-destroy src/workflows/worker-destroy src/runs/scratch-cleanup
+          npx vitest run src/features/workers/service-destroy src/workflows/worker-destroy src/runs/scratch-cleanup
 
   windows-job:
     name: Windows Job Object worker scope

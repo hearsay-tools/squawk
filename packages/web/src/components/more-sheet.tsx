@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils'
  * flag is on, so `items` (the shell's `visibleNavItems`) is the single gate — the same list the
  * desktop sidebar and the ⌘K palette render from, which is what keeps the three from disagreeing.
  *
+ * The sheet primitive brings the grabber and swipe-down-to-close on the phone layout.
+ *
  * A row closes the sheet AND navigates. Closing on the click, rather than waiting for the route
  * effect, is what covers re-tapping the row of the route the user is already on: no pathname
  * changes then, and the sheet would stay over the view it was asked to reveal.
@@ -95,8 +97,7 @@ export function MoreSheet({
         aria-describedby={undefined}
         className="gap-0 rounded-t-[20px] border-border bg-sidebar px-[14px] pt-[10px] pb-[max(14px,env(safe-area-inset-bottom))] md:hidden"
       >
-        <div aria-hidden="true" className="mx-auto mb-[14px] h-[5px] w-[36px] rounded-[3px] bg-border" />
-        <div className="flex items-baseline gap-[10px] px-[10px] pb-[6px]">
+        <div className="mt-[14px] flex items-baseline gap-[10px] px-[10px] pb-[6px]">
           <SheetTitle className="text-[17px] leading-tight font-bold">More</SheetTitle>
           {projectName ? <span data-slot="more-project" className="min-w-0 truncate text-[12.5px] text-soft-foreground">{projectName}</span> : null}
         </div>

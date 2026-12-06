@@ -54,9 +54,8 @@ let hostPluginsLoaded = false;
 
 /**
  * Register every built-in extension table, load the bundled runners and then the host plugins
- * through the plugin loader, run the optional hook, then seal
- * all fourteen registries in this one place. A second call returns the same boot and does not load
- * plugins or run the hook again.
+ * through the plugin loader, run the optional hook, then seal every registry in this one place.
+ * A second call returns the same boot and does not load plugins or run the hook again.
  */
 export function bootRuntime(options?: BootRuntimeOptions): Promise<void> {
   if (runtimeBoot) return runtimeBoot;
@@ -86,16 +85,15 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { sealForges } = await import('./core/forge-registry.ts');
   const { sealCompletionObligations } = await import('./core/completion-obligation-registry.ts');
   const { sealTaskSpawnGates } = await import('./core/task-spawn-registry.ts');
-  const { registerDelegationCompletionObligations } = await import('./delegation/completion-obligations.ts');
-  const { registerDelegationTaskSpawnGate } = await import('./delegation/provision.ts');
+  const { sealActivityRequestReaders } = await import('./core/activity-requests-registry.ts');
+  const { sealSessionRoutes } = await import('./core/session-route-registry.ts');
+  const { sealFamilyReconcileParticipants } = await import('./core/family-reconcile-registry.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
   registerBuiltInLaunchParts();
   registerBuiltInStepKinds();
   registerBuiltInTools();
   registerBuiltInWaitKinds();
-  registerDelegationCompletionObligations();
-  registerDelegationTaskSpawnGate();
   await (bundledRunnersLoad ??= bundledRunnersDir === undefined
     ? loader.loadBundledRunners()
     : loader.loadBundledRunners(bundledRunnersDir, { allowEmpty: true }));
@@ -120,4 +118,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealRunLifecycleListeners();
   sealCompletionObligations();
   sealTaskSpawnGates();
+  sealActivityRequestReaders();
+  sealSessionRoutes();
+  sealFamilyReconcileParticipants();
 }

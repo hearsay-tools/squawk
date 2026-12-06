@@ -43,7 +43,6 @@ import type { ContentBlock } from '../core/agent-runner.ts';
 import { resumeCommand } from '../core/runner-cli.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { registeredRunnerId, resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
-import type { DelegationController } from '../delegation/provision.ts';
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isTaskActor, isTaskActorRouteAllowed } from '../core/task-actor-policy.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
@@ -96,6 +95,7 @@ import { startSupervisedTask } from './task-actor-spawn.ts';
 import {
   acknowledgeTaskActorResult,
   cancelTaskActorRun,
+  compactTaskActorRun,
   continueTaskActorRun,
   destroyWorkerForOperator,
   getTaskActorChanges,
@@ -141,7 +141,6 @@ export interface RunsRouteDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
-  delegation?: DelegationController | undefined;
   sessionController?: CoreSessionController | undefined;
   workerCleanup?: TaskCleanupFactory | undefined;
   conversationsAvailable?: boolean | undefined;
@@ -176,7 +175,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     runSearchLabels,
   } = deps;
 
-  deps.delegation?.service?.setDiscovery?.({ models: modelCatalog, providers: providerStatus });
   const resolveCleanup = createCleanupResolver(deps.sessionController, deps.workerCleanup);
 
   return new Hono<ProjectApiEnv>()
@@ -220,7 +218,8 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     .get('/runs', (c) => {
       const project = c.get('project');
       if (isTaskActor(c.get('actor'))) {
-        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => withUsage(run))); }
+        const compact = c.req.query('compact') === '1';
+        try { return c.json(listTaskActorRuns(project, c.get('caller')!, run => (compact ? compactTaskActorRun(run) : withUsage(run)))); }
         catch (error) { return taskFailure(c, error); }
       }
       return c.json(project.store.queries.listAllRunsForLegacyRoute().map(run => withUsage(run)));
@@ -562,8 +561,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const id = c.req.param('id');
       const body = c.req.valid('json');
       if (isTaskActor(c.get('actor'))) {
-        try { return c.json(continueTaskActorRun(project, c.get('caller')!, id, body, home)); }
-        catch (error) { return taskFailure(c, error); }
+        try {
+          return c.json(await continueTaskActorRun(project, c.get('caller')!, id, body, home, { models: modelCatalog, providers: providerStatus }));
+        } catch (error) { return taskFailure(c, error); }
       }
       const { store, manager } = project;
       const run = store.getRun(id);

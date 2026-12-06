@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { describe, it } from 'vitest';
 import { replyAfterRestart, useWorkerQuestionsFixture } from './worker-questions.testkit.ts';

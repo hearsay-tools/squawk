@@ -1,4 +1,6 @@
 /** Process-wide registries register first, seal at boot, then allow normal reads. */
+import { collectSecretValues, redactSecrets } from './secret-redaction.ts';
+
 interface RegistryOptions {
   name: string;
   bootHint: string;
@@ -92,4 +94,23 @@ export function createSingleRegistry<V>(options: RegistryOptions) {
       return entry.value;
     },
   };
+}
+
+/**
+ * Invoke one plugin-registered seam callback through a single error boundary.
+ * Logs redacted failure diagnostics without exposing secrets and returns `fallback`.
+ */
+export function runPluginSeam<T>(seam: string, id: string, fn: () => T, fallback: T): T {
+  try {
+    return fn();
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const safe = redactSecrets(raw, collectSecretValues())
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+      .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+      .trim()
+      .slice(0, 240);
+    console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}`);
+    return fallback;
+  }
 }

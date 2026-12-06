@@ -1,3 +1,4 @@
+import '../features/conversations/boot.testkit.ts';
 import '../features/automations/agent-tools.testkit.ts';
 import '../ci-wait/tools.testkit.ts';
 import './every-runner.testkit.ts';

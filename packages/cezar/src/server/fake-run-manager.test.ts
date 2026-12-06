@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
-import { fixture as fakeFixture } from '../delegation/service.testkit.ts';
-import { fixture as engineFixture } from '../delegation/service-engine.testkit.ts';
+import { fixture as fakeFixture } from '../features/workers/service.testkit.ts';
+import { fixture as engineFixture } from '../features/workers/service-engine.testkit.ts';
 
 sealTestRunners();
 

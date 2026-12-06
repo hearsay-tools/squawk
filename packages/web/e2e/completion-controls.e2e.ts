@@ -50,7 +50,7 @@ beforeAll(async () => {
       if (path.endsWith('/runner-skills')) return json({ runner: 'claude', skills: [], problems: [], source: 'live' });
       if (path.endsWith('/health')) return json({ version: 'test', projects: [], bootProject: 'default', repoRoot: '/repo',
         repo: { root: '/repo', branch: 'main' }, defaultRunner: 'claude', checks: [{ name: 'claude', available: true }, { name: 'git', available: true }],
-        capabilities: { followups: false, preview: false, localHandoff: false, automations: true } });
+        capabilities: { followups: false, preview: false, localHandoff: false, automations: true, workers: true, conversations: true } });
       if (path.endsWith('/providers/status')) return json({ providers: [{ provider: 'claude', status: 'connected', enabled: true }] });
       // The registered runners (GET /api/v1/runners): the composer and its runner picker wait for them.
       if (path.endsWith('/runners')) return json({ runners: [{

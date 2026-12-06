@@ -1,4 +1,6 @@
+import '../features/workers/boot.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
+import '../core-registries.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { WorkerSpawnResult } from '@open-mercato/cezar-contract';
@@ -9,11 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { testHome } from '../home/test-home.testkit.ts';
-import { runWorkerCommand } from '../delegation/cli.ts';
-import { CredentialRegistry } from '../core/session-credentials.ts';
-import { createDelegationRoutes, DELEGATION_ROUTE_PREFIX } from '../delegation/routes.ts';
-import { DelegationService, type DelegationManager } from '../delegation/service.ts';
-import { startSessionTransport, type SessionTransport } from '../core/session-transport.ts';
+import { runWorkerCommand } from '../features/workers/cli.ts';
+import type { CoreSessionController, SessionRunManager } from '../core/session-controller.ts';
+import { projectPaths } from '../project-paths.ts';
+import { startTaskSessionController } from '../server/task-session-client.testkit.ts';
+import type { RunManager } from './run.ts';
 import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
@@ -29,12 +31,13 @@ sealTestRunners(claudeRunner, codexRunner);
 // DelegationService.spawn dedupes a retry by request id and payload hash (delegation/service.ts).
 // The manager is a fake: a spawn only selects the worker's settings and enqueues the accepted run.
 
-let root: string, store: RunStore, credentials: CredentialRegistry, unregister: () => void;
-let transport: SessionTransport, env: NodeJS.ProcessEnv;
+let root: string, store: RunStore, controller: CoreSessionController;
+let env: NodeJS.ProcessEnv;
 let selections: Array<{ backend?: string | undefined }>, enqueued: string[];
 
-function fakeManager(): DelegationManager {
-  return unused<DelegationManager>('delegation manager', {
+function fakeManager(): RunManager {
+  return unused<RunManager>('delegation manager', {
+    setLaunchSession: () => () => {},
     setWorkerWorkspaces: () => {},
     pauseWorkerCleanup: () => {},
     selectDelegationExecutionSettings: async (_parentId, selection): Promise<DelegationExecutionSettings> => {
@@ -55,17 +58,14 @@ beforeEach(async () => {
   const parent = store.createRun({ title: 'parent', task: 'Coordinate independent implementations', workflow: 'quick-task', runner: 'claude', steps: [] });
   setRunStatus(store, parent.id, RUN_STATUS.running, { worktreePath: root, delegation: { role: 'root', permissions: ['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'wait'], receipts: [] } });
   selections = []; enqueued = [];
-  const service = new DelegationService();
-  unregister = service.registerProject({ home: testHome(), id: 'integration', root, store, manager: fakeManager() });
-  credentials = new CredentialRegistry();
-  transport = await startSessionTransport();
-  const { url } = transport.mount(DELEGATION_ROUTE_PREFIX, createDelegationRoutes(service, credentials));
-  env = { HSQ_DELEGATION_URL: url, HSQ_DELEGATION_TOKEN: credentials.issue('integration', parent.id, randomUUID()) };
+  controller = await startTaskSessionController({ home: testHome() });
+  controller.attachProject({ home: testHome(), id: 'integration', root, dataDir: projectPaths(root).write, store, manager: fakeManager() as unknown as SessionRunManager });
+  env = { HSQ_DELEGATION_URL: controller.url!, HSQ_DELEGATION_TOKEN: controller.credentials.issue('integration', parent.id, randomUUID()) };
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
 afterEach(async () => {
-  await transport.close(); unregister(); credentials.close(); store.close();
+  await controller.close(); store.close();
   vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true });
 });
 

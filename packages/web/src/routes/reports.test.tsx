@@ -268,4 +268,69 @@ describe('Reports shelf', () => {
     view.rerender(<MemoryRouter initialEntries={['/p/shop/reports']}><Location /><Routes><Route path="/p/:projectId/reports" element={<ReportsRoute />} /></Routes></MemoryRouter>)
     expect(document.querySelector<HTMLAnchorElement>('[data-slot="reports-preview-open"]')?.getAttribute('href')).toBe('/p/shop/tasks/s2/report/b2')
   })
+
+  it('hides Load more reports while showing previous search placeholder data', () => {
+    const rowA = { id: 'a1', runId: 's1', groupKey: 'path:/a.html', title: 'Alpha', name: 'a.html', taskTitle: 'T1', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['a1'] }
+    mocks.useReports.mockReturnValue(result({
+      hasNextPage: true,
+      isPlaceholderData: true,
+      data: { pages: [{ reports: [rowA], total: 2, nextCursor: 'next' }] },
+    }))
+    mount('/p/shop/reports?q=alpha')
+    expect(screen.getByRole('link', { name: 'Alpha' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load more reports' })).toBeNull()
+  })
+
+  it('waits until placeholder data settles before restoring saved scroll and row focus on Back', async () => {
+    const rowA = { id: 'a1', runId: 's1', groupKey: 'path:/a.html', title: 'Alpha', name: 'a.html', taskTitle: 'T1', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['a1'] }
+    const rowB = { id: 'b1', runId: 's2', groupKey: 'path:/b.html', title: 'Beta', name: 'b.html', taskTitle: 'T2', createdAt: SAMPLE_CREATED_AT, versionCount: 1, versionIds: ['b1'] }
+    mocks.useReports.mockReturnValue(result({ data: { pages: [{ reports: [rowA], total: 1, nextCursor: null }] } }))
+    const { useNavigate } = await import('react-router')
+    function BackButton() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>Back</button> }
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    const client = createQueryClient()
+    seedHealthCapabilities(client)
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const renderTree = () => (
+      <MemoryRouter initialEntries={['/p/shop/reports?q=placeholder-restore']}>
+        <Routes>
+          <Route path="/p/:projectId/reports" element={<ReportsRoute />} />
+          <Route path="/p/:projectId/tasks/:id/report/:reportId" element={<BackButton />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    const view = render(renderTree(), { wrapper })
+    const list = document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!
+    list.scrollTop = 320
+    fireEvent.click(screen.getByRole('link', { name: 'Alpha' }))
+    const back = await screen.findByRole('button', { name: 'Back' })
+    mocks.useReports.mockReturnValue(result({
+      isPlaceholderData: true,
+      data: { pages: [{ reports: [rowB], total: 1, nextCursor: null }] },
+    }))
+    fireEvent.click(back)
+    await screen.findByRole('link', { name: 'Beta' })
+    expect(document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!.scrollTop).toBe(0)
+
+    mocks.useReports.mockReturnValue(result({
+      isPlaceholderData: false,
+      data: { pages: [{ reports: [rowA], total: 1, nextCursor: null }] },
+    }))
+    view.rerender(renderTree())
+    expect(document.querySelector<HTMLDivElement>('[data-slot="reports-list"]')!.scrollTop).toBe(320)
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Alpha' }))
+  })
+
+  it.each([
+    ['/p/shop/reports', 'No published reports yet'],
+    ['/p/shop/reports?q=quarterly', 'No matching reports'],
+  ])('shows Loading reports instead of stale empty copy for %s while empty placeholder data is active', (path, staleCopy) => {
+    mocks.useReports.mockReturnValue(result({
+      isPlaceholderData: true,
+      data: { pages: [{ reports: [], total: 0, nextCursor: null }] },
+    }))
+    mount(path)
+    expect(screen.getByRole('status').textContent).toBe('Loading reports…')
+    expect(screen.queryByText(staleCopy)).toBeNull()
+  })
 })

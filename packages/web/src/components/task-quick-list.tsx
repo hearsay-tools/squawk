@@ -580,7 +580,7 @@ function RunRow({
       swipeable={swipeable}
       swipe={swipe}
       title={title}
-      onArchive={() => void onArchiveRun?.(run)}
+      onArchive={() => onArchiveRun?.(run)}
     >
       <div
         data-slot="task-row"

@@ -14,7 +14,7 @@ import { enqueueAgentInput } from '../core/agent-input-queue.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { root, parent, until, store, worker, manager, collect, terminal, timeline } from './worker-wait-core.testkit.ts';
 import { workflowDefSchema, QUICK_TASK_WORKFLOW } from './types.ts';
-import { NO_WAIT_NUDGE, DONE_KEPT_NOTE } from './turn-end.ts';
+import { noWaitNudge, DONE_KEPT_NOTE } from './turn-end.ts';
 import { expectNoWaitNudgeKinds } from './turn-end.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
 import { toolCall, gate } from './waits-parity.testkit.ts';
@@ -178,12 +178,12 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       // A turn that ends on an accepted done gets no no-wait nudge, fresh or continued.
-      const nudged = prompted(runner, NO_WAIT_NUDGE).length;
+      const nudged = prompted(runner, noWaitNudge()).length;
       expect(manager.sendMessage(run.id, [{ type: 'text', text: toolCall('squawk_done', { summary: 'u7d shipped' }) }])).toBe(true);
       await until(() => finished(run.id));
       const status = store.getRun(run.id)!.status;
       expect(closings(run.id)).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
-      expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(nudged);
+      expect(prompted(runner, noWaitNudge())).toHaveLength(nudged);
       // The summary is the note right before the closing event.
       const events = store.eventLog.readEvents(run.id);
       expect(events[events.findIndex(event => event.seq === closings(run.id)[0]!.seq) - 1]).toMatchObject({ type: 'note', message: 'u7d shipped' });
@@ -192,7 +192,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       await until(() => closings(run.id).length === 2 && finished(run.id));
       expect(closings(run.id).map(event => event.via)).toEqual(['squawk_done', 'squawk_done']);
       expect(store.getRun(run.id)!.status).toBe(status);
-      expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(nudged);
+      expect(prompted(runner, noWaitNudge())).toHaveLength(nudged);
       expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE))).toHaveLength(nudged);
     });
 
@@ -234,8 +234,8 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       nativeWire(runner);
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => gated(run.id));
-      expect(prompted(runner, NO_WAIT_NUDGE)).toHaveLength(1);
-      expectNoWaitNudgeKinds(prompted(runner, NO_WAIT_NUDGE)[0]!);
+      expect(prompted(runner, noWaitNudge())).toHaveLength(1);
+      expectNoWaitNudgeKinds(prompted(runner, noWaitNudge())[0]!);
       const [wait, ...more] = humanOpen(run.id);
       expect(more).toEqual([]);
       expect(wait).toMatchObject({ kind: WAIT_KIND.human, via: WAIT_VIA['no-wait'], source: WAIT_SOURCE.cezar, phase: WAIT_PHASE.open });
@@ -247,8 +247,8 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       // The user's reply answers it and restarts the budget; the reply's own turn is nudged again.
       expect(manager.sendMessage(run.id, [{ type: 'text', text: 'carry on' }])).toBe(true);
       await until(() => settled(run.id, wait!.id)?.phase === 'delivered');
-      await until(() => prompted(runner, NO_WAIT_NUDGE).length === 2 && gated(run.id));
-      for (const nudge of prompted(runner, NO_WAIT_NUDGE)) expectNoWaitNudgeKinds(nudge);
+      await until(() => prompted(runner, noWaitNudge()).length === 2 && gated(run.id));
+      for (const nudge of prompted(runner, noWaitNudge())) expectNoWaitNudgeKinds(nudge);
       expect(store.getRun(run.id)?.automaticWakes).toBe(1);
       expect(manager.finish(run.id)).toBe(true);
       await until(() => terminal.includes(store.getRun(run.id)?.status ?? ''));

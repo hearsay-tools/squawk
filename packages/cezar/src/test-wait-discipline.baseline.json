@@ -56,91 +56,91 @@
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-cadence.test.ts",
+      "file": "features/workers/service-destroy-cadence.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => { for (const { workerId } of [a, b]) expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(1); }, { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-cadence.test.ts",
+      "file": "features/workers/service-destroy-cadence.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBe(1), { timeout: 10_000, interval: 20 });",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-cadence.test.ts",
+      "file": "features/workers/service-destroy-cadence.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-cadence.test.ts",
+      "file": "features/workers/service-destroy-cadence.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.needsAttention).toBe(true), { timeout: 10_000 });",
       "count": 2
     },
     {
-      "file": "delegation/service-destroy-cadence.test.ts",
+      "file": "features/workers/service-destroy-cadence.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(full.length).toBeGreaterThan(0), { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-cadence.test.ts",
+      "file": "features/workers/service-destroy-cadence.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(full.length).toBeGreaterThanOrEqual(3), { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-holder.test.ts",
+      "file": "features/workers/service-destroy-holder.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });",
       "count": 2
     },
     {
-      "file": "delegation/service-destroy-holder.test.ts",
+      "file": "features/workers/service-destroy-holder.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });",
       "count": 2
     },
     {
-      "file": "delegation/service-destroy-holder.test.ts",
+      "file": "features/workers/service-destroy-holder.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service-destroy-topology-repair.test.ts",
+      "file": "features/workers/service-destroy-topology-repair.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });",
       "count": 5
     },
     {
-      "file": "delegation/service-destroy-topology-repair.test.ts",
+      "file": "features/workers/service-destroy-topology-repair.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });",
       "count": 5
     },
     {
-      "file": "delegation/service-destroy-work.test.ts",
+      "file": "features/workers/service-destroy-work.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service-engine.test.ts",
+      "file": "features/workers/service-engine.test.ts",
       "rule": "short-bound",
       "site": "await expect.poll(() => f.service.collect(f.caller, { workerId }), { timeout: 10_000, interval: 250 }).toMatchObject({ settled: true });",
       "count": 1
     },
     {
-      "file": "delegation/service.test.ts",
+      "file": "features/workers/service.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(existsSync(blocked)).toBe(true), { timeout: 10_000 });",
       "count": 1
     },
     {
-      "file": "delegation/service.test.ts",
+      "file": "features/workers/service.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(f.store.getRun(workerId)?.delegation).toMatchObject({ destroy: { phase: 'complete', remaining: [] } }), { timeout: 10_000 });",
       "count": 2

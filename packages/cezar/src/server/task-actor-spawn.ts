@@ -10,6 +10,7 @@ import { readAgentModelSettings } from '../agent-config/models.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { parseDelegationEffort } from '../core/effort.ts';
 import { acceptedWorkerIdentitySchema, workerContextHash, workerWorkflowHash } from '../core/execution-identity.ts';
+import { resolveRunnerSkill } from '../core/runner-skill-reference.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskSpawn,
@@ -17,8 +18,11 @@ import {
   denyTaskScope,
   workspaceChoiceOf,
 } from '../core/task-actor-policy.ts';
-import { workerContextTask } from '../delegation/context.ts';
-import { workerWorkspacePort, workspaceKinds } from '../delegation/workspace-kinds.ts';
+import {
+  registeredTaskSpawnWorkspaces,
+  type TaskSpawnPreparedContext,
+  type TaskSpawnWorkspaces,
+} from '../core/task-spawn-registry.ts';
 import { missingModelChoices, type HostDiscovery } from '../discovery/choices.ts';
 import { commandText } from '../home/command.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -177,8 +181,6 @@ function replayExistingSpawn(
   return existing;
 }
 
-type PreparedContext = Awaited<ReturnType<(typeof workspaceKinds)[WorkerWorkspace['kind']]['prepareContext']>>;
-
 function buildSupervisedIdentity(resolvedSteps: ResolvedSpawnStep[]) {
   const first = resolvedSteps[0]!;
   return acceptedWorkerIdentitySchema.parse({
@@ -198,10 +200,11 @@ async function commitSupervisedRun(args: {
   requestHash: string;
   catalog: WorkflowDef;
   resolvedSteps: ResolvedSpawnStep[];
+  workspaces: TaskSpawnWorkspaces;
   workspace: WorkerWorkspace;
-  prepared: PreparedContext | undefined;
+  prepared: TaskSpawnPreparedContext | undefined;
 }): Promise<RunRecord> {
-  const { project, caller, actorRun, family, body, requestId, requestHash, catalog, resolvedSteps, workspace, prepared } = args;
+  const { project, caller, actorRun, family, body, requestId, requestHash, catalog, resolvedSteps, workspaces, workspace, prepared } = args;
   const first = resolvedSteps[0]!;
   const identity = buildSupervisedIdentity(resolvedSteps);
   let accepted = false;
@@ -211,11 +214,11 @@ async function commitSupervisedRun(args: {
     const workflowDef = boundSpawnWorkflow(catalog, resolvedSteps);
     const context = prepared?.recipe;
     const customWorkflow = (body.workflow !== undefined && body.workflow !== QUICK_TASK_WORKFLOW.name) || body.steps !== undefined;
-    project.manager.setWorkerWorkspaces(workerWorkspacePort);
+    project.manager.setWorkerWorkspaces(workspaces.port);
     const worker = project.store.createOwnedRun(
       {
         title: body.task.slice(0, 200),
-        task: context ? workerContextTask(body.task, context) : body.task,
+        task: context ? workspaces.formatContextTask(body.task, context) : body.task,
         workflow: workflowDef.name,
         runner: first.settings.runner,
         model: first.settings.model,
@@ -310,13 +313,28 @@ export function startSupervisedTask(
     authorizeTaskSpawn(caller, actorRun, project.id, id => project.store.getRun(id), kindId);
     const catalog = await resolveTaskWorkflow(project.root, body);
     const resolvedSteps = await resolveSteps(project, actorRun.id, body, catalog, discovery);
+    for (const { step, settings } of resolvedSteps) {
+      if (step.skill === undefined) continue;
+      const list = await project.manager.runnerSkills({
+        runner: settings.runner,
+        cwd: project.root,
+        accountHome: settings.accountBinding?.homePath,
+      });
+      const resolved = resolveRunnerSkill(
+        list.skills,
+        { id: step.skill },
+        { runner: settings.runner, account: settings.agentProfile, cwd: project.root },
+      );
+      if (resolved.error !== undefined) throw new DelegationPolicyError('invalid_input', resolved.error);
+    }
     const hostDirectory = actorRun.id === family.id ? resolvedSteps[0]!.settings.cwd : recordedDirectory(actorRun, project.root);
     const baselineSha = await resolveWorkerBaseline(project.root, hostDirectory, body.baseline ?? 'parent-head');
-    const kind = workspaceKinds[kindId];
-    const workspace = await kind.plan({ repoRoot: project.root, workerId: randomUUID(), baselineSha, hostRunId: actorRun.id, hostDirectory });
+    const workspaces = registeredTaskSpawnWorkspaces();
+    if (!workspaces) denyTaskScope();
+    const workspace = await workspaces.plan(kindId, { repoRoot: project.root, workerId: randomUUID(), baselineSha, hostRunId: actorRun.id, hostDirectory });
     const prepared = body.context === undefined
       ? undefined
-      : await kind.prepareContext({
+      : await workspaces.prepareContext(kindId, {
           repoRoot: project.root,
           dataDir: projectPaths(project.root).write,
           parentId: actorRun.id,
@@ -326,7 +344,7 @@ export function startSupervisedTask(
           containsSecret: text => project.store.redaction.containsSessionSecret(text),
         });
     const run = await commitSupervisedRun({
-      project, caller, actorRun, family, body, requestId, requestHash, catalog, resolvedSteps, workspace, prepared,
+      project, caller, actorRun, family, body, requestId, requestHash, catalog, resolvedSteps, workspaces, workspace, prepared,
     });
     return { run, status: 201 };
   });

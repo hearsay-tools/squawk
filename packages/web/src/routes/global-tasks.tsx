@@ -262,7 +262,7 @@ function globalTasksSparseFooter(
  * badges, cross-project pinning, column selection, and origin+Project/Tag-scoped bulk actions.
  */
 function useGlobalRowActions() {
-  const { mutate: mutateArchive, isPending: archivePending } = useArchiveIndexedRun()
+  const { mutate: mutateArchive, mutateAsync: archiveAsync, isPending: archivePending } = useArchiveIndexedRun()
   const { mutate: mutateRead, isPending: readPending } = useReadIndexedRun()
   const { mutate: mutatePin, isPending: pinPending } = usePinIndexedRun()
 
@@ -271,6 +271,18 @@ function useGlobalRowActions() {
       if (item.projectId) mutateArchive({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, archived })
     },
     [mutateArchive],
+  )
+  // The phone card's swipe: the same archive, resolving `false` on a failure so the card snaps
+  // back (the mutation's own error toast still says why).
+  const onSwipeArchive = React.useCallback(
+    (item: TaskRowModel) =>
+      item.projectId
+        ? archiveAsync({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, archived: true }).then(
+            () => true,
+            () => false,
+          )
+        : Promise.resolve(false),
+    [archiveAsync],
   )
   const onSetRead = React.useCallback(
     (item: TaskRowModel, read: boolean) => {
@@ -286,6 +298,7 @@ function useGlobalRowActions() {
   )
   return {
     onArchive,
+    onSwipeArchive,
     onSetRead,
     onTogglePin,
     busy: archivePending || readPending || pinPending,
@@ -610,6 +623,7 @@ export function GlobalTasksRoute() {
                     automationName: nameOf,
                     onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
                     onArchive: rowActions.onArchive,
+                    onSwipeArchive: rowActions.onSwipeArchive,
                     onSetRead: rowActions.onSetRead,
                     busy: rowActions.busy,
                   }}
@@ -665,6 +679,7 @@ function GroupedTaskLists({
   automationName,
   onTogglePin,
   onArchive,
+  onSwipeArchive,
   onSetRead,
   busy,
   showReferences,
@@ -684,6 +699,7 @@ function GroupedTaskLists({
   automationName: (task: GlobalTask) => string | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onArchive: (item: TaskRowModel, archived: boolean) => void
+  onSwipeArchive: (item: TaskRowModel) => Promise<unknown>
   onSetRead: (item: TaskRowModel, read: boolean) => void
   busy: boolean
 }) {
@@ -714,6 +730,7 @@ function GroupedTaskLists({
     liveUsageSource: 'snapshot' as const,
     onTogglePin,
     onArchive,
+    onSwipeArchive,
     onSetRead,
     busy,
     tableSlot: 'global-tasks-table',

@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { toast } from '@/components/ui/toaster'
+import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 
 /**
@@ -69,7 +70,12 @@ const GROUP_HEADING = 'px-0 pt-3 pb-1 text-[12px] font-semibold text-muted-foreg
  *  New Task. An owned worker shows After Done only; its parent's settings decide its access. */
 export function TaskSettingsPanel({ run }: { run: ApiRun }) {
   const patch = usePatchRun(run.id)
+  const workers = useWorkersAvailability()
+  const conversations = useConversationsAvailability()
   const sessionNoteId = useId()
+  const showTaskAccess = run.delegation?.role !== 'worker'
+    && run.supervisorRunId === undefined
+    && (workers === 'available' || conversations === 'available')
   // `mutateAsync`, not a `mutate` callback: Task settings can close before the server answers,
   // and a refused save must still say so.
   const save = (change: Parameters<typeof patch.mutate>[0]) => {
@@ -85,20 +91,22 @@ export function TaskSettingsPanel({ run }: { run: ApiRun }) {
         disabled={patch.isPending}
         onChange={save}
       />
-      {run.delegation?.role === 'worker' ? null : (
+      {showTaskAccess ? (
         <>
           <p aria-hidden="true" className={GROUP_HEADING}>Task access</p>
           <TaskAccessControls
             embedded
             allowWorkers={workersAllowed(run)}
             allowMessaging={messagingAllowed(run)}
+            workers={workers}
+            conversations={conversations}
             disabled={patch.isPending}
             describedBy={sessionNoteId}
             onChange={save}
           />
           <p id={sessionNoteId} data-slot="task-access-session-note" className="border-t border-border pt-3 text-xs text-muted-foreground">{SESSION_NOTE}</p>
         </>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -251,10 +259,9 @@ function PhoneMenu({ run, groups, triggerRef, title, open, setOpen, select, onCl
         {triggerButton(triggerRef)}
       </SheetTrigger>
       <SheetContent side="bottom" data-slot="run-actions-sheet" showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus} className={SHEET_CLASS}>
-        <div aria-hidden="true" className="mx-auto mb-[14px] h-[5px] w-[36px] shrink-0 rounded-[3px] bg-border" />
         {page === 'settings' ? (
           <>
-            <div className="flex items-center gap-1 pb-[2px]">
+            <div className="mt-[14px] flex items-center gap-1 pb-[2px]">
               <Button ref={back} variant="ghost" size="icon" aria-label="Back to task actions" onClick={() => { returning.current = true; setPage('menu') }}>
                 <ChevronLeftIcon aria-hidden="true" />
               </Button>
@@ -264,7 +271,7 @@ function PhoneMenu({ run, groups, triggerRef, title, open, setOpen, select, onCl
           </>
         ) : (
           <>
-            <div className="flex items-baseline gap-[10px] px-[10px] pb-[6px]">
+            <div className="mt-[14px] flex items-baseline gap-[10px] px-[10px] pb-[6px]">
               <SheetTitle className="text-[17px] leading-tight font-bold">Task</SheetTitle>
               <span data-slot="task-menu-task" className="min-w-0 truncate text-[12.5px] text-soft-foreground">{title}</span>
             </div>

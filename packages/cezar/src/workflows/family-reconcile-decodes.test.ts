@@ -13,7 +13,7 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { seedSettledFamily } from './delegation-reconcile.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { attachConversationReconciler } from '../delegation/conversation-reconciler.ts';
+import { attachConversationReconciler } from '../features/conversations/conversation-reconciler.ts';
 
 sealTestRunners(claudeRunner);
 
