@@ -550,7 +550,7 @@ describe('phone viewports', () => {
     browser.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`)
     const reserved = waitForSettledSample(browser, `(() => {
       const main = document.querySelector('[data-slot="main"]').getBoundingClientRect();
-      const shellComposer = document.querySelector('[data-slot="main"] + [data-slot="composer"]');
+      const shellComposer = document.querySelector('[data-slot="main"] + [data-slot="composer-row"]');
       const reserve = shellComposer.getBoundingClientRect();
       return { mainBottom: main.bottom, reserveHeight: reserve.height, viewportHeight: innerHeight };
     })()`) as { mainBottom: number; reserveHeight: number; viewportHeight: number }

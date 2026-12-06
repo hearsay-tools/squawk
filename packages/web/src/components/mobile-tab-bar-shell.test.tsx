@@ -52,7 +52,7 @@ const floating = () => document.querySelector('[data-slot="mobile-new-task"]')
 describe('AppShell mobile tab bar (#621)', () => {
   it('renders the tab bar in the composer row on list routes', () => {
     renderShell('/p/cezarion/')
-    const row = document.querySelector('[data-slot="composer"]')!
+    const row = document.querySelector('[data-slot="composer-row"]')!
     expect(row.contains(tabBar())).toBe(true)
   })
 
@@ -130,7 +130,7 @@ describe('AppShell mobile tab bar (#621)', () => {
     renderShell('/p/cezarion/')
     expect(tabBar()).toBeNull()
     // The row itself stays: it is what lifts the composer by --kb.
-    expect(document.querySelector('[data-slot="composer"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="composer-row"]')).not.toBeNull()
   })
 
   // New task is in each task list's own header: nothing floats over the rows at any scroll position.
@@ -140,7 +140,7 @@ describe('AppShell mobile tab bar (#621)', () => {
       renderShell(entry)
       expect(tabBar()).not.toBeNull()
       expect(floating()).toBeNull()
-      expect(document.querySelector('[data-slot="composer"] a[href$="/new"]')).toBeNull()
+      expect(document.querySelector('[data-slot="composer-row"] a[href$="/new"]')).toBeNull()
       expect(document.querySelector('[data-slot="main"]')?.className).not.toContain('max-md:pb-24')
     },
   )

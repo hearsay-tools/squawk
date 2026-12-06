@@ -668,7 +668,7 @@ describe('AppShell', () => {
 
       // The composer row keeps the home-indicator gutter while empty, and yields to the
       // published keyboard inset when that obstruction is taller.
-      const composer = document.querySelector('[data-slot="composer"]') as HTMLElement
+      const composer = document.querySelector('[data-slot="composer-row"]') as HTMLElement
       expect(composer.className).toContain(
         'pb-[max(env(safe-area-inset-bottom),var(--kb,0px))]',
       )
