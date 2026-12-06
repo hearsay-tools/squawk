@@ -23,7 +23,7 @@ import { hasUnsentInput } from '@/lib/version-reload'
 import { AppRoutes } from '@/routes'
 import { SettingsDraftScope } from './settings-save-bar'
 import { AgentDefaultsSection } from './agent-defaults-section'
-import { SETTINGS_GRID_CLASS } from './settings-field'
+import { SETTINGS_GRID_CLASS, SETTINGS_TOGGLE_CELL_CLASS, SETTINGS_TOGGLE_GRID_CLASS } from './settings-field'
 
 /**
  * Settings → Agent defaults (R6 Step 1.5): the form round-trip against a stateful `/api/v1/config` stub
@@ -1018,10 +1018,10 @@ describe('Base branch select sizing', () => {
   })
 })
 
-// hearsay-tools/squawk#4936: the Task runs rows put their switch and select in the same control
-// column as every other Settings row, not at the card's right edge.
+// hearsay-tools/squawk#4936: the Task runs select sits in the same control column as every other
+// Settings row. hearsay-tools/squawk#5008: each switch sits at the row's right edge, after that column.
 describe('Task runs row alignment', () => {
-  it('lays each option row on the shared Settings grid', async () => {
+  it('keeps the select in the control column and puts each switch at the row end', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
     renderAt('/settings/agent-defaults')
     const rows = await waitFor(() => {
@@ -1030,11 +1030,16 @@ describe('Task runs row alignment', () => {
       return found
     })
     const gridField = document.querySelector<HTMLElement>('.settings-field[data-layout="grid"]')!
+    const [liveTitle, reviewGate, baseBranch] = rows as [HTMLElement, HTMLElement, HTMLElement]
     for (const token of SETTINGS_GRID_CLASS.split(' ')) {
       expect(gridField.classList).toContain(token)
-      for (const optionRow of rows) expect(optionRow.classList).toContain(token)
+      expect(baseBranch.classList).toContain(token)
     }
-    const css = readFileSync(resolve(import.meta.dirname, 'settings-interiors.css'), 'utf8')
-    expect(css).not.toMatch(/\.settings-option-row\s*\{[^}]*justify-content:\s*space-between/)
+    for (const [row, slot] of [[liveTitle, 'agents-live-title-updates'], [reviewGate, 'agents-review-gate']] as const) {
+      for (const token of SETTINGS_TOGGLE_GRID_CLASS.split(' ')) expect(row.classList).toContain(token)
+      const cell = row.querySelector<HTMLElement>('[data-slot="settings-field-toggle"]')!
+      for (const token of SETTINGS_TOGGLE_CELL_CLASS.split(' ')) expect(cell.classList).toContain(token)
+      expect(cell.querySelector(`[data-slot="${slot}"]`)).not.toBeNull()
+    }
   })
 })

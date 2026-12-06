@@ -95,14 +95,16 @@ export function NotificationsField() {
       controlId="notifications-enabled"
       hint="A browser notification when a task starts waiting, asks for review, or fails — only while this tab is in the background. Off by default."
       saved={cue.saved}
+      toggle={
+        <Switch
+          id="notifications-enabled"
+          data-slot="notifications-toggle"
+          checked={enabled}
+          disabled={unsupported}
+          onCheckedChange={onToggle}
+        />
+      }
     >
-      <Switch
-        id="notifications-enabled"
-        data-slot="notifications-toggle"
-        checked={enabled}
-        disabled={unsupported}
-        onCheckedChange={onToggle}
-      />
 
       {!unsupported ? <p data-slot="notifications-permission" data-permission={permission} className="text-[13px] text-muted-foreground">Browser permission · {permission === 'granted' ? 'Allowed' : permission === 'denied' ? 'Blocked' : 'Not requested'}</p> : null}
       <p className="text-[13px] text-muted-foreground">Permission is requested only when you enable notifications.</p>

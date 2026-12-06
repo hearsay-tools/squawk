@@ -17,9 +17,12 @@
 .settings-panel .settings-field h2 { font-size: 14px; font-weight: 400; }
 .settings-panel .settings-field h2 + p { margin-block-start: 8px; line-height: 1.6; }
 .settings-panel :is(input:not([type=checkbox]):not([type=radio]), .settings-select, textarea:not([data-slot="code-editor-input"])) {
-  min-width: 0; max-width: 100%; min-height: 44px;
+  min-width: 0; max-width: 100%;
   background: var(--background); box-shadow: none; font-size: 13px;
 }
+/* A one-line control is one tap tall. A textarea keeps the multi-line height its component sets:
+   this file is unlayered, so a min-height here would override that utility. */
+.settings-panel :is(input:not([type=checkbox]):not([type=radio]), .settings-select) { min-height: 44px; }
 .settings-panel .settings-field-control > :is(input, .settings-select, textarea:not([data-slot="code-editor-input"])),
 .settings-panel [data-slot="agents-default-runner"],
 .settings-panel [data-slot="projects-browse-root"],
@@ -63,7 +66,6 @@
 .settings-panel .settings-disclosure > :not(summary) { margin-block-start: 12px; }
 .settings-panel [data-slot=agent-defaults-section] { gap: 20px; }
 .settings-panel [data-slot=agent-defaults-section] .settings-field + .settings-field { padding-block-start: 20px; }
-.settings-panel [data-slot=agents-system-prompt] { min-height: 192px; }
 .settings-panel [data-slot=agents-task-runs] { gap: 20px; }
 .settings-panel [data-slot=agents-task-runs] > h2 { font-size: 14px; font-weight: 400; }
 .settings-panel .settings-option-row h3 { font-size: 14px; font-weight: 400; }
@@ -84,7 +86,6 @@
   .settings-panel [data-slot=appearance-section] [role=radiogroup][data-slot=appearance-density] { grid-template-columns: repeat(3, auto); gap: 4px; }
   .settings-panel [data-slot=appearance-section] [data-slot=appearance-density] [role=radio] { padding-inline: 10px; }
   .settings-panel .settings-resource-controls { align-items: stretch; }
-  .settings-panel [data-slot=agents-system-prompt] { min-height: 192px; }
 }
 
 .settings-panel .settings-retention-controls input { width: 100%; }
@@ -98,7 +99,6 @@
 .settings-panel [data-slot=prompt-template-row] > label,
 .settings-panel [data-slot=prompt-template-row] > p,
 .settings-panel [data-slot=prompt-template-row] > label { margin-block-start: 6px; }
-.settings-panel [data-slot=prompt-template-row] textarea { min-height: 44px; }
 /* A selected skill is a bordered pill; hover turns it red because a click removes it. */
 .settings-panel [data-slot=prompt-template-skill-chip] { min-height: 28px; padding-block: 2px; padding-inline: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--muted); font-size: 12px; }
 .settings-panel [data-slot=prompt-template-skill-chip]:hover { background: color-mix(in oklch, var(--danger) 10%, transparent); color: var(--danger); }

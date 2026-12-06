@@ -691,9 +691,10 @@ describe('the config file list on a phone (hearsay-tools/squawk#4852)', () => {
     const body = document.getElementById(bar.getAttribute('aria-controls')!)!
     return { bar, open: bar.getAttribute('aria-expanded') === 'true' && body.dataset.state === 'open' }
   }
-  const detail = () => document.querySelector('[data-slot="agent-config-nav-toggle-detail"]')?.textContent
+  const paths = () => [...document.querySelectorAll('[data-slot="agent-config-path"]')].map((el) => el.getAttribute('title'))
 
-  it('folds the list into a closed bar naming the open file, opens on tap and closes on a pick', async () => {
+  // hearsay-tools/squawk#5008: the bar does not repeat the open file; the editor's path line names it once.
+  it('folds the list into a closed bar, opens on tap and closes on a pick, and names the open file once', async () => {
     serve({ editable: true, userMcp: null, files: [
       fileOf({ id: 'claude.settings', label: '.claude/settings.json' }),
       fileOf({ id: 'claude.mcp', label: '.mcp.json', kind: 'mcp', holdsMcp: true }),
@@ -701,15 +702,17 @@ describe('the config file list on a phone (hearsay-tools/squawk#4852)', () => {
     renderSection()
     await waitFor(() => expect(screen.getByLabelText('.claude/settings.json contents')).toBeTruthy())
     expect(disclosure().open).toBe(false)
-    expect(disclosure().bar.textContent).toContain('Config files (2)')
-    expect(detail()).toBe('.claude/settings.json')
+    expect(disclosure().bar.textContent).toBe('Config files (2)')
+    expect(document.querySelector('[data-slot="agent-config-nav-toggle-detail"]')).toBeNull()
+    expect(paths()).toEqual(['/repo/.claude/settings.json'])
+    expect(document.querySelector('[data-slot="settings-config-editor"]')?.textContent?.split('.claude/settings.json')).toHaveLength(2)
 
     fireEvent.click(disclosure().bar)
     expect(disclosure().open).toBe(true)
     fireEvent.click(nav().getByText('.mcp.json'))
     await waitFor(() => expect(screen.getByLabelText('.mcp.json contents')).toBeTruthy())
     expect(disclosure().open).toBe(false)
-    expect(detail()).toBe('.mcp.json')
+    expect(paths()).toEqual(['/repo/.mcp.json'])
   })
 
   it('keeps the list open for an agent with no file to open', async () => {

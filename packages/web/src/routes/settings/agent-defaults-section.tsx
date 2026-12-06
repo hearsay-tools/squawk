@@ -40,7 +40,13 @@ import { SavedCue, useSavedCue } from './save-cue'
 import { useSettingsDraft } from './settings-save-bar'
 import { RUNNER_DEFAULT_LABEL } from '@/lib/default-labels'
 import { agentCardPath, GLOBAL_AGENTS_PATH } from '@/lib/agents-settings-path'
-import { SETTINGS_GRID_CLASS, SettingsField } from './settings-field'
+import {
+  SETTINGS_GRID_CLASS,
+  SETTINGS_TOGGLE_CELL_CLASS,
+  SETTINGS_TOGGLE_GRID_CLASS,
+  SETTINGS_TOGGLE_HEAD_CLASS,
+  SettingsField,
+} from './settings-field'
 import { cn } from '@/lib/utils'
 
 /**
@@ -261,44 +267,46 @@ function AgentsForm({
           title="Live title updates"
           hint="Refresh a task's short title through the namer model as the run progresses. A manual rename always wins and stops updates for that task."
           saved={liveTitleCue.saved}
-        >
-          <label className="flex w-fit items-center gap-3">
-            <Switch
-              aria-label="Live title updates"
-              data-slot="agents-live-title-updates"
-              checked={config.liveTitleUpdates ?? true}
-              disabled={save.isPending}
-              onCheckedChange={(checked) =>
-                saveNow({ liveTitleUpdates: checked }, liveTitleCue.flash)
-              }
-            />
-            <span className="text-[13px] text-muted-foreground">
-              {(config.liveTitleUpdates ?? true) ? 'On' : 'Off'}
-              {config.liveTitleUpdates === null && ' (default)'}
-            </span>
-          </label>
-        </OptionRow>
+          toggle={
+            <label className="flex w-fit items-center gap-3">
+              <Switch
+                aria-label="Live title updates"
+                data-slot="agents-live-title-updates"
+                checked={config.liveTitleUpdates ?? true}
+                disabled={save.isPending}
+                onCheckedChange={(checked) =>
+                  saveNow({ liveTitleUpdates: checked }, liveTitleCue.flash)
+                }
+              />
+              <span className="text-[13px] text-muted-foreground">
+                {(config.liveTitleUpdates ?? true) ? 'On' : 'Off'}
+                {config.liveTitleUpdates === null && ' (default)'}
+              </span>
+            </label>
+          }
+        />
         <OptionRow
           title="Review changes before finishing"
           hint="When on, a task with changes pauses so you can Accept, Send back, or open a Draft PR. Autonomous tasks always skip this and finish on their own. Default: off — tasks finish without asking."
           saved={reviewGateCue.saved}
-        >
-          <label className="flex w-fit items-center gap-3">
-            <Switch
-              aria-label="Review changes before finishing"
-              data-slot="agents-review-gate"
-              checked={config.reviewGate ?? false}
-              disabled={save.isPending}
-              onCheckedChange={(checked) =>
-                saveNow({ reviewGate: checked }, reviewGateCue.flash)
-              }
-            />
-            <span className="text-[13px] text-muted-foreground">
-              {(config.reviewGate ?? false) ? 'On' : 'Off'}
-              {config.reviewGate === null && ' (default)'}
-            </span>
-          </label>
-        </OptionRow>
+          toggle={
+            <label className="flex w-fit items-center gap-3">
+              <Switch
+                aria-label="Review changes before finishing"
+                data-slot="agents-review-gate"
+                checked={config.reviewGate ?? false}
+                disabled={save.isPending}
+                onCheckedChange={(checked) =>
+                  saveNow({ reviewGate: checked }, reviewGateCue.flash)
+                }
+              />
+              <span className="text-[13px] text-muted-foreground">
+                {(config.reviewGate ?? false) ? 'On' : 'Off'}
+                {config.reviewGate === null && ' (default)'}
+              </span>
+            </label>
+          }
+        />
         <OptionRow
           title="Base branch"
           hint="New task worktrees branch from this and draft PRs target it. Also settable from the Git view."
@@ -515,17 +523,28 @@ function RunnersNotSetUp({ entries }: { entries: { runner: RunnerEntry; state: R
   )
 }
 
-function OptionRow({ title, hint, saved, children }: { title: string; hint: string; saved: boolean; children: ReactNode }) {
+function OptionRow({ title, hint, saved, toggle, children }: {
+  title: string
+  hint: string
+  saved: boolean
+  /** The row's switch, at the row's right edge like every Settings switch. */
+  toggle?: ReactNode
+  children?: ReactNode
+}) {
   return (
-    <section className={cn('settings-option-row flex flex-col gap-3', SETTINGS_GRID_CLASS)}>
-      <div>
+    <section className={cn('settings-option-row flex flex-col gap-3', toggle === undefined ? SETTINGS_GRID_CLASS : SETTINGS_TOGGLE_GRID_CLASS)}>
+      <div className={toggle === undefined ? undefined : SETTINGS_TOGGLE_HEAD_CLASS}>
         <h3>{title}</h3>
         <p className="text-[13px] text-muted-foreground">
           {hint} <SavedCue saved={saved} />
         </p>
       </div>
-      {/* A flex cell, so a fit-width select keeps its own width instead of filling the column. */}
-      <div className="flex min-w-0 items-start">{children}</div>
+      {toggle === undefined ? (
+        // A flex cell, so a fit-width select keeps its own width instead of filling the column.
+        <div className="flex min-w-0 items-start">{children}</div>
+      ) : (
+        <div data-slot="settings-field-toggle" className={SETTINGS_TOGGLE_CELL_CLASS}>{toggle}</div>
+      )}
     </section>
   )
 }

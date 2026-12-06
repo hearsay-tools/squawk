@@ -202,7 +202,6 @@ function AgentConfigView({
             open={navOpen}
             onOpenChange={setNavChoice}
             title={<>Config files <DisclosureCount count={agentFiles.length} /></>}
-            detail={selected?.label}
             className="rounded-xl border border-border bg-card"
             openClassName="mt-3 md:mt-0"
           >
@@ -414,9 +413,9 @@ export function FileEditor({
           {SCOPE_LABEL[file.scope]}
         </Badge>
       </div>
-      <Path data-slot="agent-config-path" value={file.path} bases={bases} className="text-xs text-foreground" />
+      {/* The one line that names the open file; the mobile selector does not repeat it. */}
       <div className="settings-readout flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[13px]">{file.label}</span>
+        <Path data-slot="agent-config-path" value={file.path} bases={bases} className="min-w-0 text-[13px] text-foreground" />
         <Badge variant="outline" className="text-[12px] uppercase">
           {file.format}
         </Badge>
