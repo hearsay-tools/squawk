@@ -554,8 +554,12 @@ from the repository root:
 
    ```bash
    sh .ai/scripts/test-env-up.sh --force --server-env=CEZ_E2E_DELAY_MS=1500
-   npm run test:e2e -- <spec>.e2e.ts -t '<test name>'
+   npm run test:e2e -- <spec>.e2e.ts -t '<test name>' --server-env=CEZ_E2E_DELAY_MS=1500
    ```
+
+   Pass the same `--server-env` on the test command and on every rerun. The test command
+   boots the env with its own set: without the flag the set differs, so it replaces the
+   delayed server with one that has no delay, and the test passes without the race.
 
    `--force` restarts the server and preserves the cached build when its source inputs
    have not changed. Do not use `--force-rebuild` here: it erases the patch. The first
@@ -592,7 +596,8 @@ if (process.env.CEZ_E2E_GATE_FILE) {
 ```
 
 Restart with `--force --server-env=CEZ_E2E_GATE_FILE=/tmp/cez-e2e-1276.ready`
-(use a unique absolute path for your run). Trigger the request, observe or capture the
+(use a unique absolute path for your run), and pass the same `--server-env` on each
+`npm run test:e2e` command, as step 3 says. Trigger the request, observe or capture the
 loading state, then `touch /tmp/cez-e2e-1276.ready` from another shell to release the
 response and mount the late UI piece. Choose a route other than health so bootstrap can
 finish before release. Remove the file afterwards and use step 4's rebuild to drop the
