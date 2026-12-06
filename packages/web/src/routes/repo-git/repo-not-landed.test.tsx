@@ -292,6 +292,18 @@ describe('not-landed branch decisions', () => {
     expect(screen.getByRole('link', { name: 'Worker of its parent task' }).getAttribute('href')).toBe('/tasks/parent-run')
   })
 
+  it('wraps the title to two lines on a phone and keeps the dot on its first line', () => {
+    showSection([BRANCH])
+    const row = document.querySelector('[data-slot="not-landed-row"]')!
+    const title = row.querySelector('[data-slot="not-landed-title"]')!
+    const dot = row.querySelector('[data-slot="not-landed-dot"]')!
+    expect(title.className).toContain('max-md:line-clamp-2')
+    expect(title.className).toContain('md:truncate')
+    expect(row.className).toContain('items-start')
+    expect(row.className).toContain('md:items-center')
+    expect(dot.className).toContain('h-[1lh]')
+  })
+
   it('opens deletion from the row and closes it without deleting', async () => {
     showSection([BRANCH])
     fireEvent.click(await openMenu())

@@ -83,11 +83,10 @@ export function NewTaskQuickPrompts({
   )
 }
 
-/** Runner (with its accounts), model and effort. Controls stay with the editor; the compact
- *  layout puts effort before model, and the DOM order follows that visual order. */
+/** Runner (with its accounts), model and effort, in that order at every width: the DOM order is
+ *  the visual and keyboard order. Controls stay with the editor. */
 export function AgentOptions({
   groupRef,
-  compact,
   runOn,
   engine,
   accounts,
@@ -95,7 +94,6 @@ export function AgentOptions({
   update,
 }: {
   groupRef: RefObject<HTMLDivElement | null>
-  compact: boolean
   runOn?: ReactNode
   engine: Engine
   accounts: Accounts
@@ -126,7 +124,7 @@ export function AgentOptions({
   return (
     <div ref={groupRef} data-slot="agent-options" role="group" aria-label="Agent settings" aria-busy={pending || undefined} className="new-task-agent-options">
       <PickerPillGroup>
-        {compact ? [runOn, runnerPill, effortPill, modelPill] : [runOn, runnerPill, modelPill, effortPill]}
+        {[runOn, runnerPill, modelPill, effortPill]}
       </PickerPillGroup>
     </div>
   )

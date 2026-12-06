@@ -1,6 +1,6 @@
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 
 import { createRun, postPlan, putUiState } from '@/api/client'
 import { useRunnerAvailability } from '@/api/agent-accounts'
@@ -520,30 +520,6 @@ export function useNotifyWebhook(urlProjectId: string | undefined) {
     notifyOn: webhookTargets.length > 0 && notifyChoice,
     setNotifyChoice,
   }
-}
-
-/**
- * Keep keyboard order aligned with the compact visual order, including a wide sidebar
- * on a desktop viewport. CSS uses the same 550px group-width boundary.
- */
-export function useCompactAgentOptions(groupRef: RefObject<HTMLDivElement | null>) {
-  const [compact, setCompact] = useState(() =>
-    typeof window !== 'undefined' && window.innerWidth <= 767,
-  )
-  useLayoutEffect(() => {
-    const group = groupRef.current
-    if (!group) return
-    const measure = () => setCompact(window.innerWidth <= 767 || group.getBoundingClientRect().width < 550)
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(group)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  return compact
 }
 
 /**

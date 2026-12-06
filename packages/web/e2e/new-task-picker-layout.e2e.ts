@@ -133,7 +133,7 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       expect(runnerIndex).toBeGreaterThan(0)
       browser.click(`[data-testid="runner-pill-menu"] [role="menuitemradio"]:nth-child(${runnerIndex})`)
       browser.waitForFunction(`document.querySelector('[data-slot="runner-pill"]')?.textContent?.includes('${RUNNER_NAME}') === true`)
-      // Stacked pickers put Effort under the closing runner menu: click it once the menu is gone.
+      // The closing runner menu can cover the stacked pickers below it: click Effort once the menu is gone.
       browser.waitForFunction(`document.querySelector('[data-testid="runner-pill-menu"]') === null`)
       browser.click('[data-slot="effort-pill"]')
       browser.waitForFunction(`document.querySelector('[data-testid="effort-pill-menu"] [role="menuitemradio"]') !== null`)
@@ -181,8 +181,8 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
         // Narrow: one full-width pill per line, each keeping its field name, so two
         // `Runner default` values stay told apart (hearsay-tools/squawk#4839).
         expect(boxes.stacked, `${width}px ${theme}: one picker per line`).toBe(true)
-        expect(boxes.effort.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
-        expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.effort.bottom)
+        expect(boxes.model.top).toBeGreaterThanOrEqual(boxes.runner.bottom)
+        expect(boxes.effort.top).toBeGreaterThanOrEqual(boxes.model.bottom)
         for (const pill of [boxes.runner, boxes.model, boxes.effort]) {
           expect(pill.left).toBeCloseTo(boxes.group.left, 0)
           expect(pill.right).toBeCloseTo(boxes.group.right, 0)
@@ -224,21 +224,22 @@ it('keeps the composer pickers in place while the skill and workflow catalog loa
   expect(loading).toMatchObject({ busy: true, label: '…' })
 })
 
-it('Tabs through picker controls in their visual reading order across compact and wide layouts', () => {
-  for (const [width, sidebar, order] of [
-    [360, 0, ['runner-pill', 'effort-pill', 'model-pill']],
-    [768, 420, ['runner-pill', 'effort-pill', 'model-pill']],
-    [1280, 264, ['runner-pill', 'model-pill', 'effort-pill']],
-    [1440, 420, ['runner-pill', 'model-pill', 'effort-pill']],
-    [1440, 264, ['runner-pill', 'model-pill', 'effort-pill']],
+it('Tabs through picker controls in Runner, Model, Effort order across compact and wide layouts', () => {
+  const order = ['runner-pill', 'model-pill', 'effort-pill']
+  for (const [width, sidebar, compact] of [
+    [360, 0, true],
+    [768, 420, true],
+    [1280, 264, false],
+    [1440, 420, false],
+    [1440, 264, false],
   ] as const) {
     browser.setViewport(viewportWidth(width), 900)
     browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
     browser.goto(`${baseUrl}/new`)
     waitForAgentOptionsReady()
     const boxes = layout()
-    if (order[1] === 'model-pill') expect(boxes.runner.top, `${width}px/${sidebar}px sidebar`).toBe(boxes.model.top)
-    else expect(boxes.effort.top, `${width}px/${sidebar}px sidebar`).toBeGreaterThanOrEqual(boxes.runner.bottom)
+    if (compact) expect(boxes.model.top, `${width}px/${sidebar}px sidebar`).toBeGreaterThanOrEqual(boxes.runner.bottom)
+    else expect(boxes.runner.top, `${width}px/${sidebar}px sidebar`).toBe(boxes.model.top)
     browser.evaluate(`document.querySelector('[data-slot="runner-pill"]').focus()`)
     for (const slot of order) {
       expect(browser.evaluate(`document.activeElement?.getAttribute('data-slot')`), `${width}px/${sidebar}px sidebar: Tab focus`).toBe(slot)

@@ -105,6 +105,20 @@ it('filters the list with a status pill, and All shows every worker again', asyn
   expect(items()).toHaveLength(3)
 })
 
+it('marks the pressed pill with the accent tint and keeps the bar with the pills, under a rule', async () => {
+  setup([worker(0, STATUS.running), worker(1, STATUS.done)])
+  const bar = await screen.findByRole('img', { name: /^Workers by status/ })
+  const pill = (name: string) => filters().getByRole('button', { name }).querySelector('[data-slot="pill"]')!
+  expect(pill('All 2').className).toContain('bg-accent-strong/10')
+  expect(pill('All 2').className).not.toContain('bg-contrast')
+  expect(pill('1 Done').className).not.toContain('bg-accent-strong/10')
+  // The bar follows the filter row inside one block, so it reads as the status breakdown and not
+  // as the progress of the wait note above.
+  const block = bar.closest('[data-slot="worker-status"]')!
+  expect(block.className).toContain('border-t')
+  expect(block.querySelector('[data-slot="worker-filters"]')!.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 it(`folds finished workers after ${FINISHED_FOLD}; workers in progress always show`, async () => {
   const family = [
     ...Array.from({ length: FINISHED_FOLD + 3 }, (_, index) => worker(index, STATUS.done)),
