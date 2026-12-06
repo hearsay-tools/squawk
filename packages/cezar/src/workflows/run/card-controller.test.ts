@@ -35,6 +35,17 @@ describe('CardController', () => {
   let continueRun: ReturnType<typeof vi.fn>;
   let memory: RunMemory;
   let controller: CardController;
+  let unsubscribeLifecycle: (() => void) | undefined;
+
+  function subscribeLifecycle() {
+    unsubscribeLifecycle?.();
+    unsubscribeLifecycle = store.lifecycle.subscribe({
+      'run.updated': ({ run }) => {
+        memory.releaseIfEnded(run.id, () => store.getRun(run.id), () => active.has(run.id));
+        controller.onRunUpdated(run);
+      },
+    });
+  }
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'cez-card-ctrl-'));
@@ -61,12 +72,7 @@ describe('CardController', () => {
       },
       memory,
     );
-    store.lifecycle.subscribe({
-      'run.updated': ({ run }) => {
-        memory.releaseIfEnded(run.id, () => store.getRun(run.id), () => active.has(run.id));
-        controller.onRunUpdated(run);
-      },
-    });
+    subscribeLifecycle();
   });
 
   afterEach(() => {
@@ -154,6 +160,15 @@ describe('CardController', () => {
     const retained = retainCards([pendingCard, ...regularClosed]);
     expect(retained).toHaveLength(CARD_RECENT_CLOSED_LIMIT + 1);
     expect(retained.some(c => c.id === pendingCard.id)).toBe(true);
+    // Retains by resolution time, so an older-created card resolved last is kept over earlier-resolved cards.
+    const oldestCreatedNewestResolved: SupervisorCard = {
+      ...makeClosed(99),
+      createdAt: '2026-12-05T00:00:00.000Z',
+      resolvedAt: '2026-12-06T23:59:59.000Z',
+    };
+    const byResolution = retainCards([oldestCreatedNewestResolved, ...regularClosed]);
+    expect(byResolution).toHaveLength(CARD_RECENT_CLOSED_LIMIT);
+    expect(byResolution.some(c => c.id === oldestCreatedNewestResolved.id)).toBe(true);
   });
 
   it('delivers deterministic lifecycle notice to live direct parent when a worker creates a card, and skips settled/finishing parents', () => {
@@ -357,6 +372,37 @@ describe('CardController', () => {
     });
     expect(await controller.submitCard(stoppingRun.id, stoppingCardId, {}, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'incompatible_state' } });
     expect(controller.dismissCard(stoppingRun.id, stoppingCardId, OPERATOR_ACTOR)).toMatchObject({ status: 409, body: { code: 'incompatible_state' } });
+
+    // Two distinct cards submitting concurrently keep the maintenance pin held until both finish.
+    const dualA = controller.handleAction(runId, generation, { action: 'set', kind: 'manual', title: 'Dual A', notify: 'never' });
+    const dualB = controller.handleAction(runId, generation, { action: 'set', kind: 'manual', title: 'Dual B', notify: 'never' });
+    if (!dualA.ok || dualA.action !== 'set' || !dualB.ok || dualB.action !== 'set') throw new Error('failed');
+    let releaseA!: (v: { outcomeSummary: string }) => void;
+    let releaseB!: (v: { outcomeSummary: string }) => void;
+    let startedA!: () => void;
+    let startedB!: () => void;
+    const pStartA = new Promise<void>((r) => { startedA = r; });
+    const pStartB = new Promise<void>((r) => { startedB = r; });
+    const unpinSpy = vi.spyOn(store.runPins, 'unpin');
+    const dualSpy = vi.spyOn(manualCardKind, 'execute')
+      .mockImplementationOnce(() => { startedA(); return new Promise((r) => { releaseA = r; }); })
+      .mockImplementationOnce(() => { startedB(); return new Promise((r) => { releaseB = r; }); });
+    try {
+      const subA = controller.submitCard(runId, dualA.card.id, {}, OPERATOR_ACTOR);
+      await pStartA;
+      const subB = controller.submitCard(runId, dualB.card.id, {}, OPERATOR_ACTOR);
+      await pStartB;
+      unpinSpy.mockClear();
+      releaseA({ outcomeSummary: 'A' });
+      await subA;
+      expect(unpinSpy).not.toHaveBeenCalledWith(runId, 'maintenance');
+      releaseB({ outcomeSummary: 'B' });
+      await subB;
+      expect(unpinSpy).toHaveBeenCalledWith(runId, 'maintenance');
+    } finally {
+      dualSpy.mockRestore();
+      unpinSpy.mockRestore();
+    }
   });
 
   it('redacts secrets in card fields and preserves full card history in transcript events', async () => {
@@ -451,8 +497,11 @@ describe('CardController', () => {
     await controller.reconcilePendingCards();
     const expectedNoticeId = workerCardNoticeId(worker.id, workerCardId);
     expect((store.getRun(parent.id)?.agentInputs ?? []).filter(i => i.id === expectedNoticeId)).toHaveLength(1);
+  });
 
-    // Simulate crash on a done run: one card stuck in `submitting`, one card `submitted` with `deliveryPending: 'continue'`.
+  it('reconciles stale submitting cards and pending Continue intents after restart without duplicate notices', async () => {
+    // Simulate crash on a done run: seed persisted crashed state offline, then re-attach lifecycle before boot recovery.
+    unsubscribeLifecycle?.();
     const doneRun = store.createRun({ title: 'crashed done', workflow: 'quick-task', task: 'work', steps: [] });
     setRunStatus(store, doneRun.id, RUN_STATUS.done);
     const stuckId = randomUUID();
@@ -494,13 +543,20 @@ describe('CardController', () => {
       ],
     });
     store.persistence.flush();
+    subscribeLifecycle();
 
-    continueRun.mockClear();
+    continueRun.mockReset();
+    continueRun.mockImplementationOnce((id: string) => {
+      setRunStatus(store, id, RUN_STATUS.running);
+      return { ok: true };
+    });
     await controller.reconcilePendingCards();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // bound: allow microtasks to flush and prove no duplicate notice
     const recoveredCards = store.getRun(doneRun.id)?.cards ?? [];
     expect(recoveredCards.find(c => c.id === stuckId)?.phase).toBe('open');
     expect(recoveredCards.find(c => c.id === stuckId)?.submitToken).toBeUndefined();
     expect(recoveredCards.find(c => c.id === pendingContinueId)?.deliveryPending).toBeUndefined();
     expect(continueRun).toHaveBeenCalledWith(doneRun.id, { text: expect.stringContaining('Crashed before continue') }, true);
+    expect(store.getRun(doneRun.id)?.agentInputs ?? []).toHaveLength(0);
   });
 });

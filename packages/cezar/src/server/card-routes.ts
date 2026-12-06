@@ -20,11 +20,16 @@ export interface CardRouteDeps {
 }
 
 function operatorContinueOp(project: ProjectContext, deps: CardRouteDeps): CardContinueOp {
-  return async (runId, text) => {
+  return async (runId, text, cardId) => {
     const run = project.store.getRun(runId);
-    if (!run) return { ok: false, error: 'not found' };
+    if (!run || run.archived) return { ok: false, error: 'not found' };
     const gate = await checkOperatorContinueGates(project, run, {}, deps.home, deps.providerActionError);
     if ('status' in gate) return { ok: false, error: gate.body.error };
+    const latest = project.store.getRun(runId);
+    const card = cardId ? latest?.cards?.find((entry) => entry.id === cardId) : undefined;
+    if (!latest || latest.archived || (cardId && card?.deliveryPending !== 'continue')) {
+      return { ok: false, error: 'card delivery cleared' };
+    }
     return project.manager.continueRun(runId, {
       text,
       runner: gate.untouched ? gate.target : undefined,

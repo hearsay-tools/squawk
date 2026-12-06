@@ -42,7 +42,11 @@ export type CardRouteResult<T> =
   | { status: 200; body: T }
   | { status: 400 | 404 | 409; body: { error: string; code?: string } };
 
-export type CardContinueOp = (runId: string, text: string) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
+export type CardContinueOp = (
+  runId: string,
+  text: string,
+  cardId?: string,
+) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 
 /** Deterministic notice ID for worker-to-parent card creation notices (spec Case Tables 1a/1b). */
 export function workerCardNoticeId(workerRunId: string, cardId: string): string {
@@ -55,8 +59,8 @@ export function cardOutcomeNoticeId(runId: string, cardId: string, submitToken: 
 }
 
 /**
- * Bound closed cards to `CARD_RECENT_CLOSED_LIMIT` (16), always keeping all open/submitting cards
- * and exempting any closed card holding `deliveryPending` or a barrier `waitId`.
+ * Bound closed cards to `CARD_RECENT_CLOSED_LIMIT` (16) by resolution time, always keeping all
+ * open/submitting cards and exempting any closed card holding `deliveryPending` or a barrier `waitId`.
  */
 export function retainCards(cards: readonly SupervisorCard[]): SupervisorCard[] {
   const closedPrunable: SupervisorCard[] = [];
@@ -66,8 +70,10 @@ export function retainCards(cards: readonly SupervisorCard[]): SupervisorCard[] 
     }
   }
   if (closedPrunable.length <= CARD_RECENT_CLOSED_LIMIT) return [...cards];
+  const byResolvedOldestFirst = [...closedPrunable].sort((a, b) =>
+    (a.resolvedAt ?? a.updatedAt).localeCompare(b.resolvedAt ?? b.updatedAt));
   const dropCount = closedPrunable.length - CARD_RECENT_CLOSED_LIMIT;
-  const dropped = new Set(closedPrunable.slice(0, dropCount));
+  const dropped = new Set(byResolvedOldestFirst.slice(0, dropCount));
   return cards.filter((card) => !dropped.has(card));
 }
 
@@ -143,7 +149,7 @@ export class CardController {
     if (undelivered >= INBOX_LIMIT && LIVE_STATUSES.has(run.status) && !run.stopping) return;
     this.memory.write(run.id, 'deliveryReconcileInFlight', true);
     queueMicrotask(() => {
-      void this.reconcilePendingDeliveries(run.id).finally(() => {
+      void this.drainPendingDeliveriesLocked(run.id).finally(() => {
         this.memory.write(run.id, 'deliveryReconcileInFlight', undefined);
       });
     });
@@ -168,10 +174,16 @@ export class CardController {
     if (!run || run.archived || !run.cards?.length) return;
     if (!this.needsCardReconcile(run)) return;
     if (this.claimFamilyRefusal(run)) return;
+    if (this.memory.read(runId, 'deliveryReconcileInFlight')) return;
 
-    this.reconcileStaleSubmittingSync(runId);
-    this.reconcileWorkerCardNotices(runId);
-    await this.reconcilePendingDeliveries(runId, continueOp, deferContinue);
+    this.memory.write(runId, 'deliveryReconcileInFlight', true);
+    try {
+      this.reconcileStaleSubmittingSync(runId);
+      this.reconcileWorkerCardNotices(runId);
+      await this.drainPendingDeliveriesLocked(runId, continueOp, deferContinue);
+    } finally {
+      this.memory.write(runId, 'deliveryReconcileInFlight', undefined);
+    }
   }
 
   private needsCardReconcile(run: RunRecord): boolean {
@@ -193,6 +205,16 @@ export class CardController {
 
   /** Deliver any persisted `deliveryPending` card intents on an unarchived run under family claim. */
   async reconcilePendingDeliveries(runId: string, continueOp?: CardContinueOp, deferContinue = false): Promise<void> {
+    if (this.context.disposed() || this.memory.read(runId, 'deliveryReconcileInFlight')) return;
+    this.memory.write(runId, 'deliveryReconcileInFlight', true);
+    try {
+      await this.drainPendingDeliveriesLocked(runId, continueOp, deferContinue);
+    } finally {
+      this.memory.write(runId, 'deliveryReconcileInFlight', undefined);
+    }
+  }
+
+  private async drainPendingDeliveriesLocked(runId: string, continueOp?: CardContinueOp, deferContinue = false): Promise<void> {
     if (this.context.disposed()) return;
     const run = this.context.store.getRun(runId);
     if (!run || run.archived || !run.cards?.length) return;
@@ -341,8 +363,10 @@ export class CardController {
     } finally {
       const held = this.memory.read(runId, 'activeCardSubmits');
       held?.delete(cardId);
-      if (held && held.size === 0) this.memory.write(runId, 'activeCardSubmits', undefined);
-      this.context.store.runPins.unpin(runId, 'maintenance');
+      if (!held || held.size === 0) {
+        this.memory.write(runId, 'activeCardSubmits', undefined);
+        this.context.store.runPins.unpin(runId, 'maintenance');
+      }
     }
   }
 
@@ -527,9 +551,13 @@ export class CardController {
     continueOp?: CardContinueOp,
     deferContinue = false,
   ): Promise<CardRouteResult<CardSubmitResponse>> {
+    const before = this.context.store.getRun(runId);
+    if (!before || before.archived) {
+      return { status: 200, body: { submitted: true, card, resumed: false, resumeRefusal: 'refused', resumeError: 'archived' } };
+    }
     const text = formatCardOutcomeText(card);
     const result = await (continueOp
-      ? continueOp(runId, text)
+      ? continueOp(runId, text, card.id)
       : deferContinue ? this.host.continueRun(runId, { text }, true) : this.host.continueRun(runId, { text }));
     if (result.ok) {
       const cleared = this.updateDeliveryPending(runId, card.id, undefined) ?? card;
