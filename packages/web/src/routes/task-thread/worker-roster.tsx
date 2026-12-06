@@ -55,8 +55,9 @@ function bulkCleanable(entry: RosterEntry): entry is RosterEntry & { worker: Wor
 }
 
 /**
- * The **Workers** section of the Activity tab: the family as a roster. A proportion bar shows the
- * statuses at a glance; the pills under it filter the list; workers in progress come before
+ * The **Workers** section of the Activity tab: the family as a roster. Status pills filter the list,
+ * and a proportion bar under them shows the statuses at a glance; a rule sets both apart from the
+ * wait note above, so the bar does not read as the deadline's progress; workers in progress come before
  * finished ones, which fold after `FINISHED_FOLD`. The page scrolls the list (ADR 0034).
  *
  * The header popover keeps `WorkerActivitySection`; both read the same relationships answer.
@@ -96,15 +97,7 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
         ) : null}
         {wait ? <WaitNote wait={wait} dependencyLabel={workerDependencyLabel(run, wait)} /> : null}
         {tally.length > 0 ? (
-          <>
-            <div
-              data-slot="worker-proportions"
-              role="img"
-              aria-label={`Workers by status: ${tally.map(mark => `${mark.count} ${workerStatusLabel(mark.status)}`).join(', ')}`}
-              className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-muted"
-            >
-              {tally.map(mark => <span key={mark.status} data-status={mark.status} className={cn('min-w-1', mark.bar)} style={{ flexGrow: mark.count, flexBasis: 0 }} />)}
-            </div>
+          <div data-slot="worker-status" className="flex min-w-0 flex-col gap-2 border-t border-border pt-2.5">
             <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
               <div data-slot="worker-filters" role="group" aria-label="Filter workers by status" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
                 <FilterPill pressed={active === 'all'} onPress={() => setFilter('all')}>All {entries.length}</FilterPill>
@@ -116,7 +109,15 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
               </div>
               <BulkCleanUp parentRunId={run.id} workers={entries.filter(bulkCleanable).map(entry => entry.worker)} />
             </div>
-          </>
+            <div
+              data-slot="worker-proportions"
+              role="img"
+              aria-label={`Workers by status: ${tally.map(mark => `${mark.count} ${workerStatusLabel(mark.status)}`).join(', ')}`}
+              className="flex h-1 gap-0.5 overflow-hidden rounded-full bg-muted"
+            >
+              {tally.map(mark => <span key={mark.status} data-status={mark.status} className={cn('min-w-1', mark.bar)} style={{ flexGrow: mark.count, flexBasis: 0 }} />)}
+            </div>
+          </div>
         ) : null}
         <RosterGroup label="In progress" entries={inProgress} total={inProgress.length} run={run} titles={query.data} lookedUp={query.isSuccess} />
         <RosterGroup label="Finished" entries={visibleFinished} total={finished.length} run={run} titles={query.data} lookedUp={query.isSuccess} />
@@ -154,7 +155,8 @@ function rosterMeta(count: number, query: { isError: boolean; isPending: boolean
 }
 
 /** A status pill that filters: the `Pill` and `StatusDot` of every status in the cockpit, inside a
- *  toggle button. The pressed pill takes the contrast surface; the colour stays in the dot. */
+ *  toggle button. The pressed pill takes the accent tint of every pressed filter chip (task origin
+ *  filter, facet filters); the status colour stays in the dot. */
 function FilterPill({ tone, shape, pressed, onPress, children }: {
   tone?: StatusDotTone
   shape?: StatusDotShape
@@ -172,7 +174,7 @@ function FilterPill({ tone, shape, pressed, onPress, children }: {
       <Pill
         {...(tone ? { dot: tone } : {})}
         {...(shape ? { shape } : {})}
-        className={cn('tabular-nums', pressed ? 'bg-contrast text-contrast-foreground' : 'group-hover/filter:text-foreground')}
+        className={cn('tabular-nums', pressed ? 'bg-accent-strong/10 text-accent-text ring-1 ring-accent-strong ring-inset' : 'group-hover/filter:text-foreground')}
       >
         {children}
       </Pill>

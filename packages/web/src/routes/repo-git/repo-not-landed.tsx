@@ -209,7 +209,7 @@ function NotLandedRow({ entry, finishedAt, onDelete }: {
   onDelete: () => void
 }) {
   return (
-    <li data-slot="not-landed-row" data-branch={entry.name} data-branch-class={entry.class} className="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 md:flex-nowrap first:rounded-t-xl last:rounded-b-xl hover:bg-sidebar-row-hover">
+    <li data-slot="not-landed-row" data-branch={entry.name} data-branch-class={entry.class} className="flex min-h-[60px] flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 md:flex-nowrap first:rounded-t-xl last:rounded-b-xl hover:bg-sidebar-row-hover md:items-center">
       <NotLandedTitleAndMeta entry={entry} finishedAt={finishedAt} />
       <NotLandedPr entry={entry} />
       <NotLandedActions entry={entry} onDelete={onDelete} />
@@ -324,7 +324,9 @@ function NotLandedTitleAndMeta({ entry, finishedAt }: {
 
   return (
     <>
-      <span className="flex size-[12px] shrink-0 items-center justify-center">
+      {/* On a phone the dot sits on the title's first line: one title-line tall, not centred on the
+          whole card. */}
+      <span data-slot="not-landed-dot" className="flex h-[1lh] w-[12px] shrink-0 items-center justify-center text-[13px] md:h-[12px]">
         {orphan ? (
           <CircleDashedIcon aria-label="Task deleted" className="size-[12px] text-muted-foreground" />
         ) : (
@@ -333,11 +335,11 @@ function NotLandedTitleAndMeta({ entry, finishedAt }: {
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {entry.runId ? (
-          <Link to={`/tasks/${entry.runId}`} data-slot="not-landed-title" className="min-w-0 truncate rounded-[2px] text-[13px] font-medium text-foreground hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
+          <Link to={`/tasks/${entry.runId}`} data-slot="not-landed-title" className="min-w-0 rounded-[2px] text-[13px] break-words max-md:line-clamp-2 md:truncate font-medium text-foreground hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
             {title}
           </Link>
         ) : (
-          <span data-slot="not-landed-title" className="min-w-0 truncate text-[13px] font-medium text-foreground" title={title}>{title}</span>
+          <span data-slot="not-landed-title" className="min-w-0 text-[13px] break-words max-md:line-clamp-2 md:truncate font-medium text-foreground" title={title}>{title}</span>
         )}
         {/* Mono for the branch only; counts and ages stay sans. Each separator is its own item, so
             the gap is the same on both sides of every dot. */}

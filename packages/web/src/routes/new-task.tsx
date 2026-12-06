@@ -43,7 +43,6 @@ import {
   providerUnavailableReason,
   routeRunMode,
   useAccountSelection,
-  useCompactAgentOptions,
   useEngineSelection,
   useNewTaskDeepLink,
   useNewTaskDraft,
@@ -179,7 +178,6 @@ export function NewTaskRoute() {
     clearStarted,
   })
   useNewTaskDeepLink({ deepLink, search, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
-  const compactAgentOptions = useCompactAgentOptions(agentOptionsRef)
 
   const { providers, providersReady } = engine
   const mode = draft.planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
@@ -266,7 +264,6 @@ export function NewTaskRoute() {
           agentOptions={
             <AgentOptions
               groupRef={agentOptionsRef}
-              compact={compactAgentOptions}
               runOn={
                 <RunOnPill
                   key="run-on"
