@@ -21,7 +21,15 @@ worktree. Tear each one down in this order:
    reclaims a lease only when the holder's process and process group have both
    exited (hearsay-tools/cezarion#2161), and keeps the worktree otherwise.
 6. `hsq worker destroy <id>`. On "worktree mutation lock is busy", retry after
-   another worker's spawn or Git operation ends.
+   another worker's spawn or Git operation ends. Destroy refuses a worker that
+   holds work: uncommitted files, or commits that no branch and no
+   remote-tracking ref reaches
+   ([Owned workers](../../../../docs/workers.md)). The checkpoint ref of step 3
+   does not count as such a ref. Compare the refusal's `work` field
+   (`uncommittedFiles`, `unreached`) with the checkpoint record. When the
+   verified checkpoint holds all of it, run
+   `hsq worker destroy <id> --discard-work`. When it does not, return to
+   step 3; never discard work that no checkpoint holds.
 7. When destroy still reports that resource identity could not be verified,
    or keeps a lease, find what holds the worktree: a process with its cwd there (`ps`, `/proc`),
    an orphaned `packages/cezar/src/ci-wait/mcp.ts`, or a QA server. Stop only a

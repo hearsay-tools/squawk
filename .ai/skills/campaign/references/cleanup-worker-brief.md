@@ -53,23 +53,18 @@ coordinator a progress message with the SHA and what it moved or changed.
 Before the PR, in this order:
 1. Make the change. Grep tests, testkits and browser specs for every name you
    move, rename or remove (CODE_REVIEW.md § Changing working behavior).
-2. Read AGENTS.md § Architecture and CODE_REVIEW.md. Run npm run typecheck -w @wjarka/cezarion:
-   the three tsc configs tsconfig.json, tsconfig.test.json and
-   tsconfig.scripts.json. It needs no build.
-3. Commit first: these checks read commits only and warn about uncommitted
-   files. git fetch origin; node .github/scripts/check-clones.cjs --base
-   origin/main --head HEAD; node .github/scripts/check-citations.cjs.
-4. Read focused test results through Squeal as AGENTS.md § Validation says;
+2. Read AGENTS.md § Architecture and CODE_REVIEW.md.
+3. Read focused test results through Squeal as AGENTS.md § Validation says;
    for a verdict now, run squeal run tests <files> --wait 60000. Never run
    a test runner by hand. Packaged CLI checks and browser specs run in CI.
-5. Commit, then run check-code-quality's pre-PR complexity gate, as its
-   skill says. CI's complexity gate counts a moved function as new when a
-   same-named delegator stays behind; tell the coordinator about any function
-   over 20.
-6. <kind section below>
-7. Run git fetch origin main, then npm run prepr; it covers steps 2 and 3.
-   A complexity gate failure blocks the PR. Commit what it changes.
-8. Review round, on the committed head. Run the worker spawn command of the
+4. <kind section below>
+5. Commit, run git fetch origin main, then npm run prepr. It is the sole
+   pre-PR gate: Squeal verdicts, lint, typecheck, citations, clones and
+   complexity. It reads commits only and warns about uncommitted files. A
+   complexity gate failure blocks the PR: CI's complexity gate counts a
+   moved function as new when a same-named delegator stays behind; tell the
+   coordinator about any function over 20. Commit what the gate changes.
+6. Review round, on the committed head. Run the worker spawn command of the
    pre-PR review rule in your prompt as it is, with a new request id. From a
    worker it starts a shared-workspace worker in this worktree. The task
    names the branch, the head SHA from git rev-parse HEAD and the base. It
@@ -100,7 +95,7 @@ Before the PR, in this order:
    native subagent of your runner, and say in the PR body that the round ran
    that way. worker spawn --help lists the flags; docs/workers.md § Run a
    review round from a worker has the commands and the detail.
-9. Release request: git rev-parse HEAD must still print the head SHA that
+7. Release request: git rev-parse HEAD must still print the head SHA that
    the round's task named; else run the round on the new commits. Send the
    coordinator that SHA, the round's result and the readiness evidence. Push
    and open the PR only after its reply for that head (PR-opening gate above).
@@ -113,7 +108,7 @@ Before the PR, in this order:
 Read auto-merge before opening the PR. The campaign's owner-merge control
 requires owner review; leave automatic merging off in that case. Workers
 leave the merge action to the coordinator/owner under the recorded authority.
-Repeat the steps after any later code change; step 8 then covers the new
+Repeat the steps after any later code change; step 6 then covers the new
 commits only. Leave full suites to Squeal and CI. Commit attribution follows
 your runner's own prompt; this brief adds none.
 

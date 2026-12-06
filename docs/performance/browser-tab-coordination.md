@@ -101,7 +101,7 @@ The real [preview test](../../packages/web/e2e/live-preview.e2e.ts) receives and
 Use Node 24.21.0+ and the repository's configured `agent-browser` provider. The normal browser setup is documented in [the E2E guide](../../packages/web/e2e/README.md). Do not set `VITE_CEZ_E2E=1`: that intentionally disables periodic queries. `TMPDIR=/tmp` avoids Chrome's Unix-socket path limit when running inside a deeply nested task worktree.
 
 ```sh
-npm ci
+pnpm install --frozen-lockfile
 npm run build
 TMPDIR=/tmp node --import tsx packages/web/scripts/benchmark-tabs.ts --output .ai/qa/924/after.json
 TMPDIR=/tmp node --import tsx packages/web/scripts/benchmark-tabs.ts --windows --workload distinct --counts 1,10 --output .ai/qa/924/windows-after.json
