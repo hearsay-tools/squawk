@@ -195,6 +195,25 @@ describe('the GitHub tab lists', () => {
     expect(await screen.findByRole('link', { name: 'Set up automations' })).not.toBeNull()
   })
 
+  // hearsay-tools/squawk#5027: the detail page drops list-level actions; its Back line holds
+  // only a quiet icon Refresh, so Hand to agent is the one strong action in its header.
+  it('a desktop detail keeps an icon Refresh and no automations shortcut on its Back line', async () => {
+    stubFetch({
+      'GET /api/v1/health': () => jsonResponse({
+        ...health(['claude']),
+        capabilities: { ...health(['claude']).capabilities, automations: true },
+      }),
+    })
+    renderAt('/github/issues/142')
+    await waitFor(() => expect(detail()).not.toBeNull())
+    const backRow = document.querySelector('[data-slot="gh-back-row"]')!
+    const refresh = backRow.querySelector<HTMLElement>('[data-slot="gh-refresh"]')!
+    expect(refresh.getAttribute('aria-label')).toBe('Refresh from GitHub')
+    expect(refresh.textContent).toBe('')
+    expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Set up automations' })).toBeNull()
+  })
+
   it('/github/prs lists pull requests', async () => {
     stubFetch()
     renderAt('/github/prs')
