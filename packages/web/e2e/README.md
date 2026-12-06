@@ -20,8 +20,8 @@ CEZ_HOME and private XDG config, data, state and cache paths. XDG_RUNTIME_DIR is
 unset. The P0b exception keeps host HOME and USERPROFILE so installed browser
 discovery still works; the shared test server keeps its separate fixture home.
 This page is about one thing: how a spec waits. Most red shards on `main`
-and on unrelated pull requests have been sampling races, not product bugs (#369, #393, #394,
-#405, #409), and every one of them looked like a flake until the page state was in hand.
+and on unrelated pull requests have been sampling races, not product bugs (hearsay-tools/squawk#369, hearsay-tools/squawk#393, hearsay-tools/squawk#394,
+hearsay-tools/squawk#405, hearsay-tools/squawk#409), and every one of them looked like a flake until the page state was in hand.
 
 ## Shard duration weights
 
@@ -63,19 +63,19 @@ command lands. The seam closes that gap in two places:
 
 | Primitive | What it waits for | What it returns |
 | --- | --- | --- |
-| `click` / `hover` / `fill` | The selector is attached with a non-zero box (`wait <selector>`, #405) | nothing |
+| `click` / `hover` / `fill` | The selector is attached with a non-zero box (`wait <selector>`, hearsay-tools/squawk#405) | nothing |
 | `click` / `fill` | Then the target is enabled: it does not match `:disabled` and has no `aria-disabled="true"`. Then a target not fully inside the viewport is scrolled to the centre. A target that stays disabled fails with a message that names its state. Pass `{ allowDisabled: true }` to act on a disabled control on purpose; the scroll still runs (hearsay-tools/squawk#3820) | nothing |
 | `click` / `hover` | Then the target's centre point hits the target, a part of it, an ancestor or its label. A box inside the window can still be clipped by its scroller or covered by docked chrome: the phone top bar, the docked Session tabs. Each poll scrolls a covered target to the centre again; a target that stays covered fails with a message that names the cover. `hover` skips the enabled check | nothing |
-| `setViewport` | An animation frame at the new size, so every native `matchMedia`/`resize` listener has run and its tree switch has committed (#794). `ResizeObserver`-driven state may still lag: wait on the DOM you read | nothing |
+| `setViewport` | An animation frame at the new size, so every native `matchMedia`/`resize` listener has run and its tree switch has committed (hearsay-tools/squawk#794). `ResizeObserver`-driven state may still lag: wait on the DOM you read | nothing |
 | `waitForFunction(js)` | A predicate becomes truthy | nothing — **the read that follows is a second call** |
-| `waitForValue(js, matcher?)` | An expression yields a value the matcher accepts (#409) | **that sample** |
-| `waitForSettledSample(browser, js)` | Fonts, native rendering, finite animations and stable geometry/focus, independently of the assertion (#795) | **the held measurement**, including `false` / `0` |
-| `waitForStable(js, { holdMs })` | The matcher holds across consecutive polls spanning `holdMs` (#415). `waitForValue` is this with `holdMs: 0`. | **the held sample** |
+| `waitForValue(js, matcher?)` | An expression yields a value the matcher accepts (hearsay-tools/squawk#409) | **that sample** |
+| `waitForSettledSample(browser, js)` | Fonts, native rendering, finite animations and stable geometry/focus, independently of the assertion (hearsay-tools/squawk#795) | **the held measurement**, including `false` / `0` |
+| `waitForStable(js, { holdMs })` | The matcher holds across consecutive polls spanning `holdMs` (hearsay-tools/squawk#415). `waitForValue` is this with `holdMs: 0`. | **the held sample** |
 
 `waitForValue` is the one to reach for whenever a test needs a value the page has to reach
 first. The value it hands back is the very sample the matcher accepted, so the state checked
 and the state read are the same one. Use `waitForStable` when that first truth can leave
-again inside one CLI round-trip — the hold is what `#409` could not see. The suite build
+again inside one CLI round-trip — the hold is what `hearsay-tools/squawk#409` could not see. The suite build
 (`.ai/scripts/build-e2e.sh`, into the ignored `.ai/qa/build/cezar`, never the production
 `packages/cezar/dist`) sets `VITE_CEZ_E2E=1` so `useNow` and every `refetchInterval` stay off, and the cockpit
 exposes `window.__cezIdle` (false while a query is fetching or its results await
@@ -95,7 +95,7 @@ menu or dialog mounted through its exit animation and refocuses the trigger from
 `setTimeout(0)` scheduled when the content finally unmounts, so
 `waitForFunction(\`querySelector(content) === null\`)` resolves one task BEFORE focus moves.
 A scripted `.focus()` in that gap is undone a millisecond later, which is how the row-rename
-pencil's Tab started from the Columns trigger and landed on "New task" (#410).
+pencil's Tab started from the Columns trigger and landed on "New task" (hearsay-tools/squawk#410).
 `dismissWithEscape(browser, { content, focus })` in `contrast.ts` presses Escape and waits for
 both the absence and the returned focus; use it wherever a keyboard step or a focus assertion
 follows a dismissal.
@@ -181,7 +181,7 @@ scroll or refresh. The scan reports a saved handle used after that change.
    them, is a sample of a page that is still loading. Put a `waitForFunction` on the state the
    assertion depends on, or read the value through `waitForValue` and assert on what it returns.
 2. **No `:hover` inside a wait.** agent-browser moves the pointer over CDP, and that move does
-   not set CSS `:hover` on wrapping inline elements (#369, #394). A wait on
+   not set CSS `:hover` on wrapping inline elements (hearsay-tools/squawk#369, hearsay-tools/squawk#394). A wait on
    `matches(':hover')` times out at 25 s and proves nothing. Hover-revealed affordances are
    asserted through what they reveal (the pencil is in the DOM, its opacity resolved), never
    through the pseudo-class.
@@ -193,14 +193,14 @@ scroll or refresh. The scan reports a saved handle used after that change.
    `poll.ts` — the shared module of HTTP polls (`waitForHealth`, `waitForStatus`,
    `waitForConfig`, `waitForServerAppearance`) built on one `pollFor` loop. It is the only file
    under `e2e/` the scan skips, and the only place a spec-side poll sleeps. Need a condition it
-   does not cover? Call `pollFor` with your own probe; do not re-copy the loop (#416). The rule
+   does not cover? Call `pollFor` with your own probe; do not re-copy the loop (hearsay-tools/squawk#416). The rule
    used to exempt any looping function whose name began `waitFor` or `poll`, which trusted a
    name rather than a mechanism.
 
 5. **No write into a node React rendered.** A spec that rewrites a title, a status pill or a
    metric to reach a state is measuring something the product never produced — and `use-now.ts`
    re-renders those rows every 30 s, so the write races a re-render that puts the real value
-   back under the measurement (#416). Build the state with `seedRuns` from `seed-runs.ts`; the real store parses the
+   back under the measurement (hearsay-tools/squawk#416). Build the state with `seedRuns` from `seed-runs.ts`; the real store parses the
    fixture. Where the state genuinely has no data path,
    stub the ROUTE the surface reads (`smoke.e2e.ts`'s nightly version, `github.e2e.ts`'s long
    titles) or add the seam in the product — never in the rendered DOM. Provenance decides what
@@ -217,7 +217,7 @@ scroll or refresh. The scan reports a saved handle used after that change.
 7. **No keyboard step or focus read after a bare `press('Escape')`.** A Radix overlay closed
    with Escape returns focus to its trigger one task after its content unmounts, so a wait for the
    content to be `null` settles inside that gap and the next `Tab` starts from the trigger
-   (#410). Within twelve lines of a bare Escape, a `press('Tab'|'Enter'|'Space')`, a
+   (hearsay-tools/squawk#410). Within twelve lines of a bare Escape, a `press('Tab'|'Enter'|'Space')`, a
    `focusWithKeyboard`, or a read of `activeElement`/`:focus` is flagged unless something settled
    focus first: `dismissWithEscape`, a wait that names `activeElement`, or a click, fill, tap or
    navigation that moves focus on its own. A dismissal in one helper and a Tab in another test are
@@ -267,7 +267,7 @@ its line text moves with a moved line; an edited line is a new site, and gets a 
 
 ## Reading a failure bundle
 
-A red spec leaves `.ai/qa/failures/<spec>/<test>-<n>/` behind (#408), and CI uploads the
+A red spec leaves `.ai/qa/failures/<spec>/<test>-<n>/` behind (hearsay-tools/squawk#408), and CI uploads the
 directory as the `cockpit-failures-shard-<n>` artifact and lists it in the job's step summary.
 In a merge group whose first run fails, the shard runs again, and the first run's bundles
 upload first as `cockpit-failures-first-run-shard-<n>`
@@ -667,7 +667,7 @@ shared env and for fixture servers, and the spec stays unchanged.
    `sh .ai/scripts/test-env-up.sh --force --force-rebuild` also removes the patch, because
    it rebuilds.
 
-## Observable completion and budgets (#764)
+## Observable completion and budgets (hearsay-tools/squawk#764)
 
 `settleVisual(browser, target, { theme, width, idle })` waits for the intended appearance,
 loaded fonts, non-zero target geometry, and completion of finite animations, then holds the
@@ -683,7 +683,7 @@ one browser task. Keep expected line heights, contrast, viewport coverage and fo
 results in assertions, not readiness matchers. For lazy transcript geometry, observe
 `checkVisibility({ contentVisibilityAuto: true })` before any box read, scroll the target
 into view, and reject the sample until native rendering is observable on a later frame.
-See [the exhaustive #795 audit](https://github.com/hearsay-tools/squawk/blob/37a06d142ce08d085db7da6bc7271eb237d6a3f5/packages/web/e2e/settle-wait-audit-795.md) for sites and red/green evidence.
+See [the exhaustive hearsay-tools/squawk#795 audit](https://github.com/hearsay-tools/squawk/blob/37a06d142ce08d085db7da6bc7271eb237d6a3f5/packages/web/e2e/settle-wait-audit-795.md) for sites and red/green evidence.
 
 HTTP `pollFor` probes receive an `AbortSignal`. Pass it through `fetch` and body reads (or use
 `pollJson`); a cancelled probe must not leave a request running. `timeoutMs` bounds wall-clock
