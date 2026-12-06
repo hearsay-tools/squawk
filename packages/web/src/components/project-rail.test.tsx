@@ -9,6 +9,11 @@ import { PROJECT_RAIL_EXPANDED_STORAGE_KEY } from '@/lib/project-rail-expanded'
 import type { ProjectSignal } from '@/lib/project-signal'
 
 const sortableChunk = vi.hoisted(() => ({ pending: Promise.resolve() }))
+// A stand-in with an uncontrolled input: a remount would reset what was typed.
+vi.mock('./create-project-dialog', () => ({
+  CreateProjectDialog: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="New project"><input aria-label="Project name" /></div> : null,
+}))
+
 vi.mock('./project-rail-sortable', async (importOriginal) => {
   await sortableChunk.pending
   return importOriginal()
@@ -320,6 +325,29 @@ describe('ProjectRail expand toggle (#711)', () => {
     fireEvent.click(toggle()!)
     expect(nav().style.width).toBe('60px')
     expect(localStorage.getItem('cez-project-rail-expanded')).toBe('0')
+  })
+
+  it.each([
+    ['expanded to collapsed', 1440, 1024, '60px'],
+    ['collapsed to expanded', 1024, 1440, '232px'],
+  ])('keeps the New project dialog and its typed name when the rail goes %s (pre-PR review B1)', (_name, from, to, width) => {
+    vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+    localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
+    setViewport(from)
+    renderRail()
+    fireEvent.pointerDown(document.querySelector('[data-origin="rail"]')!, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New project…' }))
+    const input = within(screen.getByRole('dialog', { name: 'New project' })).getByLabelText('Project name') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'billing-api' } })
+    act(() => {
+      setViewport(to)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(nav().style.width).toBe(width)
+    const after = within(screen.getByRole('dialog', { name: 'New project' })).getByLabelText('Project name') as HTMLInputElement
+    expect(after).toBe(input)
+    expect(after.value).toBe('billing-api')
+    vi.unstubAllGlobals()
   })
 
   it('opens expanded after a reload when that was the stored choice', () => {
