@@ -14,6 +14,7 @@ import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
 import { ListViewProvider } from '@/components/list-view'
 import { automationsAvailable, reportsAvailability } from '@/lib/capabilities'
+import { isToolsPathname } from '@/lib/app-shell-route'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
 import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
@@ -81,7 +82,7 @@ function shellTitleParts(
   titleContext: PageTitleContext,
   titleRun: ShellTitleRun | undefined,
 ) {
-  const globalSettings = pathname === '/tools' || pathname === '/settings/global' || pathname.startsWith('/settings/global/')
+  const globalSettings = isToolsPathname(pathname) || pathname === '/settings/global' || pathname.startsWith('/settings/global/')
   const projectName = globalSettings
     ? null
     : (activeProject?.name ??
@@ -134,7 +135,7 @@ function shellRepoChip(
   bootProjectId: string | null,
   health: HealthResponse | undefined,
 ): RepoChip | null {
-  return pathname === '/tools' ? repoChipOf(health) : globalSettings ? null : activeProject ? { name: activeProject.name, branch: activeProject.id === bootProjectId ? health?.repo?.branch ?? '' : '' } : repoChipOf(health)
+  return isToolsPathname(pathname) ? repoChipOf(health) : globalSettings ? null : activeProject ? { name: activeProject.name, branch: activeProject.id === bootProjectId ? health?.repo?.branch ?? '' : '' } : repoChipOf(health)
 }
 
 /** A global route names the workspace, never a project. A task that is still loading has no
@@ -149,7 +150,7 @@ function shellBreadcrumb(
 ) {
   const global = pathnameProjectId(pathname) === null
   const page = titleRun ? `Tasks / ${pageLabel}`
-    : pathname === '/tools' ? 'Tools'
+    : isToolsPathname(pathname) ? 'Tools'
     : !hasProjects && pathname === '/' ? 'Projects'
     : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : 'Not found')
   return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
@@ -365,7 +366,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
         sidebarList={viewSidebar}
         mobileProjects={mobileProjects}
         needsYou={needsYou}
-        toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={pathname === '/tools'} />}
+        toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
         toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
         projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData)}
       >

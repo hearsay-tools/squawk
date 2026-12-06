@@ -647,6 +647,7 @@ describe('document title wiring', () => {
     ['/tasks', 'Workspace/All tasks'],
     ['/activity', 'Workspace/Activity'],
     ['/tools', 'Workspace/Tools'],
+    ['/tools/', 'Workspace/Tools'],
     ['/settings/global/projects', 'Workspace/Settings / Projects'],
   ])('names the workspace on %s as %s, with no project and no branch', async (entry, text) => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
@@ -1100,6 +1101,17 @@ it.each(['/tasks', '/tools', '/activity'])('keeps sidebar navigation on its disp
   expect(queryScope()).toBe('shop')
 })
 
+it.each(['/tools', '/tools/'])('lights Tools, and only Tools, in the workspace nav on %s (hearsay-tools/squawk#5006)', async (entry) => {
+  serve({
+    '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
+    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT] },
+  })
+  renderShell(entry)
+  const workspace = await screen.findByRole('navigation', { name: 'Workspace' })
+  expect(within(workspace).getByRole('link', { name: 'Tools' }).getAttribute('aria-current')).toBe('page')
+  expect(workspace.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+})
+
 it.each(['/p/shop/settings/agent-defaults', '/settings/global/appearance'])('shows scoped Settings groups instead of tasks at %s', async (entry) => {
   serve({
     '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
@@ -1214,17 +1226,22 @@ describe('AppShellContainer with no boot project and zero projects (hearsay-tool
     ).toEqual([])
   })
 
-  it('keeps the footer Tools trigger on /tools when no workspace nav renders (hearsay-tools/squawk#4934)', async () => {
+  it.each(['/tools', '/tools/'])('keeps the footer Tools trigger, marked current, on %s when no workspace nav renders (hearsay-tools/squawk#4934)', async (entry) => {
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
       '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
       '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
       '/api/v1/workspace/ui-state': {},
     })
-    renderShell('/tools')
+    renderShell(entry)
 
     await waitFor(() => expect(document.querySelector('[data-slot="sidebar-empty-projects"]')).not.toBeNull())
-    expect(document.querySelector('[data-slot="sidebar"] [data-slot="tools-menu-trigger"]')).not.toBeNull()
+    const trigger = await waitFor(() => {
+      const found = document.querySelector('[data-slot="sidebar"] [data-slot="tools-menu-trigger"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(trigger.getAttribute('aria-current')).toBe('page')
   })
 
   it('renders only Global settings in SettingsSidebar when zero projects exist', async () => {

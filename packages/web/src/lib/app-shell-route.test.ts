@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { shellRoute } from './app-shell-route'
+import { isToolsPathname, shellRoute } from './app-shell-route'
 
 type Row = {
   pathname: string
@@ -56,5 +56,15 @@ describe('shellRoute', () => {
       showTabBar: row.showTabBar,
       gitRepositoryView: row.gitRepositoryView ?? false,
     })
+  })
+})
+
+describe('isToolsPathname', () => {
+  it.each(['/tools', '/tools/', '/Tools', '/TOOLS//'])('matches %s, as routing does', (pathname) => {
+    expect(isToolsPathname(pathname)).toBe(true)
+  })
+
+  it.each(['/', '/toolsx', '/tools/x', '/p/cezarion/tools', '/settings/tools'])('does not match %s', (pathname) => {
+    expect(isToolsPathname(pathname)).toBe(false)
   })
 })

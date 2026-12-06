@@ -6,7 +6,8 @@ import { MORE_SHEET_PATHS, TAB_BAR_PATHS, type NavItem } from '@/components/nav-
 import { AttentionBadge, FOR_YOU_CATEGORIES, attentionBadgeParts } from '@/components/signal-pill'
 import type { ProjectSignal } from '@/lib/project-signal'
 import { Link } from '@/lib/project-router'
-import { matchPath, useLocation } from 'react-router'
+import { useLocation } from 'react-router'
+import { isToolsPathname } from '@/lib/app-shell-route'
 import { cn } from '@/lib/utils'
 
 /** Tailwind's `md`, the same breakpoint the wrapper's `md:hidden` expresses in CSS. */
@@ -63,8 +64,7 @@ export function MobileTabBar({
   }, [])
   const tabs = items.filter((item) => TAB_BAR_PATHS.includes(item.to))
   // Workspace Tools has no tab of its own; More is the bar's home for every view off the bar.
-  // React Router's own matcher, so a trailing slash or a case difference agrees with routing.
-  const moreActive = matchPath({ path: '/tools', end: true }, pathname) !== null
+  const moreActive = isToolsPathname(pathname)
     || (activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo))
   const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 

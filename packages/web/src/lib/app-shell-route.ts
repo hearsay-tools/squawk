@@ -12,6 +12,12 @@ export function isTaskSessionPathname(pathname: string): boolean {
   )
 }
 
+/** True when `pathname` is Workspace Tools (`/tools`), by React Router's own matcher, so a trailing
+ *  slash or a case difference agrees with routing. The one `/tools` rule for every surface. */
+export function isToolsPathname(pathname: string): boolean {
+  return matchPath({ path: '/tools', end: true }, pathname) !== null
+}
+
 /** True when `pathname` is any tab of a task (`/tasks/:id/*`, with or without `/p/:projectId`). */
 export function isTaskPathname(pathname: string): boolean {
   return (
