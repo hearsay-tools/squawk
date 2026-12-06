@@ -511,24 +511,14 @@ export function SteppedFooterControls({
     </Button>
   ) : null
 
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-      {compact ? (
-        <AskFooterHint resuming={resuming} oneTap={false} compact className="basis-full" />
-      ) : null}
-      {stepIndex > 0 ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="px-3"
-          onClick={onBack}
-        >
-          <ChevronLeftIcon aria-hidden="true" className="size-4" />
-          Back
-        </Button>
-      ) : null}
-
+  const backButton = stepIndex > 0 ? (
+    <Button type="button" variant="outline" size="sm" className="px-3" onClick={onBack}>
+      <ChevronLeftIcon aria-hidden="true" className="size-4" />
+      Back
+    </Button>
+  ) : null
+  const progress = (
+    <>
       {/* Decorative progress dots (non-button spans so mobile touch-target sweeps never flag them). */}
       <span
         data-slot="ask-progress-dots"
@@ -563,32 +553,44 @@ export function SteppedFooterControls({
       <span data-slot="ask-progress-summary" className="hidden text-xs text-soft-foreground tabular-nums sm:inline">
         {answeredCount} of {questionCount} answered
       </span>
+    </>
+  )
 
-      {compact ? (
-        // A phone keeps the step controls on the first button row; the comment, Finish and Stop wrap first.
-        <>
+  if (compact) {
+    // A phone keeps Back, the progress and Next or Send on one row of their own at every step, so
+    // they hold their place from step to step; the comment, Finish and Stop take the row below.
+    return (
+      <div className="flex flex-col gap-y-1.5">
+        <AskFooterHint resuming={resuming} oneTap={false} compact />
+        <div data-slot="ask-step-nav" className="flex items-center gap-x-2">
+          {backButton}
+          {progress}
           <div data-slot="ask-step-actions" className="ms-auto flex items-center gap-2">
             {nextButton}
             {sendButton}
           </div>
-          {commentButton || stopControl ? (
-            <div data-slot="ask-secondary-actions" className="ms-auto flex items-center gap-2">
-              {commentButton}
-              {stopControl}
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <>
-          {resuming ? <AskFooterHint resuming oneTap={false} compact={false} /> : null}
-          <div className="ms-auto flex flex-wrap items-center gap-2">
-            {stopControl}
-            {nextButton}
+        </div>
+        {commentButton || stopControl ? (
+          <div data-slot="ask-secondary-actions" className="flex items-center justify-end gap-2">
             {commentButton}
-            {sendButton}
+            {stopControl}
           </div>
-        </>
-      )}
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      {backButton}
+      {progress}
+      {resuming ? <AskFooterHint resuming oneTap={false} compact={false} /> : null}
+      <div className="ms-auto flex flex-wrap items-center gap-2">
+        {stopControl}
+        {nextButton}
+        {commentButton}
+        {sendButton}
+      </div>
     </div>
   )
 }
