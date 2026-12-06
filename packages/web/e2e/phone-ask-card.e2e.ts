@@ -144,6 +144,14 @@ function openTask(id: string, width: number, height: number, theme: 'light' | 'd
   browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null && window.__cezIdle === true`)
 }
 
+/** Opens the task on a phone, where the question starts folded (Rubric v3 round 6), and taps it open. */
+async function openUnfolded(id: string, width: number, height: number, theme: 'light' | 'dark' = 'dark') {
+  openTask(id, width, height, theme)
+  sample((value) => value.folded === 'true')
+  await touchTap('[data-slot="ask-folded-row"]')
+  return sample((value) => value.folded === 'false')
+}
+
 interface CardSample {
   folded: string | null
   card: number
@@ -229,10 +237,9 @@ function activeSlot(): string | null {
 }
 
 describe('the phone pending question', () => {
-  it('shows four described options whole at 390 × 844 within 70 % of the screen, in one-row header and footer', () => {
+  it('shows four described options whole at 390 × 844 within 70 % of the screen, in one-row header and footer', async () => {
     for (const theme of ['dark', 'light'] as const) {
-      openTask(FOUR_ID, 390, 844, theme)
-      const open = sample((value) => value.folded === 'false')
+      const open = await openUnfolded(FOUR_ID, 390, 844, theme)
       expect(open.bodyScrolls).toBe(false)
       expectRoomForTranscript(open)
       expect(open.headerRows).toBe(1)
@@ -251,7 +258,7 @@ describe('the phone pending question', () => {
   })
 
   it('folds to one row the transcript can scroll above, and a tap opens it with the comment kept', async () => {
-    openTask(FOUR_ID, 390, 844)
+    await openUnfolded(FOUR_ID, 390, 844)
     clickFooter('+ Add comment')
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]') !== null`)
     browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, 'Keep this comment')
@@ -273,10 +280,12 @@ describe('the phone pending question', () => {
     expect(activeSlot()).toBe('ask-fold')
   })
 
-  it('"Go to the question" opens a folded card and focuses its first option', async () => {
+  it('starts folded and "Go to the question" opens the card and focuses its first option', async () => {
     openTask(FOUR_ID, 390, 844)
-    await touchTap(`${PINNED} [data-slot="ask-fold"]`)
-    sample((value) => value.folded === 'true')
+    const folded = sample((value) => value.folded === 'true')
+    expect(folded.card).toBeLessThanOrEqual(60)
+    expect(folded.transcript).toBeGreaterThan(844 * 0.6)
+    shootBothThemes('start-folded-390')
     browser.evaluate(`document.querySelector('[data-slot="ask-go-to-question"]').scrollIntoView({ block: 'center', behavior: 'instant' })`)
     await touchTap('[data-slot="ask-go-to-question"]')
     sample((value) => value.folded === 'false')
@@ -286,7 +295,6 @@ describe('the phone pending question', () => {
 
   it('shows a round 44px Jump button at the end edge that opens a folded card on the question', async () => {
     openTask(FOUR_ID, 390, 844)
-    await touchTap(`${PINNED} [data-slot="ask-fold"]`)
     sample((value) => value.folded === 'true')
     browser.evaluate(`(() => {
       ${MAIN}.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
@@ -329,7 +337,7 @@ describe('the phone pending question', () => {
   })
 
   it('shows the position of a folded stepped question and keeps its chosen answers', async () => {
-    openTask(STEPS_ID, 390, 844)
+    await openUnfolded(STEPS_ID, 390, 844)
     browser.click(`${PINNED} [data-slot="ask-question"] button`)
     clickFooter('Next')
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-question"]')?.getAttribute('aria-label') === 'How wide should the change be?'`)
@@ -349,7 +357,7 @@ describe('the phone pending question', () => {
     expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-question"] button[aria-pressed="true"]')?.textContent ?? null`)).toBe('main')
   })
 
-  it('measures the stepped footer at 390 and 320 px: the step controls keep the first row', () => {
+  it('measures the stepped footer at 390 and 320 px: the step controls keep the first row', async () => {
     const footerSample = (primary: string) => browser.evaluate(`(() => {
       const footer = document.querySelector('${PINNED} [data-slot="ask-footer"]');
       const buttons = [...footer.querySelectorAll('button')].filter(el => el.checkVisibility());
@@ -359,8 +367,7 @@ describe('the phone pending question', () => {
         labels: buttons.filter(el => top(el) === top(buttons[0])).map(el => el.textContent.trim()) };
     })()`) as { height: number; primaryOnFirstRow: boolean; labels: string[] }
     for (const width of [390, 320]) {
-      openTask(STEPS_ID, width, 844)
-      expectRoomForTranscript(sample((value) => value.folded === 'false'))
+      expectRoomForTranscript(await openUnfolded(STEPS_ID, width, 844))
       expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-hint"]')?.checkVisibility() ?? false`), `stepped hint at ${width}px`).toBe(true)
       expect(browser.text(`${PINNED} [data-slot="ask-hint"]`)).toBe('Choose an answer, then send.')
       const first = footerSample('Next')
@@ -380,10 +387,9 @@ describe('the phone pending question', () => {
     }
   })
 
-  it('keeps one-row header and footer with Finish and Stop at 320 px, and touch-sized controls', () => {
+  it('keeps one-row header and footer with Finish and Stop at 320 px, and touch-sized controls', async () => {
     for (const width of [390, 320]) {
-      openTask(live, width, 640)
-      const open = sample((value) => value.folded === 'false')
+      const open = await openUnfolded(live, width, 640)
       expect(open.headerRows, `header at ${width}px`).toBe(1)
       expect(open.footerRows, `footer at ${width}px`).toBe(1)
       expect(open.rowsFit, `rows fit at ${width}px`).toBe(true)
@@ -396,8 +402,7 @@ describe('the phone pending question', () => {
 
   // hearsay-tools/squawk#4912: a phone has no hover tooltip, so the origin control carries a visible label.
   it('keeps the header one row for a question without context at 320 px, with the origin control labelled', async () => {
-    openTask(BARE_ID, 320, 640)
-    const open = sample((value) => value.folded === 'false')
+    const open = await openUnfolded(BARE_ID, 320, 640)
     expect(open.headerRows).toBe(1)
     expect(open.rowsFit).toBe(true)
     expectTouchSized(open.controls)
@@ -410,8 +415,8 @@ describe('the phone pending question', () => {
   it.each([
     { height: 844, compact: false },
     { height: 640, compact: true },
-  ])('keeps the reply field and its Send button visible with a 280px soft keyboard at 390 × $height', ({ height, compact }) => {
-    openTask(live, 390, height)
+  ])('keeps the reply field and its Send button visible with a 280px soft keyboard at 390 × $height', async ({ height, compact }) => {
+    await openUnfolded(live, 390, height)
     browser.click('[data-slot="ask-mode-reply"]')
     browser.fill('[data-slot="thread-composer-slot"]:not([hidden]) textarea', 'A reply with the keyboard open')
     browser.evaluate(`document.documentElement.style.setProperty('--kb', '280px')`)
@@ -433,11 +438,9 @@ describe('the phone pending question', () => {
     }
   })
 
-  it('opens a new question that arrives while the earlier one was folded', async () => {
-    openTask(live, 390, 844)
+  it('starts a new question folded after the earlier one was tapped open', async () => {
+    await openUnfolded(live, 390, 844)
     browser.click('[data-slot="ask-mode-options"]')
-    await touchTap(`${PINNED} [data-slot="ask-fold"]`)
-    sample((value) => value.folded === 'true')
     const earlier = browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.askId`) as string
     const response = await fetch(`${baseUrl}/api/v1/runs/${live}/messages`, {
       method: 'POST',
@@ -446,7 +449,7 @@ describe('the phone pending question', () => {
     })
     expect(response.ok).toBe(true)
     browser.waitForFunction(`(() => { const card = document.querySelector(${JSON.stringify(PINNED)}); return card !== null && card.dataset.askId !== ${JSON.stringify(earlier)} })()`)
-    expect(sample().folded).toBe('false')
+    expect(sample().folded).toBe('true')
   })
 
   it('keeps the desktop card, pill and Thinking row at 1280 px, and allows folding the card', () => {

@@ -105,6 +105,12 @@ function openTask(width: number, height: number, query = ''): void {
   browser.goto(`${baseUrl}/p/${project}/tasks/${RUN_ID}${query}`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
   browser.waitForStable(`window.__cezIdle !== false`, { holdMs: 50 })
+  // A phone starts the question folded, so the transcript keeps the screen: tap it open.
+  if (width < 768) {
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
+    browser.click('[data-slot="ask-folded-row"]')
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'false'`)
+  }
 }
 
 /** Leave the tail through the scroll owner, as a reader scrolling up would. */

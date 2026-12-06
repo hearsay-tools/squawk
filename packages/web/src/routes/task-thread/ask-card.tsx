@@ -835,13 +835,14 @@ function AskQuestionBlock({
 
   return (
     <div data-slot="ask-question" role="group" aria-label={question.question}>
-      <div data-slot="ask-step-start" className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      {/* Below 768px the tag sits above the heading, so the heading keeps the full width. */}
+      <div data-slot="ask-step-start" className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 max-md:flex-col max-md:items-start">
         <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
           {question.header}
         </span>
         <p className="min-w-0 flex-1 break-words text-sm font-semibold text-foreground">{question.question}</p>
         {multiSelect ? (
-          <span className="ms-auto text-xs text-soft-foreground">select all that apply</span>
+          <span className="ms-auto text-xs text-soft-foreground max-md:ms-0">select all that apply</span>
         ) : null}
       </div>
       {options ? (
