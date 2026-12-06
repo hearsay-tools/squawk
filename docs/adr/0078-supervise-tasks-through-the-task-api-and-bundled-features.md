@@ -120,7 +120,7 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
     and Squawk wakes it on match or deadline.
   - An **operator or outside MCP client** never parks and receives
     `{ done: false, timedOut: true, ... }` (outside `hsq task wait` keeps re-holding until
-    `--timeout`).
+    `--timeout-seconds`).
 - **`cezar_*` -> `squawk_*` rename and saved-run codec (P3):** all nine built-in agent tools take
   the `squawk_*` prefix (`squawk_wait`, `squawk_ask`, `squawk_cancel_wait`, `squawk_done`,
   `squawk_preview_serve`, `squawk_preview_stop`, `squawk_schedule_task`, `squawk_scheduled_tasks`,
@@ -142,9 +142,12 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
 `core/activity-requests-registry.ts` (`registerActivityRequestReader`),
 `core/session-route-registry.ts` (`registerSessionRoute`), and
 `core/family-reconcile-registry.ts` (`registerFamilyReconcileParticipant`), alongside E5's
-`core/completion-obligation-registry.ts` (`registerCompletionObligation`). All plugin seam calls
-pass through one secret-redacting error boundary (`runPluginSeam` in `src/core/registry.ts`), and
-both features share `prepareWorkerResume` (`src/runs/worker-resume.ts`) in core.
+`core/completion-obligation-registry.ts` (`registerCompletionObligation`). Session routes
+(`src/core/session-controller.ts`), Activity request readers (`src/activity/requests.ts`), and
+family reconcile participants (`src/workflows/run/family-reconciler.ts`) run behind one
+secret-redacting error boundary (`runPluginSeam` in `src/core/registry.ts`), while task-spawn
+gates and completion obligations evaluate directly; both features share `prepareWorkerResume`
+(`src/runs/worker-resume.ts`) in core.
 
 - **`src/features/workers/` (`feature:workers`, P1 & P4):** registers solely through
   `SquawkPluginApi`: thin `hsq worker` CLI over `/runs*` (zero `DelegationService`),

@@ -691,9 +691,10 @@ browser specs vs `118` at the `0f5e58dd5` baseline; S7 alone drops `delegation/c
 Squeal rule-5 selection counts for E6 (`squeal status <path> --wait 60000 --json`, stdout
 `.selection.testFiles | length` and `.selection.complete`; all 24 rows `complete: true`; measured
 on `main` `b85fc16e2` after S1–S6 merged — S7 edits docs, ADRs, and specs only; each after total
-includes `124` `/e2e/` browser specs vs `118` at the `5cd550ed1` baseline; every file moved into
-`features/workers/` or `features/conversations/` above the `49`-unit folder floor dropped by
-`−38%` to `−80%` unit-test selection):
+includes `124` `/e2e/` browser specs vs `118` at the `5cd550ed1` baseline; moved routes, service,
+CLIs, ledger, and request-wait modules dropped `−38%` to `−80%` in unit-test selection, while the
+`delegation/provision.ts` splits dropped `−9%` to `−17%` on `features/workers/` and grew `+4` /
+`+13` on `features/conversations/` versus `5cd550ed1`):
 
 | File (`5cd550ed1` → `b85fc16e2`) | Baseline unit (`5cd550ed1`) | After total (`b85fc16e2`) | After unit (non-e2e) | Unit delta | `complete` |
 | --- | ---: | ---: | ---: | ---: | --- |
