@@ -1,8 +1,8 @@
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
-import { CircleDotIcon, CopyIcon, EllipsisIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { ArchiveRestoreIcon, ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
+import { ArchiveIcon, CircleDotIcon, CopyIcon, GitPullRequestIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
 import { deleteRun } from '@/api/client'
@@ -16,7 +16,6 @@ import {
   useRuns,
 } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-api-client/contract/task-options'
 import { TitleEditInput, useTitleEditor } from '@/components/editable-title'
 import { Pill } from '@/components/pill'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
@@ -43,15 +42,11 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuCheckboxItem,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { deriveAttention } from '@/lib/attention'
-import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
 import { taskItemTabs, type TaskItemTab } from '@/lib/tasks-table'
@@ -60,8 +55,9 @@ import { cn } from '@/lib/utils'
 import { ArchiveButton, ArchiveConfirmDialog, archiveActionLabel, useArchiveRun } from './archive-action'
 import { CompletionStatus } from './completion-status'
 import { runStatusLine, statusLineText } from './run-status'
-import { OpenInMenuForRun, copyToClipboard, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
-import { HandoffMenuItems, NotifyingStatus, useHandoff } from './handoff-action'
+import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
+import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
+import { TaskMenu, taskSettingsItem, type TaskMenuGroup, type TaskMenuItem } from './task-menu'
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
@@ -745,7 +741,8 @@ function MobileRunTitle({ run, title: { title, editor }, returnFocus, status }: 
   )
 }
 
-/** One action menu for desktop and mobile, preserving the shared run action policy. */
+/** The task menu's items in their fixed groups (hearsay-tools/squawk#4962): this task, continue
+ *  elsewhere, webhook, Task settings, remove. The shared run action policy decides each item. */
 function ActionsKebab({
   run,
   actions,
@@ -767,140 +764,53 @@ function ActionsKebab({
   const desktop = useIsDesktopViewport()
   const archive = useArchiveRun(run.id)
   const [archiveConfirm, setArchiveConfirm] = useState(false)
-  const completionPatch = usePatchRun(run.id)
-  const completionHelpId = useId()
+  // "Open in…" already shows the resume command, so the menu repeats it only without that row.
+  const opensElsewhere = useHasOpenInTargets(run, flags.terminal)
   // The hand-off lives in this menu at every width (hearsay-tools/squawk#4694). Its dialog renders
   // beside the menu, so it stays open after the menu closes.
   const handoff = useHandoff(run)
-  // The editor opens once the menu has closed: the menu returns focus to its button as it closes,
-  // which would blur the new input and commit it at once.
-  const renameRequested = useRef(false)
+  const item = (shown: unknown, entry: TaskMenuItem): TaskMenuItem[] => (shown ? [entry] : [])
+  const groups: TaskMenuGroup[] = [
+    [
+      ...item(onRename, { key: 'rename-task', label: 'Rename', icon: PencilIcon, afterClose: () => onRename?.() }),
+      { key: 'notes', label: 'Notes / handoff', icon: FileTextIcon, onSelect: onToggleNotes },
+      ...item(flags.pin, {
+        key: 'pin-run',
+        label: run.pinned ? 'Unpin task' : 'Pin task',
+        icon: run.pinned ? PinOffIcon : PinIcon,
+        disabled: actions.pin.isPending,
+        onSelect: () => actions.pin.mutate(),
+      }),
+      ...item(flags.markUnread, { key: 'mark-unread', label: 'Mark unread', icon: MailIcon, disabled: actions.markUnread.isPending, onSelect: () => actions.markUnread.mutate() }),
+    ],
+    [
+      ...item(opensElsewhere, { key: 'open-in', label: 'Open in…', icon: ExternalLinkIcon, onSelect: onOpenChooser }),
+      ...item(command && !opensElsewhere, {
+        key: 'copy-resume-command',
+        label: 'Copy resume command',
+        icon: CopyIcon,
+        onSelect: () => void copyToClipboard(command ?? '', 'Command copied to clipboard.'),
+      }),
+    ],
+    handoffMenuItems(handoff),
+    [taskSettingsItem(run)],
+    [
+      // At desktop width Archive is the button beside this menu.
+      ...item(!desktop && flags.archive && !run.archiveBlocker, {
+        key: 'archive-task',
+        label: archiveActionLabel(run),
+        icon: run.archived ? ArchiveRestoreIcon : ArchiveIcon,
+        disabled: archive.isPending,
+        onSelect: () => (run.archived ? archive.mutate(false) : setArchiveConfirm(true)),
+      }),
+      ...item(flags.deleteRun, { key: 'delete-task', label: 'Delete task…', icon: Trash2Icon, destructive: true, onSelect: () => actions.setConfirming('delete') }),
+    ],
+  ]
   return (
     <>
-    <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
-    {handoff.dialog}
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button ref={triggerRef} variant="ghost" size="icon" aria-label="Run actions">
-          <EllipsisIcon aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        data-slot="run-actions-menu"
-        className="w-[270px] max-w-[calc(100vw-2rem)] p-3"
-        onCloseAutoFocus={(event) => {
-          if (!renameRequested.current) return
-          renameRequested.current = false
-          event.preventDefault()
-          onRename?.()
-        }}
-      >
-        <DropdownMenuLabel className="px-2 py-3 text-[12px] font-normal text-muted-foreground">TASK ACTIONS</DropdownMenuLabel>
-        {onRename ? (
-          <DropdownMenuItem data-action="rename-task" className="min-h-tap" onSelect={() => { renameRequested.current = true }}>
-            <PencilIcon aria-hidden="true" /> Rename
-          </DropdownMenuItem>
-        ) : null}
-        {!desktop && flags.archive && !run.archiveBlocker ? <DropdownMenuItem disabled={archive.isPending} onSelect={() => run.archived ? archive.mutate(false) : setArchiveConfirm(true)}>{archiveActionLabel(run)}</DropdownMenuItem> : null}
-        <DropdownMenuItem onSelect={onToggleNotes}>
-          <FileTextIcon aria-hidden="true" /> Notes / handoff
-        </DropdownMenuItem>
-        <OpenInMenuForRun run={run} canResume={flags.terminal} onResume={() => actions.terminal.mutate()} onOpen={onOpenChooser} />
-        {command ? <DropdownMenuItem onSelect={() => void copyToClipboard(command, 'Command copied to clipboard.')}>
-          <CopyIcon aria-hidden="true" /> Copy resume command
-        </DropdownMenuItem> : null}
-        {flags.markUnread ? (
-          <DropdownMenuItem
-            disabled={actions.markUnread.isPending}
-            onSelect={() => actions.markUnread.mutate()}
-          >
-            <MailIcon aria-hidden="true" /> Mark unread
-          </DropdownMenuItem>
-        ) : null}
-        {flags.pin ? (
-          <DropdownMenuCheckboxItem
-            data-slot="pin-run"
-            className="min-h-tap"
-            checked={Boolean(run.pinned)}
-            disabled={actions.pin.isPending}
-            onCheckedChange={() => actions.pin.mutate()}
-          >
-            {run.pinned ? <PinOffIcon aria-hidden="true" /> : <PinIcon aria-hidden="true" />}
-            {run.pinned ? 'Unpin task' : 'Pin task'}
-          </DropdownMenuCheckboxItem>
-        ) : null}
-        <HandoffMenuItems handoff={handoff} />
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs text-muted-foreground">AFTER DONE</DropdownMenuLabel>
-        <DropdownMenuCheckboxItem data-slot="archive-when-done" className="min-h-tap" checked={run.archiveWhenDone === true} disabled={completionPatch.isPending}
-          onCheckedChange={(archiveWhenDone) => completionPatch.mutate({ archiveWhenDone }, { onError: error => toast(error.message, { tone: 'danger' }) })}>
-          Archive when Done
-        </DropdownMenuCheckboxItem>
-        <DropdownMenuCheckboxItem data-slot="auto-merge-pr" className="min-h-tap" checked={run.autoMergePr === true} disabled={completionPatch.isPending}
-          aria-describedby={completionHelpId}
-          onCheckedChange={(autoMergePr) => completionPatch.mutate({ autoMergePr }, { onError: error => toast(error.message, { tone: 'danger' }) })}>
-          Auto-merge PR
-        </DropdownMenuCheckboxItem>
-        <p id={completionHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block:0.5rem]">
-          After Done, auto-merge can mark a draft PR ready. It waits for current-head CI and GitHub rules. Merge comes before archive.
-        </p>
-        {run.delegation?.role === 'worker' || run.supervisorRunId !== undefined ? null : <TaskAccessItems run={run} patch={completionPatch} />}
-        {flags.deleteRun ? <DropdownMenuSeparator /> : null}
-        {flags.deleteRun ? (
-          <DropdownMenuItem variant="destructive" onSelect={() => actions.setConfirming('delete')}>
-            <Trash2Icon aria-hidden="true" /> Delete task…
-          </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
-    </>
-  )
-}
-
-/** Per-task Squawk access (hearsay-tools/cezarion#2784). Owned workers never show it: their
- *  parent's settings decide what the family may do. */
-function TaskAccessItems({ run, patch }: { run: ApiRun; patch: ReturnType<typeof usePatchRun> }) {
-  const workers = useWorkersAvailability()
-  const conversations = useConversationsAvailability()
-  const workersHelpId = useId()
-  const messagingHelpId = useId()
-  const sessionHelpId = useId()
-  const showWorkers = workers === 'available'
-  const showMessaging = conversations === 'available'
-  if (!showWorkers && !showMessaging) return null
-  const onError = (error: Error) => toast(error.message, { tone: 'danger' })
-  return (
-    <>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel className="text-xs text-muted-foreground">TASK ACCESS</DropdownMenuLabel>
-      {showWorkers ? (
-        <>
-          <DropdownMenuCheckboxItem data-slot="allow-workers" className="min-h-tap" checked={workersAllowed(run)} disabled={patch.isPending}
-            aria-describedby={`${workersHelpId} ${sessionHelpId}`}
-            onCheckedChange={(allowWorkers) => patch.mutate({ allowWorkers }, { onError })}>
-            Allow Squawk workers
-          </DropdownMenuCheckboxItem>
-          <p id={workersHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
-            Agents in this task can start Squawk workers. Each worker is a separate paid agent session. Worker limits cap resources, not spending.
-          </p>
-        </>
-      ) : null}
-      {showMessaging ? (
-        <>
-          <DropdownMenuCheckboxItem data-slot="allow-messaging" className="min-h-tap" checked={messagingAllowed(run)} disabled={patch.isPending}
-            aria-describedby={`${messagingHelpId} ${sessionHelpId}`}
-            onCheckedChange={(allowMessaging) => patch.mutate({ allowMessaging }, { onError })}>
-            Allow task messaging
-          </DropdownMenuCheckboxItem>
-          <p id={messagingHelpId} className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
-            Agents in this task can message other tasks in this project.
-          </p>
-        </>
-      ) : null}
-      <p id={sessionHelpId} data-slot="task-access-session-note" className="text-xs text-muted-foreground [padding-inline:0.5rem] [padding-block-end:0.5rem]">
-        Turning one off applies at once. Turning one on reaches a running agent at its next session.
-      </p>
+      <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
+      {handoff.dialog}
+      <TaskMenu desktop={desktop} run={run} groups={groups} triggerRef={triggerRef} title={runTitle(run)} />
     </>
   )
 }

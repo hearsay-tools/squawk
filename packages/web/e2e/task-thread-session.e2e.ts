@@ -221,6 +221,9 @@ describe('task thread', () => {
 
     browser.click('[aria-label="Run actions"]')
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].some(el => el.textContent === 'Open in…')`)
+    expect(browser.evaluate(`document.querySelector('[data-slot="run-actions-menu"] [data-action="open-in"]').textContent`)).toBe('Open in…')
+    // The chooser holds the command, so the menu does not repeat it (hearsay-tools/squawk#4962).
+    expect(browser.count('[data-slot="run-actions-menu"] [data-action="copy-resume-command"]')).toBe(0)
     browser.evaluate(`[...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].find(el => el.textContent === 'Open in…').click()`)
     // The take-over command remains in the worktree chooser.
     const hint = browser.evaluate(
@@ -304,15 +307,22 @@ describe('task thread', () => {
     }
     for (const wasPinned of [false, true]) {
       browser.click('[aria-label="Run actions"]')
-      browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-slot="pin-run"]') !== null`)
-      const pin = '[data-slot="run-actions-menu"] [data-slot="pin-run"]'
-      expect(waitForSettledSample(browser, `document.querySelector('${pin}').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
-      expect(browser.evaluate(`document.querySelector('${pin}').getAttribute('aria-checked')`)).toBe(String(wasPinned))
+      // On a phone the menu is a bottom sheet, and Pin is a plain row whose label says what it
+      // will do (hearsay-tools/squawk#4962).
+      const pin = '[data-slot="run-actions-sheet"] [data-slot="run-actions-menu"] [data-action="pin-run"]'
+      const pinLabel = (pinned: boolean) => pinned ? 'Unpin task' : 'Pin task'
+      browser.waitForFunction(`document.querySelector('${pin}') !== null`)
+      expect(waitForSettledSample(browser, `(() => {
+        const sheet = document.querySelector('[data-slot="run-actions-sheet"]');
+        if (!sheet || sheet.getAnimations().some(a => a.playState === 'running')) return null;
+        return document.querySelector('${pin}').getBoundingClientRect().height;
+      })()`)).toBeGreaterThanOrEqual(44)
+      expect(browser.evaluate(`[document.querySelector('${pin}').getAttribute('role'), document.querySelector('${pin}').textContent.trim()]`)).toEqual(['menuitem', pinLabel(wasPinned)])
       browser.evaluate(`document.querySelector('${pin}').focus()`)
       browser.press('Space')
       browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
       browser.click('[aria-label="Run actions"]')
-      browser.waitForFunction(`document.querySelector('${pin}').getAttribute('aria-checked') === '${!wasPinned}'`)
+      browser.waitForFunction(`document.querySelector('${pin}')?.textContent.trim() === '${pinLabel(!wasPinned)}'`)
       browser.press('Escape')
       browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
       openSessionActivity(browser)

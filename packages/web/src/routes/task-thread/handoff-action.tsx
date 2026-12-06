@@ -1,4 +1,4 @@
-import { InfoIcon, SendIcon } from 'lucide-react'
+import { BellOffIcon, InfoIcon, SendIcon } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 
 import { useNotifyRun, useProjects } from '@/api/queries'
@@ -13,13 +13,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
 import { useWebhooksAvailability } from '@/lib/capabilities'
 import { useActiveProjectId } from '@/lib/project-router'
 import { taskWebhooks, webhookLabel, webhookNames, type TaskWebhookTarget } from '@/lib/webhook'
+
+import type { TaskMenuItem } from './task-menu'
 
 /**
  * "Hand off" (#589, spec 2026-09-25-task-webhook-handoff): give the rest of a task to the bot
@@ -102,36 +103,18 @@ export function useHandoff(run: ApiRun) {
 
 type Handoff = ReturnType<typeof useHandoff>
 
-/** The run actions menu's webhook group at every width (hearsay-tools/squawk#4694): a label that names the
- *  webhooks, then "Hand off to webhook…", or "Send a note…" and "Stop notifying" while the run
- *  notifies. A run that notifies a removed webhook keeps "Stop notifying" only. */
-export function HandoffMenuItems({ handoff }: { handoff: Handoff }) {
-  if (!handoff.visible) return null
+/** The task menu's webhook group at every width (hearsay-tools/squawk#4694, hearsay-tools/squawk#4962):
+ *  "Hand off to webhook…", or "Send a note…" and "Stop notifying" while the run notifies. The
+ *  first row names the webhooks. A run that notifies a removed webhook keeps "Stop notifying" only. */
+export function handoffMenuItems(handoff: Handoff): TaskMenuItem[] {
+  if (!handoff.visible) return []
   const { notifying, reachable, targets } = handoff
-  return (
-    <>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel data-slot="handoff-menu-label" className="truncate px-2 py-3 text-[12px] font-normal text-muted-foreground uppercase" title={reachable ? destinations(targets) : undefined}>
-        {reachable ? `Webhook · ${webhookNames(targets)}` : 'Webhook'}
-      </DropdownMenuLabel>
-      {notifying ? (
-        <>
-          {reachable ? (
-            <DropdownMenuItem data-action="handoff-note" className="min-h-tap" onSelect={() => handoff.open('note')}>
-              Send a note…
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem data-action="handoff-stop" variant="destructive" className="min-h-tap" disabled={handoff.pending} onSelect={handoff.stop}>
-            Stop notifying
-          </DropdownMenuItem>
-        </>
-      ) : (
-        <DropdownMenuItem data-action="handoff" className="min-h-tap" onSelect={() => handoff.open('handoff')}>
-          Hand off to webhook…
-        </DropdownMenuItem>
-      )}
-    </>
-  )
+  const names = reachable ? { meta: webhookNames(targets), metaTitle: destinations(targets) } : {}
+  if (!notifying) return [{ key: 'handoff', label: 'Hand off to webhook…', icon: SendIcon, ...names, onSelect: () => handoff.open('handoff') }]
+  const stop: TaskMenuItem = { key: 'handoff-stop', label: 'Stop notifying', icon: BellOffIcon, disabled: handoff.pending, onSelect: handoff.stop }
+  return reachable
+    ? [{ key: 'handoff-note', label: 'Send a note…', icon: SendIcon, ...names, onSelect: () => handoff.open('note') }, stop]
+    : [stop]
 }
 
 /** The notifying mark after the status at every width (hearsay-tools/squawk#4581,

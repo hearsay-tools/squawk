@@ -48,6 +48,15 @@ never runs a task again.
 A gesture that starts in a text field or in an area that scrolls sideways does
 nothing.
 
+## Task actions
+
+On a task, tap **⋯** to open its actions as a sheet at the bottom of the screen:
+rename, notes, pin, mark unread, archive and delete. The sheet shows only the
+actions the task allows. **Open in…** shows on a task that has a place to open;
+without one, **Copy resume command** shows on a task that has a command. The
+webhook rows show when the project has a webhook. **Task settings** in that
+sheet holds what happens after Done and what the task's agents may do.
+
 ## Limits
 
 - No push notifications.

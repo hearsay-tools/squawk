@@ -34,7 +34,8 @@ const FIXED_ROWS: readonly { to: string; label: string }[] = [
 
 const FLAG_ROWS: readonly string[] = ['/automations']
 
-const ROW_CLASS =
+/** The row of every phone bottom-sheet menu: 50 px high, an 18 px icon, then the label. */
+export const SHEET_ROW_CLASS =
   'flex h-[50px] min-h-tap w-full items-center gap-[14px] rounded-[10px] px-[10px] text-[14.5px] text-foreground hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
 
 export function MoreSheet({
@@ -76,7 +77,7 @@ export function MoreSheet({
         data-slot="more-row"
         data-more-row={to}
         aria-current={active ? 'page' : undefined}
-        className={cn(ROW_CLASS, active && 'bg-sidebar-row-selected hover:bg-sidebar-row-selected')}
+        className={cn(SHEET_ROW_CLASS, active && 'bg-sidebar-row-selected hover:bg-sidebar-row-selected')}
       >
         <Icon aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{label}</span>

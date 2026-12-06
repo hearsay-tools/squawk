@@ -126,9 +126,37 @@ function keyboardSwitches() {
   browser.press('Tab')
   browser.press('Space')
 }
+const taskSettings = '[data-slot="task-settings"]'
+/** An existing task keeps its settings behind the run actions menu's "Task settings" row
+ *  (hearsay-tools/squawk#4962): a dialog at desktop width, the second page of the bottom sheet on a phone. */
+function openTaskSettings() {
+  const row = '[data-slot="run-actions-menu"] [data-action="task-settings"]'
+  browser.click('button[aria-label="Run actions"]')
+  browser.waitForFunction(`document.querySelector('${row}') !== null`)
+  // The menu holds actions only: no setting is switched from it.
+  expect(browser.count('[data-slot="run-actions-menu"] :is([role="menuitemcheckbox"], [role="switch"])')).toBe(0)
+  const phone = browser.evaluate(`window.innerWidth < 768`) as boolean
+  expect(browser.count('[data-slot="run-actions-sheet"]')).toBe(phone ? 1 : 0)
+  if (phone) {
+    // Rows a finger can hit, once the sheet has slid in.
+    const heights = waitForSettledSample(browser, `(() => {
+      const sheet = document.querySelector('[data-slot="run-actions-sheet"]');
+      if (!sheet || sheet.getAnimations().some(a => a.playState === 'running')) return null;
+      return [...sheet.querySelectorAll('[role="menuitem"]')].map(el => el.getBoundingClientRect().height);
+    })()`) as number[]
+    expect(heights.length).toBeGreaterThan(0)
+    for (const height of heights) expect(height).toBeGreaterThanOrEqual(44)
+  }
+  browser.click(row)
+  browser.waitForFunction(`document.querySelector('${taskSettings} [role="switch"]') !== null`)
+  expect(browser.count('[data-slot="task-settings-dialog"]')).toBe(phone ? 0 : 1)
+  expect(browser.count('[aria-label="Back to task actions"]')).toBe(phone ? 1 : 0)
+  // Hold still before anything is measured or clicked: the dialog zooms in, the sheet may still slide.
+  browser.waitForFunction(`document.querySelector('${taskSettings}').closest('[role="dialog"]').getAnimations().every(a => a.playState !== 'running')`)
+}
 function assertLayout() {
   const sizes = waitForSettledSample(browser, `(() => ({ overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    targets: [...document.querySelectorAll('.completion-control, [data-slot="completion-status"] :is(a, button), [data-slot="run-actions-menu"] [role="menuitemcheckbox"]')].map(el => ({width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height,
+    targets: [...document.querySelectorAll('.completion-control, [data-slot="completion-status"] :is(a, button)')].map(el => ({width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height,
       // A desktop Button follows the size contract (36px default); everything else keeps 44px.
       min: window.innerWidth >= 768 && el.hasAttribute('data-button-size') ? 36 : 44})) }))()`
   ) as { overflow: boolean; targets: Array<{ width: number; height: number; min: number }> }
@@ -222,11 +250,14 @@ it.each([{ width: 360, theme: 'light' }, { width: 360, theme: 'dark' }, { width:
   focusWithKeyboard(browser, disable)
   browser.press('Enter')
   browser.waitForFunction(`window.requests.some(request => request.method === 'PATCH' && request.body.autoMergePr === false)`)
-  browser.click('button[aria-label="Run actions"]')
+  openTaskSettings()
   assertLayout()
-  const archive = '[data-slot="run-actions-menu"] [data-slot="archive-when-done"]'
+  const archive = `${taskSettings} [data-slot="completion-controls"] label:nth-of-type(1) [role="switch"]`
+  // Archive is still on; auto-merge was disabled from the banner above.
+  expect(browser.evaluate(`[...document.querySelectorAll('${taskSettings} [data-slot="completion-controls"] [role="switch"]')].map(el => el.getAttribute('aria-checked'))`)).toEqual(['true', 'false'])
   browser.click(archive)
   browser.waitForFunction(`window.requests.some(request => request.method === 'PATCH' && request.body.archiveWhenDone === false)`)
+  browser.waitForFunction(`document.querySelector('${archive}')?.getAttribute('aria-checked') === 'false'`)
   assertLayout()
   browser.screenshot(resolve(artifacts, `task-${theme}-${width}.png`), { viewport: true })
 }, 120_000)
@@ -255,10 +286,11 @@ it.each(['light', 'dark'])('creates a task with workers off, then turns workers 
   open('task', theme)
   browser.waitForFunction(`typeof window.setRun === 'function'`)
   browser.evaluate(`window.setRun(current => ({ ...current, allowWorkers: false }))`)
-  browser.click('button[aria-label="Run actions"]')
-  const workers = '[data-slot="run-actions-menu"] [data-slot="allow-workers"]'
+  openTaskSettings()
+  const workers = `${taskSettings} [data-slot="task-access-workers"] [role="switch"]`
   browser.waitForFunction(`document.querySelector('${workers}')?.getAttribute('aria-checked') === 'false'`)
-  expect(browser.evaluate(`document.querySelector('[data-slot="run-actions-menu"] [data-slot="allow-messaging"]').getAttribute('aria-checked')`)).toBe('true')
+  expect(browser.evaluate(`document.querySelector('${taskSettings} [data-slot="task-access-messaging"] [role="switch"]').getAttribute('aria-checked')`)).toBe('true')
+  expect(browser.count(`${taskSettings} [data-slot="task-access-session-note"]`)).toBe(1)
   assertLayout()
   browser.screenshot(resolve(artifacts, `task-access-menu-${theme}-360.png`), { viewport: true })
   browser.click(workers)

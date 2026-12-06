@@ -11,7 +11,7 @@ import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
-import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 
 import { RunHeader, type RunTab } from './run-header'
 import { SessionHeaderPortal } from './session-header'
@@ -120,9 +120,10 @@ describe('pushed task screen top bar', () => {
     expect(bar.querySelector('[data-slot="mobile-project-picker"]')).toBeNull()
   })
 
+  /** On a phone the run actions are a bottom sheet (hearsay-tools/squawk#4962): a click opens it. */
   const openMenu = () => {
-    fireEvent.pointerDown(within(topBar()).getByRole('button', { name: 'Run actions' }))
-    return within(document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement)
+    fireEvent.click(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    return within(document.querySelector('[data-slot="run-actions-sheet"] [data-slot="run-actions-menu"]') as HTMLElement)
   }
   /** "Rename" in the run actions menu (hearsay-tools/squawk#4581): the editor opens once the menu
    *  has closed, in a popover under the title. */
@@ -170,9 +171,53 @@ describe('pushed task screen top bar', () => {
     const kebab = within(topBar()).getByRole('button', { name: 'Run actions' })
     // One kebab in the whole document: the header did not keep a second copy.
     expect(document.querySelectorAll('[aria-label="Run actions"]')).toHaveLength(1)
+    // A press alone opens nothing: the sheet opens on the click.
     fireEvent.pointerDown(kebab)
-    const menu = document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement
-    expect(within(menu).getByText('Notes / handoff')).toBeTruthy()
+    expect(document.querySelector('[data-slot="run-actions-menu"]')).toBeNull()
+    fireEvent.click(kebab)
+    const sheet = document.querySelector('[data-slot="run-actions-sheet"]') as HTMLElement
+    expect(sheet.getAttribute('role')).toBe('dialog')
+    // The sheet names the task beside its title.
+    expect(sheet.querySelector('[data-slot="task-menu-task"]')?.textContent).toBe('Reviewer agent presets')
+    const menu = sheet.querySelector('[data-slot="run-actions-menu"]') as HTMLElement
+    expect(menu.getAttribute('role')).toBe('menu')
+    expect(within(menu).getByRole('menuitem', { name: 'Notes / handoff' })).toBeTruthy()
+    // The same actions as the desktop menu, in the same groups; Rename is a phone row. A running
+    // task offers nothing that removes it, so that group leaves no divider.
+    expect([...menu.querySelectorAll('[role="group"]')].map((group) => [...group.querySelectorAll('[role="menuitem"]')].map((row) => row.getAttribute('data-action')))).toEqual([
+      ['rename-task', 'notes', 'pin-run'],
+      ['task-settings'],
+    ])
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1)
+    expect(menu.querySelectorAll('[data-variant="destructive"]')).toHaveLength(0)
+  })
+
+  it('swaps the sheet to the task settings and back (hearsay-tools/squawk#4962)', async () => {
+    seedHealthCapabilities(queryClientFor('/tasks/r1'), BUNDLED_FEATURE_CAPABILITIES)
+    renderScreen()
+    const menu = openMenu()
+    const row = menu.getByRole('menuitem', { name: 'Task settings' })
+    expect(row.querySelector('[data-slot="task-menu-meta"]')).toBeNull()
+    fireEvent.click(row)
+    const sheet = document.querySelector('[data-slot="run-actions-sheet"]') as HTMLElement
+    expect(sheet.querySelector('[data-slot="run-actions-menu"]')).toBeNull()
+    const settings = within(sheet.querySelector('[data-slot="task-settings"]') as HTMLElement)
+    expect(settings.getAllByRole('switch').map((control) => control.getAttribute('aria-label') ?? control.textContent)).toHaveLength(4)
+    for (const name of ['Archive when Done', 'Auto-merge PR', 'Allow Squawk workers', 'Allow task messaging']) {
+      expect(settings.getByRole('switch', { name })).toBeTruthy()
+    }
+    expect(sheet.querySelector('[data-slot="task-access-session-note"]')).not.toBeNull()
+    const back = within(sheet).getByRole('button', { name: 'Back to task actions' })
+    await waitFor(() => expect(document.activeElement).toBe(back))
+
+    fireEvent.click(settings.getByRole('switch', { name: 'Auto-merge PR' }))
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    expect(JSON.parse((patches()[0]![1] as RequestInit).body as string)).toEqual({ autoMergePr: true })
+
+    fireEvent.click(back)
+    expect(sheet.querySelector('[data-slot="task-settings"]')).toBeNull()
+    const again = within(sheet).getByRole('menuitem', { name: 'Task settings' })
+    await waitFor(() => expect(document.activeElement).toBe(again))
   })
 
   it('goes back through history when the app has some', () => {
@@ -382,13 +427,26 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
     expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
   })
 
+  it('shows the restore icon on the Unarchive row', async () => {
+    renderScreen('/tasks/r1', { ...finished, archived: true }, 'changes')
+    fireEvent.click(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    const row = await screen.findByRole('menuitem', { name: 'Unarchive' })
+    expect(row.querySelector('svg')?.classList.contains('lucide-archive-restore')).toBe(true)
+  })
+
   it('puts Archive in the overflow menu on git tabs without a standalone actions row', async () => {
     renderScreen('/tasks/r1', finished, 'changes')
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
     expect(within(header).queryByRole('button', { name: /archive/i })).toBeNull()
     expect(header.querySelector('[data-slot="run-mobile-actions"]')).toBeNull()
-    fireEvent.pointerDown(within(topBar()).getByRole('button', { name: 'Run actions' }))
-    expect(await screen.findByRole('menuitem', { name: 'Archive task' })).toBeTruthy()
+    fireEvent.click(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    const archive = await screen.findByRole('menuitem', { name: 'Archive task' })
+    expect(archive.getAttribute('data-action')).toBe('archive-task')
+    // Archive opens the last group, above Delete.
+    const last = [...document.querySelectorAll('[data-slot="run-actions-menu"] [role="group"]')].at(-1)!
+    expect([...last.querySelectorAll('[role="menuitem"]')].map((row) => row.getAttribute('data-action'))).toEqual(['archive-task', 'delete-task'])
+    // Only the action that deletes is red.
+    expect([...document.querySelectorAll('[data-slot="run-actions-menu"] [data-variant="destructive"]')].map((row) => row.getAttribute('data-action'))).toEqual(['delete-task'])
     expect(within(topBar()).queryByRole('button', { name: /archive/i })).toBeNull()
   })
 
@@ -460,19 +518,23 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
     return sent
   }
   const openMenu = async () => {
-    fireEvent.pointerDown(within(topBar()).getByRole('button', { name: 'Run actions' }))
+    fireEvent.click(within(topBar()).getByRole('button', { name: 'Run actions' }))
     return within(await screen.findByRole('menu'))
   }
 
-  it('hands off from the run actions menu, under a label that names the webhook', async () => {
+  it('hands off from the run actions menu, on a row that names the webhook', async () => {
     const sent = serve([TEAM_BOT])
     renderScreen()
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
     expect(within(header).queryByRole('button', { name: 'Hand off to webhook' })).toBeNull()
     const menu = await openMenu()
-    expect((await menu.findByText('Webhook · Team bot')).getAttribute('data-slot')).toBe('handoff-menu-label')
-    fireEvent.click(menu.getByRole('menuitem', { name: 'Hand off to webhook…' }))
+    const handOff = await menu.findByRole('menuitem', { name: /^Hand off to webhook…/ })
+    expect(handOff.getAttribute('data-action')).toBe('handoff')
+    const names = handOff.querySelector('[data-slot="task-menu-meta"]')
+    expect(names?.textContent).toBe('Team bot')
+    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
+    fireEvent.click(handOff)
     const dialog = within(await screen.findByRole('dialog'))
     expect(dialog.getByText('Hand off to webhook')).toBeTruthy()
     fireEvent.click(dialog.getByRole('button', { name: 'Hand off' }))
@@ -486,7 +548,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
     expect(mark.textContent).toBe('')
     expect(mark.closest('[data-slot="mobile-status-room"]')).not.toBeNull()
     const menu = await openMenu()
-    fireEvent.click(await menu.findByRole('menuitem', { name: 'Send a note…' }))
+    fireEvent.click(await menu.findByRole('menuitem', { name: /^Send a note…/ }))
     expect(within(await screen.findByRole('dialog')).getByText('Send a note to the webhook')).toBeTruthy()
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -500,8 +562,9 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
     expect(await within(topBar()).findByRole('img', { name: 'Notifying' })).toBeTruthy()
     const menu = await openMenu()
     expect(await menu.findByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
-    expect(menu.queryByRole('menuitem', { name: 'Send a note…' })).toBeNull()
-    expect(menu.getByText('Webhook')).toBeTruthy()
+    expect(menu.queryByRole('menuitem', { name: /^Send a note…/ })).toBeNull()
+    // No webhook is left to name.
+    expect(document.querySelector('[data-slot="run-actions-menu"] [data-action^="handoff"] [data-slot="task-menu-meta"]')).toBeNull()
   })
 
   it('shows no webhook item and no mark without the webhooks plugin', async () => {

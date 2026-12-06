@@ -142,21 +142,23 @@ it('gates worker and messaging switches across New Task, automation editor, and 
       expect(browser.count('[data-slot="task-access-workers"]'), `${scenario.name}: automation workers`).toBe(scenario.workers ? 1 : 0)
       expect(browser.count('[data-slot="task-access-messaging"]'), `${scenario.name}: automation messaging`).toBe(scenario.conversations ? 1 : 0)
 
-      // 3. Task header actions menu.
+      // 3. Task settings dialog opened from the task header actions menu.
       browser.goto(`${base}/p/${project}/tasks/${runId}`)
       browser.waitForFunction(
         `document.querySelector('[data-slot="run-header"]') !== null`
         + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
       )
       browser.click('[data-slot="run-title-row"] [aria-label="Run actions"]')
-      browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-slot="archive-when-done"]') !== null`)
-      expect(browser.count('[data-slot="run-actions-menu"] [data-slot="allow-workers"]'), `${scenario.name}: menu workers`).toBe(scenario.workers ? 1 : 0)
-      expect(browser.count('[data-slot="run-actions-menu"] [data-slot="allow-messaging"]'), `${scenario.name}: menu messaging`).toBe(scenario.conversations ? 1 : 0)
-      expect(browser.count('[data-slot="run-actions-menu"] [data-slot="task-access-session-note"]'), `${scenario.name}: menu session note`).toBe(expectGroup ? 1 : 0)
-      expect(browser.text('[data-slot="run-actions-menu"]').includes('TASK ACCESS'), `${scenario.name}: menu label`).toBe(expectGroup)
-      expect(browser.count('[data-slot="run-actions-menu"] [role="separator"]'), `${scenario.name}: menu separators`).toBe(expectGroup ? 3 : 2)
+      browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-action="task-settings"]') !== null`)
+      browser.click('[data-slot="run-actions-menu"] [data-action="task-settings"]')
+      browser.waitForFunction(`document.querySelector('[data-slot="task-settings"] [data-slot="completion-controls"]') !== null`)
+      expect(browser.count('[data-slot="task-settings"] [data-slot="task-access-controls"]'), `${scenario.name}: settings group`).toBe(expectGroup ? 1 : 0)
+      expect(browser.count('[data-slot="task-settings"] [data-slot="task-access-workers"]'), `${scenario.name}: settings workers`).toBe(scenario.workers ? 1 : 0)
+      expect(browser.count('[data-slot="task-settings"] [data-slot="task-access-messaging"]'), `${scenario.name}: settings messaging`).toBe(scenario.conversations ? 1 : 0)
+      expect(browser.count('[data-slot="task-settings"] [data-slot="task-access-session-note"]'), `${scenario.name}: settings session note`).toBe(expectGroup ? 1 : 0)
+      expect(browser.text('[data-slot="task-settings"]').includes('Task access'), `${scenario.name}: settings label`).toBe(expectGroup)
       browser.press('Escape')
-      browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
+      browser.waitForFunction(`document.querySelector('[data-slot="task-settings"]') === null`)
     } finally {
       await stop()
     }

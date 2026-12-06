@@ -356,10 +356,19 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
 describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
   const openMenu = () => {
     browser.click('[data-slot="mobile-top-bar"] [aria-label="Run actions"]')
-    return waitForSettledSample<Array<{ text: string; height: number }> | null>(browser, `(() => {
-      const menu = document.querySelector('${MENU}');
-      if (!menu || menu.getAnimations().some(a => a.playState === 'running')) return null;
-      return [...menu.querySelectorAll('[role^="menuitem"]')].map(el => ({ text: el.textContent.trim(), height: el.getBoundingClientRect().height }));
+    // The menu is a bottom sheet (hearsay-tools/squawk#4962): read it once it has slid in and its
+    // bottom edge sits on the viewport's. `text` is the row's label, `meta` the muted text at its end.
+    return waitForSettledSample<Array<{ action: string; text: string; meta: string | null; height: number }> | null>(browser, `(() => {
+      const sheet = document.querySelector('[data-slot="run-actions-sheet"]');
+      const menu = sheet?.querySelector('${MENU}');
+      if (!menu || sheet.getAnimations().some(a => a.playState === 'running')) return null;
+      if (Math.abs(sheet.getBoundingClientRect().bottom - innerHeight) >= 1) return null;
+      return [...menu.querySelectorAll('[role="menuitem"]')].map(el => ({
+        action: el.dataset.action,
+        text: el.querySelector(':scope > span:not([data-slot="task-menu-meta"])').textContent.trim(),
+        meta: el.querySelector('[data-slot="task-menu-meta"]')?.textContent ?? null,
+        height: el.getBoundingClientRect().height,
+      }));
     })()`, value => value !== null)!
   }
   const item = (action: string) => `${MENU} [data-action="${action}"]`
@@ -374,8 +383,17 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     open('handoff', 390)
     const items = openMenu()
     expect(items.map(i => i.text)).toContain('Hand off to webhook…')
-    for (const entry of items) expect(entry.height, entry.text).toBeGreaterThanOrEqual(44)
-    expect(browser.evaluate(`document.querySelector('[data-slot="handoff-menu-label"]')?.textContent`)).toBe('Webhook · Ops bot')
+    // Every row of the sheet is 50px high.
+    for (const entry of items) expect(entry.height, entry.text).toBeCloseTo(50, 0)
+    // The hand-off row names the webhook; no heading does.
+    expect(items.find(i => i.action === 'handoff')?.meta).toBe('Ops bot')
+    expect(browser.count('[data-slot="handoff-menu-label"]')).toBe(0)
+    // Actions only, in their fixed order; the settings are one row.
+    const order = ['rename-task', 'notes', 'pin-run', 'mark-unread', 'open-in', 'copy-resume-command', 'handoff', 'task-settings', 'archive-task', 'delete-task']
+    const actions = items.map(i => i.action)
+    expect(actions).toEqual(order.filter(action => actions.includes(action)))
+    expect(actions).toEqual(expect.arrayContaining(['rename-task', 'notes', 'handoff', 'task-settings']))
+    expect(browser.count(`${MENU} :is([role="menuitemcheckbox"], [role="switch"])`)).toBe(0)
     browser.click(item('handoff'))
     settledDialog('Hand off to webhook')
     browser.click('[data-action="handoff-submit"]')

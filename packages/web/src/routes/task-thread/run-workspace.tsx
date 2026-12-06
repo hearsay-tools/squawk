@@ -217,18 +217,15 @@ export function OpenInMenuForRun({
   run,
   canResume,
   onResume,
-  onOpen,
   onClose,
 }: {
   run: ApiRun
   canResume: boolean
   onResume: () => void
-  onOpen?: (() => void) | undefined
   onClose?: () => void
 }) {
   const { canResumeHere, choices } = useOpenInChoices(run, canResume)
   if (!canResumeHere && choices.length === 0) return null
-  if (onOpen) return <DropdownMenuItem onSelect={onOpen}>Open in…</DropdownMenuItem>
   return (
     <section aria-label="Open task worktree in…" className="task-action-panel my-5 rounded-xl border border-border bg-card p-6">
       <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-medium">Open task worktree in…</h2><Button variant="ghost" size="icon" aria-label="Close worktree chooser" onClick={onClose}><XIcon /></Button></div>
