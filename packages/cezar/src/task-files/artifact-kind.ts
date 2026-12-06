@@ -12,12 +12,14 @@ import {
   readTaskFile,
   readTaskFileRecord,
   readTaskFileRecordForIndex,
+  readTaskFileStatus,
   scanTaskFilesForIndex,
   taskFileContentPath,
   taskFileDirectory,
   taskFileDirectoryInRunsRoot,
   taskFileRunsRoot,
   type TaskFileIndexResult,
+  type TaskFileReadStatus,
 } from './store.ts';
 
 export const ARTIFACT_LIMITS: TaskFileLimits = {
@@ -127,6 +129,14 @@ export function publishArtifact(
 
 export function readArtifact(directory: string, runId: string, id: string): Promise<{ metadata: PublishedArtifact; bytes: Buffer } | null> {
   return readTaskFile(artifactKind, directory, runId, id);
+}
+
+export function readArtifactStatus(
+  directory: string,
+  runId: string,
+  id: string,
+): Promise<TaskFileReadStatus<PublishedArtifact>> {
+  return readTaskFileStatus(artifactKind, directory, runId, id);
 }
 
 export function readArtifactMetadata(directory: string, runId: string, id: string): Promise<PublishedArtifact | null> {

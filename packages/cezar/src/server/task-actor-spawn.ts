@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
 import type { z } from 'zod';
 import type { createRunInputSchema } from '@open-mercato/cezar-contract/runs';
 import {
@@ -275,6 +276,39 @@ function rejectForgedOwnershipFields(rawBody: string | undefined): void {
   }
 }
 
+async function validateSpawnSkills(
+  project: ProjectContext,
+  resolvedSteps: readonly ResolvedSpawnStep[],
+  cwd: string,
+): Promise<void> {
+  for (const { step, settings } of resolvedSteps) {
+    if (step.skill === undefined) continue;
+    const list = await project.manager.runnerSkills({
+      runner: settings.runner,
+      cwd,
+      accountHome: settings.accountBinding?.homePath,
+    });
+    if (list.source === 'unavailable') {
+      throw new DelegationPolicyError(
+        'unavailable_transport',
+        list.reason ?? `${settings.runner} skill discovery is temporarily unavailable`,
+      );
+    }
+    const resolved = resolveRunnerSkill(
+      list.skills,
+      { id: step.skill },
+      { runner: settings.runner, account: settings.agentProfile, cwd },
+    );
+    if (resolved.error !== undefined) {
+      const hasMatch = list.skills.some(skill => skill.id === step.skill);
+      throw new DelegationPolicyError(
+        'invalid_input',
+        `${settings.runner} account "${settings.agentProfile}" skill "${step.skill}" is ${hasMatch ? 'ambiguous' : 'missing'}`,
+      );
+    }
+  }
+}
+
 /**
  * Start a supervised task for a task actor (`POST /runs`, spec 2026-12-03-task-actors Decision 1).
  *
@@ -313,21 +347,9 @@ export function startSupervisedTask(
     authorizeTaskSpawn(caller, actorRun, project.id, id => project.store.getRun(id), kindId);
     const catalog = await resolveTaskWorkflow(project.root, body);
     const resolvedSteps = await resolveSteps(project, actorRun.id, body, catalog, discovery);
-    for (const { step, settings } of resolvedSteps) {
-      if (step.skill === undefined) continue;
-      const list = await project.manager.runnerSkills({
-        runner: settings.runner,
-        cwd: project.root,
-        accountHome: settings.accountBinding?.homePath,
-      });
-      const resolved = resolveRunnerSkill(
-        list.skills,
-        { id: step.skill },
-        { runner: settings.runner, account: settings.agentProfile, cwd: project.root },
-      );
-      if (resolved.error !== undefined) throw new DelegationPolicyError('invalid_input', resolved.error);
-    }
     const hostDirectory = actorRun.id === family.id ? resolvedSteps[0]!.settings.cwd : recordedDirectory(actorRun, project.root);
+    const skillCwd = choice === 'shared' ? await realpath(hostDirectory).catch(() => hostDirectory) : project.root;
+    await validateSpawnSkills(project, resolvedSteps, skillCwd);
     const baselineSha = await resolveWorkerBaseline(project.root, hostDirectory, body.baseline ?? 'parent-head');
     const workspaces = registeredTaskSpawnWorkspaces();
     if (!workspaces) denyTaskScope();

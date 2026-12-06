@@ -2,11 +2,12 @@
 import '../built-in-run-slots.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkerCollectedResult } from '@open-mercato/cezar-contract';
 import { taskResultSchema } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -16,14 +17,14 @@ import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
+import { artifactContentPath, artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { ContinuationAcceptance } from '../workflows/run/continuation-acceptance.ts';
 import { MaintenanceClaims } from '../workflows/run/maintenance-claims.ts';
 import type { RunModuleContext } from '../workflows/run/types.ts';
 import { unused } from '../workflows/unused.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
-import { buildTaskResult, readPublicTaskResult } from './task-result-builder.ts';
+import { buildTaskResult, readPublicTaskResult, revalidateRetainedWorkerResult } from './task-result-builder.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 
@@ -433,5 +434,108 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       source: 'stored',
       diff: { state: 'available', patch: expect.stringContaining('raced.txt') },
     });
+  });
+
+  it('reports corrupt or unreadable published artifacts as unavailable instead of deleted during revalidation', async () => {
+    const workerId = randomUUID();
+    const parentId = randomUUID();
+    const artifactsDir = artifactDirectory(dataDir, workerId);
+    const corruptSrc = join(root, 'corrupt.md');
+    const unreadableSrc = join(root, 'unreadable.md');
+    const deletedSrc = join(root, 'deleted.md');
+    writeFileSync(corruptSrc, 'original bytes');
+    writeFileSync(unreadableSrc, 'secret bytes');
+    writeFileSync(deletedSrc, 'gone bytes');
+    const corrupt = await publishArtifact(artifactsDir, workerId, corruptSrc);
+    const unreadable = await publishArtifact(artifactsDir, workerId, unreadableSrc);
+    const deleted = await publishArtifact(artifactsDir, workerId, deletedSrc);
+
+    const previous: WorkerCollectedResult = {
+      workerId,
+      parentRunId: parentId,
+      revision: 0,
+      observedAt: '2026-12-01T10:00:00.000Z',
+      status: RUN_STATUS.done,
+      outcome: 'completed',
+      lastExecutionOutcome: 'completed',
+      partial: false,
+      settled: true,
+      baselineSha: baseSha,
+      workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
+      cleanup: 'complete',
+      summary: { state: 'unavailable', reason: 'no-assistant-output' },
+      head: { state: 'unavailable', reason: 'unverified', sha: baseSha },
+      diff: { state: 'deleted', reason: 'missing' },
+      artifacts: {
+        state: 'available',
+        truncated: false,
+        items: [
+          { state: 'available', id: `published:${corrupt.id}`, path: artifactContentPath(artifactsDir, corrupt.id) },
+          { state: 'available', id: `published:${unreadable.id}`, path: artifactContentPath(artifactsDir, unreadable.id) },
+          { state: 'available', id: `published:${deleted.id}`, path: artifactContentPath(artifactsDir, deleted.id) },
+        ],
+      },
+    };
+
+    // Tamper content bytes (sha256 mismatch), remove read bits on the second entry, and delete the third entry.
+    writeFileSync(artifactContentPath(artifactsDir, corrupt.id), 'tampered bytes');
+    const unreadableContent = artifactContentPath(artifactsDir, unreadable.id);
+    rmSync(join(artifactsDir, deleted.id), { recursive: true, force: true });
+    chmodSync(unreadableContent, 0o000);
+    try {
+      const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+      expect(revalidated.artifacts).toMatchObject({
+        state: 'available',
+        items: [
+          { state: 'unavailable', reason: 'unreadable', id: `published:${corrupt.id}` },
+          { state: 'unavailable', reason: 'unreadable', id: `published:${unreadable.id}` },
+          { state: 'deleted', reason: 'missing', id: `published:${deleted.id}` },
+        ],
+      });
+    } finally {
+      chmodSync(unreadableContent, 0o600);
+    }
+  });
+
+  it('keeps artifacts masked as History deletion is in progress when files still exist on disk', async () => {
+    const workerId = randomUUID();
+    const parentId = randomUUID();
+    const artifactsDir = artifactDirectory(dataDir, workerId);
+    const source = join(root, 'masked.md');
+    writeFileSync(source, '# still on disk');
+    const artifact = await publishArtifact(artifactsDir, workerId, source);
+    const imagesDir = join(dataDir, 'runs', `${workerId}-images`);
+    mkdirSync(imagesDir, { recursive: true });
+    const attachmentPath = join(imagesDir, 'shot.png');
+    writeFileSync(attachmentPath, 'png-bytes');
+
+    const previous: WorkerCollectedResult = {
+      workerId,
+      parentRunId: parentId,
+      revision: 0,
+      observedAt: '2026-12-01T10:00:00.000Z',
+      status: RUN_STATUS.done,
+      outcome: 'completed',
+      lastExecutionOutcome: 'completed',
+      partial: false,
+      settled: true,
+      baselineSha: baseSha,
+      workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
+      cleanup: 'complete',
+      summary: { state: 'unavailable', reason: 'no-assistant-output' },
+      head: { state: 'unavailable', reason: 'unverified', sha: baseSha },
+      diff: { state: 'deleted', reason: 'missing' },
+      artifacts: {
+        state: 'available',
+        truncated: false,
+        items: [
+          { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress', id: `published:${artifact.id}`, path: artifactContentPath(artifactsDir, artifact.id) },
+          { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress', id: 'shot.png', path: attachmentPath },
+        ],
+      },
+    };
+
+    const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+    expect(revalidated.artifacts).toEqual(previous.artifacts);
   });
 });

@@ -120,12 +120,67 @@ describe('delegation service durable authority', () => {
       expect(worker.steps.map(step => step.id)).toEqual(['task']);
       expect(readWorkerIdentity(f.store.workerExecutions, workerId)).toMatchObject({ workflowHash: workerWorkflowHash(worker.workflowDef!) });
     });
-    it('rejects an unknown skill at spawn before creating a worker', async () => {
-      const rejection = f.service.spawn(f.caller, { ...input(), skill: 'missing' });
-      await expect(rejection).rejects.toBeInstanceOf(DelegationPolicyError);
-      await expect(rejection).rejects.toMatchObject({ code: 'invalid_input', message: expect.stringContaining('claude account "default" skill "missing" is missing') });
-      await expect(rejection).rejects.toMatchObject({ message: expect.stringContaining(join(f.root, '.agents/skills/worker-skill/SKILL.md')) });
+    it('rejects an unknown or ambiguous skill at spawn without leaking catalog paths', async () => {
+      f.manager.setSkillCatalog(fixedSkillCatalog([
+        { id: 'worker-skill', name: 'Worker skill', scope: 'repo', path: join(f.root, '.agents/skills/worker-skill/SKILL.md') },
+        { id: 'private-user-skill', name: 'Private', scope: 'user', path: '/home/secret-user/.claude/skills/private-user-skill/SKILL.md' },
+        { id: 'dup-skill', name: 'Dup 1', scope: 'other', path: '/opt/system/skills/dup-1/SKILL.md' },
+        { id: 'dup-skill', name: 'Dup 2', scope: 'other', path: '/home/secret-user/.claude/skills/dup-2/SKILL.md' },
+      ]));
+      const missingErr = await f.service.spawn(f.caller, { ...input(), skill: 'missing' }).catch(error => error);
+      expect(missingErr).toBeInstanceOf(DelegationPolicyError);
+      expect(missingErr).toMatchObject({ code: 'invalid_input', message: 'claude account "default" skill "missing" is missing' });
+      expect(missingErr.message).not.toContain(f.root);
+      expect(missingErr.message).not.toContain('/home/secret-user');
+      expect(missingErr.message).not.toContain('/opt/system');
+      expect(missingErr.message).not.toContain('worker-skill');
+
+      const ambiguousErr = await f.service.spawn(f.caller, { ...input(), skill: 'dup-skill' }).catch(error => error);
+      expect(ambiguousErr).toBeInstanceOf(DelegationPolicyError);
+      expect(ambiguousErr).toMatchObject({ code: 'invalid_input', message: 'claude account "default" skill "dup-skill" is ambiguous' });
+      expect(ambiguousErr.message).not.toContain('/opt/system');
+      expect(ambiguousErr.message).not.toContain('/home/secret-user');
       expect(f.store.queries.listRuns()).toHaveLength(1);
+    });
+    it('reports an unavailable skill catalog as a retryable unavailable_transport error instead of invalid_input', async () => {
+      vi.spyOn(f.manager, 'runnerSkills').mockResolvedValue({
+        runner: 'claude',
+        source: 'unavailable',
+        reason: 'claude skill discovery is temporarily unavailable',
+        problems: [],
+        skills: [],
+      });
+      await expect(f.service.spawn(f.caller, { ...input(), skill: 'worker-skill' })).rejects.toMatchObject({
+        code: 'unavailable_transport',
+        message: 'claude skill discovery is temporarily unavailable',
+      });
+      expect(f.store.queries.listRuns()).toHaveLength(1);
+    });
+    it('validates skills for a shared-workspace worker against the parent worktree directory, not project root', async () => {
+      const host = join(f.root, '.ai/cezar/worktrees/parent-wt');
+      execFileSync('git', ['worktree', 'add', '-q', '-b', 'parent-skill-wt', host], { cwd: f.root });
+      f.store.updateRun(f.parent.id, { worktreePath: host, branch: 'parent-skill-wt' });
+      vi.mocked(f.manager.delegationExecutionSettings).mockReturnValue({
+        cwd: host,
+        runner: 'claude',
+        model: 'opus',
+        effort: 'high',
+        agentProfile: 'default',
+        accountBinding: { provider: 'claude', profileId: 'default', homePath: f.root, claudeLayout: { kind: 'relocated' } },
+      });
+      const query = vi.spyOn(f.manager, 'runnerSkills').mockImplementation(async selected => ({
+        runner: selected.runner,
+        source: 'live',
+        problems: [],
+        skills: selected.cwd === host
+          ? [{ id: 'worktree-only-skill', name: 'Worktree skill', scope: 'repo', path: join(host, '.agents/skills/worktree-only-skill/SKILL.md') }]
+          : [{ id: 'root-only-skill', name: 'Root skill', scope: 'repo', path: join(f.root, '.agents/skills/root-only-skill/SKILL.md') }],
+      }));
+      await expect(f.service.spawn(f.caller, { task: 'shared', workspace: 'shared', requestId: randomUUID(), skill: 'root-only-skill' }))
+        .rejects.toMatchObject({ code: 'invalid_input', message: 'claude account "default" skill "root-only-skill" is missing' });
+      const { workerId } = await f.service.spawn(f.caller, { task: 'shared', workspace: 'shared', requestId: randomUUID(), skill: 'worktree-only-skill' });
+      expect(query).toHaveBeenCalledWith(expect.objectContaining({ runner: 'claude', cwd: host }));
+      expect(f.store.getRun(workerId)?.delegation).toMatchObject({ role: 'worker', workspace: { kind: 'shared', path: host } });
     });
     it('checks the selected worker runner and account list before creating a worker', async () => {
       const workerHome = join(f.root, 'worker-codex-home'); mkdirSync(workerHome);
