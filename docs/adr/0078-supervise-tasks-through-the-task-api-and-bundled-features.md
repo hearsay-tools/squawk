@@ -127,11 +127,14 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
     `{ done: false, timedOut: false, parked: true, waitId, deadline, for, mode, runs, deduplicated? }`
     (`taskWaitHttpResponseSchema`) so the agent ends its turn and Squawk wakes it on match or
     deadline.
-  - An **operator or outside MCP client** never parks: direct `POST /runs/wait` returns
-    `{ done: false, timedOut: false, ... }` when an unmatched hold ends before `timeoutSeconds`
-    (so direct HTTP callers and outside `hsq task wait` re-hold until `timeoutSeconds`, when the
-    final hold returns `timedOut: true`), whereas the outside MCP `task_wait` wrapper uses a single
-    hold (`singleHold: true`) and returns `{ done: false, timedOut: true, ... }` after the first
+  - An **operator or outside MCP client** never parks: the server treats each `POST /runs/wait`
+    hold as a separate request and returns `{ done: false, timedOut: false, ... }` when an
+    unmatched hold ends with `holdSeconds < timeoutSeconds`, returning `timedOut: true` only when
+    `holdSeconds >= timeoutSeconds` (`src/server/task-wait.ts`). Direct HTTP callers must therefore
+    track the overall deadline and send the time left as `timeoutSeconds` on each hold (as outside
+    `hsq task wait` does in `src/task-cli/watch.ts`); repeating the same `timeoutSeconds` on every
+    hold never yields `timedOut: true`. The outside MCP `task_wait` wrapper uses a single hold
+    (`singleHold: true`) and returns `{ done: false, timedOut: true, ... }` after the first
     unmatched hold.
 - **`cezar_*` -> `squawk_*` rename and saved-run codec (P3):** all nine built-in agent tools take
   the `squawk_*` prefix (`squawk_wait`, `squawk_ask`, `squawk_cancel_wait`, `squawk_done`,
