@@ -238,7 +238,9 @@ export function GithubRoute({
           listPath={listPath}
           changes={changes}
           handToAgent={handToAgent}
-          pageActions={<GithubPageActions automationsAvailable={automationsAvailable} refreshing={refresh.isPending} onRefresh={onRefresh} compact={!isDesktop} />}
+          // The detail keeps only a quiet icon Refresh on its Back line at every width: list-level
+          // actions (Set up automations) stay on the list, so Hand to agent is the one strong action.
+          pageActions={<GithubPageActions automationsAvailable={false} refreshing={refresh.isPending} onRefresh={onRefresh} compact />}
         />
       </TablePage>
     )
@@ -762,7 +764,7 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   listPath: string
   changes: boolean
   handToAgent: ReturnType<typeof useHandToAgentState>
-  /** Set up automations and Refresh, drawn on the Back to the list line. */
+  /** The icon Refresh, drawn on the Back to the list line. */
   pageActions: ReactNode
 }) {
   const { exactWanted, exactItem } = exact

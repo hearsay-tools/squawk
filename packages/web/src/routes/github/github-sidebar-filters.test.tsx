@@ -436,6 +436,25 @@ describe('GithubSidebar', () => {
     expect(row('review').getAttribute('href')).toBe('/github/prs?filter=review')
   })
 
+  // hearsay-tools/squawk#5027: one rule across Issues and Pull requests — a known zero prints
+  // 0, an unknown count is a muted dash, so a blank never stands for either.
+  it('prints a known zero as 0 in every row and marks an unknown count with a dash', async () => {
+    stub({
+      runs: [],
+      search: (q) => (q.includes('review')
+        ? { available: true, items: [] }
+        : { available: false, reason: 'nope', items: [] }),
+    })
+    sidebarAt('/github?filter=all')
+    await waitFor(() => expect(count('review')).toBe('0'))
+    expect(count('has-task')).toBe('0')
+    const unknown = row('failing').querySelector('[data-slot="gh-filter-count-unknown"]')
+    expect(count('failing')).toBeUndefined()
+    expect(unknown?.getAttribute('title')).toContain('Count not known')
+    expect(unknown?.textContent).toBe('–count not known')
+    expect(row('review').querySelector('[data-slot="gh-filter-count-unknown"]')).toBeNull()
+  })
+
   it('reads N+ with an explanation when the search hit its cap', async () => {
     const hits = Array.from({ length: 50 }, (_, i) => pr(100 + i))
     stub({ search: () => ({ available: true, items: hits, truncated: true }) })

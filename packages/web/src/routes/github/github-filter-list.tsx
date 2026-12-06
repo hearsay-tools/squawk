@@ -14,7 +14,7 @@ import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
 import {
-  ISSUE_ROWS, PR_ROWS, countTitle, filterForRow, formatCount, githubFilterPath,
+  ISSUE_ROWS, PR_ROWS, UNKNOWN_COUNT_TITLE, countTitle, filterForRow, formatCount, githubFilterPath,
   type GithubListView, type GithubRowId,
 } from './github-sidebar-model'
 import type { useGithubFilterModel } from './use-github-filter-model'
@@ -70,6 +70,7 @@ export function GithubFilterList({ model, variant, activeId, onNavigate, keep }:
             const reason = disabledReason(id, model.blocked)
             const count = model.counts[id]
             const text = formatCount(count)
+            const countClass = screen ? SCREEN_LIST_COUNT_CLASS : SIDEBAR_LIST_COUNT_CLASS
             const className = cn(
               // The final board sets the sidebar label at 12.5px; the shared row class still says 13.
               screen ? SCREEN_LIST_ROW_CLASS : cn(SIDEBAR_LIST_ROW_CLASS, 'text-[12.5px]'),
@@ -80,10 +81,17 @@ export function GithubFilterList({ model, variant, activeId, onNavigate, keep }:
               <>
                 <Icon aria-hidden="true" className={screen ? SCREEN_LIST_ICON_CLASS : SIDEBAR_LIST_ICON_CLASS} />
                 <span className="truncate">{label}</span>
+                {/* One rule for every row: a known count prints, zero included; an unknown one is a
+                    muted dash, never a blank that reads as zero next to a real 0. */}
                 {text ? (
-                  <span data-slot="gh-filter-count" title={countTitle(id, count)} className={screen ? SCREEN_LIST_COUNT_CLASS : SIDEBAR_LIST_COUNT_CLASS}>{text}</span>
-                ) : null}
-                {screen ? <ChevronRightIcon aria-hidden="true" className={cn(SCREEN_LIST_CHEVRON_CLASS, !text && 'ml-auto')} /> : null}
+                  <span data-slot="gh-filter-count" title={countTitle(id, count)} className={countClass}>{text}</span>
+                ) : (
+                  <span data-slot="gh-filter-count-unknown" title={UNKNOWN_COUNT_TITLE} className={cn(countClass, 'opacity-60')}>
+                    <span aria-hidden="true">–</span>
+                    <span className="sr-only">count not known</span>
+                  </span>
+                )}
+                {screen ? <ChevronRightIcon aria-hidden="true" className={SCREEN_LIST_CHEVRON_CLASS} /> : null}
               </>
             )
             if (reason) {

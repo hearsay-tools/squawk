@@ -120,6 +120,9 @@ export function formatCount(count: FilterCount | null): string {
   return count === null ? '' : `${count.value}${count.bound === 'atLeast' ? '+' : ''}`
 }
 
+/** What an unknown count says on hover: a search, the viewer or the task list did not answer. */
+export const UNKNOWN_COUNT_TITLE = 'Count not known: GitHub or the task list has not answered.'
+
 /** Tooltip that says why a count is a lower bound, or why it is missing. */
 export function countTitle(id: GithubRowId, count: FilterCount | null): string | undefined {
   if (count?.bound !== 'atLeast') return undefined
