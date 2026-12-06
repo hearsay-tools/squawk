@@ -1,7 +1,9 @@
+import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedWorkers } from '../runs/supervised.ts';
 import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import type { ProjectContext } from './project-context.ts';
+import { USAGE_HOLD_REMOVAL_REFUSAL } from './run-checkout.ts';
 import { destroyWorkerForOperator } from './task-actor-runs.ts';
 
 /** Deletes one worker's history; answers the refusal, or undefined once it is deleted. */
@@ -29,6 +31,8 @@ export async function deleteWorkerFamily(
   const root = project.store.getRun(rootId);
   // A root without workers, or an active one, is left to the root's own admission.
   if (root?.delegation?.role !== 'root' || !project.store.queries.listWorkersOf(rootId).length || project.manager.isActive(rootId)) return {};
+  // A held root may still resume: refuse before any worker goes, as the root's own admission would.
+  if (isUsageLimitHold(root)) return { refusal: USAGE_HOLD_REMOVAL_REFUSAL };
   const release = project.manager.claimForPublish(rootId);
   if (!release) return { refusal: 'the task is in use — stop it, or retry after its cleanup finishes' };
   try {

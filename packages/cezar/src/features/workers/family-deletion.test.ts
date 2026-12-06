@@ -8,6 +8,7 @@ import { testHome } from '../../home/test-home.testkit.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import type { ProjectContext } from '../../server/project-context.ts';
+import { USAGE_HOLD_REMOVAL_REFUSAL } from '../../server/run-checkout.ts';
 import { deleteOperatorRun } from '../../server/runs-routes-helpers.ts';
 import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import type { RunManager } from '../../workflows/run.ts';
@@ -69,6 +70,14 @@ describe('operator Delete of a task removes its worker family first', { timeout:
     const worker = await completedWorker(f);
     vi.spyOn(f.manager, 'isActive').mockImplementation(id => id === f.parent.id);
     expect(await deleteRoot(true)).toEqual({ status: 409, body: { error: 'run is active — cancel it first' } });
+    expect(f.store.getRun(worker.workerId)).toBeDefined();
+    expect(existsSync(worker.workspace.path)).toBe(true);
+  });
+
+  it('refuses a root on a usage-limit hold before it touches any worker', async () => {
+    const worker = await completedWorker(f);
+    setRunStatus(f.store, f.parent.id, RUN_STATUS.waiting, { worktreePath: undefined, autoResumeAt: f.parent.createdAt });
+    expect(await deleteRoot(true)).toEqual({ status: 409, body: { error: USAGE_HOLD_REMOVAL_REFUSAL } });
     expect(f.store.getRun(worker.workerId)).toBeDefined();
     expect(existsSync(worker.workspace.path)).toBe(true);
   });
