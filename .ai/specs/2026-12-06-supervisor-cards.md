@@ -5,10 +5,10 @@ Status: draft
 
 Unify blocking questions (`squawk_ask`), non-blocking human action reminders (task `2b2d1620`), and operator-executed proposals (task `77437e70`, such as starting a fresh top-level task or merging a never-list PR) into one core primitive: a **Supervisor Card**.
 
-Today Squawk only models one-shot blocking waits (`squawk_ask`, `squawk_wait`) and terminal `done`. Tasks cannot leave a non-blocking action in **Needs you** across turns or after `done`, and cannot propose an operator-only action (like launching a top-level task under ADR 0078) without requesting broader agent privileges.
+Today Squawk only models one-shot blocking waits (`squawk_ask`, `squawk_wait`) and terminal `done`. Tasks cannot leave a non-blocking action in **Needs you** across turns or after `done`, and cannot propose an operator-only action (such as launching a top-level task under ADR 0078) without requesting broader agent privileges.
 
 Supervisor Cards solve both with one controller and a pluggable kind registry:
-- The **controller** owns storage, `blocking`, `notify`, **Needs you** surfacing, and the operator security gate.
+- The **controller** owns storage, `blocking`, `notify`, **Needs you** surfacing, lifecycle notice delivery, and the operator security gate.
 - Each registered **kind** (`question`, `manual`, `start_task`, `merge_pr`, or a plugin kind) owns its declarative field schema, `authority` (`supervisor` vs `operator`), and submit handler.
 - Agents only **propose**; the supervisor or human operator **acts**. No task gains operator privileges.
 
@@ -17,26 +17,33 @@ Supervisor Cards solve both with one controller and a pluggable kind registry:
 - **Standing PR Watch and Pending Finish** (task `59b01ac8`): watches external forge lifecycles passively in **Waiting outside**; tracked in its own spec. Supervisor Cards compose with it when a PR hits a human-only gate.
 - **Custom sandboxed iframe UIs (MCP Apps runtime):** deferred to a later slice after the declarative field schema ships. Any future custom UI may only populate and submit values for a registered card kind; it never runs actions directly (`VISION.md` Out of scope: never external React in the SPA bundle).
 - **Rewriting `squawk_ask` internals in Slice 1:** `squawk_ask` stays on its tested `HumanWaitEntry` and `ask.requested` path in Slice 1 and converges onto the shared card registry in Slice 4.
-- **GitHub issue closure polling:** auto-clear in Slice 3 reuses only the existing batched merged-PR sweep (`mergedPullRequestsByHost` in `archive-on-merge.ts`), never a new issue poller.
+- **GitHub issue closure polling:** auto-clear in Slice 3 reuses only the existing batched merged-PR lookup (`mergedPullRequestsByHost` in `archive-on-merge.ts`), never a new issue poller.
 - **New webhook trigger settings:** v1 routes card notifications through the existing `needs-you` webhook trigger.
 
 ## Done when
 
-- **Outcome:** An agent can attach one or more cards (`manual`, `start_task`, `merge_pr`, and later `question`) to its task; root cards render in one ordered **Needs you** stack preserving the task's real execution dot (`running`, `waiting`, `done`), execute under the declared `authority`, and deliver outcomes according to `blocking` and `notify`.
-- **Proof:** Contract, run-store, actor-policy, workflow, and browser E2E tests pass (`npm run typecheck`, `npm run lint`, Squeal suites, and cockpit screenshots verifying desktop and mobile card stacks in light and dark mode).
-- **Failure:** A task actor attempting `POST /runs/:id/cards/:cardId/submit` on an `authority: 'operator'` card receives `403 denied_scope`; a card requesting `blocking: true` with `notify: 'never'` is refused at creation (`invalid_card_policy`) with no state written.
+- **Outcome:** An agent can attach up to 5 open cards (`manual`, `start_task`, `merge_pr`, and in Slice 4 `question`) to its task; unarchived root cards render in one ordered **Needs you** stack (in sidebar, Tasks, task thread, and Activity) preserving the task's real execution dot (`running`, `waiting`, `done`), execute under the declared `authority`, and deliver outcomes according to `blocking` and `notify`.
+- **Proof:** Contract, run-store, actor-policy, workflow, attention/lifecycle, and browser E2E tests pass (`npm run typecheck`, `npm run lint`, Squeal suites, and cockpit screenshots verifying desktop and mobile card stacks in light and dark mode).
+- **Failure:** A task actor attempting `POST /runs/:id/cards/:cardId/submit` on an `authority: 'operator'` card receives `403 denied_scope`; a card requesting `blocking: true` with `notify: 'never'` (or `notify: 'always'`) is refused at creation (`invalid_card_policy`) with no state written; a second concurrent blocking card or question on the same run is refused (`card_blocking_busy`).
 
 ## Evidence
 
 Verified against `main` at `b89c83cf9`:
-- **Actor & operator boundary (ADR 0078):** `packages/cezar/src/core/task-actor-policy.ts:33-45,97-134` defines `OPERATOR_ACTOR`, `TaskSessionActor`, and the default-deny `TASK_ACTOR_ALLOWED_ROUTES` allowlist returning `403 denied_scope`.
-- **Structured question contract:** `packages/contract/src/ask-schema.ts:6-60` defines `ASK_LIMITS`, `askContextSchema`, `askOptionSchema`, `askQuestionSchema` (`options` omitted = open text; `2–4` options + `multiSelect` + `allowFreeText`), and `askRequestSchema` (`1–4` questions). Cockpit UI renders them in `packages/web/src/routes/task-thread/ask-card.tsx`.
-- **Blocking human wait machinery:** `packages/cezar/src/workflows/run/human-waits.ts:57-167`, `packages/cezar/src/workflows/run/run-finish.ts:102-104`, and `packages/cezar/src/workflows/run/worker-questions.ts:91-120` manage `HumanWaitEntry`, ask precedence, `squawk_done` refusal (`human_question_pending`), and `source: 'lifecycle'` parent notices.
-- **Supervisor notices:** `packages/cezar/src/workflows/run/supervisor-notices.ts:21-69` delivers deterministic `source: 'lifecycle'` inbox notices to a supervisor without closing open waits or consuming conversation ledger capacity.
-- **Attention & grouping:** `packages/contract/src/attention.ts:53-73,222-273` derives one rung per run on `ATTENTION_LADDER` and exposes `needsYou(run)`. `packages/web/src/lib/task-groups.ts:103-109` buckets tasks into `Needs you`, `Working`, `Finished`, and `Archived` via `needsYou(run)`.
-- **Persistence without schema bump:** `packages/cezar/src/runs/run-database-version.ts:6` is at `RUN_DATABASE_SCHEMA_VERSION = 17`. `packages/cezar/src/runs/run-database-migrations.ts:58-60` stores full `RunRecord` JSON in `runs.data` and `toRunSummary(run)` JSON in `runs.summary`. `packages/cezar/src/runs/run-row.ts:17-29,85-105` defines `isLiveRecord(run)` (changing it requires a migration to recompute the `live` column).
-- **Auto-archive & merged-PR sweep:** `packages/cezar/src/runs/run-archive.ts:83-100` checks `completionArchiveBlocker(root)` before `archiveWhenDone` and clears via `stageArchive`. `packages/cezar/src/server/archive-on-merge.ts:26-61` batches merged-PR checks per forge and host via `mergedPullRequestsByHost`.
-- **Sealed registries & plugin seam:** `packages/cezar/src/boot.ts:69-120` registers and seals all core registries at boot; `packages/cezar/src/plugin/index.ts:5-109` exports `SquawkPluginApi` extension types; `packages/cezar/src/built-in-tools.ts:1-9` registers built-in agent tools.
+- **Actor & operator boundary (ADR 0078):** `packages/cezar/src/core/task-actor-policy.ts:33-45` defines `TaskSessionActor`, `TaskActor`, and `OPERATOR_ACTOR`; lines `97-122` define the default-deny `TASK_ACTOR_ALLOWED_ROUTES` allowlist and lines `129-134` match relative paths; lines `181-208` show `authorizeTaskOperation(..., 'steer')` (rejects `done`/`review`/`failed`) vs `authorizeTaskAnswer` (direct supervision check).
+- **Structured question contract:** `packages/contract/src/ask-schema.ts:6-60` defines `ASK_LIMITS` (`context: 20_000`, `header: 12`, `questions: 4`), `askContextSchema`, `askOptionSchema`, `askQuestionSchema` (`options` omitted = open text; `2–4` options + `multiSelect` + `allowFreeText`), and `askRequestSchema`. Cockpit UI renders them in `packages/web/src/routes/task-thread/ask-card.tsx`. `pendingAsk` is a transcript fold (`packages/cezar/src/runs/transcript-facts-fold.ts:138`, `packages/contract/src/pending-ask.ts:60`), not a field on `RunSummary`.
+- **Blocking human wait & single ask slot:** `packages/contract/src/ask.ts:16-24` (`advancePendingHumanAsk`) holds one active ask per run; `packages/cezar/src/workflows/run/human-waits.ts:57-167` manages `HumanWaitEntry` (and renders question-less waits as `PROSE_HUMAN_GATE` at lines `160-163`); `packages/cezar/src/workflows/run/run-finish.ts:102-104` refuses `squawk_done` with `human_question_pending`; `packages/cezar/src/workflows/run/worker-questions.ts:91-120` formats supervisor question notices; `packages/cezar/src/workflows/question-routing.ts:27-32` closes routed items when the supervisor is finishing, stopping, or deleting history.
+- **Supervisor notices:** `packages/cezar/src/workflows/run/supervisor-notices.ts:21-83` provides deterministic `parkNoticeId` / `holdNoticeId` helpers (for worker → direct supervisor notices while the supervisor awaits the worker); `packages/cezar/src/core/uuid-from.ts:7` builds deterministic UUIDs.
+- **Attention, lifecycle events, Activity, and grouping:**
+  - `packages/contract/src/attention.ts`: `ATTENTION_RUNGS` (`53-71`), `AttentionInput` (`106-107`), `ATTENTION_LADDER` (`222-231`), `deriveAttention` (`246-257`), `rungNeedsYou` (`265-267`), `needsYou` (`271-273`, already checks `archived`), `deriveWebhookState` (`332-342`).
+  - `packages/cezar/src/runs/lifecycle.ts:122-157` (`deriveAttentionSnapshot`, `attentionSnapshotChanged`, `publishRunWrite`) publishes `run.attention-changed` only when `rung`, `webhookState`, or `asksQuestion` changes.
+  - `packages/cezar/src/activity/read-model.ts:137,172` and `packages/web/src/routes/activity/activity-queue-model.ts:72-76` admit only live, `review`, or `failed` runs and check `rungNeedsYou(task.rung)`.
+  - `packages/web/src/lib/task-groups.ts:70-75,103-109,196-219` defines `loudestMember`, `bucketOf` (via `needsYou`), and `compareRuns` (by `statusWeight`).
+  - `packages/contract/src/project-signal.ts:52` derives `runSignalCategory` via `needsYou`.
+  - `packages/web/src/lib/attention.ts:40-42` (`wantsAttention`), `notifications.ts:92-97`, `task-model.ts:196,215` (urgent row tint), and `packages/cezar/src/server/task-wait-match.ts:63-71` / `server/task-wait.ts:188` read rung/attention events.
+- **Persistence & schema:** `packages/cezar/src/runs/run-database-version.ts:6` is at `RUN_DATABASE_SCHEMA_VERSION = 17`. The live `runs` table (`packages/cezar/src/runs/run-database-migrations.ts:196-232`) stores full `RunRecord` JSON in `data` (`212`) and `toRunSummary(run)` JSON in `summary` (`213`); `runs_client_request_id` (`69,225`) is non-unique. `packages/contract/src/runs.ts:491,614-620,936` strips unknown summary keys (`SUMMARY_OPTIONAL_KEYS`) and requires UUID `clientRequestId`. `packages/cezar/src/runs/raw-record.ts:48` preserves unknown record keys via `collectRawExtras`. `packages/cezar/src/runs/run-row.ts:17-29,85-105` defines `isLiveRecord`. `packages/contract/src/wait-limits.ts:6` defines `LAST_WAITS_LIMIT = 16`.
+- **Continue & runs state machine:** `packages/cezar/src/workflows/continuation-admission.ts:98-112,258-260,283-295,343-366` refuses Continue on active/non-continuable runs (`409` in `runs-routes.ts:581`), refuses roots with `no agent session to resume`, and requires an active parent/supervisor for workers; Continue body field is `text` (`packages/contract/src/run-requests.ts:23-31`). `packages/cezar/src/workflows/run-states.ts:124,141,181-192` records all `RUN_EXITS` transitions.
+- **Archive, retention, merge, and claims:** `packages/cezar/src/runs/run-archive.ts:83-94` (`completionArchiveBlocker`), `98-111` (`stageArchive`), `139-149` / `record-write-rules.ts:290-314` (`archiveWhenDone`), `217` (`archiveAfterMerge`), `385-416` (`archiveFinished`); `packages/cezar/src/runs/archive-family.ts:124-140` (`archiveMemberPendingBlocker`); `packages/contract/src/run-predicates.ts:127-134,217-222` (`isSweepable`, `SWEEPABLE_RUN_RULE`, `RETENTION_RUN_RULE`); `packages/cezar/src/server/archive-on-merge.ts:25-46,64` (`mergedPullRequestsByHost`, `ArchiveOnMergeCoordinator`, gated by `archive-on-merge-setting.ts:3-19` and `runs_archive_on_merge` at `run-database.ts:638-645`); `packages/cezar/src/server/completion-actions.ts:145-206` (reusable merge checks); `packages/cezar/src/core/forge-registry.ts:181,210` (`ForgeProjectClient.mergePR` is optional); `packages/cezar/src/runs/run-pins.ts:12` (`RunPinHolder`); `packages/cezar/src/runs/run-guards.ts:36` (`familyOf(record)`); `packages/cezar/src/runs/run-claims-topic.ts:210` (`claimFamilies`).
+- **Registries & plugin seam:** `packages/cezar/src/core/registry.ts:24` (`createKeyedRegistry`); `packages/cezar/src/boot.ts:69-123` (`sealRuntime`); `packages/cezar/src/plugin/api.ts` (`SquawkPluginApi`, re-exported by `plugin/index.ts`); `packages/cezar/src/built-in-tools.ts:1-9`.
 
 ## Design
 
@@ -48,22 +55,33 @@ Every Supervisor Card is a durable record attached to a run (`RunRecord.cards`) 
 | --- | --- | --- | --- |
 | `kind` | `'question' \| 'manual' \| 'start_task' \| 'merge_pr' \| <plugin>` | Kind registry | Declares field schema, UI shape, authority, allowed policies, and submit handler. |
 | `authority` | `'supervisor' \| 'operator'` | Kind definition (enforced by controller) | `'supervisor'` allows the human (on roots) or direct parent task (on workers). `'operator'` allows only `OPERATOR_ACTOR` in the cockpit — never a task actor. |
-| `blocking` | `boolean` | Controller (bounded by kind) | `true`: opens a blocking human wait, refuses `squawk_done`, holds other wait deliveries until resolved, ranks at the top of **Needs you**. `false`: surfaces immediately, does not block `squawk_done`, survives `done`. |
+| `blocking` | `boolean` | Controller (bounded by kind) | `true`: claims the run's single blocking slot, opens a dedicated `card` wait, refuses `squawk_done` (`blocking_card_pending`), holds other wait deliveries until resolved, ranks at the top of **Needs you**. `false`: surfaces immediately, does not block `squawk_done`, survives `done`. |
 | `notify` | `'never' \| 'while-open' \| 'always'` | Controller (bounded by kind) | What happens to the task after submit. `'never'`: clear silently. `'while-open'`: send `source: 'lifecycle'` notice only if `running` or `waiting`; leave settled tasks closed. `'always'`: notify if open, or trigger explicit `Continue` if `done`. |
 
 #### Validity of all 6 `(blocking, notify)` combinations
 
 | `blocking` | `notify: 'never'` | `notify: 'while-open'` | `notify: 'always'` |
 | --- | --- | --- | --- |
-| `true` | **Refused** (`invalid_card_policy` — would deadlock a blocked task) | **Valid: Stop & wait** (pauses turn, blocks `done`, wakes on submit) | **Refused or normalized to `'while-open'`** (a blocked task cannot reach `done`; reject explicitly so callers never pass redundant flags) |
+| `true` | **Refused** (`invalid_card_policy` — would deadlock a blocked task) | **Valid: Stop & wait** (pauses turn, blocks `done`, wakes on submit) | **Refused** (`invalid_card_policy` — redundant because a blocked task cannot reach `done`) |
 | `false` | **Valid: Silent** (clears without telling the task) | **Valid: Notify open** (lifecycle notice if `running`/`waiting`; silent if `done`) | **Valid: Notify or continue** (lifecycle notice if open; explicit `Continue` if `done`) |
 
 Per-kind bounds:
-- `question`: `authority: 'supervisor'`, `notify: 'never'` disallowed (an answer has no external side effect). Default: `blocking: true, notify: 'while-open'`.
+- `question`: `authority: 'supervisor'`, `notify: 'never'` disallowed. Default: `blocking: true, notify: 'while-open'`.
 - `manual`: `authority: 'supervisor'`, all 4 valid `(blocking, notify)` pairs allowed. Default: `blocking: false, notify: 'while-open'`.
 - `start_task`, `merge_pr`: `authority: 'operator'`, all 4 valid `(blocking, notify)` pairs allowed. Default: `blocking: false, notify: 'while-open'`.
 
-### 2. Card record shape, lifecycle, and limits
+### 2. Single blocking slot and dedicated `card` wait kind (Slice 2)
+
+A run has **one blocking human-attention slot**, shared by `squawk_ask` (`pendingQuestion` / `pendingAsk`) and any open `blocking: true` card:
+- Creating a `blocking: true` card while `pendingQuestion` / `pendingAsk` or another open `blocking: true` card is active returns `card_blocking_busy` (no state written).
+- Calling `squawk_ask` while a `blocking: true` card is open returns `card_blocking_busy`.
+- A `blocking: true` card opens a **dedicated built-in wait kind (`kind: 'card'`, keyed by `cardId`)** rather than reusing `HumanWaitEntry` without `questions` (which avoids colliding with `PROSE_HUMAN_GATE`, `askSeq`, and `task.question` webhooks).
+- `squawk_done` refuses while a `blocking: true` card is open with code `blocking_card_pending` (via `CompletionObligationDefinition` or `donePreGateRefusal`).
+- Operator `Continue` refuses while a `blocking: true` card is open (`pending blocking card`).
+- Operator **Finish** refuses while a `blocking: true` card is open (matching `waiting.finish` for open questions).
+- Operator **Stop** cancels the `card` wait, moves the run to `cancelled`, and marks the open blocking card `phase: 'cleared', resolvedBy: 'stop'`. Non-blocking cards survive `cancelled` until dismissed or archived.
+
+### 3. Card record shape, storage, and limits
 
 ```ts
 export type CardPhase = 'open' | 'submitting' | 'submitted' | 'dismissed' | 'cleared';
@@ -85,28 +103,42 @@ export interface SupervisorCard {
   updatedAt: string;
   createdByRunId: string;
   resolvedAt?: string;
-  resolvedBy?: 'operator' | 'parent' | 'agent' | 'auto-clear' | 'archive';
+  resolvedBy?: 'operator' | 'parent' | 'agent' | 'auto-clear' | 'archive' | 'stop';
   outcomeSummary?: string;    // Short structured summary returned by handler (<= 1_000 chars)
   outcomeData?: Record<string, unknown>; // e.g. { taskId } or { mergeSha }
-  waitId?: string;            // Present when blocking: true (links to HumanWaitEntry)
-  submitToken?: string;       // Idempotency token guarding in-flight operator execution
+  waitId?: string;            // Present when blocking: true (links to kind: 'card' wait)
+  submitToken?: string;       // Fresh UUID minted per open -> submitting transition
+  submitStartedAt?: string;   // Timestamp for crash reconciliation
+}
+
+export interface SupervisorCardSummary {
+  id: string;
+  kind: string;
+  authority: CardAuthority;
+  blocking: boolean;
+  notify: CardNotify;
+  phase: 'open' | 'submitting';
+  title: string;
+  pr?: ArchivePullRequestIdentity; // Present for merge_pr or PR-linked manual cards
 }
 ```
 
-Limits and invariants:
-- **Open cap:** At most **5 open cards** per run (`CARD_OPEN_LIMIT = 5`). Attempting a 6th returns `cards_full`.
-- **Deduplication by `key`:** Creating a card with a `key` that matches an existing `open` card on the same run updates that card in place instead of adding a duplicate.
-- **Retention:** Keep up to 32 recently closed (`submitted`/`dismissed`/`cleared`) cards on `RunRecord.cards` (trim oldest closed cards, matching `LAST_WAITS_LIMIT` discipline); full history lives in the append-only NDJSON transcript (`card.created`, `card.updated`, `card.submitted`, `card.dismissed`, `card.cleared`).
-- **Dismissal:** Only allowed when `blocking: false`. Marks `phase: 'dismissed'`, `resolvedBy: 'operator' | 'parent'`, and never notifies or resumes the task.
-- **Agent clear:** The owning task may clear its own open card (marking `phase: 'cleared'`, `resolvedBy: 'agent'`). Clearing a `blocking: true` card also cancels its linked `waitId`.
+Storage & compatibility rules (zero SQLite schema bump):
+- `RUN_DATABASE_SCHEMA_VERSION` stays `17`.
+- Add `cards: z.array(supervisorCardSchema).optional()` on `runRecordSchema` (**optional, never `.default([])`**, to avoid write amplification on untouched runs).
+- Add `openCards: z.array(supervisorCardSummarySchema).optional()` on `runSummarySchema` (`packages/contract/src/runs.ts:491`), `SUMMARY_OPTIONAL_KEYS` (`runs.ts:614-620`), `RunIndexEntry`, host index rows, and `ActivityRun` (`activity/read-model.ts:172`). `toRunSummary(run)` emits `openCards` only when open/submitting cards exist.
+- Older binaries preserve `cards` in `runs.data` via `collectRawExtras` (`runs/raw-record.ts:48`) but write summaries without `openCards`; on upgrade, reading a run or opening the store tolerates missing `openCards` in stale summaries and re-projects `openCards` on the next write.
+- **`isLiveRecord(run)` (`runs/run-row.ts:17-29`) is unchanged for non-blocking cards:** non-blocking cards do NOT force a `done` run to `live = 1`. Blocking cards open a `kind: 'card'` wait in `run.waits`, which `isLiveRecord` already treats as live.
+- **Limits:** At most **5 open cards** per run (`CARD_OPEN_LIMIT = 5`, excess returns `cards_full`). Creating with a `key` matching an open card updates it in place (rejected if `phase === 'submitting'`). Retain up to **16 recently closed** cards on `RunRecord.cards` (matching `LAST_WAITS_LIMIT = 16` in `contract/src/wait-limits.ts:6`); full history lives in the append-only NDJSON transcript (`card.created`, `card.updated`, `card.submitted`, `card.dismissed`, `card.cleared`).
+- **Provenance on launched runs (Slice 2):** Add optional `proposedByRunId?: string` (new field) on `runRecordSchema` and `runSummarySchema` so tasks started via `start_task` record `"proposed by task X, approved by operator"`.
 
-### 3. Card Kind Registry and plugin seam
+### 4. Card Kind Registry and plugin seam
 
-Add `packages/cezar/src/core/card-kind-registry.ts` using `createKeyedRegistry`, sealed in `packages/cezar/src/boot.ts`, and exported on `SquawkPluginApi` (`packages/cezar/src/plugin/index.ts`, `api.ts`).
+Add `packages/cezar/src/core/card-kind-registry.ts` using `createKeyedRegistry` (`core/registry.ts:24`), sealed in `packages/cezar/src/boot.ts` (`sealRuntime`), and exposed on `SquawkPluginApi` (`packages/cezar/src/plugin/api.ts`, re-exported by `plugin/index.ts`).
 
 ```ts
 export interface CardKindDefinition<TInput = Record<string, unknown>, TSubmit = Record<string, unknown>> {
-  readonly kind: string;                 // kebab/snake id, e.g. "manual", "start_task", "merge_pr"
+  readonly kind: string;
   readonly authority: CardAuthority;
   readonly allowBlocking?: boolean;      // default true
   readonly allowNonBlocking?: boolean;   // default true
@@ -115,20 +147,18 @@ export interface CardKindDefinition<TInput = Record<string, unknown>, TSubmit = 
   readonly defaultNotify: CardNotify;
   readonly inputSchema: z.ZodType<TInput>;
   readonly submitSchema: z.ZodType<TSubmit>;
-  /** Declarative UI descriptor rendered by the cockpit (no external React code). */
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
-  /** Runs on submit after authority, schema, and claim checks pass. */
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
 }
 ```
 
 Built-in kinds by layer (`packages/cezar/src/lint/layers.json`):
 - `manual` — registered in `core/` (no external dependencies; `execute` records completion).
-- `start_task` — registered in `shell` (`server/` / task creation seam; `execute` invokes operator `createRun` with `"proposed by task <id>, approved by operator"` provenance and returns `{ taskId }`).
-- `merge_pr` — registered in `feature:github` (or forge seam via `ForgeProjectClient.mergePR`; `execute` merges PR as operator and returns `{ mergeSha, url }`).
-- `question` — registered in `core/` in Slice 4 (converging `squawk_ask` onto the shared registry).
+- `start_task` — registered in `shell` (`server/`; `execute` invokes operator `createRun` with `proposedByRunId`, using a fresh UUID `clientRequestId = submitToken`, and returns `{ taskId }`).
+- `merge_pr` — registered in `shell` (`server/`, over the core forge seam `ForgeProjectClient.mergePR`, reusing `CompletionActionCoordinator`'s ownership check, `mergeBlocker`, draft-ready promotion, `expectedHeadSha`/`expectedHeadRef`/`requirePassingChecks`, and already-merged handling at `server/completion-actions.ts:145-206`). Because `ForgeProjectClient.mergePR` is optional (`core/forge-registry.ts:181,210`), `merge_pr` card creation refuses with `unsupported_forge` when the project's forge cannot merge PRs (and Submit re-checks capability cleanly).
+- `question` — registered in `core/` in Slice 4 (converging `squawk_ask`).
 
-### 4. Declarative UI schema and grouped card stack
+### 5. Declarative UI schema and grouped card stack
 
 Every card renders inside one shared cockpit card shell (header, optional Markdown `context`, body `fields`, controller-derived footer buttons) using five server-described field types:
 
@@ -141,106 +171,144 @@ export type CardField =
   | { id: string; type: 'display'; label: string; value: string; href?: string };
 ```
 
-- **`question`:** Agent dynamically supplies 1–4 questions (preserving `ASK_LIMITS` and `ask-schema.ts`: omitted `options` → `text`; 2–4 `options` + `multiSelect: false` → `single_select`; `multiSelect: true` → `multi_select`; multiple questions render step chips with one Submit button).
-- **`manual`:** Zero input fields (optional `display` link pill if `url` is given). Renders as a compact checkable row.
-- **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list; the agent only supplies prefilled values validated by `inputSchema`, and the human can edit any editable field before submitting.
+- `header` on `single_select` / `multi_select` keeps the 12-character chip limit (`ASK_LIMITS.header`).
+- **`question`:** Agent dynamically supplies 1–4 questions (preserving `ASK_LIMITS` and `ask-schema.ts`).
+- **`manual`:** Zero input fields (optional `display` link pill if `url` is given). Compact checkable row.
+- **`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list; the agent supplies prefilled values validated by `inputSchema`, editable by the human before submit.
 - **Button copy safety:** Whenever submitting a card will trigger `Continue` on a settled task (`notify: 'always'` and `run.status === 'done'`), the cockpit renders an explicit resume label (`Done & continue`, `Start & continue`, `Merge & continue`, `Answer & continue`).
-- **Grouped card stack:** One task shows all open cards in one ordered stack above the composer and in the Activity drawer:
-  1. Blocking cards (`blocking: true`) first.
-  2. Non-blocking operator cards (`authority: 'operator'`).
-  3. Non-blocking manual checklist rows (`kind: 'manual'`).
+- **Grouped card stack:** One task renders all open cards in one ordered stack above the composer and in the Activity drawer: (1) blocking cards, (2) non-blocking operator cards, (3) non-blocking manual checklist rows.
 
-### 5. Agent tools and HTTP API
+### 6. Attention, lifecycle events, notifications, Activity, and archive rules
 
-- **Keep `squawk_ask` unchanged for agents** (dedicated blocking question wrapper so LLMs never misconfigure `blocking` or `notify`).
-- **Add `squawk_action`** (built-in tool in `packages/cezar/src/built-in-tool-definitions.ts`, available to root and worker tasks):
-  - `action: 'set'` (`kind`, `title`, optional `key`, `context`, `payload`, `blocking`, `notify`) — creates or updates (by `key`) a card on the calling task.
-  - `action: 'clear'` (`cardId` or `key`) — clears an open card owned by the calling task.
-- **HTTP routes** (registered via `server/`):
-  - `POST /api/v1/p/:projectId/runs/:id/cards/:cardId/submit` — body `{ values?: Record<string, unknown>, idempotencyKey?: string }`.
+- **`AttentionInput` & `needsYou` (`packages/contract/src/attention.ts:106-107,271-273`):** Widen `AttentionInput` with `openCards?: readonly SupervisorCardSummary[]` (and `cards?: readonly SupervisorCard[]`). Keep `deriveAttention(run)` returning the run's true execution rung and dot (`running`, `waiting-for-ci`, `done`), so non-blocking cards never overwrite the execution dot. Keep `hasOpenCard(run)` inside `needsYou(run)` so lint rule `cez/attention-bucket-compare-outside-owner` stays satisfied and `listCounts`, `sidebarCounts`, and `runSignalCategory` (`contract/src/project-signal.ts:52`) work automatically.
+- **Mixed row visual (intentional):** A non-blocking card row intentionally shows its real execution dot (`running` or `done`) paired with the amber urgent row tint (`task-model.ts:196,215`) and a static card badge. `loudestMember` (`task-groups.ts:70-75`) ranks runs with open cards as bucket `'waiting'` for section-header dots so a section of card-only runs does not show a green `done` dot.
+- **Needs You ordering (`packages/web/src/lib/task-groups.ts:196-219`):** Add a dedicated comparator inside the `Needs you` bucket enforcing five tiers before recency: (0) `needs-permission`, (1) `needs-you` / blocking card, (2) `needs-review`, (3) non-blocking `operator` card, (4) non-blocking `supervisor` card.
+- **Activity read model (`activity/read-model.ts:137,172`, `activity-queue-model.ts:72-76`):** Add `openCards` to `ActivityRun`, admit unarchived roots with `openCards.length > 0` (even when `status === 'done'`) into the Activity snapshot, and update `isAttentionTask` to check `rungNeedsYou(task.rung) || (task.openCards?.length ?? 0) > 0`.
+- **Lifecycle events, webhooks, browser notifications, CLI, and `task wait`:**
+  - Extend `AttentionSnapshot` (`runs/lifecycle.ts:122-133`) with `openCardCount: number` and `hasBlockingCard: boolean`; include both in `attentionSnapshotChanged` so opening or closing a card emits `run.attention-changed`.
+  - **Webhooks (`features/webhooks/webhook.ts`):** When an unarchived root transitions `openCardCount: 0 → >0` and its previous `webhookState` was not `'needs-you'` (e.g., `running → running + card` or `done → done + card`), fire the existing `'needs-you'` trigger once. Adding a second card while the run already needs you sends no duplicate webhook.
+  - **Browser notifications (`web/src/lib/attention.ts:40-42`, `notifications.ts:92-97`):** `wantsAttention` includes `openCards.length > 0` on unarchived roots; `diffRunTransitions` fires on `0 → >0` card transition when the run did not already want attention.
+  - **CLI projections (`projections.ts:40`):** Include `openCardCount` / `openCards` summary alongside `attentionLabel`.
+  - **`task wait --for attention` (`server/task-wait-match.ts:63-71`):** Matches **blocking** cards (`hasBlockingCard === true`, same as a pending question); ignores **non-blocking** cards (which route to parents via `source: 'lifecycle'` notices instead of blocking waits).
+- **All five archive / sweep paths:**
+  1. **Manual `Archive` (`stageArchive`, `runs/run-archive.ts:98-111`):** Always allowed with no confirmation dialog; transitions open non-blocking cards to `phase: 'cleared', resolvedBy: 'archive'` silently.
+  2. **`archiveWhenDone` (`completionArchiveBlocker`, `runs/run-archive.ts:83-94`):** Blocked while any run in the family has an open or `submitting` card.
+  3. **`archiveFinished` sweep (`isSweepable` / `SWEEPABLE_RUN_RULE.sql`, `contract/src/run-predicates.ts:127-134`, `runs/run-archive.ts:385-416`):** Blocked while `openCards` is non-empty (SQL excludes `json_array_length(json_extract(summary, '$.openCards')) > 0`; `isSweepable` checks `!(run.openCards?.length)`).
+  4. **`archiveOnMerge` (`archiveMemberPendingBlocker`, `runs/archive-family.ts:124-140`, `run-archive.ts:217`):** Blocked by any open card whose PR is **not** among the merged PRs settled by that pass (so merging a PR does not silently archive a family holding an open `start_task` or unrelated `manual` card).
+  5. **History retention (`RETENTION_RUN_RULE`, `contract/src/run-predicates.ts:217-222`):** Blocked while `openCards` is non-empty (matching pinned runs, so unarchived cards in Needs you never vanish silently overnight).
+- **Slice 3 PR-merge auto-clear query:** Because `runs_archive_on_merge` (`runs/run-database.ts:638-645`) selects only cold finished roots when `archiveOnMerge` is enabled, Slice 3 adds a dedicated bounded pass (reusing `mergedPullRequestsByHost` from `archive-on-merge.ts`, running independently of `archiveOnMerge`) querying unarchived runs where `json_extract(summary, '$.openCards') IS NOT NULL` (covers roots and workers, live and `done`). When a PR is reported `MERGED`, its linked `merge_pr` or `manual` card transitions to `phase: 'cleared', resolvedBy: 'auto-clear'` and delivers a lifecycle notice if `notify === 'while-open'` and the task is `running`/`waiting`. Background auto-clear **never** triggers `Continue` on a `done` task (even when `notify === 'always'`).
+
+### 7. Agent tools, HTTP routes, and authorization
+
+- **Keep `squawk_ask` unchanged** for agents (dedicated blocking question wrapper).
+- **Add `squawk_action`** (`packages/cezar/src/built-in-tool-definitions.ts`, available to root and worker tasks):
+  - `action: 'set'` (`kind`, `title`, optional `key`, `context`, `payload`, `blocking`, `notify`) — creates or updates (by `key`) a card on the calling run.
+  - `action: 'clear'` (`cardId` or `key`) — clears an open card on the calling run (and cancels its `card` wait if `blocking: true`).
+- **HTTP routes:**
+  - `POST /api/v1/p/:projectId/runs/:id/cards/:cardId/submit` — body `{ values?: Record<string, unknown> }`.
   - `POST /api/v1/p/:projectId/runs/:id/cards/:cardId/dismiss` — body `{}`.
-  - **Task actor policy (`core/task-actor-policy.ts`):** Add `^\/runs\/[^/]+\/cards\/[^/]+\/(submit|dismiss)$` to `POST` in `TASK_ACTOR_ALLOWED_ROUTES`, then enforce inside the route handler:
-    - If `card.authority === 'operator'` and `isTaskActor(actor)` → immediate `403 denied_scope` (ADR 0078).
-    - If `card.authority === 'supervisor'` and `isTaskActor(actor)` → requires `authorizeTaskOperation(caller, actorRun, target, projectId, 'steer')` (direct supervised worker only).
-
-### 6. Storage, attention, archive, and auto-clear
-
-- **Zero SQLite schema bump:** Store `cards?: SupervisorCard[]` on `RunRecord` (`runs.data`) and project slim `openCards?: SupervisorCardSummary[]` on `RunSummary` (`runs.summary` via `toRunSummary()`). `RUN_DATABASE_SCHEMA_VERSION` remains `17`. Old records without `cards` decode as `[]`.
-- **`isLiveRecord(run)` unchanged for non-blocking cards:** Non-blocking cards do NOT make a `done` run `live = 1`. Blocking cards open a `HumanWaitEntry` in `run.waits`, which `isLiveRecord` already covers.
-- **Attention & Needs You (`packages/contract/src/attention.ts`, `packages/web/src/lib/task-groups.ts`):**
-  - `deriveAttention(run)` keeps the run's true execution rung and dot (`running`, `waiting-for-ci`, `done`, etc.) — never overwrites a running or done dot with a blocking `needs-you` rung when only non-blocking cards are open.
-  - `needsYou(run)` returns `true` when `run.archived !== true && (rungNeedsYou(deriveAttention(run).rung) || hasOpenCard(run))`.
-  - Ordering inside **Needs you**: permission → blocking question/card → review → non-blocking operator cards → non-blocking manual cards.
-  - Webhooks: opening a card on an unarchived root task emits through the existing `needs-you` webhook trigger.
-- **Archive interaction (`packages/cezar/src/runs/run-archive.ts`):**
-  - `completionArchiveBlocker(root)` returns a blocker string when any run in the family has an open card (`run.cards?.some(c => c.phase === 'open' || c.phase === 'submitting')`), so `archiveWhenDone` waits until the human resolves or dismisses open cards.
-  - Manual `Archive` (`stageArchive`) transitions open non-blocking cards to `phase: 'cleared', resolvedBy: 'archive'` silently (no warning dialog, no agent notification).
-- **PR-merge auto-clear (Slice 3):** `ArchiveOnMergeCoordinator` (`archive-on-merge.ts`) extends its existing `mergedPullRequestsByHost` sweep to include unarchived runs carrying open `merge_pr` cards (or `manual` cards with a parsed PR identity). When GitHub reports `MERGED`, the card transitions to `phase: 'cleared', resolvedBy: 'auto-clear'` and applies its `notify` rule (`while-open` notifies live tasks; `never` or `done` with `while-open` stays silent; `always` on `done` does **not** auto-trigger `Continue` from background polling — only explicit human submission triggers `Continue`!).
-
-## Case tables
-
-### Both ends — worker card proposal and supervisor submission
-
-Applies whenever a worker creates a card (sending a `source: 'lifecycle'` notice to its parent) or a parent submits/dismisses a worker's `authority: 'supervisor'` card.
-
-| Parent or worker state | Worker creates card (send path to parent) | Parent submits / dismisses worker card (settlement path) |
-| --- | --- | --- |
-| `queued` | Card saved on worker; deterministic lifecycle notice queued in parent inbox (delivered when parent starts). | Parent cannot act while queued (`409 incompatible_state`). Submitting against a queued worker delivers notice to worker inbox on start. |
-| `running` | Card saved on worker; lifecycle notice delivered to parent at next model step (no wake-budget charge). | Allowed for `supervisor` kinds (`403 denied_scope` for `operator`). Outcome delivered to running worker at next model step. |
-| `waiting` | Card saved on worker; lifecycle notice wakes parked parent without closing open waits (held if parent has a pending `squawk_ask`). | Allowed for `supervisor` kinds. Releases worker's blocking wait (if `blocking: true`) or wakes worker with lifecycle notice without closing other waits. |
-| `Finish pending` | Card saved on worker; lifecycle notice cancels or waits behind pending Finish per existing supervisor-notice rules. | Refused for parent actor (`root_finish_pending`); worker with `Finish pending` cannot exist (only roots hold `finishRequestedAt`). |
-| `stopping` | Card saved on worker; notice skipped if parent is stopping. | Refused (`409 incompatible_state`) if either actor or target is stopping. |
-| `review` | Card saved on worker (still visible in `task_status` / `task_result`); notice skipped (messages never auto-resume settled parent). | Parent in `review` has no active session to act. Target worker in `review`: `while-open` clears silently; `always` requires explicit `Continue` / parent `task_send(resume: true)`. |
-| `done` | Card saved on worker (visible in `task_result`); parent is settled, so no wake is attempted. | Target worker `done`: `never`/`while-open` clears card silently; `always` resumes only on explicit human/parent resume call, refused if worker is already destroyed. |
-| `failed` | Card saved on worker; settled parent is not woken. | Target worker `failed`: `never`/`while-open` clears card silently; `always` is not auto-triggered unless explicitly resumed. |
-| `cancelled` | Card creation refused on cancelled worker (`session` gate). Settled parent is not woken. | Target worker `cancelled`: dismiss/clear allowed; no notice or resume delivered. |
-| `deleted` | Refused (`run_missing`). If parent is deleted, notice skipped. | Refused (`404` / `403 denied_scope` for task actor). |
-| `history deletion pending` | Card creation refused on deleting worker; notice skipped for deleting parent. | Refused (`409 incompatible_state`, `historyDeleting`). |
-| `restart` | Persisted in `RunRecord.cards` and parent inbox; deterministic notice id `uuidFrom('supervisor-card:' + workerId + ':' + cardId)` prevents duplicate delivery on recovery. | Any card stuck in `submitting` across crash reconciles to `open` (if no external receipt) or `submitted` (if external receipt/idempotency key exists) before accepting retries. |
-| `other process owns it` | Write refused by family claim check (`RunWriteRefusedError`); caller retries or fails cleanly. | Route checks family claim before mutating; returns `409` if another cockpit process owns the family. |
-| `unreadable record` | Fails closed (`403 denied_scope` for task actor; `500`/quarantine error for operator); writes nothing. | Fails closed (`403 denied_scope` for task actor); executes no handler and writes nothing. |
-
-### Resume cases — submitting a card with `notify: 'always'` on a `done` task
-
-Submitting a `notify: 'always'` card on a settled (`done`) root task routes through the exact operator `Continue` path (never a hidden background reopen). Background auto-clear (PR merge sweep) **never** invokes `Continue`.
-
-| Case | What resumes it, and the step, session, and runner it resumes | Behavior at shipped defaults |
-| --- | --- | --- |
-| Queued continuation across a restart | Same `Continue` admission queue persisted in `runs.db`; resumes `workflowCursor` step (or last agent step via `continuesStepId`), same `sessionId` and `backend`/`profileId`. | Card transitions `submitted` atomically with queueing the continuation; restart drains the queued continuation without re-running the card handler. |
-| Continuation with no session | Operator `Continue` opens a fresh session on the step's runner/account with handoff + card outcome text as the prompt. | Works identically to manual `Continue` on a run whose step has no `sessionId`. |
-| Mixed-runner workflow step | `Continue` resolves runner/account from the target step (`step.backend` / `step.profileId`), never the project default. | Card outcome is delivered into the resumed step's runner, keeping account affinity intact. |
-| Multi-step workflow resumed mid-way | `Continue` respects `workflowCursor` / `continuesStepId` (ADR 0064) and runs a synthetic continuation step for the settled step. | Card submit passes the formatted outcome text as the `Continue` message; no step index is corrupted. |
-| Human `Continue` racing a card submit | Both serialize on the run's write revision / active-run gate. | Whichever wins admission starts the continuation; the second sees the run is now `running`/`queued` and delivers its input as a normal live message/notice instead of spawning a second session. |
-| Reclaimed worktree or swept branch | Uses the ADR 0054 / `#5017` `Continue` path: rematerializes from branch or recreates `cez/<id8>` from base if swept. | Card submit succeeds and recreates the workspace cleanly; if rebuild fails for another reason, the card stays `submitted` (external action already ran) and the error surfaces on the run. |
-
-### Lock and ownership cases — executing an `authority: 'operator'` card
-
-Applies to `start_task` and `merge_pr`, where an external side effect (creating a new run or calling `forge.mergePR`) occurs outside the SQLite transaction.
-
-| Path | Locks or claims taken, in order | Owner check and result for missing or unreadable record |
-| --- | --- | --- |
-| `POST /runs/:id/cards/:cardId/submit` (`authority: 'operator'`) | 1. Verify `actor.kind === 'operator'` (no lock yet). 2. Acquire run family claim (`claimFamilies([familyOf(id)])`) + pin run (`runPins.pin(id, 'card-submit')`). 3. Compare-and-swap card `open → submitting` with fresh `submitToken` (committed write). 4. Release DB transaction, execute handler with `clientRequestId = submitToken` (for `start_task`) or PR head check (for `merge_pr`). 5. Re-verify `submitToken` and commit `submitting → submitted` + outcome + notify/Continue; unpin in `finally`. | Missing or unreadable run record returns `404` / error before acquiring any pin or running any handler. Another process owning the family returns `409` at step 2 with zero external execution. |
-| Double-click / concurrent submit on same card | Second caller hits step 3 and sees `phase === 'submitting'` (or `'submitted'`). | Returns `409 card_already_submitting` (or idempotent `200` if same `idempotencyKey` and already `submitted`). Never invokes `execute()` twice. |
-| Crash during step 4 (between external call and step 5) | On next read/recovery, a card in `submitting` with no live `card-submit` pin is reconciled: for `start_task`, look up `client_request_id = submitToken` in `runs` (if found → mark `submitted` with that `taskId`; else → revert to `open`). For `merge_pr`, revert to `open` (next forge sweep or user click sees `MERGED` and marks `cleared`/`submitted`). | Never leaves a card permanently wedged in `submitting` and never creates duplicate tasks on retry (`runs_client_request_id` index guarantees idempotency). |
-| `POST /runs/:id/cards/:cardId/dismiss` | Acquire family claim → check `phase === 'open'` and `blocking === false` → commit `phase: 'dismissed'`. | Refuses `submitting` (`409`) and `blocking: true` (`409`). Missing/unreadable record fails closed (`404` / `403 denied_scope`). |
+- **Authorization (`core/task-actor-policy.ts`):**
+  - Add `^\/runs\/[^/]+\/cards\/[^/]+\/(submit|dismiss)$` to `POST` in `TASK_ACTOR_ALLOWED_ROUTES`.
+  - Add **`authorizeTaskCardAction`** (modeled on `authorizeTaskAnswer` at `task-actor-policy.ts:191-208`, NOT `'steer'`):
+    - If `card.authority === 'operator'` and `isTaskActor(actor)` → immediate `403 denied_scope`.
+    - If `card.authority === 'supervisor'` and `isTaskActor(actor)` → requires active parent actor, direct supervision (`supervisorIdOf(target) === actorRun.id`), and target not `deleted`, `stopping`, or `historyDeleting` (permits `running`, `waiting`, `review`, `done`, and `failed` workers).
+    - Dismissing a `blocking: true` card is always refused (`409`).
 
 ## Plan
 
 Ship incrementally in four standalone slices, keeping `main` green and usable after every slice:
 
-1. **Slice 1 — Card envelope, `manual` kind, and grouped Needs You UI:**
-   - Add `packages/contract/src/cards.ts`, wire `RunRecord.cards` and `RunSummary.openCards` (no SQLite schema bump).
-   - Add `packages/cezar/src/core/card-kind-registry.ts` (sealed in `boot.ts`, exported on `SquawkPluginApi`) with built-in `manual` kind.
-   - Add `squawk_action` built-in tool (`set` / `clear`), non-blocking controller (`notify: never | while-open | always`), submit/dismiss routes + actor policy, worker lifecycle notice routing, `completionArchiveBlocker` / manual-archive clear, `needsYou(run)` overlay (keeping real execution dot), and the grouped card stack UI in thread + Activity.
-2. **Slice 2 — Blocking non-question cards + `start_task` operator kind:**
-   - Connect `blocking: true` in the card controller to `HumanWaitEntry` (ask-precedence, `squawk_done` refusal, worker completion gate).
-   - Register `start_task` (`authority: 'operator'`) with editable declarative fields (`runner`, `model`, `effort`, `workflow`/`skill`, `prompt`, `base`), `clientRequestId = submitToken` crash-safe execution, and provenance recorded on the created run (`proposedByRunId`).
-3. **Slice 3 — `merge_pr` forge kind + merged-PR auto-clear:**
-   - Register `merge_pr` (`authority: 'operator'`) via the forge seam (`ForgeProjectClient.mergePR`).
-   - Hook open `merge_pr` and PR-linked `manual` cards into `ArchiveOnMergeCoordinator`'s `mergedPullRequestsByHost` batch sweep for automatic clearing on GitHub merge (notifying `while-open` live tasks, never auto-running `Continue` on `done` tasks).
+1. **Slice 1 — Card envelope, `manual` kind, Needs You + Activity + archive guards:**
+   - Add `packages/contract/src/cards.ts`, wire optional `cards` on `runRecordSchema` and `openCards` on `runSummarySchema`, `SUMMARY_OPTIONAL_KEYS`, `RunIndexEntry`, host index rows, and `ActivityRun` (no SQLite schema bump).
+   - Add `packages/cezar/src/core/card-kind-registry.ts` (sealed in `boot.ts`, exposed on `SquawkPluginApi`) with built-in `manual` kind.
+   - Add `squawk_action` tool, non-blocking controller (`notify: never | while-open | always`), submit/dismiss routes + `authorizeTaskCardAction`, worker lifecycle notice routing, `AttentionSnapshot` / webhook / notification / Activity / Needs-you comparator / 5-path archive guards, and the grouped card stack UI.
+2. **Slice 2 — Blocking cards (`kind: 'card'` wait) + `start_task` operator kind:**
+   - Add the dedicated `card` wait kind and single blocking slot shared with `squawk_ask` (`card_blocking_busy`, `blocking_card_pending`, Stop/Finish transitions).
+   - Register `start_task` in `shell` with editable declarative fields, `proposedByRunId` on `RunRecord`/`RunSummary`, fresh UUID `submitToken` per `open → submitting` claim, and crash reconciliation.
+3. **Slice 3 — `merge_pr` shell kind + PR-merge auto-clear:**
+   - Register `merge_pr` in `shell` reusing `CompletionActionCoordinator`'s merge checks and guarding optional `ForgeProjectClient.mergePR`.
+   - Add the unarchived `openCards` auto-clear sweep reusing `mergedPullRequestsByHost` (independent of `archiveOnMerge`; never auto-runs `Continue`).
 4. **Slice 4 — Converge `question` (`squawk_ask`) onto the shared Card model:**
-   - Register `question` (`authority: 'supervisor'`) on `CardKindRegistry` and render existing question cards inside the same unified thread card stack.
-   - Keep `squawk_ask` as the dedicated agent tool wrapper and preserve full backward compatibility for stored `ask.requested` events and `worker answer`.
+   - Register `question` (`authority: 'supervisor'`) on `CardKindRegistry` and render questions inside the unified thread card stack while preserving `squawk_ask`, stored `ask.requested` events, and `worker answer`.
+
+## Case tables
+
+### Both ends — Table 1a: Worker state (creating cards and receiving supervisor settlement)
+
+| Worker state | Worker calls `squawk_action` (send path) | Parent submits / dismisses worker `supervisor` card (settlement path) |
+| --- | --- | --- |
+| `queued` | Impossible (no live session; session gate refuses). | Allowed (`authorizeTaskCardAction`); outcome queued in worker inbox for start (if `notify !== 'never'`). |
+| `running` | Card saved on worker; deterministic lifecycle notice `uuidFrom('supervisor-card:' + workerId + ':' + cardId)` sent to direct parent (if parent is live). | Allowed; outcome delivered to running worker at next model step (`if notify !== 'never'`). |
+| `waiting` | Impossible while parked (session gate refuses outside live turn). | Allowed; releases `card` wait if `blocking: true`, or wakes worker with lifecycle notice without closing other waits (`if notify !== 'never'`). |
+| `Finish pending` | Impossible (only roots hold `finishRequestedAt`). | Impossible (only roots hold `finishRequestedAt`). |
+| `stopping` | Refused (`session` gate). | Refused (`409 incompatible_state`). |
+| `review` | Refused (`session` gate). | Allowed; `never`/`while-open` clears silently; `always` resumes via parent `Continue` only if parent/supervisor are live (`continuation-admission.ts:283-295`). |
+| `done` | Refused (`session` gate). | Allowed; `never`/`while-open` clears silently; `always` resumes only if worker is not destroyed and parent/supervisor are live. |
+| `failed` | Refused (`session` gate). | Allowed; `never`/`while-open` clears silently; `always` resumes only if worker has a resumable step and parent/supervisor are live. |
+| `cancelled` | Refused (`session` gate). | Dismiss/clear allowed silently; `notify` delivers nothing and never resumes. |
+| `deleted` | Refused (`run_missing`). | Refused (`403 denied_scope` for task actor; `404` for operator). |
+| `history deletion pending` | Refused (`historyDeleting`). | Refused (`409 incompatible_state`). |
+| `restart` | Persisted in `RunRecord.cards`; deterministic notice id prevents duplicate delivery to parent on recovery. | Any card stuck in `submitting` reconciles under family claim before accepting retries. |
+| `other process owns it` | Refused by family claim (`RunWriteRefusedError`). | Route returns `409` without executing handler. |
+| `unreadable record` | Fails closed (`session` / store error); writes nothing. | Fails closed (`403 denied_scope` for task actor; error for operator); executes nothing. |
+| `older format (pre-cards summary)` | Old binary preserves `cards` in `runs.data` via `collectRawExtras` but omits `openCards` from `runs.summary`. | Re-reads `RunRecord.cards` from `runs.data` on route access; next write repopulates `openCards` in `runs.summary`. |
+
+### Both ends — Table 1b: Parent state (receiving worker card notice and submitting worker cards)
+
+| Parent state | Worker creates a card (parent receives notice) | Parent calls `POST /runs/:workerId/cards/:cardId/submit\|dismiss` |
+| --- | --- | --- |
+| `queued` | Deterministic `source: 'lifecycle'` notice queued in parent inbox; read when parent starts. | Impossible / refused (`409 incompatible_state`, parent session not active). |
+| `running` | Lifecycle notice delivered to parent at next model step (no wake-budget charge). | Allowed for `authority: 'supervisor'` on direct worker (`403 denied_scope` for `operator`). |
+| `waiting` | Lifecycle notice wakes parked parent without closing open waits (held behind pending `squawk_ask` or blocking card). | Refused while parked (no active session turn). |
+| `Finish pending` | Notice skipped / marked undelivered (matching `question-routing.ts:27-32`); card stays visible in `task_status`/`task_result`. | Refused (`root_finish_pending`). |
+| `stopping` | Notice skipped / marked undelivered (matching `question-routing.ts:27-32`). | Refused (`409 incompatible_state`). |
+| `review` | Notice skipped (never auto-resumes settled parent); card remains readable in `task_result`. | Refused (parent session not active). |
+| `done` | Notice skipped; card remains readable in `task_result`. | Refused (parent session not active). |
+| `failed` | Notice skipped; card remains readable in `task_result`. | Refused (parent session not active). |
+| `cancelled` | Notice skipped; card remains readable in `task_result`. | Refused (parent session not active). |
+| `deleted` | Notice skipped. | Refused (`403 denied_scope`). |
+| `history deletion pending` | Notice skipped (matching `question-routing.ts:27-32`). | Refused (`409 incompatible_state`). |
+| `restart` | Deterministic notice id prevents duplicate parent inbox entries after crash recovery. | Parent resumes normally; worker's open cards stay queryable via `task_status` / `task_result`. |
+| `other process owns it` | Family claim check refuses cross-process write (`RunWriteRefusedError`). | Route returns `409`. |
+| `unreadable record` | Fails closed; notice skipped and no corrupt record written. | Fails closed (`403 denied_scope`). |
+| `older format` | Parent reads `RunRecord` without `cards` as `[]`; notices remain plain `source: 'lifecycle'` text. | Compatible; route reads full `RunRecord.cards`. |
+
+### Transitions out — affected `RUN_EXITS` and `run-states.ts` rows
+
+| State | Trigger | Who / what fires it | Behavior at shipped defaults (`RUN_EXITS`) |
+| --- | --- | --- | --- |
+| `running` | Turn ends with an open `blocking: true` card (`kind: 'card'` wait) | runner | Parks in `waiting:card` (`exit: 'park'`), Needs you, idle timer armed; refuses `squawk_done` (`blocking_card_pending`). |
+| `waiting:card` | Supervisor or operator submits the open blocking card | human / parent | Handler executes, `card` wait resolves, outcome delivered, run resumes (`exit: 'resume'`, `to: ['running']`, or `continue-line` if session closed). |
+| `waiting:card` | Operator Stop | human | Cancels `card` wait, marks blocking card `cleared` (`resolvedBy: 'stop'`), run moves to `cancelled` (`exit: 'cancel'`). Non-blocking cards survive. |
+| `waiting:card` | Operator Finish | human | Refused while blocking card is open (same rule as `waiting.finish` with open question). |
+| `waiting:card` | 15 minutes idle without a slot | timer | Session closes; run stays `waiting:card` (card remains open; submit reopens via continuation). |
+| `waiting:card` | Process restart | recovery | Re-parks in `waiting:card` with `card` wait re-armed (`exit: 'park'`). |
+| `done` | Human submits a `notify: 'always'` card on a root task | human | Card commits `submitted`, then invokes operator `Continue` with formatted outcome `text`: moves to `running` (`exit: 'continue-now'`) or `queued` (`exit: 'continue-line'`). |
+| `done` | Background PR-merge auto-clear clears a `notify: 'always'` card | watcher | Card transitions `cleared` (`resolvedBy: 'auto-clear'`); run stays `done` (background sweeps never trigger `Continue`). |
+
+### Resume cases — submitting a `notify: 'always'` card on a `done` task
+
+| Case | What resumes it, and the step, session, and runner it resumes | Behavior at shipped defaults |
+| --- | --- | --- |
+| Queued continuation across a restart | Same `Continue` admission queue persisted in `runs.db`; resumes `workflowCursor` step (or last agent step via `continuesStepId`), same `sessionId` and `backend`/`profileId`. | Card commits `submitted` before/with queueing the continuation; restart drains the continuation without re-running `execute()`. |
+| Continuation with no session | Operator `Continue` refuses roots with `no agent session to resume` (`continuation-admission.ts:110-112,363-366`). | Card stays `submitted` (external action is never undone); route returns `{ submitted: true, resumed: false, resumeRefusal: 'no_session' }` so the UI shows the card succeeded without resuming. |
+| Mixed-runner workflow step | `Continue` resolves runner/account from the target step (`step.backend` / `step.profileId`), never the project default. | Card outcome `text` (`contract/src/run-requests.ts:23-31`) is delivered into the resumed step's runner, keeping account affinity intact. |
+| Multi-step workflow resumed mid-way | `Continue` respects `workflowCursor` / `continuesStepId` (ADR 0064) and runs a synthetic continuation step for the settled step. | Card outcome `text` is passed as the `Continue` prompt; no workflow cursor is corrupted. |
+| Human `Continue` racing a card submit | `Continue` returns `409` (`cannot continue a <status> run` / `run is still active`, `continuation-admission.ts:258-260,343-349`, `runs-routes.ts:581`) if another `Continue` moved the run to `running`/`queued` first. | Card stays `submitted`; on that `409`, the card controller falls back to delivering the outcome as a `source: 'lifecycle'` notice to the now-active run instead of spawning a second session. |
+| Reclaimed worktree or swept branch | Uses the ADR 0054 / `hearsay-tools/squawk#5017` `Continue` path: rematerializes from branch or recreates `cez/<id8>` from base if swept. | Card stays `submitted` and recreates the workspace cleanly; if rebuild fails for another reason, the card remains `submitted` and the error surfaces on the run. |
+
+### Lock and ownership cases — all card write paths
+
+Every family claim is keyed by `familyOf(record)` (`runs/run-guards.ts:36`: root ID for both roots and workers). Crash recovery never relies on in-memory `RunPinsTopic` holds (`runs/run-pins.ts:12`); the persisted `phase: 'submitting'` + `submitToken` under the family claim is the durable fence.
+
+| Path | Locks or claims taken, in order | Owner check and result for missing or unreadable record |
+| --- | --- | --- |
+| `squawk_action set / clear` (agent session tool) | 1. Verify authenticated session & active generation. 2. Acquire family claim `claimFamilies([familyOf(run)])` (keyed by root ID). 3. Validate kind/policy/cap/key, reject if target card is `submitting`, commit updated `RunRecord.cards` + `openCards` summary. | Missing/unreadable run or stale generation returns refusal (`run_missing` / session refusal); another process owning family fails with `RunWriteRefusedError` and writes nothing. |
+| `POST /runs/:id/cards/:cardId/submit` (`authority: 'operator'`) | 1. Verify `actor.kind === 'operator'` (no lock yet). 2. Load record, acquire `claimFamilies([familyOf(run)])` + in-process per-card guard (and `maintenance` pin while async handler runs). 3. Compare-and-swap card `open → submitting` with a **fresh UUID** `submitToken` + `submitStartedAt` (committed write). 4. Execute handler outside DB transaction: `start_task` calls `createRun` with `clientRequestId = submitToken` (which acquires its own new family claim on the created run; `runs_client_request_id` is non-unique, so in-process dedup + `submitToken` lookup prevent duplicates, and edited retries mint a new token so payload-hash `409 REQUEST_ID_CONFLICT_ERROR` never trips); `merge_pr` runs `CompletionActionCoordinator` merge checks and `forge.mergePR`. 5. Re-acquire claim, verify `submitToken`, commit `submitting → submitted` + outcome + notify/Continue; release pin in `finally`. | Missing/unreadable record returns `404`/error before taking any claim or running any handler. Another process owning the family returns `409` at step 2 with zero external execution. |
+| Concurrent double-click on same card | Second caller hits step 3 and sees `phase === 'submitting'` (or `'submitted'`). | Returns `409 card_already_submitting` (or `409 card_already_submitted`). Never invokes `execute()` twice. |
+| Crash during step 4 (`phase === 'submitting'`) | On next read/recovery under `claimFamilies([familyOf(run)])`, reconcile any `submitting` card not held by an active in-process submit guard: for `start_task`, search `runs` for `client_request_id = submitToken` (if found → commit `submitted` with that `taskId`; else → revert to `open`); for `merge_pr`, re-read live PR state via `forge.prMergeState` (if `merged` → commit `submitted`; else → revert to `open`). | Never leaves a card wedged in `submitting` and never launches duplicate tasks on retry. |
+| `POST /runs/:id/cards/:cardId/dismiss` | 1. Verify actor (`OPERATOR_ACTOR` for `operator` kinds; `authorizeTaskCardAction` for `supervisor` kinds). 2. Acquire `claimFamilies([familyOf(run)])`. 3. Verify `phase === 'open'` and `blocking === false`; commit `phase: 'dismissed'`. | Refuses `submitting` (`409`) and `blocking: true` (`409`). Missing/unreadable record fails closed (`404` / `403 denied_scope`). |
+| Slice 3 PR-merge auto-clear sweep | 1. Query unarchived candidates with `openCards` (no write lock). 2. Batch-query `mergedPullRequestsByHost`. 3. Per matched run, acquire `claimFamilies([familyOf(run)])`, verify card still `open` and matching PR identity, commit `phase: 'cleared', resolvedBy: 'auto-clear'`, deliver lifecycle notice if `while-open` and live. | Missing, unreadable, or foreign-claimed runs are skipped cleanly (`claimFamilies` skips foreign ownership) with zero writes. |
 
 ## Open decisions
 
@@ -248,5 +316,5 @@ Ship incrementally in four standalone slices, keeping `main` green and usable af
 | --- | --- | --- | --- |
 | D1 | Name of the third `notify` value (`always` vs `reopen`) | `notify: 'never' \| 'while-open' \| 'always'` (clean monotonic triad; button always shows `& continue` on `done` tasks) | `notify: 'never' \| 'while-open' \| 'reopen'` (explicit about reopening in the field value itself) |
 | D2 | Open card cap per run | `5` open cards (deduplicated by `key`) | `3` open cards, or `1` manual slot + `3` operator cards |
-| D3 | `archiveWhenDone` when cards are open | Hold automatic archive until open cards are submitted or dismissed; manual Archive always clears them silently | Allow `archiveWhenDone` to archive and drop non-blocking cards |
-| D4 | `blocking: true` + `notify: 'always'` handling | Reject explicitly with `invalid_card_policy` so callers never send redundant combinations | Silently normalize to `notify: 'while-open'` |
+| D3 | Archive sweeps (`archiveWhenDone`, `archiveFinished`, `archiveOnMerge`, retention) when cards are open | Block all automatic sweeps while open cards exist; manual Archive always clears them silently | Allow `archiveFinished` / retention to clear non-blocking cards silently |
+| D4 | `blocking: true` + `notify: 'always'` handling | Reject explicitly with `invalid_card_policy` so callers never pass redundant flags | Silently normalize to `notify: 'while-open'` |
