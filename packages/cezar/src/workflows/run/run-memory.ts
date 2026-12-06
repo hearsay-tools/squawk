@@ -105,6 +105,7 @@ export class RunMemory {
       this.#heldReleases.set(runId, () => this.releaseIfEnded(runId, read, live));
       return;
     }
+    if (this.#slots.get(runId)?.submittingCards?.size) return;
     if (runMemoryReleases(read(), live())) this.release(runId);
   }
 

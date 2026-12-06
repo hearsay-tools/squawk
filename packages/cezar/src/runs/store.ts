@@ -273,6 +273,7 @@ export class RunStore {
     this.cards = new RunCardsTopic({
       record: (id) => this.rows.record(id),
       missingRunError: (id) => this.claims.missingRunError(id),
+      redactText: (text) => this.redaction.redactText(text),
       commitIndex: (staged, source) => this.persistence.commitIndex(staged, source),
     });
     this.persistence = new RunPersistenceTopic(dataDir, persist, {

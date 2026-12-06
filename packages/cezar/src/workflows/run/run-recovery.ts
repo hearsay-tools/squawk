@@ -42,6 +42,7 @@ interface RunRecoveryHost {
   settleOrphanedWorkerExecution(id: string): boolean; settleRequestedRootFinish(id: string): Promise<void>;
   settleSuccess(id: string): Promise<void>; reconcileWorkerWaits(family?: string): void;
   finishNonWorkerExecution(id: string): void;
+  recoverSupervisorCards?(family?: string): void;
   pump(): Promise<void>; recover(family?: string): Promise<void>;
 }
 
@@ -155,6 +156,8 @@ export class RunRecovery {
     // The rest re-arms wakes from durable state and is idempotent, so it runs for every live run
     // even after one adopted family: anything the recovery window held back goes out now.
     this.rearmRecoveredWakes();
+    // Revert any orphaned `submitting` cards and replay pending card deliveries across unarchived runs.
+    this.host.recoverSupervisorCards?.(familyRootId);
     // Re-arm usage-limit resumes (spec 2026-08-03-auto-resume-after-usage-limit): the wait is
     // routinely longer than a Squawk session, so the deadline is durable and the timer is rebuilt
     // from it. `pump()` reconciles again on every sweep, so this is the fast path, not the only

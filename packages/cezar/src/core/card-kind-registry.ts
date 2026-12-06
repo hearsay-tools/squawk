@@ -149,7 +149,8 @@ export type ManualCardSubmit = z.infer<typeof manualCardSubmitSchema>;
 export const manualCardKind: CardKindDefinition<ManualCardInput, ManualCardSubmit> = {
   kind: 'manual',
   authority: 'supervisor',
-  allowBlocking: true,
+  // Blocking barrier waits (`kind: 'card'`) arrive in Slice 2 (hearsay-tools/squawk#5039).
+  allowBlocking: false,
   allowNonBlocking: true,
   allowedNotify: ['never', 'while-open', 'always'],
   defaultBlocking: false,

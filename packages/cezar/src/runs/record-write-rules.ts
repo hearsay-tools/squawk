@@ -30,6 +30,7 @@ import type { AgentInput, ConversationState, DelegationState, RunPullRequest } f
 import { redactMcpTokenPattern, redactSecrets } from '../core/secret-redaction.ts';
 import { ConversationIdInUseError } from './conversation-identity.ts';
 import { mergePullRequests, repositoryWebRoot } from './pull-requests.ts';
+import { redactSupervisorCard } from './run-cards.ts';
 import { applyExit, type RunExitId } from './run-exits.ts';
 import {
   ISSUE_URL_RE, PR_URL_RE, refUrlNumber, referencedPrDeclaration, rescopeRun, resolveIssueReference, resolveReferencedRef,
@@ -368,6 +369,7 @@ export function redactPatch(
   }
   // A patched input queue persists as written, so its text is scrubbed like a delivered input.
   if (out.agentInputs) out.agentInputs = out.agentInputs.map(input => ({ ...input, text: redact(input.text) }));
+  if (out.cards) out.cards = out.cards.map(card => redactSupervisorCard(card, redact));
   return out;
 }
 

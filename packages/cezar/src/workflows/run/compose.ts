@@ -52,6 +52,8 @@ import * as inputReceipts from './input-receipts.ts';
 import { ContinuationAcceptance } from './continuation-acceptance.ts';
 import { AutoResumeScheduler } from './auto-resume.ts';
 import { SupervisorCardsController } from './supervisor-cards.ts';
+import { hasPendingCardDelivery } from '@open-mercato/cezar-contract/cards';
+import { isLiveStatus } from '../../runs/run-row.ts';
 import type { RunModuleContext } from './types.ts';
 import * as launchContext from './launch-context.ts';
 import { clearUnreadInputTimer, clearHeldHumanInputTimer } from './input-timers.ts';
@@ -180,7 +182,13 @@ export interface FacadeHost {
 export function composeRunModules(context: RunModuleContext, host: FacadeHost, memory: RunMemory): RunModules {
   const modules = {} as RunModules;
   modules.memory = memory;
-  const releaseRunMemory = (id: string) => modules.memory.releaseIfEnded(id, () => context.store.getRun(id), () => host.isActive(id));
+  const releaseRunMemory = (id: string) => {
+    const run = context.store.getRun(id);
+    if (run && !host.isActive(id) && !isLiveStatus(run.status) && hasPendingCardDelivery(run)) {
+      modules.supervisorCards.replayPendingDeliveries(id);
+    }
+    modules.memory.releaseIfEnded(id, () => context.store.getRun(id), () => host.isActive(id));
+  };
   modules.liveness = memory.liveness;
   modules.workerScratchCleanup = new TaskScratchCleanup(
     context.store,
@@ -456,6 +464,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       settleSuccess: (...args) => modules.runSettlement.settleSuccess(...args),
       reconcileWorkerWaits: (...args) => host.reconcileWorkerWaits(...args),
       finishNonWorkerExecution: (...args) => host.finishNonWorkerExecution(...args),
+      recoverSupervisorCards: family => modules.supervisorCards.recoverCards(family),
       pump: (...args) => modules.line.pump(...args),
       recover: (...args) => host.recover(...args),
     }, RESTART_CONTINUATION_PROMPT);
@@ -596,6 +605,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reparkWithoutWaits: (id, state) => modules.wakeAdmission.reparkWithoutWaits(id, state), holdPeerWakesAtCap: id => modules.wakeAdmission.holdPeerWakesAtCap(id),
     reconcileWorkerWaits: () => host.reconcileWorkerWaits(), unreadInputGraceMs: () => host.unreadInputGraceMs(),
     submitAgentInput: (id, state, content, inputs, budget) => modules.inputDelivery.submitAgentInput(id, state, content, inputs, budget),
+    replayPendingCardDeliveries: id => modules.supervisorCards.replayPendingDeliveries(id, { deliver: false }),
   }, MAX_AUTO_CONTINUES, modules.liveness, modules.memory);
   modules.supervisorCards = new SupervisorCardsController({
     store: context.store,
@@ -604,6 +614,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     disposed: () => context.disposed(),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
+    releaseRunMemory,
   });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),

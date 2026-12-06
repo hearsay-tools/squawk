@@ -3,6 +3,7 @@ import { waitDeliveryLabel, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge } from './turn-nudges.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
+import { hasPendingCardDelivery } from '@open-mercato/cezar-contract/cards';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import type { InputDelivery as InputDeliveryPolicy } from '../../core/agent-runner.ts';
 import { ReadonlySetView } from './readonly-collections.ts';
@@ -310,6 +311,7 @@ interface InputDeliveryHost {
   endParkHold(id: string, state: ActiveRun): void;
   /** `TurnNudges.acknowledgeNudge`: the harness acknowledged the nudge `session` was sent. */
   acknowledgeNudge(id: string, state: ActiveRun, session: AgentSession): void;
+  replayPendingCardDeliveries?(runId: string): void;
 }
 
 function unreadInputUnconfirmedNote(count: number): string {
@@ -800,6 +802,7 @@ export class InputDelivery {
     if (!state?.liveSession.session?.open || state.liveSession.cancelled || state.inputState.agentInputError || state.inputState.agentInputFlight || !run ||
       !['queued', 'running', 'waiting'].includes(run.status) || this.host.executionBlockedByRootFinish(run) ||
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
+    if (hasPendingCardDelivery(run)) { this.host.replayPendingCardDeliveries?.(runId); run = this.context.store.getRun(runId) ?? run; }
     run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results

@@ -113,6 +113,7 @@ describe('Supervisor Cards Slice 1a', () => {
 
     expect(controller.handleAction(worker.id, GEN, { action: 'set', kind: 'manual', title: 'Bad', blocking: true, notify: 'never' })).toMatchObject({ ok: false, code: 'invalid_card_policy' });
     expect(controller.handleAction(worker.id, GEN, { action: 'set', kind: 'manual', title: 'Bad2', blocking: true, notify: 'always' })).toMatchObject({ ok: false, code: 'invalid_card_policy' });
+    expect(controller.handleAction(worker.id, GEN, { action: 'set', kind: 'manual', title: 'BlockedS1a', blocking: true, notify: 'while-open' })).toMatchObject({ ok: false, code: 'invalid_card_policy' });
     expect(store.getRun(worker.id)?.cards).toBeUndefined();
 
     const first = controller.handleAction(worker.id, GEN, { action: 'set', kind: 'manual', key: 'k1', title: 'Check 1' });
@@ -264,5 +265,68 @@ describe('Supervisor Cards Slice 1a', () => {
     expect(archivedWorker.archived).toBe(true);
     expect(archivedWorker.cards?.find(c => c.id === card.id)).toMatchObject({ phase: CARD_PHASE.cleared, resolvedBy: 'archive' });
     expect(archivedWorker.cards?.find(c => c.id === pendingCard.id)?.deliveryPending).toBeUndefined();
+  });
+
+  it('recovers orphaned submitting cards on boot and preserves deliveryPending across full inbox until drained', async () => {
+    const doneRun = createTask('CrashedDone', RUN_STATUS.done);
+    const stuck = makeCard(doneRun.id, { phase: CARD_PHASE.submitting, submitToken: randomUUID(), submitStartedAt: '2026-12-06T00:00:00.000Z', submittedValues: { note: 'x' } });
+    const pendingContinue = makeCard(doneRun.id, { phase: CARD_PHASE.submitted, notify: 'always', deliveryPending: 'continue', outcomeSummary: 'Approved' });
+    store.cards.commit(doneRun.id, [stuck, pendingContinue]);
+
+    const liveRun = createTask('FullInbox', RUN_STATUS.running);
+    const fullInbox = Array.from({ length: 32 }, (_, idx) => ({
+      id: randomUUID(),
+      source: 'lifecycle' as const,
+      parentRunId: liveRun.id,
+      text: `msg-${idx}`,
+      createdAt: '2026-12-06T00:00:00.000Z',
+    }));
+    store.commitAgentInputs(liveRun.id, fullInbox);
+    const notifyCard = makeCard(liveRun.id, { notify: 'while-open', title: 'Full inbox card' });
+    store.cards.commit(liveRun.id, [notifyCard]);
+
+    const continueMock = vi.fn(() => ({ ok: true }));
+    const delivered: string[] = [];
+    const controller = new SupervisorCardsController({
+      store,
+      active: makeActive(liveRun.id, dir),
+      memory: new RunMemory(),
+      disposed: () => false,
+      deliverConversationInput: id => delivered.push(id),
+      continueRun: continueMock,
+    });
+
+    // D2: full inbox (32 unread) preserves deliveryPending instead of silently losing the outcome.
+    const submitRes = await controller.submitCard(liveRun.id, notifyCard.id, { note: 'Done' }, OPERATOR_ACTOR);
+    expect(submitRes).toMatchObject({ ok: true, submitted: true, card: { id: notifyCard.id, phase: CARD_PHASE.submitted, deliveryPending: 'notify' } });
+    expect(store.getRun(liveRun.id)?.cards?.find(c => c.id === notifyCard.id)?.deliveryPending).toBe('notify');
+
+    // D1: boot recovery reverts orphaned submitting cards to open and replays pending Continue deliveries.
+    controller.recoverCards();
+    const recoveredDone = store.getRun(doneRun.id)!;
+    const reverted = recoveredDone.cards?.find(c => c.id === stuck.id);
+    expect(reverted).toMatchObject({ phase: CARD_PHASE.open });
+    expect(reverted?.submitToken).toBeUndefined();
+    expect(recoveredDone.cards?.find(c => c.id === pendingContinue.id)?.deliveryPending).toBeUndefined();
+    expect(continueMock).toHaveBeenCalledWith(doneRun.id, expect.objectContaining({ text: expect.stringContaining('Approved') }), false);
+
+    // Once one inbox slot opens, replaying pending deliveries enqueues the outcome and clears deliveryPending.
+    store.commitAgentInputs(liveRun.id, fullInbox.slice(1));
+    controller.replayPendingDeliveries(liveRun.id);
+    expect(store.getRun(liveRun.id)?.cards?.find(c => c.id === notifyCard.id)?.deliveryPending).toBeUndefined();
+    expect(delivered).toContain(liveRun.id);
+
+    // Secrets in card free-text/payload are scrubbed before persisting, and RunMemory keeps submittingCards across releaseIfEnded.
+    store.redaction.registerSessionSecret('secret-token-xyz-999');
+    const redacted = store.cards.commit(doneRun.id, [makeCard(doneRun.id, { title: 'Use secret-token-xyz-999', context: 'key=secret-token-xyz-999', payload: { url: 'https://example.test/?t=secret-token-xyz-999' } })])[0]!;
+    expect(redacted.title).not.toContain('secret-token-xyz-999');
+    expect(redacted.context).not.toContain('secret-token-xyz-999');
+    expect(JSON.stringify(redacted.payload)).not.toContain('secret-token-xyz-999');
+    expect(store.queries.listRunSummaries().runs.find(r => r.id === doneRun.id)?.openCards?.[0]?.title).not.toContain('secret-token-xyz-999');
+
+    const mem = new RunMemory();
+    mem.write(doneRun.id, 'submittingCards', new Set([redacted.id]));
+    mem.releaseIfEnded(doneRun.id, () => store.getRun(doneRun.id), () => false);
+    expect(mem.read(doneRun.id, 'submittingCards')?.has(redacted.id)).toBe(true);
   });
 });
