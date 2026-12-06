@@ -207,15 +207,16 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
 
     // 6. The host cannot preview under its prefix, so the Preview route goes to Session and
     //    replaces its history entry (hearsay-tools/squawk#4695).
-    const entries = browser.waitForValue<number>('history.length')
     const sessionPath = `/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`
     browser.goto(`${mainOrigin}${sessionPath}/preview`)
-    const landed = browser.waitForValue<{ path: string; entries: number; current: string | null } | null>(`(() => {
+    const landed = browser.waitForValue<{ path: string; current: string | null } | null>(`(() => {
       if (location.pathname !== ${JSON.stringify(sessionPath)}) return null
       const current = document.querySelector('[data-slot="run-tabs"] a[aria-current="page"]')
-      return current ? { path: location.pathname, entries: history.length, current: current.textContent.trim() } : null
+      return current ? { path: location.pathname, current: current.textContent.trim() } : null
     })()`)
-    expect(landed).toEqual({ path: sessionPath, entries: entries + 1, current: 'Session' })
+    expect(landed).toEqual({ path: sessionPath, current: 'Session' })
     expect(browser.count('[data-slot="run-tabs"] a[href$="/preview"]')).toBe(0)
+    // Back reaches step 5's page, not /preview: read without leaving the page (`history.length` stops at 50).
+    expect(browser.evaluate('new URL(navigation.entries()[navigation.currentEntry.index - 1].url).pathname')).toBe('/h/no-such-host/p/any/')
   }, 120_000)
 })
