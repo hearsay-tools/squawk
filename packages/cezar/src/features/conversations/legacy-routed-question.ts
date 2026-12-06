@@ -13,17 +13,17 @@ export function closeLegacyRoutedQuestionOutcome(
   runId: string,
   askSeq: number,
   reason: 'parent-stopped' | 'completed-without-reply',
-): void {
+): string | undefined {
   const run = store.getRun(runId);
-  if (run?.delegation?.role !== 'worker') return;
+  if (run?.delegation?.role !== 'worker') return undefined;
   const rootId = run.delegation.parentRunId;
   const root = store.getRun(rootId);
-  if (root?.delegation?.role !== 'root' || historyDeleting(root)) return;
+  if (root?.delegation?.role !== 'root' || historyDeleting(root)) return undefined;
   const state = root.delegation.conversation;
-  if (!state) return;
+  if (!state) return undefined;
   const requestId = uuidFrom(`worker-question:${runId}:${askSeq}`);
-  if (!state.messages.some(message => message.id === requestId && !!message.question)) return;
-  if (state.outcomes.some(outcome => outcome.requestId === requestId)) return;
+  if (!state.messages.some(message => message.id === requestId && !!message.question)) return undefined;
+  if (state.outcomes.some(outcome => outcome.requestId === requestId)) return undefined;
   const status: RequestOutcome['status'] = reason === 'parent-stopped'
     ? (root.status === 'failed' ? 'failed' : root.status === 'cancelled' || root.stopping ? 'cancelled' : 'completed-without-reply')
     : 'completed-without-reply';
@@ -34,7 +34,9 @@ export function closeLegacyRoutedQuestionOutcome(
     });
     const updated = store.getRun(rootId);
     if (updated) projectConversationEvents(store, updated);
+    return rootId;
   } catch (error) {
     console.warn(`[hsq] legacy routed question outcome not closed: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
   }
 }

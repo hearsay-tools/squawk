@@ -1119,6 +1119,43 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(workerCancel.status).toBe(403);
     expect(await workerCancel.json()).toMatchObject({ code: 'denied_scope' });
 
+    // Allowed: a root task without the worker `wait` permission can still cancel its own peer wait,
+    // while still denied when attempting to cancel a supervised or unknown wait.
+    const peerWaitId = randomUUID();
+    const peerId = randomUUID();
+    const rootDelegation = harness.store.getRun(harness.parent.id)!.delegation as Extract<NonNullable<RunRecord['delegation']>, { role: 'root' }>;
+    setRunStatus(harness.store, harness.parent.id, RUN_STATUS.running, {
+      delegation: { ...rootDelegation, permissions: [] },
+    });
+    harness.store.commitWait(harness.parent.id, {
+      ...makeWait(peerWaitId),
+      ids: [peerId],
+      for: ['message', 'settled'],
+      relation: 'peer',
+      revisions: [{ taskId: peerId, revision: 0 }],
+    });
+    const cancelPeerSpy = vi.spyOn(harness.manager, 'cancelPeerWait').mockImplementation((() => ({
+      ...makeWait(peerWaitId),
+      ids: [peerId],
+      for: ['message', 'settled'],
+      relation: 'peer',
+      revisions: [{ taskId: peerId, revision: 0 }],
+      phase: WAIT_PHASE.cancelled,
+    })) as unknown as typeof harness.manager.cancelPeerWait);
+    const peerCancelled = await harness.request('POST', '/api/v1/runs/cancel-wait', {
+      body: { waitId: peerWaitId },
+    });
+    expect(peerCancelled.status).toBe(200);
+    expect(cancelPeerSpy).toHaveBeenCalledWith(harness.parent.id, peerWaitId);
+    const supervisedWithoutGrant = await harness.request('POST', '/api/v1/runs/cancel-wait', {
+      body: { waitId },
+    });
+    expect(supervisedWithoutGrant.status).toBe(403);
+    expect(await supervisedWithoutGrant.json()).toMatchObject({ code: 'denied_scope' });
+    setRunStatus(harness.store, harness.parent.id, RUN_STATUS.running, {
+      delegation: rootDelegation,
+    });
+
     // Allowed: read-only host discovery returns no session token, credentials, token paths, or env values.
     const discoverHarness = await createSessionHarness({
       providerStatus: async () => ({

@@ -605,9 +605,9 @@ export function cancelTaskActorWait(
   waitId: string,
 ) {
   const sender = project.store.getRun(caller.runId);
-  authorizeTaskCancelWait(caller, sender, project.id);
   const entries = [...sender?.waits ?? [], ...sender?.lastWaits ?? []];
   const ownTaskWait = (WAIT_KINDS.task?.select(entries) ?? []).find(entry => entry.id === waitId);
+  authorizeTaskCancelWait(caller, sender, project.id, ownTaskWait?.relation);
   if (!ownTaskWait) denyTaskScope();
   if (ownTaskWait.relation === 'peer') {
     return { wait: peerWaitView(project.manager.cancelPeerWait(caller.runId, waitId)) };

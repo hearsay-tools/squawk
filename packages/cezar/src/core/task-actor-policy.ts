@@ -292,13 +292,15 @@ export function authorizeTaskSpawn(
   if (capacity) throw new DelegationPolicyError('capacity_limit', capacity);
 }
 
-/** Cancellation and settled receipt reads share ownership and the wait grant, not registration's active-session requirement. */
+/** Cancellation and settled receipt reads share ownership and the wait grant (or peer message grant for peer waits), not registration's active-session requirement. */
 export function authorizeTaskCancelWait(
   caller: Caller,
   actorRun: RunRecord | undefined,
   projectId: string,
+  relation?: TaskWaitRelation,
 ): asserts actorRun is RunRecord {
-  requireActorRecord(caller, actorRun, projectId, 'wait');
+  requireActorRecord(caller, actorRun, projectId, relation === 'peer' ? undefined : 'wait');
+  if (relation === 'peer' && !grantsOf(actorRun).message.includes('peer')) denyTaskScope();
   if (historyDeleting(actorRun)) {
     throw new DelegationPolicyError('incompatible_state', 'Parent history deletion is pending; retry deletion');
   }

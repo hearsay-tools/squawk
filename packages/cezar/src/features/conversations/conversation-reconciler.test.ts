@@ -22,6 +22,7 @@ import { FamilyReconciler, type FamilyReconcileParticipant } from '../../workflo
 import { boundaryOrderFixture } from '../../workflows/run/boundary-order.testkit.ts';
 import { unused } from '../../workflows/unused.testkit.ts';
 import { CoreSessionController, type SessionRunManager } from '../../core/session-controller.ts';
+import { uuidFrom } from '../../core/uuid-from.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { attachConversationReconciler } from './conversation-reconciler.ts';
 
@@ -338,5 +339,60 @@ describe('conversation reconciler participant', () => {
       unregister();
       reconciler.dispose();
     }
+  });
+
+  it.each([
+    { name: 'human-input-delivered', event: (askSeq: number) => ({ type: 'human-input-delivered' as const, askSeq }), expectedStatus: 'completed-without-reply' },
+    { name: 'human-ask-closed', event: (askSeq: number) => ({ type: 'human-ask-closed' as const, askSeq, reason: 'finish' as const }), expectedStatus: 'completed-without-reply' },
+  ])('reconciles the worker request wait immediately on $name for a legacy routed question while parent root is active', ({ event, expectedStatus }) => {
+    detach = attachConversationReconciler({ store, manager });
+    const parent = createRoot(RUN_STATUS.waiting);
+    const worker = store.createRun({
+      title: 'legacy worker',
+      task: 'ask',
+      workflow: 'quick-task',
+      steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }],
+    });
+    const future = new Date(Date.now() + 600_000).toISOString();
+    setRunStatus(store, worker.id, RUN_STATUS.waiting, {
+      delegation: {
+        role: 'worker',
+        permissions: ['inspect'],
+        parentRunId: parent.id,
+        workspace: { ownerRunId: worker.id, resourceId: randomUUID(), kind: 'shared', path: root, hostRunId: parent.id, baselineSha: 'a'.repeat(40) },
+      },
+    });
+    const askSeq = 7;
+    const legacyRequestId = uuidFrom(`worker-question:${worker.id}:${askSeq}`);
+    const legacyMessage: ConversationMessage = {
+      id: legacyRequestId,
+      senderRunId: worker.id,
+      recipientRunId: parent.id,
+      // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+      kind: 'request',
+      relationship: 'family',
+      text: 'Legacy question?',
+      createdAt: new Date().toISOString(),
+      deadline: future,
+      requestHash: 'b'.repeat(64),
+      state: 'accepted',
+      question: { questions: [{ header: 'Legacy', question: 'Legacy question?' }] },
+    };
+    store.commitConversation(parent.id, { messages: [legacyMessage], outcomes: [] });
+    const reqWait = makeRequestWait([legacyRequestId], future);
+    seedWaits(store, worker.id, { waits: [reqWait] });
+
+    store.eventLog.appendEvent(worker.id, event(askSeq));
+
+    expect(outcomesOf(parent.id)).toEqual([
+      expect.objectContaining({ requestId: legacyRequestId, status: expectedStatus }),
+    ]);
+    const settledWait = store.getRun(worker.id)?.waits?.find(w => w.id === reqWait.id)
+      ?? store.getRun(worker.id)?.lastWaits?.find(w => w.id === reqWait.id);
+    expect(settledWait).toMatchObject({
+      id: reqWait.id,
+      phase: WAIT_PHASE.resolved,
+      requestOutcomes: [expect.objectContaining({ requestId: legacyRequestId, status: expectedStatus })],
+    });
   });
 });
