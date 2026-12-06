@@ -10,7 +10,7 @@ import { delegationStateSchema, ownedWorkspaceSchema, ownsDirectory } from '@ope
 import type { WorkerDiff, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { branchFor, createWorktree, DIFF_CAP, worktreePathFor } from '../git-worktree.ts';
 import { withWorktreeMutation, type WorktreeGit } from '../git-worktree-lock.ts';
-import { resolveTaskDiffBase } from '../git-diff-base.ts';
+import { freshestBaseRef, resolveTaskDiffBase } from '../git-diff-base.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
@@ -250,18 +250,141 @@ async function finishCrashInterruptedRematerialize(
   await replaceIdentityFile(receiptPath, JSON.stringify(finalizeReceiptFields(receipt, gitDir)), assertCurrent);
 }
 
-async function verifyRematerializeBranch(repoRoot: string, workspace: OwnedWorkerWorkspace, receipt: Receipt, mutationGit: WorktreeGit): Promise<void> {
-  if (!receipt.branchIdentity) throw new Error('Branch creation identity absent');
-  const branchRef = `refs/heads/${workspace.branch}`;
+async function readBranchRefEntry(
+  repoRoot: string,
+  branch: string,
+  mutationGit: WorktreeGit,
+): Promise<{ ok: false } | { ok: true; entry: string[] | undefined }> {
+  const branchRef = `refs/heads/${branch}`;
   const refs = await mutationGit(repoRoot, ['--no-replace-objects', 'for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', branchRef], 30_000);
-  if (!refs.ok) throw new Error('Cannot verify owned workspace branch');
-  const entry = refs.stdout.split('\n').map(line => line.split('\0')).find(([ref]) => ref === branchRef);
-  if (!entry || entry[1] || !entry[2]) throw new Error('Owned workspace branch is missing');
+  if (!refs.ok) return { ok: false };
+  return { ok: true, entry: refs.stdout.split('\n').map(line => line.split('\0')).find(([ref]) => ref === branchRef) };
+}
+
+async function inspectRematerializeBranch(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  receipt: Receipt,
+  mutationGit: WorktreeGit,
+): Promise<'present' | 'missing'> {
+  if (!receipt.branchIdentity) throw new Error('Branch creation identity absent');
+  const branch = await readBranchRefEntry(repoRoot, workspace.branch, mutationGit);
+  if (!branch.ok) throw new Error('Cannot verify owned workspace branch');
+  const { entry } = branch;
+  if (!entry) return 'missing';
+  if (entry[1]) throw new Error('Owned workspace branch is a symbolic ref');
+  if (!entry[2]) throw new Error('Owned workspace branch is invalid');
   const log = await branchLog(repoRoot, workspace);
   const initial = receipt.branchIdentity;
   if (log.content.length < initial.prefixBytes ||
       hash(log.content.subarray(0, initial.prefixBytes)) !== initial.prefixHash) {
     throw new Error('Branch ownership changed');
+  }
+  return 'present';
+}
+
+async function verifyRematerializeBranch(repoRoot: string, workspace: OwnedWorkerWorkspace, receipt: Receipt, mutationGit: WorktreeGit): Promise<void> {
+  if (await inspectRematerializeBranch(repoRoot, workspace, receipt, mutationGit) === 'missing') {
+    throw new Error('Owned workspace branch is missing');
+  }
+}
+
+async function resolveRematerializeBaseSha(
+  repoRoot: string,
+  baseBranch: string | undefined,
+  mutationGit: WorktreeGit,
+): Promise<string> {
+  const requested = !baseBranch || baseBranch === 'HEAD' ? 'HEAD' : baseBranch;
+  if (!isSafeGitRef(requested)) throw new Error(`Refusing option-like base ref: ${requested}`);
+  const baseRef = await freshestBaseRef(
+    args => mutationGit(repoRoot, ['--no-replace-objects', ...args], 30_000),
+    requested,
+  );
+  const resolved = await mutationGit(
+    repoRoot,
+    ['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${baseRef}^{commit}`],
+    30_000,
+  );
+  if (!resolved.ok) {
+    throw new Error(`Owned workspace base ref ${baseRef} could not be resolved: ${resolved.stderr.trim() || 'rev-parse failed'}`);
+  }
+  return ownedWorkspaceSchema.shape.baselineSha.parse(resolved.stdout.trim());
+}
+
+async function rollBackRecreatedWorktree(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  baselineSha: string,
+  deleteBranch: boolean,
+  mutationGit: WorktreeGit,
+): Promise<boolean> {
+  if (!await rollBackAttachedWorktree(repoRoot, workspace.path, mutationGit)) return false;
+  if (!deleteBranch) return true;
+  try {
+    await assertRematerializeSlotFree(repoRoot, workspace, mutationGit);
+  } catch {
+    return false;
+  }
+  if (await exists(workspace.path)) return false;
+  const branch = await readBranchRefEntry(repoRoot, workspace.branch, mutationGit);
+  if (!branch.ok) return false;
+  if (!branch.entry) return true;
+  if (branch.entry[1]) return false;
+  const deleted = await mutationGit(repoRoot, ['update-ref', '--no-deref', '-d', `refs/heads/${workspace.branch}`, baselineSha], 30_000);
+  return deleted.ok;
+}
+
+async function rematerializeSweptCheckout(
+  repoRoot: string,
+  workspace: OwnedWorkerWorkspace,
+  baseBranch: string | undefined,
+  baseReceipt: Receipt,
+  receiptPath: string,
+  mutationGit: WorktreeGit,
+  assertCurrent?: () => void,
+): Promise<OwnedWorkerWorkspace> {
+  const reflog = await plainReceiptReflogReadable(repoRoot);
+  if (!reflog.ok) throw new Error(`Owned workspace reflog unavailable: ${reflog.reason}`);
+  const baselineSha = await resolveRematerializeBaseSha(repoRoot, baseBranch, mutationGit);
+  const nextWorkspace: OwnedWorkerWorkspace = { ...workspace, baselineSha };
+  await replaceIdentityFile(receiptPath, JSON.stringify({ ...baseReceipt, rematerializing: true }), assertCurrent);
+  let reserved = false;
+  let rollbackAllowed = false;
+  let deleteBranchOnRollback = true;
+  try {
+    await mkdir(dirname(nextWorkspace.path), { recursive: true });
+    // Exclusive directory creation proves this attempt owns workspace.path; EEXIST propagates without touching it.
+    await mkdir(nextWorkspace.path);
+    reserved = true;
+    rollbackAllowed = true;
+    const created = await mutationGit(
+      repoRoot,
+      ['--no-replace-objects', 'worktree', 'add', '--quiet', '--no-track', '-b', nextWorkspace.branch, nextWorkspace.path, baselineSha],
+    );
+    if (!created.ok) {
+      if (created.childrenRunning) rollbackAllowed = false;
+      if (/already exists/i.test(created.stderr)) deleteBranchOnRollback = false;
+      throw new Error(`Owned workspace rematerialize failed: ${created.stderr.trim() || 'git worktree add failed'}`);
+    }
+    const log = await branchLog(repoRoot, nextWorkspace);
+    const prefix = log.content.subarray(0, Math.min(4096, log.content.length));
+    const gitDir = await liveGitDir(repoRoot, nextWorkspace);
+    await writeIdentityFile(join(gitDir, 'cezar-owned-resource'), nextWorkspace.resourceId, false);
+    const freshReceipt: Receipt = {
+      workspace: nextWorkspace,
+      gitDir,
+      branchIdentity: { file: log.file, prefixBytes: prefix.length, prefixHash: hash(prefix) },
+    };
+    await replaceIdentityFile(receiptPath, JSON.stringify(freshReceipt), assertCurrent);
+    return nextWorkspace;
+  } catch (error) {
+    if (!reserved) {
+      await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
+    } else if (rollbackAllowed) {
+      const rolledBack = await rollBackRecreatedWorktree(repoRoot, nextWorkspace, baselineSha, deleteBranchOnRollback, mutationGit).catch(() => false);
+      if (rolledBack) await replaceIdentityFile(receiptPath, JSON.stringify(baseReceipt)).catch(() => undefined);
+    }
+    throw error;
   }
 }
 
@@ -304,8 +427,9 @@ async function rematerializeFreshCheckout(
   }
 }
 
-/** Reattach a reclaimed receipted plain task's surviving branch, write the new admin marker, and
- *  atomically replace `receipt.gitDir` while clearing `reclaimedAt` and keeping `branchIdentity`. */
+/** Reattach a reclaimed receipted plain task's surviving branch — or recreate it from the base
+ *  when the merged-branch sweep deleted it (ADR 0054) — write the new admin marker, and atomically
+ *  replace the receipt while clearing `reclaimedAt`. */
 export async function rematerializeOwnedWorkspace(
   repoRoot: string,
   run: RunRecord,
@@ -328,9 +452,13 @@ export async function rematerializeOwnedWorkspace(
       return workspace;
     }
     await assertRematerializeSlotFree(repoRoot, workspace, mutationGit);
-    await verifyRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
+    const branchState = await inspectRematerializeBranch(repoRoot, workspace, receipt, mutationGit);
     assertCurrent?.();
     const { rematerializing: _prevRemat, ...baseReceipt } = receipt;
+    if (branchState === 'missing') {
+      if (!receipt.reclaimedAt) throw new Error('Owned workspace branch is missing');
+      return rematerializeSweptCheckout(repoRoot, workspace, run.baseBranch, baseReceipt, receiptPath, mutationGit, assertCurrent);
+    }
     await rematerializeFreshCheckout(repoRoot, workspace, baseReceipt, receiptPath, mutationGit, assertCurrent);
     return workspace;
   }, { label: { operation: 'task-worktree-rematerialize', owner: run.id } });

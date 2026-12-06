@@ -120,34 +120,40 @@ export interface RetentionStore extends ReclaimStore {
 /** The slice of the store the re-materializer needs. */
 export interface RematerializeStore {
   getRun(id: string): RunRecord | undefined;
-  updateRun(id: string, patch: { worktreeReclaimedAt?: string | undefined }): unknown;
+  updateRun(id: string, patch: { worktreeReclaimedAt?: string | undefined; workspace?: RunRecord['workspace'] }): unknown;
 }
 
+/** Result of attempting to re-materialize a reclaimed worktree, preserving any failure reason. */
+export type RematerializeOutcome =
+  | { readonly rematerialized: true; readonly error?: undefined }
+  | { readonly rematerialized: false; readonly error?: string };
+
 /**
- * If retention (#483) reclaimed this run's worktree — branch kept, directory
- * gone, `worktreeReclaimedAt` stamped — re-materialize the directory (via the
- * idempotent `createWorktree`, which reattaches the surviving `cez/<id8>`
- * branch) and CLEAR the stamp. Called on the resume/continue path so a resumed
- * run regains its isolated tree and becomes eligible for retention again;
- * without it the run would keep a directory on disk while staying invisible to
- * the enforcer forever (a leak). Returns true when it re-materialized.
- * Best-effort: never throws (the caller falls back to the repo root).
+ * If retention (#483) reclaimed this run's worktree — directory gone,
+ * `worktreeReclaimedAt` stamped — re-materialize the directory (reattaching
+ * the surviving `cez/<id8>` branch, or recreating it from the base when the
+ * merged-branch sweep deleted it, ADR 0054) and CLEAR the stamp. Called on the
+ * resume/continue path so a resumed run regains its isolated tree and becomes
+ * eligible for retention again; without it the run would keep a directory on
+ * disk while staying invisible to the enforcer forever (a leak). Returns
+ * `{ rematerialized: true }` on success or `{ rematerialized: false, error }`
+ * when rematerialization failed, never throwing.
  * Owned workers still refuse this path: continue verifies the owned workspace
  * instead of recreating an unverified tree. `invalid` is never rematerialized.
  */
-export async function rematerializeReclaimedWorktree(
+export async function rematerializeReclaimedWorktreeResult(
   repoRoot: string,
   store: RematerializeStore,
   runId: string,
-): Promise<boolean> {
+): Promise<RematerializeOutcome> {
   const run = store.getRun(runId);
-  if (run?.delegation?.role === 'worker' || run?.delegation?.role === 'invalid') return false;
-  if (run?.workspaceRemoval) return false;
-  if (!run?.worktreePath || !run.worktreeReclaimedAt) return false;
-  if (!run.workspace && existsSync(run.worktreePath)) return false;
+  if (run?.delegation?.role === 'worker' || run?.delegation?.role === 'invalid') return { rematerialized: false };
+  if (run?.workspaceRemoval) return { rematerialized: false };
+  if (!run?.worktreePath || !run.worktreeReclaimedAt) return { rematerialized: false };
+  if (!run.workspace && existsSync(run.worktreePath)) return { rematerialized: false };
   try {
     if (run.workspace) {
-      if (run.workspace.kind !== 'owned') return false;
+      if (run.workspace.kind !== 'owned') return { rematerialized: false };
       const assertCurrent = () => {
         const current = store.getRun(runId);
         if (!current || current.delegation?.role === 'worker' || current.delegation?.role === 'invalid') {
@@ -156,15 +162,28 @@ export async function rematerializeReclaimedWorktree(
         if (current.workspaceRemoval) throw new Error('Workspace removal has begun');
         if (!current.worktreeReclaimedAt) throw new Error('Worktree is no longer marked reclaimed');
       };
-      await rematerializeOwnedWorkspace(repoRoot, run, assertCurrent);
+      const rematerialized = await rematerializeOwnedWorkspace(repoRoot, run, assertCurrent);
+      const workspacePatch = rematerialized.baselineSha !== run.workspace.baselineSha
+        ? { workspace: { ...run.workspace, baselineSha: rematerialized.baselineSha } }
+        : {};
+      store.updateRun(runId, { worktreeReclaimedAt: undefined, ...workspacePatch });
     } else {
       await createWorktree(repoRoot, runId, run.baseBranch ?? 'HEAD');
+      store.updateRun(runId, { worktreeReclaimedAt: undefined });
     }
-    store.updateRun(runId, { worktreeReclaimedAt: undefined });
-    return true;
-  } catch {
-    return false;
+    return { rematerialized: true };
+  } catch (error) {
+    return { rematerialized: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Boolean wrapper over `rematerializeReclaimedWorktreeResult` for best-effort callers. */
+export async function rematerializeReclaimedWorktree(
+  repoRoot: string,
+  store: RematerializeStore,
+  runId: string,
+): Promise<boolean> {
+  return (await rematerializeReclaimedWorktreeResult(repoRoot, store, runId)).rematerialized;
 }
 
 /**
