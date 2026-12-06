@@ -211,10 +211,12 @@ describe('TaskStatePreview', () => {
     expect(node.textContent).toBe(`Ask${preview.text}`)
   })
 
-  it('keeps a single truncated line for table rows', () => {
+  it('wraps the text across up to two lines in table rows', () => {
     render(<TaskStatePreview preview={preview} />)
     const node = document.querySelector('[data-slot="task-state-preview"]') as HTMLElement
-    expect(node.className).not.toContain('line-clamp')
-    expect(node.querySelector('.truncate')?.textContent).toBe(preview.text)
+    expect(node.className).toContain('line-clamp-2')
+    expect(node.getAttribute('data-preview-lines')).toBe('2')
+    expect(node.querySelector('.truncate')).toBeNull()
+    expect(node.textContent).toBe(`Ask${preview.text}`)
   })
 })
