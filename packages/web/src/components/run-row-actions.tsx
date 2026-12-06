@@ -6,28 +6,6 @@ import { PinToggle } from '@/components/pin-toggle'
 import type { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { cn } from '@/lib/utils'
 
-const ROW_PIN_CLASS =
-  'opacity-0 group-hover/task-row:opacity-100 focus-visible:opacity-100' +
-  // Keyboard focus anywhere in the row (the title link, a reference) reveals it too; `:focus`
-  // alone would keep it up on the current task after a click, whose link stays focused.
-  ' group-has-[:focus-visible]/task-row:opacity-100' +
-  // A device that CANNOT hover, where none of the above ever fires: always visible, 44px.
-  ' no-hover:opacity-100'
-
-/** The archive button's reveal (#780): the pin's, minus the always-visible touch rule — a device
- *  that cannot hover swipes instead and never renders the button. */
-const ROW_ARCHIVE_CLASS =
-  'opacity-0 group-hover/task-row:opacity-100 focus-visible:opacity-100 group-has-[:focus-visible]/task-row:opacity-100'
-
-/** The unread marker hides wherever the pin shows — the two share the slot. On a no-hover device
- *  (or a narrow viewport) the pin never hides, so the marker steps to the slot's leading edge and
- *  both stay readable. Only applied to a row that HAS a pin; otherwise the marker simply sits there. */
-const ROW_UNREAD_WITH_PIN_CLASS =
-  'transition-opacity motion-reduce:transition-none' +
-  ' group-hover/task-row:opacity-0 group-has-[:focus-visible]/task-row:opacity-0' +
-  ' max-md:absolute max-md:top-1/2 max-md:left-0 max-md:-translate-y-1/2 max-md:opacity-100' +
-  ' no-hover:absolute no-hover:top-1/2 no-hover:left-0 no-hover:-translate-y-1/2 no-hover:opacity-100'
-
 /**
  * The unread mark: a small neutral dot. It is not the outcome colour, so a finished row does not
  * show two identical dots beside its status dot, which already says done or failed.
@@ -44,57 +22,51 @@ export function UnreadMark({ className }: { className?: string | undefined }) {
   )
 }
 
+/** One button of the action group: a 20px target that takes its own fill under the pointer. */
+const ROW_ACTION_CLASS = 'size-5 rounded-[5px] hover:bg-muted'
+
+/** An action the row does not carry yet (pin an unpinned task, archive) is quiet until the
+ *  pointer or keyboard focus is in the row. It is never hidden: the control can be found
+ *  without a pointer over the row. A pinned pin is a state, so it stays at full strength. */
+const ROW_ACTION_QUIET_CLASS =
+  'opacity-70 group-hover/task-row:opacity-100 group-has-[:focus-visible]/task-row:opacity-100'
+
 /**
- * The trailing slot of a sidebar task row: the unread marker, the pin and the archive button.
+ * The action group of a sidebar task row where a pointer can hover: the pin, then the archive
+ * button, side by side at the end of the meta line. That line has room to spare on almost every
+ * row, so the title keeps the whole row width (the width-priority rule in `task-quick-list.tsx`).
  *
- * THE TRAILING SLOT (#617) is 16px and ALWAYS reserved. The pin used to appear on hover by
- * taking width from the title, which rewrapped it and made the row jump under the cursor; now
- * the pin and the unread marker share one fixed slot and only swap opacity, so hovering changes
- * no geometry at all. On a device that cannot hover (and on a narrow viewport, where the pin is a
- * 44px target) the slot is 44px wide instead — permanently, so nothing reflows there either.
+ * The group is 20px tall on a 16px line and takes the difference from negative margins, so it
+ * never sets the row's height. Under the pointer it gains a surface, which is paint only: no
+ * geometry changes on hover (#617).
  */
 export function RunRowActions({
   run,
   title,
-  unread,
-  inertReferences,
   onTogglePin,
   onArchiveRun,
 }: {
   run: RunSummary
   /** The row's full stored title: the archive button's accessible name. */
   title: string
-  unread: boolean
-  /** References are inert on a device that cannot hover, and in the mobile shell. */
-  inertReferences: boolean
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
 }) {
-  // The trailing slot — reserved on every row, whether or not anything is in it (#617).
+  const archivable = Boolean(onArchiveRun) && isSweepable(run)
+  if (!onTogglePin && !archivable) return null
   return (
     <span
-      data-slot="task-row-trailing"
-      className="relative flex h-[19px] w-[16px] shrink-0 items-center justify-center max-md:h-auto max-md:w-tap max-md:self-stretch no-hover:h-auto no-hover:w-tap no-hover:self-stretch"
+      data-slot="task-row-actions"
+      className="-my-[2px] -mr-1 flex shrink-0 items-center rounded-[6px] group-hover/task-row:bg-card group-hover/task-row:shadow-xs group-hover/task-row:ring-1 group-hover/task-row:ring-border group-has-[:focus-visible]/task-row:bg-card group-has-[:focus-visible]/task-row:ring-1 group-has-[:focus-visible]/task-row:ring-border"
     >
-      {unread ? (
-        <UnreadMark className={onTogglePin ? ROW_UNREAD_WITH_PIN_CLASS : undefined} />
-      ) : null}
-      {/* The pin (#935), a SIBLING of the Link: a button inside an anchor is invalid, and this
-          one has its own target. Centred over the slot rather than sized by it, so its 20px
-          target never widens the slot; where it is a 44px target the slot is 44px wide and
-          stretches to the row's height, so the target stays inside its own row. */}
       {onTogglePin ? (
         <PinToggle
           pinned={Boolean(run.pinned)}
           onToggle={(pinned) => onTogglePin(run, pinned)}
-          className={cn('absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2', ROW_PIN_CLASS)}
+          className={cn(ROW_ACTION_CLASS, !run.pinned && ROW_ACTION_QUIET_CLASS)}
         />
       ) : null}
-      {/* The archive button (#780): line 2 of the same 16px column, under the pin. 20px target
-          hung from the slot's line-1 bottom edge, so it never overlaps the pin's own, and the
-          glyph is nudged up to sit on line 2's centre. Absolute, so the slot, the title and the
-          row height are the same at rest and under the pointer. */}
-      {onArchiveRun && !inertReferences && isSweepable(run) ? (
+      {archivable ? (
         <button
           type="button"
           data-action="archive-run"
@@ -102,15 +74,45 @@ export function RunRowActions({
           title="Archive task"
           onClick={(event) => {
             event.stopPropagation()
-            onArchiveRun(run)
+            onArchiveRun?.(run)
           }}
           className={cn(
-            'absolute top-[19.5px] left-1/2 inline-flex size-5 -translate-x-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none',
-            ROW_ARCHIVE_CLASS,
+            'inline-flex shrink-0 items-center justify-center text-soft-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transition-none',
+            ROW_ACTION_CLASS,
+            ROW_ACTION_QUIET_CLASS,
           )}
         >
-          <ArchiveIcon className="size-[12px] -translate-y-[2.5px]" aria-hidden="true" />
+          <ArchiveIcon className="size-[12px]" aria-hidden="true" />
         </button>
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * The trailing slot of a sidebar task row on a device that cannot hover, and in the mobile
+ * shell: the unread marker and the pin as a 44px target. The slot is 44px wide and stretches to
+ * the row's height, so the target stays inside its own row. There is no archive button: these
+ * rows swipe (#780 §7).
+ */
+export function RunRowTouchSlot({
+  run,
+  unread,
+  onTogglePin,
+}: {
+  run: RunSummary
+  unread: boolean
+  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
+}) {
+  return (
+    <span data-slot="task-row-trailing" className="relative flex w-tap shrink-0 items-center justify-center self-stretch">
+      {unread ? <UnreadMark className={onTogglePin ? 'absolute top-1/2 left-0 -translate-y-1/2' : undefined} /> : null}
+      {onTogglePin ? (
+        <PinToggle
+          pinned={Boolean(run.pinned)}
+          onToggle={(pinned) => onTogglePin(run, pinned)}
+          className="absolute top-1/2 left-1/2 min-h-tap min-w-tap -translate-x-1/2 -translate-y-1/2"
+        />
       ) : null}
     </span>
   )

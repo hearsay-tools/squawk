@@ -1491,7 +1491,7 @@ describe('archive from the sidebar (#780)', () => {
     browser.waitForFunction(`document.querySelector('${rowSel('arc-a')}') !== null`)
   })
 
-  it('reveals the row button without moving the title or the row, and leaves Working rows without one', () => {
+  it('paints the row button at rest and at full strength under the pointer, without moving the title or the row, and leaves Working rows without one', () => {
     const measure = `(() => {
       const row = document.querySelector('${rowSel('arc-a')}')
       const button = row.querySelector('[data-action="archive-run"]')
@@ -1501,7 +1501,7 @@ describe('archive from the sidebar (#780)', () => {
         height: row.getBoundingClientRect().height,
       }
     })()`
-    const rest = browser.waitForValue<{ opacity: string; title: number; height: number }>(measure, (s) => s.opacity === '0')
+    const rest = browser.waitForValue<{ opacity: string; title: number; height: number }>(measure, (s) => s.opacity === '0.7')
     browser.hover(rowSel('arc-a'))
     const hovered = browser.waitForValue<{ opacity: string; title: number; height: number }>(measure, (s) => s.opacity === '1')
     expect(hovered.title).toBe(rest.title)

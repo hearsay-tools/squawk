@@ -10,10 +10,10 @@ import { cn } from '@/lib/utils'
  * Shared rather than re-styled per surface for the reason the status dot is: a pin is one idea,
  * and three hand-rolled variants of it would drift into three different meanings of "filled".
  * The filled pin means pinned (and, pressed, "unpin"), the outline one means "pinnable"; both are
- * a quiet 12px `--soft-foreground` glyph that brightens to `--foreground` under the pointer —
- * never teal (#617: teal on every pin read as loud, not as pinned). The surface decides only when
- * the glyph is *visible* (a row reveals it on hover so it is not permanently busy — see the
- * width-priority rule in `task-quick-list.tsx`) by passing its own classes.
+ * a 12px glyph that is always visible, so the control can be found without a pointer over the
+ * row. The outline is a quiet `--soft-foreground` that brightens to `--foreground` under the
+ * pointer; the filled one is amber on every surface. Never teal (#617: teal on every pin read as
+ * loud, not as pinned). A surface passes classes for position and size only.
  *
  * `stopPropagation` because two of the three surfaces are row-click navigation targets: the
  * click belongs to the pin, not to "open the task".
@@ -46,7 +46,7 @@ export function PinToggle({
         onToggle(!pinned)
       }}
       className={cn(
-        'inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-soft-foreground transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+        'inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-soft-foreground transition-colors motion-reduce:transition-none hover:text-foreground data-[pinned=true]:text-semantic-amber focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
         className,
         'max-md:min-h-tap max-md:min-w-tap no-hover:min-h-tap no-hover:min-w-tap',
       )}

@@ -16,12 +16,14 @@ import { DiffStatLabel } from '@/components/diff-stat'
 import { useListView } from '@/components/list-view'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
-import { RunRowActions, RunRowSwipeFrame } from '@/components/run-row-actions'
+import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot, UnreadMark } from '@/components/run-row-actions'
 import { StatusDot } from '@/components/status-dot'
+import { Count } from '@/components/data-primitives'
 import { deriveAttention } from '@/lib/attention'
 import { useWebhooksAvailability } from '@/lib/capabilities'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { ELLIPSIS_HIDDEN_CLASS, useEllipsisHiddenChildren } from '@/lib/ellipsis-hidden'
+import { useAgeDropped } from '@/lib/use-age-dropped'
 import { useNoHover } from '@/lib/use-no-hover'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { isUnread } from '@/lib/read-state'
@@ -111,7 +113,7 @@ export function TaskQuickList({
   return (
     <div data-slot="quick-list">
       <div data-slot="quick-list-header" className="flex min-h-tap items-center gap-1.5 pr-[6px] pl-[10px] md:min-h-[26px]">
-        <h2 className="text-[13px] font-semibold text-foreground">Tasks</h2>
+        <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
         <span className="text-xs text-soft-foreground">{counts[view]}</span>
         <Link to="/" onClick={onNavigate} className="ml-auto flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
           All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
@@ -252,7 +254,9 @@ export function QuickListBuckets({
             {/* A sibling of the heading, so its accessible name stays `Finished 3`. */}
             {onSweep && sweepCounts ? <GroupSweepButton label={bucket.label} headingId={id} projectName={projectName} counts={sweepCounts} onSweep={onSweep} sweeping={sweeping} /> : null}
           </div>
-          <div id={`${id}-rows`} hidden={collapsed}>
+          {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
+              a row's hover deepens it. */}
+          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && 'rounded-[8px] bg-pending/[0.07] [&_[data-slot=task-row]:not([data-active]):hover]:bg-pending/[0.08]')}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
@@ -303,7 +307,7 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
 }) {
   const count = bucket.rows.length
   if (bucket.label === 'Archived') {
-    return <h2 id={id} className="min-w-0 flex-1 text-xs font-medium text-soft-foreground"><span className="px-[10px] pt-[2px] pb-[4px]">{bucket.label} {count}</span></h2>
+    return <h2 id={id} className="min-w-0 flex-1 text-[13px] font-semibold text-foreground"><span className="px-[10px] pt-[2px] pb-[4px]">{bucket.label} <Count value={count} variant="badge" /></span></h2>
   }
   const label = bucket.label
   const members = bucket.rows.map(row => row.run)
@@ -311,12 +315,13 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
   const unread = members.some(isUnread)
   const Disclosure = collapsed ? ChevronRightIcon : ChevronDownIcon
   return (
-    <h2 id={id} className={cn('min-w-0 text-xs font-medium text-soft-foreground', cut ? 'shrink-0' : 'flex-1')}>
+    // The Tasks table's group heading (`task-status-groups.tsx`): one type step for one idea.
+    <h2 id={id} className={cn('min-w-0 text-[13px] font-semibold text-foreground', cut ? 'shrink-0' : 'flex-1')}>
       <button type="button" data-slot="section-toggle" aria-expanded={!collapsed} aria-controls={`${id}-rows`}
         aria-label={`${label} ${count}`} onClick={() => onToggle(label)}
-        className={cn('flex min-h-[44px] items-center gap-1.5 rounded-[4px] px-[10px] text-left hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-link-foreground md:min-h-[26px] no-hover:min-h-[44px]', cut ? 'pr-[4px]' : 'w-full')}>
-        <Disclosure className="size-[12px] shrink-0" aria-hidden="true" />
-        <span>{label}</span>{cut ? null : <>{' '}<span className="font-normal tabular-nums">{count}</span></>}
+        className={cn('flex min-h-[44px] items-center gap-1.5 rounded-[4px] px-[10px] text-left hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-link-foreground md:min-h-[26px] no-hover:min-h-[44px]', cut ? 'pr-[4px]' : 'w-full')}>
+        <Disclosure className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span>{label}</span>{cut ? null : <>{' '}<Count value={count} variant="badge" /></>}
         {attention && (label === 'Needs you' || collapsed) ? <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} role="img" aria-label={attention.label} title={attention.label} /> : null}
         {collapsed && unread ? <span role="img" aria-label="unread" title="Unread tasks" className="size-[5px] shrink-0 rounded-full bg-foreground" /> : null}
       </button>
@@ -370,144 +375,19 @@ function useRowReferencesInert(): boolean {
   return noHover || !desktop
 }
 
-/** The width `el`'s content needs, however wide its box is. `scrollWidth` floors at `clientWidth`
- *  when the content fits, so a line measured in a wide box would "need" the whole box and drop its
- *  age on the first small shrink; a Range around the contents reports the real extent. jsdom has no
- *  Range rects: fall back to `scrollWidth`. */
-function contentWidth(el: HTMLElement): number {
-  const range = document.createRange()
-  range.selectNodeContents(el)
-  const width = range.getBoundingClientRect?.().width
-  // Reference fitting removes inline chips, but age remains lower priority than those chips.
-  // Use their preferred width so overflow cannot trick the age policy into restoring too early.
-  const referenceList = el.querySelector<HTMLElement>('[data-reference-width]')
-  const missingReferences = referenceList
-    ? Math.max(0, Number(referenceList.dataset.referenceWidth) - referenceList.getBoundingClientRect().width) : 0
-  return Math.ceil((width || el.scrollWidth) + missingReferences)
-}
-
-/** Whether the meta line should drop its age (#729): true while the line, WITH the age in place,
- *  is wider than its box. Deciding on "does it overflow right now" would flip every frame —
- *  dropping the age removes the overflow, which brings the age back — so the width the line needs
- *  is measured once per content `key`, with the age rendered, and every resize compares the box
- *  to that stored width. A key change (or the web fonts landing) while the age is off puts it back
- *  for one layout pass to re-measure; a layout effect runs before paint, so nothing shows. The
- *  effect depends on `key` and a re-measure tick only — never on the decision itself — so a flip
- *  cannot re-subscribe and re-trigger it. No ResizeObserver (jsdom): never drops. */
-function useAgeDropped(ref: React.RefObject<HTMLElement | null>, enabled: boolean, key: string): boolean {
-  const [dropped, setDropped] = React.useState(false)
-  const [tick, setTick] = React.useState(0)
-  const droppedRef = React.useRef(false)
-  const fontsHandled = React.useRef(false)
-  const needed = React.useRef<{ key: string; width: number } | null>(null)
-  const decide = React.useCallback((next: boolean) => {
-    droppedRef.current = next
-    setDropped(next)
-  }, [])
-  React.useLayoutEffect(() => {
-    const el = ref.current
-    if (!enabled || !el || typeof ResizeObserver === 'undefined') {
-      needed.current = null
-      decide(false)
-      return
-    }
-    let live = true
-    const check = () => {
-      if (!live) return
-      if (needed.current?.key !== key) {
-        // Stale or never measured, and the age is off: render it again; `tick` re-runs this effect.
-        if (droppedRef.current) {
-          decide(false)
-          setTick((n) => n + 1)
-          return
-        }
-        needed.current = { key, width: contentWidth(el) }
-      }
-      decide(needed.current.width > el.clientWidth)
-    }
-    check()
-    const observer = new ResizeObserver(check)
-    observer.observe(el)
-    // A reference chip can change width with the same identity — its status glyph lands after
-    // `useReferenceStatus` hydrates, a conflict turns it semibold — and neither moves the box
-    // or the key. Watch every child but the age; a width that differs from the last one seen
-    // (seeded when the child is bound) invalidates the stored measurement. The age is never
-    // watched, so taking it off cannot re-trigger this.
-    const seen = new WeakMap<Element, number>()
-    const children = new ResizeObserver((entries) => {
-      let changed = false
-      for (const entry of entries ?? []) {
-        // The border box, the same convention `bind` seeds with.
-        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width
-        const previous = seen.get(entry.target)
-        seen.set(entry.target, width)
-        if (previous !== undefined && previous !== width) changed = true
-      }
-      if (!changed || !live) return
-      needed.current = null
-      check()
-    })
-    // The age and the separators are ours to toggle; everything else is content. A chip can be
-    // REPLACED, not just resized — `ReferenceChip` returns a bare anchor while idle and a hover-card
-    // subtree once its status request starts, after this effect ran — so the children are bound
-    // again whenever the line's own children change, and a node we have not seen is a change.
-    const bound = new Set<Element>()
-    const bind = (): boolean => {
-      let fresh = false
-      for (const child of [...el.children, ...el.querySelectorAll('[data-slot="reference-list"] [data-slot="pr-chip"], [data-slot="reference-list"] [data-slot="issue-chip"]')]) {
-        const { slot } = (child as HTMLElement).dataset
-        if (slot === 'task-row-age' || child.getAttribute('aria-hidden') === 'true') continue
-        if (bound.has(child)) continue
-        bound.add(child)
-        // Seeded now, so the first report is compared against what the measure saw: a status that
-        // hydrates between the measure and the observer's first delivery is a change, not a baseline.
-        seen.set(child, child.getBoundingClientRect().width)
-        children.observe(child)
-        fresh = true
-      }
-      return fresh
-    }
-    bind()
-    const mutations = typeof MutationObserver === 'undefined'
-      ? null
-      : new MutationObserver(() => {
-          if (!bind() || !live) return
-          needed.current = null
-          check()
-        })
-    mutations?.observe(el, { childList: true, subtree: true })
-    // Web fonts change widths without resizing anything. Once per row, and only if they have not
-    // landed: a resolved `ready` would otherwise re-fire on every effect run and re-measure
-    // forever. A callback from a torn-down run does nothing (`live`); the current run's takes over.
-    if (document.fonts && document.fonts.status !== 'loaded' && !fontsHandled.current) {
-      void document.fonts.ready.then(() => {
-        fontsHandled.current = true
-        if (!live) return
-        needed.current = null
-        check()
-      })
-    }
-    return () => {
-      live = false
-      observer.disconnect()
-      children.disconnect()
-      mutations?.disconnect()
-    }
-  }, [ref, enabled, key, tick, decide])
-  return enabled && dropped
-}
-
 function MetaSeparator() {
   return <span aria-hidden="true">{' · '}</span>
 }
 
 /**
- * One run — two fixed lines (#617), so every row is the same height whatever its title length
- * or reference count:
+ * One run — a title of one or two lines, then one meta line:
  *
- *   [dot slot] [title ........................ diff] [trailing slot]
- *              [title, second line .................] [           ]
- *              [state word · references · age      ]
+ *   [dot slot] [title ........................ diff] [unread]
+ *              [title, second line .................]
+ *              [state word · references · age] [+N] [pin][archive]
+ *
+ * On a device that cannot hover, and in the mobile shell, the action group gives way to a 44px
+ * slot at the row's end that holds the unread mark and the pin; archive is a swipe there.
  *
  * The whole row opens `/tasks/:id` — empty space and the status dot included — but a click that
  * lands on any nested anchor or button (a reference, the title's real `<Link>`, the pin) belongs
@@ -619,7 +499,10 @@ function RunRow({
         <span data-slot="task-row-dot" className="flex h-[19px] w-[12px] shrink-0 items-center justify-center">
           <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {/* On the title line, out of flow, so the action group below ends at the same x on a
+              read and an unread row. The title link steps aside for it. */}
+          {unread && !inertReferences ? <UnreadMark className="absolute top-[6.5px] right-0" /> : null}
           <RunRowTitleLink
             run={run}
             to={to}
@@ -627,33 +510,71 @@ function RunRow({
             displayTitle={displayTitle}
             isActive={isActive}
             unread={unread}
+            unreadInset={unread && !inertReferences}
             swipeable={swipeable}
             onNavigate={onNavigate}
           />
-          <RunRowMetaLine
-            run={run}
-            meta={meta}
-            title={title}
-            scope={scope}
-            isActive={isActive}
-            inertReferences={inertReferences}
-            overflowContainer={overflowContainer}
-            webhooks={webhooks}
-          />
+          {/* Line 2: the meta line, then what trails it. Where a pointer can hover that is the
+              reference overflow and the action group; elsewhere both sit in the row's 44px slot. */}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <RunRowMetaLine
+              run={run}
+              meta={meta}
+              title={title}
+              scope={scope}
+              isActive={isActive}
+              inertReferences={inertReferences}
+              overflowContainer={overflowContainer}
+              webhooks={webhooks}
+            />
+            <RunRowLineEnd run={run} title={title} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+          </div>
         </div>
-        {meta.references.length ? <span ref={setOverflowContainer} data-slot="protected-reference-overflow"
-          className={cn('shrink-0 self-end empty:hidden', inertReferences && '-my-1.5 self-center')} /> : null}
         {run.delegation?.role === 'worker' ? <span className="sr-only">Worker · {runStatusPresentation(run, attention).label}</span> : null}
-        <RunRowActions
-          run={run}
-          title={title}
-          unread={unread}
-          inertReferences={inertReferences}
-          onTogglePin={onTogglePin}
-          onArchiveRun={onArchiveRun}
-        />
+        <RunRowEnd run={run} unread={unread} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} />
       </div>
     </RunRowSwipeFrame>
+  )
+}
+
+/** What ends the meta line where a pointer can hover: the reference overflow, then the actions. */
+function RunRowLineEnd({ run, title, inertReferences, overflowRef, onTogglePin, onArchiveRun }: {
+  run: RunSummary
+  title: string
+  inertReferences: boolean
+  /** Present when the row has references: binds the overflow slot. */
+  overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
+  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
+  onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
+}) {
+  if (inertReferences) return null
+  return (
+    <>
+      {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="shrink-0 empty:hidden" /> : null}
+      <RunRowActions run={run} title={title} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+    </>
+  )
+}
+
+/**
+ * What ends the row beside the title column on a device that cannot hover, and in the mobile
+ * shell: the reference overflow and the 44px slot that holds the unread mark and the pin. Where
+ * a pointer can hover, nothing: the column holds the unread mark and the action group itself.
+ */
+function RunRowEnd({ run, unread, inertReferences, overflowRef, onTogglePin }: {
+  run: RunSummary
+  unread: boolean
+  inertReferences: boolean
+  /** Present when the row has references: binds the overflow slot of the mobile layout. */
+  overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
+  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
+}) {
+  if (!inertReferences) return null
+  return (
+    <>
+      {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="-my-1.5 shrink-0 self-center empty:hidden" /> : null}
+      <RunRowTouchSlot run={run} unread={unread} onTogglePin={onTogglePin} />
+    </>
   )
 }
 
@@ -665,6 +586,7 @@ function RunRowTitleLink({
   displayTitle,
   isActive,
   unread,
+  unreadInset = false,
   swipeable,
   onNavigate,
 }: {
@@ -676,6 +598,8 @@ function RunRowTitleLink({
   displayTitle: string
   isActive: boolean
   unread: boolean
+  /** Leave room at the line's end for the unread mark the column paints there. */
+  unreadInset?: boolean
   swipeable: boolean
   onNavigate: (() => void) | undefined
 }) {
@@ -689,7 +613,7 @@ function RunRowTitleLink({
       aria-current={isActive ? 'page' : undefined}
       // A mouse drag on a swipeable row is the swipe, not a native link drag.
       draggable={swipeable ? false : undefined}
-      className="flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
+      className={cn('flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground', unreadInset && 'pr-3.5')}
     >
       <span
         data-slot="task-row-title"
@@ -705,7 +629,7 @@ function RunRowTitleLink({
       >
         {displayTitle}
       </span>
-      {/* The diff numbers, once a turn has produced any (R2 #389). Nothing before that — a
+      {/* The diff numbers, once a turn has changed a line (R2 #389). Nothing before that — a
           sidebar row has no column to hold an em dash open for.
 
           Droppable metadata, per the width-priority rule: `+59514 −12160` is ~82px, which the
@@ -715,7 +639,7 @@ function RunRowTitleLink({
           23rem is not the width at which the pair merely *fits* — it is the width at which it
           fits AND the name keeps the length it has in the default column. It was derived when
           that default was 232px (#788) and has not been re-derived for 264px. */}
-      {run.diffStat ? (
+      {run.diffStat && run.diffStat.adds + run.diffStat.dels > 0 ? (
         <DiffStatLabel
           stat={run.diffStat}
           className="hidden shrink-0 text-[12px] leading-[19px] @min-[23rem]/sidebar:inline"
@@ -776,7 +700,7 @@ function RunRowMetaLine({
       ref={metaRef}
       data-slot="task-row-meta"
       className={cn(
-        'h-[16px] min-w-0 truncate text-xs leading-[1.4] font-normal text-soft-foreground',
+        'h-[16px] min-w-0 flex-1 truncate text-xs leading-[1.4] font-normal text-soft-foreground',
         ELLIPSIS_HIDDEN_CLASS,
         // On the selected fill `--soft-foreground` is 4.45:1 (dark) / 4.25:1 (light), under
         // the 4.5:1 an 11.5px line needs; it steps up one ink, as the title steps to
