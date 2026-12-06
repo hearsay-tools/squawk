@@ -170,6 +170,13 @@ const path = (id: string, tab = '') => `/p/${project}/tasks/${id}${tab ? `/${tab
 const questionTab = (id: string) => `[data-slot="run-tabs"] a[href="${path(id, 'question')}"]`
 
 /** Open a task with the side-pane switch set first: `off` (the default), or `on`. */
+/** On a phone Session's question starts folded, so the transcript keeps the screen: tap it open. */
+function unfoldPinned() {
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'true'`)
+  browser.click('[data-slot="ask-folded-row"]')
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)})?.dataset.folded === 'false'`)
+}
+
 function open(id: string, width: number, height: number, pane: 'on' | 'off' = 'off', tab = '') {
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${path(id)}`)
@@ -426,7 +433,7 @@ describe('the Question tab', () => {
     // Back on Session, Context opens the same Question view under the header.
     browser.click(`[data-slot="run-tabs"] a[href="${path(WAITING)}"]`)
     pathname(path(WAITING))
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
+    unfoldPinned()
     expect(browser.text(`${PINNED} [data-slot="ask-show-context"]`)).toBe('Context')
     browser.click(`${PINNED} [data-slot="ask-show-context"]`)
     pathname(path(WAITING, 'question'))
@@ -439,6 +446,11 @@ describe('the Question tab', () => {
     // scroll on its own, and at the end of the scroll the whole card, its last option and its
     // footer are in view, the last option above the footer.
     expect(view.context?.scrolls).toBe(false)
+    // Below 768 px the question's tag sits above its heading, so the heading keeps the full width.
+    expect(browser.evaluate(`(() => { const start = document.querySelector('${VIEW} [data-slot="ask-step-start"]');
+      const [tag, heading] = start.children; return { stacked: tag.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
+        startsTheRow: Math.round(heading.getBoundingClientRect().left) === Math.round(start.getBoundingClientRect().left) } })()`))
+      .toEqual({ stacked: true, startsTheRow: true })
     expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
       const footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
       const last = [...view.querySelectorAll('[data-slot="ask-options"] > *')].at(-1).getBoundingClientRect();
@@ -505,6 +517,7 @@ describe('the Question tab', () => {
 
   it('shows the new step after Next at 390 px: Session\'s pinned card opens the next question at its first line', () => {
     open(STEPPED, 390, 844, 'off')
+    unfoldPinned()
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-step-start"]') !== null`)
     // The reader scrolls the first question's options to their end inside the pinned card.
     expect(browser.evaluate(`(() => { const body = document.querySelector('${PINNED} [data-slot="ask-body"]'); body.scrollTop = body.scrollHeight; return body.scrollTop > 0 })()`)).toBe(true)
@@ -531,6 +544,7 @@ describe('the Question tab', () => {
     shootBothThemes('question-routed-1440')
     // Phone width: pinned card keeps one-row compact header with Supervisor notified pill visible.
     open(WORKER, 390, 844, 'off')
+    unfoldPinned()
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-supervisor-notified"]') !== null`)
     expect(browser.text(`${PINNED} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
     shootBothThemes('question-supervised-390')

@@ -50,7 +50,7 @@
   [data-slot='question-view-context'] {
     flex: none;
     overflow: visible;
-    padding-block-end: 0.75rem;
+    padding-block: 0.5rem;
     mask-image: none;
   }
 
@@ -60,8 +60,25 @@
     overflow: visible;
   }
 
+  /* Tighter rows, so a four-option question with context and its footer fit one 390 × 844 screen
+   * at the top of the page (Rubric v3 round 6). Options keep their 44 px touch height. */
   [data-slot='question-view-card'] [data-slot='ask-body'] {
     overflow: visible;
+    gap: 0.5rem;
+    padding-block: 0.5rem;
+  }
+
+  [data-slot='question-view-card'] [data-slot='ask-options'] {
+    gap: 0.25rem;
+  }
+
+  [data-slot='question-view-card'] [data-slot='ask-options'] > button {
+    padding-block: 0.25rem;
+  }
+
+  [data-slot='question-view-card'] [data-slot='ask-footer'] {
+    gap: 0.25rem;
+    padding-block: 0.375rem;
   }
 
   @container question-card-dock (max-width: 359px) {

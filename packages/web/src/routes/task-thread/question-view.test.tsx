@@ -211,7 +211,14 @@ describe('Question view card on a phone', () => {
     for (const card of ["[data-slot='question-view-card']", "[data-slot='question-view-card'][data-has-context='true']"]) {
       expect(phoneRule(card)).toEqual({ 'max-block-size': 'none', overflow: 'visible' })
     }
-    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-body']")).toEqual({ overflow: 'visible' })
+    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-body']")).toMatchObject({ overflow: 'visible' })
+  })
+
+  it('tightens the card rows so a four-option question and its footer fit 390 × 844, and keeps the option touch height', () => {
+    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-body']")).toMatchObject({ gap: '0.5rem', 'padding-block': '0.5rem' })
+    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-options']")).toEqual({ gap: '0.25rem' })
+    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-options'] > button")).toEqual({ 'padding-block': '0.25rem' })
+    expect(phoneRule("[data-slot='question-view-card'] [data-slot='ask-footer']")).toEqual({ gap: '0.25rem', 'padding-block': '0.375rem' })
   })
 
   it('pins nothing over the options: the footer follows them at the end of the card', () => {
