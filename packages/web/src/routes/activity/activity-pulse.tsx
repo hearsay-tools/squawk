@@ -32,9 +32,9 @@ function Count({ value, bump, className }: { value: number; bump: number | undef
   )
 }
 
-function Cell({ chip, icon, count, label, sub, bump, quiet }: { chip: string; icon: ReactNode; count: number; label: string; sub: string | undefined; bump: number | undefined; quiet: boolean }) {
+function Cell({ chip, icon, count, label, sub, bump, quiet, className }: { chip: string; icon: ReactNode; count: number; label: string; sub: string | undefined; bump: number | undefined; quiet: boolean; className?: string }) {
   return (
-    <li data-slot="activity-chip" data-chip={chip} className="flex min-w-0 flex-col justify-start px-4 py-3 md:min-w-[9.5rem] md:px-5">
+    <li data-slot="activity-chip" data-chip={chip} className={cn('flex min-w-0 flex-col justify-start px-3 py-2 md:min-w-[9.5rem] md:px-5 md:py-3', className)}>
       <span className="flex items-center gap-2 text-[26px] leading-tight">
         <span className="inline-flex size-[12px] items-center justify-center">{icon}</span>
         <Count value={count} bump={bump} className={cn(quiet && 'text-muted-foreground')} />
@@ -47,15 +47,19 @@ function Cell({ chip, icon, count, label, sub, bump, quiet }: { chip: string; ic
 
 const EMPTY_RATE: readonly number[] = Array.from({ length: 30 }, () => 0)
 
-/** One bar for each of the last 30 seconds, as high as the tool calls every agent started in it. */
+/**
+ * One bar for each of the last 30 seconds, as high as the tool calls every agent started in it.
+ * Below `md` the bars take a row of their own under the counts; with no call they collapse to
+ * zero height there, so only the caption line shows.
+ */
 function PulseBars({ rate: counted }: { rate: readonly number[] }) {
   // A view with no task has no buckets: the window is still 30 seconds, all empty.
   const rate = counted.length > 0 ? counted : EMPTY_RATE
   const calls = rate.reduce((sum, n) => sum + n, 0)
   const peak = Math.max(4, ...rate)
   return (
-    <li data-slot="activity-pulse-bars" aria-live="off" className="col-span-full flex min-w-0 flex-col justify-center gap-1 px-4 py-3 md:col-span-1 md:px-5">
-      <span role="img" aria-label={`${calls} tool ${plural(calls, 'call', 'calls')} by all agents in the last ${rate.length} s`} className="flex h-9 items-end gap-[3px]">
+    <li data-slot="activity-pulse-bars" aria-live="off" className={cn('col-span-full flex min-w-0 flex-col justify-center gap-1 border-t border-border px-3 py-2 md:col-span-1 md:border-t-0 md:px-5 md:py-3', calls === 0 && 'max-md:gap-0')}>
+      <span role="img" aria-label={`${calls} tool ${plural(calls, 'call', 'calls')} by all agents in the last ${rate.length} s`} className={cn('flex h-9 items-end gap-[3px]', calls === 0 && 'max-md:h-0 max-md:overflow-hidden')}>
         {rate.map((n, second) => (
           <i
             key={second}
@@ -85,7 +89,7 @@ export interface ActivityPulseProps {
 function PulseFacts({ openRequests, inReview, tasksTo, bumps }: Required<Pick<ActivityPulseProps, 'openRequests' | 'inReview' | 'tasksTo' | 'bumps'>>) {
   if (openRequests === 0 && inReview === 0) return null
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-1.5 text-xs text-muted-foreground md:px-5">
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-3 py-1.5 text-xs text-muted-foreground md:px-5">
       {openRequests > 0 ? (
         <li data-slot="activity-chip" data-chip="Open requests" className="inline-flex items-center gap-[7px]">
           <MessageSquareIcon aria-hidden="true" className="size-3.5 text-message-peer-accent" />
@@ -153,6 +157,7 @@ export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {
           sub={lines > 0 ? `on ${lines} ${plural(lines, 'line', 'lines')} of work` : undefined}
           bump={bumps.activeWorkers?.key ?? bumps.working?.key}
           quiet={flow.agents === 0}
+          className="max-md:border-e-0"
         />
         <PulseBars rate={flow.rate} />
       </ul>

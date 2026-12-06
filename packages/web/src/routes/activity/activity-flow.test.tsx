@@ -169,4 +169,23 @@ describe('Activity sections', () => {
     render(<MemoryRouter><ActivityPulse flow={buildFlow([project()])} openRequests={0} inReview={1} tasksTo="/" /></MemoryRouter>)
     expect(within(slot('activity-pulse-bars')).getByRole('img').getAttribute('aria-label')).toBe('0 tool calls by all agents in the last 30 s')
   })
+
+  it('collapses an empty bar chart to its caption on a narrow screen and keeps it on a wide one', () => {
+    render(<MemoryRouter><ActivityPulse flow={buildFlow([project()])} openRequests={0} inReview={1} tasksTo="/" /></MemoryRouter>)
+    const bars = within(slot('activity-pulse-bars')).getByRole('img')
+    expect(bars.classList.contains('max-md:h-0')).toBe(true)
+    expect(bars.classList.contains('h-9')).toBe(true)
+  })
+
+  it('keeps the bar chart on a narrow screen while agents call tools', () => {
+    renderView()
+    expect(within(slot('activity-pulse-bars')).getByRole('img').classList.contains('max-md:h-0')).toBe(false)
+  })
+
+  it('separates the bar row from the counts with a top border, not a column divider, below md', () => {
+    render(<MemoryRouter><ActivityPulse flow={buildFlow([project()])} openRequests={0} inReview={1} tasksTo="/" /></MemoryRouter>)
+    expect(slot('activity-pulse-bars').className).toMatch(/(^| )border-t( |$)/)
+    expect(slot('activity-pulse-bars').className).toContain('md:border-t-0')
+    expect(document.querySelector('[data-chip="Agents working"]')?.classList.contains('max-md:border-e-0')).toBe(true)
+  })
 })
