@@ -93,10 +93,8 @@
 [data-route='new'] [data-slot='mode-seg'] button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 [data-route='new'] [data-slot='source-pill'] { border-color: var(--border); }
 [data-route='new'] [data-slot='execution-options'] summary { column-gap: 10px; }
-/* The summary starts under the title text: the 18px icon plus the column gap. */
-[data-route='new'] [data-slot='execution-summary'] { padding-inline-start: 28px; }
-.new-task-settings-chevron { margin-inline-start: auto; }
-[data-slot='execution-options'][open] .new-task-settings-chevron { transform: rotate(180deg); }
+/* The summary starts under the title text: the 14px fold chevron, the 18px icon and two column gaps. */
+[data-route='new'] [data-slot='execution-summary'] { padding-inline-start: 52px; }
 [data-route='new'] [data-slot='execution-options'] summary > span:first-of-type { font-weight: 600; }
 .new-task-settings-body { padding-inline: 16px; padding-block-end: 8px; }
 .new-task-settings-description { display: none; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }

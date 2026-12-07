@@ -1,8 +1,8 @@
 import * as React from 'react'
 
 import { Count } from '@/components/data-primitives'
-import { ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
 import { StatusDot } from '@/components/status-dot'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import type { AttentionTone } from '@/lib/attention'
 import type { BucketLabel } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
@@ -107,22 +107,19 @@ export function TaskSectionHeading({
   if (!toggle) {
     return <h2 id={id} className={cn('flex min-w-0 items-center gap-2 text-[13px] font-semibold', className)}>{content}</h2>
   }
-  const Disclosure = toggle.collapsed ? ChevronRightIcon : ChevronDownIcon
   return (
     <h2 id={id} className={cn('min-w-0 text-[13px] font-semibold', className)}>
-      <button
-        type="button"
+      <DisclosureButton
         data-slot={toggle.slot}
-        aria-expanded={!toggle.collapsed}
-        aria-controls={toggle.controls}
+        open={!toggle.collapsed}
+        controls={toggle.controls}
         // `Finished 3`, plus the facts only the marks carry. The name replaces the marks' own names.
         aria-label={`${label} ${count}${failed ? ', contains failed tasks' : ''}${unread ? ', unread tasks' : ''}`}
         onClick={toggle.onToggle}
-        className={cn('flex w-full items-center gap-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-link-foreground', toggle.className)}
+        className={cn('w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-link-foreground', toggle.className)}
       >
-        <Disclosure className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         {content}
-      </button>
+      </DisclosureButton>
     </h2>
   )
 }

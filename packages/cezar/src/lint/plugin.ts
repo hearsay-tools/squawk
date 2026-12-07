@@ -22,6 +22,7 @@ import { mockScenarioBoundary } from './mock-scenario-boundary.ts';
 import { nativeMockSource } from './native-mock-source.ts';
 import { pageShellOverride } from './page-shell-override.ts';
 import { buttonSizeOverride } from './button-size-override.ts';
+import { disclosureChevron } from './disclosure-chevron.ts';
 import { touchTargetSpacing } from './touch-target-spacing.ts';
 import { useDataPrimitives } from './use-data-primitives.ts';
 import { rawQuerySetter } from './raw-query-setter.ts';
@@ -52,7 +53,7 @@ import { kebabFilenames } from './kebab-filenames.ts';
 /** The rules that visit oxlint's syntax tree (hearsay-tools/squawk#3774). */
 export const AST_RULES: AstRule[] = [
   fileLength, kebabFilenames, probeReleasePort, productEnvRead, homeBoundary, testHomeWrite, card2Contrast, contractRootImport,
-  designGuardian, layerImport, mockLifecycleBoundary, mockScenarioBoundary, nativeMockSource, pageShellOverride, buttonSizeOverride, touchTargetSpacing, useDataPrimitives,
+  designGuardian, layerImport, mockLifecycleBoundary, mockScenarioBoundary, nativeMockSource, pageShellOverride, buttonSizeOverride, disclosureChevron, touchTargetSpacing, useDataPrimitives,
   parityRunnerSubset, rawQuerySetter, regexModuleSyntax, runFactReader, runHistoryReader, runnerFactCombination,
   runnerIdBranch, runnerRosterLiteral, undocumentedEnvName,
   childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, bundledFeatureImport, launchReadOutsideResolver,

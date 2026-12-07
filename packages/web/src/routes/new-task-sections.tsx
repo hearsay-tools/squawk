@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
+import { CpuIcon, GaugeIcon, SlidersHorizontalIcon, TerminalIcon } from '@/components/design-icons'
 import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -13,6 +13,7 @@ import type { RepoResponse } from '@open-mercato/cezar-api-client'
 import { CompletionControls } from '@/components/completion-controls'
 import { TaskAccessControls } from '@/components/task-access-controls'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toaster'
 import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
@@ -235,17 +236,16 @@ export function ExecutionSettings({
   // viewport switch. Only a change away from the rendered state is the reader's choice.
   return (
     <details data-slot="execution-options" open={open} onToggle={(event) => { if (event.currentTarget.open !== open) setExpanded(event.currentTarget.open) }} className="group rounded-xl border border-border bg-card xl:self-start">
-      <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs text-muted-foreground pointer-hover:bg-muted/50 active:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground [&::-webkit-details-marker]:hidden">
+      <DisclosureSummary className="min-h-[44px] flex-wrap gap-y-1 px-3 py-2 text-xs text-muted-foreground pointer-hover:bg-muted/50 active:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground">
         <SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />
         <span className="font-medium text-foreground">Execution settings</span>
-        <span data-slot="execution-summary" className="order-last min-w-0 basis-full truncate pl-[26px]">
+        <span data-slot="execution-summary" className="order-last min-w-0 basis-full truncate pl-12">
           {runnerDisplayName(registered, displayRunner)}
           {' · '}{engine.models.find((item) => item.id === engine.model)?.label ?? RUNNER_DEFAULT_LABEL}
           {hasGit && !runMode.worktree ? ' · no worktree' : ''}
           {runMode.autonomous ? ' · autonomous' : ''}
         </span>
-        <ChevronDownIcon aria-hidden="true" className="new-task-settings-chevron size-4 shrink-0" />
-      </summary>
+      </DisclosureSummary>
       <div className="new-task-settings-body">
         <p className="new-task-settings-description">Control this run and what happens after Done.</p>
         <div role="group" aria-label="Run settings" className="new-task-run-settings">
