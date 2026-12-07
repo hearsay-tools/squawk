@@ -170,7 +170,7 @@ describe('worker message body replay and live updates', () => {
     const note = { type: 'note', message: 'Independent work.' }
     render(transcript([delivered, answered, response, note]))
     const rows = [...document.querySelectorAll<HTMLElement>('[data-slot="thread-row"]')]
-    expect(rows.map(row => [row.querySelector('[data-slot="worker-conversation-card"]')?.dataset.kind ?? 'other', row.hasAttribute('data-tight')]))
+    expect(rows.map(row => [row.querySelector<HTMLElement>('[data-slot="worker-conversation-card"]')?.dataset.kind ?? 'other', row.hasAttribute('data-tight')]))
       .toEqual([['request', true], ['reply', false], ['other', false]])
   })
 
