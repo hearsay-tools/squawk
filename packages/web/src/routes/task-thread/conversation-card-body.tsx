@@ -96,13 +96,18 @@ export function ConversationCardBody({ batch, runId, heading, explanations, task
   )
 }
 
-/** What happened to the message, in plain words and in order: sent, delivery, outcome. */
-function ConversationHistoryLine({ message, runId }: { message: ThreadConversationMessage; runId: string }) {
+/**
+ * What happened to the message, in plain words and in order: sent, delivery, outcome. Under a
+ * recipient of a request to several tasks it starts at the delivery, because the send time
+ * stands beside the recipient's name, and it takes a line of its own.
+ */
+function ConversationHistoryLine({ message, runId, recipient = false }: { message: ThreadConversationMessage; runId: string; recipient?: boolean }) {
   const { targets } = useContext(ConversationNavigation)
   const request = message.requestId ? targets.get(message.requestId)?.message : undefined
-  const parts = conversationHistory(message, conversationDirection(message, runId), request?.createdAt ?? request?.recordedAt)
+  const history = conversationHistory(message, conversationDirection(message, runId), request?.createdAt ?? request?.recordedAt)
+  const parts = recipient ? history.slice(1) : history
   return (
-    <p data-slot="conversation-history" className="min-w-0 flex-auto py-1 leading-relaxed [overflow-wrap:anywhere]">
+    <p data-slot="conversation-history" className={cn('min-w-0 leading-relaxed [overflow-wrap:anywhere]', recipient ? 'basis-full pb-1 @max-[560px]:order-2' : 'flex-auto py-1')}>
       {parts.map((part, index) => (
         <span key={index}>
           {index > 0 ? ' · ' : null}
@@ -114,7 +119,7 @@ function ConversationHistoryLine({ message, runId }: { message: ThreadConversati
   )
 }
 
-/** The recipients of one request sent to several tasks, each with its own outcome and delivery. */
+/** The recipients of one request sent to several tasks, each with its own outcome, send time and history. */
 function BatchRecipients({ messages, peer, runId, taskTitles }: {
   messages: readonly ThreadConversationMessage[]
   peer: boolean
@@ -124,13 +129,20 @@ function BatchRecipients({ messages, peer, runId, taskTitles }: {
   return (
     <ul data-slot="conversation-recipients" className="grid min-w-0 gap-0.5 px-4 pb-1.5 text-xs text-muted-foreground">
       {messages.map((message) => (
+        // On a narrow row the name, the status and the time keep one line; the link to the reply
+        // and the history each take the next line.
         <li key={message.id} className="flex min-w-0 flex-wrap items-center gap-x-3">
-          <Counterpart id={message.recipientRunId} peer={peer} taskTitles={taskTitles}>
-            {view => <CounterpartLink view={view} to={`/tasks/${message.recipientRunId}`} />}
-          </Counterpart>
+          <span className="flex min-w-0 @max-[560px]:flex-1">
+            <Counterpart id={message.recipientRunId} peer={peer} taskTitles={taskTitles}>
+              {view => <CounterpartLink view={view} to={`/tasks/${message.recipientRunId}`} />}
+            </Counterpart>
+          </span>
           <ConversationStatus status={conversationStatusView(message)} />
-          <ConversationReference message={message} runId={runId} taskTitles={taskTitles} />
+          <span className="flex min-w-0 empty:hidden @max-[560px]:order-1 @max-[560px]:basis-full">
+            <ConversationReference message={message} runId={runId} taskTitles={taskTitles} />
+          </span>
           <SentTime at={message.createdAt ?? message.recordedAt} className="ml-auto" />
+          <ConversationHistoryLine message={message} runId={runId} recipient />
         </li>
       ))}
     </ul>

@@ -156,4 +156,17 @@ describe('the one-line row (hearsay-tools/squawk#5093)', () => {
     unfold()
     expect([...slot('conversation-recipients')!.querySelectorAll('[data-slot="conversation-outcome"]')].map(el => el.textContent)).toEqual(['Replied', 'Pending'])
   })
+
+  it('tells the history of each recipient of a request to several recipients', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    const pending = message({ id: 'event-2', messageId: 'message-2', recipientRunId: 'other', createdAt: at, deliveredAt: at, deadline: '2026-10-30T12:10:00.000Z', outcome: { status: 'pending' } })
+    show([message({ createdAt: at, deliveredAt: at, outcome: { status: 'replied', observedAt: '2026-10-30T12:01:00.000Z' } }), pending])
+    unfold()
+    const histories = [...slot('conversation-recipients')!.querySelectorAll('li > [data-slot="conversation-history"]')].map(el => el.textContent)
+    expect(histories).toHaveLength(2)
+    // The send time stays beside the recipient, so the history starts at the delivery.
+    expect(histories[0]).toMatch(/^delivered \d\d:\d\d · replied \d\d:\d\d, after 1m 00s$/)
+    expect(histories[1]).toMatch(/^delivered \d\d:\d\d · waiting for a reply, deadline \d\d:\d\d$/)
+    expect(slot('conversation-recipients')!.querySelectorAll('time')).toHaveLength(2)
+  })
 })
