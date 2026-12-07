@@ -113,6 +113,8 @@ const SURFACES = [
   'surface-muted',
   'sidebar-row-hover',
   'sidebar-row-selected',
+  'sidebar-row-hover-pending',
+  'sidebar-row-selected-pending',
 ] as const
 
 const AA_TEXT_TOKENS = [
