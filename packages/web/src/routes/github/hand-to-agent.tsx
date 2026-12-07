@@ -12,7 +12,7 @@ import { useRunnerSkills, queryKeys, useUiState } from '@/api/queries'
 import type { GithubItem, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { EnginePills, engineRunBody, useResolvedEngine, type EnginePick, type ResolvedEngine } from '@/components/engine-pills'
-import { PickerPill, chipClass } from '@/components/picker-pill'
+import { PickerPill, chipClass, usePickerPopover } from '@/components/picker-pill'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -378,19 +378,12 @@ function WorkflowPicker({
   value: string | null
   onChange: (workflow: string | null) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
+  const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
   const listRef = useRef<HTMLDivElement>(null)
   // #484: rank matches in JS rather than trusting cmdk's built-in score-sort.
   const matched = searchWorkflows(workflows, search)
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setSearch('')
-      }}
-    >
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -508,8 +501,7 @@ function SkillsPicker({
   selected: readonly PickedSkill[]
   onToggle: (skill: PickedSkill) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
+  const { open, search, setSearch, onOpenChange } = usePickerPopover()
   const [preview, setPreview] = useState<RunnerSkill | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const { mostUsed, project, global, ranked } = searchSkillsForDisplay(skills, search, skillUsage)
@@ -554,13 +546,7 @@ function SkillsPicker({
   return (
     <>
       <SkillPreviewDialog skill={preview} onClose={() => setPreview(null)} />
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setSearch('')
-        }}
-      >
+      <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger asChild>
           <button
             type="button"

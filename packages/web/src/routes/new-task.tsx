@@ -13,7 +13,7 @@ import { useRunners } from '@/api/runners'
 import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
 import { FormPage } from '@/components/page-shell'
-import { chevron, chipClass } from '@/components/picker-pill'
+import { chevron, chipClass, usePickerPopover } from '@/components/picker-pill'
 import { PromptTemplateMenu } from '@/components/prompt-template-menu'
 import { SkillPreviewDialog } from '@/components/skill-detail'
 import {
@@ -494,20 +494,13 @@ function ProjectPill({
   projectId: string
   onPick: (projectId: string) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
+  const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
   const { order } = useProjectOrder()
   const selected = projects.find((project) => project.id === projectId)
   const matched = matchProjects(orderProjects(projects, order), search)
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setSearch('')
-      }}
-    >
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -809,8 +802,7 @@ function SourcePill({
   workflows: readonly WorkflowDef[]
   onPick: (source: TaskSource | null) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
+  const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
   const [preview, setPreview] = useState<RunnerSkill | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const { mostUsed, project, global, ranked } = searchSkillsForDisplay(skills, search, skillUsage)
@@ -875,13 +867,7 @@ function SourcePill({
   return (
     <>
       <SkillPreviewDialog skill={preview} onClose={() => setPreview(null)} />
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setSearch('')
-        }}
-      >
+      <Popover open={open} onOpenChange={onOpenChange}>
         <span className="inline-flex items-center">
           <PopoverTrigger asChild>{trigger}</PopoverTrigger>
           {source?.source === 'skill' && unchecked ? <span role="status">Unchecked</span> : null}

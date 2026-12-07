@@ -30,6 +30,18 @@ export const chevron = (
   <ChevronDownIcon aria-hidden="true" className="size-2.5 shrink-0 text-supporting-foreground" />
 )
 
+/** The state of a searchable picker popover: open, the search text, and an `onOpenChange`
+ *  that clears the search when the popover closes. */
+export function usePickerPopover() {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const onOpenChange = (next: boolean) => {
+    setOpen(next)
+    if (!next) setSearch('')
+  }
+  return { open, setOpen, search, setSearch, onOpenChange }
+}
+
 interface GroupMember {
   pill: HTMLElement
   box: HTMLElement
