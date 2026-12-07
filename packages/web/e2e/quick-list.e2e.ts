@@ -436,9 +436,10 @@ describe('tasks table overview', () => {
   })
 
   it('is the home: the table renders every active fixture run with its status', () => {
-    const rows = browser.waitForValue<Array<{ id: string; status: string }>>(`[...document.querySelectorAll('${TABLE_ROW}')].map((tr) => ({
+    const rows = browser.waitForValue<Array<{ id: string; status: string; unread: boolean }>>(`[...document.querySelectorAll('${TABLE_ROW}')].map((tr) => ({
       id: tr.dataset.runId,
       status: tr.querySelector('[data-slot="pill"]').textContent,
+      unread: tr.querySelector('[data-slot="unread-marker"]') !== null,
     }))`, value => value.length === FIXTURE.filter(run => !run.archived).length)
 
     expect(Object.fromEntries(rows.map((r) => [r.id, r.status]))).toEqual({
@@ -449,10 +450,14 @@ describe('tasks table overview', () => {
       'fix-failed': 'Failed',
     })
     // The whole order, in one assertion and with nothing sorted first (#416): the sidebar's sort
-    // is `statusWeight` then `createdAt` descending, so review (weight 1) precedes done (5) and
-    // failed (6), and inside the review band the newest `createdAt` leads. A read like `rows[0]`
+    // is `statusWeight` then `createdAt` descending, so review precedes the outcomes, and inside
+    // the review band the newest `createdAt` leads. A read like `rows[0]`
     // means something only because this line pins what row 0 is.
-    expect(rows.map((r) => r.id)).toEqual(['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done', 'fix-failed'])
+    // An unread outcome leads a read one. The tests above open `fix-done`, which reads it, so the
+    // outcome order follows the read state this sample shows: run alone, both rows are unread.
+    const unread = Object.fromEntries(rows.map((r) => [r.id, r.unread]))
+    const outcomes = unread['fix-failed'] && !unread['fix-done'] ? ['fix-failed', 'fix-done'] : ['fix-done', 'fix-failed']
+    expect(rows.map((r) => r.id)).toEqual(['fix-var-a', 'fix-var-b', 'fix-review-pr', ...outcomes])
 
     // A spot check across the columns: tokens formatted, the PR chip numbered and pointed out —
     // and the Task cell shows the auto-summary, never the raw fixture title behind it.
@@ -1613,7 +1618,7 @@ describe('archive from the sidebar (#780)', () => {
         if (mobile) browser.waitForValue(`(() => { const el = document.querySelector('${surface}'); const toggle = el.querySelector('[data-bucket="Finished"] [data-slot="section-toggle"]'); toggle.scrollIntoView({ block: 'center' }); const r = toggle.getBoundingClientRect(); const scroller = el.closest('[data-slot="drawer-scroll"]').getBoundingClientRect(); return r.top >= scroller.top && r.bottom <= scroller.bottom; })()`)
         settleVisual(browser, surface, { theme: variant.theme })
         const facts = browser.waitForValue<{ height: number; count: string; unread: boolean }>(`(() => { const el = document.querySelector('${toggle}'); return { height: el.getBoundingClientRect().height, count: el.getAttribute('aria-label'), unread: !!el.querySelector('[aria-label="unread"]') }; })()`)
-        expect(facts.count).toBe('Finished 3')
+        expect(facts.count).toBe('Finished 3, unread tasks')
         expect(facts.unread).toBe(true)
         if (mobile) expect(facts.height).toBeGreaterThanOrEqual(44)
         const contrast = browser.evaluate(contrastSampleExpression(toggle)) as ContrastSample

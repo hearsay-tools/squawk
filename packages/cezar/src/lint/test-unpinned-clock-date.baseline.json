@@ -314,7 +314,7 @@
     "packages/web/src/lib/read-state.test.ts": 12,
     "packages/web/src/lib/request-wait-attention.test.ts": 7,
     "packages/web/src/lib/run-row-meta.test.ts": 1,
-    "packages/web/src/lib/task-groups.test.ts": 43,
+    "packages/web/src/lib/task-groups.test.ts": 41,
     "packages/web/src/lib/task-origin.test.ts": 6,
     "packages/web/src/lib/tasks-table.test.ts": 8,
     "packages/web/src/routes.test.tsx": 1,

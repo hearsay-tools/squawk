@@ -49,7 +49,6 @@ import {
   TasksLoading,
   areAllGroupsCollapsed,
   awaitingFirstAnswer,
-  headingTone,
   tasksOverviewDensity,
   tasksOverviewHeader,
   useTaskHeaderScope,
@@ -64,14 +63,16 @@ import { DirectionalUsage, directionalUsageLabel } from '@/components/directiona
 import { Pill } from '@/components/pill'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceStatusProvider } from '@/components/reference-status'
+import { TaskListFrame } from '@/components/task-section-card'
 import { StatusGroupSection } from '@/components/task-status-groups'
 import { EditableRunTitle, TaskTable } from '@/components/task-table'
+import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { deriveAttention } from '@/lib/attention'
 import { runStatusPresentation } from '@/lib/status-semantics'
-import { isReadDoneItem, isUnread, unreadDoneCount } from '@/lib/read-state'
+import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import {
   isColumnExpanded,
   normalizeExpandedColumns,
@@ -431,7 +432,7 @@ function ProjectTaskResults({
             id={`tasks-group-${view}-${group.label.replaceAll(' ', '-')}`}
             label={group.label}
             count={members.length}
-            tone={headingTone(group.label, members)}
+            members={members}
             folded={folds.isFolded(group.label)}
             collapsed={folds.isCollapsed(group.label)}
             onToggle={() => folds.toggle(group.label)}
@@ -584,7 +585,7 @@ function GroupedTasks({
 
   if (desktop && detailedTable) {
     return (
-      <div data-slot="tasks-table" className="overflow-x-auto rounded-lg border border-card-edge bg-card shadow-card">
+      <TaskListFrame data-slot="tasks-table" className="overflow-x-auto">
         <TooltipProvider>
           <div
             role="table"
@@ -620,7 +621,7 @@ function GroupedTasks({
             </TaskListItems>
           </div>
         </TooltipProvider>
-      </div>
+      </TaskListFrame>
     )
   }
 
@@ -792,7 +793,7 @@ const TableRow = React.memo(function TableRow({
         if ((event.target as Element).closest('a, button, input')) return
         navigate(to)
       }}
-      className="task-resource-row group/row cursor-pointer hover:bg-muted"
+      className={cn('task-resource-row group/row cursor-pointer hover:bg-muted', isUnread(run) && UNREAD_ROW_CLASS)}
     >
       {columns.map((column) => {
         if (column.id === 'memory') return null
@@ -1027,8 +1028,6 @@ function TitleCell({
       run={run}
       to={to}
       title={runTitle(run)}
-      unread={isUnread(run)}
-      readDone={isReadDoneItem(run)}
       isWorker={run.delegation?.role === 'worker'}
       pinned={Boolean(run.pinned)}
       onTogglePin={onTogglePin ? (pinned) => onTogglePin(run, pinned) : undefined}

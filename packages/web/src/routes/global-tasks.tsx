@@ -22,7 +22,6 @@ import {
   TaskViewTabs,
   areAllGroupsCollapsed,
   awaitingFirstAnswer,
-  headingTone,
 } from './task-list-parts'
 import {
   PageShellActionButton,
@@ -749,10 +748,7 @@ function GroupedTaskLists({
                 id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
                 label={group.label}
                 count={group.rows.length}
-                tone={headingTone(
-                  group.label,
-                  group.label === 'Finished' ? group.rows.map((row) => row.run.run) : [],
-                )}
+                members={group.label === 'Finished' ? group.rows.map((row) => row.run.run) : []}
                 folded={folds.isFolded(group.label)}
                 collapsed={collapsed}
                 onToggle={() => folds.toggle(group.label)}

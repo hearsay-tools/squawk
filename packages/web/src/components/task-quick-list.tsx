@@ -1,5 +1,5 @@
 import { projectAddress } from '@/api/run-address'
-import { ArchiveIcon, ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
+import { ArchiveIcon, ChevronRightIcon } from '@/components/design-icons'
 import { SendIcon } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
 import * as React from 'react'
@@ -16,9 +16,10 @@ import { DiffStatLabel } from '@/components/diff-stat'
 import { useListView } from '@/components/list-view'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
-import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot, UnreadMark } from '@/components/run-row-actions'
+import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot } from '@/components/run-row-actions'
 import { StatusDot } from '@/components/status-dot'
-import { Count } from '@/components/data-primitives'
+import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
+import { UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { deriveAttention } from '@/lib/attention'
 import { useWebhooksAvailability } from '@/lib/capabilities'
 import { runStatusPresentation } from '@/lib/status-semantics'
@@ -33,7 +34,6 @@ import {
   groupRuns,
   sidebarCounts,
   sidebarRuns,
-  loudestMember,
   sectionTasksPath,
   sidebarActiveRunId,
   SIDEBAR_BUCKET_ORDER,
@@ -42,6 +42,7 @@ import {
   type QuickListBucket,
   type QuickListRow,
 } from '@/lib/task-groups'
+import { groupTone } from '@/lib/task-origin'
 import { sweepableRunCount, isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 import { useNow } from '@/lib/use-now'
 import { useSidebarSections } from '@/lib/use-sidebar-sections'
@@ -121,7 +122,7 @@ export function TaskQuickList({
       </div>
       {/* Sticky, not scrolled away: the tabs say what you are looking at, and a long Finished list
           must not be able to hide that the view is filtered. */}
-      {showViewControls ? <div className="sticky top-0 z-10 bg-sidebar pt-2 pb-1">
+      {showViewControls ? <div className="sticky top-0 z-10 bg-sidebar pt-2 pb-2">
         <div className="inline-flex w-full gap-0.5 rounded-md bg-muted p-[2px]">
           <SidebarViewTabs view={view} automations={automations} onSelect={onViewChange} counts={counts} />
         </div>
@@ -246,25 +247,26 @@ export function QuickListBuckets({
         const cut = !archived && !collapsed && rows.length < count
         const id = `${headingId}-${bucket.label.replaceAll(' ', '-')}`
         return (
-        <div key={bucket.label} data-slot="quick-list-bucket" data-bucket={bucket.label}>
-          <div className="flex items-center justify-between gap-2 pr-[6px]">
+        // -mx-px: the card's border sits outside the list's width, so a row is as wide as before.
+        <TaskSectionCard as="div" key={bucket.label} data-slot="quick-list-bucket" data-bucket={bucket.label} className="-mx-px">
+          <TaskSectionStrip open={!collapsed} className="justify-between pr-[6px]">
             <SectionHeading id={id} bucket={bucket} collapsed={collapsed} cut={cut} onToggle={sections.toggle} />
             {/* Outside the heading for the same reason as the sweep button below. */}
             {cut ? <SectionCutLink section={bucket.label as SidebarSection} shown={rows.length} total={count} scope={scope} view={view} automations={automations} /> : null}
             {/* A sibling of the heading, so its accessible name stays `Finished 3`. */}
             {onSweep && sweepCounts ? <GroupSweepButton label={bucket.label} headingId={id} projectName={projectName} counts={sweepCounts} onSweep={onSweep} sweeping={sweeping} /> : null}
-          </div>
+          </TaskSectionStrip>
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
               a row's hover deepens it. On the tint the meta line steps up one ink, as it does
               on the selected fill, to keep 4.5:1. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && 'rounded-[8px] bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-pending/[0.08]')}>
+          <div id={`${id}-rows`} hidden={collapsed} className={cn('py-[3px]', bucket.label === 'Needs you' && 'bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-pending/[0.08]')}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
             </div>
           ))}
           </div>
-        </div>
+        </TaskSectionCard>
       )})}
     </div>
   )
@@ -306,27 +308,29 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
   cut: boolean
   onToggle: (label: SidebarSection) => void
 }) {
-  const count = bucket.rows.length
-  if (bucket.label === 'Archived') {
-    return <h2 id={id} className="min-w-0 flex-1 text-[13px] font-semibold text-foreground"><span className="px-[10px] pt-[2px] pb-[4px]">{bucket.label} <Count value={count} variant="badge" /></span></h2>
-  }
   const label = bucket.label
   const members = bucket.rows.map(row => row.run)
-  const attention = members.length ? runStatusPresentation(loudestMember(members)) : null
-  const unread = members.some(isUnread)
-  const Disclosure = collapsed ? ChevronRightIcon : ChevronDownIcon
+  const tone = groupTone(label, members)
+  if (label === 'Archived') {
+    return <TaskSectionHeading id={id} label={label} count={members.length} tone={tone} className="min-h-[32px] flex-1 px-[10px]" />
+  }
   return (
-    // The Tasks table's group heading (`task-status-groups.tsx`): one type step for one idea.
-    <h2 id={id} className={cn('min-w-0 text-[13px] font-semibold text-foreground', cut ? 'shrink-0' : 'flex-1')}>
-      <button type="button" data-slot="section-toggle" aria-expanded={!collapsed} aria-controls={`${id}-rows`}
-        aria-label={`${label} ${count}`} onClick={() => onToggle(label)}
-        className={cn('flex min-h-[44px] items-center gap-1.5 rounded-[4px] px-[10px] text-left hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-link-foreground md:min-h-[26px] no-hover:min-h-[44px]', cut ? 'pr-[4px]' : 'w-full')}>
-        <Disclosure className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span>{label}</span>{cut ? null : <>{' '}<Count value={count} variant="badge" /></>}
-        {attention && (label === 'Needs you' || collapsed) ? <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} role="img" aria-label={attention.label} title={attention.label} /> : null}
-        {collapsed && unread ? <span role="img" aria-label="unread" title="Unread tasks" className="size-[5px] shrink-0 rounded-full bg-foreground" /> : null}
-      </button>
-    </h2>
+    <TaskSectionHeading
+      id={id}
+      label={label}
+      count={members.length}
+      countShown={!cut}
+      tone={tone}
+      unread={collapsed && members.some(isUnread)}
+      className={cut ? 'shrink-0' : 'flex-1'}
+      toggle={{
+        slot: 'section-toggle',
+        collapsed,
+        controls: `${id}-rows`,
+        onToggle: () => onToggle(label),
+        className: cn('min-h-[44px] px-[10px] md:min-h-[32px] no-hover:min-h-[44px]', cut && 'pr-[4px]'),
+      }}
+    />
   )
 }
 
@@ -388,7 +392,7 @@ function MetaSeparator() {
  *              [state word · references · age] [+N] [pin][archive]
  *
  * On a device that cannot hover, and in the mobile shell, the action group gives way to a 44px
- * slot at the row's end that holds the unread mark and the pin; archive is a swipe there.
+ * slot at the row's end that holds the pin; archive is a swipe there.
  *
  * The whole row opens `/tasks/:id` — empty space and the status dot included — but a click that
  * lands on any nested anchor or button (a reference, the title's real `<Link>`, the pin) belongs
@@ -448,8 +452,7 @@ function RunRow({
   const isActive = run.id === currentRunId
   const { title, displayTitle } = runRowTitle(run)
   // Read/unread (#unread-done-items): an unread done item is promoted (bright + semibold) and
-  // wears a neutral trailing mark; a read one stays muted so the history steps back. The leading
-  // status dot alone says done/failed, so the row never shows two identical dots.
+  // wears the unread bar (`unread-mark.tsx`); a read one stays muted so the history steps back.
   const unread = isUnread(run)
   const meta = runRowMeta({ run, attention, queuePosition, inWorkingGroup, scope, now })
   // The sibling slot below and the meta line's reference list meet through this element.
@@ -462,6 +465,7 @@ function RunRow({
       swipe={swipe}
       title={title}
       onArchive={() => onArchiveRun?.(run)}
+      unread={unread}
     >
       <div
         data-slot="task-row"
@@ -490,6 +494,7 @@ function RunRow({
           // Neutral, not teal (#617): the selected fill is a surface step, and it holds under the
           // pointer so hovering the open task does not make it look unselected.
           isActive && 'bg-sidebar-row-selected hover:bg-sidebar-row-selected',
+          unread && UNREAD_ROW_CLASS,
         )}
       >
         {/* Line boxes and slots are fixed px, not spacing units: `ultra` density shrinks
@@ -501,9 +506,6 @@ function RunRow({
           <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
         </span>
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* On the title line, out of flow, so the action group below ends at the same x on a
-              read and an unread row. The title link steps aside for it. */}
-          {unread && !inertReferences ? <UnreadMark className="absolute top-[6.5px] right-0" /> : null}
           <RunRowTitleLink
             run={run}
             to={to}
@@ -511,10 +513,10 @@ function RunRow({
             displayTitle={displayTitle}
             isActive={isActive}
             unread={unread}
-            unreadInset={unread && !inertReferences}
             swipeable={swipeable}
             onNavigate={onNavigate}
           />
+          {unread ? <UnreadMark /> : null}
           {/* Line 2: the meta line, then what trails it. Where a pointer can hover that is the
               reference overflow and the action group; elsewhere both sit in the row's 44px slot. */}
           <div className="flex min-w-0 items-center gap-1">
@@ -532,7 +534,7 @@ function RunRow({
           </div>
         </div>
         {run.delegation?.role === 'worker' ? <span className="sr-only">Worker · {runStatusPresentation(run, attention).label}</span> : null}
-        <RunRowEnd run={run} unread={unread} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} />
+        <RunRowEnd run={run} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} />
       </div>
     </RunRowSwipeFrame>
   )
@@ -559,12 +561,11 @@ function RunRowLineEnd({ run, title, inertReferences, overflowRef, onTogglePin, 
 
 /**
  * What ends the row beside the title column on a device that cannot hover, and in the mobile
- * shell: the reference overflow and the 44px slot that holds the unread mark and the pin. Where
- * a pointer can hover, nothing: the column holds the unread mark and the action group itself.
+ * shell: the reference overflow and the 44px slot that holds the pin. Where a pointer can hover,
+ * nothing: the column holds the action group itself.
  */
-function RunRowEnd({ run, unread, inertReferences, overflowRef, onTogglePin }: {
+function RunRowEnd({ run, inertReferences, overflowRef, onTogglePin }: {
   run: RunSummary
-  unread: boolean
   inertReferences: boolean
   /** Present when the row has references: binds the overflow slot of the mobile layout. */
   overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
@@ -574,7 +575,7 @@ function RunRowEnd({ run, unread, inertReferences, overflowRef, onTogglePin }: {
   return (
     <>
       {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="-my-1.5 shrink-0 self-center empty:hidden" /> : null}
-      <RunRowTouchSlot run={run} unread={unread} onTogglePin={onTogglePin} />
+      <RunRowTouchSlot run={run} onTogglePin={onTogglePin} />
     </>
   )
 }
@@ -587,7 +588,6 @@ function RunRowTitleLink({
   displayTitle,
   isActive,
   unread,
-  unreadInset = false,
   swipeable,
   onNavigate,
 }: {
@@ -599,8 +599,6 @@ function RunRowTitleLink({
   displayTitle: string
   isActive: boolean
   unread: boolean
-  /** Leave room at the line's end for the unread mark the column paints there. */
-  unreadInset?: boolean
   swipeable: boolean
   onNavigate: (() => void) | undefined
 }) {
@@ -614,7 +612,7 @@ function RunRowTitleLink({
       aria-current={isActive ? 'page' : undefined}
       // A mouse drag on a swipeable row is the swipe, not a native link drag.
       draggable={swipeable ? false : undefined}
-      className={cn('flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground', unreadInset && 'pr-3.5')}
+      className={cn('flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground')}
     >
       <span
         data-slot="task-row-title"

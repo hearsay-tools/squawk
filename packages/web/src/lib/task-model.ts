@@ -15,7 +15,7 @@ import { compactTokens } from '@/lib/format'
 import type { GlobalTask } from '@/lib/global-tasks'
 import { hostProjectHref, hostTaskHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
-import { canBeUnread, isReadDoneItem, isUnread } from '@/lib/read-state'
+import { canBeUnread, isUnread } from '@/lib/read-state'
 import { runStatusPresentation, type StatusPresentation } from '@/lib/status-semantics'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import {
@@ -67,7 +67,6 @@ export interface TaskRowModel {
   title: string
   isWorker: boolean
   unread: boolean
-  readDone: boolean
   canToggleRead: boolean
   attention: Attention
   status: StatusPresentation
@@ -206,7 +205,6 @@ export function projectRunToTaskModel({
     title: runTitle(run),
     isWorker: isOwnedWorker(run),
     unread: isUnread(run),
-    readDone: isReadDoneItem(run),
     canToggleRead: canBeUnread(run),
     attention,
     status,

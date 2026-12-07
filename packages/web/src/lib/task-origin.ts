@@ -171,7 +171,7 @@ function scopedQueuePositions(
 }
 
 function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readonly T[]): T[] {
-  // 10 weights (0..7 + fallback 9) × 2 pin partitions (0..9 pinned, 10..19 unpinned).
+  // 10 weights (0..8 + fallback 9) × 2 pin partitions (0..9 pinned, 10..19 unpinned).
   const buckets: T[][] = Array.from({ length: 20 }, () => [])
   for (const task of filtered) {
     const weight = statusWeight(task.run)

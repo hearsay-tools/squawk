@@ -12,13 +12,16 @@ import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
-import { guardSwipeStart, RunRowSwipeFrame, UnreadMark } from '@/components/run-row-actions'
+import { guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
 import { TaskListItems } from '@/components/task-list-items'
+import { TaskListFrame } from '@/components/task-section-card'
+import { taskTitleInk, UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { Link as ScopedLink, useNavigate as useScopedNavigate } from '@/lib/project-router'
+import { isUnread } from '@/lib/read-state'
 import {
   isColumnExpanded,
   normalizeExpandedColumns,
@@ -104,12 +107,12 @@ function tableMinWidthPx(columns: readonly TaskColumnDefinition[]): number {
   return tracks + gaps + TABLE_HORIZONTAL_PADDING_PX
 }
 
-function titleTextClass(unread: boolean, readDone: boolean, clamp: boolean): string {
+function titleTextClass(run: RunSummary, clamp: boolean): string {
   return cn(
     clamp
       ? 'line-clamp-2 min-w-0 whitespace-normal rounded-sm text-[13.5px] leading-[1.35]'
       : 'min-w-0 truncate rounded-sm text-[13px] leading-[18px]',
-    unread ? 'font-semibold text-foreground' : readDone ? 'font-normal text-foreground' : 'font-medium text-foreground',
+    taskTitleInk(run),
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground',
   )
 }
@@ -222,8 +225,6 @@ export function EditableRunTitle({
   run,
   to,
   title,
-  unread,
-  readDone,
   isWorker,
   pinned,
   automationBadge,
@@ -235,8 +236,6 @@ export function EditableRunTitle({
   run: RunSummary
   to: string
   title: string
-  unread: boolean
-  readDone: boolean
   isWorker: boolean
   pinned: boolean
   automationBadge?: TaskRowModel['automationBadge'] | undefined
@@ -263,7 +262,7 @@ export function EditableRunTitle({
     lines === 2
       ? 'line-clamp-2 min-w-0 whitespace-normal rounded-sm text-[13px] leading-[18px]'
       : 'min-w-0 truncate rounded-sm text-[13px] leading-[18px]',
-    unread ? 'font-semibold text-foreground' : readDone ? 'font-normal text-foreground' : 'font-medium text-foreground',
+    taskTitleInk(run),
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground',
   )
   return (
@@ -273,9 +272,7 @@ export function EditableRunTitle({
         {title}
       </TaskLink>
       {automationBadge ? <AutomationBadge badge={automationBadge} /> : null}
-      {unread ? (
-        <UnreadMark />
-      ) : null}
+      {isUnread(run) ? <UnreadMark /> : null}
       <button
         type="button"
         data-slot="row-rename"
@@ -308,8 +305,6 @@ function EditableTaskTitle({ model, scoped, onTogglePin, compact }: {
       run={model.run}
       to={model.href}
       title={model.title}
-      unread={model.unread}
-      readDone={model.readDone}
       isWorker={model.isWorker}
       pinned={model.pinned}
       automationBadge={model.automationBadge}
@@ -329,13 +324,11 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'h-[18px]')}>
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.unread, model.readDone, clamp), clamp && 'flex-1')}>
+      <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskLink>
       {!clamp && model.automationBadge ? <AutomationBadge badge={model.automationBadge} /> : null}
-      {model.unread ? (
-        <UnreadMark className={clamp ? 'mt-1.5' : undefined} />
-      ) : null}
+      {model.unread ? <UnreadMark /> : null}
       {!clamp ? <span aria-hidden="true" className="flex-1" /> : null}
       {onTogglePin ? (
         <PinToggle
@@ -680,6 +673,7 @@ export const TaskTableRow = React.memo(function TaskTableRow({
         model.hostStale
           ? 'bg-muted/30 hover:bg-muted/50'
           : model.urgent && 'bg-pending/[0.07] hover:bg-pending/[0.11]',
+        model.unread && UNREAD_ROW_CLASS,
       )}
     >
       {columns.map((column) => (
@@ -745,6 +739,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       className={cn(
         'flex cursor-pointer flex-col gap-1.5 border-b border-border px-3 py-2.5',
         model.hostStale ? 'bg-muted/30' : model.urgent && 'bg-pending/[0.07]',
+        model.unread && UNREAD_ROW_CLASS,
         // The card moves 1:1 under the finger; only the snap back or out animates, and not at all
         // under reduced motion.
         !swipeable
@@ -840,11 +835,11 @@ export function TaskTable({
   if (density === 'card') {
     return (
       <TooltipProvider>
-        <div
+        <TaskListFrame
           data-slot="task-cards"
           data-task-table="true"
           data-density="card"
-          className="flex flex-col overflow-hidden rounded-lg border border-card-edge bg-card shadow-card"
+          className="flex flex-col overflow-hidden"
         >
           <TaskListItems itemSize={107} items={items} itemKey={(item) => item.key}>
             {(item) => (
@@ -866,7 +861,7 @@ export function TaskTable({
               />
             )}
           </TaskListItems>
-        </div>
+        </TaskListFrame>
       </TooltipProvider>
     )
   }
@@ -874,13 +869,13 @@ export function TaskTable({
   const compact = density === 'compact'
   return (
     <TooltipProvider>
-      <div
+      <TaskListFrame
         data-slot={tableSlot}
         data-task-table="true"
         data-density={density}
         data-head={showHeader}
         data-reference-column={showReferences}
-        className="overflow-x-auto rounded-lg border border-card-edge bg-card shadow-card"
+        className="overflow-x-auto"
       >
         <div
           role="table"
@@ -934,7 +929,7 @@ export function TaskTable({
             )}
           </TaskListItems>
         </div>
-      </div>
+      </TaskListFrame>
     </TooltipProvider>
   )
 }
