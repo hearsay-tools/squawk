@@ -27,7 +27,8 @@ import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { INBOX_LIMIT, uuidFrom } from '../../core/uuid-from.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import { finishing, historyDeleting, supervisorIdOf } from '../../runs/task-rights.ts';
+import { supervisedRunsOf } from '../../runs/supervised.ts';
+import { familyRecordIdOf, finishing, historyDeleting, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { ContinueRunOptions, ContinuationResult } from '../continuation-admission.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -512,12 +513,12 @@ export class CardController {
     });
   }
 
-  /** Trigger pending delivery retry when a run updates (e.g. inbox drained, run settled, or parent resumed). */
+  /** Trigger pending delivery retry when a run updates (e.g. inbox drained, run settled, or supervisor resumed). */
   onRunUpdated(run: RunRecord): void {
     if (this.context.disposed() || run.archived) return;
     this.schedulePendingReconcile(run);
     if (LIVE_STATUSES.has(run.status)) {
-      for (const worker of this.context.store.queries.listWorkersOf(run.id)) {
+      for (const worker of supervisedRunsOf(this.context.store, run.id)) {
         this.schedulePendingReconcile(worker);
       }
     }
@@ -527,9 +528,15 @@ export class CardController {
   onMaintenanceReleased(runId: string): void {
     if (this.context.disposed() || this.context.store.unavailable) return;
     const run = this.context.store.getRun(runId);
-    if (run) this.schedulePendingReconcile(run);
-    for (const worker of this.context.store.queries.listWorkersOf(runId)) {
-      this.schedulePendingReconcile(worker);
+    if (!run) return;
+    this.schedulePendingReconcile(run);
+    const familyRootId = familyRecordIdOf(run) ?? run.id;
+    if (familyRootId !== runId) {
+      const familyRoot = this.context.store.getRun(familyRootId);
+      if (familyRoot) this.schedulePendingReconcile(familyRoot);
+    }
+    for (const worker of this.context.store.queries.listWorkersOf(familyRootId)) {
+      if (worker.id !== runId) this.schedulePendingReconcile(worker);
     }
   }
 

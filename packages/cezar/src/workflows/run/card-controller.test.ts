@@ -153,17 +153,39 @@ describe('CardController, registry, and durability', () => {
     expect(store.getRun(parent.id)?.agentInputs?.map((i) => i.id)).toContain(supervisorCardNoticeId(worker.id, secondId));
 
     // Settled worker notify:always refused while parent is done retries when parent resumes
+    const pendingOf = (id: string) => store.getRun(id)?.cards?.[0]?.deliveryPending;
+    const setAlwaysCard = (id: string, cid: string, title: string) => store.updateRun(id, { cards: [{ id: cid, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase: CARD_OPEN, title, payload: {}, createdAt: '2026-12-06T10:00:00.000Z', updatedAt: '2026-12-06T10:00:00.000Z', createdByRunId: id }] });
     active.delete(worker.id);
     setRunStatus(store, worker.id, RUN_STATUS.done);
     setRunStatus(store, parent.id, RUN_STATUS.done);
-    const wCardId = UUID(620);
-    store.updateRun(worker.id, { cards: [{ id: wCardId, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase: CARD_OPEN, title: 'Wake worker', payload: {}, createdAt: '2026-12-06T10:00:00.000Z', updatedAt: '2026-12-06T10:00:00.000Z', createdByRunId: worker.id }] });
+    setAlwaysCard(worker.id, UUID(620), 'Wake worker');
     continueMock.mockImplementation(() => store.getRun(parent.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${parent.id} is done; continue the parent before its worker.` });
-    await controller.submitCard(worker.id, wCardId, {}, OPERATOR_ACTOR);
-    expect(store.getRun(worker.id)?.cards?.[0]?.deliveryPending).toBe('continue');
+    await controller.submitCard(worker.id, UUID(620), {}, OPERATOR_ACTOR);
+    expect(pendingOf(worker.id)).toBe('continue');
     setRunStatus(store, parent.id, RUN_STATUS.running);
     await new Promise<void>((r) => queueMicrotask(r));
-    expect(store.getRun(worker.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
+    expect(pendingOf(worker.id)).toBeUndefined();
+
+    // Nested worker child C (parentRunId=R, supervisorRunId=W) retries when only W resumes or W releases maintenance
+    const child = store.createRun({ title: 'child', workflow: 'quick-task', task: 'c', steps: [] });
+    store.updateRun(child.id, { supervisorRunId: worker.id, delegation: { role: 'worker', parentRunId: parent.id, supervisorRunId: worker.id, permissions: [], workspace: { ownerRunId: worker.id, resourceId: UUID(7), kind: 'shared', path: dir, hostRunId: worker.id, baselineSha: 'a'.repeat(40) } } });
+    setRunStatus(store, child.id, RUN_STATUS.done);
+    setAlwaysCard(child.id, UUID(621), 'Wake child');
+    continueMock.mockImplementation(() => store.getRun(worker.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${worker.id} is done; continue the parent before its worker.` });
+    await controller.submitCard(child.id, UUID(621), {}, OPERATOR_ACTOR);
+    expect(pendingOf(child.id)).toBe('continue');
+    setRunStatus(store, worker.id, RUN_STATUS.running);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(pendingOf(child.id)).toBeUndefined();
+    let held = true;
+    setAlwaysCard(child.id, UUID(622), 'After W maint');
+    continueMock.mockImplementation(() => held ? { ok: false, error: 'workspace is held for maintenance' } : { ok: true });
+    await controller.submitCard(child.id, UUID(622), {}, OPERATOR_ACTOR);
+    expect(pendingOf(child.id)).toBe('continue');
+    held = false;
+    controller.onMaintenanceReleased(worker.id);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(pendingOf(child.id)).toBeUndefined();
     continueMock.mockImplementation(() => ({ ok: true }));
   });
 
