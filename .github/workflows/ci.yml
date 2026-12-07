@@ -358,6 +358,40 @@ jobs:
             }
             const { checkPullRequest } = require(path.join(process.env.RUNNER_TEMP, 'test-budget.cjs'));
             await checkPullRequest({ github, context, core });
+      # Auto-merge qualification check (.ai/skills/auto-merge/check.mjs) for PRs carrying
+      # the `auto-merge` label. Same trust rules as the baseline and test-budget checks:
+      # the base branch's own scripts, the head read as Git data. Runs even if an earlier
+      # label-gate step failed so all failures surface together.
+      - name: Check auto-merge qualification
+        if: (!cancelled() && steps.checkout.outcome == 'success' && steps.history.outcome == 'success') && (github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true')
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const { execFileSync } = require('node:child_process');
+            const trusted = context.eventName === 'pull_request' ? `refs/remotes/origin/${context.payload.pull_request.base.ref}` : 'HEAD';
+            execFileSync('git', ['rev-parse', '--verify', `${trusted}^{commit}`], { stdio: 'ignore' });
+            const hasGate = (() => {
+              try {
+                execFileSync('git', ['cat-file', '-e', `${trusted}:.github/scripts/auto-merge-check.cjs`], { stdio: 'ignore' });
+                return true;
+              } catch {
+                return false;
+              }
+            })();
+            if (!hasGate) {
+              core.info(`Trusted base ${trusted} predates .github/scripts/auto-merge-check.cjs; skipping.`);
+              return;
+            }
+            const dir = path.join(process.env.RUNNER_TEMP, 'auto-merge-check');
+            for (const file of ['.github/scripts/baseline-growth.cjs', '.github/scripts/auto-merge-check.cjs', '.ai/skills/auto-merge/check.mjs']) {
+              const dest = path.join(dir, file);
+              fs.mkdirSync(path.dirname(dest), { recursive: true });
+              fs.writeFileSync(dest, execFileSync('git', ['show', `${trusted}:${file}`]));
+            }
+            const { checkPullRequest } = require(path.join(dir, '.github/scripts/auto-merge-check.cjs'));
+            await checkPullRequest({ github, context, core, script: path.join(dir, '.ai/skills/auto-merge/check.mjs') });
 
   # Function complexity ratchet (hearsay-tools/cezarion#1800). Like the baseline-growth
   # step in pr-label-gates, it runs trusted base-branch code and reads the pull request

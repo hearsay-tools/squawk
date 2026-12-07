@@ -11,6 +11,13 @@ const DEFAULT_WAIT_MS = 20 * 60 * 1000;
 const DEFAULT_POLL_MS = 30 * 1000;
 const MAX_JOB_PAGES = 5;
 
+const AUTO_MERGE_LABEL = 'auto-merge';
+const AUTO_MERGE_GATE = Object.freeze({
+  job: 'Check baseline growth and test budget',
+  step: 'Check auto-merge qualification',
+});
+const RERUNNABLE_CONCLUSIONS = new Set(['success', 'failure']);
+
 const LABEL_GATES = Object.freeze({
   'baseline-growth': Object.freeze([
     Object.freeze({ job: 'Check baseline growth and test budget', step: 'Reject baseline growth' }),
@@ -113,14 +120,94 @@ async function inspectCompletedRun({ github, repo, run, pr, gates }) {
   return triggerRerun(github, repo, run, pr.head.sha, matched);
 }
 
-async function rerunLabelGates({
-  github, owner, repo, pullNumber, label,
-  waitMs = DEFAULT_WAIT_MS, pollMs = DEFAULT_POLL_MS, now = Date.now, sleep = delay, log = () => {},
-}) {
-  const gates = LABEL_GATES[label];
-  if (!gates) return { action: 'skip', reason: 'unmapped-label', label };
-  if (!Number.isSafeInteger(pullNumber) || pullNumber < 1) throw new Error('Invalid PR number');
-  const target = { owner, repo };
+async function triggerJobRerun(github, repo, run, jobId, headSha, matched) {
+  try {
+    await github.request('POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun', { ...repo, job_id: jobId });
+    return { action: 'rerun-job', runId: run.id, jobId, attempt: run.run_attempt, headSha, matched };
+  } catch (error) {
+    if (error?.status !== 403 && error?.status !== 409) throw error;
+    const current = await readRun(github, repo, run.id);
+    if (current.status !== 'completed' || current.run_attempt > run.run_attempt) {
+      return { action: 'skip', reason: 'already-rerunning', runId: run.id, attempt: current.run_attempt };
+    }
+    throw error;
+  }
+}
+
+async function checkAutoMergePullState(github, repo, pullNumber, wantLabel, expectedHead) {
+  const { data: pr } = await github.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', { ...repo, pull_number: pullNumber });
+  if (pr.state !== 'open') return { skip: { action: 'skip', reason: 'pr-not-open' } };
+  const hasLabel = (pr.labels ?? []).some(item => item.name === AUTO_MERGE_LABEL);
+  if (wantLabel && !hasLabel) return { skip: { action: 'skip', reason: 'label-removed' } };
+  if (!wantLabel && hasLabel) return { skip: { action: 'skip', reason: 'label-restored' } };
+  if (expectedHead && pr.head.sha !== expectedHead) return { skip: { action: 'skip', reason: 'head-changed', headSha: pr.head.sha } };
+  return { pr };
+}
+
+async function inspectCompletedAutoMergeRun({ github, repo, run, pr, wantLabel }) {
+  const latest = await latestCiRun(github, repo, pr);
+  if (!latest || latest.id !== run.id) return { action: 'skip', reason: 'run-superseded', runId: run.id };
+  if (!RERUNNABLE_CONCLUSIONS.has(run.conclusion)) {
+    return { action: 'skip', reason: 'run-not-rerunnable', runId: run.id, attempt: run.run_attempt, conclusion: run.conclusion };
+  }
+  const jobs = await listAttemptJobs(github, repo, run.id, run.run_attempt);
+  const gateJob = jobs.find(item => item.name === AUTO_MERGE_GATE.job);
+  if (!gateJob || !Number.isSafeInteger(gateJob.id) || gateJob.id < 1) {
+    return { action: 'skip', reason: 'missing-gate-job', runId: run.id, attempt: run.run_attempt };
+  }
+  if (!wantLabel && matchingFailures(jobs, [AUTO_MERGE_GATE]).length === 0) {
+    return { action: 'skip', reason: 'no-matching-failed-gate', runId: run.id, attempt: run.run_attempt };
+  }
+  return triggerJobRerun(github, repo, run, gateJob.id, pr.head.sha, [AUTO_MERGE_GATE]);
+}
+
+async function inspectActiveAutoMergeRun({ github, repo, run, wantLabel, log }) {
+  const jobs = await listAttemptJobs(github, repo, run.id, run.run_attempt);
+  const gateJob = jobs.find(item => item.name === AUTO_MERGE_GATE.job);
+  if (!gateJob || gateJob.status === 'queued') {
+    return { skip: { action: 'skip', reason: 'gate-not-started-yet', runId: run.id, attempt: run.run_attempt } };
+  }
+  if (!wantLabel && gateJob.status === 'completed' && matchingFailures(jobs, [AUTO_MERGE_GATE]).length === 0) {
+    return { skip: { action: 'skip', reason: 'gate-already-passed', runId: run.id, attempt: run.run_attempt } };
+  }
+  log(`CI run ${run.id} attempt ${run.run_attempt} is ${run.status}; waiting for completion before re-running ${AUTO_MERGE_GATE.job}.`);
+  return { done: gateJob.status === 'completed' };
+}
+
+async function rerunAutoMergeGate({ github, target, pullNumber, wantLabel, waitMs, pollMs, now, sleep, log }) {
+  const initial = await checkAutoMergePullState(github, target, pullNumber, wantLabel);
+  if (initial.skip) return initial.skip;
+  let pr = initial.pr;
+  const headSha = pr.head.sha;
+  let run = await latestCiRun(github, target, pr);
+  if (!run) return { action: 'skip', reason: 'no-ci-run', headSha };
+  const deadline = now() + waitMs;
+  let inspectedAttempt = null;
+  for (;;) {
+    if (run.status === 'completed') return inspectCompletedAutoMergeRun({ github, repo: target, run, pr, wantLabel });
+    if (inspectedAttempt !== run.run_attempt) {
+      const active = await inspectActiveAutoMergeRun({ github, repo: target, run, wantLabel, log });
+      if (active.skip) return active.skip;
+      if (wantLabel || active.done) inspectedAttempt = run.run_attempt;
+    }
+    const remaining = deadline - now();
+    if (remaining <= 0) return { action: 'skip', reason: 'wait-timeout', runId: run.id, attempt: run.run_attempt };
+    await sleep(Math.min(pollMs, remaining));
+    const live = await checkAutoMergePullState(github, target, pullNumber, wantLabel, headSha);
+    if (live.skip) return live.skip;
+    pr = live.pr;
+    run = await readRun(github, target, run.id);
+  }
+}
+
+function classifyAutoMergeEvent(action, label, titleChanged) {
+  if (action === 'labeled' && label === AUTO_MERGE_LABEL) return { wantLabel: true };
+  if (action === 'edited' && titleChanged) return { wantLabel: true };
+  if (action === 'unlabeled' && label === AUTO_MERGE_LABEL) return { wantLabel: false };
+  return null;
+}
+
+async function rerunApprovalLabelGates({ github, target, pullNumber, label, gates, waitMs, pollMs, now, sleep, log }) {
   const initial = await checkPullState(github, target, pullNumber, label);
   if (initial.skip) return initial.skip;
   let pr = initial.pr;
@@ -153,7 +240,22 @@ async function rerunLabelGates({
   }
 }
 
+async function rerunLabelGates({
+  github, owner, repo, pullNumber, action = 'labeled', label, titleChanged = false,
+  waitMs = DEFAULT_WAIT_MS, pollMs = DEFAULT_POLL_MS, now = Date.now, sleep = delay, log = () => {},
+}) {
+  if (!Number.isSafeInteger(pullNumber) || pullNumber < 1) throw new Error('Invalid PR number');
+  const target = { owner, repo };
+  const autoMerge = classifyAutoMergeEvent(action, label, titleChanged);
+  if (autoMerge) {
+    return rerunAutoMergeGate({ github, target, pullNumber, wantLabel: autoMerge.wantLabel, waitMs, pollMs, now, sleep, log });
+  }
+  const gates = action === 'labeled' ? LABEL_GATES[label] : null;
+  if (!gates) return { action: 'skip', reason: action === 'labeled' ? 'unmapped-label' : 'unmapped-event', actionName: action, label };
+  return rerunApprovalLabelGates({ github, target, pullNumber, label, gates, waitMs, pollMs, now, sleep, log });
+}
+
 module.exports = {
-  CI_WORKFLOW, DEFAULT_WAIT_MS, DEFAULT_POLL_MS, LABEL_GATES,
+  CI_WORKFLOW, DEFAULT_WAIT_MS, DEFAULT_POLL_MS, LABEL_GATES, AUTO_MERGE_LABEL, AUTO_MERGE_GATE,
   matchesPull, matchingFailures, hasPendingGate, rerunLabelGates,
 };

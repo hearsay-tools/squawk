@@ -7,8 +7,8 @@ const { rerunLabelGates, matchingFailures, hasPendingGate, LABEL_GATES } = requi
 const HEAD = 'a'.repeat(40);
 const OTHER_HEAD = 'b'.repeat(40);
 
-function job(name, conclusion, steps = [], status = 'completed') {
-  return { name, status, conclusion, steps: steps.map(([step, res]) => ({ name: step, status: 'completed', conclusion: res })) };
+function job(name, conclusion, steps = [], status = 'completed', id = 501) {
+  return { id, name, status, conclusion, steps: steps.map(([step, res]) => ({ name: step, status: 'completed', conclusion: res })) };
 }
 
 function harness({ pr, runs, jobsByAttempt, onRerun } = {}) {
@@ -20,6 +20,7 @@ function harness({ pr, runs, jobsByAttempt, onRerun } = {}) {
       1: [job('Check baseline growth and test budget', 'failure', [['Reject baseline growth', 'failure']])],
     },
     reruns: [],
+    jobReruns: [],
     time: 0,
     sleeps: [],
   };
@@ -42,6 +43,11 @@ function harness({ pr, runs, jobsByAttempt, onRerun } = {}) {
       if (route === 'POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs') {
         state.reruns.push(params.run_id);
         if (onRerun) await onRerun(params.run_id, state);
+        return { data: {} };
+      }
+      if (route === 'POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun') {
+        state.jobReruns.push(params.job_id);
+        if (onRerun) await onRerun(params.job_id, state);
         return { data: {} };
       }
       throw new Error(`Unexpected route: ${route}`);
@@ -98,7 +104,7 @@ test('test-budget re-runs only when the test-budget step failed, not on baseline
 });
 
 test('skips unmapped labels, closed PRs, removed labels, missing runs, and non-failed runs', async () => {
-  assert.equal((await harness().run({ label: 'auto-merge' })).reason, 'unmapped-label');
+  assert.equal((await harness().run({ label: 'mutants' })).reason, 'unmapped-label');
   assert.equal((await harness({ pr: { number: 42, state: 'closed', head: { sha: HEAD }, labels: [{ name: 'baseline-growth' }] } }).run()).reason, 'pr-not-open');
   assert.equal((await harness({ pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [] } }).run()).reason, 'label-removed');
   assert.equal((await harness({ runs: [] }).run()).reason, 'no-ci-run');
@@ -247,4 +253,90 @@ test('matchingFailures and hasPendingGate cover multi-gate labels accurately', (
   ];
   assert.equal(hasPendingGate(done, gates), false);
   assert.deepEqual(matchingFailures(done, gates).map(g => g.step), ['Reject function complexity growth']);
+});
+
+test('adding auto-merge or editing the title of an auto-merge PR re-runs pr-label-gates on a passing run', async () => {
+  for (const overrides of [
+    { action: 'labeled', label: 'auto-merge' },
+    { action: 'edited', label: undefined, titleChanged: true },
+  ]) {
+    const h = harness({
+      pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [{ name: 'auto-merge' }] },
+      runs: [{ id: 200, status: 'completed', conclusion: 'success', run_attempt: 1 }],
+      jobsByAttempt: {
+        1: [job('Check baseline growth and test budget', 'success', [['Check auto-merge qualification', 'success']], 'completed', 901)],
+      },
+    });
+    const res = await h.run(overrides);
+    assert.equal(res.action, 'rerun-job');
+    assert.equal(res.runId, 200);
+    assert.equal(res.jobId, 901);
+    assert.deepEqual(h.state.jobReruns, [901]);
+    assert.deepEqual(h.state.reruns, []);
+  }
+});
+
+test('removing auto-merge re-runs pr-label-gates only when the auto-merge check failed', async () => {
+  const failed = harness({
+    pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [] },
+    runs: [{ id: 201, status: 'completed', conclusion: 'failure', run_attempt: 1 }],
+    jobsByAttempt: {
+      1: [job('Check baseline growth and test budget', 'failure', [['Check auto-merge qualification', 'failure']], 'completed', 902)],
+    },
+  });
+  const res1 = await failed.run({ action: 'unlabeled', label: 'auto-merge' });
+  assert.equal(res1.action, 'rerun-job');
+  assert.deepEqual(failed.state.jobReruns, [902]);
+
+  const passed = harness({
+    pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [] },
+    runs: [{ id: 202, status: 'completed', conclusion: 'success', run_attempt: 1 }],
+    jobsByAttempt: {
+      1: [job('Check baseline growth and test budget', 'success', [['Check auto-merge qualification', 'success']], 'completed', 903)],
+    },
+  });
+  const res2 = await passed.run({ action: 'unlabeled', label: 'auto-merge' });
+  assert.deepEqual(res2, { action: 'skip', reason: 'no-matching-failed-gate', runId: 202, attempt: 1 });
+  assert.deepEqual(passed.state.jobReruns, []);
+});
+
+test('auto-merge reruns skip queued gates, ignore body edits and unlabeled title edits, and wait for in-progress runs', async () => {
+  const queued = harness({
+    pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [{ name: 'auto-merge' }] },
+    runs: [{ id: 203, status: 'in_progress', conclusion: null, run_attempt: 1 }],
+    jobsByAttempt: {
+      1: [job('Check baseline growth and test budget', null, [], 'queued', 904)],
+    },
+  });
+  assert.equal((await queued.run({ action: 'labeled', label: 'auto-merge' })).reason, 'gate-not-started-yet');
+  assert.deepEqual(queued.state.sleeps, []);
+
+  const bodyEdit = harness({
+    pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [{ name: 'auto-merge' }] },
+  });
+  assert.equal((await bodyEdit.run({ action: 'edited', label: undefined, titleChanged: false })).reason, 'unmapped-event');
+
+  const unlabeledEdit = harness({
+    pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [{ name: 'area-ci' }] },
+  });
+  assert.equal((await unlabeledEdit.run({ action: 'edited', label: undefined, titleChanged: true })).reason, 'label-removed');
+
+  const running = harness({
+    pr: { number: 42, state: 'open', head: { sha: HEAD }, labels: [{ name: 'auto-merge' }] },
+    runs: [{ id: 204, status: 'in_progress', conclusion: null, run_attempt: 1 }],
+    jobsByAttempt: {
+      1: [job('Check baseline growth and test budget', 'success', [['Check auto-merge qualification', 'success']], 'completed', 905)],
+    },
+  });
+  const waited = await running.run({
+    action: 'edited',
+    label: undefined,
+    titleChanged: true,
+    onSleep: state => {
+      state.runs[0] = { id: 204, event: 'pull_request', status: 'completed', conclusion: 'success', run_attempt: 1 };
+    },
+  });
+  assert.equal(waited.action, 'rerun-job');
+  assert.deepEqual(running.state.jobReruns, [905]);
+  assert.deepEqual(running.state.sleeps, [30_000]);
 });

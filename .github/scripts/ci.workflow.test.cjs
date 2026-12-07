@@ -872,6 +872,77 @@ test('the test line budget runs next to the baseline check from the same trusted
   assert.deepEqual(await baselineGateSources(check.with.script, 'workflow_dispatch'), sources.map(s => `HEAD:${s}`));
 });
 
+test('the auto-merge qualification gate runs next to the test line budget from the same trusted commit', async () => {
+  const { runInNewContext } = require('node:vm');
+  const job = workflow().jobs['pr-label-gates'];
+  const budgetIndex = job.steps.findIndex(step => step.name === 'Check the test line budget');
+  const check = job.steps[budgetIndex + 1];
+  assert.equal(check.name, 'Check auto-merge qualification');
+  const evalIf = (event, valid, checkout, history, cancelled = false) => runInNewContext(check.if, {
+    cancelled: () => cancelled,
+    github: { event_name: event },
+    steps: {
+      checkout: { outcome: checkout },
+      history: { outcome: history },
+      'resolve-dispatch': { outputs: { valid } },
+    },
+  });
+  assert.equal(evalIf('pull_request', '', 'success', 'success'), true);
+  assert.equal(evalIf('workflow_dispatch', 'true', 'success', 'success'), true);
+  assert.equal(evalIf('workflow_dispatch', '', 'skipped', 'skipped'), false);
+  assert.equal(evalIf('pull_request', '', 'failure', 'skipped'), false);
+  assert.equal(evalIf('pull_request', '', 'success', 'failure'), false);
+  assert.equal(evalIf('pull_request', '', 'success', 'success', true), false);
+
+  const runScript = async (eventName, { hasGate = true, validCommit = true } = {}) => {
+    const shown = [];
+    let checkedWith = null;
+    const infos = [];
+    const modules = {
+      'node:fs': { mkdirSync: () => {}, writeFileSync: () => {} },
+      'node:path': path,
+      'node:child_process': {
+        execFileSync: (_cmd, args) => {
+          if (args[0] === 'rev-parse') {
+            if (!validCommit) throw new Error('bad commit');
+            return '';
+          }
+          if (args[0] === 'cat-file') {
+            if (!hasGate) throw new Error('missing');
+            return '';
+          }
+          shown.push(args.at(-1));
+          return '';
+        },
+      },
+    };
+    const load = name => modules[name] ?? { checkPullRequest: async opts => { checkedWith = opts; } };
+    const run = new (async () => {}).constructor('require', 'context', 'github', 'core', 'process', check.with.script);
+    await run(
+      load,
+      { eventName, sha: 'workflow-sha', payload: { pull_request: { base: { ref: 'main' } } } },
+      {},
+      { info: msg => infos.push(msg) },
+      { env: { RUNNER_TEMP: os.tmpdir() } },
+    );
+    return { shown, checkedWith, infos };
+  };
+
+  const sources = ['.github/scripts/baseline-growth.cjs', '.github/scripts/auto-merge-check.cjs', '.ai/skills/auto-merge/check.mjs'];
+  const prRun = await runScript('pull_request');
+  assert.deepEqual(prRun.shown, sources.map(s => `refs/remotes/origin/main:${s}`));
+  assert.ok(prRun.checkedWith.script.endsWith(path.join('.ai', 'skills', 'auto-merge', 'check.mjs')));
+
+  const dispatchRun = await runScript('workflow_dispatch');
+  assert.deepEqual(dispatchRun.shown, sources.map(s => `HEAD:${s}`));
+
+  const predating = await runScript('pull_request', { hasGate: false });
+  assert.equal(predating.checkedWith, null);
+  assert.deepEqual(predating.shown, []);
+
+  await assert.rejects(() => runScript('pull_request', { validCommit: false }), /bad commit/);
+});
+
 test('the patch check runs trusted workflow code after the history fetch for every PR base', async () => {
   const job = workflow().jobs['classify-pr'];
   const checkIndex = job.steps.findIndex(step => step.name === 'Require GitHub patches for changed text files');

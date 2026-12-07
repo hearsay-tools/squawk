@@ -265,3 +265,62 @@ test('the thread read shares the admission deadline, so no retry wait passes it'
     sleep: async ms => { sleeps.push(ms); } }), /secondary rate limit/);
   assert.deepEqual(sleeps, []);
 });
+
+test('auto-merge PRs must qualify at queue admission, while unlabeled PRs skip the check', async () => {
+  const checked = [];
+  const h1 = fixture();
+  h1.s.pr.title = 'fix: small change';
+  h1.s.pr.labels = [{ name: 'auto-merge' }];
+  const admitted = await mergeQueueAdmission({
+    github: h1.github, owner: 'o', repo: 'r', group: h1.s.group,
+    checkAutoMerge: args => { checked.push(args); return { checked: true, qualifies: true }; },
+  });
+  assert.equal(admitted.pullNumber, 7);
+  assert.equal(checked.length, 1);
+  assert.equal(checked[0].base, BASE);
+  assert.equal(checked[0].head, SHA);
+  assert.equal(checked[0].pr.title, 'fix: small change');
+
+  const h2 = fixture();
+  h2.s.pr.title = 'feat: too large';
+  h2.s.pr.labels = [{ name: 'auto-merge' }];
+  const diagnostics = {};
+  await assert.rejects(
+    () => mergeQueueAdmission({
+      github: h2.github, owner: 'o', repo: 'r', group: h2.s.group, diagnostics,
+      checkAutoMerge: () => { throw new Error('Auto-merge PR does not qualify:\nDOES NOT QUALIFY\n- changes 16 files (limit 10)'); },
+    }),
+    /changes 16 files \(limit 10\)/,
+  );
+  assert.equal(diagnostics.check, 'auto-merge qualification');
+
+  const h3 = fixture();
+  h3.s.pr.title = 'feat: unlabeled PR';
+  h3.s.pr.labels = [{ name: 'area-ci' }];
+  await mergeQueueAdmission({
+    github: h3.github, owner: 'o', repo: 'r', group: h3.s.group,
+    checkAutoMerge: () => assert.fail('unlabeled PR must not run auto-merge check'),
+  });
+});
+
+test('a mid-admission auto-merge label or title change is rejected by the final PR reread', async () => {
+  for (const mutateSecondRead of [
+    pr => { pr.labels = [{ name: 'auto-merge' }]; },
+    pr => { pr.title = 'feat: changed title'; },
+  ]) {
+    const h = fixture();
+    h.s.pr.title = 'fix: original title';
+    h.s.pr.labels = mutateSecondRead.toString().includes('title') ? [{ name: 'auto-merge' }] : [];
+    let reads = 0;
+    h.s.onRead = route => {
+      if (route.endsWith('/pulls/{pull_number}') && ++reads === 2) mutateSecondRead(h.s.pr);
+    };
+    await assert.rejects(
+      () => mergeQueueAdmission({
+        github: h.github, owner: 'o', repo: 'r', group: h.s.group,
+        checkAutoMerge: () => ({ checked: true, qualifies: true }),
+      }),
+      /Queue or PR changed/,
+    );
+  }
+});

@@ -1,11 +1,12 @@
 name: Rerun label-gated CI checks
 
 # Trusted base control plane: when a maintainer adds `baseline-growth` or
-# `test-budget` to an open pull request, re-run failed jobs on that head's
-# latest native CI run if a matching label-gated step failed. No PR checkout.
+# `test-budget`, adds/removes `auto-merge`, or edits the title of an open
+# `auto-merge` pull request, re-run the affected gate job(s) on that head's
+# latest native CI run without re-running Vitest/E2E shards. No PR checkout.
 on:
   pull_request_target:
-    types: [labeled]
+    types: [labeled, unlabeled, edited]
     branches:
       - main
       - release/**
@@ -15,7 +16,12 @@ permissions: {}
 jobs:
   rerun:
     name: Rerun failed label-gated CI checks
-    if: github.event.pull_request.state == 'open' && (github.event.label.name == 'baseline-growth' || github.event.label.name == 'test-budget')
+    if: >-
+      github.event.pull_request.state == 'open' && (
+        (github.event.action == 'labeled' && (github.event.label.name == 'baseline-growth' || github.event.label.name == 'test-budget' || github.event.label.name == 'auto-merge')) ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'auto-merge') ||
+        (github.event.action == 'edited' && github.event.changes.title != null && contains(github.event.pull_request.labels.*.name, 'auto-merge'))
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
@@ -46,12 +52,14 @@ jobs:
                 github,
                 ...context.repo,
                 pullNumber: context.payload.pull_request.number,
-                label: context.payload.label.name,
+                action: context.payload.action,
+                label: context.payload.label?.name,
+                titleChanged: Boolean(context.payload.changes?.title),
                 log: message => core.info(message),
               });
               core.info(JSON.stringify(result));
               if (result.reason === 'wait-timeout') {
-                core.warning(`Timed out waiting for CI run ${result.runId} to finish. Run \`gh run rerun ${result.runId} --failed\` once it completes.`);
+                core.warning(`Timed out waiting for CI run ${result.runId} to finish. Run \`gh run rerun ${result.runId} --failed\` (or re-run the label-gate job) once it completes.`);
               }
             } finally {
               core.info(budget.summary());

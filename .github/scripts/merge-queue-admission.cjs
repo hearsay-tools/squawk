@@ -2,6 +2,7 @@
 const { listReviewThreads } = require('./review-threads.cjs');
 const { sanitize } = require('./failure-diagnostics.cjs');
 const { CI_PATH, VERIFY, PROOF_CONCLUSIONS, validSha, positive, reader, readCiRuns, readCiJobs, successfulJobs, newest } = require('./queue-ci-proof.cjs');
+const { hasAutoMergeLabel, checkQueuePullRequest } = require('./auto-merge-check.cjs');
 function errorMessage(error) {
   // Never serialize request objects, headers, response bodies or stacks.
   const status = Number.isInteger(error?.status) && error.status >= 100 && error.status <= 599 ? ` (HTTP ${error.status})` : '';
@@ -107,6 +108,12 @@ function validPull(pr, fullName, entry) {
     && pr.base?.ref === 'main' && pr.base.repo?.full_name === fullName
     && pr.head?.sha === entry.pullRequest.headRefOid && typeof pr.head.repo?.full_name === 'string';
 }
+function samePull(initial, current, fullName, entry) {
+  if (!validPull(current, fullName, entry)) return false;
+  const wasAutoMerge = hasAutoMergeLabel(initial.labels);
+  if (hasAutoMergeLabel(current.labels) !== wasAutoMerge) return false;
+  return !wasAutoMerge || current.title === initial.title;
+}
 const NATIVE_PR_EVENTS = ['pull_request', 'pull_request_target'];
 function matchesPullAssociation(run, fullName, pr) {
   if (run.pull_requests?.some(p => p.number === pr.number && p.head?.sha === pr.head.sha && p.base?.ref === 'main')) return true;
@@ -151,7 +158,7 @@ function requireStableRun(run, finalRun, finalLatest, eligible) {
   if (!eligible(finalRun) || finalRun.id !== run.id || finalRun.run_attempt !== run.run_attempt
     || finalLatest?.id !== run.id || finalLatest.run_attempt !== run.run_attempt || !eligible(finalLatest)) throw new Error('Native CI changed');
 }
-async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now, sleep, allowInProgress = false, diagnostics = {} }) {
+async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now, sleep, allowInProgress = false, diagnostics = {}, checkAutoMerge = checkQueuePullRequest }) {
   startDiagnostics(diagnostics, group);
   requireGroup(group);
   github = diagnosticGithub(github, diagnostics);
@@ -172,6 +179,8 @@ async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now,
   diagnostics.check = 'PR eligibility';
   const pr = await pull(); const fullName = `${owner}/${repo}`;
   if (!validPull(pr, fullName, entry)) throw new Error('PR head is no longer eligible');
+  diagnostics.check = 'auto-merge qualification';
+  if (hasAutoMergeLabel(pr.labels)) await checkAutoMerge({ pr, base: group.base_sha, head: group.head_sha });
   diagnostics.check = 'native workflow identity';
   const workflow = await read('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}', { workflow_id: 'ci.yml' });
   if (!positive(workflow?.id) || workflow.path !== CI_PATH || workflow.state !== 'active') throw new Error('CI workflow unavailable');
@@ -196,7 +205,7 @@ async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now,
   const finalEntry = entryFrom(await queue(), group);
   diagnostics.check = 'final queue/PR identity';
   if (finalEntry.id !== entry.id || finalEntry.pullRequest.number !== pr.number
-    || finalEntry.pullRequest.headRefOid !== pr.head.sha || !validPull(await pull(), fullName, entry)) throw new Error('Queue or PR changed');
+    || finalEntry.pullRequest.headRefOid !== pr.head.sha || !samePull(pr, await pull(), fullName, entry)) throw new Error('Queue or PR changed');
   return { pullNumber: pr.number, head: pr.head.sha, runId: run.id, attempt: run.run_attempt };
 }
 module.exports = { mergeQueueAdmission, requireQueueRules, entryFrom, QUEUE_QUERY, nativeSuccess, admissionFailure };
