@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter, once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { INSTALL_WAIT_MS, PUBLISH_WAIT_MS, bootEnv, cockpitAsset, failureLine, parseArgs, registryInstall, run, upgradeHoldsProjects } from './release-smoke.mjs';
+import { spawn } from 'node:child_process';
+import { INSTALL_WAIT_MS, PUBLISH_WAIT_MS, bootEnv, cockpitAsset, failureLine, killProcessTree, npmCli, parseArgs, registryInstall, removeRoot, run, runNpm, upgradeHoldsProjects } from './release-smoke.mjs';
 
 const { causesForStep, sanitize } = createRequire(import.meta.url)('../.github/scripts/failure-diagnostics.cjs');
 
@@ -287,4 +290,115 @@ test('only Windows upgrades from 0.18.0 or older skip the upgrade check', () => 
 test('a booted version other than the one installed fails', async () => {
   const install = async (prefix, spec) => fakeInstall()(prefix, spec.replace(/@1\.2\.1$/, '@1.2.0'));
   await assert.rejects(run({ name: 'fake', version: '1.2.1' }, { install }), /Booted version 1\.2\.0, expected 1\.2\.1/);
+});
+
+test("npm runs as this Node's own npm CLI, with no shell in between", async () => {
+  assert.equal(npmCli('C:\\hostedtoolcache\\node\\node.exe', 'win32'), 'C:\\hostedtoolcache\\node\\node_modules\\npm\\bin\\npm-cli.js');
+  assert.equal(npmCli('/opt/node/bin/node', 'linux'), '/opt/node/lib/node_modules/npm/bin/npm-cli.js');
+  assert.ok(existsSync(npmCli()), 'this Node ships its npm CLI where the smoke looks for it');
+  assert.match(await runNpm(['--version'], { quiet: true, timeout: 60_000 }), /^\d+\.\d+\.\d+/);
+});
+
+// A fake npm that runs until the test ends it: the timeout kills its tree, and it closes
+// only when the test emits `close`, as a Windows npm does after taskkill ends it.
+function stalledNpm() {
+  const events = [];
+  const child = Object.assign(new EventEmitter(), { pid: 4242, stdout: new PassThrough(), stderr: new PassThrough() });
+  let killed;
+  const kill = new Promise(resolve => { killed = resolve; });
+  return {
+    events, child, kill,
+    deps: {
+      start: (command, args, options) => { events.push({ started: args.slice(1), detached: options.detached }); return child; },
+      killTree: target => { events.push('kill'); killed(target); },
+    },
+    close() { events.push('close'); child.stdout.end(); child.stderr.end(); child.emit('close', null, 'SIGKILL'); },
+  };
+}
+
+test('an npm call that hits its timeout settles only after npm and its children have exited', async () => {
+  const npm = stalledNpm();
+  let settled = false;
+  const call = runNpm(['install', 'fake@1.2.1'], { quiet: true, timeout: 10 }, npm.deps).finally(() => { settled = true; });
+  assert.equal(await npm.kill, npm.child);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, false, 'the timeout alone does not settle the call');
+  npm.child.stderr.write('npm error network aborted\n');
+  npm.close();
+  const error = await call.then(() => assert.fail('a timed-out call must fail'), caught => caught);
+  assert.equal(error.timedOut, 10);
+  assert.equal(error.stderr, 'npm error network aborted\n');
+  assert.equal(failureLine(error), 'release-smoke: Error: npm install fake@1.2.1 did not finish within 0 s');
+});
+
+test('a registry install past its bound rejects only after the stalled npm call closed', async t => {
+  const prefix = mkdtempSync(join(tmpdir(), 'release-smoke-test-'));
+  t.after(() => rmSync(prefix, { recursive: true, force: true }));
+  const registry = fakeRegistry();
+  const options = registry.options();
+  const npm = stalledNpm();
+  let now = 0;
+  const exec = (args, more) => {
+    if (args[0] !== 'install') return options.exec(args, more);
+    now += INSTALL_WAIT_MS;
+    return runNpm(args, { ...more, timeout: 10 }, npm.deps);
+  };
+  const install = registryInstall(prefix, 'fake@1.2.1', { ...options, now: () => now, exec })
+    .then(() => assert.fail('the install must fail'), error => { npm.events.push('rejected'); return error; });
+  await npm.kill;
+  await new Promise(resolve => setImmediate(resolve));
+  npm.close();
+  const error = await install;
+  assert.deepEqual(npm.events.slice(1), ['kill', 'close', 'rejected']);
+  assert.match(failureLine(error), /fake@1\.2\.1 did not install after 300 s \(1 attempts\)/);
+});
+
+test('a kill that fails before npm closes is reported with the timeout, not as an unhandled rejection', async () => {
+  const npm = stalledNpm();
+  const denied = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  const deps = { ...npm.deps, killTree: target => { npm.deps.killTree(target); throw denied; } };
+  const call = runNpm(['view', 'fake'], { quiet: true, timeout: 10 }, deps);
+  await npm.kill;
+  // Node reports an unhandled rejection once the microtask queue drains, before the next
+  // macrotask: one setImmediate turn is enough for it to fail this file before the close.
+  await new Promise(resolve => setImmediate(resolve));
+  npm.close();
+  const error = await call.then(() => assert.fail('the call must fail'), caught => caught);
+  assert.equal(error.timedOut, 10);
+  assert.equal(error.cause, denied);
+});
+
+test('a process group that has already exited counts as killed', { skip: process.platform === 'win32' }, async () => {
+  const exited = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+  await once(exited, 'close');
+  await killProcessTree(exited, 'linux');
+});
+
+test('a real npm process that outlives its timeout is killed and awaited', async () => {
+  const start = (command, args, options) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options);
+  const error = await runNpm(['view', 'fake'], { quiet: true, timeout: 50 }, { start }).then(() => assert.fail('the call must time out'), caught => caught);
+  assert.equal(error.timedOut, 50);
+  assert.ok(error.signal !== null || error.status !== 0);
+});
+
+test('a cleanup that fails after the smoke failed keeps the smoke failure first', async () => {
+  const install = async () => { throw new Error('fake@1.2.1 did not install after 300 s (3 attempts): npm install fake@1.2.1 did not finish within 71 s'); };
+  const remove = (root, options) => {
+    rmSync(root, options);
+    throw Object.assign(new Error("ENOTEMPTY: directory not empty, rmdir 'release-smoke-x'"), { code: 'ENOTEMPTY' });
+  };
+  const error = await run({ name: 'fake', version: '1.2.1' }, { install, remove }).then(() => assert.fail('the smoke must fail'), caught => caught);
+  assert.ok(error instanceof AggregateError);
+  assert.match(error.message, /did not install/);
+  assert.equal(failureLine(error),
+    "release-smoke: Error: fake@1.2.1 did not install after 300 s (3 attempts): npm install fake@1.2.1 did not finish within 71 s; then ENOTEMPTY: directory not empty, rmdir 'release-smoke-x'");
+  const [cause, ...more] = filed([failureLine(error)]);
+  assert.deepEqual(more, []);
+  assert.ok(sanitize(failureLine(error)).startsWith(cause) && /did not install/.test(cause), 'the filed cause is the install failure');
+});
+
+test('a cleanup that fails after a passing smoke fails the smoke', () => {
+  const cleanup = new Error('EBUSY: resource busy or locked');
+  assert.throws(() => removeRoot('x', undefined, () => { throw cleanup; }), error => error === cleanup);
+  removeRoot('x', new Error('earlier'), () => {});
 });
