@@ -18,10 +18,12 @@ import { taskWaitExtraSchema, waitingOnSchema, waitSchema, waitRegistrationRecei
 import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
 import {
+  cardPullRequestIdentitySchema,
   isOpenCardPhase,
   supervisorCardSchema,
   supervisorCardSummarySchema,
   toSupervisorCardSummary,
+  type CardPullRequestIdentity,
 } from './cards.ts';
 import { completionControlsShape, taskAccessShape } from './task-options.ts';
 import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
@@ -52,10 +54,8 @@ export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, ste
  * Canonical PR authority retained with an automatic archive receipt. A missing `host` means
  * `github.com`, so identities saved before hosts existed read unchanged (hearsay-tools/squawk#4472).
  */
-export const archivePullRequestIdentitySchema = z.object({
-  host: z.string().min(1).optional(), owner: z.string().min(1), repo: z.string().min(1), number: z.number().int().positive(),
-});
-export type ArchivePullRequestIdentity = z.infer<typeof archivePullRequestIdentitySchema>;
+export const archivePullRequestIdentitySchema = cardPullRequestIdentitySchema;
+export type ArchivePullRequestIdentity = CardPullRequestIdentity;
 export const mergedPullRequestSchema = archivePullRequestIdentitySchema.extend({ mergedAt: z.string().datetime() });
 export type MergedPullRequest = z.infer<typeof mergedPullRequestSchema>;
 export const autoArchiveReceiptSchema = z.object({

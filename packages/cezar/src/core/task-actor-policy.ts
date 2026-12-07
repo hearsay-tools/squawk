@@ -196,14 +196,10 @@ export function authorizeTaskAnswer(
   target: RunRecord | undefined,
   projectId: string,
 ): asserts actorRun is RunRecord {
-  if (!isAuthenticatedCaller(caller) || caller.projectId !== projectId || !actorRun || caller.runId !== actorRun.id) {
-    denyTaskScope();
-  }
-  if (actorRun.delegation?.role === 'invalid') denyTaskScope();
-  if (!target || target.delegation?.role === 'invalid' || supervisorIdOf(target) !== actorRun.id) denyTaskScope();
+  authorizeTaskCardTarget(caller, actorRun, target, projectId);
   requireActiveActor(actorRun);
-  const destroy = target.delegation?.role === 'worker' ? target.delegation.destroy : undefined;
-  if (destroy || target.stopping || !['queued', 'running', 'waiting'].includes(target.status)) {
+  const destroy = target!.delegation?.role === 'worker' ? target!.delegation.destroy : undefined;
+  if (destroy || target!.stopping || !['queued', 'running', 'waiting'].includes(target!.status)) {
     throw new DelegationPolicyError('incompatible_state', 'Supervised task is no longer accepting answers');
   }
 }

@@ -49,6 +49,14 @@ export const cardSelectOptionSchema = z.object({
 }).strict();
 export type CardSelectOption = z.infer<typeof cardSelectOptionSchema>;
 
+const cardSelectFieldBase = {
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(160),
+  header: z.string().min(1).max(ASK_LIMITS.header).optional(),
+  options: z.array(cardSelectOptionSchema).min(1),
+  allowFreeText: z.boolean().optional(),
+} as const;
+
 export const cardFieldSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().min(1).max(64),
@@ -60,22 +68,14 @@ export const cardFieldSchema = z.discriminatedUnion('type', [
     required: z.boolean().optional(),
   }).strict(),
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardSelectFieldBase,
     type: z.literal('single_select'),
-    label: z.string().min(1).max(160),
-    header: z.string().min(1).max(ASK_LIMITS.header).optional(),
-    options: z.array(cardSelectOptionSchema).min(1),
     defaultValue: z.string().optional(),
-    allowFreeText: z.boolean().optional(),
   }).strict(),
   z.object({
-    id: z.string().min(1).max(64),
+    ...cardSelectFieldBase,
     type: z.literal('multi_select'),
-    label: z.string().min(1).max(160),
-    header: z.string().min(1).max(ASK_LIMITS.header).optional(),
-    options: z.array(cardSelectOptionSchema).min(1),
     defaultValues: z.array(z.string()).optional(),
-    allowFreeText: z.boolean().optional(),
   }).strict(),
   z.object({
     id: z.string().min(1).max(64),
