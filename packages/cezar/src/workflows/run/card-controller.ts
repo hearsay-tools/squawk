@@ -30,6 +30,7 @@ import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { ContinueRunOptions, ContinuationResult } from '../continuation-admission.ts';
+import { atContinue } from './launch-read-resolver.ts';
 import { familyOf } from './run-guards.ts';
 import type { RunMemory } from './run-memory.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
@@ -91,6 +92,11 @@ function formatCardOutcomeText(card: SupervisorCard): string {
     lines.push(`Outcome data: ${JSON.stringify(card.outcomeData)}`);
   }
   return lines.join('\n');
+}
+
+function hasAcceptedCardContinuation(run: RunRecord, card: Pick<SupervisorCard, 'id' | 'kind'>): boolean {
+  const marker = `(${card.kind}, id: ${card.id}) was submitted by the `;
+  return atContinue.hasPendingText(run, marker);
 }
 
 function stripSubmitScratch(card: SupervisorCard): SupervisorCard {
@@ -494,8 +500,7 @@ export class CardController {
     }
   }
 
-  /** Trigger pending delivery retry when a run updates (e.g. inbox drained or run settled). */
-  onRunUpdated(run: RunRecord): void {
+  private schedulePendingReconcile(run: RunRecord): void {
     if (this.context.disposed() || run.archived || !hasPendingCardDelivery(run)) return;
     if (this.memory.read(run.id, 'deliveryReconcileInFlight')) return;
     const hasIdlePending = (run.cards ?? []).some(
@@ -507,17 +512,28 @@ export class CardController {
     });
   }
 
+  /** Trigger pending delivery retry when a run updates (e.g. inbox drained, run settled, or parent resumed). */
+  onRunUpdated(run: RunRecord): void {
+    if (this.context.disposed() || run.archived) return;
+    this.schedulePendingReconcile(run);
+    if (LIVE_STATUSES.has(run.status)) {
+      for (const worker of this.context.store.queries.listWorkersOf(run.id)) {
+        this.schedulePendingReconcile(worker);
+      }
+    }
+  }
+
   /** Retry pending card continuations when maintenance/cleanup releases a run (branch cleanup publishes no run.updated). */
   onMaintenanceReleased(runId: string): void {
     if (this.context.disposed() || this.context.store.unavailable) return;
     const run = this.context.store.getRun(runId);
-    if (run) this.onRunUpdated(run);
+    if (run) this.schedulePendingReconcile(run);
     for (const worker of this.context.store.queries.listWorkersOf(runId)) {
-      this.onRunUpdated(worker);
+      this.schedulePendingReconcile(worker);
     }
   }
 
-  /** Reconcile stale `submitting` cards and any pending deliveries on `runId` under family claim. */
+  /** Reconcile stale `submitting` cards, missing worker notices, and pending deliveries on `runId` under family claim. */
   async reconcileRunCards(runId: string): Promise<void> {
     const run = this.context.store.getRun(runId);
     if (!run || run.archived || !run.cards?.length) return;
@@ -528,6 +544,12 @@ export class CardController {
     );
     for (const card of staleSubmitting) {
       await this.reconcileOneSubmittingCard(runId, card);
+    }
+    const fresh = this.context.store.getRun(runId);
+    if (fresh && !fresh.archived && supervisorIdOf(fresh)) {
+      for (const card of fresh.cards ?? []) {
+        if (card.phase === 'open') this.notifySupervisorOfWorkerCard(fresh, card);
+      }
     }
     this.reconcilePendingDeliveries(runId);
   }
@@ -708,6 +730,10 @@ export class CardController {
       return { resumed: false };
     }
     if (run.archived) {
+      this.clearDeliveryPending(runId, cardId);
+      return { resumed: false };
+    }
+    if (hasAcceptedCardContinuation(run, card)) {
       this.clearDeliveryPending(runId, cardId);
       return { resumed: false };
     }

@@ -126,7 +126,7 @@ describe('CardController, registry, and durability', () => {
     expect(store.getRun(run.id)?.cards?.find((c) => c.key === 'k1')).toMatchObject({ phase: 'cleared', resolvedBy: 'agent' });
   });
 
-  it('routes deterministic worker-to-parent lifecycle notice and skips settled/finishing parents', () => {
+  it('routes deterministic worker-to-parent lifecycle notice, replays on recovery, and retries worker continuation when parent resumes', async () => {
     const parent = store.createRun({ title: 'parent', workflow: 'quick-task', task: 'p', steps: [] });
     setRunStatus(store, parent.id, RUN_STATUS.running);
     const existingInput = { id: UUID(600), source: 'lifecycle' as const, parentRunId: parent.id, text: 'keep me', createdAt: '2026-12-06T10:00:00.000Z' };
@@ -142,11 +142,29 @@ describe('CardController, registry, and durability', () => {
     expect(store.getRun(parent.id)?.agentInputs?.map((i) => i.id)).toEqual([existingInput.id, noticeId]);
     expect(deliverMock).toHaveBeenCalledWith(parent.id);
 
-    // Settled parent gets no notice
+    // Settled parent gets no notice; restarting with an open worker card replays its missing notice once parent is live
     setRunStatus(store, parent.id, RUN_STATUS.done);
     const ans2 = controller.handleAction(worker.id, { action: 'set', kind: 'manual', title: 'Second' }, gen);
     expect(ans2.ok).toBe(true);
+    const secondId = ans2.ok ? ans2.card.id : '';
     expect(store.getRun(parent.id)?.agentInputs).toHaveLength(2);
+    setRunStatus(store, parent.id, RUN_STATUS.running);
+    await controller.reconcileAll();
+    expect(store.getRun(parent.id)?.agentInputs?.map((i) => i.id)).toContain(supervisorCardNoticeId(worker.id, secondId));
+
+    // Settled worker notify:always refused while parent is done retries when parent resumes
+    active.delete(worker.id);
+    setRunStatus(store, worker.id, RUN_STATUS.done);
+    setRunStatus(store, parent.id, RUN_STATUS.done);
+    const wCardId = UUID(620);
+    store.updateRun(worker.id, { cards: [{ id: wCardId, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase: CARD_OPEN, title: 'Wake worker', payload: {}, createdAt: '2026-12-06T10:00:00.000Z', updatedAt: '2026-12-06T10:00:00.000Z', createdByRunId: worker.id }] });
+    continueMock.mockImplementation(() => store.getRun(parent.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${parent.id} is done; continue the parent before its worker.` });
+    await controller.submitCard(worker.id, wCardId, {}, OPERATOR_ACTOR);
+    expect(store.getRun(worker.id)?.cards?.[0]?.deliveryPending).toBe('continue');
+    setRunStatus(store, parent.id, RUN_STATUS.running);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(store.getRun(worker.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
+    continueMock.mockImplementation(() => ({ ok: true }));
   });
 
   it('handles notify policies: never, while-open, always on done/review/failed/cancelled and 409 race', async () => {
@@ -282,6 +300,19 @@ describe('CardController, registry, and durability', () => {
     await controller.reconcileAll();
     expect(store.getRun(settled.id)?.cards?.[0]).toMatchObject({ phase: CARD_OPEN });
     expect(store.getRun(settled.id)?.cards?.[0]?.submitToken).toBeUndefined();
+
+    // Recovery after Continue accepted but before clearDeliveryPending clears deliveryPending idempotently without re-delivering
+    const acceptedId = UUID(804);
+    const acceptedCard: SupervisorCard = { ...staleCard, id: acceptedId, phase: 'submitted', deliveryPending: 'continue', resolvedAt: '2026-12-06T10:02:00.000Z', resolvedBy: 'operator', outcomeSummary: 'Done', submitToken: undefined, submitStartedAt: undefined };
+    store.updateRun(settled.id, {
+      cards: [store.getRun(settled.id)!.cards![0]!, acceptedCard],
+      continuationMessage: { id: 'continue-1', text: `Supervisor card "Crashed mid-submit" (manual, id: ${acceptedId}) was submitted by the operator: Done`, createdAt: '2026-12-06T10:02:00.000Z', origin: 'human' },
+    });
+    continueMock.mockClear();
+    await controller.reconcileAll();
+    expect(store.getRun(settled.id)?.cards?.find((c) => c.id === acceptedId)?.deliveryPending).toBeUndefined();
+    expect(continueMock).not.toHaveBeenCalled();
+    expect(store.getRun(settled.id)?.agentInputs ?? []).toHaveLength(0);
 
     // Concurrent submits on a settled run keep a dedicated 'card-submit' pin until every submit finishes
     const secondCard: SupervisorCard = { ...staleCard, id: UUID(803), phase: CARD_OPEN, submitToken: undefined, submitStartedAt: undefined };
