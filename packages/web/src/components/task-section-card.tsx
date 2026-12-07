@@ -34,8 +34,11 @@ export function TaskListFrame({ className, ...props }: React.HTMLAttributes<HTML
  *
  * The heading reads fold arrow, status dot, section name, count. The name takes the section's
  * status ink (`SECTION_INK`); the strip stays neutral in every section. A task that waits on the
- * user tints its row, never the strip. The dot reports the section's tone, so on Finished it alone
- * turns red when a member failed.
+ * user tints its row, never the strip; when it is the open task, its fill is a deeper tint. The
+ * dot reports the section's tone, so on Finished it alone turns red when a member failed.
+ *
+ * A row spans the card from edge to edge and is square, so its hover, selected and waiting fills
+ * meet the strip and the card's border. The card's own corners round the last row.
  */
 export function TaskSectionCard({
   as: Tag = 'section',
