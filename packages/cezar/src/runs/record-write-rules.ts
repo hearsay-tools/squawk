@@ -349,6 +349,15 @@ function resolveEditedTaskRefs(run: RunRecord, handle: RepoHandle | null | undef
   rescopeRun(run, handle);
 }
 
+function redactCardValue(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map((item) => redactCardValue(item, redact));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactCardValue(item, redact)]));
+  }
+  return value;
+}
+
 /**
  * Scrub the free-text fields of a record patch (open-mercato/cezar#427 review). Redacting only
  * events left a hole: `titleSummary` is derived from the RAW first agent turn
@@ -376,6 +385,10 @@ export function redactPatch(
       title: redact(card.title),
       ...(card.context !== undefined ? { context: redact(card.context) } : {}),
       ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary) } : {}),
+      ...(card.effectiveTarget !== undefined ? { effectiveTarget: redactCardValue(card.effectiveTarget, redact) as Record<string, unknown> } : {}),
+      payload: redactCardValue(card.payload, redact) as Record<string, unknown>,
+      ...(card.submittedValues !== undefined ? { submittedValues: redactCardValue(card.submittedValues, redact) as Record<string, unknown> } : {}),
+      ...(card.outcomeData !== undefined ? { outcomeData: redactCardValue(card.outcomeData, redact) as Record<string, unknown> } : {}),
     }));
   }
   return out;

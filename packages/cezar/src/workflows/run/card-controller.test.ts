@@ -128,6 +128,8 @@ describe('CardController, registry, and durability', () => {
   it('routes deterministic worker-to-parent lifecycle notice and skips settled/finishing parents', () => {
     const parent = store.createRun({ title: 'parent', workflow: 'quick-task', task: 'p', steps: [] });
     setRunStatus(store, parent.id, RUN_STATUS.running);
+    const existingInput = { id: UUID(600), source: 'lifecycle' as const, parentRunId: parent.id, text: 'keep me', createdAt: '2026-12-06T10:00:00.000Z' };
+    store.commitAgentInputs(parent.id, [existingInput]);
     const worker = store.createRun({ title: 'worker', workflow: 'quick-task', task: 'w', steps: [] });
     store.updateRun(worker.id, { supervisorRunId: parent.id, delegation: { role: 'worker', parentRunId: parent.id, permissions: [], workspace: { ownerRunId: worker.id, resourceId: UUID(7), kind: 'owned-isolated', path: dir, branch: 'b', baselineSha: 'a'.repeat(40) } } });
     const gen = activateRun(worker);
@@ -136,14 +138,14 @@ describe('CardController, registry, and durability', () => {
     expect(ans.ok).toBe(true);
     const cardId = ans.ok ? ans.card.id : '';
     const noticeId = supervisorCardNoticeId(worker.id, cardId);
-    expect(store.getRun(parent.id)?.agentInputs?.map((i) => i.id)).toContain(noticeId);
+    expect(store.getRun(parent.id)?.agentInputs?.map((i) => i.id)).toEqual([existingInput.id, noticeId]);
     expect(deliverMock).toHaveBeenCalledWith(parent.id);
 
     // Settled parent gets no notice
     setRunStatus(store, parent.id, RUN_STATUS.done);
     const ans2 = controller.handleAction(worker.id, { action: 'set', kind: 'manual', title: 'Second' }, gen);
     expect(ans2.ok).toBe(true);
-    expect(store.getRun(parent.id)?.agentInputs).toHaveLength(1);
+    expect(store.getRun(parent.id)?.agentInputs).toHaveLength(2);
   });
 
   it('handles notify policies: never, while-open, always on done/review/failed/cancelled and 409 race', async () => {
@@ -160,11 +162,19 @@ describe('CardController, registry, and durability', () => {
     const idAlwaysNoSession = mk('always', 'NoSession');
     const idAlwaysRace = mk('always', 'Race');
 
-    await controller.submitCard(run.id, idNever, {}, OPERATOR_ACTOR);
-    expect(store.getRun(run.id)?.agentInputs ?? []).toHaveLength(0);
+    const priorInput = { id: UUID(601), source: 'lifecycle' as const, parentRunId: run.id, text: 'prior', createdAt: '2026-12-06T10:00:00.000Z' };
+    store.commitAgentInputs(run.id, [priorInput]);
+    const sessionSecret = 'session_secret_token_9876543210';
+    store.redaction.registerSessionSecret(sessionSecret);
 
-    await controller.submitCard(run.id, idWhileOpen, {}, OPERATOR_ACTOR);
-    expect(store.getRun(run.id)?.agentInputs?.map((i) => i.id)).toContain(cardOutcomeNoticeId(run.id, idWhileOpen));
+    await controller.submitCard(run.id, idNever, {}, OPERATOR_ACTOR);
+    expect(store.getRun(run.id)?.agentInputs?.map((i) => i.id)).toEqual([priorInput.id]);
+
+    await controller.submitCard(run.id, idWhileOpen, { note: `token=${sessionSecret}` }, OPERATOR_ACTOR);
+    const afterWhileOpen = store.getRun(run.id)!;
+    expect(afterWhileOpen.agentInputs?.map((i) => i.id)).toEqual([priorInput.id, cardOutcomeNoticeId(run.id, idWhileOpen)]);
+    expect(JSON.stringify(afterWhileOpen.cards?.find((c) => c.id === idWhileOpen))).not.toContain(sessionSecret);
+    expect(afterWhileOpen.agentInputs?.[1]?.text).not.toContain(sessionSecret);
 
     // Settled done + notify: always -> Continue
     active.delete(run.id);
@@ -187,6 +197,20 @@ describe('CardController, registry, and durability', () => {
     const resRace = await controller.submitCard(run.id, idAlwaysRace, {}, OPERATOR_ACTOR);
     expect(resRace).toMatchObject({ submitted: true, resumed: false });
     expect(store.getRun(run.id)?.agentInputs?.map((i) => i.id)).toContain(cardOutcomeNoticeId(run.id, idAlwaysRace));
+
+    // Transient Continue refusal (e.g. worktree cleanup) retains deliveryPending and retries on run.updated
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    const genTransient = activateRun(run, 'gen-t');
+    const idTransient = mk('always', 'Transient', genTransient);
+    active.delete(run.id);
+    setRunStatus(store, run.id, RUN_STATUS.done);
+    continueMock.mockReturnValueOnce({ ok: false, error: 'its worktree or branch is being cleaned up — retry in a moment' });
+    const resTransient = await controller.submitCard(run.id, idTransient, {}, OPERATOR_ACTOR);
+    expect(resTransient).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'unavailable' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBe('continue');
+    store.runPins.republish(run.id);
+    await new Promise<void>((r) => queueMicrotask(r));
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBeUndefined();
 
     // Cancelled never auto-resumes
     setRunStatus(store, run.id, RUN_STATUS.running);
@@ -240,19 +264,32 @@ describe('CardController, registry, and durability', () => {
     expect(store.getRun(settled.id)?.cards?.[0]).toMatchObject({ phase: CARD_OPEN });
     expect(store.getRun(settled.id)?.cards?.[0]?.submitToken).toBeUndefined();
 
-    // Active in-process submit on a settled run stays pinned in RunMemory across run.updated
-    let releaseExecute!: () => void;
+    // Concurrent submits on a settled run keep a dedicated 'card-submit' pin until every submit finishes
+    const secondCard: SupervisorCard = { ...staleCard, id: UUID(803), phase: CARD_OPEN, submitToken: undefined, submitStartedAt: undefined };
+    store.updateRun(settled.id, { cards: [store.getRun(settled.id)!.cards![0]!, secondCard] });
+    const pinSpy = vi.spyOn(store.runPins, 'pin');
+    const unpinSpy = vi.spyOn(store.runPins, 'unpin');
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
     const manual = cardKind('manual')!;
-    const executeSpy = vi.spyOn(manual, 'execute').mockImplementationOnce(
-      () => new Promise((resolve) => { releaseExecute = () => resolve({ outcomeSummary: 'Finished' }); }),
-    );
+    const executeSpy = vi.spyOn(manual, 'execute')
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = () => resolve({ outcomeSummary: 'First' }); }))
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseSecond = () => resolve({ outcomeSummary: 'Second' }); }));
     const first = controller.submitCard(settled.id, UUID(801), {}, OPERATOR_ACTOR);
+    const second = controller.submitCard(settled.id, UUID(803), {}, OPERATOR_ACTOR);
     await Promise.resolve();
     expect(memory.read(settled.id, 'activeCardSubmits')?.has(UUID(801))).toBe(true);
+    expect(pinSpy).toHaveBeenCalledWith(settled.id, 'card-submit');
     await expect(controller.submitCard(settled.id, UUID(801), {}, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
-    releaseExecute();
+    releaseFirst();
     await first;
+    expect(unpinSpy).not.toHaveBeenCalledWith(settled.id, 'card-submit');
+    releaseSecond();
+    await second;
+    expect(unpinSpy).toHaveBeenCalledWith(settled.id, 'card-submit');
     expect(memory.holds(settled.id)).toBe(false);
+    pinSpy.mockRestore();
+    unpinSpy.mockRestore();
     executeSpy.mockRestore();
   });
 });

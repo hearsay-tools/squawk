@@ -132,7 +132,15 @@ function activeContinueRace(error: string | undefined, status: RunRecord['status
 }
 
 function noSessionContinueRefusal(error: string | undefined): boolean {
-  return Boolean(error && /no agent session to resume/i.test(error));
+  return Boolean(error && /no agent session to resume|removed runner|no longer ships/i.test(error));
+}
+
+function permanentUnavailableContinueRefusal(error: string | undefined, run: RunRecord | undefined): boolean {
+  if (!run || run.archived) return true;
+  if (run.delegation?.role === 'invalid' || (run.delegation?.role === 'worker' && run.delegation.destroy) || historyDeleting(run)) {
+    return true;
+  }
+  return Boolean(error && /not found|record is invalid|being destroyed|history deletion is pending/i.test(error));
 }
 
 export class CardController {
@@ -149,9 +157,13 @@ export class CardController {
   }
 
   private addActiveSubmit(runId: string, cardId: string): void {
-    const current = new Set(this.memory.read(runId, 'activeCardSubmits') ?? []);
+    const existing = this.memory.read(runId, 'activeCardSubmits');
+    const current = new Set(existing ?? []);
     current.add(cardId);
     this.memory.write(runId, 'activeCardSubmits', current);
+    if (!existing || existing.size === 0) {
+      this.context.store.runPins.pin(runId, 'card-submit');
+    }
   }
 
   private removeActiveSubmit(runId: string, cardId: string): void {
@@ -159,6 +171,11 @@ export class CardController {
     if (!existing) return;
     const next = new Set(existing);
     next.delete(cardId);
+    if (next.size === 0) {
+      // Unpin while cardId is still marked active so our own unpin's synchronous live-release
+      // event does not immediately retry a transient delivery refusal from this submit.
+      this.context.store.runPins.unpin(runId, 'card-submit');
+    }
     this.memory.write(runId, 'activeCardSubmits', next.size > 0 ? next : undefined);
   }
 
@@ -343,11 +360,13 @@ export class CardController {
       id: noticeId,
       source: 'lifecycle',
       parentRunId: noticeParentRunId(supervisor),
-      text: formatWorkerCardNotice(worker.id, card),
+      text: this.context.store.redaction.redactText(formatWorkerCardNotice(worker.id, card)),
       createdAt: card.createdAt,
     };
     try {
-      this.context.store.commitAgentInputs(supervisorId, [notice]);
+      const currentInputs = this.context.store.getRun(supervisorId)?.agentInputs ?? supervisor.agentInputs ?? [];
+      if (currentInputs.some((input) => input.id === noticeId)) return;
+      this.context.store.commitAgentInputs(supervisorId, [...currentInputs, notice]);
       this.host.deliverConversationInput(supervisorId);
     } catch {
       // Best-effort: card stays durable and queryable via task_status / task_result.
@@ -383,7 +402,6 @@ export class CardController {
     const effectiveTarget = kindDef.resolveEffectiveTarget?.(parsedInput.data, parsedSubmit.data);
 
     this.addActiveSubmit(runId, cardId);
-    this.context.store.runPins.pin(runId, 'maintenance');
     try {
       const submittingCard = this.commitSubmitting(initial, cardId, {
         submitToken,
@@ -426,7 +444,6 @@ export class CardController {
       return { submitted: true, card: submittedCard, resumed: false };
     } finally {
       this.removeActiveSubmit(runId, cardId);
-      this.context.store.runPins.unpin(runId, 'maintenance');
     }
   }
 
@@ -481,6 +498,10 @@ export class CardController {
   onRunUpdated(run: RunRecord): void {
     if (this.context.disposed() || run.archived || !hasPendingCardDelivery(run)) return;
     if (this.memory.read(run.id, 'deliveryReconcileInFlight')) return;
+    const hasIdlePending = (run.cards ?? []).some(
+      (card) => card.phase === 'submitted' && card.deliveryPending !== undefined && !this.isSubmitActiveInProcess(run.id, card.id),
+    );
+    if (!hasIdlePending) return;
     queueMicrotask(() => {
       if (!this.context.disposed()) this.reconcilePendingDeliveries(run.id);
     });
@@ -523,13 +544,10 @@ export class CardController {
       return;
     }
     this.addActiveSubmit(runId, card.id);
-    this.context.store.runPins.pin(runId, 'maintenance');
     try {
       const outcome = await kindDef.reconcileSubmitting(card);
       if (outcome.state === 'submitted') {
-        const actor: TaskActor = card.authority === 'operator'
-          ? { kind: 'operator' }
-          : { kind: 'operator' };
+        const actor: TaskActor = { kind: 'operator' };
         this.commitSubmitted(runId, card.id, card.submitToken, actor, outcome.result);
       } else {
         this.revertSubmitting(runId, card.id, card.submitToken);
@@ -541,7 +559,6 @@ export class CardController {
       this.revertSubmitting(runId, card.id, card.submitToken);
     } finally {
       this.removeActiveSubmit(runId, card.id);
-      this.context.store.runPins.unpin(runId, 'maintenance');
     }
   }
 
@@ -554,7 +571,7 @@ export class CardController {
     this.memory.write(runId, 'deliveryReconcileInFlight', true);
     try {
       const pendingIds = (run.cards ?? [])
-        .filter((card) => card.phase === 'submitted' && card.deliveryPending !== undefined)
+        .filter((card) => card.phase === 'submitted' && card.deliveryPending !== undefined && !this.isSubmitActiveInProcess(runId, card.id))
         .map((card) => card.id);
       for (const cardId of pendingIds) {
         this.deliverCardOutcome(runId, cardId, true);
@@ -713,11 +730,14 @@ export class CardController {
       id: noticeId,
       source: 'lifecycle',
       parentRunId: noticeParentRunId(run),
-      text: formatCardOutcomeText(card),
+      text: this.context.store.redaction.redactText(formatCardOutcomeText(card)),
       createdAt: card.resolvedAt ?? new Date().toISOString(),
     };
     try {
-      this.context.store.commitAgentInputs(run.id, [notice]);
+      const currentInputs = this.context.store.getRun(run.id)?.agentInputs ?? run.agentInputs ?? [];
+      if (!currentInputs.some((input) => input.id === noticeId)) {
+        this.context.store.commitAgentInputs(run.id, [...currentInputs, notice]);
+      }
     } catch (error) {
       if (error instanceof DelegationPolicyError && error.code === 'capacity_limit') return { resumed: false };
       throw error;
@@ -739,22 +759,29 @@ export class CardController {
     if (LIVE_STATUSES.has(run.status)) {
       return this.deliverNoticeOutcome(run, card);
     }
-    const outcome = this.host.continueRun(run.id, { text: formatCardOutcomeText(card) }, deferContinue);
+    const text = this.context.store.redaction.redactText(formatCardOutcomeText(card));
+    const outcome = this.host.continueRun(run.id, { text }, deferContinue);
     if (outcome.ok) {
       this.clearDeliveryPending(run.id, card.id);
       return { resumed: true };
     }
-    const afterStatus = this.context.store.getRun(run.id)?.status;
-    if (activeContinueRace(outcome.error, afterStatus)) {
-      const latest = this.context.store.getRun(run.id);
+    const latest = this.context.store.getRun(run.id);
+    if (activeContinueRace(outcome.error, latest?.status)) {
       if (latest && LIVE_STATUSES.has(latest.status)) {
         return this.deliverNoticeOutcome(latest, card);
       }
     }
-    this.clearDeliveryPending(run.id, card.id);
-    return {
-      resumed: false,
-      resumeRefusal: noSessionContinueRefusal(outcome.error) ? 'no_session' : 'unavailable',
-    };
+    if (latest?.status === 'cancelled') {
+      this.clearDeliveryPending(run.id, card.id);
+      return { resumed: false, resumeRefusal: 'cancelled' };
+    }
+    if (noSessionContinueRefusal(outcome.error)) {
+      this.clearDeliveryPending(run.id, card.id);
+      return { resumed: false, resumeRefusal: 'no_session' };
+    }
+    if (permanentUnavailableContinueRefusal(outcome.error, latest)) {
+      this.clearDeliveryPending(run.id, card.id);
+    }
+    return { resumed: false, resumeRefusal: 'unavailable' };
   }
 }
