@@ -11,6 +11,7 @@ import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, t
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import recordJson from './fixtures/thread-run.record.json'
 import { seedTranscript } from './seed-transcript'
+import { messageRowExpression, messageRowTargetFloor, type MessageRowSample } from './transcript-measurements'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 const record = recordedRun(recordJson)
@@ -96,16 +97,19 @@ describe('peer messages in the thread', () => {
       expect(facts.peerAsUser).toBe(false)
       expect(facts.ask).toBe(true)
       expect(browser.waitForValue<string>(`[...document.querySelectorAll('${peerCard}')].at(-1)?.textContent ?? ''`)).toContain('Recipient deleted')
-      for (const selector of [`${peerCard} > div > div > p`, `${peerCard} [data-slot="conversation-relationship"]`, `${peerCard} [data-slot="conversation-outcome"]`]) {
+      for (const selector of [`${peerCard} [data-slot="conversation-first-line"]`, `${peerCard} [data-slot="conversation-relation"]`, `${peerCard} [data-slot="conversation-outcome"]`]) {
         const contrast = browser.waitForValue<ContrastSample>(contrastSampleExpression(selector))
         expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
       }
-      const bounds = waitForSettledSample<{ overflow: boolean; targets: number[] }>(browser, `(() => ({
-        overflow: document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('${card}')].some(el => el.scrollWidth > el.clientWidth),
-        targets: [...document.querySelectorAll('${peerCard} button, ${peerCard} a')].map(el => el.getBoundingClientRect().height),
-      }))()`)
-      expect(bounds.overflow).toBe(false)
-      expect(bounds.targets.every(height => height >= 44)).toBe(true)
+      // Each row is measured on its own: a row off screen has no rendered box yet.
+      const rows = Array.from({ length: 4 }, (_, index) => waitForSettledSample<MessageRowSample>(browser, messageRowExpression(peerCard, index)))
+      expect(rows.some(row => row.overflow)).toBe(false)
+      const targets = rows.flatMap(row => row.targets)
+      // One fold button per row, and a link to each peer the run list names.
+      expect(targets).toHaveLength(7)
+      expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
+      // With a mouse on a wide screen a folded row is one line: 28 px and the card's border.
+      if (variant.viewport.width >= 768) expect(Math.max(...rows.map(row => row.height))).toBeLessThanOrEqual(30)
       browser.screenshot(join(artifacts, `${variant.id}-peer-cards.png`), { viewport: true })
     })
   }

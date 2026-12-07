@@ -1,30 +1,38 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { WorkerConversationGroup } from './conversation-card'
 import type { ThreadConversationMessage } from './thread-state'
 
+// real-clock: the card formats the stamps it is given and never reads the clock.
 const at = '2026-10-30T12:00:00.000Z'
 const message = (extra: Partial<ThreadConversationMessage> = {}): ThreadConversationMessage => ({
   kind: 'conversation', id: 'event-1', messageId: 'message-1', text: 'Check the parser',
   senderRunId: 'parent', recipientRunId: 'worker', messageKind: 'request', delivery: 'delivered',
   ...extra,
 })
-function show(messages: ThreadConversationMessage[]) {
-  return render(<MemoryRouter><WorkerConversationGroup runId="parent" taskTitles={{ worker: 'Worker', other: 'Other' }} block={{
+function show(messages: ThreadConversationMessage[], text = 'Check the parser') {
+  return render(<MemoryRouter><WorkerConversationGroup runId="parent" taskTitles={{ worker: 'Worker', other: 'Other' }} recipientBackends={{ worker: 'claude' }} block={{
     kind: 'worker-conversation', id: 'block', batches: [{
-      id: 'batch', kind: messages[0]?.messageKind ?? 'request', text: 'Check the parser', senderRunId: 'parent', messages,
+      id: 'batch', kind: messages[0]?.messageKind ?? 'request', text, senderRunId: messages[0]?.senderRunId ?? 'parent', messages,
     }],
   }} /></MemoryRouter>)
 }
+const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+const toggle = () => slot('conversation-body-toggle')!
+const unfold = () => fireEvent.click(toggle())
+function detailRows() {
+  unfold()
+  fireEvent.click(screen.getByRole('button', { name: 'Technical details' }))
+  const rows = [...document.querySelectorAll('dl > div')].filter(row => row.querySelector('dt'))
+  return rows.map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent])
+}
 afterEach(cleanup)
 
-it('shows every recorded envelope field in the inspection details', () => {
+it('shows every recorded envelope field in the technical details', () => {
   show([message({ relationship: 'peer', requestId: 'request-1', outcome: { status: 'replied', replyId: 'reply-1' },
     state: 'accepted', createdAt: at, deliveredAt: at, recordedAt: at, resumed: true, deadline: at, requestHash: 'hash-1' })])
-  fireEvent.click(screen.getByRole('button', { name: 'Details' }))
-  const rows = [...document.querySelectorAll('dl > div')].filter(row => row.querySelector('dt'))
-  expect(rows.map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent])).toEqual([
+  expect(detailRows()).toEqual([
     ['Message: ', 'message-1'], ['Sender: ', 'parent'], ['Recipient: ', 'worker'], ['Relationship: ', 'peer'],
     ['Delivery: ', 'Delivered'], ['Request: ', 'request-1'], ['Reply: ', 'reply-1'], ['State: ', 'accepted'],
     ['Created: ', at], ['Opening turn completed: ', at], ['Event recorded: ', at],
@@ -34,30 +42,32 @@ it('shows every recorded envelope field in the inspection details', () => {
 
 it('omits absent envelope fields and labels an ordinary delivery acknowledgement', () => {
   show([message({ deliveredAt: at })])
-  fireEvent.click(screen.getByRole('button', { name: 'Details' }))
-  const rows = [...document.querySelectorAll('dl > div')].filter(row => row.querySelector('dt'))
-  expect(rows.map(row => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent])).toEqual([
+  expect(detailRows()).toEqual([
     ['Message: ', 'message-1'], ['Sender: ', 'parent'], ['Recipient: ', 'worker'], ['Delivery: ', 'Delivered'],
     ['Delivery acknowledged: ', at],
   ])
 })
 
-it('shows a first-send label only for a batch and links each distinct recipient once in its heading', () => {
+it('folds a request to several recipients into one row and lists each recipient when unfolded', () => {
   show([message({ createdAt: at }), message({ id: 'event-2', messageId: 'message-2', recipientRunId: 'other', createdAt: at }),
     message({ id: 'event-3', messageId: 'message-3', createdAt: at })])
-  expect(screen.getByText('First sent')).toBeTruthy()
-  expect(screen.getAllByRole('link', { name: /SENT to/ }).map(link => link.getAttribute('href'))).toEqual(['/tasks/worker', '/tasks/other'])
-  expect(screen.getAllByRole('link', { name: /^(Worker|Other)$/ }).map(link => link.getAttribute('href'))).toEqual(['/tasks/worker', '/tasks/other', '/tasks/worker'])
-  fireEvent.click(screen.getByRole('button', { name: 'Show message' }))
-  expect(screen.getByText('Check the parser')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Hide message' }))
-  expect(screen.queryByText('Check the parser')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Request to 2 workers' })).toBe(toggle())
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(slot('conversation-recipients')).toBeNull()
+  expect(document.querySelectorAll('time')).toHaveLength(1)
+  unfold()
+  const recipients = within(slot('conversation-recipients')!)
+  expect(recipients.getAllByRole('link', { name: /^(Worker|Other)$/ }).map(link => link.getAttribute('href'))).toEqual(['/tasks/worker', '/tasks/other', '/tasks/worker'])
+  expect(slot('conversation-recipients')!.querySelectorAll('time')).toHaveLength(3)
+  expect(slot('conversation-text')?.textContent).toBe('Check the parser')
+  unfold()
+  expect(slot('conversation-text')).toBeNull()
 })
 
-it.each([undefined, 'invalid', at])('renders a single message with timestamp %s without a batch label', createdAt => {
+it.each([undefined, 'invalid', at])('renders a single message with timestamp %s', createdAt => {
   show([message(createdAt === undefined ? {} : { createdAt })])
-  expect(screen.queryByText('First sent')).toBeNull()
   expect(document.querySelectorAll('time')).toHaveLength(createdAt === at ? 1 : 0)
+  unfold()
   expect(screen.queryByText(/outside loaded history/)).toBeNull()
 })
 
@@ -65,6 +75,98 @@ it('renders an empty batch without inventing a recipient or timestamp', () => {
   show([])
   expect(screen.queryByRole('link')).toBeNull()
   expect(document.querySelector('time')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Show message' }))
-  expect(screen.getByText('Check the parser')).toBeTruthy()
+  unfold()
+  expect(slot('conversation-text')?.textContent).toBe('Check the parser')
+})
+
+describe('the one-line row (hearsay-tools/squawk#5093)', () => {
+  it.each([
+    ['request', 'parent', 'worker', 'Request to Worker'],
+    ['reply', 'worker', 'parent', 'Reply from Worker'],
+    ['progress', 'worker', 'parent', 'Progress from Worker'],
+    ['follow-up', 'parent', 'worker', 'Follow-up to Worker'],
+  ] as const)('folds a %s message to its first line and unfolds to the full text', (messageKind, senderRunId, recipientRunId, name) => {
+    show([message({ messageKind, senderRunId, recipientRunId })], '\nLane A **done**.\n\nThirteen files changed.')
+    expect(screen.getByRole('button', { name })).toBe(toggle())
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+    expect(slot('conversation-first-line')?.textContent).toBe('—Lane A done.')
+    expect(slot('conversation-body')?.textContent).toBe('')
+    unfold()
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    expect(slot('conversation-text')?.textContent).toContain('Thirteen files changed.')
+  })
+
+  it('names a peer in the heading words', () => {
+    show([message({ relationship: 'peer' })])
+    expect(screen.getByRole('button', { name: 'Request to peer Worker' })).toBeTruthy()
+    expect(slot('worker-conversation-card')?.dataset.relationship).toBe('peer')
+  })
+
+  it('shows no first line for a message without text', () => {
+    show([message()], ' \n')
+    expect(slot('conversation-first-line')?.textContent).toBe('')
+  })
+
+  it('opens the other task from its link without toggling the fold', () => {
+    show([message()])
+    const link = screen.getByRole('link', { name: 'Worker' })
+    expect(link.getAttribute('href')).toBe('/tasks/worker')
+    expect(toggle().contains(link)).toBe(false)
+    fireEvent.click(link)
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('shows a status only when it is news', () => {
+    show([message({ outcome: { status: 'replied' } })])
+    expect(slot('conversation-outcome')?.textContent).toBe('Replied')
+    expect(slot('conversation-outcome')?.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe('success')
+    cleanup()
+    show([message({ messageKind: 'progress', delivery: 'consumed' })])
+    expect(slot('conversation-outcome')).toBeNull()
+    expect(slot('worker-conversation-card')?.textContent).not.toMatch(/Delivered|Read/)
+  })
+
+  it('keeps the reason of a message that was not delivered on the folded row', () => {
+    show([message({ delivery: 'not-delivered', state: 'destroyed' })])
+    expect(slot('conversation-outcome')?.textContent).toBe('Not delivered')
+    expect(slot('conversation-body')?.textContent).toBe('')
+    expect(slot('conversation-delivery-explanation')?.textContent).toBe('Not delivered. This worker was destroyed.')
+  })
+
+  it('moves the queued explanation into the unfolded message', () => {
+    show([message({ messageKind: 'progress', delivery: 'queued' })])
+    expect(slot('conversation-outcome')?.textContent).toBe('Queued')
+    expect(slot('conversation-delivery-explanation')).toBeNull()
+    unfold()
+    expect(slot('conversation-delivery-explanation')?.textContent).toContain('Queued for delivery')
+  })
+
+  it('tells the history of an unfolded message in one line', () => {
+    show([message({ createdAt: at, deliveredAt: at, outcome: { status: 'replied', observedAt: '2026-10-30T12:01:00.000Z' } })])
+    expect(slot('conversation-history')).toBeNull()
+    unfold()
+    expect(slot('conversation-history')?.textContent).toMatch(/^Sent \d\d:\d\d · delivered \d\d:\d\d · replied \d\d:\d\d, after 1m 00s$/)
+  })
+
+  it('summarises the outcomes of a request to several recipients', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    const pending = message({ id: 'event-2', messageId: 'message-2', recipientRunId: 'other', outcome: { status: 'pending' } })
+    show([message({ outcome: { status: 'replied' } }), pending])
+    expect(slot('conversation-outcome')?.textContent).toBe('1 of 2 replied')
+    unfold()
+    expect([...slot('conversation-recipients')!.querySelectorAll('[data-slot="conversation-outcome"]')].map(el => el.textContent)).toEqual(['Replied', 'Pending'])
+  })
+
+  it('tells the history of each recipient of a request to several recipients', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    const pending = message({ id: 'event-2', messageId: 'message-2', recipientRunId: 'other', createdAt: at, deliveredAt: at, deadline: '2026-10-30T12:10:00.000Z', outcome: { status: 'pending' } })
+    show([message({ createdAt: at, deliveredAt: at, outcome: { status: 'replied', observedAt: '2026-10-30T12:01:00.000Z' } }), pending])
+    unfold()
+    const histories = [...slot('conversation-recipients')!.querySelectorAll('li > [data-slot="conversation-history"]')].map(el => el.textContent)
+    expect(histories).toHaveLength(2)
+    // The send time stays beside the recipient, so the history starts at the delivery.
+    expect(histories[0]).toMatch(/^delivered \d\d:\d\d · replied \d\d:\d\d, after 1m 00s$/)
+    expect(histories[1]).toMatch(/^delivered \d\d:\d\d · waiting for a reply, deadline \d\d:\d\d$/)
+    expect(slot('conversation-recipients')!.querySelectorAll('time')).toHaveLength(2)
+  })
 })

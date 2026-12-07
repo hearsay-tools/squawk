@@ -280,6 +280,8 @@
   [data-route='task-thread'] [data-slot='session-conversation'] { padding-block: calc(var(--spacing) * 4); gap: calc(var(--spacing) * 3.5); }
   [data-route='task-thread'] [data-slot='thread-row'] { padding-block-end: calc(var(--spacing) * 3.5); }
 }
+/* Two agent messages in a row read as one exchange: the first sits close to the second. */
+[data-route='task-thread'] [data-slot='thread-row'][data-tight] { padding-block-end: calc(var(--spacing) * 2); }
 
 /* A closed event follows the report; the conversation flex space stays after it. */
 [data-route='task-thread'] [data-slot='thread-footer'][data-state='closed'] { margin-block-start: 0; border-block-start: 0; padding-block-start: 0; }

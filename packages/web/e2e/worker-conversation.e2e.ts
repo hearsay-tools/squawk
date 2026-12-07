@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns, recordedRun } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample } from './visual-ready'
-import { messageClockExpression } from './transcript-measurements'
+import { messageClockExpression, messageRowExpression, messageRowTargetFloor, type MessageRowSample } from './transcript-measurements'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { revealControl } from './control-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
@@ -72,6 +72,8 @@ beforeAll(async () => {
     .map((event, n) => JSON.stringify({ seq: n + 1, ts: reply.createdAt, ...event })).join('\n') + '\n')
   const diagnosticEvents = [
     { ...projection(reqA), deliveredAt: '2026-09-20T12:04:00Z' },
+    // One-line rows no longer fill the viewport; these notes keep the thread scrollable.
+    ...Array.from({ length: 24 }, (_, n) => ({ type: 'note', message: `Checkpoint ${n}: still working while the request is outstanding.` })),
     { type: 'conversation-message', delivery: 'queued', message: { ...reqB, kind: 'progress', text: 'Latest worker update' } },
     { type: 'conversation-message', delivery: 'not-delivered', message: { ...follow, kind: 'progress', requestId: undefined,
       text: 'Correct the returned result', state: 'continuation-required', instruction: `Not delivered: worker is done. To resume it with a new instruction, run worker resume ${alpha} "<instruction>" --id <new-message-UUID>.` } },
@@ -89,6 +91,23 @@ afterAll(async () => {
   await stopFixtureServer(server)
   if (root) rmSync(root, { recursive: true, force: true })
 })
+
+const toggleOf = (selector: string) => `${selector} [data-slot="conversation-body-toggle"]`
+const detailsOf = (selector: string) => `${selector} [data-slot="conversation-details"] [data-slot="disclosure-trigger"]`
+
+/** Folds or unfolds a message row with the keyboard, unless it is already in that state. */
+function setFold(selector: string, open: boolean) {
+  const expanded = `document.querySelector('${toggleOf(selector)}').getAttribute('aria-expanded')`
+  if (browser.waitForValue<string>(expanded) === String(open)) return
+  focusWithKeyboard(browser, toggleOf(selector))
+  browser.press('Enter')
+  browser.waitForFunction(`${expanded} === '${open}'`)
+}
+
+/** Measures each agent message row on its own: a row off screen has no rendered box yet. */
+function measureRows(count: number): MessageRowSample[] {
+  return Array.from({ length: count }, (_, index) => waitForSettledSample<MessageRowSample>(browser, messageRowExpression(card, index)))
+}
 
 function waitForFocusedCard(selector: string) {
   browser.waitForFunction(`(() => {
@@ -134,6 +153,9 @@ describe('chronological worker conversation', () => {
         const insets = selectors.map(selector => waitForSettledSample<{ top: number; right: number; width: number; height: number; overflow: boolean }>(
           browser, messageClockExpression(selector),
         ))
+        // The folded row shows the first send; each recipient's own time is in the unfolded message.
+        expect(browser.waitForValue<string>(`document.querySelector('${request} [data-slot="message-time"]').dateTime`)).toBe(reqA.createdAt)
+        setFold(request, true)
         const batchTimes = browser.waitForValue<string[]>(`[...document.querySelectorAll('${request} ul li time')].map(el => el.dateTime)`, value => value.length === 2)
         expect(batchTimes).toEqual([reqA.createdAt, reqB.createdAt])
         for (const { top, right, width, height, overflow } of insets) {
@@ -154,9 +176,11 @@ describe('chronological worker conversation', () => {
       browser.goto(`${base}/p/${project}/tasks/${diagnostics}?thread=flat`)
       browser.waitForFunction(`document.querySelectorAll('${card}').length === 3`)
       applyContrastQaVariant(browser, variant)
-      const explanations = browser.waitForValue<string[]>(`[...document.querySelectorAll('[data-slot="conversation-delivery-explanation"]')].map(el => el.textContent)`, value => value.length === 2)
-      expect(explanations.some(text => text.includes('Queued for delivery') && text.includes('during its current turn'))).toBe(true)
-      expect(explanations.some(text => text.includes('Not delivered: worker is done') && text.includes('worker resume'))).toBe(true)
+      // A folded row keeps the reason of a message that was not delivered, and only that one.
+      const explanationTexts = `[...document.querySelectorAll('[data-slot="conversation-delivery-explanation"]')].map(el => el.textContent)`
+      const folded = browser.waitForValue<string[]>(explanationTexts, value => value.length === 1)
+      expect(folded[0]).toContain('Not delivered: worker is done')
+      expect(folded[0]).toContain('worker resume')
       const rejected = browser.waitForValue<string>(`[...document.querySelectorAll('${card}')].find(el => el.textContent.includes('Correct the returned result'))?.textContent`)
       expect(rejected).toContain('Not delivered')
       // Hover can repin main's scroll so the sticky header covers Details (#548); an explicit
@@ -188,9 +212,10 @@ describe('chronological worker conversation', () => {
       expect(wheel.deltaY).toBeLessThan(0)
       const wheelTop = browser.waitForStable<number>(`document.querySelector('[data-slot="thread-transcript"]').scrollTop`, { holdMs: 100 })
       expect(wheelTop).toBeLessThan(scroller.top)
-      hoverVisiblePoint(browser, `${request} [data-slot="disclosure-trigger"]`)
+      setFold(request, true)
+      hoverVisiblePoint(browser, detailsOf(request))
       const visiblePoint = browser.waitForStable<{ y: number; headerBottom: number; visible: boolean }>(`(() => {
-        const target = document.querySelector('${request} [data-slot="disclosure-trigger"]');
+        const target = document.querySelector('${detailsOf(request)}');
         const rect = target.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
@@ -202,17 +227,23 @@ describe('chronological worker conversation', () => {
         matcher: (point) => point !== null,
       })
       expect(visiblePoint.visible && visiblePoint.y > visiblePoint.headerBottom).toBe(true)
-      browser.click(`${request} [data-slot="disclosure-trigger"]`)
+      browser.click(detailsOf(request))
       const detail = browser.waitForValue<string>(`document.querySelector('${request}').textContent`, value => value.includes('Delivery acknowledged'))
       expect(detail).toContain('2026-09-20T12:00:00Z')
       expect(detail).toContain('2026-09-20T12:04:00Z')
       expect(detail).toContain('2026-09-20T12:05:00Z')
-      const bounds = waitForSettledSample<{ overflow: boolean; targets: number[] }>(browser, `(() => ({
-        overflow: document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('${card}')].some(el => el.scrollWidth > el.clientWidth),
-        targets: [...document.querySelectorAll('${card} button, ${card} a')].map(el => el.getBoundingClientRect().height)
-      }))()`)
-      expect(bounds.overflow).toBe(false)
-      expect(bounds.targets.every(height => height >= 44)).toBe(true)
+      // The queued message says why it waits once it is unfolded.
+      const queued = `${card}[data-kind="progress"]:has(a[href$="/${bravo}"])`
+      expect(browser.waitForValue<string>(`document.querySelector('${queued} [data-slot="conversation-outcome"]').textContent`)).toBe('Queued')
+      setFold(queued, true)
+      const unfolded = browser.waitForValue<string[]>(explanationTexts, value => value.length === 2)
+      expect(unfolded.some(text => text.includes('Queued for delivery') && text.includes('during its current turn'))).toBe(true)
+      const rows = measureRows(3)
+      expect(rows.some(row => row.overflow)).toBe(false)
+      const targets = rows.flatMap(row => row.targets)
+      // Three fold buttons, three task links and two Technical details buttons.
+      expect(targets).toHaveLength(8)
+      expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
       const contrast = browser.waitForValue<ContrastSample>(contrastSampleExpression('[data-slot="conversation-delivery-explanation"]'))
       expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
       browser.screenshot(join(artifacts, `${variant.id}-delivery-feedback.png`), { viewport: true })
@@ -233,18 +264,21 @@ describe('chronological worker conversation', () => {
       // Direction stays distinct: each kind has its own rail colour.
       const rails = browser.waitForValue<string[]>(`${cards}.map(s => getComputedStyle(document.querySelector(s)).borderInlineStartColor)`)
       expect(new Set(rails).size).toBe(3)
-      for (const selector of [`${request} > div > div > p`, `${replyCard} > div > div > p`]) {
+      for (const selector of [`${request} [data-slot="conversation-first-line"]`, `${replyCard} [data-slot="conversation-first-line"]`, `${replyCard} [data-slot="conversation-relation"]`]) {
         const contrast = browser.waitForValue<ContrastSample>(contrastSampleExpression(selector))
         expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
       }
-      const bounds = waitForSettledSample<{ overflow: boolean; targets: number[] }>(browser, `(() => ({
-        overflow: document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('${card}')].some(el => el.scrollWidth > el.clientWidth),
-        targets: [...document.querySelectorAll('${card} button, ${card} a')].map(el => el.getBoundingClientRect().height)
-      }))()`)
-      expect(bounds.overflow).toBe(false)
-      expect(bounds.targets.every(height => height >= 44)).toBe(true)
-      const closed = browser.waitForValue<string[]>(`[...document.querySelectorAll('[data-slot="conversation-body-toggle"]')].map(el => el.getAttribute('aria-expanded'))`, value => value.length === 2)
-      expect(closed).toEqual(['false', 'false'])
+      const rows = measureRows(3)
+      expect(rows.some(row => row.overflow)).toBe(false)
+      const targets = rows.flatMap(row => row.targets)
+      // Three fold buttons and the two task links of the follow-up and the reply.
+      expect(targets).toHaveLength(5)
+      expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
+      // Every kind starts folded: the request, the follow-up and the reply.
+      const closed = browser.waitForValue<string[]>(`[...document.querySelectorAll('[data-slot="conversation-body-toggle"]')].map(el => el.getAttribute('aria-expanded'))`, value => value.length === 3)
+      expect(closed).toEqual(['false', 'false', 'false'])
+      // A folded row shows no link to its request or reply.
+      expect(browser.count(`${card} ${connector}`)).toBe(0)
       focusWithKeyboard(browser, `${request} [data-slot="conversation-body-toggle"]`)
       browser.press('Enter')
       const expanded = browser.waitForValue<string>(`document.querySelector('${request} [data-slot="conversation-body"]').textContent`, value => value.includes(reqA.text))
@@ -263,31 +297,48 @@ describe('chronological worker conversation', () => {
       revealControl(browser, `${replyCard} [data-slot="conversation-body-toggle"]`)
       browser.click(`${replyCard} [data-slot="conversation-body-toggle"]`)
       browser.waitForFunction(`document.querySelector('${replyCard} [data-slot="conversation-body-toggle"]').getAttribute('aria-expanded') === 'false'`)
+      settleVisual(browser, replyCard)
+      browser.screenshot(join(artifacts, `${variant.id}-folded.png`), { viewport: true })
+      // The link to the request shows in the unfolded reply. The jump moves focus and leaves the
+      // request folded.
+      setFold(replyCard, true)
       focusWithKeyboard(browser, `${replyCard} ${connector}`)
       browser.press('Enter')
       waitForFocusedCard(request)
+      expect(browser.waitForValue<string>(`document.querySelector('${toggleOf(request)}').getAttribute('aria-expanded')`)).toBe('false')
+      setFold(request, true)
+      settleVisual(browser, request)
       browser.screenshot(join(artifacts, `${variant.id}-request.png`), { viewport: true })
       focusWithKeyboard(browser, `${request} ${connector}`)
       browser.press('Enter')
       waitForFocusedCard(replyCard)
+      settleVisual(browser, replyCard)
       browser.screenshot(join(artifacts, `${variant.id}-reply.png`), { viewport: true })
-      revealControl(browser, `${replyCard} [data-slot="disclosure-trigger"]`)
-      browser.click(`${replyCard} [data-slot="disclosure-trigger"]`)
+      revealControl(browser, detailsOf(replyCard))
+      browser.click(detailsOf(replyCard))
       browser.waitForFunction(`document.querySelector('${replyCard}').textContent.includes('${reply.id}')`)
     })
   }
 
   it('collapses both incoming requests and outgoing replies in a replayed worker transcript', () => {
+    browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/tasks/${alpha}?thread=flat`)
-    const state = browser.waitForValue<{ direction: string; expanded: string; bodyVisible: boolean }[]>(`[...document.querySelectorAll('${card}')].map(el => ({
+    const state = browser.waitForValue<{ direction: string; expanded: string; bodyVisible: boolean; firstLine: string }[]>(`[...document.querySelectorAll('${card}')].map(el => ({
       direction: el.dataset.direction,
       expanded: el.querySelector('[data-slot="conversation-body-toggle"]').getAttribute('aria-expanded'),
-      bodyVisible: !!el.querySelector('.thread-markdown')
+      bodyVisible: !!el.querySelector('[data-slot="conversation-text"]'),
+      firstLine: el.querySelector('[data-slot="conversation-first-line"] .thread-markdown')?.textContent ?? ''
     }))`, value => value.length === 2)
     expect(state).toEqual([
-      { direction: 'inbound', expanded: 'false', bodyVisible: false },
-      { direction: 'outbound', expanded: 'false', bodyVisible: false },
+      { direction: 'inbound', expanded: 'false', bodyVisible: false, firstLine: reqA.text },
+      { direction: 'outbound', expanded: 'false', bodyVisible: false, firstLine: reply.text },
     ])
+    // A folded request and its folded reply together take at most 70 px of the thread.
+    const pair = waitForSettledSample<number>(browser, `(() => {
+      const cards = [...document.querySelectorAll('${card}')];
+      return cards.at(-1).getBoundingClientRect().bottom - cards[0].getBoundingClientRect().top;
+    })()`)
+    expect(pair).toBeLessThanOrEqual(70)
   })
 
   it('expands a long body and preserves it across virtual row navigation', () => {
@@ -295,6 +346,7 @@ describe('chronological worker conversation', () => {
     browser.goto(`${base}/p/${project}/tasks/${large}?thread=virtual`)
     browser.waitForFunction(`document.querySelector('${replyCard}') !== null && document.querySelector('[data-virtualized="true"]') !== null`)
     expect(browser.count(request)).toBe(0)
+    setFold(replyCard, true)
     focusWithKeyboard(browser, `${replyCard} ${connector}`)
     browser.press('Enter')
     waitForFocusedCard(request)
@@ -329,8 +381,7 @@ describe('chronological worker conversation', () => {
     browser.waitForFunction(`document.querySelector('${request} [data-slot="conversation-body-toggle"]').getAttribute('aria-expanded') === 'false'`)
     // The collapse changes the row height too.
     waitForVirtualRowMeasured(request, expanded)
-    focusWithKeyboard(browser, `${request} ${connector}`)
-    browser.press('Enter')
-    waitForFocusedCard(replyCard)
+    // The folded request shows no link to its reply.
+    expect(browser.count(`${request} ${connector}`)).toBe(0)
   })
 })

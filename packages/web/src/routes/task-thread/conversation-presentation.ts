@@ -2,7 +2,10 @@ import { productCommand } from '@/lib/product-name'
 import { runTitle } from '@/lib/task-groups'
 import type { ApiRun, RelatedRunTitle, Runner, RunSummary } from '@open-mercato/cezar-api-client'
 
+import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
+
 import type { ThreadConversationMessage } from './thread-state'
+import { clockLabel, turnDuration } from './thread-time'
 
 export type TaskTitleMap = Readonly<Record<string, string>>
 export type RecipientBackendMap = Readonly<Record<string, Runner | undefined>>
@@ -133,4 +136,137 @@ export function conversationDeliveryExplanation(
       : `Not delivered. The recipient needs a new instruction to resume. A parent can resume its owned worker with ${productCommand()} worker resume; workers cannot resume parents.`
   }
   return message.state === 'destroyed' ? 'Not delivered. This worker was destroyed.' : undefined
+}
+
+/** The folded row's heading words: the kind, then the direction and, for a peer, the relationship. */
+export function conversationHeading(
+  kind: ThreadConversationMessage['messageKind'],
+  direction: 'outbound' | 'inbound',
+  peer: boolean,
+): { kind: string; relation: string } {
+  return { kind: conversationKindLabel(kind), relation: `${direction === 'outbound' ? 'to' : 'from'}${peer ? ' peer' : ''}` }
+}
+
+/** How a row names several recipients of one request: a count, not a list of names. */
+export function conversationRecipientCount(count: number, peer: boolean): string {
+  return `${count} ${peer ? 'peers' : 'workers'}`
+}
+
+/** The line of a message a folded row shows: the first one with text. A bare code fence opener says nothing. */
+export function conversationFirstLine(text: string): string {
+  return text.split('\n').map(line => line.trim()).find(line => line !== '' && !/^(`{3,}|~{3,})\S*$/.test(line)) ?? ''
+}
+
+/** A status a folded row shows. The colour is in the dot (`StatusDot`); the word stays neutral. */
+export interface ConversationStatusView {
+  label: string
+  tone: StatusDotTone
+  shape: StatusDotShape
+  pulse: boolean
+}
+
+const filled = (label: string, tone: StatusDotTone): ConversationStatusView => ({ label, tone, shape: 'filled', pulse: false })
+
+type OutcomeStatus = NonNullable<ThreadConversationMessage['outcome']>['status']
+
+/** One tone per request outcome: green answered, amber waiting or late, grey withdrawn, blue with a human, red lost. */
+const OUTCOME_TONE: Record<OutcomeStatus, StatusDotTone> = {
+  pending: 'pending',
+  replied: 'success',
+  'replied-late': 'pending',
+  cancelled: 'neutral',
+  'sender-closed': 'neutral',
+  'human-fallback': 'info',
+  'timed-out': 'danger',
+  'completed-without-reply': 'danger',
+  failed: 'danger',
+  destroyed: 'danger',
+  deleted: 'danger',
+}
+
+/**
+ * The status of one message on its folded row. A request shows its outcome. Any message shows
+ * "Queued" or "Not delivered". "Delivered" and "Read" are the normal case and show nothing here:
+ * the unfolded history line carries them.
+ */
+export function conversationStatusView(
+  message: Pick<ThreadConversationMessage, 'delivery' | 'outcome'>,
+): ConversationStatusView | undefined {
+  if (message.outcome) {
+    const { status } = message.outcome
+    const label = conversationOutcomeLabel(status)
+    return status === 'pending' ? { label, tone: 'pending', shape: 'ring', pulse: true } : filled(label, OUTCOME_TONE[status])
+  }
+  if (message.delivery === 'not-delivered') return filled(conversationDeliveryLabel('not-delivered'), 'danger')
+  if (message.delivery === 'queued') return { label: conversationDeliveryLabel('queued'), tone: 'neutral', shape: 'ring', pulse: false }
+  return undefined
+}
+
+const isReplied = (status: OutcomeStatus | undefined): boolean => status === 'replied' || status === 'replied-late'
+
+/**
+ * The status of one request sent to several recipients: how many replied. Waiting while one is
+ * pending, green when all replied, red when none is pending and one did not reply. Requests
+ * without a recorded outcome have no summary.
+ */
+export function conversationBatchStatusView(
+  messages: readonly Pick<ThreadConversationMessage, 'outcome'>[],
+): ConversationStatusView | undefined {
+  const statuses = messages.map(message => message.outcome?.status)
+  if (statuses.every(status => status === undefined)) return undefined
+  const replied = statuses.filter(isReplied).length
+  const label = `${replied} of ${statuses.length} replied`
+  if (statuses.includes('pending')) return { label, tone: 'pending', shape: 'ring', pulse: true }
+  return filled(label, replied === statuses.length ? 'success' : 'danger')
+}
+
+/** One part of the history line: an emphasised word, then plain text. */
+export interface ConversationHistoryPart {
+  strong?: string
+  text: string
+}
+
+const withClock = (word: string, at: string | undefined): string => {
+  const clock = clockLabel(at)
+  return clock === undefined ? word : `${word} ${clock}`
+}
+
+function deliveryHistory(message: Pick<ThreadConversationMessage, 'delivery' | 'deliveredAt' | 'consumedAt'>): ConversationHistoryPart[] {
+  if (message.delivery === 'queued') return [{ strong: 'queued', text: '' }]
+  if (message.delivery === 'not-delivered') return [{ strong: 'not delivered', text: '' }]
+  const delivered = { text: withClock('delivered', message.deliveredAt) }
+  return message.delivery === 'consumed' ? [delivered, { text: withClock('read', message.consumedAt) }] : [delivered]
+}
+
+function outcomeHistory(
+  message: Pick<ThreadConversationMessage, 'outcome' | 'createdAt' | 'recordedAt' | 'deadline'>,
+  direction: 'outbound' | 'inbound',
+): ConversationHistoryPart[] {
+  if (!message.outcome) return []
+  const { status, observedAt } = message.outcome
+  if (status === 'pending') {
+    const deadline = clockLabel(message.deadline)
+    return [{ strong: direction === 'outbound' ? 'waiting for a reply' : 'no reply sent yet', text: deadline === undefined ? '' : `, deadline ${deadline}` }]
+  }
+  const word = conversationOutcomeLabel(status).toLowerCase()
+  const took = isReplied(status) ? turnDuration(message.createdAt ?? message.recordedAt, observedAt) : undefined
+  return [{ strong: word, text: `${withClock('', observedAt)}${took === undefined ? '' : `, after ${took}`}` }]
+}
+
+/**
+ * The history line of an unfolded message, in order: sent, delivery, then the request's outcome
+ * or the request a reply answers. A missing or unreadable time drops the time, never the part.
+ */
+export function conversationHistory(
+  message: Pick<ThreadConversationMessage, 'delivery' | 'deliveredAt' | 'consumedAt' | 'outcome' | 'createdAt' | 'recordedAt' | 'deadline'>,
+  direction: 'outbound' | 'inbound',
+  answersRequestSentAt?: string | undefined,
+): ConversationHistoryPart[] {
+  const answered = clockLabel(answersRequestSentAt)
+  return [
+    { text: withClock('Sent', message.createdAt ?? message.recordedAt) },
+    ...deliveryHistory(message),
+    ...outcomeHistory(message, direction),
+    ...(answered === undefined ? [] : [{ text: `answers the request from ${answered}` }]),
+  ]
 }
