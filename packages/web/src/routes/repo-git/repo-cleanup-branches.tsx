@@ -133,13 +133,14 @@ function BranchGroup({ kind, title, hint, rows, open, onToggle }: {
   const listId = `cleanup-branches-${kind}`
   return (
     <div data-slot="cleanup-branch-group" data-group={kind} className="border-b border-border last:border-0">
-      {/* An empty group has nothing to fold: the button is disabled and its chevron keeps only its place. */}
+      {/* An empty group has nothing to fold: the button is disabled and its chevron keeps only its place.
+          The chevron sits on the title's line, as in every fold row; 3px centres it on that line. */}
       <DisclosureButton
         open={open}
         controls={listId}
         disabled={rows.length === 0}
         onClick={onToggle}
-        className="min-h-[44px] w-full px-[14px] py-[4px] hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:hover:bg-transparent disabled:[&>[data-slot=disclosure-chevron]]:invisible"
+        className="min-h-[44px] w-full items-start px-[14px] py-[4px] [&>[data-slot=disclosure-chevron]]:mt-[3px] hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:hover:bg-transparent disabled:[&>[data-slot=disclosure-chevron]]:invisible"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <span className="truncate text-[12.5px] text-foreground">{title} · {rows.length}</span>
