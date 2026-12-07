@@ -72,17 +72,26 @@ describe('activity-queue-model', () => {
     expect(newAttentionAnnouncement(new Set(), item)).toBe('New item needs your decision: API contract')
   })
 
-  it('surfaces card-only done runs in Attention and counts them in summarize().needsYou', () => {
+  it('surfaces card-only done runs in Attention, orders blocking cards before review, and counts them in summarize().needsYou', () => {
     const openPhase = 'open' as const
-    const doneWithCard = run({
-      runId: 'c1', title: 'Deploy API', status: RUN_STATUS.done, rung: 'done', finishedAt: iso(-15_000),
+    const manual = run({
+      runId: 'c-man', title: 'Deploy API', status: RUN_STATUS.done, rung: 'done', finishedAt: iso(-15_000),
       openCards: [{ id: '00000000-0000-4000-8000-000000000091', kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase: openPhase, title: 'Confirm DNS cutover' }],
     })
-    const proj = project({ projectId: 'acme', name: 'acme', tasks: [doneWithCard] })
-    expect(isAttentionTask(doneWithCard)).toBe(true)
-    expect(summarize([proj]).needsYou).toBe(1)
+    const op = run({
+      runId: 'c-op', title: 'Smoke suite', status: RUN_STATUS.done, rung: 'done', finishedAt: iso(-5_000),
+      openCards: [{ id: '00000000-0000-4000-8000-000000000092', kind: 'start_task', authority: 'operator', blocking: false, notify: 'while-open', phase: openPhase, title: 'Start smoke' }],
+    })
+    const rev = run({ runId: 'c-rev', title: 'Review diff', status: RUN_STATUS.review, rung: 'needs-review', finishedAt: iso(-30_000) })
+    const blk = run({
+      runId: 'c-blk', title: 'Gate rollout', status: RUN_STATUS.done, rung: 'done', finishedAt: iso(-1_000),
+      openCards: [{ id: '00000000-0000-4000-8000-000000000093', kind: 'manual', authority: 'supervisor', blocking: true, notify: 'always', phase: openPhase, title: 'Approve cutover' }],
+    })
+    const proj = project({ projectId: 'acme', name: 'acme', tasks: [manual, op, rev, blk] })
+    expect(isAttentionTask(manual)).toBe(true)
+    expect(summarize([proj]).needsYou).toBe(3)
     const { attention } = partitionActivity([proj])
-    expect(attention).toHaveLength(1)
-    expect(attention[0]).toMatchObject({ runId: 'c1', kind: 'card', stateLabel: 'Action needed', actionLabel: 'Resolve', blockingReason: 'Confirm DNS cutover' })
+    expect(attention.map((item) => item.runId)).toEqual(['c-blk', 'c-rev', 'c-op', 'c-man'])
+    expect(attention[3]).toMatchObject({ runId: 'c-man', kind: 'card', stateLabel: 'Action needed', actionLabel: 'Resolve', blockingReason: 'Confirm DNS cutover' })
   })
 })

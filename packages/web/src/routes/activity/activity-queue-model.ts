@@ -51,15 +51,6 @@ export interface ProjectGroup<T> {
   items: T[]
 }
 
-const DECISION_PRIORITY: Record<DecisionKind, number> = {
-  permission: 0,
-  answer: 1,
-  respond: 2,
-  review: 3,
-  card: 4,
-  failed: 5,
-}
-
 const WORKING_PRIORITY: Record<WorkingTier, number> = {
   running: 0,
   waiting: 1,
@@ -77,11 +68,18 @@ export function isAttentionTask(task: ActivityRun): boolean {
   return isLiveStatus(task.status) && rungNeedsYou(task.rung)
 }
 
-function cardTierOf(task: ActivityRun): number {
-  const cards = task.openCards ?? []
-  if (cards.some((card) => card.blocking)) return 0
-  if (cards.some((card) => card.authority === 'operator')) return 1
-  return 2
+function decisionPriority(record: DecisionRecord): number {
+  if (record.kind === 'permission') return 0
+  if (record.kind === 'answer') return 1
+  if (record.kind === 'respond') return 2
+  if (record.kind === 'card') {
+    const cards = record.task.openCards ?? []
+    if (cards.some((card) => card.blocking)) return 3
+    if (cards.some((card) => card.authority === 'operator')) return 5
+    return 6
+  }
+  if (record.kind === 'review') return 4
+  return 7
 }
 
 function cardDecision(
@@ -224,8 +222,7 @@ export function partitionActivity(projects: readonly ActivityProject[]): Activit
     }
   }
   attention.sort((a, b) =>
-    DECISION_PRIORITY[a.kind] - DECISION_PRIORITY[b.kind]
-    || (a.kind === 'card' && b.kind === 'card' ? cardTierOf(a.task) - cardTierOf(b.task) : 0)
+    decisionPriority(a) - decisionPriority(b)
     || parsedTime(a.ageSince) - parsedTime(b.ageSince)
     || a.runId.localeCompare(b.runId),
   )

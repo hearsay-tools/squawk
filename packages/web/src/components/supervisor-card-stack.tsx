@@ -139,7 +139,7 @@ export function SupervisorCardStack({
       aria-label="Action items"
       className={cn(
         'flex min-w-0 flex-col gap-2',
-        surface === 'thread' && 'max-h-[min(45dvh,22rem)] overflow-y-auto',
+        surface === 'thread' && 'max-h-[min(40dvh,16rem)] overflow-y-auto md:max-h-[min(56dvh,28rem)]',
       )}
     >
       {notices.map((notice) => (
@@ -325,7 +325,7 @@ function SupervisorCardItem({
             ) : null}
           </div>
         </div>
-        {variant === 'checklist' && fields.length === 0 ? (
+        {fields.length === 0 ? (
           <CardActionButtons
             cardTitle={card.title}
             submitLabel={submitLabel}
@@ -354,7 +354,7 @@ function SupervisorCardItem({
         </div>
       ) : null}
 
-      {variant !== 'checklist' || fields.length > 0 ? (
+      {fields.length > 0 ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <CardActionButtons
             cardTitle={card.title}

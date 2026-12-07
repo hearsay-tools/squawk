@@ -1,0 +1,234 @@
+// real-clock: fixed offsets from test boot for realistic ages in screenshots; no clock-boundary assertions.
+import { execFileSync, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { seedRuns } from './seed-runs'
+import { settleVisual, waitForSettledSample } from './visual-ready'
+// fixture-server starts: 1
+
+/**
+ * Supervisor Cards S1b browser E2E: grouped card stack (blocking barrier, operator card, compact
+ * manual checklist with safe link pill and Markdown context), D1 "& continue" button copy, live
+ * submit/dismiss + resumeRefusal notice, Needs you 5-tier ordering with badges & honest execution
+ * dots, Activity triage drawer, and desktop + mobile (360×640) light/dark layout & screenshots.
+ */
+
+const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/supervisor-cards')
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
+const ts = (offsetSec: number) => new Date(Date.now() + offsetSec * 1_000).toISOString()
+
+const ids = {
+  barrier: randomUUID(),
+  review: randomUUID(),
+  opOnly: randomUUID(),
+  manualDone: randomUUID(),
+  activityCard: randomUUID(),
+}
+const cardIds = {
+  blk1: randomUUID(),
+  blk2: randomUUID(),
+  op1: randomUUID(),
+  man1: randomUUID(),
+  opOnly: randomUUID(),
+  doneAlways: randomUUID(),
+  doneDismiss: randomUUID(),
+  actCard: randomUUID(),
+}
+
+const mkCard = (id: string, runId: string, over: Partial<SupervisorCard>): SupervisorCard => ({
+  id, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', phase: CARD_OPEN,
+  title: 'Verify rollout', payload: {}, createdAt: ts(-120), updatedAt: ts(-120), createdByRunId: runId, ...over,
+})
+
+const mkRun = (id: string, title: string, over: Partial<RunRecord>): Partial<RunRecord> & { id: string } => ({
+  id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude',
+  status: RUN_STATUS.done, createdAt: ts(-300), finishedAt: ts(-60), tokensUsed: 0, steps: [], ...over,
+})
+
+let root: string
+let server: ChildProcess
+let base: string
+let project: string
+let browser: AgentBrowser
+
+function snap(name: string, selector: string, theme: 'dark' | 'light') {
+  browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+  settleVisual(browser, selector, { theme })
+  browser.screenshot(join(artifacts, `${name}.png`))
+}
+
+beforeAll(async () => {
+  const deadline = Date.now() + 140_000
+  root = mkdtempSync(join(tmpdir(), 'cezar-e2e-cards-'))
+  const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args])
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.email', 'e2e@cezar.test')
+  git('config', 'user.name', 'cezar e2e')
+  writeFileSync(join(root, 'README.md'), '# supervisor cards e2e fixture\n', 'utf8')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+
+  seedRuns(root, [
+    mkRun(ids.barrier, 'Release cutover checklist', {
+      createdAt: ts(-500),
+      cards: [
+        mkCard(cardIds.blk1, ids.barrier, { blocking: true, title: 'Approve database migration plan' }),
+        mkCard(cardIds.blk2, ids.barrier, { blocking: true, title: 'Confirm rollback window' }),
+        mkCard(cardIds.op1, ids.barrier, {
+          kind: 'start_task', authority: 'operator', notify: 'always', title: 'Start post-deploy smoke suite',
+          payload: { fields: [{ id: 'branch', type: 'text', label: 'Target branch', defaultValue: 'main', required: true }] },
+        }),
+        mkCard(cardIds.man1, ids.barrier, {
+          notify: 'always', title: 'Confirm production DNS cutover',
+          context: 'Verify **staging health** before flipping DNS.',
+          payload: { url: 'https://status.example.com/dns', linkLabel: 'DNS runbook' },
+        }),
+      ],
+    }),
+    mkRun(ids.review, 'Audit webhook retry headers', { status: RUN_STATUS.review, createdAt: ts(-400) }),
+    mkRun(ids.opOnly, 'Provision staging queue', {
+      createdAt: ts(-300),
+      cards: [mkCard(cardIds.opOnly, ids.opOnly, { kind: 'start_task', authority: 'operator', title: 'Launch queue worker' })],
+    }),
+    mkRun(ids.manualDone, 'Publish release notes', {
+      createdAt: ts(-200),
+      cards: [
+        mkCard(cardIds.doneAlways, ids.manualDone, { notify: 'always', title: 'Confirm release notes published', payload: { url: 'https://example.com/releases', linkLabel: 'Release notes' } }),
+        mkCard(cardIds.doneDismiss, ids.manualDone, { notify: 'while-open', title: 'Archive old release draft' }),
+      ],
+    }),
+    mkRun(ids.activityCard, 'Verify billing alerts', {
+      createdAt: ts(-100),
+      cards: [mkCard(cardIds.actCard, ids.activityCard, { notify: 'while-open', title: 'Confirm billing alert routing' })],
+    }),
+  ])
+
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
+    { env: fixtureServeEnv(root), stdio: 'ignore' }, { deadline })
+  base = await waitForFixtureServer(server)
+  project = await bootProjectId(base)
+  mkdirSync(artifacts, { recursive: true })
+  browser = AgentBrowser.open(`e2e-cards-${process.pid}`)
+  browser.setViewport(1280, 800)
+}, 180_000)
+
+afterAll(async () => {
+  browser?.close()
+  await stopFixtureServer(server)
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+
+describe('Supervisor Cards S1b', () => {
+  it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    const order = waitForSettledSample(browser, `(() => {
+      const group = document.querySelector('[data-slot="task-status-group"][data-bucket="Needs you"]');
+      if (!group) return null;
+      const rows = [...group.querySelectorAll('[data-task-row="true"]')];
+      if (rows.length < 5) return null;
+      return {
+        tone: group.getAttribute('data-tone'),
+        ids: rows.map(r => r.getAttribute('data-run-id')),
+        urgentCount: rows.filter(r => r.getAttribute('data-urgent') === 'true').length,
+        tableBadges: group.querySelectorAll('[data-slot="task-card-badge"]').length,
+        sidebarBadges: document.querySelectorAll('[data-slot="quick-list-bucket"][data-bucket="Needs you"] [data-slot="task-card-badge"]').length,
+        doneDotCount: group.querySelectorAll('[data-status="done"] [data-tone="success"]').length,
+      };
+    })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
+
+    expect(order.tone).toBe('pending')
+    expect(order.ids).toEqual([ids.barrier, ids.review, ids.opOnly, ids.activityCard, ids.manualDone])
+    expect(order.urgentCount).toBe(5)
+    expect(order.tableBadges).toBe(4)
+    expect(order.sidebarBadges).toBe(4)
+    expect(order.doneDotCount).toBeGreaterThanOrEqual(4)
+
+    snap('tasks-desktop-dark', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'dark')
+    snap('tasks-desktop-light', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'light')
+  })
+
+  it('renders the 3-tier grouped card stack in task thread across desktop and mobile light/dark themes', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.barrier}`)
+    const stack = waitForSettledSample(browser, `(() => {
+      const el = document.querySelector('[data-slot="supervisor-card-stack"]');
+      if (!el) return null;
+      return {
+        groups: [...el.querySelectorAll('[data-slot^="card-group-"]')].map(n => n.getAttribute('data-slot')),
+        barrier: el.querySelector('[data-slot="card-barrier-header"]')?.textContent?.trim() ?? null,
+        linkHref: el.querySelector('[data-slot="card-link-pill"]')?.getAttribute('href') ?? null,
+        hasContinue: [...el.querySelectorAll('[data-action="card-submit"]')].map(b => b.textContent?.trim()),
+      };
+    })()`) as { groups: string[]; barrier: string | null; linkHref: string | null; hasContinue: string[] }
+
+    expect(stack.groups).toEqual(['card-group-blocking', 'card-group-operator', 'card-group-supervisor'])
+    expect(stack.barrier).toBe('2 required items · task resumes when all 2 are done')
+    expect(stack.linkHref).toBe('https://status.example.com/dns')
+    expect(stack.hasContinue).toContain('Start & continue')
+    expect(stack.hasContinue).toContain('Done & continue')
+
+    snap('thread-stack-desktop-dark', '[data-slot="supervisor-card-stack"]', 'dark')
+    snap('thread-stack-desktop-light', '[data-slot="supervisor-card-stack"]', 'light')
+
+    browser.setViewport(360, 640)
+    const mobile = waitForSettledSample(browser, `(() => {
+      const el = document.querySelector('[data-slot="supervisor-card-stack"]');
+      if (!el) return null;
+      const buttons = [...el.querySelectorAll('button')].map(b => {
+        const r = b.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth, buttons };
+    })()`) as { overflow: boolean; buttons: { w: number; h: number }[] }
+    expect(mobile.overflow).toBe(false)
+    expect(mobile.buttons.length).toBeGreaterThan(0)
+    for (const b of mobile.buttons) {
+      expect(b.h).toBeGreaterThanOrEqual(44)
+      expect(b.w).toBeGreaterThanOrEqual(44)
+    }
+
+    snap('thread-stack-mobile-dark', '[data-slot="supervisor-card-stack"]', 'dark')
+    snap('thread-stack-mobile-light', '[data-slot="supervisor-card-stack"]', 'light')
+    browser.setViewport(1280, 800)
+  })
+
+  it('dismisses a card and shows resumeRefusal when submitting a notify:always card with no session', () => {
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.manualDone}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.doneDismiss}"]') !== null`)
+
+    browser.click(`[data-card-id="${cardIds.doneDismiss}"] [data-action="card-dismiss"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.doneDismiss}"]') === null`)
+
+    browser.click(`[data-card-id="${cardIds.doneAlways}"] [data-action="card-submit"]`)
+    const notice = waitForSettledSample(browser, `document.querySelector('[data-slot="card-resume-notice"]')?.textContent?.trim() ?? null`) as string
+    expect(notice).toContain('no resumable agent session')
+  })
+
+  it('triages and submits an open card inline from the Activity drawer on desktop and mobile', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
+    const rowSel = `[data-activity-row="${ids.activityCard}"]`
+    browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
+    browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${cardIds.actCard}"]') !== null`)
+
+    snap('activity-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
+    snap('activity-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
+
+    browser.setViewport(360, 640)
+    snap('activity-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
+    snap('activity-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
+
+    browser.click(`[data-slot="activity-triage-drawer"] [data-card-id="${cardIds.actCard}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"]') === null`)
+    browser.waitForFunction(`document.querySelector('${rowSel}') === null`)
+  })
+})
