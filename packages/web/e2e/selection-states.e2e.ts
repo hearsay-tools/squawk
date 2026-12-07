@@ -34,6 +34,10 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-states-'))
   mkdirSync(join(root, '.ai/cezar'), { recursive: true })
   writeMockSkills(root, ['review', 'ship'].map(name => ({ name, description: `${name} the changes`, scope: 'repo' })))
+  // An unread finished run (#617 01c): the flat nav's Tasks `tasks-unread` count. Never opened
+  // by this spec, so it stays unread.
+  const fin = { id: 'fin', title: 'Finished task', task: 'Check the work', workflow: 'default', status: RUN_STATUS.done, tokensUsed: 0,
+    createdAt: new Date(Date.now() - 7_200_000).toISOString(), finishedAt: new Date(Date.now() - 7_200_000).toISOString(), archived: false, steps: [] } satisfies Partial<RunRecord>
   seedRuns(root, [...['one', 'two'].map((id) => ({
     id, title: `Review task ${id}`, task: 'Check the work', workflow: 'default', status: RUN_STATUS.review, tokensUsed: 0,
     createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), archived: false, steps: [],
@@ -42,16 +46,15 @@ beforeAll(async () => {
     // #729: both rows are handed off, so the glyph is sampled on the selected and the hover fill.
     notify: true,
   } satisfies Partial<RunRecord>)),
-    // An unread finished run (#617 01c): the flat nav's Tasks `tasks-unread` count. Never opened
-    // by this spec, so it stays unread.
-    ({ id: 'fin', title: 'Finished task', task: 'Check the work', workflow: 'default', status: RUN_STATUS.done, tokensUsed: 0,
-      createdAt: new Date(Date.now() - 7_200_000).toISOString(), finishedAt: new Date(Date.now() - 7_200_000).toISOString(), archived: false, steps: [] } satisfies Partial<RunRecord>),
+    fin,
+    // The same run, read: the open task outside Needs you, which takes the neutral selected fill.
+    ({ ...fin, id: 'seen', title: 'Seen task', seenAt: fin.finishedAt } satisfies Partial<RunRecord>),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)
-  expect((await (await fetch(`${baseUrl}/api/v1/runs`)).json()).map((run: { id: string }) => run.id).sort()).toEqual(['fin', 'one', 'two'])
+  expect((await (await fetch(`${baseUrl}/api/v1/runs`)).json()).map((run: { id: string }) => run.id).sort()).toEqual(['fin', 'one', 'seen', 'two'])
   project = await bootProjectId(baseUrl)
   browser = AgentBrowser.open(`states-${process.pid}`)
 })
@@ -102,6 +105,7 @@ function focus(selector: string): void {
 /*
  * #617 addendum 01c: one selection language. A selected nav item, New task on /new and a selected
  * task row resolve to the SAME fill; hover is the neutral row hover; badges follow their meaning.
+ * The one exception is the open task in Needs you: it takes that fill's step in the block's amber.
  * Every value comes from the real stylesheet in this theme and density, in the desktop sidebar
  * and in the mobile drawer (the same nav component).
  */
@@ -144,7 +148,7 @@ function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector
   const mobile = variant.viewport.width === 360
   const nav = `${container}${navSelector}`
   const tasksNav = `${nav} a[aria-current="page"]`
-  const taskRow = `${container}[data-slot="task-row"][data-run-id="one"][data-active="true"]`
+  const taskRow = `${container}[data-slot="task-row"][data-run-id="seen"][data-active="true"]`
   type Facts = { tasks: string; row: string; height: number }
   // One expression, polled whole (#409): the state checked is the state read.
   const facts = `(() => {
@@ -152,7 +156,7 @@ function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector
     return { tasks: cs(${JSON.stringify(tasksNav)}).backgroundColor, row: q(${JSON.stringify(taskRow)}) ? cs(${JSON.stringify(taskRow)}).backgroundColor : '',
       height: q(${JSON.stringify(tasksNav)}).getBoundingClientRect().height }
   })()`
-  open('/tasks/one', '[data-slot="task-row"][data-run-id="one"][data-active="true"]')
+  open('/tasks/seen', '[data-slot="task-row"][data-run-id="seen"][data-active="true"]')
   // Waited, not sampled: the inbox count lands from its own query.
   const f = browser.waitForStable(normalizeColorExpression(facts), { holdMs: 150, matcher: (v: Facts | null) => v !== null && v.row !== '' && v.tasks !== TRANSPARENT }) as Facts
   const selectedFill = f.tasks
@@ -294,6 +298,9 @@ describe('selection and control states (#171)', () => {
       expect(rest.pin).toBe('0.7')
       const selectedBg = colorSample(`getComputedStyle(document.querySelector('${selected}')).backgroundColor`)
       expect(selectedBg).not.toBe(rest.bg)
+      // Both rows are in Needs you: the open task and the hovered row take the block's amber fills.
+      const amber = (token: string) => colorSample(`(() => { const probe = document.createElement('i'); probe.style.backgroundColor = 'var(${token})'; document.body.append(probe); const fill = getComputedStyle(probe).backgroundColor; probe.remove(); return fill })()`)
+      expect(selectedBg).toBe(amber('--sidebar-row-selected-pending'))
       hoverVisiblePoint(browser, other)
       // Hovered: a hover fill and the pin revealed — and the title box and the row
       // height identical to rest, to the pixel. This is the jump the old w-0→w-5 pin caused.
@@ -301,6 +308,7 @@ describe('selection and control states (#171)', () => {
       expect(hovered.pin).toBe('1')
       expect(hovered.bg).not.toBe(rest.bg)
       expect(hovered.bg).not.toBe(selectedBg)
+      expect(hovered.bg).toBe(amber('--sidebar-row-hover-pending'))
       expect({ title: hovered.title, row: hovered.row }).toEqual({ title: rest.title, row: rest.row })
       // With a hover-capable pointer the reference is a real link (on touch it is plain text).
       expect(colorSample(`(() => { const a = document.querySelector('${other} [data-slot="task-row-meta"] [data-slot="pr-chip"]'); return a && { tag: a.tagName, href: a.getAttribute('href') } })()`))
