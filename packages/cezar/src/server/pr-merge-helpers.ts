@@ -84,7 +84,7 @@ export function prMatchesExpectedTarget(
 ): boolean {
   if (!prBelongsToRepository(state, identity, repository)) return false;
   if (expected.expectedHeadRef !== undefined && state.headRef !== expected.expectedHeadRef) return false;
-  if (expected.expectedHeadSha !== undefined && state.headSha !== expected.expectedHeadSha) return false;
+  if (expected.expectedHeadSha !== undefined && state.headSha.toLowerCase() !== expected.expectedHeadSha.toLowerCase()) return false;
   return true;
 }
 
@@ -133,7 +133,8 @@ export function mergeBlocker(
       return 'Waiting for all CI checks on the current PR head to pass.';
     }
   }
-  if (!state.canMerge) {
+  const eligible = state.canMerge || (!requirePassingChecks && state.canMergeWithoutOptionalChecks === true);
+  if (!eligible) {
     return state.blockers.map((blocker) => blocker.message).join(' ')
       || 'Waiting for GitHub review and branch requirements.';
   }

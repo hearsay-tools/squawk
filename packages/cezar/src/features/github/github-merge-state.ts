@@ -154,8 +154,9 @@ function mergePrConflictsBlocker(input: MergeEligibilityInput): MergeEligibility
   };
 }
 
-function mergePrChecksFailingBlocker(input: MergeEligibilityInput): MergeEligibility | null {
-  if (!input.checks.some((check) => check.state === 'failing')) return null;
+function mergePrChecksFailingBlocker(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility | null {
+  const checks = requireOptionalChecks ? input.checks : input.checks.filter((check) => check.required !== false);
+  if (!checks.some((check) => check.state === 'failing')) return null;
   return {
     eligibility: 'blocked',
     blockers: [{ code: 'checks-failing', message: 'One or more checks are failing.' }],
@@ -196,8 +197,10 @@ function mergePrRulesUnknownBlocker(input: MergeEligibilityInput): MergeEligibil
   };
 }
 
-function mergePrPendingBlocker(input: MergeEligibilityInput): MergeEligibility | null {
-  if (!input.checks.some((check) => check.state === 'pending') && input.mergeStateStatus?.toUpperCase() !== 'UNSTABLE') {
+function mergePrPendingBlocker(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility | null {
+  const checks = requireOptionalChecks ? input.checks : input.checks.filter((check) => check.required !== false);
+  const unstableBlocks = requireOptionalChecks && input.mergeStateStatus?.toUpperCase() === 'UNSTABLE';
+  if (!checks.some((check) => check.state === 'pending') && !unstableBlocks) {
     return null;
   }
   return {
@@ -206,11 +209,13 @@ function mergePrPendingBlocker(input: MergeEligibilityInput): MergeEligibility |
   };
 }
 
-function mergePrUnknownBlocker(input: MergeEligibilityInput): MergeEligibility | null {
+function mergePrUnknownBlocker(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility | null {
   // GitHub's aggregate still enforces other rules and required check provider identities.
+  // UNSTABLE specifically means required rules and required checks passed while an optional check is failing/pending.
+  const okStatuses = requireOptionalChecks ? ['CLEAN', 'HAS_HOOKS'] : ['CLEAN', 'HAS_HOOKS', 'UNSTABLE'];
   if (
     input.mergeable === 'mergeable' &&
-    ['CLEAN', 'HAS_HOOKS'].includes(input.mergeStateStatus?.toUpperCase() ?? '') &&
+    okStatuses.includes(input.mergeStateStatus?.toUpperCase() ?? '') &&
     input.methods.length > 0
   ) return null;
   return {
@@ -219,16 +224,16 @@ function mergePrUnknownBlocker(input: MergeEligibilityInput): MergeEligibility |
   };
 }
 
-function mergePrEligibility(input: MergeEligibilityInput): MergeEligibility {
+function mergePrEligibility(input: MergeEligibilityInput, requireOptionalChecks = true): MergeEligibility {
   return mergePrTerminalBlocker(input)
     ?? mergePrDraftBlocker(input)
     ?? mergePrConflictsBlocker(input)
-    ?? mergePrChecksFailingBlocker(input)
+    ?? mergePrChecksFailingBlocker(input, requireOptionalChecks)
     ?? mergePrReviewsBlocker(input)
     ?? mergePrReviewThreadsBlocker(input)
     ?? mergePrRulesUnknownBlocker(input)
-    ?? mergePrPendingBlocker(input)
-    ?? mergePrUnknownBlocker(input)
+    ?? mergePrPendingBlocker(input, requireOptionalChecks)
+    ?? mergePrUnknownBlocker(input, requireOptionalChecks)
     ?? { eligibility: 'ready', blockers: [] };
 }
 
@@ -244,7 +249,7 @@ export function normalizeMergeState(
   const reviewDecision = mergePrReviewDecision(pr, requirements);
   const checks = mergePrChecks(pr, requirements);
   const { methods, defaultMethod } = mergePrMethods(policy, requirements);
-  const { eligibility, blockers } = mergePrEligibility({
+  const eligibilityInput: MergeEligibilityInput = {
     state,
     isDraft: pr.isDraft,
     mergeable,
@@ -253,8 +258,10 @@ export function normalizeMergeState(
     reviewDecision,
     requirements,
     methods,
-  });
+  };
+  const { eligibility, blockers } = mergePrEligibility(eligibilityInput, true);
   const canMerge = eligibility === 'ready';
+  const canMergeWithoutOptionalChecks = !canMerge && mergePrEligibility(eligibilityInput, false).eligibility === 'ready';
   const canOverride =
     !canMerge &&
     state === 'open' &&
@@ -279,5 +286,6 @@ export function normalizeMergeState(
     blockers,
     canMerge,
     canOverride,
+    ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),
   };
 }

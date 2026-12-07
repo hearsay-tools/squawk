@@ -18,6 +18,7 @@ import { CardActionError, CardController } from '../workflows/run/card-controlle
 import { clearBlockingCardsOnStop } from '../workflows/run/card-barrier.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { createCardRoutes } from './card-routes.ts';
+import { normalizeMergeState } from '../features/github/github-merge-state.ts';
 import { mergePrCardKind } from './merge-pr-card.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 
@@ -216,17 +217,50 @@ describe('merge_pr operator card kind', () => {
       .rejects.toMatchObject({ status: 409, code: 'repository_mismatch' });
     expect(currentForge!.client.mergePR).not.toHaveBeenCalled();
 
-    // 2. Branch/head SHA mismatch refused (ownership_mismatch)
+    // 2. Branch/head SHA mismatch refused; abbreviated SHA rejected; uppercase full SHA normalized
+    const shortSha = await controller.handleAction(run.id, {
+      action: 'set', kind: 'merge_pr', title: 'Short SHA', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A.slice(0, 7) },
+    }, gen);
+    expect(shortSha).toMatchObject({ ok: false, code: 'invalid_request' });
+    await expect(controller.submitCard(run.id, created.card.id, { expectedHeadSha: SHA_A.slice(0, 7) }, OPERATOR_ACTOR))
+      .rejects.toMatchObject({ status: 400, code: 'invalid_request' });
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ headRef: 'wrong-branch' }) })) });
     await expect(controller.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
 
-    // 3. Failing checks block when requirePassingChecks is true, allowed when false
-    currentForge = makeForge({
-      prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ checks: [{ name: 'ci', state: 'failing', required: true }] }) })),
-    });
-    await expect(controller.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR))
+    // 3. Real GitHub-normalized state: optional check failure blocks when requirePassingChecks=true, allowed when false; required checks & reviews still block
+    const ghPolicy = { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, squash_merge_commit_title: 'PR_TITLE' };
+    const ghRules = { readable: true as const, requiredChecks: ['ci'], requiredApprovingReviews: 1, requiresThreadResolution: true, unresolvedThreads: 0, allowedMergeMethods: ['squash' as const] };
+    const ghBasePr = {
+      number: 42, title: 'Fix widget', url: PR_URL(42), state: 'OPEN', isDraft: false,
+      headRefName: 'cez/abc12345', baseRefName: 'main', headRefOid: SHA_A, mergeable: 'MERGEABLE',
+      mergeStateStatus: 'UNSTABLE', reviewDecision: 'APPROVED',
+      statusCheckRollup: [
+        { __typename: 'CheckRun', name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' },
+        { __typename: 'CheckRun', name: 'optional-lint', status: 'COMPLETED', conclusion: 'FAILURE' },
+      ],
+    };
+    const optionalFailState = normalizeMergeState(ghBasePr, ghPolicy, ghRules);
+    expect(optionalFailState).toMatchObject({ canMerge: false, canMergeWithoutOptionalChecks: true });
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: optionalFailState })) });
+    await expect(controller.submitCard(run.id, created.card.id, { requirePassingChecks: true }, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
+    const requiredReviewBlocked = normalizeMergeState({ ...ghBasePr, reviewDecision: 'REVIEW_REQUIRED' }, ghPolicy, ghRules);
+    expect(requiredReviewBlocked.canMergeWithoutOptionalChecks).toBeUndefined();
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: requiredReviewBlocked })) });
+    await expect(controller.submitCard(run.id, created.card.id, { requirePassingChecks: false }, OPERATOR_ACTOR))
+      .rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
+    const optCard = await controller.handleAction(run.id, {
+      action: 'set', kind: 'merge_pr', title: 'Allow optional fail', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A.toUpperCase() },
+    }, gen);
+    if (!optCard.ok) throw new Error(optCard.message);
+    const optMergePR = vi.fn(async (number: number, input: { method: 'squash' | 'merge' | 'rebase' }) => ({
+      merged: true as const, number, url: PR_URL(number), method: input.method, mergeCommitSha: SHA_B,
+    }));
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: optionalFailState })), mergePR: optMergePR });
+    const optDone = await controller.submitCard(run.id, optCard.card.id, { requirePassingChecks: false, expectedHeadSha: SHA_A.toUpperCase() }, OPERATOR_ACTOR);
+    expect(optDone.card.phase).toBe('submitted');
+    expect(optMergePR).toHaveBeenCalledWith(42, expect.objectContaining({ expectedHeadSha: SHA_A, requirePassingChecks: false }));
 
     // 4. Draft PR blocked when markReady: false, promoted via readyPR + merged when markReady: true
     const readyPR = vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ isDraft: false }) }));

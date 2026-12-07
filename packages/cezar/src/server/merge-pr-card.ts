@@ -48,7 +48,7 @@ import {
  * and persists the resolved target in `effectiveTarget` so crashes reconcile against operator edits.
  */
 
-const SHA_RE = /^[0-9a-f]{7,64}$/i;
+const SHA_RE = /^[0-9a-f]{40}$/i;
 const DEFAULT_METHOD_SENTINEL = 'default';
 const SETTLED_CONTINUABLE_STATUSES = new Set(['done', 'review', 'failed']);
 const RECONCILE_LOOKUP_TIMEOUT_MS = 15_000;
@@ -56,6 +56,11 @@ const RECONCILE_LOOKUP_TIMEOUT_MS = 15_000;
 function optionalTrimmed(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
+}
+
+function optionalSha(value: string | undefined): string | undefined {
+  const trimmed = optionalTrimmed(value);
+  return trimmed ? trimmed.toLowerCase() : undefined;
 }
 
 function parsePositiveIntInput(value: number | string | undefined): number | undefined {
@@ -89,7 +94,7 @@ export const mergePrCardInputSchema = z.object({
   pr: cardPullRequestIdentitySchema.optional(),
   branch: z.string().trim().min(1).max(255).optional(),
   expectedHeadRef: z.string().trim().min(1).max(255).optional(),
-  expectedHeadSha: z.string().trim().regex(SHA_RE, 'expectedHeadSha must be a git commit SHA').optional(),
+  expectedHeadSha: z.string().trim().regex(SHA_RE, 'expectedHeadSha must be a full 40-character git commit SHA').transform((value) => value.toLowerCase()).optional(),
   method: z.enum(['squash', 'merge', 'rebase']).optional(),
   requirePassingChecks: z.boolean().optional(),
   markReady: z.boolean().optional(),
@@ -146,7 +151,7 @@ export const mergePrCardSubmitSchema = z.object({
     ctx.addIssue({
       code: 'custom',
       path: ['expectedHeadSha'],
-      message: 'expectedHeadSha must be a git commit SHA',
+      message: 'expectedHeadSha must be a full 40-character git commit SHA',
     });
   }
 });
@@ -182,13 +187,14 @@ function parseEffectiveTarget(raw: Record<string, unknown> | undefined): Effecti
   const method = raw.method === 'squash' || raw.method === 'merge' || raw.method === 'rebase'
     ? raw.method
     : undefined;
+  const expectedHeadSha = typeof raw.expectedHeadSha === 'string' ? optionalSha(raw.expectedHeadSha) : undefined;
   return {
     pr,
     number: pr.number,
     ...(typeof raw.url === 'string' && raw.url ? { url: raw.url } : {}),
     ...(method ? { method } : {}),
     ...(typeof raw.expectedHeadRef === 'string' && raw.expectedHeadRef ? { expectedHeadRef: raw.expectedHeadRef } : {}),
-    ...(typeof raw.expectedHeadSha === 'string' && raw.expectedHeadSha ? { expectedHeadSha: raw.expectedHeadSha } : {}),
+    ...(expectedHeadSha ? { expectedHeadSha } : {}),
     requirePassingChecks: typeof raw.requirePassingChecks === 'boolean' ? raw.requirePassingChecks : true,
     markReady: typeof raw.markReady === 'boolean' ? raw.markReady : true,
   };
@@ -262,7 +268,7 @@ async function resolveMergePrTarget(
 
   const targetChanged = hasTargetChanged(input, inputPr, picked.pr);
   const expectedHeadRef = resolveExpectedHeadRef(input, submit, targetChanged, ctx?.run.branch);
-  const expectedHeadSha = optionalTrimmed(submit.expectedHeadSha ?? input.expectedHeadSha);
+  const expectedHeadSha = optionalSha(submit.expectedHeadSha ?? (targetChanged ? undefined : input.expectedHeadSha));
   const method = resolvePreferredMethod(input.method, submit.method);
 
   return {

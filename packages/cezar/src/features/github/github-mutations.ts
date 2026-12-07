@@ -116,7 +116,9 @@ function mergePullRequestPreflight(current: ForgePrMergeState, input: ForgeMerge
   if (!current.methods.includes(input.method)) {
     return mergeConflictResult('That merge method is no longer enabled.', 'disabled-method', current);
   }
-  if (!mergePreflightAllowed(current, !input.requirePassingChecks && input.overrideRules)) {
+  const allowed = mergePreflightAllowed(current, !input.requirePassingChecks && input.overrideRules)
+    || (input.requirePassingChecks === false && current.canMergeWithoutOptionalChecks === true);
+  if (!allowed) {
     return mergeConflictResult(current.blockers[0]?.message ?? 'The pull request is not eligible to merge.', current.eligibility, current);
   }
   return null;
