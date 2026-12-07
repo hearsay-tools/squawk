@@ -205,6 +205,9 @@ export function repositoryProblems(oxlintRan = false): string[] {
 }
 
 async function lintProblems(withOxlint: boolean): Promise<string[]> {
+  // FILE_LENGTH_UPDATE=1 writes the first pins. Write them before oxlint starts, so `cez/file-length`
+  // reads them and the run that pins the files passes.
+  if (withOxlint && process.env.FILE_LENGTH_UPDATE === '1') fileLengthProblems(false);
   // Start oxlint first: its child process works while the wait scans run here
   // (hearsay-tools/squawk#2545). The report keeps its order.
   const child = withOxlint ? oxlintProblems(repoRoot, LINT_PATHS) : Promise.resolve([]);
