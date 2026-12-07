@@ -1,0 +1,133 @@
+// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { createQueryClient } from '@/api/query-client'
+import { jsonResponse } from '@/test/fetch-routes'
+import { SupervisorCardStack } from './supervisor-card-stack'
+
+const fetchMock = vi.fn<typeof fetch>()
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
+const CARD_SUBMITTED: SupervisorCard['phase'] = 'submitted'
+const CARD_SUBMITTING: SupervisorCard['phase'] = 'submitting'
+
+const card = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard => ({
+  id,
+  kind: 'manual',
+  authority: 'supervisor',
+  blocking: false,
+  notify: 'while-open',
+  phase: CARD_OPEN,
+  title: 'Verify rollout',
+  payload: {},
+  createdAt: '2025-12-06T10:00:00.000Z',
+  updatedAt: '2025-12-06T10:00:00.000Z',
+  createdByRunId: 'run-1',
+  ...over,
+})
+
+const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards'>, onAllResolved?: () => void) =>
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <SupervisorCardStack run={run} projectId="acme" onAllResolved={onAllResolved} />
+    </QueryClientProvider>,
+  )
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('SupervisorCardStack', () => {
+  it('collapses cleanly with zero wrapper chrome when no open cards exist', () => {
+    const { container } = renderStack({
+      id: 'run-empty',
+      status: RUN_STATUS.done,
+      cards: [card('00000000-0000-4000-8000-000000000001', { phase: CARD_SUBMITTED })],
+    })
+    expect(container.firstChild).toBeNull()
+  })
+
+  it('renders blocking barrier, operator, and manual checklist groups in order with D1 labels and safe links', () => {
+    const cards: SupervisorCard[] = [
+      card('00000000-0000-4000-8000-000000000011', {
+        title: 'Confirm DNS cutover',
+        notify: 'always',
+        context: 'Check **staging** before flipping.',
+        payload: { url: 'https://status.example.com/deploy', linkLabel: 'Status page' },
+      }),
+      card('00000000-0000-4000-8000-000000000012', {
+        kind: 'start_task',
+        authority: 'operator',
+        notify: 'always',
+        title: 'Launch follow-up task',
+        payload: { url: 'javascript:void(0)' },
+      }),
+      card('00000000-0000-4000-8000-000000000013', { blocking: true, title: 'Approve schema diff' }),
+      card('00000000-0000-4000-8000-000000000014', { blocking: true, title: 'Approve migration window' }),
+    ]
+    const { container } = renderStack({ id: 'run-stack', status: RUN_STATUS.done, cards })
+    const groups = [...container.querySelectorAll('[data-slot^="card-group-"]')].map((el) => el.getAttribute('data-slot'))
+    expect(groups).toEqual(['card-group-blocking', 'card-group-operator', 'card-group-supervisor'])
+    expect(screen.getByText('2 required items · task resumes when all 2 are done')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Start & continue: Launch follow-up task' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Done & continue: Confirm DNS cutover' })).toBeTruthy()
+    const blockingGroup = container.querySelector('[data-slot="card-group-blocking"]') as HTMLElement
+    expect(within(blockingGroup).queryByRole('button', { name: /Dismiss/ })).toBeNull()
+    const link = screen.getByRole('link', { name: /Status page/ })
+    expect(link.getAttribute('href')).toBe('https://status.example.com/deploy')
+    expect(container.querySelectorAll('[data-slot="card-link-pill"]')).toHaveLength(1)
+    expect(screen.getByText('staging')).toBeTruthy()
+  })
+
+  it('prevents double-submission while submitting and preserves field input on 409 error', async () => {
+    const c1 = card('00000000-0000-4000-8000-000000000021', {
+      kind: 'start_task',
+      authority: 'operator',
+      title: 'Start follow-up',
+      payload: { fields: [{ id: 'branch', type: 'text', label: 'Branch', defaultValue: 'main', required: true }] },
+    })
+    const c2 = card('00000000-0000-4000-8000-000000000022', { phase: CARD_SUBMITTING, title: 'Already running' })
+    let rejectReq!: (res: Response) => void
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { rejectReq = resolve }))
+    renderStack({ id: 'run-err', status: RUN_STATUS.running, cards: [c1, c2] })
+
+    expect((screen.getByRole('button', { name: 'Submitting…: Already running' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Dismiss Already running' }) as HTMLButtonElement).disabled).toBe(true)
+    const input = screen.getByLabelText(/Branch/) as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'release/v2' } })
+    const btn = screen.getByRole('button', { name: 'Start: Start follow-up' }) as HTMLButtonElement
+    fireEvent.click(btn)
+    expect(btn.disabled).toBe(true)
+    fireEvent.click(btn)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    rejectReq(jsonResponse({ code: 'card_already_submitting', error: 'Card is already submitting.' }, 409))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('already being submitted'))
+    expect(input.value).toBe('release/v2')
+  })
+
+  it('surfaces a dismissible notice when submit succeeds with resumeRefusal', async () => {
+    const c1 = card('00000000-0000-4000-8000-000000000031', { notify: 'always', title: 'Confirm release' })
+    const onAllResolved = vi.fn()
+    fetchMock.mockResolvedValue(jsonResponse({
+      submitted: true,
+      card: { ...c1, phase: CARD_SUBMITTED },
+      resumed: false,
+      resumeRefusal: 'no_session',
+    }))
+    renderStack({ id: 'run-refusal', status: RUN_STATUS.done, cards: [c1] }, onAllResolved)
+    fireEvent.click(screen.getByRole('button', { name: 'Done & continue: Confirm release' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('no resumable agent session'))
+    expect(onAllResolved).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }))
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})

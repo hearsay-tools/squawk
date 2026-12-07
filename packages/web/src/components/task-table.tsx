@@ -14,6 +14,7 @@ import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
 import { guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
 import { TaskListItems } from '@/components/task-list-items'
+import { TaskCardBadge } from '@/components/task-card-badge'
 import { TaskListFrame } from '@/components/task-section-card'
 import { taskTitleInk, UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
@@ -371,6 +372,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
         {status.label}
         {scheduled ? <span className="tabular-nums"> {scheduled.label}</span> : null}
       </Pill>
+      {model.openCardCount > 0 ? <TaskCardBadge count={model.openCardCount} leadTitle={model.firstOpenCardTitle} /> : null}
       {model.hostStale ? <HostStalePill /> : null}
       {showProject && model.hostLabel ? <HostBadge label={model.hostLabel} hostId={model.hostId} /> : null}
       {showProject && model.projectName ? <ProjectBadge name={model.projectName} href={model.projectHref} fullPage={model.fullPageNav} /> : null}

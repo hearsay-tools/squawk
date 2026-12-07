@@ -15,6 +15,7 @@ import type {
   CreateRunInput,
   CreateRunResponse,
   DeleteRunResponse,
+  DismissCardResponse,
   EditQueuedMessageResponse,
   FileLinkResult,
   FilePreviewData,
@@ -44,6 +45,7 @@ import type {
   Runner,
   RunsIndexResponse,
   RunsSearchResponse,
+  SubmitCardResponse,
   TaskResult,
   WorktreeEntry,
   WorktreeFileEntry,
@@ -59,10 +61,15 @@ import {
   runsSearchResponseSchema,
 } from '@open-mercato/cezar-api-client/contract/runs'
 import {
+  dismissCardResponseSchema,
+  submitCardResponseSchema,
+} from '@open-mercato/cezar-api-client/contract/cards'
+import {
   TASK_RESULT_DIFF_MAX_CHARS,
   taskResultSchema,
 } from '@open-mercato/cezar-api-client/contract/task-result'
 import {
+  ApiError,
   cez,
   clientForHost,
   errorFor,
@@ -664,4 +671,45 @@ export async function removeRunWorktree(id: string): Promise<RemoveWorktreeRespo
     }),
     runPath(id, '/remove-worktree'),
   )
+}
+
+/** Submit one open Supervisor Card (`POST /runs/:id/cards/:cardId/submit`). */
+export async function submitRunCard(
+  projectId: string | undefined,
+  runId: string,
+  cardId: string,
+  values?: Record<string, unknown>,
+  hostId?: string,
+): Promise<SubmitCardResponse> {
+  const scope = projectId ?? queryScope()
+  const label = runPath(runId, `/cards/${encodeURIComponent(cardId)}/submit`)
+  const parsed = submitCardResponseSchema.safeParse(await unwrap(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].cards[':cardId'].submit.$post({
+      param: { projectId: scope, id: encodeURIComponent(runId), cardId: encodeURIComponent(cardId) },
+      json: values !== undefined ? { values } : {},
+    }),
+    label,
+  ))
+  if (!parsed.success) throw new ApiError(200, `the Squawk server answered ${label} with an unexpected body`, { hostId })
+  return parsed.data
+}
+
+/** Dismiss one open non-blocking Supervisor Card (`POST /runs/:id/cards/:cardId/dismiss`). */
+export async function dismissRunCard(
+  projectId: string | undefined,
+  runId: string,
+  cardId: string,
+  hostId?: string,
+): Promise<DismissCardResponse> {
+  const scope = projectId ?? queryScope()
+  const label = runPath(runId, `/cards/${encodeURIComponent(cardId)}/dismiss`)
+  const parsed = dismissCardResponseSchema.safeParse(await unwrap(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].cards[':cardId'].dismiss.$post({
+      param: { projectId: scope, id: encodeURIComponent(runId), cardId: encodeURIComponent(cardId) },
+      json: {},
+    }),
+    label,
+  ))
+  if (!parsed.success) throw new ApiError(200, `the Squawk server answered ${label} with an unexpected body`, { hostId })
+  return parsed.data
 }

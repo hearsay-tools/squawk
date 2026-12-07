@@ -126,6 +126,26 @@ describe('diffRunTransitions (attention → notify mapping)', () => {
     expect(entering).toEqual([])
     expect(statuses.size).toBe(0)
   })
+
+  it('fires once when a quiet run opens its first card (0 -> >0) and skips duplicates, archived runs, and workers', () => {
+    const phase = 'open' as const
+    const card1 = { id: '00000000-0000-4000-8000-0000000000c1', kind: 'manual', authority: 'supervisor' as const, blocking: false, notify: 'while-open' as const, phase, title: 'Confirm deploy' }
+    const card2 = { ...card1, id: '00000000-0000-4000-8000-0000000000c2', title: 'Notify team' }
+    const quiet = run({ id: 'r1', status: RUN_STATUS.done })
+    const first = { ...quiet, openCards: [card1] }
+    const second = { ...quiet, openCards: [card1, card2] }
+    const step0 = diffRunTransitions(new Map(), [quiet])
+    const step1 = diffRunTransitions(step0.statuses, [first])
+    expect(step1.entering.map((r) => r.id)).toEqual(['r1'])
+    expect(describeRunNotification(first).body).toBe('Action needed: Confirm deploy')
+    const step2 = diffRunTransitions(step1.statuses, [second])
+    expect(step2.entering).toEqual([])
+    expect(describeRunNotification(second).body).toBe('2 actions needed')
+    const archived = diffRunTransitions(step0.statuses, [{ ...first, archived: true }])
+    expect(archived.entering).toEqual([])
+    const worker = diffRunTransitions(step0.statuses, [{ ...first, delegation: { role: 'worker', parentRunId: 'p1' } }])
+    expect(worker.entering).toEqual([])
+  })
 })
 
 describe('shouldNotify (toggle gating + permission degradation)', () => {

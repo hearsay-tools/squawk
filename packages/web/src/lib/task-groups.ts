@@ -1,4 +1,5 @@
-import { needsYou } from './attention'
+import { deriveAttention, needsYou } from './attention'
+import { hasBlockingOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUnread } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
@@ -66,6 +67,26 @@ const UNREAD_WEIGHT = 5
 
 export const statusWeight = (run: RunSummary): number =>
   isUsageLimitHold(run) ? SCHEDULED_WEIGHT : isUnread(run) ? UNREAD_WEIGHT : STATUS_ORDER[run.status] ?? 9
+
+/**
+ * Five priority tiers within the `Needs you` bucket (spec `.ai/specs/2026-12-06-supervisor-cards.md` §6):
+ *  0: `needs-permission`
+ *  1: `needs-you` or an open blocking card
+ *  2: `needs-review`
+ *  3: non-blocking `operator` card
+ *  4: non-blocking `supervisor` card
+ * Returns `null` when the run is not in `Needs you`.
+ */
+export function needsYouTier(run: RunSummary): number | null {
+  if (!needsYou(run)) return null
+  const { rung } = deriveAttention(run)
+  if (rung === 'needs-permission') return 0
+  if (rung === 'needs-you' || hasBlockingOpenCard(run)) return 1
+  if (run.status === 'review' || rung === 'needs-review') return 2
+  const cards = openCardsOf(run)
+  if (cards.some((card) => card.authority === 'operator')) return 3
+  return 4
+}
 
 /** One row of the quick-list: a single run. Historical variant runs are ordinary rows since the
  *  compare page was retired (hearsay-tools/cezarion#1760). */
@@ -197,6 +218,14 @@ export function compareRuns(a: RunSummary, b: RunSummary, view: ListView): numbe
   if (view !== 'archived') {
     const pin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
     if (pin !== 0) return pin
+    const tierA = needsYouTier(a)
+    const tierB = needsYouTier(b)
+    if (tierA !== null || tierB !== null) {
+      if (tierA === null) return 1
+      if (tierB === null) return -1
+      if (tierA !== tierB) return tierA - tierB
+      return compareIso(b.createdAt, a.createdAt)
+    }
   }
   const weight = statusWeight(a) - statusWeight(b)
   if (weight !== 0) return weight

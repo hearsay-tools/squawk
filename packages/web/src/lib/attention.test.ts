@@ -172,6 +172,15 @@ describe('wantsAttention', () => {
     const expected = status === 'waiting' || status === 'review' || status === 'failed'
     expect(wantsAttention(run({ status }))).toBe(expected)
   })
+
+  it('includes unarchived root runs with open supervisor cards, excluding archived runs and workers', () => {
+    const phase = 'open' as const
+    const openCards = [{ id: '00000000-0000-4000-8000-0000000000a1', kind: 'manual', authority: 'supervisor' as const, blocking: false, notify: 'while-open' as const, phase, title: 'Confirm cutover' }]
+    expect(wantsAttention({ ...run({ status: RUN_STATUS.done }), openCards })).toBe(true)
+    expect(wantsAttention({ ...run({ status: RUN_STATUS.running }), openCards })).toBe(true)
+    expect(wantsAttention({ ...run({ status: RUN_STATUS.done, archived: true }), openCards })).toBe(false)
+    expect(wantsAttention({ ...run({ status: RUN_STATUS.done }), delegation: { role: 'worker', parentRunId: 'p1' }, openCards })).toBe(false)
+  })
 })
 
 describe('tone vocabulary', () => {

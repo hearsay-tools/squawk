@@ -13,7 +13,7 @@ import { isLiveStatus } from './now-box'
  *    `queued`, and retained terminal roots with live workers).
  */
 
-export type DecisionKind = 'permission' | 'answer' | 'respond' | 'review' | 'failed'
+export type DecisionKind = 'permission' | 'answer' | 'respond' | 'review' | 'card' | 'failed'
 
 export interface DecisionRecord {
   runId: string
@@ -27,7 +27,7 @@ export interface DecisionRecord {
   blockingReason: string
   /** Timestamp the blocking state started, for live waiting age. */
   ageSince?: string | undefined
-  actionLabel: 'Answer' | 'Respond' | 'Review' | 'Inspect' | 'Open task'
+  actionLabel: 'Answer' | 'Respond' | 'Review' | 'Resolve' | 'Inspect' | 'Open task'
 }
 
 export type WorkingTier = 'running' | 'waiting' | 'queued' | 'retained'
@@ -51,14 +51,6 @@ export interface ProjectGroup<T> {
   items: T[]
 }
 
-const DECISION_PRIORITY: Record<DecisionKind, number> = {
-  permission: 0,
-  answer: 1,
-  respond: 2,
-  review: 3,
-  failed: 4,
-}
-
 const WORKING_PRIORITY: Record<WorkingTier, number> = {
   running: 0,
   waiting: 1,
@@ -70,9 +62,44 @@ const QUEUED_RUNGS = new Set(['queued', 'waiting-for-capacity'])
 
 /** True when a root task belongs in the top Attention queue rather than the compact Working list. */
 export function isAttentionTask(task: ActivityRun): boolean {
+  if ((task.openCards?.length ?? 0) > 0) return true
   if (task.status === 'review' || task.status === 'failed') return true
   if (task.rung === 'failed') return true
   return isLiveStatus(task.status) && rungNeedsYou(task.rung)
+}
+
+function decisionPriority(record: DecisionRecord): number {
+  if (record.kind === 'permission') return 0
+  if (record.kind === 'answer') return 1
+  if (record.kind === 'respond') return 2
+  if (record.kind === 'card') {
+    const cards = record.task.openCards ?? []
+    if (cards.some((card) => card.blocking)) return 3
+    if (cards.some((card) => card.authority === 'operator')) return 5
+    return 6
+  }
+  if (record.kind === 'review') return 4
+  return 7
+}
+
+function cardDecision(
+  base: Pick<DecisionRecord, 'runId' | 'projectId' | 'projectName' | 'task'>,
+): DecisionRecord {
+  const cards = base.task.openCards ?? []
+  const count = cards.length
+  const lead = cards.find((card) => card.blocking)
+    ?? cards.find((card) => card.authority === 'operator')
+    ?? cards[0]
+  const extra = count > 1 ? ` (+${count - 1} more)` : ''
+  return {
+    ...base,
+    kind: 'card',
+    stateLabel: count === 1 ? 'Action needed' : `${count} actions`,
+    tone: 'pending',
+    blockingReason: lead ? `${lead.title}${extra}` : 'Action item waiting for your confirmation.',
+    ageSince: base.task.finishedAt ?? base.task.startedAt ?? base.task.createdAt,
+    actionLabel: 'Resolve',
+  }
 }
 
 function humanDecision(
@@ -142,6 +169,12 @@ function decisionFor(project: Pick<ActivityProject, 'projectId' | 'name'>, task:
       actionLabel: 'Review',
     }
   }
+  if (isLiveStatus(task.status) && task.rung === 'needs-you') {
+    return humanDecision(base)
+  }
+  if ((task.openCards?.length ?? 0) > 0 && task.status !== 'failed' && task.rung !== 'failed') {
+    return cardDecision(base)
+  }
   if (task.status === 'failed' || task.rung === 'failed') {
     return {
       ...base,
@@ -189,7 +222,7 @@ export function partitionActivity(projects: readonly ActivityProject[]): Activit
     }
   }
   attention.sort((a, b) =>
-    DECISION_PRIORITY[a.kind] - DECISION_PRIORITY[b.kind]
+    decisionPriority(a) - decisionPriority(b)
     || parsedTime(a.ageSince) - parsedTime(b.ageSince)
     || a.runId.localeCompare(b.runId),
   )

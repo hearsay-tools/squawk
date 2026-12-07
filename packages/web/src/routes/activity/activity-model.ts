@@ -159,6 +159,7 @@ export interface ActivitySummary {
 const QUEUED = new Set(['queued', 'waiting-for-capacity'])
 
 function bucketOf(task: ActivityRun): keyof Pick<ActivitySummary, 'needsYou' | 'working' | 'waiting' | 'queued'> | undefined {
+  if ((task.openCards?.length ?? 0) > 0) return 'needsYou'
   // A retained root (review, failed, done, cancelled with a live worker) is on the view for its
   // workers; it is none of the four.
   if (!isLiveStatus(task.status)) return undefined

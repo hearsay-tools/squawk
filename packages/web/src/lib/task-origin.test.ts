@@ -97,6 +97,9 @@ describe('groupTone', () => {
     const groups = groupRuns([done, run(), failed], 'active')
     const finished = groups.find((group) => group.label === 'Finished')!
     expect(groupTone('Finished', groupMembers(finished))).toBe('danger')
+    const openPhase = 'open' as const
+    const doneWithCard = { ...done, openCards: [{ id: '00000000-0000-4000-8000-000000000001', kind: 'manual', authority: 'supervisor' as const, blocking: false, notify: 'while-open' as const, phase: openPhase, title: 'Verify' }] }
+    expect(groupTone('Needs you', [doneWithCard])).toBe('pending')
   })
 })
 
@@ -160,6 +163,25 @@ describe('groupIndexedTasks', () => {
   it('collapses archived history into one Archived group', () => {
     const tasks = [run({ archived: true, status: RUN_STATUS.failed }), run({ archived: true })].map((summary) => task(indexed('p', summary)))
     expect(groupIndexedTasks(tasks, 'archived', []).map((group) => group.label)).toEqual(['Archived'])
+  })
+
+  it('matches sidebar 5-tier Needs you ordering on pre-sorted desc index entries', () => {
+    const openPhase = 'open' as const
+    const mkCard = (id: string, authority: 'operator' | 'supervisor', blocking = false) => ({
+      id, kind: authority === 'operator' ? 'start_task' : 'manual', authority, blocking, notify: 'while-open' as const, phase: openPhase, title: id,
+    })
+    const ts = (m: number) => new Date(1_700_000_000_000 + m * 60_000).toISOString()
+    const runs: RunSummary[] = [
+      { ...run({ id: 'sup', status: RUN_STATUS.running, createdAt: ts(5) }), openCards: [mkCard('00000000-0000-4000-8000-000000000011', 'supervisor')] },
+      { ...run({ id: 'op', status: RUN_STATUS.done, createdAt: ts(4) }), openCards: [mkCard('00000000-0000-4000-8000-000000000012', 'operator')] },
+      run({ id: 'rev', status: RUN_STATUS.review, createdAt: ts(3) }),
+      { ...run({ id: 'blk', status: RUN_STATUS.running, createdAt: ts(2) }), openCards: [mkCard('00000000-0000-4000-8000-000000000013', 'supervisor', true)] },
+      run({ id: 'perm', status: RUN_STATUS.running, hasPendingPermission: true, createdAt: ts(1) }),
+    ]
+    const tasks = runs.map((summary) => task(indexed('p1', summary)))
+    const groups = groupIndexedTasks(tasks, 'active', tasks.map(({ run }) => run))
+    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupRuns(runs, 'active'), (summary) => summary.id))
+    expect(groups[0]!.rows.map((r) => r.run.run.id)).toEqual(['perm', 'blk', 'rev', 'op', 'sup'])
   })
 })
 

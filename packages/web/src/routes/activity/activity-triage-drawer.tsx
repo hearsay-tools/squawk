@@ -13,6 +13,7 @@ import { queryKeys, useProjectRun } from '@/api/queries'
 import { runAddress } from '@/api/run-address'
 import { dropFinishVerdict } from '@/api/run-detail-refresh'
 import { ArchiveIcon, XIcon } from '@/components/design-icons'
+import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
@@ -201,19 +202,27 @@ function AskDrawerBody({
     // The Question view fills the drawer's body: the context scrolls, the card stays pinned. The
     // Activity pages hold no composer for the task, so the card offers no `Write a reply`.
     return (
-      <div data-slot="activity-triage-question" className="min-h-0 flex-1">
-        <QuestionView ask={ask} run={run} projectId={record.projectId} allowReply={false} onAnswered={onResolved} />
+      <div data-slot="activity-triage-question" className="flex min-h-0 flex-1 flex-col">
+        <div className="max-h-[40%] shrink-0 overflow-y-auto border-b border-border px-4 py-3 empty:hidden">
+          <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" />
+        </div>
+        <div className="min-h-0 flex-1">
+          <QuestionView ask={ask} run={run} projectId={record.projectId} allowReply={false} onAnswered={onResolved} />
+        </div>
       </div>
     )
   }
   return (
     <DrawerScroller>
-      <QuickReplyFallback
-        run={run}
-        projectId={record.projectId}
-        prompt={record.blockingReason}
-        onResolved={onResolved}
-      />
+      <div className="flex flex-col gap-4">
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" />
+        <QuickReplyFallback
+          run={run}
+          projectId={record.projectId}
+          prompt={record.blockingReason}
+          onResolved={onResolved}
+        />
+      </div>
     </DrawerScroller>
   )
 }
@@ -305,7 +314,8 @@ function FailedDrawerBody({
 function taskLiveFingerprint(record: DecisionRecord): string {
   const { task } = record
   const workers = task.workers.map((w) => `${w.runId}:${w.status}`).join(',')
-  return `${task.status}|${task.rung}|${task.finishedAt ?? ''}|${task.error ?? ''}|${record.ageSince ?? ''}|${workers}`
+  const cards = (task.openCards ?? []).map((card) => `${card.id}:${card.phase}`).join(',')
+  return `${task.status}|${task.rung}|${task.finishedAt ?? ''}|${task.error ?? ''}|${record.ageSince ?? ''}|${workers}|${cards}`
 }
 
 function DrawerContentBody({
@@ -371,20 +381,30 @@ function DrawerContentBody({
     ? { ...runQuery.data, finishBlocked: undefined }
     : runQuery.data
   if (record.kind === 'answer') return <AskDrawerBody record={record} run={run} onResolved={onResolved} />
+  if (record.kind === 'card') {
+    return (
+      <DrawerScroller>
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
+      </DrawerScroller>
+    )
+  }
   return (
     <DrawerScroller>
-      {record.kind === 'review' ? (
-        <ReviewPanel run={run} projectId={record.projectId} onResolved={onResolved} />
-      ) : record.kind === 'failed' ? (
-        <FailedDrawerBody record={record} run={run} onResolved={onResolved} />
-      ) : (
-        <QuickReplyFallback
-          run={run}
-          projectId={record.projectId}
-          prompt={record.blockingReason}
-          onResolved={onResolved}
-        />
-      )}
+      <div className="flex flex-col gap-4">
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" />
+        {record.kind === 'review' ? (
+          <ReviewPanel run={run} projectId={record.projectId} onResolved={onResolved} />
+        ) : record.kind === 'failed' ? (
+          <FailedDrawerBody record={record} run={run} onResolved={onResolved} />
+        ) : (
+          <QuickReplyFallback
+            run={run}
+            projectId={record.projectId}
+            prompt={record.blockingReason}
+            onResolved={onResolved}
+          />
+        )}
+      </div>
     </DrawerScroller>
   )
 }

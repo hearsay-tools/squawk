@@ -28,6 +28,7 @@ const LEFT_ACCENT: Record<DecisionKind, string> = {
   answer: 'border-l-pending',
   respond: 'border-l-pending',
   review: 'border-l-info',
+  card: 'border-l-pending',
   failed: 'border-l-danger',
 }
 
@@ -103,6 +104,7 @@ const PREVIEW_TONE: Record<DecisionKind, string> = {
   answer: 'text-foreground',
   respond: 'text-foreground',
   review: 'text-muted-foreground',
+  card: 'text-foreground',
   failed: 'font-mono text-[12px] text-signal-word-red',
 }
 
@@ -133,7 +135,7 @@ function DecisionAction({
       </Button>
     )
   }
-  const variant = record.kind === 'answer' || record.kind === 'respond' ? 'primary' : 'outline'
+  const variant = record.kind === 'answer' || record.kind === 'respond' || record.kind === 'card' ? 'primary' : 'outline'
   return (
     <Button
       type="button"
