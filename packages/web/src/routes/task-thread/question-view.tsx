@@ -1,5 +1,5 @@
 import './question-view.css'
-import { useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -24,6 +24,40 @@ export const CONTEXT_EDGE = 'pb-7 [mask-image:linear-gradient(to_bottom,black_ca
  * no scroll root of its host: it fills the height it is given. Below 768 px `question-view.css`
  * makes the view one scroller instead, card included (hearsay-tools/squawk#4933).
  */
+/**
+ * Publish the card footer's height as `--ask-footer-block-size` on the view. On a phone the reply
+ * mode pins the footer and pads the view's scroll by this height, so the typed line stays above
+ * the footer even when a delivery notice makes it taller (hearsay-tools/squawk#5053). The footer
+ * mounts and unmounts with the fold and the mode, so the view re-finds it on each DOM change.
+ */
+function useFooterBlockSize(viewRef: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || typeof ResizeObserver === 'undefined') return
+    let footer: Element | null = null
+    const publish = () => {
+      if (footer) view.style.setProperty('--ask-footer-block-size', `${Math.ceil(footer.getBoundingClientRect().height)}px`)
+      else view.style.removeProperty('--ask-footer-block-size')
+    }
+    const sizes = new ResizeObserver(publish)
+    const track = () => {
+      const next = view.querySelector('[data-slot="ask-footer"]')
+      if (next === footer) return
+      if (footer) sizes.unobserve(footer)
+      footer = next
+      if (footer) sizes.observe(footer)
+      publish()
+    }
+    track()
+    const changes = new MutationObserver(track)
+    changes.observe(view, { childList: true, subtree: true })
+    return () => {
+      changes.disconnect()
+      sizes.disconnect()
+    }
+  }, [viewRef])
+}
+
 export function QuestionViewLayout({
   runId,
   context,
@@ -35,8 +69,10 @@ export function QuestionViewLayout({
   card: ReactNode
   cardRef?: RefObject<HTMLDivElement | null> | undefined
 }) {
+  const viewRef = useRef<HTMLDivElement>(null)
+  useFooterBlockSize(viewRef)
   return (
-    <div data-slot="question-view" className="flex h-full min-h-0 flex-col">
+    <div ref={viewRef} data-slot="question-view" className="flex h-full min-h-0 flex-col">
       {context ? (
         <div
           data-slot="question-view-context"

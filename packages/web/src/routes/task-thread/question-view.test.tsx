@@ -13,7 +13,7 @@ import { createQueryClient } from '@/api/query-client'
 import { cssRules } from '@/test/css-rules'
 import { seedRunners } from '@/test/runners.testkit'
 import { useComposerDraft } from './composer-draft'
-import { QuestionView } from './question-view'
+import { QuestionView, QuestionViewLayout } from './question-view'
 import type { ThreadAsk } from './thread-state'
 
 const mutateAsync = vi.fn().mockResolvedValue({})
@@ -223,7 +223,17 @@ describe('Question view card on a phone', () => {
 
   it('pins nothing over the options: the footer follows them at the end of the card', () => {
     const footer = rules().filter((rule) => rule.selector.endsWith("[data-slot='ask-footer']") && rule.at.join() === PHONE)
-    expect(footer.some((rule) => 'position' in rule.declarations)).toBe(false)
+    const pinned = footer.filter((rule) => 'position' in rule.declarations)
+    // Only reply mode pins the footer: it has no option to cover.
+    expect(pinned.map((rule) => rule.selector)).toEqual(["[data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer']"])
+  })
+
+  // hearsay-tools/squawk#5053: a growing reply keeps its footer above the keyboard, and the typed line above the footer.
+  it('pins the reply footer to the bottom of the view and pads the view\'s scroll by its height', () => {
+    expect(phoneRule("[data-slot='question-view-card'] [data-ask-mode='reply'] [data-slot='ask-footer']"))
+      .toMatchObject({ position: 'sticky', 'inset-block-end': '0' })
+    expect(phoneRule("[data-slot='question-view']:has([data-slot='ask-card'][data-ask-mode='reply'])"))
+      .toEqual({ 'scroll-padding-block-end': 'calc(var(--ask-footer-block-size, 4rem) + 0.5rem)' })
   })
 
   it('keeps the options scrolling inside the card from 768 px', () => {
@@ -237,5 +247,32 @@ describe('Question view card on a phone', () => {
     const origin = rules().find((rule) => rule.selector === "[data-slot='ask-header'][data-compact] [data-slot='ask-show-origin']"
       && rule.at.join() === '@media (max-width: 767px),@container question-card-dock (max-width: 359px)')
     expect(origin?.declarations).toMatchObject({ 'inline-size': 'min-content', 'white-space': 'normal' })
+  })
+})
+
+// hearsay-tools/squawk#5053: the phone reply mode pads the view's scroll by the footer's real height,
+// so a footer made taller by a delivery notice still leaves the typed line above it.
+describe('the card footer height on the Question view', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('publishes the footer height, follows its resize, and clears it when the footer goes', async () => {
+    const resized: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resized.push(callback) }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    let height = 57
+    const footer = (on: boolean) => (on ? <div data-slot="ask-footer" ref={(el) => { if (el) el.getBoundingClientRect = () => ({ height }) as DOMRect }} /> : <p>folded</p>)
+    const view = render(<QuestionViewLayout runId="r1" context={undefined} card={footer(true)} />)
+    const root = view.container.querySelector<HTMLElement>('[data-slot="question-view"]')!
+    expect(root.style.getPropertyValue('--ask-footer-block-size')).toBe('57px')
+    height = 90.2
+    act(() => resized.forEach((callback) => callback()))
+    expect(root.style.getPropertyValue('--ask-footer-block-size')).toBe('91px')
+    // The async act drains the MutationObserver's microtask.
+    await act(async () => view.rerender(<QuestionViewLayout runId="r1" context={undefined} card={footer(false)} />))
+    expect(root.style.getPropertyValue('--ask-footer-block-size')).toBe('')
   })
 })
