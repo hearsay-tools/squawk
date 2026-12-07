@@ -507,6 +507,66 @@ const WEB_WAITING_ASK = Object.freeze({
 export const WAITING_ASK_SEQ = 9;
 export const WEB_WAITING_ASK_SEQ = 2;
 
+export function buildParentConversation(now) {
+  const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
+  const tPlus = (mins) => new Date(now + mins * 60_000).toISOString();
+  const workerRequest = {
+    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+    kind: 'request',
+    senderRunId: RUN_IDS.parent,
+    recipientRunId: RUN_IDS.worker,
+    text: 'Write regression tests covering expired webhook timestamps (>5m) and invalid HMAC lengths.',
+    createdAt: tMinus(18),
+    deadline: tPlus(120),
+    requestHash: 'b'.repeat(64),
+    state: 'accepted',
+  };
+  const peerRequest = {
+    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3',
+    kind: 'request',
+    relationship: 'peer',
+    senderRunId: RUN_IDS.parent,
+    recipientRunId: RUN_IDS.review,
+    text: 'Confirm whether the 5-second token grace window affects webhook replay nonce checks.',
+    createdAt: tMinus(14),
+    deadline: tPlus(90),
+    requestHash: 'd'.repeat(64),
+    state: 'accepted',
+  };
+  const peerReply = {
+    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc4',
+    kind: 'reply',
+    relationship: 'peer',
+    requestId: peerRequest.id,
+    senderRunId: RUN_IDS.review,
+    recipientRunId: RUN_IDS.parent,
+    text: 'No overlap: refresh rotation hashes stay scoped to session tokens and do not share keys with webhook HMAC nonces.',
+    createdAt: tMinus(10),
+    requestHash: 'e'.repeat(64),
+    state: 'accepted',
+  };
+  const workerProgress = {
+    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
+    kind: 'progress',
+    senderRunId: RUN_IDS.worker,
+    recipientRunId: RUN_IDS.parent,
+    text: 'Added drift boundary tests in webhook-handler.test.ts; validating constant-time length mismatch cases next.',
+    createdAt: tMinus(6),
+    requestHash: 'c'.repeat(64),
+    state: 'accepted',
+  };
+  const peerOutcome = {
+    requestId: peerRequest.id,
+    status: 'replied',
+    replyId: peerReply.id,
+    observedAt: tMinus(10),
+  };
+  return {
+    messages: [workerRequest, peerRequest, peerReply, workerProgress],
+    outcomes: [peerOutcome],
+  };
+}
+
 export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat, now }) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   const tPlus = (mins) => new Date(now + mins * 60_000).toISOString();
@@ -610,32 +670,7 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
           requestHash: 'a'.repeat(64),
         },
       ],
-      conversation: {
-        messages: [
-          {
-            id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
-            kind: 'request',
-            senderRunId: RUN_IDS.parent,
-            recipientRunId: RUN_IDS.worker,
-            text: 'Write regression tests covering expired webhook timestamps (>5m) and invalid HMAC lengths.',
-            createdAt: tMinus(18),
-            deadline: tPlus(120),
-            requestHash: 'b'.repeat(64),
-            state: 'accepted',
-          },
-          {
-            id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
-            kind: 'progress',
-            senderRunId: RUN_IDS.worker,
-            recipientRunId: RUN_IDS.parent,
-            text: 'Added drift boundary tests in webhook-handler.test.ts; validating constant-time length mismatch cases next.',
-            createdAt: tMinus(6),
-            requestHash: 'c'.repeat(64),
-            state: 'accepted',
-          },
-        ],
-        outcomes: [],
-      },
+      conversation: buildParentConversation(now),
     },
     waits: [
       {
@@ -831,6 +866,22 @@ export function buildWebWaitingTranscript(now) {
   ];
 }
 
+export function buildParentTranscript(now) {
+  const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
+  const { messages, outcomes } = buildParentConversation(now);
+  const [workerRequest, peerRequest, peerReply, workerProgress] = messages;
+  const [peerOutcome] = outcomes;
+  return [
+    { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(29) },
+    { type: 'text', stepId: 'task', text: 'Audited Stripe webhook HMAC checks and coordinated regression coverage across peer and worker tasks.', ts: tMinus(19) },
+    { type: 'conversation-message', message: peerRequest, delivery: 'consumed', deliveredAt: tMinus(18), consumedAt: tMinus(17), ts: tMinus(18) },
+    { type: 'conversation-message', message: workerRequest, delivery: 'consumed', deliveredAt: tMinus(14), consumedAt: tMinus(13), ts: tMinus(14) },
+    { type: 'conversation-message', message: peerReply, delivery: 'consumed', deliveredAt: tMinus(10), consumedAt: tMinus(10), ts: tMinus(10) },
+    { type: 'request-outcome', outcome: peerOutcome, ts: tMinus(10) },
+    { type: 'conversation-message', message: workerProgress, delivery: 'consumed', deliveredAt: tMinus(6), consumedAt: tMinus(6), ts: tMinus(6) },
+  ];
+}
+
 function seedTranscripts(apiDataDir, webDataDir, now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   writeTranscript(apiDataDir, RUN_IDS.waiting, buildWaitingTranscript(now));
@@ -851,10 +902,7 @@ function seedTranscripts(apiDataDir, webDataDir, now) {
     { type: 'step-end', stepId: 'verify', status: 'done', ts: tMinus(22) },
   ]);
 
-  writeTranscript(apiDataDir, RUN_IDS.parent, [
-    { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(29) },
-    { type: 'text', stepId: 'task', text: 'Delegated regression test authoring for Stripe webhook drift boundaries to a focused worker and opened a worker wait until it settles.', ts: tMinus(16) },
-  ]);
+  writeTranscript(apiDataDir, RUN_IDS.parent, buildParentTranscript(now));
 }
 
 function publishSampleReports({ work, apiDataDir, cli, env }) {

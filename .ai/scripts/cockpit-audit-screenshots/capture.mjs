@@ -266,6 +266,7 @@ const ROUTE_TEXT_EXPECTATIONS = Object.freeze([
   { match: (route) => route.endsWith('/tasks/33333333-3333-4333-8333-333333333333/overview'), text: 'Webhook drift', pathSuffix: '/overview' },
   { match: (route) => route.endsWith('/tasks/11111111-1111-4111-8111-111111111111'), text: 'The header formatter and middleware are ready' },
   { match: (route) => route.endsWith('/tasks/22222222-2222-4222-8222-222222222222'), text: 'graceExpiresAtMs' },
+  { match: (route) => route.endsWith('/tasks/33333333-3333-4333-8333-333333333333'), text: 'Added drift boundary tests in webhook-handler.test.ts' },
   { match: (route) => route.endsWith('/git/branches'), text: 'feat/oauth-pkce' },
   { match: (route) => route.endsWith('/git/changes'), text: 'release-notes' },
   { match: (route) => route.endsWith('/git/not-landed'), text: 'cez/55555555' },
