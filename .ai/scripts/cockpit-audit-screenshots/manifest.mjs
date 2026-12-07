@@ -120,6 +120,11 @@ export const SHOTS = Object.freeze([
   // --- Mobile Light Parity (69-70) ---
   shot(69, 'tasks-overview-mobile-light', `${P}/`, 'tasks', 'light', 'mobile', 'Project tasks overview (acme-api) on mobile light'),
   shot(70, 'task-thread-waiting-mobile-light', `${P}/tasks/${RUN_IDS.waiting}`, 'task-detail', 'light', 'mobile', 'Waiting task thread with pending question on mobile light'),
+
+  // --- Inter-Task Messages in Transcript (71-73) ---
+  shot(71, 'task-thread-messages-dark', `${P}/tasks/${RUN_IDS.parent}`, 'task-detail', 'dark', 'desktop', 'Parent task thread with outbound/inbound worker and peer conversation cards in dark theme'),
+  shot(72, 'task-thread-messages-light', `${P}/tasks/${RUN_IDS.parent}`, 'task-detail', 'light', 'desktop', 'Parent task thread with outbound/inbound worker and peer conversation cards in light theme'),
+  shot(73, 'task-thread-messages-mobile', `${P}/tasks/${RUN_IDS.parent}`, 'task-detail', 'dark', 'mobile', 'Parent task thread with outbound/inbound worker and peer conversation cards on mobile dark'),
 ]);
 
 export const PAGE_GROUPS = Object.freeze([...new Set(SHOTS.map((entry) => entry.pageGroup))]);

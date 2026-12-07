@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { hasBuiltMirror, parseOptions, readinessExpression, USAGE } from '../.ai/scripts/cockpit-audit-screenshots/capture.mjs';
 import {
   buildApiRuns,
+  buildParentConversation,
+  buildParentTranscript,
   buildWaitingTranscript,
   buildWebRuns,
   buildWebWaitingTranscript,
@@ -29,7 +31,7 @@ function scratch(t, prefix) {
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 
 test('SHOTS preserves baseline slots 01-43 and expands mobile across every page group', () => {
-  assert.equal(SHOTS.length, 70);
+  assert.equal(SHOTS.length, 73);
   const files = SHOTS.map((s) => s.file);
   assert.equal(new Set(files).size, SHOTS.length, 'every screenshot filename is unique');
 
@@ -40,9 +42,12 @@ test('SHOTS preserves baseline slots 01-43 and expands mobile across every page 
   assert.equal(SHOTS[37].file, 'screenshots/38-settings-global-agents-light.png');
   assert.equal(SHOTS[38].file, 'screenshots/39-tasks-overview-mobile.png');
   assert.equal(SHOTS[42].file, 'screenshots/43-settings-global-appearance-mobile.png');
+  assert.equal(SHOTS[70].file, 'screenshots/71-task-thread-messages-dark.png');
+  assert.equal(SHOTS[71].file, 'screenshots/72-task-thread-messages-light.png');
+  assert.equal(SHOTS[72].file, 'screenshots/73-task-thread-messages-mobile.png');
 
   const mobileShots = SHOTS.filter((s) => s.viewportKey === 'mobile');
-  assert.equal(mobileShots.length, 32);
+  assert.equal(mobileShots.length, 33);
   const mobileGroups = new Set(mobileShots.map((s) => s.pageGroup));
   for (const group of PAGE_GROUPS) {
     assert.ok(mobileGroups.has(group), `mobile set covers page group: ${group}`);
@@ -54,7 +59,7 @@ test('SHOTS preserves baseline slots 01-43 and expands mobile across every page 
 
 test('filterShots and buildManifest filter and summarize deterministically', () => {
   const mobileDark = filterShots(SHOTS, { viewport: 'mobile', theme: 'dark' });
-  assert.equal(mobileDark.length, 30);
+  assert.equal(mobileDark.length, 31);
   assert.ok(mobileDark.every((s) => s.viewport === VIEWPORTS.mobile.label && s.theme === 'dark'));
 
   const onlyGit = filterShots(SHOTS, { only: ['git-branches'] });
@@ -75,7 +80,7 @@ test('parseOptions validates flags and rejects invalid filters', () => {
   const parsed = parseOptions(['--viewport', 'mobile', '--skip-build', '--out', 'tmp-out'], '/repo');
   assert.equal(parsed.out, '/repo/tmp-out');
   assert.equal(parsed.skipBuild, true);
-  assert.equal(parsed.shots.length, 32);
+  assert.equal(parsed.shots.length, 33);
 
   assert.throws(() => parseOptions(['--viewport', 'tablet']), /unknown viewport/);
   assert.throws(() => parseOptions(['--theme', 'sepia']), /unknown theme/);
@@ -102,6 +107,8 @@ test('readinessExpression adds route-specific guards and blocks all Loading plac
   assert.match(readinessExpression(questionShot), /pathname\.endsWith\("\/question"\)/);
   const taskActivityShot = SHOTS.find((s) => s.id === '47-task-activity-mobile');
   assert.match(readinessExpression(taskActivityShot), /Webhook drift/);
+  const taskMessagesShot = SHOTS.find((s) => s.id === '71-task-thread-messages-dark');
+  assert.match(readinessExpression(taskMessagesShot), /Added drift boundary tests in webhook-handler\.test\.ts/);
   const loadingGuard = /\bLoading(?:\s+[a-z][a-z\s]{0,30})?(?:\u2026|\.\.\.)/i;
   assert.equal(loadingGuard.test('Loading changes\u2026'), true);
   assert.equal(loadingGuard.test('Loading commits\u2026'), true);
@@ -207,8 +214,20 @@ test('seeded runs carry aligned askSeq events and valid root/worker delegation s
   assert.equal(parent.delegation.role, 'root');
   assert.ok(Array.isArray(parent.delegation.permissions));
   assert.equal(parent.delegation.receipts[0].workerId, RUN_IDS.worker);
-  assert.deepEqual(parent.delegation.conversation.outcomes, []);
+  assert.equal(parent.delegation.conversation.messages.length, 4);
+  assert.equal(parent.delegation.conversation.outcomes.length, 1);
+  assert.equal(parent.delegation.conversation.outcomes[0].status, 'replied');
   assert.equal('workerIds' in parent.delegation, false);
+
+  const parentConversation = buildParentConversation(now);
+  const parentTranscript = buildParentTranscript(now);
+  const conversationEvents = parentTranscript.filter((e) => e.type === 'conversation-message');
+  assert.equal(conversationEvents.length, parentConversation.messages.length);
+  assert.ok(conversationEvents.some((e) => e.message.senderRunId === RUN_IDS.parent && e.message.recipientRunId === RUN_IDS.worker && e.message.kind === 'request'));
+  assert.ok(conversationEvents.some((e) => e.message.senderRunId === RUN_IDS.worker && e.message.recipientRunId === RUN_IDS.parent && e.message.kind === 'progress'));
+  assert.ok(conversationEvents.some((e) => e.message.relationship === 'peer' && e.message.kind === 'request'));
+  assert.ok(conversationEvents.some((e) => e.message.relationship === 'peer' && e.message.kind === 'reply'));
+  assert.ok(parentTranscript.some((e) => e.type === 'request-outcome' && e.outcome.status === 'replied'));
 
   const worker = apiRuns.find((r) => r.id === RUN_IDS.worker);
   assert.equal(worker.delegation.role, 'worker');
