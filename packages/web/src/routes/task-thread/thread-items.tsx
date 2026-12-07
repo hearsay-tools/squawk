@@ -453,10 +453,13 @@ export const ReasoningItem = memo(function ReasoningItem({ text }: { text: strin
         {/* The trigger draws the chevron and "Thinking —"; its ::after stretches over the whole row,
             so the row is one target while the rendered Markdown preview stays OUTSIDE the button
             (links are unwrapped above, and a button must not hold block descendants). On touch the
-            44px target floor overhangs the one-line row instead of growing it. */}
+            44px target floor overhangs the one-line row instead of growing it. The shared press
+            filter (styles/accessibility.css) is off here: a filter makes the button the ::after's
+            containing block, which would shrink the target mid-press and drop a click released
+            over the preview. */}
         <DisclosureTrigger
           aria-labelledby={previewId}
-          className="shrink-0 gap-1.5 rounded-md outline-none touch:-my-2.5 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
+          className="shrink-0 gap-1.5 rounded-md outline-none touch:-my-2.5 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 active:filter-none!"
         >
           Thinking —{' '}
         </DisclosureTrigger>
