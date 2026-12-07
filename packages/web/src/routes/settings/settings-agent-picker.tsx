@@ -1,4 +1,5 @@
-import { ChevronDownIcon, TerminalIcon } from '@/components/design-icons'
+import { TerminalIcon } from '@/components/design-icons'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 
 import { useRef, type ComponentProps } from 'react'
 import { DefaultAgentPicker, type AgentPickerRow } from '@/components/default-agent-picker'
@@ -19,11 +20,10 @@ export function SettingsAgentPicker(props: ComponentProps<typeof DefaultAgentPic
   const fallback = rows.find((row) => row.runner.id === props.runner)?.runner.displayName
   return (
     <details ref={disclosure} className="settings-agent-picker">
-      <summary>
+      <DisclosureSummary>
         <TerminalIcon aria-hidden="true" className="size-4 text-accent-text" />
         <span className="min-w-0 flex-1">{selected?.label ?? fallback ?? props.runner}</span>
-        <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-      </summary>
+      </DisclosureSummary>
       <DefaultAgentPicker {...props} rows={rows} onPick={(...args) => {
         props.onPick(...args)
         if (disclosure.current) disclosure.current.open = false

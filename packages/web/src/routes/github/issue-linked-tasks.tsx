@@ -1,5 +1,4 @@
 import { useId, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { useArchivedRuns, useProjectRuns } from '@/api/queries'
@@ -8,6 +7,7 @@ import { StatusDot } from '@/components/status-dot'
 import { deriveAttention } from '@/lib/attention'
 import { ARCHIVED_STATUS, runStatusPresentation } from '@/lib/status-semantics'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { Link } from '@/lib/project-router'
 import { runTitle, withArchivedPages } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
@@ -24,7 +24,6 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
   const headingId = useId()
   const contentId = useId()
   const [expanded, setExpanded] = useState(false)
-  const Chevron = expanded ? ChevronDown : ChevronRight
   const query = useProjectRuns(scope, true, scope === 'default')
   // The run list carries only the newest archived tasks (#864), so an issue's older, archived
   // tasks come from the server's search for its number. The list's own row wins a duplicate.
@@ -37,18 +36,16 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
     // Collapsed, the section is one compact row; the padded box opens with the list.
     <section aria-labelledby={headingId} className={cn('mt-4 min-w-0 rounded-lg border border-border', expanded ? 'p-3' : 'p-0.5')}>
       <h3 id={headingId} className="text-xs font-semibold text-muted-foreground">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={contentId}
+        <DisclosureButton
+          open={expanded}
+          controls={contentId}
           onClick={() => setExpanded((value) => !value)}
-          className="flex min-h-tap w-full items-center gap-2 rounded-md px-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="min-h-tap w-full rounded-md px-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <Chevron aria-hidden="true" className="size-4 shrink-0" />
           {/* `+` while older archived matches exist that this list has not paged in, or could not be
               read: the count is then a lower bound, never a claim that nothing older exists. */}
           <span>Linked tasks{query.data ? ` (${tasks.length}${archived.hasNextPage || archived.isError ? '+' : ''})` : ''}</span>
-        </button>
+        </DisclosureButton>
       </h3>
       <div id={contentId}>
         {expanded ? <>

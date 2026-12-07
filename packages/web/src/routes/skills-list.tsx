@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
-import { ChevronDownIcon, ChevronRightIcon, FolderIcon, UserRoundIcon, FoldersIcon } from '@/components/design-icons'
+import { FolderIcon, UserRoundIcon, FoldersIcon } from '@/components/design-icons'
 import { SkillDetailBody } from '@/components/skill-detail'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton, DisclosureSummary } from '@/components/ui/disclosure'
 import { Link } from '@/lib/project-router'
 import { skillKey } from '@/lib/skills'
-import { cn } from '@/lib/utils'
 import { newTaskPrefillHref } from './new-task-params'
 import type { Runner } from '@open-mercato/cezar-api-client'
 
@@ -82,13 +82,12 @@ function GroupHeader({ group, open, onToggle }: { group: SkillGroup; open: boole
   const Icon = GROUP_ICONS[group.kind]
   return (
     <h2 className="m-0">
-      <button type="button" aria-expanded={open} onClick={onToggle}
-        className="flex min-h-10 w-full items-center gap-2 bg-muted/45 px-3.5 text-left text-xs font-semibold text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:text-foreground">
-        <ChevronRightIcon aria-hidden="true" className={cn('size-3.5 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+      <DisclosureButton open={open} onClick={onToggle}
+        className="min-h-10 w-full bg-muted/45 px-3.5 text-xs font-semibold text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:text-foreground">
         <Icon aria-hidden="true" className="size-3.5" />
         <span className="min-w-0 truncate">{group.label}</span>
         <span className="font-medium text-soft-foreground">{group.skills.length}</span>
-      </button>
+      </DisclosureButton>
     </h2>
   )
 }
@@ -99,17 +98,16 @@ function SkillRow({ skill, open, runner, account }: { skill: RunnerSkill; open: 
     <details data-slot="skill-row" data-skill={skill.id} data-skill-path={skill.path} name="skill-details" open={open || undefined}
       className="group/skill border-t border-border/60 open:bg-sidebar-row-selected">
       {/* Every row opens in place to the full description, its path and Start task. The
-          trailing chevron says so, so a two-line clamp never reads as a dead end. */}
-      <summary className="flex min-h-tap cursor-pointer list-none items-center gap-3 py-2 pr-3.5 pl-9 focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:bg-sidebar-row-hover [&::-webkit-details-marker]:hidden">
+          leading chevron says so, so a two-line clamp never reads as a dead end. */}
+      <DisclosureSummary className="min-h-tap py-2 pr-3.5 pl-9 focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:bg-sidebar-row-hover">
         <span className="grid min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-0.5 sm:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
           <span className="truncate text-[13.5px] leading-snug font-semibold text-foreground" title={skill.name}>{shortSkillName(skill)}</span>
           {skill.description
             ? <span className="min-w-0 line-clamp-2 text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere] group-open/skill:hidden" title={skill.description}>{skill.description}</span>
             : null}
         </span>
-        <ChevronDownIcon data-slot="skill-row-cue" aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/skill:rotate-180 motion-reduce:transition-none" />
-      </summary>
-      <div className="pr-3.5 pb-4 pl-9">
+      </DisclosureSummary>
+      <div className="pr-3.5 pb-4 pl-14.5">
         <SkillDetailBody skill={skill} heading={null} actions={
           <Button asChild size="sm" data-action="start-task">
             <Link to={start}>Start task</Link>

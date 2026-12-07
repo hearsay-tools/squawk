@@ -41,7 +41,7 @@
    settings card is the same width. */
 .settings-route-body { gap: 24px; padding-block: 0; padding-inline: 0; width: 100%; }
 .settings-section-picker { position: relative; width: 100%; border: 1px solid var(--border-card); border-radius: 8px; background: var(--card); box-shadow: var(--shadow-card); }
-.settings-section-picker summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding-block: 12px; padding-inline: 14px; list-style: none; cursor: pointer; font-size: 14px; }
+.settings-section-picker summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding-block: 12px; padding-inline: 14px; list-style: none; cursor: pointer; font-size: 14px; }
 .settings-section-picker summary::-webkit-details-marker { display: none; }
 .settings-section-picker nav { display: grid; padding: 4px; border-block-start: 1px solid var(--border); }
 .settings-section-picker nav a { border-radius: 6px; padding: 12px; font-size: 13px; }

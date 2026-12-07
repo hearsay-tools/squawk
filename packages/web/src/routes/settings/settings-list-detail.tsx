@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 
-import { ChevronRightIcon } from '@/components/design-icons'
 import { useSplitCapacity } from '@/components/page-shell'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
 /**
@@ -55,21 +55,30 @@ export function SettingsListDetail<T>({
               const open = key === shownKey
               return (
                 <li key={key} data-key={key} data-selected={open ? 'true' : undefined}>
-                  <button
-                    type="button"
-                    data-slot={`${slot}-row`}
-                    data-key={key}
-                    aria-pressed={open}
-                    aria-expanded={wide ? undefined : open}
-                    onClick={() => onSelect(!wide && open ? null : key)}
-                    className={cn('settings-list-detail-row', open && 'is-open')}
-                  >
-                    <span className="min-w-0 flex-1">{row(item)}</span>
-                    <ChevronRightIcon
-                      aria-hidden="true"
-                      className={cn('size-4 shrink-0 text-soft-foreground motion-safe:transition-transform', !wide && open && 'rotate-90')}
-                    />
-                  </button>
+                  {wide ? (
+                    // A list-detail selector, not a fold: the detail opens in the side pane.
+                    <button
+                      type="button"
+                      data-slot={`${slot}-row`}
+                      data-key={key}
+                      aria-pressed={open}
+                      onClick={() => onSelect(key)}
+                      className={cn('settings-list-detail-row', open && 'is-open')}
+                    >
+                      <span className="min-w-0 flex-1">{row(item)}</span>
+                    </button>
+                  ) : (
+                    <DisclosureButton
+                      data-slot={`${slot}-row`}
+                      data-key={key}
+                      aria-pressed={open}
+                      open={open}
+                      onClick={() => onSelect(open ? null : key)}
+                      className={cn('settings-list-detail-row', open && 'is-open')}
+                    >
+                      <span className="min-w-0 flex-1">{row(item)}</span>
+                    </DisclosureButton>
+                  )}
                   {!wide && open ? (
                     <div data-slot={`${slot}-detail`} className="settings-list-detail-inline">
                       {detail(item)}

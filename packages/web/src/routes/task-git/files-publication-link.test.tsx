@@ -206,7 +206,7 @@ describe('a publication link into Files, /tasks/:id/files?artifact= (hearsay-too
     expect(document.querySelectorAll('[data-slot="artifact-row"]')).toHaveLength(2)
 
     // Expand notes.md history and open v1 directly in Files.
-    fireEvent.click(screen.getByRole('button', { name: 'Versions of notes.md' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Versions (2) of notes.md' }))
     const v1Btn = await screen.findByRole('button', { name: /^v1\b/ })
     fireEvent.click(v1Btn)
     await waitFor(() => expect(preview()).toContain(`snapshot ${NOTES_V1}`))

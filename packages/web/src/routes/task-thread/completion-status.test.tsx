@@ -104,6 +104,7 @@ it.each([
   mount(record)
   const toggle = screen.getByRole('button', { name: heading })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(toggle.firstElementChild?.getAttribute('data-slot')).toBe('disclosure-chevron')
   expect(screen.queryByRole('link')).toBeNull()
   expect(screen.queryByRole('button', { name: /auto-merge|Archive task/ })).toBeNull()
   const status = screen.getByRole('status')

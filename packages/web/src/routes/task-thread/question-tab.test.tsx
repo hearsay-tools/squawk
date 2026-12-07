@@ -164,7 +164,7 @@ describe('the Question tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
     // Folding the side pane's Question card lets you read context; clicking Session's folded row
     // reopens the side pane's card and focuses its first option.
-    fireEvent.click(within(sidePane()).getByRole('button', { name: 'Fold the question' }))
+    fireEvent.click(within(sidePane()).getByRole('button', { name: /^Needs your answer/ }))
     expect(sidePane().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
     fireEvent.click(within(dock()).getByRole('button', { name: /Which rows should the import keep\?/ }))
     expect(sidePane().querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')

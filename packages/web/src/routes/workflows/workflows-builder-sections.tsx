@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -429,13 +430,13 @@ export function WbAside({
         Export the workflow to use this chain in another project.
       </p>
       <details className="mt-4 min-w-0">
-        <summary
+        <DisclosureSummary
           data-slot="wb-yaml-toggle"
-          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-[44px] rounded-lg border border-border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <FileCodeIcon aria-hidden="true" className="mr-2 size-4" />
+          <FileCodeIcon aria-hidden="true" className="size-4" />
           View YAML
-        </summary>
+        </DisclosureSummary>
         <div className="mt-3 flex justify-end">
           <CopyYamlButton yaml={yaml} />
         </div>

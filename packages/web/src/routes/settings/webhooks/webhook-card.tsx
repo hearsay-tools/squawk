@@ -7,10 +7,9 @@ import {
   useUpdateProjectWebhook,
 } from '@/api/queries'
 import type { ProjectWebhook, TestProjectWebhookResponse } from '@open-mercato/cezar-api-client'
-import { ChevronDownIcon } from '@/components/design-icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
 import { useUnsentDraft } from '@/lib/version-reload'
 import { sameJson, useSavedDraft } from '@/lib/saved-draft'
@@ -107,25 +106,21 @@ export function WebhookCard({
 
   return (
     <li data-slot="webhook-card" data-webhook-id={webhook.id} className={cardClass}>
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            data-action="webhook-toggle"
-            className="group flex min-h-tap w-full items-center gap-3 rounded-md p-3 text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground pointer-hover:bg-muted/50 active:bg-muted/50"
-          >
-            <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span data-slot="webhook-card-name" className="min-w-0 break-words text-[13px] font-medium">{webhook.name}</span>
-                {webhook.tasks ? <Badge variant="secondary" data-badge="tasks">Task notifications</Badge> : null}
-                {webhook.agent ? <Badge variant="secondary" data-badge="agent">Agents</Badge> : null}
-              </span>
-              <span data-slot="webhook-card-url" className="truncate text-[12px] text-muted-foreground">{webhookLabel(webhook.url)}</span>
+      <Disclosure open={open} onOpenChange={setOpen}>
+        <DisclosureTrigger
+          data-action="webhook-toggle"
+          className="min-h-tap w-full gap-3 rounded-md p-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-foreground pointer-hover:bg-muted/50 active:bg-muted/50"
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span data-slot="webhook-card-name" className="min-w-0 break-words text-[13px] font-medium">{webhook.name}</span>
+              {webhook.tasks ? <Badge variant="secondary" data-badge="tasks">Task notifications</Badge> : null}
+              {webhook.agent ? <Badge variant="secondary" data-badge="agent">Agents</Badge> : null}
             </span>
-            <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-data-[state=open]:rotate-180" />
-          </button>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
+            <span data-slot="webhook-card-url" className="truncate text-[12px] text-muted-foreground">{webhookLabel(webhook.url)}</span>
+          </span>
+        </DisclosureTrigger>
+        <DisclosureContent>
           <form data-slot="webhook-form" data-reports-dirty="" className={formClass} onSubmit={onSubmit}>
             <WebhookFields
               draft={draft}
@@ -188,8 +183,8 @@ export function WebhookCard({
             <FeedbackLine feedback={feedback} />
             <ImplicitSubmit />
           </form>
-        </CollapsibleContent>
-      </Collapsible>
+        </DisclosureContent>
+      </Disclosure>
     </li>
   )
 }

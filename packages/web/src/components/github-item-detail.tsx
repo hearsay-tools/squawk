@@ -20,6 +20,7 @@ import { GithubMergeBox } from '@/components/github-merge-box'
 import { OptionSelect } from '@/components/option-select'
 import { TabLink } from '@/components/tab-link'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toaster'
 import { cn, isHttpUrl } from '@/lib/utils'
@@ -590,43 +591,22 @@ export function groupCommitRuns(entries: ThreadRow[]): GroupedRow[] {
 function CommitGroup({ commits, colors }: { commits: GithubTimelineEvent[]; colors: Record<string, string> }) {
   const [open, setOpen] = useState(false)
   const actor = commits[0]?.actor ?? '?'
-
-  if (open) {
-    return (
-      <>
-        <li data-slot="gh-commit-group" data-open="true" className="min-w-0">
-          <button
-            type="button"
-            aria-expanded={true}
-            onClick={() => setOpen(false)}
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-          >
-            <span aria-hidden="true">{EVENT_GLYPH.committed}</span>
-            <span className="font-sans font-medium text-foreground">{actor}</span>
-            <span>added {commits.length} commits</span>
-          </button>
-        </li>
-        {commits.map((commit) => (
-          <EventRow key={commit.id} event={commit} colors={colors} />
-        ))}
-      </>
-    )
-  }
-
   return (
-    <li data-slot="gh-commit-group" data-open="false" className="min-w-0">
-      <button
-        type="button"
-        aria-expanded={false}
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-      >
-        <span aria-hidden="true">{EVENT_GLYPH.committed}</span>
-        <span className="font-sans font-medium text-foreground">{actor}</span>
-        <span>added {commits.length} commits</span>
-        <RelativeTime iso={commits[commits.length - 1]!.createdAt} className="shrink-0" />
-      </button>
-    </li>
+    <>
+      <li data-slot="gh-commit-group" data-open={String(open)} className="min-w-0">
+        <DisclosureButton
+          open={open}
+          onClick={() => setOpen((value) => !value)}
+          className="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <span aria-hidden="true">{EVENT_GLYPH.committed}</span>
+          <span className="font-sans font-medium text-foreground">{actor}</span>
+          <span>added {commits.length} commits</span>
+          {open ? null : <RelativeTime iso={commits[commits.length - 1]!.createdAt} className="shrink-0" />}
+        </DisclosureButton>
+      </li>
+      {open ? commits.map((commit) => <EventRow key={commit.id} event={commit} colors={colors} />) : null}
+    </>
   )
 }
 

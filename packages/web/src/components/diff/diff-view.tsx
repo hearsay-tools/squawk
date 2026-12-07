@@ -1,10 +1,11 @@
-import { ChevronRightIcon, EyeIcon } from 'lucide-react'
+import { EyeIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 
 import type { DiffStat } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { highlight, highlightSync, langForPath, type SynToken } from '@/lib/highlighter'
 import { observeLayoutShift, scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
@@ -385,17 +386,13 @@ function DiffFileCard({
           header (Git / run header) rather than colliding with it; `z-10` keeps it beneath the
           page header's higher layer. Defaults to 0 for consumers without a sticky header. */}
       <header className="sticky top-[var(--diff-sticky-top,0px)] z-10 flex items-center rounded-t-md border-b border-border bg-card">
-        <button
-          type="button"
+        {/* Top-aligned, so a wrapped path keeps the chevron on its first line; 1px centres it there. */}
+        <DisclosureButton
           data-slot="diff-file-header"
-          aria-expanded={open}
+          open={open}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left hover:bg-muted/50"
+          className="min-w-0 flex-1 items-start px-3 py-2 hover:bg-muted/50 [&>[data-slot=disclosure-chevron]]:mbs-[1px]"
         >
-          <ChevronRightIcon
-            className={cn('mbs-[1px] size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform', open && 'rotate-90')}
-            aria-hidden="true"
-          />
           <span data-slot="diff-file-path" title={fullPath} className="min-w-0 wrap-anywhere font-mono text-xs font-medium">
             {file.oldPath ? (
               <>
@@ -423,7 +420,7 @@ function DiffFileCard({
           <span className="ml-auto shrink-0">
             <DiffStatLabel stat={{ adds: file.adds, dels: file.dels, files: 1 }} className="text-xs" />
           </span>
-        </button>
+        </DisclosureButton>
         {/* A sibling of the collapse button, never inside it: one button cannot hold another.
             Compact beside the path on a desktop mouse, a full 44px target on a phone-width
             screen or any touch pointer. */}

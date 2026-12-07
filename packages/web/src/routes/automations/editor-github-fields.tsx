@@ -1,7 +1,6 @@
 import { automationEventSchema, type AutomationEvent, type AutomationFilters } from '@open-mercato/cezar-api-client/contract/automations'
 
-import { ChevronDownIcon } from '@/components/design-icons'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -84,12 +83,11 @@ export function GithubFields({ draft, onChange, disabledReason }: { draft: Autom
         </label>
         <p id="automation-history-hint" className="text-xs text-muted-foreground">{historySentence(draft.filters.includeExisting)}</p>
       </div>
-      <Collapsible>
-        <CollapsibleTrigger className="group flex min-h-tap items-center gap-2 text-sm font-medium">
+      <Disclosure>
+        <DisclosureTrigger className="min-h-tap text-sm font-medium">
           Filters
-          <ChevronDownIcon aria-hidden="true" className="size-4 text-soft-foreground transition-transform motion-reduce:transition-none group-data-[state=open]:rotate-180" />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
+        </DisclosureTrigger>
+        <DisclosureContent>
           <div className="grid gap-4 pt-2 sm:grid-cols-2">
             {LIST_FILTERS.map((filter) => (
               <div key={filter.key} className="grid min-w-0 gap-2">
@@ -107,8 +105,8 @@ export function GithubFields({ draft, onChange, disabledReason }: { draft: Autom
               <Input id="automation-filter-max" className="border-border" type="number" min={1} value={draft.filters.maxRecords} onChange={(event) => setFilter({ maxRecords: Math.max(1, Number(event.target.value) || 1) })} />
             </div>
           </div>
-        </CollapsibleContent>
-      </Collapsible>
+        </DisclosureContent>
+      </Disclosure>
     </div>
   )
 }

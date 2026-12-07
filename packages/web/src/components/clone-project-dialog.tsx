@@ -5,6 +5,7 @@ import { Link as RouterLink, useNavigate } from 'react-router'
 import { useCheckoutProject, useProjects } from '@/api/queries'
 import { useCheckoutProgress } from '@/components/use-checkout-progress'
 import { Button } from '@/components/ui/button'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 import {
   Dialog,
   DialogContent,
@@ -238,7 +239,7 @@ export function CloneProjectDialog({
                     : ' — return to this tab to retry, or choose Retry clone.'}
                 </p>
                 <details className="min-w-0">
-                  <summary className="min-h-tap content-center">Error details</summary>
+                  <DisclosureSummary className="min-h-tap">Error details</DisclosureSummary>
                   <p className="whitespace-pre-wrap break-all">
                     {checkout.error instanceof Error ? checkout.error.message : null}
                   </p>

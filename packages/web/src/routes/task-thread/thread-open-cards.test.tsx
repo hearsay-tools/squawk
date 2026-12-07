@@ -37,7 +37,7 @@ const card = (runId: string, tool: UiToolItem = item()) => (
 )
 
 const state = () => document.querySelector('[data-slot="tool-card"]')!.getAttribute('data-state')
-const trigger = () => document.querySelector('[data-slot="collapsible-trigger"]')!
+const trigger = () => document.querySelector('[data-slot="disclosure-trigger"]')!
 
 describe('the per-run open-card cache', () => {
   it('a user-opened card comes back open after unmount/remount; an untouched one stays default', () => {

@@ -270,6 +270,7 @@ describe('ToolCard — states', () => {
     expect(card().getAttribute('data-status')).toBe('completed')
     const button = trigger(/Ran.*git status --short/)
     expect((button as HTMLButtonElement).disabled).toBe(false)
+    expect(button.firstElementChild?.getAttribute('data-slot')).toBe('disclosure-chevron')
     expect(screen.queryByText(/M src\/example\.ts/)).toBeNull() // closed by default
     fireEvent.click(button)
     expect(document.querySelector('[data-slot="tool-output"]')?.textContent).toBe(' M src/example.ts')
@@ -307,10 +308,12 @@ describe('ToolCard — states', () => {
     expect(document.querySelector('[data-slot="tool-command"]')?.textContent).toBe(button.querySelector('code')?.textContent)
   })
 
-  it('stays locked when neither command detail nor content exists', () => {
+  it('stays locked when neither command detail nor content exists: a plain header, no fold trigger or chevron', () => {
     const item = goldenItem(failedAndDenied, 'toolu_denied_01', 'declined')
     render(<ToolCard item={{ ...item, toolKind: 'other', title: 'Tool' }} />)
-    expect((screen.getByRole('button', { name: /declined/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(document.querySelector('[data-slot="tool-card-header"]')?.textContent).toContain('declined')
+    expect(document.querySelector('[data-slot="disclosure-chevron"]')).toBeNull()
   })
 
   it('edit with diffs: old/new render as a tinted unified block inside InlineDiffPreview', () => {
@@ -366,9 +369,10 @@ describe('ToolCard — long output clamps behind the fade and expands on demand'
     expect(output().getAttribute('data-clamped')).toBe('true')
 
     const toggle = screen.getByRole('button', { name: `Show all ${OUTPUT_CLAMP_LINES + 8} lines` })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(toggle)
     expect(output().getAttribute('data-clamped')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true')
   })
 
   it('short output renders whole — no clamp, no toggle', () => {
@@ -386,6 +390,9 @@ describe('ReasoningItem', () => {
     const twoLines = `Orienting on the project structure…\nThen I will read the README.`
     render(<ReasoningItem text={twoLines} />)
     const button = screen.getByRole('button', { name: /Thinking — Orienting on the project structure/ })
+    // The trigger draws the fold chevron first; the preview stays outside the button.
+    expect(button.firstElementChild?.getAttribute('data-slot')).toBe('disclosure-chevron')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelector('[data-slot="reasoning"]')?.textContent).toContain('…')
     expect(screen.queryByText(/Then I will read the README/)).toBeNull()
     fireEvent.click(button)

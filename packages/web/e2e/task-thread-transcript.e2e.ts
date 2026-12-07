@@ -171,7 +171,7 @@ describe('task thread', () => {
     const cards = browser.evaluate(`[...document.querySelectorAll('[data-slot="tool-card"]')].map((el) => ({
       status: el.dataset.status,
       kind: el.dataset.kind,
-      title: el.querySelector('[data-slot="collapsible-trigger"]').textContent,
+      title: el.querySelector('[data-slot="disclosure-trigger"]').textContent,
     }))`) as Array<{ status: string; kind: string; title: string }>
     // Bash + Screenshot + the check-step card. The transcript ALSO carries two TodoWrite
     // tool items — the plan dock is their surface, so no plan-kind card may render.
@@ -191,7 +191,7 @@ describe('task thread', () => {
       return {
         kind: el.dataset.kind,
         status: el.dataset.status,
-        title: el.querySelector('[data-slot="collapsible-trigger"]').textContent,
+        title: el.querySelector('[data-slot="disclosure-trigger"]').textContent,
         exit: el.querySelector('[data-slot="tool-exit"]')?.textContent,
       }
     })()`) as { kind: string; status: string; title: string; exit?: string }
@@ -203,7 +203,7 @@ describe('task thread', () => {
 
     // Expands to the mono output block, like any execute card.
     browser.evaluate(`[...document.querySelectorAll('[data-slot="tool-card"]')].at(-1)
-      .querySelector('[data-slot="collapsible-trigger"]').click()`)
+      .querySelector('[data-slot="disclosure-trigger"]').click()`)
     browser.waitForFunction(
       `[...document.querySelectorAll('[data-slot="tool-card"]')].at(-1).querySelector('[data-slot="tool-output"] pre') !== null`,
     )
@@ -236,7 +236,7 @@ describe('task thread', () => {
     ) as [string, string]
     expect(failedBorder).not.toBe(completedBorder)
     for (const id of ['PostToolBatch', 'Stop']) {
-      browser.evaluate(`${card(id)}.querySelector(':scope > [data-slot="collapsible-trigger"]').click()`)
+      browser.evaluate(`${card(id)}.querySelector(':scope > [data-slot="disclosure-trigger"]').click()`)
     }
     browser.waitForFunction(`document.querySelectorAll('[data-slot="hook-entry"]').length === 2`)
     expect(browser.evaluate(`document.querySelector('[data-slot="hook-entry"][data-kind="context"]').textContent`))

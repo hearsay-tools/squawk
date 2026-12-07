@@ -1,10 +1,11 @@
-import { ChevronDownIcon, FileTextIcon, FolderTreeIcon } from 'lucide-react'
+import { FileTextIcon, FolderTreeIcon } from 'lucide-react'
 import { ChevronRightIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { RelativeTime } from '@/components/data-primitives'
 import { Pill } from '@/components/pill'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
 
 import { groupArtifacts, type ArtifactGroup, type PublishedArtifact } from '@open-mercato/cezar-api-client/contract/artifacts'
@@ -14,7 +15,7 @@ import { useArtifact, useFileLink, useRun, useRunFile, useArtifacts } from '@/ap
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { CodeWorkbench } from '@/components/code-workbench/code-workbench'
-import { MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
+import { DisclosureCount, MobileDisclosure } from '@/components/code-workbench/mobile-disclosure'
 import { ReadingPage } from '@/components/page-shell'
 import { ownScrollRootOf } from '@/lib/scroll-root'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
@@ -205,6 +206,7 @@ function PublishedArtifactGroupRow({
   onSelect: (id: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const versionsId = useId()
   const hasHistory = group.versions.length > 1
   const selectedInGroup = artifactId !== null && group.versions.some(version => version.id === artifactId)
   const newestFirst = useMemo(
@@ -213,38 +215,38 @@ function PublishedArtifactGroupRow({
   )
   return (
     <li data-slot="artifact-group" data-group-key={group.groupKey}>
-      <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          data-slot="artifact-row"
-          aria-current={selectedInGroup ? 'true' : undefined}
-          className="group flex min-h-tap min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-left text-xs text-foreground hover:bg-muted focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium"
-          onClick={() => onSelect(group.latest.id)}
-        >
-          <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 wrap-anywhere underline-offset-2 group-hover:underline">{group.latest.name}</span>
-          {hasHistory ? (
-            <Pill data-slot="artifact-version-badge" className="shrink-0 px-1.5 py-0.5 leading-4 tabular-nums">
-              v{group.versions.length}
-            </Pill>
-          ) : null}
-          <ChevronRightIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
-        </button>
+      <button
+        type="button"
+        data-slot="artifact-row"
+        aria-current={selectedInGroup ? 'true' : undefined}
+        className="group flex min-h-tap w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left text-xs text-foreground hover:bg-muted focus-visible:ring-2 aria-[current=true]:bg-muted aria-[current=true]:font-medium"
+        onClick={() => onSelect(group.latest.id)}
+      >
+        <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 wrap-anywhere underline-offset-2 group-hover:underline">{group.latest.name}</span>
         {hasHistory ? (
-          <button
-            type="button"
-            data-slot="artifact-versions-toggle"
-            aria-expanded={expanded}
-            aria-label={`Versions of ${group.latest.name}`}
-            className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2"
-            onClick={() => setExpanded(value => !value)}
-          >
-            <ChevronDownIcon aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
-          </button>
+          <Pill data-slot="artifact-version-badge" className="shrink-0 px-1.5 py-0.5 leading-4 tabular-nums">
+            v{group.versions.length}
+          </Pill>
         ) : null}
-      </div>
+        <ChevronRightIcon size={16} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground" />
+      </button>
+      {hasHistory ? (
+        <DisclosureButton
+          data-slot="artifact-versions-toggle"
+          open={expanded}
+          controls={versionsId}
+          className="min-h-8 w-full rounded py-1 pr-2 pl-7 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 touch:min-h-tap"
+          onClick={() => setExpanded(value => !value)}
+        >
+          <span>
+            Versions <DisclosureCount count={group.versions.length} />{' '}
+            <span className="sr-only">of {group.latest.name}</span>
+          </span>
+        </DisclosureButton>
+      ) : null}
       {hasHistory && expanded ? (
-        <ul data-slot="artifact-versions-list" className="ml-5 border-l border-border pl-2">
+        <ul id={versionsId} data-slot="artifact-versions-list" className="ml-5 border-l border-border pl-2">
           {newestFirst.map(({ version, number }) => {
             const isLatest = version.id === group.latest.id
             const active = version.id === artifactId

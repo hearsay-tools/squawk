@@ -84,7 +84,7 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(view.firstElementChild).toBe(slot('question-view-card'))
     expect(view.children).toHaveLength(1)
     expect(slot('question-view-card')?.hasAttribute('data-has-context')).toBe(false)
-    expect(screen.queryByRole('button', { name: 'Fold the question' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Needs your answer/ })).toBeNull()
   })
 
   it('folds the card to one row when context is present, keeps drafts and focus, and opens a new question', () => {
@@ -94,7 +94,7 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
 
-    const foldButton = screen.getByRole('button', { name: 'Fold the question' })
+    const foldButton = screen.getByRole('button', { name: /^Needs your answer/ })
     fireEvent.click(foldButton)
     const foldedRow = screen.getByRole('button', { name: /Which rows should the import keep\?/ })
     expect(slot('ask-card')?.getAttribute('data-folded')).toBe('true')
@@ -103,11 +103,11 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
 
     fireEvent.click(foldedRow)
     expect(slot('ask-card')?.getAttribute('data-folded')).toBe('false')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fold the question' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Needs your answer/ }))
     expect(screen.getByRole('textbox', { name: 'Additional comments (optional)' })).toHaveProperty('value', 'Keep UTC.')
 
     // Fold again, then a new question arrives: it opens automatically.
-    fireEvent.click(screen.getByRole('button', { name: 'Fold the question' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Needs your answer/ }))
     expect(slot('ask-card')?.getAttribute('data-folded')).toBe('true')
     view.rerender(page(client, <QuestionView run={run} ask={{ ...ask, id: 'ask_next', context: longContext }} />))
     expect(slot('ask-card')?.getAttribute('data-folded')).toBe('false')

@@ -1,5 +1,6 @@
 import './settings-interiors.css'
-import { ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
+import { ChevronRightIcon } from '@/components/design-icons'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 
 import { Link as RouterLink, NavLink as RouterNavLink } from 'react-router'
 import { FormPage, type PageShellHeaderProps } from '@/components/page-shell'
@@ -98,10 +99,9 @@ function SectionPills({ scope, activeId }: {
   const sections = visibleSettingsSections(scope)
   return (
     <details key={`${scope}-${activeId}`} className="settings-section-picker md:hidden">
-      <summary>
+      <DisclosureSummary>
         {sections.find((section) => section.id === activeId)?.title ?? 'General'}
-        <ChevronDownIcon aria-hidden="true" className="size-5 text-muted-foreground" />
-      </summary>
+      </DisclosureSummary>
       <nav aria-label="Settings sections" data-slot="settings-nav-mobile" data-scope={scope}>
         {scope === 'project' ? <NavLink to="/settings" end data-slot="settings-nav-index">General</NavLink> : null}
         {sections.map((section) => (

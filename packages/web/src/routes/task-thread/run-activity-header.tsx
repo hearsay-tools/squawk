@@ -187,7 +187,6 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
     <button
       type="button"
       data-slot="run-activity-trigger"
-      aria-expanded={open}
       aria-label={label}
       className={cn(
         'inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[12px] font-medium text-foreground shadow-xs transition-colors',
@@ -277,7 +276,6 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
       <button
         type="button"
         data-slot="run-activity-trigger-mobile"
-        aria-expanded={open}
         aria-label={label}
         className={cn(
           '-mt-[18px] -mb-2 inline-flex h-tap max-w-full min-w-0 items-center gap-1.5 rounded-md pt-[18px] pb-2 text-start md:hidden',

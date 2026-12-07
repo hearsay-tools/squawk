@@ -1,8 +1,8 @@
 import { AnchorIcon, BrainIcon, FileTextIcon, FolderInputIcon, GlobeIcon, LoaderCircleIcon, MessageSquareIcon, SquarePenIcon, SquareTerminalIcon } from 'lucide-react'
-import { BotIcon, ChevronRightIcon, CopyIcon, ListTodoIcon, PaperclipIcon, SearchIcon, Trash2Icon, WrenchIcon } from '@/components/design-icons'
+import { BotIcon, CopyIcon, ListTodoIcon, PaperclipIcon, SearchIcon, Trash2Icon, WrenchIcon } from '@/components/design-icons'
 import { memo, useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { ZoomableImage } from '@/components/zoomable-image'
 import { Link } from '@/lib/project-router'
 import { runnerDisplayName, useRunners } from '@/api/runners'
@@ -445,34 +445,36 @@ export const ReasoningItem = memo(function ReasoningItem({ text }: { text: strin
   const firstLine = text.split('\n', 1)[0] ?? ''
   const truncated = firstLine.length < text.length
   return (
-    <Collapsible data-slot="reasoning" className="group/reasoning min-w-0">
+    <Disclosure data-slot="reasoning" className="min-w-0">
       <div
         id={previewId}
         className="relative flex w-full items-center gap-1.5 rounded-md p-0.5 text-left text-[13px] text-soft-foreground hover:text-muted-foreground"
       >
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 shrink-0 transition-transform group-data-[state=open]/reasoning:rotate-90"
-        />
-        <span className="shrink-0">Thinking — </span>
+        {/* The trigger draws the chevron and "Thinking —"; its ::after stretches over the whole row,
+            so the row is one target while the rendered Markdown preview stays OUTSIDE the button
+            (links are unwrapped above, and a button must not hold block descendants). On touch the
+            44px target floor overhangs the one-line row instead of growing it. The shared press
+            filter (styles/accessibility.css) is off here: a filter makes the button the ::after's
+            containing block, which would shrink the target mid-press and drop a click released
+            over the preview. */}
+        <DisclosureTrigger
+          aria-labelledby={previewId}
+          className="shrink-0 gap-1.5 rounded-md outline-none touch:-my-2.5 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 active:filter-none!"
+        >
+          Thinking —{' '}
+        </DisclosureTrigger>
         {/* Markdown's block root resets white-space; on a phone the preview stays one line (hearsay-tools/squawk#4584). */}
         <div className="min-w-0 truncate text-muted-foreground max-md:[&_*]:inline max-md:[&_*]:whitespace-nowrap">
           <Markdown inline>{firstLine}</Markdown>
         </div>
         {truncated ? <span aria-hidden>…</span> : null}
-        {/* Keep rendered Markdown OUTSIDE the trigger: links are unwrapped above, and the native
-            button overlays the preview without inheriting invalid block descendants. */}
-        <CollapsibleTrigger
-          aria-labelledby={previewId}
-          className="absolute inset-0 rounded-md focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-        />
       </div>
-      <CollapsibleContent>
+      <DisclosureContent>
         <div className="px-6 py-1.5 text-[13px] leading-[1.6] text-soft-foreground">
           <Markdown>{text}</Markdown>
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 })
 
@@ -563,6 +565,7 @@ function ToolOutput({ text, streaming }: { text: string; streaming: boolean }) {
         <button
           type="button"
           data-slot="tool-output-toggle"
+          aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
           className="block w-full border-t border-border/50 px-4 py-1.5 text-left text-xs font-medium text-soft-foreground hover:text-foreground"
         >
@@ -729,9 +732,40 @@ function ToolCardBody({
   )
 }
 
+/** The tool and hook card header row: the fold trigger, or the locked tool card's plain row. */
+const TOOL_CARD_HEADER_CLASS = 'flex min-h-[28px] w-full items-center gap-1.5 px-2.5 py-0.5 text-left text-[13px]'
+
+/** The tool card header's icon, verb, detail and badges. */
+function ToolCardHeading({
+  item,
+  busy,
+  verb,
+  detail,
+  Icon,
+}: Pick<ReturnType<typeof toolCardHeader>, 'busy' | 'verb' | 'detail' | 'Icon'> & { item: UiToolItem }) {
+  return (
+    <>
+      <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span
+        className={cn(
+          'shrink-0 font-semibold',
+          busy && 'shimmer',
+          item.status === 'declined' && 'text-muted-foreground',
+        )}
+      >
+        {verb}
+      </span>
+      {detail !== undefined ? (
+        <code title={detail} className="block min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{detail}</code>
+      ) : null}
+      <ToolCardBadges item={item} busy={busy} />
+    </>
+  )
+}
+
 /**
- * One tool invocation as a shadcn Collapsible card (mockup `.tool-card`, issue #381).
- * Locked (no chevron, trigger disabled) until the item has any detail to show. `nested` is the
+ * One tool invocation as a Disclosure card (mockup `.tool-card`, issue #381).
+ * Locked (a plain header with no fold trigger) until the item has any detail to show. `nested` is the
  * sub-agent's items (`parentItemId` → this card), rendered indented in the body, one level.
  *
  * `cacheKey` (thread only — turn-scoped, since item ids repeat across sessions) remembers the
@@ -762,8 +796,9 @@ export function ToolCard({
   const hasDetail = expandedCommand !== undefined || hasContent
   // Commands are expandable even when silent, without auto-opening a running empty card.
   const open = hasDetail && (userOpen ?? (hasContent && defaultOpen(item)))
+  const header = <ToolCardHeading item={item} busy={busy} verb={verb} detail={detail} Icon={Icon} />
   return (
-    <Collapsible
+    <Disclosure
       data-slot="tool-card"
       data-status={item.status}
       data-kind={item.toolKind}
@@ -776,36 +811,19 @@ export function ToolCard({
         item.status === 'failed' ? 'border-danger/25' : 'border-border',
       )}
     >
-      <CollapsibleTrigger
-        disabled={!hasDetail}
-        className="group flex min-h-[28px] w-full items-center gap-1.5 px-2.5 py-0.5 text-left text-[13px] enabled:hover:bg-muted"
-      >
-        <ChevronRightIcon
-          aria-hidden
-          className={cn(
-            'size-3 shrink-0 text-soft-foreground transition-transform group-data-[state=open]:rotate-90',
-            !hasDetail && 'invisible',
-          )}
-        />
-        <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span
-          className={cn(
-            'shrink-0 font-semibold',
-            busy && 'shimmer',
-            item.status === 'declined' && 'text-muted-foreground',
-          )}
-        >
-          {verb}
-        </span>
-        {detail !== undefined ? (
-          <code title={detail} className="block min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{detail}</code>
-        ) : null}
-        <ToolCardBadges item={item} busy={busy} />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      {hasDetail ? (
+        <DisclosureTrigger className={cn(TOOL_CARD_HEADER_CLASS, 'hover:bg-muted')}>{header}</DisclosureTrigger>
+      ) : (
+        // Locked: nothing to show yet, so no fold trigger and no chevron; the gap keeps the icon in line.
+        <div data-slot="tool-card-header" className={TOOL_CARD_HEADER_CLASS}>
+          <span aria-hidden className="size-3.5 shrink-0" />
+          {header}
+        </div>
+      )}
+      <DisclosureContent>
         <ToolCardBody item={item} command={expandedCommand} busy={busy} nested={nested} cacheKey={cacheKey} renderNested={renderNested} />
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 }
 
@@ -837,15 +855,14 @@ export function HookCard({ item, cacheKey }: { item: UiHookItem; cacheKey?: stri
   const hasRaw = (item.stdout ?? '') !== '' || (item.stderr ?? '') !== ''
   const detail = hookDetail(item)
   return (
-    <Collapsible
+    <Disclosure
       data-slot="hook-card"
       data-status={item.status}
       open={userOpen}
       onOpenChange={setUserOpen}
       className={cn('min-w-0 overflow-hidden rounded-md border bg-card', failed ? 'border-danger/25' : 'border-border')}
     >
-      <CollapsibleTrigger className="group flex min-h-[28px] w-full items-center gap-1.5 px-2.5 py-0.5 text-left text-[13px] hover:bg-muted">
-        <ChevronRightIcon aria-hidden className="size-3 shrink-0 text-soft-foreground transition-transform group-data-[state=open]:rotate-90" />
+      <DisclosureTrigger className={cn(TOOL_CARD_HEADER_CLASS, 'hover:bg-muted')}>
         <AnchorIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="shrink-0 font-semibold">Hook</span>
         <code title={detail} className="block min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{detail}</code>
@@ -857,8 +874,8 @@ export function HookCard({ item, cacheKey }: { item: UiHookItem; cacheKey?: stri
             </span>
           ) : null}
         </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      </DisclosureTrigger>
+      <DisclosureContent>
         <div className="border-t border-border bg-card-2">
           {item.entries.map((entry, index) => (
             <pre
@@ -878,24 +895,23 @@ export function HookCard({ item, cacheKey }: { item: UiHookItem; cacheKey?: stri
             <p data-slot="hook-source" className="px-3 pb-2 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.source}</p>
           ) : null}
           {hasRaw ? (
-            <Collapsible className="border-t border-border">
-              <CollapsibleTrigger data-slot="hook-raw-toggle" className="group flex w-full items-center gap-1 px-3 py-1 text-left text-xs text-muted-foreground hover:text-foreground">
-                <ChevronRightIcon aria-hidden className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+            <Disclosure className="border-t border-border">
+              <DisclosureTrigger data-slot="hook-raw-toggle" className="w-full gap-1.5 px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
                 {`Raw output${typeof item.exitCode === 'number' ? ` · exit ${item.exitCode}` : ''}`}
-              </CollapsibleTrigger>
-              <CollapsibleContent>
+              </DisclosureTrigger>
+              <DisclosureContent>
                 {item.stdout ? (
                   <pre data-slot="hook-stdout" className="px-3 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{item.stdout}</pre>
                 ) : null}
                 {item.stderr ? (
                   <pre data-slot="hook-stderr" className="px-3 py-2 font-mono text-xs whitespace-pre-wrap text-signal-word-red [overflow-wrap:anywhere]">{item.stderr}</pre>
                 ) : null}
-              </CollapsibleContent>
-            </Collapsible>
+              </DisclosureContent>
+            </Disclosure>
           ) : null}
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 }
 
@@ -903,22 +919,18 @@ export function HookCard({ item, cacheKey }: { item: UiHookItem; cacheKey?: stri
  *  expandable to the individual cards (mockup `.ctx-group`). */
 export function ContextGroup({ group, scope }: { group: ContextGroupBlock; scope?: string }) {
   return (
-    <Collapsible data-slot="ctx-group" className="min-w-0">
-      <CollapsibleTrigger className="group flex h-[34px] tabular-nums w-full items-center gap-2 rounded-md px-2 -mx-2 text-left text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 shrink-0 text-soft-foreground transition-transform group-data-[state=open]:rotate-90"
-        />
+    <Disclosure data-slot="ctx-group" className="min-w-0">
+      <DisclosureTrigger className="-mx-2 h-[34px] w-full rounded-md px-2 tabular-nums text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
         {group.label}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      </DisclosureTrigger>
+      <DisclosureContent>
         <div className="flex flex-col gap-1.5 pt-1.5 pl-4">
           {group.tools.map((tool) => (
             <ToolCard key={tool.id} item={tool} cacheKey={scope !== undefined ? `${scope}:${tool.id}` : undefined} />
           ))}
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 }
 
@@ -926,18 +938,14 @@ export function ContextGroup({ group, scope }: { group: ContextGroupBlock; scope
  *  "▸ N earlier tool calls". The caller renders the folded blocks as children. */
 export function ToolStreak({ count, children }: { count: number; children: ReactNode }) {
   return (
-    <Collapsible data-slot="tool-streak" className="min-w-0">
-      <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-md p-0.5 tabular-nums text-left text-xs text-soft-foreground hover:text-muted-foreground">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90"
-        />
+    <Disclosure data-slot="tool-streak" className="min-w-0">
+      <DisclosureTrigger className="gap-1.5 rounded-md p-0.5 tabular-nums text-xs text-soft-foreground hover:text-muted-foreground">
         {streakLabel(count)}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      </DisclosureTrigger>
+      <DisclosureContent>
         <div className="flex flex-col gap-2 pt-2">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 }
 
