@@ -76,7 +76,10 @@ export function killProcessTree(child, platform = process.platform) {
     const taskkill = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
     return once(taskkill, 'close');
   }
-  process.kill(-child.pid, 'SIGKILL');
+  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) {
+    // ESRCH: every process of the group has already exited.
+    if (error.code !== 'ESRCH') throw error;
+  }
   return Promise.resolve();
 }
 
@@ -93,10 +96,11 @@ export function runNpm(args, { quiet = false, timeout } = {}, { start = spawn, k
     child.stdout?.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
     child.stderr?.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
     child.once('error', error => { spawnError = error; });
-    const timer = setTimeout(() => { killed = Promise.resolve().then(() => killTree(child)); }, timeout);
+    // `killed` resolves to the kill error, if any, so a failed kill is reported with the timeout.
+    const timer = setTimeout(() => { killed = Promise.resolve().then(() => killTree(child)).then(() => undefined, error => error); }, timeout);
     child.once('close', async (status, signal) => {
       clearTimeout(timer);
-      const killError = await killed?.then(() => undefined, error => error);
+      const killError = await killed;
       if (status === 0 && !killed && !spawnError) return resolve(stdout);
       const error = spawnError ?? new Error(`Command failed: ${command}`, killError ? { cause: killError } : undefined);
       reject(Object.assign(error, { stdout, stderr, status, signal, timedOut: killed ? timeout : undefined }));

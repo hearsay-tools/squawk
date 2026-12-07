@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { INSTALL_WAIT_MS, PUBLISH_WAIT_MS, bootEnv, cockpitAsset, failureLine, npmCli, parseArgs, registryInstall, removeRoot, run, runNpm, upgradeHoldsProjects } from './release-smoke.mjs';
+import { INSTALL_WAIT_MS, PUBLISH_WAIT_MS, bootEnv, cockpitAsset, failureLine, killProcessTree, npmCli, parseArgs, registryInstall, removeRoot, run, runNpm, upgradeHoldsProjects } from './release-smoke.mjs';
 
 const { causesForStep, sanitize } = createRequire(import.meta.url)('../.github/scripts/failure-diagnostics.cjs');
 
@@ -351,6 +351,26 @@ test('a registry install past its bound rejects only after the stalled npm call 
   const error = await install;
   assert.deepEqual(npm.events.slice(1), ['kill', 'close', 'rejected']);
   assert.match(failureLine(error), /fake@1\.2\.1 did not install after 300 s \(1 attempts\)/);
+});
+
+test('a kill that fails before npm closes is reported with the timeout, not as an unhandled rejection', async () => {
+  const npm = stalledNpm();
+  const denied = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  const deps = { ...npm.deps, killTree: target => { npm.deps.killTree(target); throw denied; } };
+  const call = runNpm(['view', 'fake'], { quiet: true, timeout: 10 }, deps);
+  await npm.kill;
+  // An unhandled rejection would fail this test file before the close below.
+  await new Promise(resolve => setTimeout(resolve, 20));
+  npm.close();
+  const error = await call.then(() => assert.fail('the call must fail'), caught => caught);
+  assert.equal(error.timedOut, 10);
+  assert.equal(error.cause, denied);
+});
+
+test('a process group that has already exited counts as killed', { skip: process.platform === 'win32' }, async () => {
+  const exited = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+  await once(exited, 'close');
+  await killProcessTree(exited, 'linux');
 });
 
 test('a real npm process that outlives its timeout is killed and awaited', async () => {
