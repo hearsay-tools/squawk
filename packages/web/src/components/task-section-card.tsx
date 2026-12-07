@@ -101,7 +101,7 @@ export function TaskSectionHeading({
         : <StatusDot tone={tone} aria-hidden="true" />}
       <span className={SECTION_INK[label]}>{label}</span>
       {countShown ? <>{' '}<Count value={count} variant="badge" className="bg-foreground/[0.11]" /></> : null}
-      {unread ? <span role="img" aria-label="unread" title="Unread tasks" className="size-[5px] shrink-0 rounded-full bg-foreground" /> : null}
+      {unread ? <span role="img" aria-label="unread" title="Unread tasks" className="size-[5px] shrink-0 rounded-full bg-accent-text" /> : null}
     </>
   )
   if (!toggle) {

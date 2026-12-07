@@ -800,6 +800,24 @@
 /* The approved navigation selection uses its surface, while focus remains outlined. */
 [data-slot='sidebar-content'] .selection-row::before { content: none; }
 
+/* The unread task row (`unread-mark.tsx`): a 2px brand-teal pill inside the row's left edge, inset
+ * from top and bottom so stacked unread rows read as separate marks. `::after`, because the
+ * sidebar turns off `.selection-row::before`. */
+.unread-row {
+  position: relative;
+}
+
+.unread-row::after {
+  content: '';
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 3px;
+  width: 2px;
+  border-radius: 99px;
+  background: var(--accent-text);
+  pointer-events: none;
+}
+
 /* The Tools wrench keeps the board's 15px (its own size class); this 17px floor is for the version/update side. */
 [data-slot='sidebar-footer-controls'] [data-slot='version-action'] svg { width: 17px; height: 17px; }
 [data-slot='sidebar-footer-controls'] [data-design-icon='chevron-down'] { width: 10px; height: 10px; }
