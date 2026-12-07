@@ -83,7 +83,6 @@ import { BUCKET_ORDER, type BucketLabel, type ListView } from '@/lib/task-groups
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
   groupIndexedTasks,
-  groupTone,
   originCounts,
   rowTasks,
   type TaskOrigin,
@@ -749,10 +748,7 @@ function GroupedTaskLists({
                 id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
                 label={group.label}
                 count={group.rows.length}
-                tone={groupTone(
-                  group.label,
-                  group.label === 'Finished' ? group.rows.map((row) => row.run.run) : [],
-                )}
+                members={group.label === 'Finished' ? group.rows.map((row) => row.run.run) : []}
                 folded={folds.isFolded(group.label)}
                 collapsed={collapsed}
                 onToggle={() => folds.toggle(group.label)}

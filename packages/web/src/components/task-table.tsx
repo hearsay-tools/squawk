@@ -14,7 +14,7 @@ import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
 import { guardSwipeStart, RunRowSwipeFrame, UnreadMark } from '@/components/run-row-actions'
 import { TaskListItems } from '@/components/task-list-items'
-import { useTaskListFrameClass } from '@/components/task-section-card'
+import { TaskListFrame } from '@/components/task-section-card'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -837,16 +837,15 @@ export function TaskTable({
   )
   const gridTemplate = React.useMemo(() => gridTemplateFor(columns), [columns])
   const tableMinWidth = React.useMemo(() => tableMinWidthPx(columns), [columns])
-  const frame = useTaskListFrameClass()
 
   if (density === 'card') {
     return (
       <TooltipProvider>
-        <div
+        <TaskListFrame
           data-slot="task-cards"
           data-task-table="true"
           data-density="card"
-          className={cn('flex flex-col overflow-hidden', frame)}
+          className="flex flex-col overflow-hidden"
         >
           <TaskListItems itemSize={107} items={items} itemKey={(item) => item.key}>
             {(item) => (
@@ -868,7 +867,7 @@ export function TaskTable({
               />
             )}
           </TaskListItems>
-        </div>
+        </TaskListFrame>
       </TooltipProvider>
     )
   }
@@ -876,13 +875,13 @@ export function TaskTable({
   const compact = density === 'compact'
   return (
     <TooltipProvider>
-      <div
+      <TaskListFrame
         data-slot={tableSlot}
         data-task-table="true"
         data-density={density}
         data-head={showHeader}
         data-reference-column={showReferences}
-        className={cn('overflow-x-auto', frame)}
+        className="overflow-x-auto"
       >
         <div
           role="table"
@@ -936,7 +935,7 @@ export function TaskTable({
             )}
           </TaskListItems>
         </div>
-      </div>
+      </TaskListFrame>
     </TooltipProvider>
   )
 }

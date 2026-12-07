@@ -22,8 +22,9 @@ const SECTION_INK: Record<BucketLabel, string> = {
  * A task list's own card frame. Inside a section card the section is the frame, so the list
  * draws none.
  */
-export function useTaskListFrameClass(): string {
-  return React.useContext(InSectionCard) ? '' : 'rounded-lg border border-card-edge bg-card shadow-card'
+export function TaskListFrame({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  const framed = !React.useContext(InSectionCard)
+  return <div className={cn(framed && 'rounded-lg border border-card-edge bg-card shadow-card', className)} {...props} />
 }
 
 /**

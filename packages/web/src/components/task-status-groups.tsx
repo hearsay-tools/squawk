@@ -1,12 +1,12 @@
 import * as React from 'react'
+import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 import { useTaskPreviewHandoff } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
 import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
 import { Button } from '@/components/ui/button'
-import type { AttentionTone } from '@/lib/attention'
 import type { BucketLabel } from '@/lib/task-groups'
-import { taskOrigins, type TaskOrigin } from '@/lib/task-origin'
+import { groupTone, taskOrigins, type TaskOrigin } from '@/lib/task-origin'
 import { progressPreview } from '@/lib/task-preview'
 import { cn } from '@/lib/utils'
 
@@ -136,7 +136,7 @@ export function StatusGroupSection({
   id,
   label,
   count,
-  tone,
+  members,
   folded,
   collapsed,
   onToggle,
@@ -145,12 +145,14 @@ export function StatusGroupSection({
   id: string
   label: BucketLabel
   count: number
-  tone: AttentionTone
+  /** The runs whose outcome the heading dot reports: a failed one turns the Finished dot red. */
+  members: readonly RunSummary[]
   folded: boolean
   collapsed: boolean
   onToggle: () => void
   children: React.ReactNode
 }) {
+  const tone = groupTone(label, members)
   return (
     <TaskSectionCard data-slot="task-status-group" data-bucket={label} data-folded={folded} data-tone={tone} aria-labelledby={`${id}-heading`}>
       <TaskSectionStrip open={!collapsed}>
