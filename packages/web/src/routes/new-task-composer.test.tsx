@@ -800,7 +800,6 @@ describe('skill picker touch focus', () => {
 })
 
 describe('clearing the picked skill or workflow', () => {
-  const clearButton = () => document.querySelector<HTMLButtonElement>('[data-slot="source-pill-clear"]')
   const openMenu = async () => {
     fireEvent.click(sourcePill())
     await screen.findByPlaceholderText('search skills & workflows…')
@@ -811,39 +810,6 @@ describe('clearing the picked skill or workflow', () => {
         ? `[data-slot="source-option"][data-source-kind="${kind}"]`
         : `[data-slot="source-option"][data-source-kind="${kind}"][data-source-ref="${ref}"]`,
     )
-
-  it('gives the ✕ the square mobile touch-target class', async () => {
-    draftSource({ source: 'skill', ref: 'om-fix' })
-    serve()
-    renderNewTask()
-    await pillReady('om-fix')
-    expect(clearButton()?.classList.contains('new-task-source-clear')).toBe(true)
-  })
-
-  it('the ✕ clears in one click, without opening the menu', async () => {
-    draftSource({ source: 'skill', ref: 'om-fix' })
-    serve()
-    renderNewTask()
-    await pillReady('om-fix')
-
-    expect(clearButton()?.getAttribute('aria-label')).toBe('Clear the skill om-fix')
-    fireEvent.click(clearButton()!)
-
-    await waitFor(() => expect(sourcePill().getAttribute('data-source-kind')).toBe('none'))
-    // No menu was ever opened — the whole point of the affordance.
-    expect(screen.queryByPlaceholderText('search skills & workflows…')).toBeNull()
-    // And the run really does go out as the plain built-in.
-    fireEvent.change(textarea(), { target: { value: 'Ship it plain' } })
-    await startTask()
-    expect(postedBody()).toEqual({ task: 'Ship it plain', workflow: 'quick-task' })
-  })
-
-  it('offers no ✕ while nothing is picked — there is nothing to clear', async () => {
-    serve()
-    renderNewTask()
-    await pillReady()
-    expect(clearButton()).toBeNull()
-  })
 
   it('Backspace on the focused pill clears it, like a token in a tag field', async () => {
     draftSource({ source: 'workflow', ref: 'fix-and-verify' })
@@ -900,6 +866,10 @@ describe('clearing the picked skill or workflow', () => {
 
     fireEvent.click(option('none')!)
     await waitFor(() => expect(sourcePill().getAttribute('data-source-kind')).toBe('none'))
+    // And the run really does go out as the plain built-in.
+    fireEvent.change(textarea(), { target: { value: 'Ship it plain' } })
+    await startTask()
+    expect(postedBody()).toEqual({ task: 'Ship it plain', workflow: 'quick-task' })
   })
 
   it('a cleared pill stays cleared for the NEXT task, and the started one is not remembered', async () => {
