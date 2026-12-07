@@ -18,7 +18,10 @@ export interface CardUiContext {
   readonly card: Pick<SupervisorCard, 'id' | 'kind' | 'authority' | 'blocking' | 'notify' | 'phase' | 'title' | 'context'>;
 }
 
-export interface CardExecuteContext<TInput = Record<string, unknown>, TSubmit = Record<string, unknown>> {
+export interface CardExecuteContext<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TSubmit extends Record<string, unknown> = Record<string, unknown>,
+> {
   readonly runId: string;
   readonly card: SupervisorCard;
   readonly input: TInput;
@@ -37,7 +40,10 @@ export type CardReconcileOutcome =
   | { readonly state: 'submitted'; readonly result: CardExecutionResult }
   | { readonly state: 'open'; readonly note?: string | undefined };
 
-export interface CardKindDefinition<TInput = Record<string, unknown>, TSubmit = Record<string, unknown>> {
+export interface CardKindDefinition<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TSubmit extends Record<string, unknown> = Record<string, unknown>,
+> {
   readonly kind: string;
   readonly authority: CardAuthority;
   readonly allowBlocking?: boolean | undefined;
@@ -107,7 +113,10 @@ export function checkCardKindRegistration(definition: AnyCardKindDefinition): vo
   registry.check(definition.kind, definition);
 }
 
-export function registerCardKind<TInput, TSubmit>(definition: CardKindDefinition<TInput, TSubmit>): void {
+export function registerCardKind<
+  TInput extends Record<string, unknown>,
+  TSubmit extends Record<string, unknown>,
+>(definition: CardKindDefinition<TInput, TSubmit>): void {
   checkShape(definition);
   registry.register(definition.kind, definition);
 }

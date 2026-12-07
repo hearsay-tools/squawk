@@ -75,8 +75,8 @@ export async function handleCardDismiss(c: Context<ProjectApiEnv>) {
 
 export function createCardRoutes() {
   return new Hono<ProjectApiEnv>()
-    .post('/runs/:id/cards/:cardId/submit', jsonZodValidator(submitCardRequestSchema, { absent: {} }), (c) =>
+    .post('/runs/:id/cards/:cardId/submit', jsonZodValidator(submitCardRequestSchema, { absent: {}, malformed: null }), (c) =>
       handleCardSubmit(c, c.req.valid('json')))
-    .post('/runs/:id/cards/:cardId/dismiss', jsonZodValidator(dismissCardRequestSchema, { absent: {} }), (c) =>
+    .post('/runs/:id/cards/:cardId/dismiss', jsonZodValidator(dismissCardRequestSchema, { absent: {}, malformed: null }), (c) =>
       handleCardDismiss(c));
 }

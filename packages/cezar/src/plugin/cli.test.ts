@@ -9,7 +9,7 @@ const report: PluginLoadReport = {
     { name: 'github', source: 'bundled', path: '/squawk/dist/features/github', contributions: { ...none, forges: ['github'] } },
     { name: 'reports', source: 'bundled', path: '/squawk/dist/features/reports', contributions: { ...none, httpRoutes: ['reports'], liveTopics: ['reports'], serverHooks: ['reports'], capabilities: ['reports'] } },
     { name: 'webhooks', source: 'bundled', path: '/squawk/dist/features/webhooks', contributions: { ...none, cliCommands: ['webhook'], launchParts: ['webhooks'], httpRoutes: ['agent-webhooks', 'project-webhooks'], serverHooks: ['webhooks'], capabilities: ['webhooks'] } },
-    { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], runners: ['echo'], removalSlots: 1, launchParts: ['greeting', 'motd'] } },
+    { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], runners: ['echo'], cardKinds: ['manual'], removalSlots: 1, launchParts: ['greeting', 'motd'] } },
   ],
   failed: [{ name: 'broken', source: 'host', path: '/cfg/plugins/broken', reason: 'missing-entry', error: 'missing index.mjs or index.js' }],
 };
@@ -48,6 +48,7 @@ describe('hsq plugins', () => {
       '  greeter  host  /cfg/plugins/greeter',
       '    commands: greet',
       '    runners: echo',
+      '    card kinds: manual',
       '    removal slots: 1',
       '    launch parts: greeting, motd',
       '',

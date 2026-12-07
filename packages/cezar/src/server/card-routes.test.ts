@@ -132,6 +132,9 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
     expect(supRes.status).toBe(200);
     expect(await supRes.json()).toMatchObject({ submitted: true, card: { id: supCard.id, phase: 'submitted', resolvedBy: 'parent' } });
 
+    expect((await post(`/runs/${worker.id}/cards/${disCard.id}/submit`, '{"values":')).status).toBe(400);
+    expect((await post(`/runs/${worker.id}/cards/${disCard.id}/dismiss`, '{"broken')).status).toBe(400);
+
     setRunStatus(store, worker.id, RUN_STATUS.cancelled);
     expect((await post(`/runs/${worker.id}/cards/${disCard.id}/submit`)).status).toBe(409);
     const disRes = await post(`/runs/${worker.id}/cards/${disCard.id}/dismiss`);

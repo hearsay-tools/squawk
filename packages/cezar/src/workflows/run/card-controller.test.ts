@@ -225,10 +225,11 @@ describe('CardController, registry, and durability', () => {
     expect(resDone).toMatchObject({ submitted: true, resumed: true });
     expect(continueMock).toHaveBeenCalledWith(run.id, { text: expect.stringContaining('Shipped') }, false);
 
-    // No session fallback
-    continueMock.mockReturnValueOnce({ ok: false, error: 'no agent session to resume' });
+    // No session / removed runner fallback clears deliveryPending
+    continueMock.mockReturnValueOnce({ ok: false, error: 'The Legacy runner is no longer supported. Pick another runner to continue this task in a new session.' });
     const resNoSession = await controller.submitCard(run.id, idAlwaysNoSession, {}, OPERATOR_ACTOR);
     expect(resNoSession).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'no_session' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === idAlwaysNoSession)?.deliveryPending).toBeUndefined();
 
     // Active race 409 fallback -> lifecycle notice
     continueMock.mockImplementationOnce(() => {

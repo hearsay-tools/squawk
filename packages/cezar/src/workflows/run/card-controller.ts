@@ -138,8 +138,12 @@ function activeContinueRace(error: string | undefined, status: RunRecord['status
   return /cannot continue|still active|already active/i.test(error);
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function noSessionContinueRefusal(error: string | undefined): boolean {
-  return Boolean(error && /no agent session to resume|removed runner|no longer ships/i.test(error));
+  return Boolean(error && /no agent session to resume|removed runner|no longer ships|is no longer supported/i.test(error));
 }
 
 function permanentUnavailableContinueRefusal(error: string | undefined, run: RunRecord | undefined): boolean {
@@ -233,6 +237,9 @@ export class CardController {
     const parsedPayload = kindDef.inputSchema.safeParse(request.payload ?? {});
     if (!parsedPayload.success) {
       return fail('invalid_request', `Invalid card payload: ${parsedPayload.error.issues[0]?.message ?? 'validation failed'}`);
+    }
+    if (!isPlainRecord(parsedPayload.data)) {
+      return fail('invalid_request', 'Invalid card payload: schema output must be an object.');
     }
     const blocking = request.blocking ?? kindDef.defaultBlocking;
     const notify = request.notify ?? kindDef.defaultNotify;
@@ -403,6 +410,9 @@ export class CardController {
       const issue = parsedSubmit.error.issues[0];
       throw new CardActionError(400, 'invalid_request', `Invalid submit values: ${issue?.message ?? 'validation failed'}`);
     }
+    if (!isPlainRecord(parsedSubmit.data)) {
+      throw new CardActionError(400, 'invalid_request', 'Invalid submit values: schema output must be an object.');
+    }
 
     const submitToken = randomUUID();
     const now = new Date().toISOString();
@@ -509,7 +519,12 @@ export class CardController {
     );
     if (!hasIdlePending) return;
     queueMicrotask(() => {
-      if (!this.context.disposed()) this.reconcilePendingDeliveries(run.id);
+      if (this.context.disposed()) return;
+      try {
+        this.reconcilePendingDeliveries(run.id);
+      } catch {
+        // Retain deliveryPending so a later run update or restart retries delivery.
+      }
     });
   }
 
@@ -577,27 +592,31 @@ export class CardController {
   }
 
   private async reconcileOneSubmittingCard(runId: string, card: SupervisorCard): Promise<void> {
-    const kindDef = cardKind(card.kind);
-    if (!kindDef?.reconcileSubmitting) {
-      this.revertSubmitting(runId, card.id, card.submitToken);
+    const current = this.context.store.getRun(runId)?.cards?.find((entry) => entry.id === card.id);
+    if (!current || current.phase !== 'submitting' || current.submitToken !== card.submitToken || this.isSubmitActiveInProcess(runId, card.id)) {
       return;
     }
-    this.addActiveSubmit(runId, card.id);
+    const kindDef = cardKind(current.kind);
+    if (!kindDef?.reconcileSubmitting) {
+      this.revertSubmitting(runId, current.id, current.submitToken);
+      return;
+    }
+    this.addActiveSubmit(runId, current.id);
     try {
-      const outcome = await kindDef.reconcileSubmitting(card);
+      const outcome = await kindDef.reconcileSubmitting(current);
       if (outcome.state === 'submitted') {
         const actor: TaskActor = { kind: 'operator' };
-        this.commitSubmitted(runId, card.id, card.submitToken, actor, outcome.result);
+        this.commitSubmitted(runId, current.id, current.submitToken, actor, outcome.result);
       } else {
-        this.revertSubmitting(runId, card.id, card.submitToken);
+        this.revertSubmitting(runId, current.id, current.submitToken);
         if (outcome.note) {
           this.context.store.eventLog.appendEvent(runId, { type: 'note', message: outcome.note });
         }
       }
     } catch {
-      this.revertSubmitting(runId, card.id, card.submitToken);
+      this.revertSubmitting(runId, current.id, current.submitToken);
     } finally {
-      this.removeActiveSubmit(runId, card.id);
+      this.removeActiveSubmit(runId, current.id);
     }
   }
 

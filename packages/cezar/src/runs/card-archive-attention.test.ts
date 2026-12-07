@@ -90,12 +90,16 @@ describe('Supervisor Cards attention, webhooks, projections, and 5 archive paths
     store.updateRun(run.id, { cards: [c1] });
     // Opening a second card must NOT fire a duplicate needs-you webhook
     store.updateRun(run.id, { cards: [c1, makeCard(2)] });
+    // Combined status change + first open card in one event still emits needs-you
+    const runBoth = store.createRun({ title: 'both', workflow: 'quick-task', task: 't', steps: [], notify: true });
+    setRunStatus(store, runBoth.id, RUN_STATUS.running);
+    setRunStatus(store, runBoth.id, RUN_STATUS.done, { cards: [makeCard(4)] });
     await webhook.idle();
     webhook.dispose();
 
     expect(snapshots.some((s) => s.prev === 0 && s.curr === 1)).toBe(true);
     expect(snapshots.some((s) => s.prev === 1 && s.curr === 2)).toBe(true);
-    expect(sent.filter((s) => s.state === 'needs-you')).toHaveLength(1);
+    expect(sent.filter((s) => s.state === 'needs-you')).toHaveLength(2);
 
     const current = store.getRun(run.id)!;
     expect(deriveAttention(current).rung).toBe('running');
@@ -145,6 +149,15 @@ describe('Supervisor Cards attention, webhooks, projections, and 5 archive paths
     expect(swept.ids).not.toContain(rOpen.id);
     expect(swept.ids).not.toContain(rPending.id);
     expect(swept.ids).not.toContain(rDone.id);
+
+    // Damaged openCards value must not abort listCardReconcileIds(); redacted title clamps to schema max
+    const rBad = store.createRun({ title: 'bad', workflow: 'quick-task', task: 't', steps: [] });
+    store.persistence.flush();
+    overwriteRunColumns(dir, rBad.id, { summary: JSON.stringify({ ...rawSummary, openCards: 'invalid' }) });
+    expect(store.queries.listCardReconcileIds()).toContain(rOpen.id);
+    store.redaction.registerSessionSecret('secret12');
+    store.updateRun(rOpen.id, { cards: [makeCard(11, { title: `${'x'.repeat(152)}secret12` })] });
+    expect(store.getRun(rOpen.id)?.cards?.[0]?.title.length).toBeLessThanOrEqual(160);
 
     // 3. archiveOnMerge blocked on unlinked card or mismatched PR, allowed when card PR is merged
     const rMerge = store.createRun({ title: 'merge', workflow: 'quick-task', task: 't', steps: [] });

@@ -216,7 +216,7 @@ export class TaskWebhook {
       // `task.status` to `waiting` beside it.
       const event = state === 'needs-you' && current.asksQuestion ? 'task.question' : 'task.status';
       this.enqueue({ event, run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
-      return;
+      if (state === 'needs-you') return;
     }
     // Unarchived root opening its first non-blocking card fires `needs-you` once when not already in `needs-you`.
     if (

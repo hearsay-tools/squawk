@@ -505,7 +505,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   /** Unarchived run ids that may need card crash or delivery reconciliation. */
   listCardReconcileIds(): string[] {
     const ids = new Set<string>();
-    const where = `archived = 0 AND ${guardedJsonSql("IFNULL(json_array_length(json_extract(summary, '$.openCards')), 0) > 0 OR json_extract(summary, '$.hasPendingCardDelivery') = 1", 0)}`;
+    const where = `archived = 0 AND ${guardedJsonSql("CASE WHEN json_type(summary, '$.openCards') = 'array' THEN json_array_length(summary, '$.openCards') ELSE 0 END > 0 OR json_extract(summary, '$.hasPendingCardDelivery') = 1", 0)}`;
     for (const { id } of this.db?.listKeysWhere(where) ?? []) {
       if (!this.deleted.has(id) && !this.held.has(id) && !this.unreadable.has(id)) ids.add(id);
     }

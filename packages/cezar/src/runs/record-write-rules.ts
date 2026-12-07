@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
+import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
@@ -382,9 +382,9 @@ export function redactPatch(
   if (out.cards) {
     out.cards = out.cards.map(card => ({
       ...card,
-      title: redact(card.title),
-      ...(card.context !== undefined ? { context: redact(card.context) } : {}),
-      ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary) } : {}),
+      title: redact(card.title).slice(0, CARD_TITLE_MAX),
+      ...(card.context !== undefined ? { context: redact(card.context).slice(0, CARD_CONTEXT_MAX) } : {}),
+      ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary).slice(0, CARD_OUTCOME_SUMMARY_MAX) } : {}),
       ...(card.effectiveTarget !== undefined ? { effectiveTarget: redactCardValue(card.effectiveTarget, redact) as Record<string, unknown> } : {}),
       payload: redactCardValue(card.payload, redact) as Record<string, unknown>,
       ...(card.submittedValues !== undefined ? { submittedValues: redactCardValue(card.submittedValues, redact) as Record<string, unknown> } : {}),

@@ -40,8 +40,9 @@ export function callSquawkAsk(input: unknown, env: NodeJS.ProcessEnv = process.e
   return callTool(input, env, 'squawk_ask', squawkAskAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
 }
 
+/** Card answers carry up to 20k chars of context plus open card summaries. */
 export function callSquawkAction(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkActionAnswer> {
-  return callTool(input, env, 'squawk_action', squawkActionAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
+  return callTool(input, env, 'squawk_action', squawkActionAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE }, 524_288);
 }
 
 export function callTool<T>(input: unknown, env: NodeJS.ProcessEnv, route: string, schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } }, unavailable: T, maxAnswerBytes = 32_768, timeoutMs = 15_000, typedErrors = false, method = 'POST', formatted = false): Promise<T> {
