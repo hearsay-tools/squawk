@@ -15,6 +15,7 @@ import type { CardForgeServices, CardProjectForge } from '../core/card-kind-regi
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { CardActionError, CardController } from '../workflows/run/card-controller.ts';
+import { clearBlockingCardsOnStop } from '../workflows/run/card-barrier.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { createCardRoutes } from './card-routes.ts';
 import { mergePrCardKind } from './merge-pr-card.ts';
@@ -242,12 +243,13 @@ describe('merge_pr operator card kind', () => {
     expect(readyPR).not.toHaveBeenCalled();
 
     const submitted = await controller.submitCard(run.id, created.card.id, { markReady: true, method: 'squash' }, OPERATOR_ACTOR);
-    expect(readyPR).toHaveBeenCalledWith(42, { expectedHeadSha: SHA_A, expectedHeadRef: 'cez/abc12345' });
+    expect(readyPR).toHaveBeenCalledWith(42, { expectedHeadSha: SHA_A, expectedHeadRef: 'cez/abc12345', canProceed: expect.any(Function) });
     expect(mergePR).toHaveBeenCalledWith(42, {
       method: 'squash',
       expectedHeadSha: SHA_A,
       expectedHeadRef: 'cez/abc12345',
       requirePassingChecks: true,
+      canProceed: expect.any(Function),
     });
     expect(submitted.card).toMatchObject({
       phase: 'submitted',
@@ -373,6 +375,37 @@ describe('merge_pr operator card kind', () => {
       mergePR: vi.fn(async () => ({ merged: false as const, status: 409 as const, error: 'head changed' })),
     });
     await expect(controller.submitCard(run.id, c2.card.id, {}, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
-    expect(store.getRun(run.id)?.cards?.find((c) => c.id === c2.card.id)?.phase).toBe('open');
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === c2.card.id)?.phase).toBe(CARD_OPEN);
+
+    // Stop clearing a blocking submitting card aborts before readyPR / mergePR can execute
+    let releaseRead!: () => void;
+    let onReadStarted!: () => void;
+    const readStarted = new Promise<void>((resolve) => { onReadStarted = resolve; });
+    const stopReadyPR = vi.fn();
+    const stopMergePR = vi.fn();
+    currentForge = makeForge({
+      prMergeState: vi.fn(() => new Promise<{ available: true; mergeState: ReturnType<typeof makeMergeState> }>((resolve) => {
+        releaseRead = () => resolve({ available: true as const, mergeState: makeMergeState({ isDraft: true }) });
+        onReadStarted();
+      })),
+      readyPR: stopReadyPR,
+      mergePR: stopMergePR,
+    });
+    const blkRun = store.createRun({ title: 'stop-race', workflow: 'quick-task', task: 't', steps: [] });
+    const blkCard: SupervisorCard = {
+      id: UUID(399), kind: 'merge_pr', authority: 'operator', blocking: true, notify: 'while-open',
+      phase: CARD_OPEN, title: 'Blocking merge', payload: { prUrl: PR_URL(42) },
+      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
+      createdAt: '2026-12-07T10:00:00.000Z', updatedAt: '2026-12-07T10:00:00.000Z', createdByRunId: blkRun.id,
+    };
+    store.updateRun(blkRun.id, { cards: [blkCard] });
+    const inflight = controller.submitCard(blkRun.id, blkCard.id, {}, OPERATOR_ACTOR);
+    await readStarted;
+    clearBlockingCardsOnStop(store, blkRun.id);
+    releaseRead();
+    await expect(inflight).rejects.toMatchObject({ status: 409, code: 'incompatible_state' });
+    expect(stopReadyPR).not.toHaveBeenCalled();
+    expect(stopMergePR).not.toHaveBeenCalled();
+    expect(store.getRun(blkRun.id)?.cards?.find((c) => c.id === blkCard.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
   });
 });

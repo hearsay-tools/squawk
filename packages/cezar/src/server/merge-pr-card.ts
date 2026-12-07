@@ -396,8 +396,12 @@ async function promoteDraftIfNeeded(
   resolved: ResolvedMergeDriver,
   target: EffectiveMergePrTarget,
   state: ForgePrMergeState,
+  canProceed?: () => boolean,
 ): Promise<ForgePrMergeState> {
   if (!state.isDraft) return state;
+  if (canProceed && !canProceed()) {
+    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before marking the PR ready.', { mutated: false });
+  }
   if (!target.markReady) {
     throw new CardSubmitRefusalError(
       'pr_draft',
@@ -408,7 +412,11 @@ async function promoteDraftIfNeeded(
   const ready = await promoteDraftPullRequest(resolved.driver, resolved.forgeId, target.number, {
     expectedHeadSha: target.expectedHeadSha ?? state.headSha,
     expectedHeadRef: target.expectedHeadRef ?? state.headRef,
+    canProceed,
   });
+  if (canProceed && !canProceed()) {
+    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled while marking the PR ready.', { mutated: false });
+  }
   if (!ready || typeof ready === 'string') {
     throw new CardSubmitRefusalError(
       'draft_ready_failed',
@@ -430,8 +438,15 @@ async function promoteDraftIfNeeded(
 async function resolveLiveMergeState(
   resolved: ResolvedMergeDriver,
   target: EffectiveMergePrTarget,
+  canProceed?: () => boolean,
 ): Promise<{ alreadyMerged: CardExecutionResult } | { state: ForgePrMergeState }> {
+  if (canProceed && !canProceed()) {
+    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before checking PR state.', { mutated: false });
+  }
   const stateResult = await resolved.driver.prMergeState(target.number, { refresh: true });
+  if (canProceed && !canProceed()) {
+    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled while checking PR state.', { mutated: false });
+  }
   if (!stateResult.available) {
     throw new CardSubmitRefusalError('merge_unavailable', stateResult.reason, { mutated: false });
   }
@@ -450,7 +465,7 @@ async function resolveLiveMergeState(
   if (state.state !== 'open') {
     throw new CardSubmitRefusalError('pr_closed', `PR #${target.number} is closed without a merge.`, { mutated: false });
   }
-  return { state: await promoteDraftIfNeeded(resolved, target, state) };
+  return { state: await promoteDraftIfNeeded(resolved, target, state, canProceed) };
 }
 
 async function reconcileViaLiveState(
@@ -590,7 +605,7 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
       );
     }
 
-    const live = await resolveLiveMergeState(resolved, target);
+    const live = await resolveLiveMergeState(resolved, target, ctx.canProceed);
     if ('alreadyMerged' in live) return live.alreadyMerged;
 
     const blocker = mergeBlocker(live.state, {
@@ -604,12 +619,16 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     if (!method) {
       throw new CardSubmitRefusalError('merge_blocked', 'The repository has no permitted merge method.', { mutated: false });
     }
+    if (ctx.canProceed && !ctx.canProceed()) {
+      throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before merging.', { mutated: false });
+    }
 
     const merged = await resolved.driver.mergePR(target.number, {
       method,
       expectedHeadSha: target.expectedHeadSha ?? live.state.headSha,
       expectedHeadRef: target.expectedHeadRef ?? live.state.headRef,
       requirePassingChecks: target.requirePassingChecks,
+      ...(ctx.canProceed ? { canProceed: ctx.canProceed } : {}),
     });
     if (!merged.merged) {
       // Throw a plain Error so CardController runs reconcileSubmitting in case the merge landed.

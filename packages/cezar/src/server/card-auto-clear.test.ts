@@ -8,11 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MergedPullRequest, SupervisorCard } from '@open-mercato/cezar-contract';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { INBOX_LIMIT } from '../core/uuid-from.ts';
 import { closeClaimSession, openClaimSession } from '../runs/run-claims.ts';
 import { RunDatabase } from '../runs/run-database.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
+import { CardController } from '../workflows/run/card-controller.ts';
 import { cardAutoClearNoticeId } from '../workflows/run/card-helpers.ts';
+import { RunMemory } from '../workflows/run/run-memory.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { CardAutoClearCoordinator } from './card-auto-clear.ts';
 
@@ -148,6 +151,43 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     expect(store.getRun(waitingRoot.id)?.cards?.find((c) => c.id === blkCard.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
     expect(reconciledBlocking).toEqual([{ runId: waitingRoot.id, ids: [blkCard.id] }]);
     expect(store.getRun(waitingRoot.id)?.agentInputs?.map((i) => i.id)).toEqual([cardAutoClearNoticeId(waitingRoot.id, blkCard.id)]);
+  });
+
+  it('retains deliveryPending on full inbox, delivers when drained, and clears silently on done without Continue', async () => {
+    const fullRun = store.createRun({ title: 'full-inbox', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, fullRun.id, RUN_STATUS.running);
+    const fullCard = makeCard(107, { notify: 'while-open' });
+    store.updateRun(fullRun.id, { cards: [fullCard] });
+    const fullInputs = Array.from({ length: INBOX_LIMIT }, (_, i) => ({
+      id: UUID(700 + i), source: 'lifecycle' as const, parentRunId: fullRun.id, text: `msg ${i}`, createdAt: '2026-12-07T10:00:00.000Z',
+    }));
+    store.commitAgentInputs(fullRun.id, fullInputs);
+    const coordinator = new CardAutoClearCoordinator({
+      projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+      withStore: async (_project, work) => work(store, () => true),
+      lookup: vi.fn(async (): Promise<MergedPullRequest[]> => [{ owner: 'hearsay-tools', repo: 'squawk', number: 107, mergedAt: MERGED_AT }]),
+    });
+    await coordinator.tick();
+    expect(store.getRun(fullRun.id)?.cards?.[0]).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear', deliveryPending: 'notify' });
+    expect(store.queries.listCardReconcileIds()).toContain(fullRun.id);
+
+    const continueSpy = vi.fn(() => ({ ok: true }));
+    const controller = new CardController(
+      { store, disposed: () => false } as never,
+      new RunMemory(),
+      { active: new Map(), deliverConversationInput: vi.fn(), continueRun: continueSpy as never },
+    );
+    store.updateRun(fullRun.id, { agentInputs: fullInputs.slice(1) });
+    await controller.reconcileAll();
+    expect(store.getRun(fullRun.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
+    expect(store.getRun(fullRun.id)?.agentInputs?.some((i) => i.id === cardAutoClearNoticeId(fullRun.id, fullCard.id))).toBe(true);
+
+    // Settling to done before retry clears deliveryPending silently without calling Continue
+    store.updateRun(fullRun.id, { cards: [{ ...fullCard, phase: 'cleared', resolvedAt: MERGED_AT, resolvedBy: 'auto-clear', deliveryPending: 'notify' }] });
+    setRunStatus(store, fullRun.id, RUN_STATUS.done);
+    await controller.reconcileAll();
+    expect(store.getRun(fullRun.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
+    expect(continueSpy).not.toHaveBeenCalled();
   });
 
   it('skips foreign-claimed runs with zero writes, cancels cold barrier waits without a RunManager, and pauses on rate limits', async () => {

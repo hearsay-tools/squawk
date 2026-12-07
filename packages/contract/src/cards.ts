@@ -349,10 +349,10 @@ export function hasBlockingOpenCard(run: Pick<CardPresenceInput, 'openCards' | '
     || (run.cards !== undefined && run.cards.some((card) => isOpenCardPhase(card.phase) && card.blocking));
 }
 
-/** True when a run record or summary holds a submitted card with undelivered wake intent. */
+/** True when a run record or summary holds a submitted or auto-cleared card with undelivered wake intent. */
 export function hasPendingCardDelivery(run: Pick<CardPresenceInput, 'hasPendingCardDelivery' | 'cards'>): boolean {
   return run.hasPendingCardDelivery === true
-    || (run.cards !== undefined && run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined));
+    || (run.cards !== undefined && run.cards.some((card) => (card.phase === 'submitted' || card.phase === 'cleared') && card.deliveryPending !== undefined));
 }
 
 /** True when a run blocks automatic archive/retention sweeps (§6). */

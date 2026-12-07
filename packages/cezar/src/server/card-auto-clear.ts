@@ -12,7 +12,13 @@ import { INBOX_LIMIT } from '../core/uuid-from.ts';
 import { pullRequestKey } from '../runs/pull-requests.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { barrierReferencedCardIds, openCardBarrierWait } from '../workflows/run/card-barrier.ts';
-import { cardAutoClearNoticeId, noticeParentRunId, stripSubmitScratch } from '../workflows/run/card-helpers.ts';
+import {
+  cardAutoClearNoticeId,
+  formatAutoClearCardNotice,
+  noticeParentRunId,
+  stripDeliveryPending,
+  stripSubmitScratch,
+} from '../workflows/run/card-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
 import type { ArchiveProject } from './archive-on-merge.ts';
 import { BoundedProjectPoller } from './bounded-project-poller.ts';
@@ -60,22 +66,24 @@ export function extractAutoClearPr(card: SupervisorCard): ArchivePullRequestIden
     ?? cardPullRequestFromRecord(card.payload);
 }
 
-function formatAutoClearNotice(card: SupervisorCard, prKey: string): string {
-  return `Pull request ${prKey} merged externally; supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was auto-cleared.`;
+function canReceiveAutoClearNotice(run: RunRecord, card: Pick<SupervisorCard, 'notify'>): boolean {
+  if (card.notify !== 'while-open') return false;
+  if (!LIVE_NOTICE_STATUSES.has(run.status) || run.stopping) return false;
+  return !(run.delegation?.role === 'worker' && run.delegation.destroy);
 }
 
-function detachColdBarrierWait(store: RunStore, runId: string, clearedBlockingIds: readonly string[]): void {
+function clearPendingAutoClearDelivery(store: RunStore, runId: string, deliveredCardIds: ReadonlySet<string>): void {
+  if (deliveredCardIds.size === 0) return;
   const run = store.getRun(runId);
-  const barrier = openCardBarrierWait(run);
-  if (!barrier) return;
-  const clearedSet = new Set(clearedBlockingIds);
-  const remaining = barrier.cardIds.filter((id) => !clearedSet.has(id));
-  if (remaining.length === barrier.cardIds.length) return;
-  if (remaining.length > 0 || (barrier.outcomes && barrier.outcomes.length > 0)) {
-    store.commitWait(runId, { ...barrier, cardIds: remaining });
-    return;
-  }
-  store.commitOutcome(runId, { kind: 'cancelled', waitIds: [barrier.id] });
+  if (!run?.cards?.length) return;
+  let changed = false;
+  const next = run.cards.map((card) => {
+    if (!deliveredCardIds.has(card.id) || card.deliveryPending === undefined) return card;
+    changed = true;
+    return stripDeliveryPending(card);
+  });
+  if (!changed) return;
+  store.updateRun(runId, { cards: pruneClosedCards(next, barrierReferencedCardIds(run)) });
 }
 
 function deliverAutoClearNotices(
@@ -85,38 +93,44 @@ function deliverAutoClearNotices(
   now: string,
   manager?: AutoClearManagerHandle,
 ): void {
-  if (!LIVE_NOTICE_STATUSES.has(run.status) || run.stopping) return;
-  if (run.delegation?.role === 'worker' && run.delegation.destroy) return;
-  const eligible = clearedCards.filter(({ card }) => card.notify === 'while-open');
+  const eligible = clearedCards.filter(({ card }) => canReceiveAutoClearNotice(run, card));
   if (eligible.length === 0) return;
 
   const existing = store.getRun(run.id)?.agentInputs ?? run.agentInputs ?? [];
   const nextInputs = [...existing];
   let undelivered = existing.filter((input) => !input.deliveredAt).length;
+  const deliveredCardIds = new Set<string>();
   let added = false;
 
   for (const { card, prKey } of eligible) {
     const noticeId = cardAutoClearNoticeId(run.id, card.id);
-    if (nextInputs.some((input) => input.id === noticeId)) continue;
+    if (nextInputs.some((input) => input.id === noticeId)) {
+      deliveredCardIds.add(card.id);
+      continue;
+    }
     if (undelivered >= INBOX_LIMIT) break;
     const notice: AgentInput = {
       id: noticeId,
       source: 'lifecycle',
       parentRunId: noticeParentRunId(run),
-      text: store.redaction.redactText(formatAutoClearNotice(card, prKey)),
+      text: store.redaction.redactText(formatAutoClearCardNotice(card, prKey)),
       createdAt: now,
     };
     nextInputs.push(notice);
+    deliveredCardIds.add(card.id);
     undelivered++;
     added = true;
   }
-  if (!added) return;
-  try {
-    store.commitAgentInputs(run.id, nextInputs);
-    manager?.deliverConversationInput(run.id);
-  } catch {
-    // Best-effort: cards are already durably cleared.
+  if (added) {
+    try {
+      store.commitAgentInputs(run.id, nextInputs);
+    } catch {
+      // Leave deliveryPending: 'notify' intact so run.updated / recovery retries once inbox drains.
+      return;
+    }
   }
+  clearPendingAutoClearDelivery(store, run.id, deliveredCardIds);
+  if (added || deliveredCardIds.size > 0) manager?.deliverConversationInput(run.id);
 }
 
 function findMatchedAutoClearCards(
@@ -133,6 +147,20 @@ function findMatchedAutoClearCards(
   return matched;
 }
 
+function detachColdBarrierWait(store: RunStore, runId: string, clearedBlockingIds: readonly string[]): void {
+  const run = store.getRun(runId);
+  const barrier = openCardBarrierWait(run);
+  if (!barrier) return;
+  const clearedSet = new Set(clearedBlockingIds);
+  const remaining = barrier.cardIds.filter((id) => !clearedSet.has(id));
+  if (remaining.length === barrier.cardIds.length) return;
+  if (remaining.length > 0 || (barrier.outcomes && barrier.outcomes.length > 0)) {
+    store.commitWait(runId, { ...barrier, cardIds: remaining });
+    return;
+  }
+  store.commitOutcome(runId, { kind: 'cancelled', waitIds: [barrier.id] });
+}
+
 function commitAutoClearedCards(
   store: RunStore,
   run: RunRecord,
@@ -143,11 +171,13 @@ function commitAutoClearedCards(
   const updatedCards = pruneClosedCards(
     (run.cards ?? []).map((card) => {
       if (!matchedIds.has(card.id)) return card;
+      const deliveryPending = canReceiveAutoClearNotice(run, card) ? ('notify' as const) : undefined;
       return supervisorCardSchema.parse({
         ...stripSubmitScratch(card),
         phase: 'cleared',
         resolvedAt: now,
         resolvedBy: 'auto-clear',
+        ...(deliveryPending ? { deliveryPending } : {}),
         updatedAt: now,
       });
     }),

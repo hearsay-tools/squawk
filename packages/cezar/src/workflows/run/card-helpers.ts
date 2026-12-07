@@ -47,6 +47,11 @@ export function cardAutoClearNoticeId(runId: string, cardId: string): string {
   return uuidFrom(`supervisor-card-auto-clear:${runId}:${cardId}`);
 }
 
+export function formatAutoClearCardNotice(card: SupervisorCard, prKey?: string): string {
+  const subject = prKey ? `Pull request ${prKey}` : 'The linked pull request';
+  return `${subject} merged externally; supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was auto-cleared.`;
+}
+
 export function formatWorkerCardNotice(workerId: string, card: SupervisorCard): string {
   const lines = [
     `Your supervised task ${workerId} opened a supervisor card (${card.id}, kind: ${card.kind}): "${card.title}".`,

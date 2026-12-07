@@ -461,6 +461,12 @@ export class CardController {
         effectiveTarget,
       });
 
+      const canProceed = () => {
+        if (this.context.disposed()) return false;
+        const latest = this.context.store.getRun(runId)?.cards?.find((entry) => entry.id === cardId);
+        return latest?.phase === 'submitting' && latest.submitToken === submitToken;
+      };
+
       let result: CardExecutionResult;
       try {
         result = await kindDef.execute({
@@ -473,6 +479,7 @@ export class CardController {
           submitToken,
           effectiveTarget,
           services: this.taskServices(opts),
+          canProceed,
         });
       } catch (error) {
         return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, previousPr, opts);
@@ -611,7 +618,9 @@ export class CardController {
     if (this.context.disposed() || run.archived || !hasPendingCardDelivery(run)) return;
     if (this.memory.read(run.id, 'deliveryReconcileInFlight')) return;
     const hasIdlePending = (run.cards ?? []).some(
-      (card) => card.phase === 'submitted' && card.deliveryPending !== undefined && !this.isSubmitActiveInProcess(run.id, card.id),
+      (card) => (card.phase === 'submitted' || card.phase === 'cleared')
+        && card.deliveryPending !== undefined
+        && !this.isSubmitActiveInProcess(run.id, card.id),
     );
     if (!hasIdlePending) return;
     queueMicrotask(() => {
@@ -746,7 +755,9 @@ export class CardController {
     this.memory.write(runId, 'deliveryReconcileInFlight', true);
     try {
       const pendingIds = (run.cards ?? [])
-        .filter((card) => card.phase === 'submitted' && card.deliveryPending !== undefined && !this.isSubmitActiveInProcess(runId, card.id))
+        .filter((card) => (card.phase === 'submitted' || card.phase === 'cleared')
+          && card.deliveryPending !== undefined
+          && !this.isSubmitActiveInProcess(runId, card.id))
         .map((card) => card.id);
       for (const cardId of pendingIds) {
         this.deliverCardOutcome(runId, cardId, true);

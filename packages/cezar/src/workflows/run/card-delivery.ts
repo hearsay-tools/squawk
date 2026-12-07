@@ -1,17 +1,21 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import {
+  cardPullRequestFromRecord,
   type CardResumeRefusal,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { INBOX_LIMIT } from '../../core/uuid-from.ts';
+import { pullRequestKey } from '../../runs/pull-requests.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ContinueRunOptions, ContinuationResult } from '../continuation-admission.ts';
 import {
   LIVE_STATUSES,
   activeContinueRace,
+  cardAutoClearNoticeId,
   cardOutcomeNoticeId,
+  formatAutoClearCardNotice,
   formatCardOutcomeText,
   formatWorkerCardNotice,
   hasAcceptedCardContinuation,
@@ -21,6 +25,8 @@ import {
   permanentUnavailableContinueRefusal,
   supervisorCardNoticeId,
 } from './card-helpers.ts';
+
+const AUTO_CLEAR_LIVE_STATUSES: ReadonlySet<RunRecord['status']> = new Set(['running', 'waiting']);
 
 /**
  * Post-submit outcome delivery (lifecycle notices + `Continue` admission) and worker-to-parent
@@ -73,11 +79,17 @@ export function deliverCardOutcome(
 ): { resumed: boolean; resumeRefusal?: CardResumeRefusal | undefined } {
   const run = deps.store.getRun(runId);
   const card = run?.cards?.find((entry) => entry.id === cardId);
-  if (!run || !card || card.phase !== 'submitted' || card.deliveryPending === undefined) {
+  if (!run || !card || card.deliveryPending === undefined) {
     return { resumed: false };
   }
   if (run.archived) {
     deps.clearDeliveryPending(runId, cardId);
+    return { resumed: false };
+  }
+  if (card.phase === 'cleared') {
+    return deliverAutoClearPendingNotice(deps, run, card);
+  }
+  if (card.phase !== 'submitted') {
     return { resumed: false };
   }
   if (hasAcceptedCardContinuation(run, card)) {
@@ -90,16 +102,39 @@ export function deliverCardOutcome(
   return deliverNoticeOutcome(deps, run, card);
 }
 
-function deliverNoticeOutcome(
+function deliverAutoClearPendingNotice(
   deps: CardDeliveryDeps,
   run: RunRecord,
   card: SupervisorCard,
 ): { resumed: false; resumeRefusal?: undefined } {
-  if (!LIVE_STATUSES.has(run.status) || run.stopping || (run.delegation?.role === 'worker' && run.delegation.destroy)) {
+  // Auto-clear notices apply only while the run is live (`running`/`waiting`); never continue settled tasks.
+  if (
+    card.resolvedBy !== 'auto-clear'
+    || card.notify !== 'while-open'
+    || !AUTO_CLEAR_LIVE_STATUSES.has(run.status)
+    || run.stopping
+    || (run.delegation?.role === 'worker' && run.delegation.destroy)
+  ) {
     deps.clearDeliveryPending(run.id, card.id);
     return { resumed: false };
   }
-  const noticeId = cardOutcomeNoticeId(run.id, card.id);
+  const pr = card.pr ?? cardPullRequestFromRecord(card.effectiveTarget) ?? cardPullRequestFromRecord(card.payload);
+  return enqueueLifecycleCardNotice(
+    deps,
+    run,
+    card,
+    cardAutoClearNoticeId(run.id, card.id),
+    formatAutoClearCardNotice(card, pr ? pullRequestKey(pr) : undefined),
+  );
+}
+
+function enqueueLifecycleCardNotice(
+  deps: CardDeliveryDeps,
+  run: RunRecord,
+  card: SupervisorCard,
+  noticeId: string,
+  text: string,
+): { resumed: false; resumeRefusal?: undefined } {
   if ((run.agentInputs ?? []).some((input) => input.id === noticeId)) {
     deps.clearDeliveryPending(run.id, card.id);
     deps.deliverConversationInput(run.id);
@@ -114,7 +149,7 @@ function deliverNoticeOutcome(
     id: noticeId,
     source: 'lifecycle',
     parentRunId: noticeParentRunId(run),
-    text: deps.store.redaction.redactText(formatCardOutcomeText(card)),
+    text: deps.store.redaction.redactText(text),
     createdAt: card.resolvedAt ?? new Date().toISOString(),
   };
   try {
@@ -129,6 +164,24 @@ function deliverNoticeOutcome(
   deps.clearDeliveryPending(run.id, card.id);
   deps.deliverConversationInput(run.id);
   return { resumed: false };
+}
+
+function deliverNoticeOutcome(
+  deps: CardDeliveryDeps,
+  run: RunRecord,
+  card: SupervisorCard,
+): { resumed: false; resumeRefusal?: undefined } {
+  if (!LIVE_STATUSES.has(run.status) || run.stopping || (run.delegation?.role === 'worker' && run.delegation.destroy)) {
+    deps.clearDeliveryPending(run.id, card.id);
+    return { resumed: false };
+  }
+  return enqueueLifecycleCardNotice(
+    deps,
+    run,
+    card,
+    cardOutcomeNoticeId(run.id, card.id),
+    formatCardOutcomeText(card),
+  );
 }
 
 function deliverContinueOutcome(

@@ -110,6 +110,8 @@ export interface CardExecuteContext<
   readonly submitToken: string;
   readonly effectiveTarget?: Record<string, unknown> | undefined;
   readonly services?: CardTaskServices | undefined;
+  /** True while this submission still holds its persisted `submitting` claim and `submitToken`. */
+  readonly canProceed?: (() => boolean) | undefined;
 }
 
 export interface CardExecutionResult {
