@@ -115,16 +115,10 @@ export function RunRowSwipeFrame({
   swipe,
   title,
   onArchive,
-  shape = 'row',
-  unread = false,
   children,
 }: {
   inertReferences: boolean
   swipeable: boolean
-  /** `row`: a rounded sidebar row. `card`: a full-width task list card, square like its list. */
-  shape?: 'row' | 'card'
-  /** An unread row's bar is square: the frame must not clip its corners round. */
-  unread?: boolean
   swipe: Pick<ReturnType<typeof useSwipeToArchive>, 'surfaceRef' | 'offset' | 'phase' | 'past' | 'close'>
   title: string
   /** The same archive the gesture runs: resolving `false` (or rejecting) snaps the row back. */
@@ -140,12 +134,12 @@ export function RunRowSwipeFrame({
       data-phase={swipeable ? swipe.phase : undefined}
       // `pan-y pinch-zoom`: the browser keeps vertical scrolling and pinch zoom; the gesture only
       // ever reads horizontal moves.
-      className={cn('relative', shape === 'row' && 'rounded-[6px]', unread && 'rounded-l-none', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
+      className={cn('relative', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
     >
       {/* Tapping the parked action leaves the row parked until the list drops it, or until the
           archive fails: then it snaps back, as a released swipe does. */}
       {swipe.offset < 0 ? (
-        <SwipeArchiveAction width={-swipe.offset} past={swipe.past} title={title} onArchive={() => archiveFromAction(onArchive, swipe.close)} rounded={shape === 'row'} />
+        <SwipeArchiveAction width={-swipe.offset} past={swipe.past} title={title} onArchive={() => archiveFromAction(onArchive, swipe.close)} />
       ) : null}
       {children}
     </div>
@@ -172,12 +166,11 @@ function archiveFromAction(onArchive: () => void | Promise<unknown>, close: () =
  * Hidden from assistive tech: the row stays ONE link, and the thread's own Archive is the path
  * that does not need a gesture.
  */
-function SwipeArchiveAction({ width, past, title, onArchive, rounded }: {
+function SwipeArchiveAction({ width, past, title, onArchive }: {
   width: number
   past: boolean
   title: string
   onArchive: () => void
-  rounded: boolean
 }) {
   return (
     <div
@@ -187,7 +180,6 @@ function SwipeArchiveAction({ width, past, title, onArchive, rounded }: {
       style={{ width }}
       className={cn(
         'absolute inset-y-0 right-0 flex items-stretch justify-end overflow-hidden',
-        rounded && 'rounded-[6px]',
         // Ink on --info is the violet pill's pair (`--signal-ink`): #121722 dark, #FFFFFF light.
         past ? 'bg-info text-signal-ink' : 'bg-muted text-foreground',
       )}

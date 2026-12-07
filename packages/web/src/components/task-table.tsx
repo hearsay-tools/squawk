@@ -724,7 +724,6 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       swipe={swipe}
       title={model.title}
       onArchive={() => onSwipeArchive?.(model)}
-      shape="card"
     >
     <article
       {...taskRowDataAttributes(model, cardSlot)}

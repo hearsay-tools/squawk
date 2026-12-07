@@ -1281,6 +1281,22 @@ describe('the calmer row (#617)', () => {
     waits: [workerWait({ workerIds: Array.from({ length: workers }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`) })],
   } as Partial<RunRecord>)
 
+  it('draws rows square and edge to edge, and gives the open task in Needs you an amber fill', () => {
+    renderList({
+      runs: [
+        run({ id: 'ask', status: RUN_STATUS.review }),
+        run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
+      ],
+      currentRunId: 'ask',
+    }, '/tasks/ask')
+    for (const id of ['ask', 'd']) expect(row(id)!.className).not.toMatch(/\brounded/)
+    const rows = (bucket: string) => document.querySelector(`[data-bucket="${bucket}"] [id$="-rows"]`)!.className
+    // The warm block owns the open task's fill; no other section restyles its rows.
+    expect(rows('Needs you')).toContain('[&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending')
+    expect(rows('Finished')).toBe('')
+    expect(row('ask')!.getAttribute('data-active')).toBe('true')
+  })
+
   it('marks an unread row with the neutral bar and a hidden name, never a second dot', () => {
     renderList({
       runs: [

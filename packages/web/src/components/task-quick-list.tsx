@@ -257,9 +257,10 @@ export function QuickListBuckets({
             {onSweep && sweepCounts ? <GroupSweepButton label={bucket.label} headingId={id} projectName={projectName} counts={sweepCounts} onSweep={onSweep} sweeping={sweeping} /> : null}
           </TaskSectionStrip>
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
-              a row's hover deepens it. On the tint the meta line steps up one ink, as it does
+              a row's hover and the open task take the neutral fills' steps in that amber
+              (`--sidebar-row-*-pending`). On the tint the meta line steps up one ink, as it does
               on the selected fill, to keep 4.5:1. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn('py-[3px]', bucket.label === 'Needs you' && 'bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-pending/[0.08]')}>
+          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && 'bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending')}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
@@ -465,7 +466,6 @@ function RunRow({
       swipe={swipe}
       title={title}
       onArchive={() => onArchiveRun?.(run)}
-      unread={unread}
     >
       <div
         data-slot="task-row"
@@ -485,7 +485,7 @@ function RunRow({
         {...(swipeable ? swipe.bind : {})}
         style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
         className={cn(
-          'selection-row group/task-row flex cursor-pointer items-start gap-2.5 rounded-[6px] py-1.5 pr-2 pl-2.5 hover:bg-sidebar-row-hover',
+          'selection-row group/task-row flex cursor-pointer items-start gap-2.5 py-1.5 pr-2 pl-2.5 hover:bg-sidebar-row-hover',
           // No native text selection mid-swipe (a mouse in the narrow shell would select instead).
           swipeable && 'select-none',
           // The finger moves the row 1:1; only the snap back or out animates, and only for users who

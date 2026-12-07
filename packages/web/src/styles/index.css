@@ -96,6 +96,11 @@
    * --task-brand-selected on the row so "selected" stops reading as loud. */
   --sidebar-row-hover: oklch(0.285 0.006 260);
   --sidebar-row-selected: oklch(0.33 0.008 260);
+  /* The same two fills on the Needs you block: the neutral fills' steps in the block's amber, so
+   * a reference label keeps the contrast it has on the neutral fills. A lighter amber does not:
+   * --pending at 20% left --semantic-text-red at 3.3:1. */
+  --sidebar-row-hover-pending: oklch(0.315 0.032 88.3);
+  --sidebar-row-selected-pending: oklch(0.33 0.055 88.3);
   /* The Inbox nav count (#617 01c): soft amber, because follow-ups wait for you. A tinted fill
    * with amber ink rather than the teal brand chip; readable on the lifted dark sidebar. */
   --inbox-count: oklch(0.86 0.13 88 / 0.12);
@@ -284,6 +289,8 @@
   --status-running: oklch(0.54133709 0.24658592 293.008968);
   --sidebar-row-hover: oklch(0.955 0.006 265);
   --sidebar-row-selected: oklch(0.928 0.010 264);
+  --sidebar-row-hover-pending: oklch(0.975 0.025 90);
+  --sidebar-row-selected-pending: oklch(0.95 0.05 90);
   /* amber-400 ink on white is ~1.6:1, so the light count darkens its number (6.0:1 on the tint). */
   --inbox-count: oklch(0.84292398 0.15105370 88.300494 / 0.250980);
   --inbox-count-foreground: var(--semantic-text-amber);
@@ -460,6 +467,8 @@
   --color-status-running: var(--status-running);
   --color-sidebar-row-hover: var(--sidebar-row-hover);
   --color-sidebar-row-selected: var(--sidebar-row-selected);
+  --color-sidebar-row-hover-pending: var(--sidebar-row-hover-pending);
+  --color-sidebar-row-selected-pending: var(--sidebar-row-selected-pending);
   --color-inbox-count: var(--inbox-count);
   --color-inbox-count-foreground: var(--inbox-count-foreground);
   --color-signal-ink: var(--signal-ink);

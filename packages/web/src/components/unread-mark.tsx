@@ -6,7 +6,7 @@ import { isReadDoneItem, isUnread } from '@/lib/read-state'
  * unread is not a status; colour stays with the status dot. A row carries no unread dot. A folded
  * section's heading keeps one (`task-section-card.tsx`), because it has no row to carry a bar.
  */
-export const UNREAD_ROW_CLASS = 'rounded-l-none shadow-[inset_3px_0_0_var(--foreground)]'
+export const UNREAD_ROW_CLASS = 'shadow-[inset_3px_0_0_var(--foreground)]'
 
 /** The unread row's name for assistive technology. The bar is paint only. */
 export function UnreadMark() {
