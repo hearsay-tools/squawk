@@ -1,5 +1,6 @@
 import { registerBuiltInLaunchParts, sealBuiltInLaunchParts } from './built-in-launch-parts.ts';
 import { completionObligationsSealed, sealCompletionObligations } from './core/completion-obligation-registry.ts';
+import { registerCoreCompletionObligations } from './workflows/run/card-barrier.ts';
 
 // Importing this module registers and seals the shipped built-in launch parts
 // (`core:session-credential` and `artifacts`), as each process entry does through boot. A test
@@ -10,4 +11,7 @@ import { completionObligationsSealed, sealCompletionObligations } from './core/c
 // which seals only core launch parts.
 registerBuiltInLaunchParts();
 sealBuiltInLaunchParts();
-if (!completionObligationsSealed()) sealCompletionObligations();
+if (!completionObligationsSealed()) {
+  registerCoreCompletionObligations();
+  sealCompletionObligations();
+}

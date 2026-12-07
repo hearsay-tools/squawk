@@ -16,6 +16,7 @@ import type { TaskExecutions } from './task-executions.ts';
 import type { TurnNudges } from './turn-nudges.ts';
 import { familyWorkers, isLiveWorker, supervisedWorkers } from '../../runs/supervised.ts';
 import { isFamilyRecord } from '../../runs/task-rights.ts';
+import { clearBlockingCardsOnStop } from './card-barrier.ts';
 
 interface RunCancelHost {
   waitEngine: WaitEngine;
@@ -41,6 +42,7 @@ export class RunCancel {
     if (this.context.store.claims.writeRefusal(runId)) return false;
     this.cancelWorkerExecution(runId);
     const hadWaits = !!this.context.store.getRun(runId)?.waits?.length;
+    clearBlockingCardsOnStop(this.context.store, runId);
     this.waitEngine.cancelAll(runId);
     const retiredRefusal = this.turnNudges.retireCompletionRefusal(runId);
     const cancelledFinish = !!this.context.store.move(runId, 'cancel-root');

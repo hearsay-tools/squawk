@@ -69,8 +69,8 @@ export function openWaitList(waits: readonly Wait[]): OpenWait[] {
   return waits.filter((wait) => wait.phase === 'open' && !isSquawkHumanWait(wait) && (waitPolicyForWait(wait).deadline === 'none' || waitPolicyForWait(wait).hasDeadline(wait))).map((wait): OpenWait => WAIT_KINDS.plugin.is(wait)
     ? { wait_id: wait.id, kind: 'plugin', pluginKind: wait.pluginKind, summary: wait.summary, ...(wait.deadline === undefined ? {} : { deadline: wait.deadline }) }
     : waitPolicyForWait(wait).deadline === 'none'
-    ? { wait_id: wait.id, kind: wait.kind as 'human', summary: waitPolicyForWait(wait).summary(wait) }
-    : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'plugin'>, deadline: ('deadline' in wait ? wait.deadline : undefined)!, summary: waitPolicyForWait(wait).summary(wait) });
+    ? { wait_id: wait.id, kind: wait.kind as 'human' | 'card', summary: waitPolicyForWait(wait).summary(wait) }
+    : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'card' | 'plugin'>, deadline: ('deadline' in wait ? wait.deadline : undefined)!, summary: waitPolicyForWait(wait).summary(wait) });
 }
 
 export { identicalWait, identicalTaskWait, identicalRequestWait, timerWaitEntry, processWaitEntry } from './run/wait-kinds.ts';

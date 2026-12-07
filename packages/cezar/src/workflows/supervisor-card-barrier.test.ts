@@ -1,0 +1,199 @@
+import '../server/start-task-card.testkit.ts';
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import '../core/created-runners.testkit.ts';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
+import { claudeRunner } from '../runners/claude/definition.ts';
+import { withUsage } from '../server/runs-routes-helpers.ts';
+import { IDLE_TIMEOUT_MS } from './run.ts';
+import { stateOf } from './run-states.ts';
+import { matchTaskWait } from './run/task-wait-match.ts';
+import { observationClock } from '../core/observation-clock.testkit.ts';
+import {
+  controlledWire,
+  manager,
+  parent,
+  restart,
+  root,
+  store,
+  toolGenerationOf,
+  until,
+  useWorkerWaitFixture,
+} from './worker-wait-core.testkit.ts';
+
+sealTestRunners(claudeRunner);
+
+/**
+ * End-to-end RunManager integration tests for Supervisor Cards Slice S2:
+ * `waiting:card` barrier lifecycle, gates (`squawk_done`, Finish, Continue, Stop), ask precedence,
+ * `squawk_ask` coexistence, idle-close continuation, restart recovery, and `start_task` launch.
+ */
+
+let idleClock: ReturnType<typeof observationClock>;
+const CARD_OPEN = 'open' as const;
+
+function useBarrierFixture() {
+  useWorkerWaitFixture({});
+  beforeEach(() => {
+    idleClock = observationClock((delay) => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? ''));
+  });
+  afterEach(() => {
+    idleClock.restore();
+    vi.restoreAllMocks();
+  });
+}
+
+async function heldParent() {
+  const gate = join(root, `release-${randomUUID()}`);
+  const wire = controlledWire({ firstResultGate: gate, replay: true });
+  const run = await parent();
+  await until(wire.initialReceived);
+  return { run, release: () => writeFileSync(gate, 'release') };
+}
+
+function setBlockingCard(runId: string, title: string, key?: string) {
+  const res = manager.handleCardAction(
+    runId,
+    { action: 'set', kind: 'manual', title, ...(key ? { key } : {}), blocking: true, notify: 'while-open' },
+    toolGenerationOf(runId),
+  );
+  if (!res.ok) throw new Error(res.message);
+  return res.card;
+}
+
+describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
+  useBarrierFixture();
+
+  it('parks in waiting:card, enforces done/Finish/Continue gates, holds worker input, allows human messages, and wakes once on final submit', async () => {
+    const { run, release } = await heldParent();
+    const c1 = setBlockingCard(run.id, 'Approve schema');
+    const c2 = setBlockingCard(run.id, 'Confirm window');
+
+    // Gates refuse while blocking cards are open
+    expect(manager.acceptDone(run.id, toolGenerationOf(run.id), {})).toMatchObject({ ok: false, code: 'blocking_card_pending' });
+    expect(manager.finish(run.id)).toBe(false);
+    expect(manager.continueRun(run.id, { text: 'go' }, false)).toMatchObject({ ok: false, error: 'run is still active' });
+
+    // Turn ends -> parks in waiting:card with parkReason: 'turn', Needs you attention + webhook + task wait match
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    const parked = store.getRun(run.id)!;
+    expect(stateOf(parked)).toBe('waiting:card');
+    expect(parked.parkReason).toBe('turn');
+    expect(computeWaitingOn(parked)).toEqual({ kind: WAIT_KIND.card, count: 2 });
+    expect(deriveAttention(parked).rung).toBe('needs-you');
+    expect(deriveWebhookState(parked)).toBe('needs-you');
+    expect(matchTaskWait({ run: parked, unreadable: false, executionEnded: false }, ['attention'])).toMatchObject({ state: 'matched', reason: 'attention' });
+
+    // Ask precedence: worker message is held behind blocking barrier; human message resumes & re-parks
+    const workerInputId = randomUUID();
+    store.commitAgentInputs(run.id, [{ id: workerInputId, source: 'lifecycle', parentRunId: run.id, text: 'worker ping', createdAt: new Date().toISOString() }]);
+    manager.deliverConversationInput(run.id);
+    expect(store.getRun(run.id)?.agentInputs?.find((i) => i.id === workerInputId)?.deliveredAt).toBeUndefined();
+    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+
+    expect(manager.sendMessage(run.id, [{ type: 'text', text: 'checking in' }])).toBe(true);
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+
+    // Partial submit stays parked; final submit wakes live session once with bundled outcomes in submission order
+    const firstSubmit = await manager.submitCard(run.id, c2.id, { note: 'Window OK' }, OPERATOR_ACTOR);
+    expect(firstSubmit).toMatchObject({ submitted: true, resumed: false });
+    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+
+    const finalSubmit = await manager.submitCard(run.id, c1.id, { note: 'Schema OK' }, OPERATOR_ACTOR);
+    expect(finalSubmit).toMatchObject({ submitted: true, resumed: true });
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
+    const deliveredInput = store.getRun(run.id)?.agentInputs?.find((i) => i.text.includes('Confirm window') && i.text.includes('Approve schema'));
+    expect(deliveredInput).toBeDefined();
+    expect(deliveredInput!.text.indexOf('Confirm window')).toBeLessThan(deliveredInput!.text.indexOf('Approve schema'));
+  });
+
+  it('reopens after 15m idle close on final blocking submit, refuses sessionless Continue, survives restart, and respects squawk_ask & Stop', async () => {
+    const { run, release } = await heldParent();
+    const c1 = setBlockingCard(run.id, 'Gate 1');
+    const c2 = setBlockingCard(run.id, 'Gate 2');
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+
+    // 15m idle closes session while keeping waiting:card; Operator Continue refuses with pending blocking card
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run.id));
+    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+    expect(manager.continueRun(run.id, { text: 'override' }, false)).toMatchObject({ ok: false, error: 'pending blocking card' });
+    expect(manager.finish(run.id)).toBe(false);
+
+    // Restart keeps waiting:card parked with open barrier wait
+    await restart();
+    expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
+
+    // Partial submit stays parked; final submit reopens via continuation and delivers bundled outcomes
+    await manager.submitCard(run.id, c1.id, { note: 'First done' }, OPERATOR_ACTOR);
+    expect(manager.isActive(run.id)).toBe(false);
+    await manager.submitCard(run.id, c2.id, { note: 'Second done' }, OPERATOR_ACTOR);
+    await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
+
+    // Coexistence with squawk_ask + Stop clearing open blocking cards while keeping non-blocking cards
+    const second = await heldParent();
+    const run2 = second.run;
+    const blk = setBlockingCard(run2.id, 'Final signoff');
+    const nb = manager.handleCardAction(run2.id, { action: 'set', kind: 'manual', title: 'Optional note', blocking: false, notify: 'never' }, toolGenerationOf(run2.id));
+    if (!nb.ok) throw new Error(nb.message);
+    await manager.squawkToolHandlers(run2.id, toolGenerationOf(run2.id)).ask({
+      context: 'Need choice',
+      questions: [{ header: 'Choice', question: 'Pick one?', options: [{ label: 'A' }, { label: 'B' }] }],
+    }, new AbortController().signal);
+    second.release();
+    await until(() => store.getRun(run2.id)?.status === RUN_STATUS.waiting);
+    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
+    expect(await manager.submitCard(run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
+    expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
+
+    const blkStop = setBlockingCard(run2.id, 'Stop me');
+    expect(manager.cancel(run2.id)).toBe(true);
+    await until(() => store.getRun(run2.id)?.status === RUN_STATUS.cancelled);
+    expect(store.getRun(run2.id)?.cards?.find((c) => c.id === blkStop.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
+    expect(store.getRun(run2.id)?.cards?.find((c) => c.id === nb.card.id)).toMatchObject({ phase: CARD_OPEN });
+  });
+
+  it('launches a top-level task with proposedByRunId via start_task card and projects cardUis', async () => {
+    const { run, release } = await heldParent();
+    const created = manager.handleCardAction(
+      run.id,
+      {
+        action: 'set',
+        kind: 'start_task',
+        title: 'Start release check',
+        payload: { task: 'Run smoke tests', title: 'Smoke tests', workflow: 'quick-task', effort: 'high', worktree: false },
+      },
+      toolGenerationOf(run.id),
+    );
+    if (!created.ok) throw new Error(created.message);
+    const projected = withUsage(store.getRun(run.id)!);
+    expect(projected.cardUis?.[created.card.id]?.submitLabel).toBe('Start');
+    expect(projected.cardUis?.[created.card.id]?.fields.map((f) => f.id)).toContain('task');
+
+    const submitted = await manager.submitCard(
+      run.id,
+      created.card.id,
+      { task: 'Run full smoke suite', title: 'Operator smoke suite', worktree: false },
+      OPERATOR_ACTOR,
+    );
+    const taskId = String(submitted.card.outcomeData?.taskId);
+    expect(taskId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(store.getRun(taskId)).toMatchObject({
+      title: 'Operator smoke suite',
+      task: 'Run full smoke suite',
+      proposedByRunId: run.id,
+      worktree: false,
+    });
+    release();
+  });
+});

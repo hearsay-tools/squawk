@@ -91,7 +91,7 @@ it('seals all fourteen registries and runs beforeSeal only on the first full boo
     'core:session-credential', 'automations', 'webhooks', 'workers', 'conversations', 'artifacts', 'jobs',
   ]);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
-  expect(completionObligations.registeredCompletionObligations().map(obligation => obligation.id)).toEqual(['conversations:open-requests']);
+  expect(completionObligations.registeredCompletionObligations().map(obligation => obligation.id)).toEqual(['core:blocking-cards', 'conversations:open-requests']);
   expect(taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id)).toEqual(['workers:spawn']);
   expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
   await boot.bootRuntime({ beforeSeal: () => { order.push('again'); } });

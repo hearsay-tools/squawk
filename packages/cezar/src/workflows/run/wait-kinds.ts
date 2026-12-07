@@ -14,6 +14,8 @@ import type {
   RequestWaitEntry,
   DeadlinedRequestWaitEntry,
   HumanWaitEntry,
+  CardWaitEntry,
+  CardBarrierOutcome,
   TaskWaitFor,
   TaskWaitRelation,
   BuiltInSquawkWaitRequestInput as SquawkWaitRequestInput,
@@ -49,7 +51,7 @@ type RegistrationRequest = {
   process: Extract<SquawkWaitRequest, { kind: 'process' }>;
 };
 /** `handler`: the registered row's own `registerRequest` serves the request. */
-type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; task: 'none'; request: 'handler'; human: 'none'; subagent: 'none'; plugin: 'none' };
+type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; task: 'none'; request: 'handler'; human: 'none'; card: 'none'; subagent: 'none'; plugin: 'none' };
 
 /** A task wait the CLI or `task_wait` names. */
 export type TaskListRequest = { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number };
@@ -79,7 +81,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   footerKinds: readonly { order: number; text: string }[];
   resolve: (latest: Wait, result: WaitResult | undefined, observed: TaskWaitEntry | RequestWaitEntry | undefined, resolvedAt: string) => Wait;
   inputId: (wait: Wait) => string;
-  answerKind: (wait: Wait) => Exclude<Wait['kind'], 'human' | 'subagent'> | undefined;
+  answerKind: (wait: Wait) => Exclude<Wait['kind'], 'human' | 'card' | 'subagent'> | undefined;
   hasDeadline: (wait: Wait) => boolean;
   registration: RegistrationPath[K];
   requestKinds: readonly SquawkWaitRequest['kind'][];
@@ -89,7 +91,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
     pr: (...args: never[]) => PrWaitEntry; timer: typeof timerWaitEntry; process: typeof processWaitEntry;
     task: (request: TaskWaitEntryRequest, via: TaskListVia, now: number, turnId: string) => DeadlinedTaskWaitEntry;
     request: (request: RequestListRequest, via: RequestListVia, now: number, turnId: string) => DeadlinedRequestWaitEntry;
-    human: typeof askWaitEntry; subagent: typeof subagentWaitEntry; plugin: undefined;
+    human: typeof askWaitEntry; card: typeof cardWaitEntry; subagent: typeof subagentWaitEntry; plugin: undefined;
   }[K];
 
   duplicate: (wait: Wait, request: SquawkWaitRequestInput, turnId: string, context: { startToken?: string; exitFile?: string }) => boolean;
@@ -105,7 +107,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   failedResult: (wait: Wait) => boolean;
   refusesSpentBudget: boolean;
   holdsSession: boolean;
-  cancellable: K extends 'human' ? 'unshown' : true;
+  cancellable: K extends 'human' ? 'unshown' : K extends 'card' ? 'never' : true;
   timersDisabled: K extends 'timer' | 'process' ? true : false;
   userAnswers: boolean;
   holdsConversationInput: boolean;
@@ -114,6 +116,7 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   pr: {};
   process: {};
   plugin: {};
+  card: {};
   subagent: { supersededResult: { reason: 'superseded' } };
   task: {
     completionEntry: (turnId: string, ids: string[], revisions: { taskId: string; revision: number }[]) => TaskWaitEntry;
@@ -156,7 +159,7 @@ export function waitSelectors<K extends Wait['kind']>(kind: K) {
   return { is, select, selectOpen };
 }
 
-type CoreWaitKind = 'timer' | 'process' | 'subagent' | 'plugin' | 'human';
+type CoreWaitKind = 'timer' | 'process' | 'subagent' | 'plugin' | 'human' | 'card';
 
 export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKindRow<K> } = {
   timer: {
@@ -298,6 +301,50 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     deadline: 'none', keepsSlot: false, humanOnly: 'The question is the user\'s gate.',
     cancels: [`the agent's own wait replaces Squawk's`, 'a done in the same turn', 'Stop', 'Finish', 'an authored step timeoutMs'],
     resolves: [{ trigger: 'an answer; the parent\'s for a routed worker question', firedBy: 'human' }] },
+
+  card: {
+    ...waitSelectors('card'),
+    capNote: wait => `blocking card barrier ${wait.id} cancelled`,
+    deliveryLabel: () => [],
+    summary: wait => {
+      const count = (wait as CardWaitEntry).cardIds.length;
+      return `blocking card barrier (${count} open)`;
+    },
+    resultText: wait => formatCardBarrierResultText(wait as CardWaitEntry),
+    footerItem: wait => {
+      const count = (wait as CardWaitEntry).cardIds.length;
+      return `blocking card barrier ${wait.id} (${count} open)`;
+    },
+    footerKinds: [],
+    resolve: (latest, result, _observed, resolvedAt) => {
+      const payload = result as { cardIds?: readonly string[]; outcomes?: readonly CardBarrierOutcome[] } | undefined;
+      const base = latest as CardWaitEntry;
+      const outcomes = payload?.outcomes ? [...payload.outcomes] : base.outcomes;
+      return {
+        ...base,
+        phase: 'resolved',
+        resolvedAt,
+        cardIds: payload?.cardIds ? [...payload.cardIds] : [],
+        ...(outcomes !== undefined ? { outcomes } : {}),
+      };
+    },
+    inputId: waitInputId,
+    entry: cardWaitEntry,
+    duplicate: () => false,
+    canonicalize: () => {},
+    repeatTimeout: () => undefined,
+    requestedTimeout: () => undefined,
+    answerKind: () => undefined,
+    hasDeadline: () => false,
+    registration: 'none', requestKinds: [],
+    delegation: false,
+    userAnswers: isUserAnsweredKind('card'), holdsConversationInput: false, runnerResumeCancels: [],
+    chargesWake: false, refusesSpentBudget: false, holdsSession: false, cancellable: 'never', timersDisabled: false,
+    failedResult: () => false,
+    deadline: 'none', keepsSlot: false, humanOnly: 'Blocking supervisor cards wait for the supervisor or operator.',
+    cancels: ['squawk_action clear on the last open blocking card', 'Stop', 'delete'],
+    resolves: [{ trigger: 'all open blocking cards close', firedBy: 'human' }],
+  },
 };
 
 
@@ -369,6 +416,31 @@ export function waitRequestRow(kind: string) {
 
 function askWaitEntry(turnId: string): HumanWaitEntry {
   return { id: randomUUID(), kind: 'human', source: 'agent', via: 'squawk_ask', registeredAt: new Date().toISOString(), phase: 'open', turnId };
+}
+
+export function cardWaitEntry(turnId: string, cardIds: readonly string[]): CardWaitEntry {
+  return { id: randomUUID(), kind: 'card', source: 'agent', via: 'squawk_action', registeredAt: new Date().toISOString(), phase: 'open', turnId, cardIds: [...cardIds] };
+}
+
+/** Format bundled outcomes of a resolved `kind: 'card'` barrier wait in submission order. */
+export function formatCardBarrierResultText(wait: CardWaitEntry): string {
+  const outcomes = wait.outcomes ?? [];
+  if (outcomes.length === 0) {
+    return `Blocking supervisor card barrier ${wait.id} cleared. Continue toward the task goal.`;
+  }
+  const heading = outcomes.length === 1
+    ? `Blocking supervisor card completed (barrier ${wait.id}):`
+    : `All ${outcomes.length} blocking supervisor cards completed (barrier ${wait.id}), in submission order:`;
+  const lines = [heading];
+  for (const [index, entry] of outcomes.entries()) {
+    const who = entry.resolvedBy === 'parent' ? 'supervisor' : entry.resolvedBy;
+    const summary = entry.outcomeSummary?.trim() || `Submitted "${entry.title}"`;
+    lines.push(`${index + 1}. "${entry.title}" (${entry.kind}, id: ${entry.cardId}) submitted by ${who}: ${summary}`);
+    if (entry.outcomeData && Object.keys(entry.outcomeData).length > 0) {
+      lines.push(`   Outcome data: ${JSON.stringify(entry.outcomeData)}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 function humanAliasEntry(source: 'agent' | 'cezar', via: WaitVia, turnId: string, card: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined): HumanWaitEntry {
@@ -476,12 +548,15 @@ export function openWaitsFooter(waits: readonly Wait[]): string | undefined {
   if (!open.length) return undefined;
   const items = open.map(describeWait);
   const asked = open.some((wait) => waitPolicyForWait(wait).userAnswers);
-  const cancellable = open.some((wait) => !waitPolicyForWait(wait).userAnswers);
+  const cancellable = open.some((wait) => waitPolicyForWait(wait).cancellable === true);
+  const hasCard = open.some((wait) => waitPolicyForWait(wait).cancellable === 'never');
   const kinds = Object.values(WAIT_KINDS).flatMap(row => row.footerKinds).sort((a, b) => a.order - b.order).map(kind => kind.text);
   const kindList = `${kinds.slice(0, -2).join(', ')} or ${kinds.at(-2)} wait or ${kinds.at(-1)}`;
-  const close = !asked ? 'Call squawk_cancel_wait for any you no longer need.'
-    : cancellable ? `The user's reply answers your question; call squawk_cancel_wait for any ${kindList} you no longer need.`
-    : "The user's reply answers it.";
+  const close = !asked && !hasCard ? 'Call squawk_cancel_wait for any you no longer need.'
+    : asked && cancellable ? `The user's reply answers your question; call squawk_cancel_wait for any ${kindList} you no longer need.`
+    : asked ? "The user's reply answers it."
+    : cancellable ? `Use squawk_action clear for any blocking card you no longer need; call squawk_cancel_wait for any ${kindList} you no longer need.`
+    : 'Use squawk_action clear for any blocking card you no longer need.';
   return `Still open: ${items.join('; ')}. ${close}`;
 }
 
@@ -559,7 +634,7 @@ const subagentWatch: WaitLifecycle = {
 
 // Only the user's answer, or a cancel, ends a human wait: nothing to arm.
 const coreLifecycles: { readonly [K in Exclude<CoreWaitKind, 'plugin'>]?: WaitLifecycle } = { timer: timerWatch, process: processWatch, subagent: subagentWatch };
-const coreRows = ['human', 'timer', 'process'] as const;
+const coreRows = ['human', 'card', 'timer', 'process'] as const;
 const registrations = new Map<string, ReturnType<typeof builtInWaitRegistration>>();
 function builtInWaitRegistration(kind: Exclude<CoreWaitKind, 'plugin'>) {
   const lifecycle = coreLifecycles[kind];

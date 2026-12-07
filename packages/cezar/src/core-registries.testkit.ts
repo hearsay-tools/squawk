@@ -16,6 +16,7 @@ import { liveTopicsSealed, sealLiveTopics } from './core/live-topic-registry.ts'
 import { sealServerHooks } from './core/server-hook-registry.ts';
 import { sealWaitKinds } from './workflows/run/wait-kind-registry.ts';
 import { registerCoreWaitKinds, registerSubagentWaitKind } from './workflows/run/wait-kinds.ts';
+import { registerCoreCompletionObligations } from './workflows/run/card-barrier.ts';
 import { registerBuiltInStepKinds, sealBuiltInStepKinds } from './workflows/step-kind-registry.ts';
 
 // Registers and seals only core test registries (core tools, core and subagent wait kinds,
@@ -46,7 +47,10 @@ sealCapabilities();
 // No forge: a test that needs the GitHub forge imports `features/github/built-in-forges.testkit.ts` first.
 if (!forgesSealed()) sealForges();
 
-if (!completionObligationsSealed()) sealCompletionObligations();
+if (!completionObligationsSealed()) {
+  registerCoreCompletionObligations();
+  sealCompletionObligations();
+}
 
 if (!taskSpawnGatesSealed()) sealTaskSpawnGates();
 

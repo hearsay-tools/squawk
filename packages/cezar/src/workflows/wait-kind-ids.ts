@@ -9,6 +9,7 @@ export const BUILT_IN_WAIT_KINDS = [
   'pr',
   'timer',
   'human',
+  'card',
   'task',
   'process',
   'subagent',
@@ -23,6 +24,7 @@ export const CONTRACT_WAIT_KINDS = [...BUILT_IN_WAIT_KINDS, ...BUNDLED_FEATURE_W
 export const BUILT_IN_WAIT_VIAS = [
   'squawk_wait',
   'squawk_ask',
+  'squawk_action',
   'task_wait',
   'cezar_wait',
   'cezar_wait_for_ci',

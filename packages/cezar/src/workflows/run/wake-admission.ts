@@ -198,6 +198,10 @@ export class WakeAdmission {
     }
     clearIdleTimer(state);
     const top = computeWaitingOn(run)?.kind;
+    if (top === 'card') {
+      this.host.parkForUser(runId, state, state.liveSession.currentStepId);
+      return true;
+    }
     const { holdsSubagents, keepsSlot } = parkHold(run, state, top);
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
     if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
@@ -435,7 +439,7 @@ function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | und
 /** A CI, process or timer park keeps its slot, and so does a wake due now with nothing open. */
 function parkTopKeepsSlot(run: RunRecord, top: WaitingOn['kind'] | undefined): boolean {
   if (top === undefined) return resolvedWaits(run).length > 0;
-  if (top === 'human' || top === 'usage-limit') return false;
+  if (top === 'human' || top === 'card' || top === 'usage-limit') return false;
   const selected = computeWaitingOn(run);
   const selectedWait = selected && 'waitId' in selected ? openWaits(run).find(wait => wait.id === selected.waitId) : undefined;
   if (selectedWait) return waitPolicyForWait(selectedWait).keepsSlot;

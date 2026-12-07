@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { CARD_OPEN_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { cardKind, type CardKindDefinition } from '../../core/card-kind-registry.ts';
+import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { cardKind, cardKindsSealed, registerCardKind, type CardKindDefinition, type CardStartTaskInput, type CardStartTaskResult } from '../../core/card-kind-registry.ts';
 import { OPERATOR_ACTOR } from '../../core/task-actor-policy.ts';
+import { startTaskCardKind } from '../../server/start-task-card.ts';
 import { INBOX_LIMIT } from '../../core/uuid-from.ts';
 import { Home } from '../../home/home.ts';
 import { isLiveRecord } from '../../runs/run-row.ts';
@@ -22,9 +24,11 @@ import {
   cardOutcomeNoticeId,
   supervisorCardNoticeId,
 } from './card-controller.ts';
+import { clearBlockingCardsOnStop, formatCardBarrierResultText, openCardBarrierWait } from './card-barrier.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
 import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
+import { WaitEngine } from './wait-engine.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -36,6 +40,9 @@ describe('CardController, registry, and durability', () => {
   let active: Map<string, ActiveRun>;
   let deliverMock: ReturnType<typeof vi.fn<(runId: string) => void>>;
   let continueMock: ReturnType<typeof vi.fn<(runId: string, opts: { text?: string }, defer: boolean) => { ok: boolean; error?: string }>>;
+  let queueWaitWakeMock: ReturnType<typeof vi.fn<(runId: string) => void>>;
+  let createTaskMock: ReturnType<typeof vi.fn<(input: CardStartTaskInput) => Promise<CardStartTaskResult>>>;
+  let waitEngine: WaitEngine;
   let controller: CardController;
 
   beforeEach(() => {
@@ -45,19 +52,70 @@ describe('CardController, registry, and durability', () => {
     active = new Map();
     deliverMock = vi.fn();
     continueMock = vi.fn(() => ({ ok: true }));
+    queueWaitWakeMock = vi.fn();
+    createTaskMock = vi.fn(async (input: CardStartTaskInput): Promise<CardStartTaskResult> => {
+      const existing = store.queries.findRunByClientRequestId(input.clientRequestId);
+      if (existing) {
+        return { taskId: existing.id, title: existing.title, workflow: existing.workflow, created: false };
+      }
+      const created = store.createRun({
+        title: input.title ?? input.task.slice(0, 60),
+        workflow: input.workflow ?? 'quick-task',
+        task: input.task,
+        runner: input.runner,
+        model: input.model,
+        effort: input.effort,
+        worktree: input.worktree === false ? false : undefined,
+        autonomous: input.autonomous,
+        clientRequestId: input.clientRequestId,
+        proposedByRunId: input.proposedByRunId,
+        steps: [],
+      });
+      return { taskId: created.id, title: created.title, workflow: created.workflow, created: true };
+    });
+    const ctx = {
+      home: Home.sandbox(dir),
+      createRunner: () => { throw new Error('unused'); },
+      store,
+      repoRoot: dir,
+      dataDir: dir,
+      semaphore: {} as never,
+      disposed: () => false,
+      work: new TrackedWork(),
+    };
+    waitEngine = new WaitEngine(ctx, {
+      active: (id) => active.get(id),
+      isActive: (id) => active.has(id),
+      canProceedWithRun: (_id, run): run is RunRecord => Boolean(run),
+      ciSupervisor: () => ({
+        resolve: async () => { throw new Error('unused'); },
+        watch: async () => { throw new Error('unused'); },
+        close: () => {},
+      }),
+      reconcileWorkerWaits: () => {},
+      noticeParkedWorkers: () => {},
+      withdrawSquawkHumanWaits: () => {},
+      subagentSessionLive: () => false,
+      interruptSubagentWait: () => {},
+      countAutomaticWakes: () => 0,
+      wakeCapReached: () => {},
+      queueWaitWake: queueWaitWakeMock,
+      retryWaitAdmission: () => {},
+      isParked: () => false,
+      parkOnWaits: () => false,
+      abortRegistrations: () => {},
+      forgetWakes: () => {},
+    }, 40);
     controller = new CardController(
-      {
-        home: Home.sandbox(dir),
-        createRunner: () => { throw new Error('unused'); },
-        store,
-        repoRoot: dir,
-        dataDir: dir,
-        semaphore: {} as never,
-        disposed: () => false,
-        work: new TrackedWork(),
-      },
+      ctx,
       memory,
-      { active, deliverConversationInput: deliverMock, continueRun: continueMock },
+      {
+        active,
+        waitEngine,
+        createTask: createTaskMock,
+        deliverConversationInput: deliverMock,
+        continueRun: continueMock,
+      },
     );
     store.lifecycle.subscribe({
       'run.updated': ({ run }) => {
@@ -68,6 +126,7 @@ describe('CardController, registry, and durability', () => {
   });
 
   afterEach(() => {
+    waitEngine.dispose();
     store.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -107,14 +166,20 @@ describe('CardController, registry, and durability', () => {
 
     expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Bad 1', blocking: true, notify: 'never' }, gen)).toMatchObject({ ok: false, code: 'invalid_card_policy' });
     expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Bad 2', blocking: true, notify: 'always' }, gen)).toMatchObject({ ok: false, code: 'invalid_card_policy' });
-    expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'S2', blocking: true, notify: 'while-open' }, gen)).toMatchObject({ ok: false, code: 'blocking_unsupported' });
+
+    const blocking = controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'blk', title: 'Blocking gate', blocking: true, notify: 'while-open' }, gen);
+    expect(blocking).toMatchObject({ ok: true, card: { blocking: true, waitId: expect.any(String) } });
+    expect(openCardBarrierWait(store.getRun(run.id))?.cardIds).toEqual([blocking.ok ? blocking.card.id : '']);
+    expect(controller.handleAction(run.id, { action: 'clear', key: 'blk' }, gen)).toMatchObject({ ok: true, action: 'clear' });
+    expect(openCardBarrierWait(store.getRun(run.id))).toBeUndefined();
 
     const created = controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k1', title: 'First' }, gen);
     expect(created.ok).toBe(true);
     const updated = controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k1', title: 'Updated' }, gen);
     expect(updated).toMatchObject({ ok: true, updated: true });
-    expect(store.getRun(run.id)?.cards).toHaveLength(1);
-    expect(store.getRun(run.id)?.cards?.[0]?.title).toBe('Updated');
+    const openAfterUpdate = (store.getRun(run.id)?.cards ?? []).filter((c) => c.phase === CARD_OPEN);
+    expect(openAfterUpdate).toHaveLength(1);
+    expect(openAfterUpdate[0]?.title).toBe('Updated');
 
     for (let i = 2; i <= CARD_OPEN_LIMIT; i++) {
       expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Item ${i}` }, gen).ok).toBe(true);
@@ -364,5 +429,109 @@ describe('CardController, registry, and durability', () => {
     pinSpy.mockRestore();
     unpinSpy.mockRestore();
     executeSpy.mockRestore();
+  });
+
+  it('enforces multi-card blocking barrier ordering, eviction exemption, and Stop cleanup', async () => {
+    const run = store.createRun({ title: 'barrier', workflow: 'quick-task', task: 't', steps: [] });
+    const gen = activateRun(run);
+    const setCard = (req: { title: string; blocking?: boolean; notify?: SupervisorCard['notify'] }) => {
+      const res = controller.handleAction(run.id, { action: 'set', kind: 'manual', ...req }, gen);
+      if (!res.ok) throw new Error(res.message);
+      return res.card;
+    };
+    const b1 = setCard({ title: 'Gate A', blocking: true, notify: 'while-open' });
+    const b2 = setCard({ title: 'Gate B', blocking: true, notify: 'while-open' });
+    const nb = setCard({ title: 'Optional check', blocking: false, notify: 'never' });
+
+    expect(b1.waitId).toBe(b2.waitId);
+    expect(openCardBarrierWait(store.getRun(run.id))?.cardIds).toEqual([b1.id, b2.id]);
+    await expect(controller.dismissCard(run.id, b1.id, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'blocking_card' });
+
+    // Submitting Gate B first keeps barrier open and records submission order (B before A)
+    expect(await controller.submitCard(run.id, b2.id, { note: 'B ok' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
+    expect(openCardBarrierWait(store.getRun(run.id))?.cardIds).toEqual([b1.id]);
+    expect(openCardBarrierWait(store.getRun(run.id))?.outcomes?.map((o) => o.cardId)).toEqual([b2.id]);
+    expect(queueWaitWakeMock).not.toHaveBeenCalled();
+
+    // 18 closed non-blocking cards never evict barrier-referenced submitted card b2
+    for (let i = 0; i < 18; i++) {
+      const c = setCard({ title: `Filler ${i}`, notify: 'never' });
+      await controller.submitCard(run.id, c.id, {}, OPERATOR_ACTOR);
+    }
+    expect(store.getRun(run.id)?.cards?.some((c) => c.id === b2.id)).toBe(true);
+
+    // Submitting final blocking card resolves the barrier wait once with outcomes in submission order
+    expect(await controller.submitCard(run.id, b1.id, { note: 'A ok' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(queueWaitWakeMock).toHaveBeenCalledWith(run.id);
+    const resolvedBarrier = store.getRun(run.id)?.waits?.find((w) => w.id === b1.waitId);
+    expect(resolvedBarrier).toMatchObject({ kind: WAIT_KIND.card, phase: WAIT_PHASE.resolved, cardIds: [] });
+    const text = resolvedBarrier?.kind === WAIT_KIND.card ? formatCardBarrierResultText(resolvedBarrier) : '';
+    expect(text.indexOf('Gate B')).toBeGreaterThan(-1);
+    expect(text.indexOf('Gate B')).toBeLessThan(text.indexOf('Gate A'));
+
+    // Operator Stop clears open blocking cards (resolvedBy: 'stop') while keeping non-blocking cards intact
+    const b3 = setCard({ title: 'Gate C', blocking: true, notify: 'while-open' });
+    clearBlockingCardsOnStop(store, run.id);
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === b3.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === nb.id)).toMatchObject({ phase: CARD_OPEN });
+  });
+
+  it('executes start_task with edited fields, proposedByRunId, fresh submitToken retries, and crash recovery', async () => {
+    // Register start_task in an isolated module boot to verify end-to-end kind behavior & reconciliation
+    if (!cardKindsSealed()) registerCardKind(startTaskCardKind);
+    const ui = startTaskCardKind.describeUi(
+      { task: 'Ship hotfix', title: 'Initial title', workflow: 'quick-task', effort: 'high', worktree: true },
+      {} as never,
+    );
+    expect(ui.fields.map((f) => f.id)).toEqual(['task', 'title', 'workflow', 'runner', 'model', 'effort', 'worktree', 'autonomous']);
+    expect(ui.submitLabel).toBe('Start');
+
+    const run = store.createRun({ title: 'proposer', workflow: 'quick-task', task: 'propose', steps: [] });
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    const cardId = UUID(901);
+    const token1 = UUID(902);
+    const token2 = UUID(903);
+
+    // Direct execute verifies edited values, proposedByRunId, and operator-only guard
+    const services = {
+      createTask: createTaskMock,
+      findRunByClientRequestId: (clientRequestId: string) => {
+        const found = store.queries.findRunByClientRequestId(clientRequestId);
+        return found ? { id: found.id, title: found.title, workflow: found.workflow } : undefined;
+      },
+    };
+    const fakeCard: SupervisorCard = {
+      id: cardId, kind: 'start_task', authority: 'operator', blocking: false, notify: 'while-open', phase: 'submitting',
+      title: 'Launch follow-up', payload: { task: 'Old prompt', title: 'Old title', worktree: true },
+      createdAt: '2026-12-06T10:00:00.000Z', updatedAt: '2026-12-06T10:00:00.000Z', createdByRunId: run.id,
+      submitToken: token1, submitStartedAt: '2026-12-06T10:01:00.000Z',
+    };
+    // oxlint-disable-next-line cez/test-enum-literal -- TaskSessionActor kind, not Wait kind
+    const taskActor = { kind: 'task' as const, runId: run.id, projectId: 'p', generation: 'g' };
+    await expect(startTaskCardKind.execute({
+      runId: run.id, card: fakeCard, input: { task: 'Old prompt' }, submit: {},
+      actor: taskActor, submitToken: token1, services,
+    })).rejects.toThrow(/operator/i);
+
+    const execResult = await startTaskCardKind.execute({
+      runId: run.id,
+      card: fakeCard,
+      input: { task: 'Old prompt', title: 'Old title', worktree: true },
+      submit: { task: 'Edited prompt', title: 'Edited title', effort: 'high', worktree: false },
+      actor: OPERATOR_ACTOR,
+      submitToken: token1,
+      services,
+    });
+    const launchedId = String(execResult.outcomeData?.taskId);
+    const launched = store.getRun(launchedId);
+    expect(launched).toMatchObject({ title: 'Edited title', task: 'Edited prompt', proposedByRunId: run.id, clientRequestId: token1, worktree: false });
+
+    // Crash recovery: submitting card whose submitToken matches existing run -> commits submitted with taskId
+    const foundRec = await startTaskCardKind.reconcileSubmitting!(fakeCard, { runId: run.id, services });
+    expect(foundRec).toMatchObject({ state: 'submitted', result: { outcomeData: { taskId: launchedId } } });
+
+    // Crash recovery: submitting card with unmatched submitToken -> reverts cleanly to open for fresh-token retry
+    const missingRec = await startTaskCardKind.reconcileSubmitting!({ ...fakeCard, submitToken: token2 }, { runId: run.id, services });
+    expect(missingRec).toEqual({ state: CARD_OPEN });
   });
 });

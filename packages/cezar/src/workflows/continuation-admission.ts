@@ -12,6 +12,7 @@ import type { PastedContent } from './run/types.ts';
 import { hasRegisteredRunProcess } from '../core/process-usage.ts';
 
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
 import { parseEffort } from '@open-mercato/cezar-contract/effort';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { savedRunnerId } from '../core/runner-registry.ts';
@@ -328,7 +329,12 @@ export class ContinuationChecks {
 
   private questionRefusal(run: RunRecord, pending: boolean): ContinuationRefusal | undefined {
     return this.waitingProcessRefusal(run) || workerRefusal(run) || this.rootFinishRefusal(run) ||
+      this.blockingCardRefusal(run) ||
       answerRefusal(run, this.opts, this.defer, this.conversation, pending);
+  }
+
+  private blockingCardRefusal(run: RunRecord): ContinuationRefusal | undefined {
+    if (hasBlockingOpenCard(run) && !this.opts.waitWake) return { ok: false, error: 'pending blocking card' };
   }
 
   private waitingProcessRefusal(run: RunRecord): ContinuationRefusal | undefined {

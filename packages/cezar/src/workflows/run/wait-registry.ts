@@ -332,7 +332,9 @@ export class WaitRegistry {
     const wait = this.context.store.getRun(runId)?.waits?.find(entry => entry.id === waitId);
     if (!wait) return { cancelled: false, code: 'not_found' };
     if (wait.phase !== 'open') return { cancelled: false, code: 'already_resolved' };
-    if (waitPolicyForWait(wait).cancellable === 'unshown' && 'askSeq' in wait && wait.askSeq !== undefined) return { cancelled: false, code: 'human_question' };
+    const cancellable = waitPolicyForWait(wait).cancellable;
+    if (cancellable === 'never') return { cancelled: false, code: 'human_question' };
+    if (cancellable === 'unshown' && 'askSeq' in wait && wait.askSeq !== undefined) return { cancelled: false, code: 'human_question' };
     this.host.waitEngine.cancel(runId, [waitId]);
     return { cancelled: true };
   }
