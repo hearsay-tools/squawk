@@ -352,13 +352,14 @@ export function pruneClosedCards(
   cards: readonly SupervisorCard[],
   referencedIds?: ReadonlySet<string>,
 ): SupervisorCard[] {
-  const ordinaryClosedIds: string[] = [];
-  for (const card of cards) {
-    if (isOpenCardPhase(card.phase)) continue;
-    if (card.deliveryPending !== undefined || referencedIds?.has(card.id)) continue;
-    ordinaryClosedIds.push(card.id);
-  }
-  if (ordinaryClosedIds.length <= CARD_CLOSED_RETENTION_LIMIT) return [...cards];
-  const drop = new Set(ordinaryClosedIds.slice(0, ordinaryClosedIds.length - CARD_CLOSED_RETENTION_LIMIT));
+  const ordinaryClosed: Array<{ id: string; key: string; index: number }> = [];
+  cards.forEach((card, index) => {
+    if (isOpenCardPhase(card.phase)) return;
+    if (card.deliveryPending !== undefined || referencedIds?.has(card.id)) return;
+    ordinaryClosed.push({ id: card.id, key: card.resolvedAt ?? card.updatedAt ?? card.createdAt, index });
+  });
+  if (ordinaryClosed.length <= CARD_CLOSED_RETENTION_LIMIT) return [...cards];
+  ordinaryClosed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.index - b.index));
+  const drop = new Set(ordinaryClosed.slice(0, ordinaryClosed.length - CARD_CLOSED_RETENTION_LIMIT).map((entry) => entry.id));
   return cards.filter((card) => !drop.has(card.id));
 }

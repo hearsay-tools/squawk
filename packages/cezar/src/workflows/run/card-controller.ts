@@ -507,6 +507,16 @@ export class CardController {
     });
   }
 
+  /** Retry pending card continuations when maintenance/cleanup releases a run (branch cleanup publishes no run.updated). */
+  onMaintenanceReleased(runId: string): void {
+    if (this.context.disposed() || this.context.store.unavailable) return;
+    const run = this.context.store.getRun(runId);
+    if (run) this.onRunUpdated(run);
+    for (const worker of this.context.store.queries.listWorkersOf(runId)) {
+      this.onRunUpdated(worker);
+    }
+  }
+
   /** Reconcile stale `submitting` cards and any pending deliveries on `runId` under family claim. */
   async reconcileRunCards(runId: string): Promise<void> {
     const run = this.context.store.getRun(runId);

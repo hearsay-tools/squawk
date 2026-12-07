@@ -384,7 +384,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.claims = new MaintenanceClaims(context,
     { isActive: id => host.isActive(id), autosaveCleanupBlocker: id => host.autosaveCleanupBlocker(id),
       hasExecution: id => modules.workerExecutions.has(id), scheduleScratchCleanup: id => modules.workerScratchCleanup.schedule(id),
-      holdForMaintenance: ids => modules.claims.holdForMaintenance(ids) },
+      holdForMaintenance: ids => modules.claims.holdForMaintenance(ids),
+      onMaintenanceReleased: id => modules.cardController.onMaintenanceReleased(id) },
   );
   modules.attachments = new AttachmentWriter(context,
     { persistAttachment: (id, mediaType, data, prefix) => modules.attachments.persistAttachment(id, mediaType, data, prefix) },

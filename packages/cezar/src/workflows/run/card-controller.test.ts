@@ -22,6 +22,7 @@ import {
   cardOutcomeNoticeId,
   supervisorCardNoticeId,
 } from './card-controller.ts';
+import { MaintenanceClaims } from './maintenance-claims.ts';
 import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
 
@@ -198,19 +199,37 @@ describe('CardController, registry, and durability', () => {
     expect(resRace).toMatchObject({ submitted: true, resumed: false });
     expect(store.getRun(run.id)?.agentInputs?.map((i) => i.id)).toContain(cardOutcomeNoticeId(run.id, idAlwaysRace));
 
-    // Transient Continue refusal (e.g. worktree cleanup) retains deliveryPending and retries on run.updated
+    // Transient Continue refusal during branch/worktree maintenance retains deliveryPending and retries on real MaintenanceClaims release
     setRunStatus(store, run.id, RUN_STATUS.running);
     const genTransient = activateRun(run, 'gen-t');
     const idTransient = mk('always', 'Transient', genTransient);
     active.delete(run.id);
     setRunStatus(store, run.id, RUN_STATUS.done);
-    continueMock.mockReturnValueOnce({ ok: false, error: 'its worktree or branch is being cleaned up — retry in a moment' });
+    const claims: MaintenanceClaims = new MaintenanceClaims(
+      { store, disposed: () => false } as never,
+      {
+        isActive: () => false,
+        autosaveCleanupBlocker: () => undefined,
+        hasExecution: () => false,
+        scheduleScratchCleanup: () => {},
+        holdForMaintenance: (ids) => claims.holdForMaintenance(ids),
+        onMaintenanceReleased: (id) => controller.onMaintenanceReleased(id),
+      },
+    );
+    const releaseMaintenance = claims.holdForMaintenance([run.id]);
+    expect(releaseMaintenance).not.toBeNull();
+    continueMock.mockImplementation((id) =>
+      claims.blocksStart(id)
+        ? { ok: false, error: 'its worktree or branch is being cleaned up — retry in a moment' }
+        : { ok: true },
+    );
     const resTransient = await controller.submitCard(run.id, idTransient, {}, OPERATOR_ACTOR);
     expect(resTransient).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'unavailable' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBe('continue');
-    store.runPins.republish(run.id);
+    releaseMaintenance!();
     await new Promise<void>((r) => queueMicrotask(r));
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBeUndefined();
+    continueMock.mockImplementation(() => ({ ok: true }));
 
     // Cancelled never auto-resumes
     setRunStatus(store, run.id, RUN_STATUS.running);

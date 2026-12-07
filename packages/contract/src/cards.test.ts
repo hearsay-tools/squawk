@@ -97,18 +97,21 @@ describe('Supervisor Cards contract', () => {
     expect(hasPendingCardDelivery({ cards: [makeCard(3, { phase: 'submitted', deliveryPending: 'notify' })] })).toBe(true);
   });
 
-  it('prunes closed cards past 16 while exempting open, pending-delivery, and referenced cards', () => {
+  it('prunes closed cards past 16 by resolution time while exempting open, pending-delivery, and referenced cards', () => {
     const cards: SupervisorCard[] = [
       makeCard(1, { phase: 'submitted', deliveryPending: 'notify' }),
       makeCard(2, { phase: 'submitted' }),
-      ...Array.from({ length: 18 }, (_, i) => makeCard(i + 10, { phase: 'dismissed' })),
+      // Older card created earlier but resolved latest must be retained over earlier-resolved cards
+      makeCard(3, { phase: 'submitted', resolvedAt: '2026-12-06T12:00:00.000Z' }),
+      ...Array.from({ length: 18 }, (_, i) => makeCard(i + 10, { phase: 'dismissed', resolvedAt: `2026-12-06T10:${String(i).padStart(2, '0')}:00.000Z` })),
       makeCard(99, { phase: CARD_OPEN }),
     ];
     const kept = pruneClosedCards(cards, new Set([UUID(2)]));
     expect(kept.map((c) => c.id)).toContain(UUID(1));
     expect(kept.map((c) => c.id)).toContain(UUID(2));
+    expect(kept.map((c) => c.id)).toContain(UUID(3));
     expect(kept.map((c) => c.id)).toContain(UUID(99));
-    expect(kept.filter((c) => c.phase === 'dismissed')).toHaveLength(CARD_CLOSED_RETENTION_LIMIT);
+    expect(kept.filter((c) => c.phase === 'dismissed')).toHaveLength(CARD_CLOSED_RETENTION_LIMIT - 1);
     expect(kept.find((c) => c.id === UUID(10))).toBeUndefined();
   });
 

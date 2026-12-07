@@ -9,6 +9,7 @@ interface MaintenanceClaimsHost {
   hasExecution(runId: string): boolean;
   scheduleScratchCleanup(runId: string): void;
   holdForMaintenance(runIds: readonly string[]): (() => void) | null;
+  onMaintenanceReleased?(runId: string): void;
 }
 
 export class MaintenanceClaims {
@@ -34,7 +35,11 @@ export class MaintenanceClaims {
   claimWorkerCleanup(runId: string): (() => void) | undefined {
     if (this.context.disposed() || this.has(runId) || !!this.host.autosaveCleanupBlocker(runId) || this.host.isActive(runId) || this.host.hasExecution(runId)) return undefined;
     this.reclaiming.add(runId);
-    return () => { this.reclaiming.delete(runId); this.host.scheduleScratchCleanup(runId); };
+    return () => {
+      this.reclaiming.delete(runId);
+      this.host.scheduleScratchCleanup(runId);
+      this.host.onMaintenanceReleased?.(runId);
+    };
   }
 
   /** Why autosave cleanup evidence holds the run off a start: its own, or that of the run whose
@@ -87,7 +92,11 @@ export class MaintenanceClaims {
     }
     for (const id of runIds) this.reclaiming.add(id);
     return () => {
-      for (const id of runIds) { this.reclaiming.delete(id); this.context.store.runPins.unpin(id, 'maintenance'); }
+      for (const id of runIds) {
+        this.reclaiming.delete(id);
+        this.context.store.runPins.unpin(id, 'maintenance');
+        this.host.onMaintenanceReleased?.(id);
+      }
     };
   }
 
