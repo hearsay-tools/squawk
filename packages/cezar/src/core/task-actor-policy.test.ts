@@ -13,7 +13,7 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/ceza
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { runHistoryPageSchema } from '@open-mercato/cezar-contract/events';
 import { changesPayloadSchema } from '@open-mercato/cezar-contract/repo';
-import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
+import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/run-requests';
 import {
   taskResultAcknowledgeResponseSchema,
   taskResultSchema,

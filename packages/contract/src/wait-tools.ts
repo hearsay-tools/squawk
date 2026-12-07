@@ -127,7 +127,8 @@ export const squawkAskAnswerSchema = z.discriminatedUnion('ok', [
 export type SquawkAskAnswer = z.infer<typeof squawkAskAnswerSchema>;
 
 /** `already_resolved`: the result is owed and arrives with the next wake; cancelling is a no-op.
- *  `human_question`: the question already reached the user, so only their answer ends it. */
+ *  `human_question`: the question already reached the user, so only their answer ends it.
+ *  `blocking_card`: open blocking supervisor cards control the barrier wait; submit or clear them instead. */
 export const squawkCancelWaitAnswerSchema = z.discriminatedUnion('cancelled', [
   z.object({
     cancelled: z.literal(true),
@@ -136,7 +137,7 @@ export const squawkCancelWaitAnswerSchema = z.discriminatedUnion('cancelled', [
   }).strict(),
   z.object({
     cancelled: z.literal(false),
-    code: z.enum(['not_found', 'already_resolved', 'human_question', 'invalid_request', 'unavailable']),
+    code: z.enum(['not_found', 'already_resolved', 'human_question', 'blocking_card', 'invalid_request', 'unavailable']),
     message,
     open_waits: z.array(openWaitSchema).max(WAIT_LIMIT).optional(),
   }).strict(),

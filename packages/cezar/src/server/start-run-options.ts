@@ -230,3 +230,46 @@ export function launchRun(
   if ('conflict' in result) return { error: REQUEST_ID_CONFLICT_ERROR, status: 409 };
   return { run: result.run, status: result.created ? 201 : 200 };
 }
+
+export async function startOperatorRun(
+  project: { id: string; root: string; manager: Pick<RunManager, 'startRun' | 'startRunIdempotent'>; store: { queries: Pick<RunQueries, 'findRunByClientRequestId'> } },
+  parsedBody: StartRunOptions & ClientRequestPayload & {
+    clientRequestId?: string | undefined;
+    workflow?: string | undefined;
+    workspace?: 'owned' | 'shared' | 'project' | undefined;
+    baseline?: string | undefined;
+    context?: unknown;
+  },
+  deps: {
+    home: Home;
+    defaultRunner: (repoRoot: string, home: Home) => Promise<string>;
+    providerActionError: ProviderActionError;
+    resolveWorkspaceProfile: ProfileResolver;
+    projectRegistryEntry: RegistryLookup;
+    capabilities: () => Readonly<Record<string, boolean | undefined>>;
+  },
+): Promise<{ run: RunRecord; status: 200 | 201 } | StartRunRefusal> {
+  const normalized = normalizeOperatorStartOptions(parsedBody);
+  if ('error' in normalized) return normalized;
+  const body = normalized.body;
+  const { id: projectId, root: repoRoot, manager, store } = project;
+  const clientRequest = clientRequestOf(body);
+  if (clientRequest) {
+    const replay = replayedRun(store.queries, clientRequest);
+    if (replay && 'error' in replay) return replay;
+    if (replay) return { run: replay.run, status: 200 as const };
+  }
+  const locked = modelLockRefusal(repoRoot, body, deps.home);
+  if (locked) return locked;
+  const resolved = await resolveStartWorkflow(repoRoot, body);
+  if ('error' in resolved) return resolved;
+  const { workflow } = resolved;
+  const runner = body.runner === undefined ? await deps.defaultRunner(repoRoot, deps.home) : registeredRunnerId(body.runner);
+  const blocked = await providerGateRefusal(deps.providerActionError, workflow, runner, { repoRoot, picks: { [runner]: body.agentProfile } });
+  if (blocked) return blocked;
+  const badProfile = await agentProfileRefusal(deps.resolveWorkspaceProfile, runner, body.agentProfile);
+  if (badProfile) return badProfile;
+  const noWebhook = await notifyRefusal(body.notify, projectId, deps.projectRegistryEntry, deps.capabilities);
+  if (noWebhook) return noWebhook;
+  return launchRun(manager, workflow, startRunInput(body), clientRequest);
+}

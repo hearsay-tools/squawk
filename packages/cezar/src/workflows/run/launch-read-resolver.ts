@@ -35,8 +35,11 @@ import { applyTemplate, resolveExtraSystemPrompt, resumeNotice } from './prompts
 import type { PendingJob } from './run-line.ts';
 import type { QueuedRevivalHost } from './queued-revival.ts';
 import type { ContinuationOpening, Execution, PendingContinuation, RunModuleContext, StartRunInput, StepModel, StepProfile } from './types.ts';
-import { resolveRunnerId, savedRunnerId } from '../../core/runner-registry.ts';
+import { resolveRunnerId, registeredRunnerId, registeredRunners, runnersSealed, savedRunnerId, savedRunnerRegistration } from '../../core/runner-registry.ts';
+import { providersRequiredByWorkflow } from '@open-mercato/cezar-contract/workflows';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
+import { parseEffort } from '@open-mercato/cezar-contract/effort';
+import type { CardStartTaskInput } from '../../core/card-kind-registry.ts';
 
 // This view adds no promise continuation before the caller's original post-config gate.
 function readLaunchConfig(repoRoot: string, home: Home): Promise<LaunchConfig> {
@@ -215,7 +218,7 @@ function stepEffort(
     : stepIdentity ? stepIdentity.effort : authoredStepEffort ? stepEffort : store.getRun(runId)?.effort ?? input.effort;
 }
 
-export const atTaskHead = { executionPayload, queuedPayload, resumedPayload, acceptedWorkflowFields, recordedRunner, defaultRunner, runnerless, heldFor, accountFor, workerStep, executionInput, executionWorkflow, requeueJob, baseBranch, worktreeSetup: continuationWorktreeSetup, jobInput, jobWorkflow, resumedJob, storedWorkflow, interruptedIndex, interruptedDefinition, heldAccount, worktree: inputWorktree, workflowName, images: acceptedImages, task: acceptedTask, skillHint: acceptedSkillHint, ownedJob, verifyIdentity: verifyWorkerIdentity, autonomous: inputAutonomous, reviveWorkflow, queuedResumeSession, recoveryInput: queuedRecoveryInput, acceptedRunFields, acceptInput, modelIdentity: taskModelIdentity, config: readLaunchConfig, runner: taskRunner, systemPrompt: taskSystemPrompt, hydrateQueuedInput, attachments: readPersistedAttachments };
+export const atTaskHead = { executionPayload, queuedPayload, resumedPayload, acceptedWorkflowFields, recordedRunner, defaultRunner, runnerless, heldFor, accountFor, workerStep, executionInput, executionWorkflow, requeueJob, baseBranch, worktreeSetup: continuationWorktreeSetup, jobInput, jobWorkflow, resumedJob, storedWorkflow, interruptedIndex, interruptedDefinition, heldAccount, worktree: inputWorktree, workflowName, images: acceptedImages, task: acceptedTask, skillHint: acceptedSkillHint, ownedJob, verifyIdentity: verifyWorkerIdentity, autonomous: inputAutonomous, reviveWorkflow, queuedResumeSession, recoveryInput: queuedRecoveryInput, acceptedRunFields, acceptInput, resolveCardTaskStart, modelIdentity: taskModelIdentity, config: readLaunchConfig, runner: taskRunner, systemPrompt: taskSystemPrompt, hydrateQueuedInput, attachments: readPersistedAttachments };
 export const atStepOpen = { afterStepPayload, sessionPayload, sessionWaitPayload, retryIndex, workflowLength, workflowStep, workflowSlice, workflowChainNote, skillQuery: runSkillQuery, skillAccount, sessionSkills, runner: stepRunner, prompt: stepPrompt, skill: stepSkill, toolGrant: continuationToolGrant, projectUiState: readProjectUiState, projectUiStateSync: readProjectUiStateSync, contextVariables, model: stepModel, effort: stepEffort, openingInputs, agentEnvForStep, workerStep };
 export const atLiveInput = { projectUiState: readProjectUiState, projectUiStateSync: readProjectUiStateSync, queuedMessages: queuedMessageSource, attachments: readPersistedAttachments, taskAttachmentUrls, };
 export const atContinue = { skillQuery: runSkillQuery, task: retriedTask, heldStep: heldWorkflowStepId, heldRunner: heldStepRunner, resumedStep, storedWorkflow, workflowStep, workflowLength, agentEnvForStep, workerStep, workerHoldSettings, projectUiState: readProjectUiState, projectUiStateSync: readProjectUiStateSync, skill: continuedSkill, checkpoint: continuedCheckpoint, prompt: continuedPrompt, hasPendingText: hasPendingContinuationText, rejoinLine: rejoinContinuationLine, verifyIdentity: verifyWorkerIdentity, waitingBeforeFinalWorkflowStep, waitingWorkflowStepIndex, continuationNextStep, ciWorkflowResumeStepIndex, workflowStartIndex, resumableSessionId, continuedSessionId, isSyntheticContinuation, owningStep: continuationOwningStep, definitionStep: continuationDefStep, continuedStep: continuedStepId, toolGrant: continuationToolGrant, extraSystemPrompt: continuedSystemPrompt, recordedProfile: continuedProfileId, definitionId: continuationStepId, model: continuationModel, effort: continuationEffort, runner: continuationRunner, hydrateQueuedContinuation, config: readLaunchConfig, worktreeSetup: continuationWorktreeSetup, opening: continuationOpening, openingImages: continuationImages };
@@ -533,8 +536,10 @@ function taskSystemPrompt(store: RunStore, runId: string, source: LaunchSource, 
 }
 
 function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiveInput: StartRunInput, clientRequest?: { id: string; hash: string }): CreateRunInput {
+  const explicitTitle = input.title?.trim();
   return {
-      title: makeRunTitle(input.task, workflow),
+      title: explicitTitle || makeRunTitle(input.task, workflow),
+      ...(explicitTitle ? { titleSummary: explicitTitle, titleOrigin: 'user' as const } : {}),
       workflow: workflow.name,
       task: input.task,
       systemPrompt: input.systemPrompt,
@@ -563,12 +568,66 @@ function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiv
       clientRequestHash: clientRequest?.hash,
       automation: input.automation,
       automationTrigger: input.automationTrigger,
+      ...(input.proposedByRunId !== undefined ? { proposedByRunId: input.proposedByRunId } : {}),
       steps: workflow.steps.map((s) => ({ id: s.id, name: s.name ?? s.id, kind: stepKind(s), ...(s.kind === 'plugin' ? { pluginKind: s.pluginKind } : {}), ...(input.skillPaths?.[s.id] ? { skillPath: input.skillPaths[s.id] } : {}) })),
     };
 }
 
 function acceptInput(repoRoot: string, input: StartRunInput, home: Home): StartRunInput {
   return agentModelsLocked(repoRoot, process.env, home) ? { ...input, model: undefined, effort: undefined } : input;
+}
+
+function resolveCardLaunchPins(
+  repoRoot: string,
+  home: Home,
+  input: CardStartTaskInput,
+): { runner?: string; model?: string; effort?: string } {
+  const model = input.model?.trim() || undefined;
+  const rawEffort = input.effort?.trim() || undefined;
+  const normalizedEffort = rawEffort?.toLowerCase() === 'auto' ? undefined : rawEffort;
+  if (agentModelsLocked(repoRoot, process.env, home) && (model || normalizedEffort)) {
+    throw new Error(AGENT_MODELS_LOCKED_ERROR);
+  }
+  const effort = normalizedEffort ? parseEffort(normalizedEffort) : undefined;
+  if (normalizedEffort && !effort) throw new Error(`Invalid effort "${rawEffort}".`);
+  const rawRunner = input.runner?.trim() || undefined;
+  const runner = rawRunner ? (runnersSealed() ? registeredRunnerId(rawRunner) : rawRunner) : undefined;
+  return {
+    ...(runner ? { runner } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+  };
+}
+
+async function resolveCardTaskStart(
+  repoRoot: string,
+  home: Home,
+  input: CardStartTaskInput,
+): Promise<{ workflow: WorkflowDef; startInput: StartRunInput; requiredProviders: readonly string[] }> {
+  const task = input.task.trim();
+  if (!task) throw new Error('Task prompt is required.');
+  const pins = resolveCardLaunchPins(repoRoot, home, input);
+  const workflowName = input.workflow?.trim() || 'quick-task';
+  const loaded = await loadWorkflows(repoRoot);
+  const workflow = loaded.workflows.find((candidate) => candidate.name === workflowName);
+  if (!workflow) throw new Error(`Unknown workflow "${workflowName}".`);
+  const effectiveRunner = pins.runner ?? defaultRunner(await readLaunchConfig(repoRoot, home));
+  const executing = savedRunnerRegistration(effectiveRunner) === false ? resolveRunnerId(effectiveRunner) : effectiveRunner;
+  const requiredProviders = providersRequiredByWorkflow(
+    workflow,
+    resolveRunnerId(executing),
+    registeredRunners().map(({ id }) => id),
+  );
+  const title = input.title?.trim() || undefined;
+  const startInput: StartRunInput = {
+    task,
+    ...pins,
+    ...(title ? { title } : {}),
+    ...(input.worktree !== undefined ? { worktree: input.worktree } : {}),
+    ...(input.autonomous !== undefined ? { autonomous: input.autonomous } : {}),
+    proposedByRunId: input.proposedByRunId,
+  };
+  return { workflow, startInput, requiredProviders };
 }
 
 

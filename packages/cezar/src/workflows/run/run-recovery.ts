@@ -395,7 +395,14 @@ export class RunRecovery {
     // messages still owes their delivery: it recovers as below, with its waits armed
     // (hearsay-tools/cezarion#1233). A parked one stays parked; its wake folds them in.
     if (run.waits?.length && !hasPendingHumanAsk(run.id, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) && (run.status === 'waiting' || !run.queuedMessages?.length)) {
+      const replayHuman = run.status !== 'waiting' && run.continuationMessage?.origin === 'human';
       this.parkOnOpenWaits(run);
+      // An accepted human continuation that crashed before opening-input delivery still owes its
+      // turn beside the re-armed waits (e.g. human correction while a `kind: 'card'` barrier stays open).
+      if (replayHuman) {
+        const restarted = this.host.checkpointRestartContext(this.context.store.getRun(run.id) ?? run);
+        this.host.continueRun(restarted.id, {}, true);
+      }
       return true;
     }
     return false;

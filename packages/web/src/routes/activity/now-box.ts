@@ -71,8 +71,11 @@ function doing(run: ActivityRun, ctx: NowContext): NowBox {
   return { ...base, main: tool.title, mono: true, detail, since: tool.startedAt }
 }
 
-function needsYou(run: ActivityRun, wait: Extract<ActivityWait, { kind: 'human' }> | undefined): NowBox {
+function needsYou(run: ActivityRun, wait: Extract<ActivityWait, { kind: 'human' | 'card' }> | undefined): NowBox {
   const base = { verb: 'Needs you', tone: toneOf(run), icon: 'user' as const, ...(wait ? { since: wait.since } : {}) }
+  if (wait?.kind === 'card') {
+    return { ...base, main: plural(wait.detail.count, 'action card'), action: 'open' }
+  }
   if (wait?.detail.reason === 'question') {
     return wait.detail.question ? { ...base, main: wait.detail.question, action: 'answer' } : { ...base, main: 'Your turn', action: 'answer' }
   }
@@ -164,7 +167,8 @@ function parked(run: ActivityRun, wait: ActivityWait, ctx: NowContext): NowBox |
     case 'plugin': return { verb: 'Waiting', tone, icon: 'timer', since: wait.since, main: wait.detail.summary, ...defined('detail', deadlineDetail(wait.deadline)) }
     case 'timer': return { verb: 'Monitoring', tone, icon: 'timer', since: wait.since, main: wait.detail.note ?? 'Timer', detail: `Wakes ${clockOf(wait.detail.wakeAt)} · in ${counter(-since(wait.detail.wakeAt, ctx.now))}` }
     case 'usage-limit': return paused(run, wait.detail.resumeAt, ctx)
-    case 'human': return undefined
+    case 'human':
+    case 'card': return undefined
   }
 }
 
@@ -194,7 +198,7 @@ function liveNow(run: ActivityRun, ctx: NowContext): NowBox {
   switch (run.rung) {
     case 'running': return doing(run, ctx)
     case 'needs-permission': return permission(run)
-    case 'needs-you': return needsYou(run, wait?.kind === 'human' ? wait : undefined)
+    case 'needs-you': return needsYou(run, wait?.kind === 'human' || wait?.kind === 'card' ? wait : undefined)
     case 'usage-limit': return wait?.kind === 'usage-limit' ? paused(run, wait.detail.resumeAt, ctx) : { verb: 'Usage limit', tone: toneOf(run), icon: 'pause', main: 'Paused until reset' }
     case 'queued':
     case 'waiting-for-capacity': return queued(run, ctx)

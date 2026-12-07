@@ -15,6 +15,7 @@ export const CANCEL_MESSAGES = {
   not_found: 'No open wait has this wait_id. open_waits lists the waits still open.',
   already_resolved: 'This wait already resolved; its result arrives with your next wake. Cancelling it changed nothing.',
   human_question: 'The user already sees this question, so only their answer closes it. End your turn to wait for the answer.',
+  blocking_card: 'Blocking supervisor cards cannot be cancelled with squawk_cancel_wait. Wait for the operator or supervisor to submit them, or clear them with squawk_action.',
 } as const;
 
 /** A run that failed while it still owed wait results keeps them, and its open waits, until a human
@@ -69,8 +70,8 @@ export function openWaitList(waits: readonly Wait[]): OpenWait[] {
   return waits.filter((wait) => wait.phase === 'open' && !isSquawkHumanWait(wait) && (waitPolicyForWait(wait).deadline === 'none' || waitPolicyForWait(wait).hasDeadline(wait))).map((wait): OpenWait => WAIT_KINDS.plugin.is(wait)
     ? { wait_id: wait.id, kind: 'plugin', pluginKind: wait.pluginKind, summary: wait.summary, ...(wait.deadline === undefined ? {} : { deadline: wait.deadline }) }
     : waitPolicyForWait(wait).deadline === 'none'
-    ? { wait_id: wait.id, kind: wait.kind as 'human', summary: waitPolicyForWait(wait).summary(wait) }
-    : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'plugin'>, deadline: ('deadline' in wait ? wait.deadline : undefined)!, summary: waitPolicyForWait(wait).summary(wait) });
+    ? { wait_id: wait.id, kind: wait.kind as 'human' | 'card', summary: waitPolicyForWait(wait).summary(wait) }
+    : { wait_id: wait.id, kind: wait.kind as Exclude<Wait['kind'], 'human' | 'card' | 'plugin'>, deadline: ('deadline' in wait ? wait.deadline : undefined)!, summary: waitPolicyForWait(wait).summary(wait) });
 }
 
 export { identicalWait, identicalTaskWait, identicalRequestWait, timerWaitEntry, processWaitEntry } from './run/wait-kinds.ts';

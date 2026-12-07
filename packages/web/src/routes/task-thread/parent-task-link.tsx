@@ -44,3 +44,26 @@ export function ParentTaskLink({ id }: { id: string }) {
     </div>
   )
 }
+
+/** Provenance line when a top-level task was launched via an operator-approved `start_task` card. */
+export function ProposedByLink({ id }: { id: string }) {
+  const proposer = useRun(id)
+  const label = proposer.data ? runTitle(proposer.data) : id.slice(0, 8)
+  return (
+    <p
+      data-slot="proposed-by-provenance"
+      className="min-w-0 text-xs leading-relaxed text-muted-foreground"
+    >
+      Proposed by task{' '}
+      <Link
+        to={`/tasks/${id}`}
+        data-slot="proposed-by-link"
+        title={`Proposed by task ${label}`}
+        className="inline-flex max-w-full min-w-0 items-center rounded-sm align-baseline font-medium text-link-foreground underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-hover:underline touch:min-h-tap"
+      >
+        <span className="truncate">{label}</span>
+      </Link>
+      , approved by operator
+    </p>
+  )
+}

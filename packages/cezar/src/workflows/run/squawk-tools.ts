@@ -64,7 +64,7 @@ export type ToolHost = {
   store: RunStore;
   registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, signal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
   registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<HumanWaitEntry>;
-  cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' };
+  cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
   handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): SquawkActionAnswer;
   registerPreviewServer(runId: string, request: PreviewServeRequest, signal?: AbortSignal): Promise<PreviewServeResult>;
@@ -91,7 +91,7 @@ export function squawkToolHandlers(runId: string, generation: string, host: Tool
       }
     },
     cancelWait: async ({ wait_id }) => {
-      let outcome: { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' };
+      let outcome: { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
       try { outcome = host.cancelWait(runId, wait_id, generation); }
       catch { return { cancelled: false, code: 'unavailable', message: waitErrorMessage('unavailable'), open_waits: listOpen() }; }
       if (outcome.cancelled) return { cancelled: true, wait_id, open_waits: listOpen() };

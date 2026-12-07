@@ -13,19 +13,24 @@ import { runCommitShaParamsSchema } from '@open-mercato/cezar-contract/repo';
 import { gitCommitSchema } from '@open-mercato/cezar-contract/repo-requests';
 import { ARCHIVED_RUNS_PAGE_DEFAULT } from '@open-mercato/cezar-contract/run-limits';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
-import { archiveSchema, continueSchema, openInSchema, queuedMessagePatchSchema } from '@open-mercato/cezar-contract/run-requests';
-import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import {
   archiveFinishedRequestSchema,
-  archivedRunsQuerySchema,
-  attachmentFileParamSchema,
-  createRunInputSchema,
+  archiveSchema,
+  continueSchema,
   deleteRunQuerySchema,
   markAllReadRequestSchema,
   messageInputSchema as messageSchema,
   notifyRunInputSchema,
-  patchRunInputSchema as patchRunSchema,
+  openInSchema,
   pinRunInputSchema,
+  queuedMessagePatchSchema,
+} from '@open-mercato/cezar-contract/run-requests';
+import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
+import {
+  archivedRunsQuerySchema,
+  attachmentFileParamSchema,
+  createRunInputSchema,
+  patchRunInputSchema as patchRunSchema,
   runSummariesQuerySchema,
 } from '@open-mercato/cezar-contract/runs';
 import {
@@ -42,7 +47,7 @@ import { loadConfig } from '../config.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
 import { resumeCommand } from '../core/runner-cli.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
-import { registeredRunnerId, resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
+import { resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isTaskActor, isTaskActorRouteAllowed } from '../core/task-actor-policy.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
@@ -78,18 +83,7 @@ import type {
   ResolveWorkspaceProfileFn,
   ServerCapabilitiesFn,
 } from './server-types.ts';
-import {
-  agentProfileRefusal,
-  clientRequestOf,
-  launchRun,
-  modelLockRefusal,
-  normalizeOperatorStartOptions,
-  notifyRefusal,
-  providerGateRefusal,
-  replayedRun,
-  resolveStartWorkflow,
-  startRunInput,
-} from './start-run-options.ts';
+import { notifyRefusal, startOperatorRun } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 import { holdTaskWait } from './task-wait.ts';
 import { startSupervisedTask } from './task-actor-spawn.ts';
@@ -318,29 +312,14 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
           return started.status === 200 ? c.json(started.run, 200) : c.json(started.run, 201);
         } catch (error) { return taskFailure(c, error); }
       }
-      const normalized = normalizeOperatorStartOptions(parsedBody);
-      if ('error' in normalized) return c.json({ error: normalized.error }, normalized.status);
-      const body = normalized.body;
-      const { id: projectId, root: repoRoot, manager, store } = project;
-      const clientRequest = clientRequestOf(body);
-      if (clientRequest) {
-        const replay = replayedRun(store.queries, clientRequest);
-        if (replay && 'error' in replay) return c.json({ error: replay.error }, replay.status);
-        if (replay) return c.json(replay.run, 200 as const);
-      }
-      const locked = modelLockRefusal(repoRoot, body, home);
-      if (locked) return c.json({ error: locked.error }, locked.status);
-      const resolved = await resolveStartWorkflow(repoRoot, body);
-      if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
-      const { workflow } = resolved;
-      const runner = body.runner === undefined ? (await loadConfig(repoRoot, home)).defaultRunner : registeredRunnerId(body.runner);
-      const blocked = await providerGateRefusal(providerActionError, workflow, runner, { repoRoot, picks: { [runner]: body.agentProfile } });
-      if (blocked) return c.json({ error: blocked.error }, blocked.status);
-      const badProfile = await agentProfileRefusal(resolveWorkspaceProfile, runner, body.agentProfile);
-      if (badProfile) return c.json({ error: badProfile.error }, badProfile.status);
-      const noWebhook = await notifyRefusal(body.notify, projectId, projectRegistryEntry, capabilities);
-      if (noWebhook) return c.json({ error: noWebhook.error }, noWebhook.status);
-      const started = launchRun(manager, workflow, startRunInput(body), clientRequest);
+      const started = await startOperatorRun(project, parsedBody, {
+        home,
+        defaultRunner: async (repoRoot, h) => (await loadConfig(repoRoot, h)).defaultRunner,
+        providerActionError,
+        resolveWorkspaceProfile,
+        projectRegistryEntry,
+        capabilities,
+      });
       if ('error' in started) return c.json({ error: started.error }, started.status);
       return c.json(started.run, started.status);
     })
@@ -582,7 +561,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ continued: true });
     })
-    .route('/', createCardRoutes())
+    .route('/', createCardRoutes({ providerActionError }))
 
     .post('/runs/:id/open-in-cli', async (c) => {
       const project = c.get('project');

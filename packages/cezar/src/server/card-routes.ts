@@ -12,7 +12,7 @@ import {
 } from '../core/task-actor-policy.ts';
 import { CardActionError } from '../workflows/run/card-controller.ts';
 import { taskFailure, UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
-import type { ProjectApiEnv } from './server-types.ts';
+import type { ProjectApiEnv, ProviderStatusBundle } from './server-types.ts';
 import { jsonZodValidator } from './validators.ts';
 
 function cardActionFailure(c: Context<ProjectApiEnv>, error: unknown) {
@@ -49,12 +49,20 @@ function authorizeCardRoute(
   return { project, actor };
 }
 
-export async function handleCardSubmit(c: Context<ProjectApiEnv>, body: SubmitCardRequest) {
+export interface CardRouteDeps {
+  providerActionError?: ProviderStatusBundle['providerActionError'] | undefined;
+}
+
+export async function handleCardSubmit(c: Context<ProjectApiEnv>, body: SubmitCardRequest, deps?: CardRouteDeps) {
   const id = c.req.param('id')!;
   const cardId = c.req.param('cardId')!;
   try {
     const { project, actor } = authorizeCardRoute(c, id, cardId, 'submit');
-    const result = await project.manager.submitCard(id, cardId, body.values, actor);
+    const providerActionError = deps?.providerActionError;
+    const checkProviders = providerActionError
+      ? (required: readonly string[]) => providerActionError(required, { repoRoot: project.root })
+      : undefined;
+    const result = await project.manager.submitCard(id, cardId, body.values, actor, checkProviders ? { checkProviders } : undefined);
     return c.json(result, 200);
   } catch (error) {
     return cardActionFailure(c, error);
@@ -73,10 +81,10 @@ export async function handleCardDismiss(c: Context<ProjectApiEnv>) {
   }
 }
 
-export function createCardRoutes() {
+export function createCardRoutes(deps?: CardRouteDeps) {
   return new Hono<ProjectApiEnv>()
     .post('/runs/:id/cards/:cardId/submit', jsonZodValidator(submitCardRequestSchema, { absent: {}, malformed: null }), (c) =>
-      handleCardSubmit(c, c.req.valid('json')))
+      handleCardSubmit(c, c.req.valid('json'), deps))
     .post('/runs/:id/cards/:cardId/dismiss', jsonZodValidator(dismissCardRequestSchema, { absent: {}, malformed: null }), (c) =>
       handleCardDismiss(c));
 }

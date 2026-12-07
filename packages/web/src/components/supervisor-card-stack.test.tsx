@@ -1,10 +1,12 @@
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+import { MemoryRouter } from 'react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
+import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
+import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
 import { SupervisorCardStack } from './supervisor-card-stack'
 
@@ -28,7 +30,7 @@ const card = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard =>
   ...over,
 })
 
-const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards'>, onAllResolved?: () => void) =>
+const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>, onAllResolved?: () => void) =>
   render(
     <QueryClientProvider client={createQueryClient()}>
       <SupervisorCardStack run={run} projectId="acme" onAllResolved={onAllResolved} />
@@ -129,5 +131,99 @@ describe('SupervisorCardStack', () => {
     expect(onAllResolved).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }))
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('renders server-projected cardUis declarative fields (all 5 types) without duplicating manual link pills', async () => {
+    const startId = '00000000-0000-4000-8000-000000000041'
+    const manualId = '00000000-0000-4000-8000-000000000042'
+    const cStart = card(startId, { kind: 'start_task', authority: 'operator', title: 'Launch triage', payload: { task: 'Audit logs' } })
+    const cManual = card(manualId, { title: 'Open dashboard', payload: { url: 'https://status.example.com', linkLabel: 'Dashboard' } })
+    const cardUis: Record<string, CardUiDescriptor> = {
+      [startId]: {
+        submitLabel: 'Launch',
+        fields: [
+          { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Audit logs', multiline: true, required: true },
+          { id: 'effort', type: 'single_select', label: 'Effort', header: 'Effort', options: [{ value: 'low', label: 'Low', description: 'Fast' }, { value: 'high', label: 'High' }], defaultValue: 'low', allowFreeText: true },
+          { id: 'tags', type: 'multi_select', label: 'Tags', allowFreeText: true, options: [{ value: 'ops', label: 'Ops' }, { value: 'sec', label: 'Sec' }], defaultValues: ['ops', 'alpha', 'beta'] },
+          { id: 'worktree', type: 'toggle', label: 'Isolated worktree', description: 'Separate branch', defaultValue: true },
+          { id: 'source', type: 'display', label: 'Source', value: 'Incident #9', href: 'https://example.com/inc/9' },
+        ],
+      },
+      [manualId]: {
+        submitLabel: 'Done',
+        fields: [{ id: 'link', type: 'display', label: 'Dashboard', value: 'https://status.example.com', href: 'https://status.example.com' }],
+      },
+    }
+    fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...cStart, phase: CARD_SUBMITTED }, resumed: false }))
+    const { container } = renderStack({ id: 'run-ui', status: RUN_STATUS.running, cards: [cStart, cManual], cardUis })
+
+    expect(screen.getByText('Fast')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Incident #9/ })).toBeTruthy()
+    expect(container.querySelectorAll('[data-card-id="00000000-0000-4000-8000-000000000042"] [data-slot="card-fields"]')).toHaveLength(0)
+
+    const [singleCustom, multiCustom] = screen.getAllByPlaceholderText('Custom value…') as [HTMLInputElement, HTMLInputElement]
+    // Typing text that temporarily matches preset "high" keeps the custom draft intact
+    fireEvent.change(singleCustom, { target: { value: 'high' } })
+    expect(singleCustom.value).toBe('high')
+    fireEvent.change(singleCustom, { target: { value: 'highlights' } })
+    expect(singleCustom.value).toBe('highlights')
+    fireEvent.click(screen.getByRole('button', { name: 'High' }))
+    expect(singleCustom.value).toBe('')
+    // Multi-select editing "alpha" -> "alpha2" preserves unrelated custom selection "beta"
+    expect(multiCustom.value).toBe('alpha')
+    fireEvent.change(multiCustom, { target: { value: 'alpha2' } })
+    expect(multiCustom.value).toBe('alpha2')
+    fireEvent.click(screen.getByRole('switch', { name: /Isolated worktree/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Launch: Launch triage' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { values: Record<string, unknown> }
+    expect(body.values).toMatchObject({ task: 'Audit logs', effort: 'high', tags: ['ops', 'beta', 'alpha2'], worktree: false })
+  })
+
+  it('syncs custom select input when a keyed server update changes an untouched card default', async () => {
+    const id = '00000000-0000-4000-8000-000000000051'
+    const c1 = card(id, { kind: 'custom', authority: 'operator', title: 'Updateable' })
+    const makeUi = (defaultValue: string): Record<string, CardUiDescriptor> => ({
+      [id]: {
+        submitLabel: 'Send',
+        fields: [{ id: 'mode', type: 'single_select', label: 'Mode', options: [{ value: 'low', label: 'Low' }], defaultValue, allowFreeText: true }],
+      },
+    })
+    fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...c1, phase: CARD_SUBMITTED }, resumed: false }))
+    const qc = createQueryClient()
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('alpha') }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect((screen.getByPlaceholderText('Custom value…') as HTMLInputElement).value).toBe('alpha')
+    rerender(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('beta') }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect((screen.getByPlaceholderText('Custom value…') as HTMLInputElement).value).toBe('beta')
+    fireEvent.click(screen.getByRole('button', { name: 'Send: Updateable' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ values: { mode: 'beta' } })
+  })
+
+  it('renders ProposedByLink provenance with link to proposing task', async () => {
+    const proposerId = '00000000-0000-4000-8000-000000000099'
+    fetchMock.mockResolvedValue(jsonResponse({ id: proposerId, title: 'Release coordinator', status: RUN_STATUS.done, workflow: 'quick-task', task: 't', createdAt: '2025-12-06T10:00:00.000Z', tokensUsed: 0, steps: [] }))
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <ProposedByLink id={proposerId} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const link = await screen.findByRole('link', { name: 'Release coordinator' })
+    expect(link.getAttribute('href')).toBe(`/tasks/${proposerId}`)
+    expect(screen.getByText(/approved by operator/)).toBeTruthy()
   })
 })

@@ -12,6 +12,7 @@ import type { PastedContent } from './run/types.ts';
 import { hasRegisteredRunProcess } from '../core/process-usage.ts';
 
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { hasBlockingOpenCard } from '@open-mercato/cezar-contract/cards';
 import { parseEffort } from '@open-mercato/cezar-contract/effort';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { savedRunnerId } from '../core/runner-registry.ts';
@@ -328,7 +329,22 @@ export class ContinuationChecks {
 
   private questionRefusal(run: RunRecord, pending: boolean): ContinuationRefusal | undefined {
     return this.waitingProcessRefusal(run) || workerRefusal(run) || this.rootFinishRefusal(run) ||
+      this.blockingCardRefusal(run) ||
       answerRefusal(run, this.opts, this.defer, this.conversation, pending);
+  }
+
+  private blockingCardRefusal(run: RunRecord): ContinuationRefusal | undefined {
+    if (!hasBlockingOpenCard(run) || this.opts.waitWake) return undefined;
+    // Bare Operator Continue, automated supervisor routed answers (`answerInputId`), and
+    // worker/conversation resumes stay refused while blocking cards are open; explicit human
+    // messages or operator question answers may reopen a closed session without cancelling the
+    // open `kind: 'card'` barrier wait.
+    if (this.opts.answerInputId) return { ok: false, error: 'pending blocking card' };
+    const answers = this.defer ? [run.continuationMessage, ...(run.queuedMessages ?? [])] : [this.opts];
+    const hasHumanInput = !this.conversation
+      && (!this.defer || run.continuationMessage?.origin === 'human')
+      && answers.some(answer => answer?.text?.trim() || answer?.images?.length);
+    if (!hasHumanInput) return { ok: false, error: 'pending blocking card' };
   }
 
   private waitingProcessRefusal(run: RunRecord): ContinuationRefusal | undefined {

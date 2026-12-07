@@ -28,6 +28,10 @@ export function activityWait(run: RunRecord, findMessage: (id: string) => Conver
   switch (waitingOn?.kind) {
     case undefined: return undefined;
     case 'human': return humanWait(run);
+    case 'card': {
+      const entries = openOf(run, 'card');
+      return { kind: 'card', since: earliest(entries.map((entry) => entry.registeredAt))!, detail: { count: waitingOn.count } };
+    }
     case 'usage-limit': return { kind: 'usage-limit', detail: { resumeAt: waitingOn.at } };
     case 'workers': return workersWait(
       [...openOf(run, 'task').filter((wait) => wait.relation === 'supervised'), ...openOf(run, 'request')],

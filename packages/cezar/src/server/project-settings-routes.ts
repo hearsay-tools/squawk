@@ -46,6 +46,7 @@ import { agentProfileRefusal } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 import { deleteSavedWorkflow } from './workflow-files.ts';
 import { currentRecord, type RunWrite } from './workspace-run-feed.ts';
+import { withCardUis } from './runs-routes-helpers.ts';
 
 export interface SkillsRouteDeps {
   home: Home;
@@ -294,7 +295,7 @@ export function createSseRoutes() {
           const controller = new AbortController();
           const stop = () => controller.abort();
           const onRun = (write: RunWrite) => {
-            if (write.run.id === id) void stream.writeSSE({ event: 'run', data: JSON.stringify(currentRecord(store, write)) });
+            if (write.run.id === id) void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write))) });
           };
           const unsubscribe = store.lifecycle.subscribe({ 'run.created': onRun, 'run.updated': onRun });
           stream.onAbort(() => { stop(); unsubscribe(); });
@@ -309,7 +310,7 @@ export function createSseRoutes() {
             reset: () => { stop(); void stream.close(); },
           }, controller.signal, Infinity);
           const run = store.getRun(id);
-          if (run) await stream.writeSSE({ event: 'run', data: JSON.stringify(run) });
+          if (run) await stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(run)) });
           try {
             while (!stream.aborted && !controller.signal.aborted) {
               await stream.writeSSE({ event: 'ping', data: '' });
@@ -327,7 +328,7 @@ export function createSseRoutes() {
     .get('/events', (c) => {
       const { store } = c.get('project');
       return streamSSENoBuffer(c, async (stream) => {
-        const onRun = (write: RunWrite) => void stream.writeSSE({ event: 'run', data: JSON.stringify(currentRecord(store, write)) });
+        const onRun = (write: RunWrite) => void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write))) });
         const onDeleted = ({ runId: id }: { runId: string }) =>
           void stream.writeSSE({
             event: 'run-deleted',

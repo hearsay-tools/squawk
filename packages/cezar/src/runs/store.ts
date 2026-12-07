@@ -412,6 +412,10 @@ export class RunStore {
      *  a crash before a later write must still let reconciliation find the receipt's task. */
     automation?: RunRecord['automation'];
     automationTrigger?: RunRecord['automationTrigger'];
+    /** Provenance when launched by an operator-approved `start_task` supervisor card. */
+    proposedByRunId?: string | undefined;
+    titleSummary?: string | undefined;
+    titleOrigin?: RunRecord['titleOrigin'];
     steps: Array<Pick<StepState, 'id' | 'name' | 'kind' | 'pluginKind' | 'skillPath'>>;
   }): RunRecord {
     if (this.openFailure) throw this.openFailure;
@@ -435,6 +439,8 @@ export class RunStore {
       // when a queued run is revived after a restart (#367), so redacting it
       // would corrupt the revived run.
       title: this.redaction.redactText(input.title),
+      ...(input.titleSummary !== undefined ? { titleSummary: this.redaction.redactText(input.titleSummary) } : {}),
+      ...(input.titleOrigin !== undefined ? { titleOrigin: input.titleOrigin } : {}),
       workflow: input.workflow,
       task: input.task,
       model: input.model,
@@ -454,6 +460,7 @@ export class RunStore {
       ...(input.clientRequestId === undefined ? {} : { clientRequestId: input.clientRequestId, clientRequestHash: input.clientRequestHash }),
       ...(input.automation ? { automation: input.automation } : {}),
       ...(input.automationTrigger ? { automationTrigger: input.automationTrigger } : {}),
+      ...(input.proposedByRunId !== undefined ? { proposedByRunId: input.proposedByRunId } : {}),
       status: 'queued',
       createdAt: new Date().toISOString(),
       tokensUsed: 0,

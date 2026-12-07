@@ -1,5 +1,7 @@
 import { atTaskHead } from './launch-read-resolver.ts';
+import type { CardStartTaskInput, CardStartTaskResult, CardSubmitOptions } from '../../core/card-kind-registry.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
+import { clientRequestHash } from '../../runs/client-request.ts';
 import { extractTaskRefs, refineTaskRefs } from '../../runs/task-refs.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunPatchInput } from '../../runs/ports.ts';
@@ -91,12 +93,47 @@ export class RunStart {
       // Fire-and-forget LLM naming (task auto-naming spec): the heuristic title
       // above shows instantly; the namer's short title replaces it when (and if)
       // the model answers. Never awaited, never fails the run.
-      void this.turnBookkeeper.autoNameRun(run.id, skillHint, atTaskHead.task(input));
+      if (!input.title?.trim()) void this.turnBookkeeper.autoNameRun(run.id, skillHint, atTaskHead.task(input));
     } finally {
       this.line.enqueueJob(run.id, atTaskHead.queuedPayload(workflow, effectiveInput));
       void this.line.pump();
     }
     return run;
+  }
+
+  /** Launch a top-level task from an operator-approved `start_task` supervisor card. */
+  async createTaskFromCard(input: CardStartTaskInput, opts?: CardSubmitOptions): Promise<CardStartTaskResult> {
+    const { workflow, startInput, requiredProviders } = await atTaskHead.resolveCardTaskStart(this.context.repoRoot, this.context.home, input);
+    if (opts?.checkProviders) {
+      const blocked = await opts.checkProviders(requiredProviders);
+      if (blocked) throw new Error(blocked);
+    }
+    const proposingRun = this.context.store.getRun(input.proposedByRunId);
+    const activeClaim = proposingRun?.cards?.find(
+      (card) => card.phase === 'submitting' && card.submitToken === input.clientRequestId,
+    );
+    if (!activeClaim || (activeClaim.blocking && (proposingRun?.stopping || proposingRun?.status === 'cancelled'))) {
+      throw new Error('Card submission was cancelled before task creation.');
+    }
+    const hash = clientRequestHash({
+      task: startInput.task,
+      workflow: workflow.name,
+      runner: startInput.runner,
+      model: startInput.model,
+      effort: startInput.effort,
+      worktree: startInput.worktree,
+      autonomous: startInput.autonomous,
+    });
+    const outcome = this.startRunIdempotent(workflow, startInput, { id: input.clientRequestId, hash });
+    if ('conflict' in outcome) {
+      throw new Error('Client request conflict for start_task submission.');
+    }
+    return {
+      taskId: outcome.run.id,
+      title: outcome.run.title,
+      workflow: outcome.run.workflow,
+      created: outcome.created,
+    };
   }
 
   /** Accept only the store's already-durable owned creation, never caller-supplied paths/workflows. */

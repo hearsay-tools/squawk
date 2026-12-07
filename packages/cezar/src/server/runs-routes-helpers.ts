@@ -1,10 +1,12 @@
 import type { Context, Next } from 'hono';
 import type { ApiRun, RunSummary, TaskRemoveResult } from '@open-mercato/cezar-contract';
+import { cardUiDescriptorSchema, isOpenCardPhase, type CardUiDescriptor } from '@open-mercato/cezar-contract/cards';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { loadConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { profileEnv } from '../core/agent-profiles.ts';
+import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import { currentUsage } from '../core/process-usage.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -66,16 +68,43 @@ export function withLiveUsage(summary: RunSummary): RunSummary {
   return usage ? { ...summary, usage } : summary;
 }
 
+export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor> | undefined {
+  if (!run.cards?.length || !cardKindsSealed()) return undefined;
+  const cardUis: Record<string, CardUiDescriptor> = {};
+  for (const card of run.cards) {
+    if (!isOpenCardPhase(card.phase)) continue;
+    const def = cardKind(card.kind);
+    if (!def) continue;
+    const parsedInput = def.inputSchema.safeParse(card.payload);
+    if (!parsedInput.success) continue;
+    try {
+      const ui = def.describeUi(parsedInput.data, { run, card });
+      const validated = cardUiDescriptorSchema.safeParse(ui);
+      if (validated.success) cardUis[card.id] = validated.data;
+    } catch {
+      // Omit broken descriptor so one bad card never breaks run projection.
+    }
+  }
+  return Object.keys(cardUis).length > 0 ? cardUis : undefined;
+}
+
+export function withCardUis(run: RunRecord): RunRecord & { cardUis?: Record<string, CardUiDescriptor> } {
+  const cardUis = projectCardUis(run);
+  return cardUis ? { ...run, cardUis } : run;
+}
+
 export function withUsage(run: RunRecord, finishBlocked?: string | null): ApiRun {
   const usage = currentUsage(run.id);
   const { sessionId, backend } = latestSession(run);
   const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
+  const cardUis = projectCardUis(run);
   return {
     ...run,
     ...(usage ? { usage } : {}),
     ...(command ? { cliResumeCommand: command } : {}),
     ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
     ...(finishBlocked !== undefined ? { finishBlocked } : {}),
+    ...(cardUis ? { cardUis } : {}),
   };
 }
 

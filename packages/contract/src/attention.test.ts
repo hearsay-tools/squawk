@@ -629,4 +629,14 @@ describe('plugin wait attention', () => {
     const input = run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ phase: WAIT_PHASE.resolved, result: { complete: true } })] });
     expect(deriveAttention(input).rung).toBe('waiting-for-capacity');
   });
+
+  it('keeps needs-you for an open blocking card while running beside an unshown human wait', () => {
+    const human = humanWait(false);
+    const openCard = {
+      id: '00000000-0000-4000-8000-000000000102', kind: WAIT_KIND.card, source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open,
+      via: WAIT_VIA.squawk_action, turnId: 't1', registeredAt: human.registeredAt, cardIds: ['00000000-0000-4000-8000-000000000103'],
+    };
+    expect(deriveAttention(run({ status: RUN_STATUS.running, waits: [human, openCard] })).rung).toBe('needs-you');
+    expect(deriveAttention(run({ status: RUN_STATUS.running, waits: [human], openCards: [{ id: '00000000-0000-4000-8000-000000000104', kind: 'manual', authority: 'operator', blocking: false, notify: 'never', phase: WAIT_PHASE.open, title: 'FYI' }] })).rung).toBe('running');
+  });
 });

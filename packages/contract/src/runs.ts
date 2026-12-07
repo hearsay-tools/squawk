@@ -19,6 +19,7 @@ import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.
 import { handoffRecordsSchema } from './handoff.ts';
 import {
   cardPullRequestIdentitySchema,
+  cardUiDescriptorSchema,
   isOpenCardPhase,
   supervisorCardSchema,
   supervisorCardSummarySchema,
@@ -235,6 +236,8 @@ export const runRecordSchema = z.object({
   delegation: delegationStateSchema.optional(),
   /** The task that supervises this one; absent means the human operator supervises it (E5). */
   supervisorRunId: z.uuid().optional(),
+  /** Provenance when this task was proposed by another task's `start_task` card and approved by the operator. */
+  proposedByRunId: z.uuid().optional(),
   /** Durable non-human input, kept separate from human prompt/answer queues. */
   agentInputs: z.array(agentInputSchema).optional(),
   /** Open and recently resolved waits (spec 2026-10-17-unified-waits): CI, timers and the user. */
@@ -466,6 +469,8 @@ export const apiRunSchema = runRecordSchema.extend({
   cliResumeCommand: z.string().optional(),
   /** Protocol-only runners cannot hand their session to an interactive terminal. */
   cliHandoff: z.literal(false).optional(),
+  /** Server-described UI descriptors for open/submitting cards, keyed by card id. Never persisted. */
+  cardUis: z.record(z.uuid(), cardUiDescriptorSchema).optional(),
   usage: processUsageSchema.optional(),
 });
 export type ApiRun = z.infer<typeof apiRunSchema>;
@@ -513,6 +518,8 @@ export const runSummarySchema = z.object({
   delegation: runDelegationSummarySchema.optional(),
   /** The task that supervises this one; absent means the human operator supervises it (E5). */
   supervisorRunId: z.uuid().optional(),
+  /** Provenance when this task was proposed by another task's `start_task` card and approved by the operator. */
+  proposedByRunId: z.uuid().optional(),
   createdAt: z.string(),
   finishedAt: z.string().optional(),
   /** With `status`/`finishedAt`/`archived`, the four inputs `isUnread` reads — what lets the
@@ -624,7 +631,7 @@ export type RunIndexEntry = z.infer<typeof runIndexEntrySchema>;
 
 /** Keys a summary copies verbatim from the record when the record has them. */
 const SUMMARY_OPTIONAL_KEYS = [
-  'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'finishedAt', 'seenAt',
+  'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
   'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'notify', 'diffStat', 'inputTokens',
@@ -806,117 +813,6 @@ export type RunsSearchResponse = z.infer<typeof runsSearchResponseSchema>;
 /** `POST /runs` (201) — the stored record, before any process usage sample exists. */
 export const createRunResponseSchema = runRecordSchema;
 export type CreateRunResponse = z.infer<typeof createRunResponseSchema>;
-
-/** `POST /runs/:id/cancel` — genuinely a boolean: an already-settled run answers 200 + `false`. */
-export const cancelResponseSchema = z.object({ cancelled: z.boolean() });
-export type CancelResponse = z.infer<typeof cancelResponseSchema>;
-
-/**
- * `DELETE /runs/:id/auto-resume` (spec 2026-08-03-auto-resume-after-usage-limit) — the per-task
- * off switch for a pending usage-limit resume, next to the workspace-wide setting.
- *
- * `z.literal(true)`, not a boolean, and that IS the shape: the route is idempotent, so a run with
- * nothing pending answers 200 as well — "this task will not resume itself" is equally true either
- * way. Only an unknown run refuses, with 404.
- */
-export const cancelAutoResumeResponseSchema = z.object({ cancelled: z.literal(true) });
-export type CancelAutoResumeResponse = z.infer<typeof cancelAutoResumeResponseSchema>;
-
-/** Which finished runs a sweep takes: unpinned (the sidebar's Finished group), pinned (the pinned
- *  rows that have ended), or both when absent. Scheduled runs and owned workers are never swept. */
-export const archiveFinishedScopeSchema = z.enum(['unpinned', 'pinned']);
-export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
-
-/** `POST /runs/archive-finished` body — optional, an absent body sweeps both scopes. `automation`
- *  narrows the sweep to tasks an automation launched (`true`) or to every other task (`false`):
- *  the sidebar's Automations and Active tabs (hearsay-tools/cezarion#1332). Absent takes both. */
-export const archiveFinishedRequestSchema = z.object({
-  scope: archiveFinishedScopeSchema.optional(),
-  automation: z.boolean().optional(),
-});
-export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
-
-/** `POST /runs/archive-finished` — `archived` counts every record flipped (owned workers
- *  included), `ids` the top-level runs the sweep picked, `pinnedIds` the subset that carried a
- *  pin before archiving dropped it (so an Undo can restore it). */
-export const archiveFinishedResponseSchema = z.object({
-  archived: z.number(),
-  ids: z.array(z.string()),
-  pinnedIds: z.array(z.string()),
-});
-export type ArchiveFinishedResponse = z.infer<typeof archiveFinishedResponseSchema>;
-
-/** `POST /runs/read-all` — how many unread finished runs the sweep marked read. */
-/** `POST /runs/read-all` body — optional, an absent body stamps every origin. `automation` narrows
- *  the sweep the same way `archiveFinishedRequestSchema` does: the Tasks pages' origin filter
- *  (hearsay-tools/cezarion#1616). */
-export const markAllReadRequestSchema = z.object({ automation: z.boolean().optional() });
-export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
-
-export const markAllReadResponseSchema = z.object({ read: z.number() });
-export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
-
-export { deleteRunQuerySchema, type DeleteRunQuery, taskRemoveResultSchema, type TaskRemoveResult, deleteRunResponseSchema, type DeleteRunResponse } from './run-requests.ts';
-
-/** `POST /runs/:id/finish` — "no open session" is a 409. */
-export const finishResponseSchema = z.object({ finished: z.literal(true) });
-export type FinishResponse = z.infer<typeof finishResponseSchema>;
-
-/** `POST /runs/:id/continue` — a refusal to reopen is a 409 carrying the engine's reason. */
-export const continueResponseSchema = z.object({ continued: z.literal(true) });
-export type ContinueResponse = z.infer<typeof continueResponseSchema>;
-
-/**
- * `POST /runs/:id/pr` (201, spec 009) — the draft PR's URL; `dryRun` marks the CEZ_DRY_RUN fake
- * (no push, no gh). Failure is a 409 whose `ApiError` carries the `manual` merge command instead.
- *
- * `dryRun` is REQUIRED: `createDraftPr`'s success outcome always sets it (`forge/types.ts`), so
- * the key is always on the wire. The hand-written DTO had it optional.
- */
-export const createPrResponseSchema = z.object({
-  url: z.string(),
-  dryRun: z.boolean(),
-});
-export type CreatePrResponse = z.infer<typeof createPrResponseSchema>;
-
-/**
- * `POST /runs/:id/messages` — one of three shapes (#472), by how far the run has got:
- * `delivered` (a live session took it), `queued` (still waiting for a slot, so it was stacked
- * onto the prompt and the stored entry rides along), `deferred` (mid-spawn, so it was buffered
- * and arrives as an ordinary follow-up turn once the session opens). Anything else is a 409.
- *
- * A union, not one object of optional flags: exactly one of the three keys is ever present, and
- * the flattened DTO shape admitted `{}`. Pre-#472 clients only ever saw `delivered`.
- */
-export const messageResponseSchema = z.union([
-  z.object({ delivered: z.literal(true) }),
-  z.object({ queued: z.literal(true), message: queuedMessageSchema }),
-  z.object({ deferred: z.literal(true) }),
-]);
-export type MessageResponse = z.infer<typeof messageResponseSchema>;
-
-/** `PATCH /runs/:id/queued-messages/:msgId` (#472) — the replaced entry. */
-export const editQueuedMessageResponseSchema = z.object({ message: queuedMessageSchema });
-export type EditQueuedMessageResponse = z.infer<typeof editQueuedMessageResponseSchema>;
-
-/** `DELETE /runs/:id/queued-messages/:msgId` (#472) — `409 run already started` otherwise. */
-export const removeQueuedMessageResponseSchema = z.object({ removed: z.literal(true) });
-export type RemoveQueuedMessageResponse = z.infer<typeof removeQueuedMessageResponseSchema>;
-
-/**
- * `POST /runs/:id/open-in-cli` — a terminal was spawned with `command` running in it. With no
- * terminal emulator the server answers 409 and the `ApiError` carries the full `cd … && <command>`
- * for the clipboard fallback.
- */
-export const openInCliResponseSchema = z.object({
-  opened: z.literal(true),
-  command: z.string(),
-});
-export type OpenInCliResponse = z.infer<typeof openInCliResponseSchema>;
-
-/** `POST /runs/:id/remove-worktree` — per-row delete in the worktrees panel (#483). */
-export const removeWorktreeResponseSchema = z.object({ removed: z.literal(true) });
-export type RemoveWorktreeResponse = z.infer<typeof removeWorktreeResponseSchema>;
 
 export * from './run-git.ts';
 
