@@ -766,3 +766,26 @@ describe('sectionTasksPath / parseSectionParam', () => {
     expect(sectionTasksPath('Finished', 'active', false)).toBe('/?section=finished')
   })
 })
+
+describe('Needs you 5-tier ordering with pins', () => {
+  const openPhase = 'open' as const
+  const card = (id: string, authority: 'operator' | 'supervisor', blocking = false) => ({
+    id, kind: authority === 'operator' ? 'start_task' : 'manual', authority, blocking, notify: 'while-open' as const, phase: openPhase, title: id,
+  })
+
+  it('orders pinned before unpinned and applies the 5 Needs you tiers inside each partition', () => {
+    const t = (m: number) => new Date(1_700_000_000_000 + m * 60_000).toISOString()
+    const runs: RunSummary[] = [
+      { ...run({ id: 'sup-new', status: RUN_STATUS.running, createdAt: t(50) }), openCards: [card('00000000-0000-4000-8000-000000000001', 'supervisor')] },
+      { ...run({ id: 'op-old', status: RUN_STATUS.done, createdAt: t(10) }), openCards: [card('00000000-0000-4000-8000-000000000002', 'operator')] },
+      run({ id: 'review', status: RUN_STATUS.review, createdAt: t(20) }),
+      { ...run({ id: 'blocking', status: RUN_STATUS.running, createdAt: t(15) }), openCards: [card('00000000-0000-4000-8000-000000000003', 'supervisor', true)] },
+      run({ id: 'perm', status: RUN_STATUS.running, hasPendingPermission: true, createdAt: t(5) }),
+      { ...run({ id: 'pin-sup', status: RUN_STATUS.done, pinned: true, createdAt: t(40) }), openCards: [card('00000000-0000-4000-8000-000000000004', 'supervisor')] },
+      run({ id: 'pin-perm', status: RUN_STATUS.waiting, hasPendingPermission: true, pinned: true, createdAt: t(1) }),
+      { ...run({ id: 'pin-op', status: RUN_STATUS.done, pinned: true, createdAt: t(2) }), openCards: [card('00000000-0000-4000-8000-000000000005', 'operator')] },
+    ]
+    const needsYouRows = rowsOf(groupRuns(runs, 'active'), 0).map((row) => row.run.id)
+    expect(needsYouRows).toEqual(['pin-perm', 'pin-op', 'pin-sup', 'perm', 'blocking', 'review', 'op-old', 'sup-new'])
+  })
+})

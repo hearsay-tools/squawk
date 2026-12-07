@@ -1,0 +1,171 @@
+import {
+  cardFieldSchema,
+  isOpenCardPhase,
+  type CardField,
+  type CardResumeRefusal,
+  type SupervisorCard,
+} from '@open-mercato/cezar-api-client/contract/cards'
+import type { RunStatus } from '@open-mercato/cezar-api-client'
+import { ApiError, formatApiError } from '@/api/client'
+import { isHttpUrl } from '@/lib/utils'
+
+/**
+ * Pure presentation and policy helpers for the shared Supervisor Cards stack
+ * (`.ai/specs/2026-12-06-supervisor-cards.md` §5 and Recorded Decision D1).
+ */
+
+export interface GroupedSupervisorCards {
+  blocking: SupervisorCard[]
+  operator: SupervisorCard[]
+  supervisor: SupervisorCard[]
+}
+
+const SETTLED_CONTINUABLE_STATUSES: ReadonlySet<RunStatus> = new Set(['done', 'review', 'failed'])
+
+/** Open or submitting cards partitioned into the three spec display tiers in creation order. */
+export function groupOpenCards(cards: readonly SupervisorCard[] | undefined): GroupedSupervisorCards {
+  const grouped: GroupedSupervisorCards = { blocking: [], operator: [], supervisor: [] }
+  for (const card of cards ?? []) {
+    if (!isOpenCardPhase(card.phase)) continue
+    if (card.blocking) grouped.blocking.push(card)
+    else if (card.authority === 'operator') grouped.operator.push(card)
+    else grouped.supervisor.push(card)
+  }
+  return grouped
+}
+
+/** True when submitting `card` can invoke `Continue` on a settled task (Decision D1). */
+export function cardWillContinueOnSubmit(
+  card: Pick<SupervisorCard, 'notify'>,
+  runStatus: RunStatus,
+): boolean {
+  return card.notify === 'always' && SETTLED_CONTINUABLE_STATUSES.has(runStatus)
+}
+
+const KIND_SUBMIT_LABEL: Record<string, string> = {
+  manual: 'Done',
+  start_task: 'Start',
+  merge_pr: 'Merge',
+  question: 'Answer',
+}
+
+/** Submit button label enforcing Decision D1 (`<Verb> & continue` whenever submit can resume). */
+export function submitButtonLabel(
+  card: Pick<SupervisorCard, 'kind' | 'notify'>,
+  runStatus: RunStatus,
+): string {
+  const base = KIND_SUBMIT_LABEL[card.kind] ?? 'Submit'
+  return cardWillContinueOnSubmit(card, runStatus) ? `${base} & continue` : base
+}
+
+/** In-flight label shown while a card submission is running. */
+export function submittingButtonLabel(
+  card: Pick<SupervisorCard, 'notify'>,
+  runStatus: RunStatus,
+): string {
+  return cardWillContinueOnSubmit(card, runStatus) ? 'Continuing…' : 'Submitting…'
+}
+
+/** Header copy when more than one blocking card is open in the barrier (§5). */
+export function barrierCounterLabel(blockingCount: number): string | undefined {
+  if (blockingCount <= 1) return undefined
+  return `${blockingCount} required items · task resumes when all ${blockingCount} are done`
+}
+
+/** Compact label for the static task-list card badge. */
+export function cardBadgeLabel(count: number): string {
+  return count === 1 ? '1 action' : `${count} actions`
+}
+
+/** Safe HTTP(S) link pill extracted from a card payload (`payload.url` + optional `payload.linkLabel`). */
+export function cardLinkPill(card: Pick<SupervisorCard, 'payload'>): { href: string; label: string } | undefined {
+  const rawUrl = card.payload.url
+  if (typeof rawUrl !== 'string' || !isHttpUrl(rawUrl)) return undefined
+  const rawLabel = card.payload.linkLabel
+  if (typeof rawLabel === 'string' && rawLabel.trim().length > 0) {
+    return { href: rawUrl, label: rawLabel.trim() }
+  }
+  try {
+    const parsed = new URL(rawUrl)
+    const path = parsed.pathname.replace(/\/+$/, '')
+    const shortPath = path.length > 28 ? `${path.slice(0, 27)}…` : path
+    return { href: rawUrl, label: shortPath ? `${parsed.host}${shortPath}` : parsed.host }
+  } catch {
+    return { href: rawUrl, label: 'Open link' }
+  }
+}
+
+/** Declarative `CardField[]` carried on a card payload when a kind provides editable fields (§5). */
+export function cardFieldsOf(card: Pick<SupervisorCard, 'payload'>): CardField[] {
+  const raw = card.payload.fields
+  if (!Array.isArray(raw)) return []
+  const fields: CardField[] = []
+  for (const entry of raw) {
+    const parsed = cardFieldSchema.safeParse(entry)
+    if (parsed.success) fields.push(parsed.data)
+  }
+  return fields
+}
+
+/** Seed initial form state from declarative `CardField[]` defaults. */
+export function initialCardValues(fields: readonly CardField[]): Record<string, unknown> {
+  const values: Record<string, unknown> = {}
+  for (const field of fields) {
+    if (field.type === 'text') values[field.id] = field.defaultValue ?? ''
+    else if (field.type === 'single_select') values[field.id] = field.defaultValue ?? ''
+    else if (field.type === 'multi_select') values[field.id] = [...(field.defaultValues ?? [])]
+    else if (field.type === 'toggle') values[field.id] = field.defaultValue ?? false
+  }
+  return values
+}
+
+/** True when all required text fields contain non-empty input. */
+export function hasMissingRequiredField(
+  fields: readonly CardField[],
+  values: Readonly<Record<string, unknown>>,
+): boolean {
+  return fields.some((field) => {
+    if (field.type !== 'text' || !field.required) return false
+    const value = values[field.id]
+    return typeof value !== 'string' || value.trim().length === 0
+  })
+}
+
+/** Human-readable explanation when a card submit succeeds without resuming a settled task. */
+export function describeResumeRefusal(refusal: CardResumeRefusal, cardTitle: string): string {
+  switch (refusal) {
+    case 'no_session':
+      return `"${cardTitle}" was recorded, but the task could not resume because it has no resumable agent session. Continue manually or start a new task.`
+    case 'cancelled':
+      return `"${cardTitle}" was recorded. Cancelled tasks are not resumed automatically; continue the task manually if you want it to run again.`
+    case 'unavailable':
+      return `"${cardTitle}" was recorded, but resuming the task is currently unavailable. Check the task status and continue manually when ready.`
+  }
+}
+
+/** Actionable error text for failed card submit/dismiss requests (never discards operator input). */
+export function describeCardActionError(error: unknown, action: 'submit' | 'dismiss'): string {
+  if (error instanceof ApiError) {
+    if (error.status === 0) {
+      return 'Cannot reach the Squawk server. Your input is kept; check your connection and try again.'
+    }
+    if (error.status === 409) {
+      if (error.code === 'card_already_submitting') {
+        return 'This item is already being submitted. Wait for it to finish or refresh the task.'
+      }
+      if (error.code === 'card_already_submitted' || error.code === 'card_not_open') {
+        return 'This item was already updated elsewhere. Refreshing the list now.'
+      }
+      if (error.code === 'blocking_card_cannot_dismiss') {
+        return 'Required items cannot be dismissed. Complete the action to unblock the task.'
+      }
+      return `${formatApiError(error)} Check the task status and try again.`
+    }
+    if (error.status === 403) {
+      return `${formatApiError(error)} Only an operator can complete this action.`
+    }
+    return `${formatApiError(error)} Your input is kept; try again.`
+  }
+  const verb = action === 'dismiss' ? 'dismiss' : 'submit'
+  return `Could not ${verb} this item: ${formatApiError(error)}. Your input is kept; try again.`
+}

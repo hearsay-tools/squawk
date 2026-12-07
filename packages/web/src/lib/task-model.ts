@@ -7,6 +7,7 @@ import type {
   RunSummary,
   RunnersResponse,
 } from '@open-mercato/cezar-api-client'
+import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { runnerDisplayName } from '@/api/runners'
@@ -71,6 +72,10 @@ export interface TaskRowModel {
   attention: Attention
   status: StatusPresentation
   urgent: boolean
+  /** Open or submitting supervisor cards attached to the run (0 when none). */
+  openCardCount: number
+  /** Title of the lead open supervisor card for static badge tooltips. */
+  firstOpenCardTitle?: string | undefined
   scheduled?: { label: string; title: string } | undefined
   pinned: boolean
   queuePosition: number | null
@@ -196,6 +201,10 @@ export function projectRunToTaskModel({
   const scheduled = scheduledResume(run, now === undefined ? undefined : new Date(now))
   const usage = formatUsageSummary(run, run.usage, { showTokens, showCost })
   const automationId = run.automationId
+  const openCards = run.archived ? [] : openCardsOf(run)
+  const leadCard = openCards.find((card) => card.blocking)
+    ?? openCards.find((card) => card.authority === 'operator')
+    ?? openCards[0]
   return {
     key: run.id,
     runId: run.id,
@@ -209,6 +218,8 @@ export function projectRunToTaskModel({
     attention,
     status,
     urgent: needsYou(run),
+    openCardCount: openCards.length,
+    firstOpenCardTitle: leadCard?.title,
     scheduled,
     pinned: Boolean(run.pinned),
     queuePosition,

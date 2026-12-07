@@ -10,6 +10,7 @@ import {
   groupRuns,
   isOwnedWorker,
   listCounts,
+  needsYouTier,
   queuePositions,
   statusWeight,
   type BucketLabel,
@@ -171,20 +172,22 @@ function scopedQueuePositions(
 }
 
 function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readonly T[]): T[] {
-  // 10 weights (0..8 + fallback 9) × 2 pin partitions (0..9 pinned, 10..19 unpinned).
-  const buckets: T[][] = Array.from({ length: 20 }, () => [])
+  // 5 needs-you tiers (0..4) + 10 non-needs-you status weights (5..14) = 15 ranks × 2 pin partitions.
+  const RANKS = 15
+  const buckets: T[][] = Array.from({ length: RANKS * 2 }, () => [])
   for (const task of filtered) {
-    const weight = statusWeight(task.run)
-    buckets[(task.run.pinned ? 0 : 10) + weight]!.push(task)
+    const tier = needsYouTier(task.run)
+    const rank = tier !== null ? tier : 5 + statusWeight(task.run)
+    buckets[(task.run.pinned ? 0 : RANKS) + rank]!.push(task)
   }
   const out: T[] = []
   for (let i = 0; i < buckets.length; i += 1) {
     const bucket = buckets[i]!
     if (bucket.length === 0) continue
-    const weight = i % 10
-    if ((weight === 3 || weight === 4) && bucket.length > 1) {
-      // Scheduled holds sort by autoResumeAt and queued runs sort FIFO; stable sort keeps
-      // equal-timestamp ties in the exact same order as `compareRuns`.
+    const rank = i % RANKS
+    if ((rank === 8 || rank === 9) && bucket.length > 1) {
+      // Scheduled holds (rank 8) sort by autoResumeAt and queued runs (rank 9) sort FIFO;
+      // stable sort keeps equal-timestamp ties in the exact same order as `compareRuns`.
       bucket.sort((a, b) => compareRuns(a.run, b.run, 'active'))
     }
     for (const item of bucket) out.push(item)

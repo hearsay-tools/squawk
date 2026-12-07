@@ -31,6 +31,7 @@ import { hostRunDetailKey, queryKeys, workspaceQueryKeys } from './query-keys'
 import {
   ApiError,
   continueRun,
+  dismissRunCard,
   editQueuedMessage,
   formatApiError,
   getArchivedRuns,
@@ -58,6 +59,7 @@ import {
   searchRuns,
   sendMessage,
   setRunRead,
+  submitRunCard,
   type ContinueOptions,
 } from './client'
 
@@ -526,5 +528,58 @@ export function useRemoveQueuedMessage(id: string) {
   return useMutation({
     mutationFn: (msgId: string) => removeQueuedMessage(id, msgId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
+  })
+}
+
+function invalidateAfterCardMutation(
+  queryClient: ReturnType<typeof useQueryClient>,
+  writer: ReturnType<typeof useRunCacheWriter>,
+  address: ProjectAddress,
+) {
+  void writer.invalidateAfter('send', address)
+  if (address.hostId === undefined) {
+    void writer.invalidateAfter('index', address)
+    void queryClient.invalidateQueries({ queryKey: ['workspace', 'activity'] })
+  }
+}
+
+/** Submit an open Supervisor Card and refresh run detail, summaries, index, and Activity. */
+export function useSubmitRunCard(runId: string, projectId?: string, hostId?: string) {
+  const queryClient = useQueryClient()
+  const writer = useRunCacheWriter()
+  return useMutation({
+    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
+    retry: false,
+    mutationFn: ({ cardId, values }: { cardId: string; values?: Record<string, unknown> | undefined }) =>
+      submitRunCard(projectId, runId, cardId, values, hostId),
+    onMutate: () => projectAddress({ projectId, hostId }),
+    onSuccess: (_result, _variables, address) => {
+      if (address) invalidateAfterCardMutation(queryClient, writer, address)
+    },
+    onError: (error, _variables, address) => {
+      if (error instanceof ApiError && error.status === 409 && address) {
+        invalidateAfterCardMutation(queryClient, writer, address)
+      }
+    },
+  })
+}
+
+/** Dismiss an open non-blocking Supervisor Card and refresh run detail, summaries, index, and Activity. */
+export function useDismissRunCard(runId: string, projectId?: string, hostId?: string) {
+  const queryClient = useQueryClient()
+  const writer = useRunCacheWriter()
+  return useMutation({
+    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
+    retry: false,
+    mutationFn: (cardId: string) => dismissRunCard(projectId, runId, cardId, hostId),
+    onMutate: () => projectAddress({ projectId, hostId }),
+    onSuccess: (_result, _cardId, address) => {
+      if (address) invalidateAfterCardMutation(queryClient, writer, address)
+    },
+    onError: (error, _cardId, address) => {
+      if (error instanceof ApiError && error.status === 409 && address) {
+        invalidateAfterCardMutation(queryClient, writer, address)
+      }
+    },
   })
 }
