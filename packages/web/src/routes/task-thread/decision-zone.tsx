@@ -2,8 +2,10 @@ import { useCallback, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
+import { hasOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { Composer } from '@/components/composer/composer'
+import { SupervisorCardStack } from '@/components/supervisor-card-stack'
 import { ReferenceChip } from '@/components/reference-chip'
 import { ReferenceList } from '@/components/reference-overflow'
 import { ReferenceStatusProvider } from '@/components/reference-status'
@@ -226,6 +228,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     folded: cardFold?.folded === true,
   })
 
+  const hasOpenCards = hasOpenCard(run)
+
   return (
     <div
       ref={dockRef}
@@ -235,8 +239,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
       data-review-gate={isReviewGate || undefined}
       className={cn(
         'relative z-10 shrink-0 bg-background py-1.5 md:pt-2.5 md:pb-4',
-        // The review strip below the tab holds the gate: the empty zone takes no room.
-        isReviewGate && 'py-0 md:pt-0 md:pb-0',
+        // The review strip below the tab holds the gate: the empty zone takes no room unless cards show.
+        isReviewGate && !hasOpenCards && 'py-0 md:pt-0 md:pb-0',
       )}
     >
       {scroll.pillVisible ? (
@@ -275,6 +279,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
             </div>
           </>
         ) : null}
+
+        <SupervisorCardStack run={run} surface="thread" />
 
         {pinnedAsk !== undefined ? (
           <AskCard

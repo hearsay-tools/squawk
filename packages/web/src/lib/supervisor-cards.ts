@@ -153,11 +153,14 @@ export function describeCardActionError(error: unknown, action: 'submit' | 'dism
       if (error.code === 'card_already_submitting') {
         return 'This item is already being submitted. Wait for it to finish or refresh the task.'
       }
-      if (error.code === 'card_already_submitted' || error.code === 'card_not_open') {
-        return 'This item was already updated elsewhere. Refreshing the list now.'
+      if (error.code === 'card_already_submitted') {
+        return 'This item was already completed elsewhere. Refreshing the list now.'
       }
-      if (error.code === 'blocking_card_cannot_dismiss') {
+      if (error.code === 'blocking_card') {
         return 'Required items cannot be dismissed. Complete the action to unblock the task.'
+      }
+      if (error.code === 'incompatible_state') {
+        return `${formatApiError(error)} Refreshing the task state now.`
       }
       return `${formatApiError(error)} Check the task status and try again.`
     }

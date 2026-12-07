@@ -351,4 +351,34 @@ describe('ActivityTriageDrawer inline resolution', () => {
     await waitFor(() => expect(within(drawer).getByText('Review the changes before anything lands.')).toBeTruthy())
     expect(within(drawer).queryByRole('button', { name: 'Accept' })).toBeNull()
   })
+
+  it('opens the shared supervisor card stack in the triage drawer and submits a card inline', async () => {
+    const cardId = '00000000-0000-4000-8000-0000000000c5'
+    const openPhase = 'open' as const
+    const submittedPhase = 'submitted' as const
+    const cardRecord = { id: cardId, kind: 'manual', authority: 'supervisor' as const, blocking: false, notify: 'always' as const, phase: openPhase, title: 'Confirm prod cutover', payload: {}, createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: 'run-card-done' }
+    const calls = mockApi()
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://cockpit.test').pathname
+      const key = `${init?.method ?? 'GET'} ${path}`
+      calls.push(key)
+      if (key === 'GET /api/v1/p/acme/runs/run-card-done') {
+        return jsonResponse({ id: 'run-card-done', title: 'Cutover task', task: 'Cutover', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.done, createdAt: iso(-60_000), tokensUsed: 0, steps: [], cards: [cardRecord] })
+      }
+      if (key === `POST /api/v1/p/acme/runs/run-card-done/cards/${cardId}/submit`) {
+        return jsonResponse({ submitted: true, card: { ...cardRecord, phase: submittedPhase }, resumed: true })
+      }
+      return (MOCK_ROUTES[key] ?? (() => jsonResponse({ error: `unexpected ${path}` }, 404)))()
+    })
+    renderView([run({
+      runId: 'run-card-done', title: 'Cutover task', status: RUN_STATUS.done, rung: 'done', finishedAt: iso(-10_000),
+      openCards: [{ id: cardId, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'always', phase: openPhase, title: 'Confirm prod cutover' }],
+    })])
+    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }))
+    const drawer = await screen.findByRole('dialog')
+    const submitBtn = await within(drawer).findByRole('button', { name: 'Done & continue: Confirm prod cutover' })
+    fireEvent.click(submitBtn)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls).toContain(`POST /api/v1/p/acme/runs/run-card-done/cards/${cardId}/submit`)
+  })
 })

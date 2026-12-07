@@ -75,6 +75,9 @@ describe('supervisor-cards helpers', () => {
     expect(describeResumeRefusal('cancelled', 'Deploy')).toContain('Cancelled tasks')
     expect(describeResumeRefusal('unavailable', 'Deploy')).toContain('currently unavailable')
     expect(describeCardActionError(new ApiError(409, 'busy', { code: 'card_already_submitting' }), 'submit')).toContain('already being submitted')
+    expect(describeCardActionError(new ApiError(409, 'done', { code: 'card_already_submitted' }), 'submit')).toContain('already completed elsewhere')
+    expect(describeCardActionError(new ApiError(409, 'blocked', { code: 'blocking_card' }), 'dismiss')).toContain('Required items cannot be dismissed')
+    expect(describeCardActionError(new ApiError(409, 'Card is already dismissed.', { code: 'incompatible_state' }), 'dismiss')).toContain('Refreshing the task state now')
     expect(describeCardActionError(new ApiError(0, 'offline'), 'submit')).toContain('Your input is kept')
     const fields = [{ id: 'branch', type: 'text' as const, label: 'Branch', required: true }]
     expect(hasMissingRequiredField(fields, initialCardValues(fields))).toBe(true)

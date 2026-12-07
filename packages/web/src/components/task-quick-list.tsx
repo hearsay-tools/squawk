@@ -4,6 +4,7 @@ import { SendIcon } from 'lucide-react'
 import { useQueries } from '@tanstack/react-query'
 import * as React from 'react'
 import { controlLocation } from '@open-mercato/cezar-api-client/contract/control-locations'
+import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { useSidebarArchive } from '@/components/sidebar-archive'
@@ -18,6 +19,7 @@ import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
 import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot } from '@/components/run-row-actions'
 import { StatusDot } from '@/components/status-dot'
+import { TaskCardBadge } from '@/components/task-card-badge'
 import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
 import { UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { deriveAttention } from '@/lib/attention'
@@ -677,7 +679,8 @@ function RunRowMetaLine({
 }) {
   const { stateWord, references, age, key } = meta
   const showNotify = webhooks && run.notify === true
-  const metaKey = `${key}|${showNotify ? 1 : 0}`
+  const openCards = run.archived ? [] : openCardsOf(run)
+  const metaKey = `${key}|${showNotify ? 1 : 0}|${openCards.length}`
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -688,6 +691,7 @@ function RunRowMetaLine({
   useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${metaKey}|${ageDropped ? 1 : 0}`)
 
   const parts: React.ReactNode[] = []
+  if (openCards.length > 0) parts.push(<TaskCardBadge key="cards" compact count={openCards.length} leadTitle={openCards[0]?.title} />)
   if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
   if (references.length) parts.push(<ReferenceList key="references" references={references} maxVisible={2}
     taskTitle={title} projectId={scope ?? referenceScope.projectId} repoBase={referenceScope.repoBase} runId={run.id}
