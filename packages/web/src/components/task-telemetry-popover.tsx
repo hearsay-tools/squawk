@@ -42,7 +42,6 @@ export function TaskTelemetryPopover({
           type="button"
           data-slot="task-usage-trigger"
           data-task-control="usage"
-          aria-expanded={open}
           aria-label={`Usage and telemetry for ${model.title}`}
           // The touch floor (styles/accessibility.css) makes this box 44px tall on touch screens.
           // The box stays transparent; the inner span draws the 28px pill.

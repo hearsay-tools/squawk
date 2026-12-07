@@ -341,7 +341,6 @@ function EngineControls({ compact, summary, children }: { compact: boolean; summ
         <button
           type="button"
           data-slot="follow-up-engine-summary"
-          aria-expanded={false}
           aria-label={`Agent settings: ${summary}`}
           title="Change the runner, model or effort"
           onClick={() => setOpen(true)}
