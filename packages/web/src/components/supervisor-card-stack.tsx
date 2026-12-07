@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
-import type { ApiRun, CardField, SupervisorCard } from '@open-mercato/cezar-api-client'
+import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -30,7 +30,7 @@ import { Markdown } from '@/routes/task-thread/markdown'
  *  (3) non-blocking `supervisor` / `manual` compact checklist rows.
  */
 export interface SupervisorCardStackProps {
-  run: Pick<ApiRun, 'id' | 'status' | 'cards'>
+  run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>
   projectId?: string | undefined
   hostId?: string | undefined
   surface?: 'thread' | 'drawer'
@@ -99,7 +99,8 @@ export function SupervisorCardStack({
     if (inFlight[card.id] !== undefined || card.phase === 'submitting') return
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
-    const values = fields.length > 0 ? getValues(card, fields) : undefined
+    const hasInteractive = fields.some((field) => field.type !== 'display')
+    const values = hasInteractive ? getValues(card, fields) : undefined
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
       if (!response.resumed && response.resumeRefusal) {
@@ -131,20 +132,25 @@ export function SupervisorCardStack({
   }
 
   const barrierHeader = barrierCounterLabel(grouped.blocking.length)
-  const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => (
-    <SupervisorCardItem
-      key={card.id}
-      card={card}
-      runStatus={run.status}
-      variant={variant}
-      inFlight={inFlight[card.id]}
-      error={errors[card.id]}
-      values={getValues(card, cardFieldsOf(card))}
-      onFieldChange={(fields, fieldId, value) => setFieldValue(card, fields, fieldId, value)}
-      onSubmit={(fields) => void handleSubmit(card, fields)}
-      onDismiss={() => void handleDismiss(card)}
-    />
-  )
+  const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => {
+    const ui = run.cardUis?.[card.id]
+    const fields = cardFieldsOf(card, ui)
+    return (
+      <SupervisorCardItem
+        key={card.id}
+        card={card}
+        ui={ui}
+        runStatus={run.status}
+        variant={variant}
+        inFlight={inFlight[card.id]}
+        error={errors[card.id]}
+        values={getValues(card, fields)}
+        onFieldChange={(nextFields, fieldId, value) => setFieldValue(card, nextFields, fieldId, value)}
+        onSubmit={(nextFields) => void handleSubmit(card, nextFields)}
+        onDismiss={() => void handleDismiss(card)}
+      />
+    )
+  }
 
   return (
     <section
@@ -220,6 +226,7 @@ export function SupervisorCardStack({
 
 interface SupervisorCardItemProps {
   card: SupervisorCard
+  ui?: CardUiDescriptor | undefined
   runStatus: ApiRun['status']
   variant: 'blocking' | 'operator' | 'checklist'
   inFlight: 'submit' | 'dismiss' | undefined
@@ -232,6 +239,7 @@ interface SupervisorCardItemProps {
 
 function SupervisorCardItem({
   card,
+  ui,
   runStatus,
   variant,
   inFlight,
@@ -241,19 +249,24 @@ function SupervisorCardItem({
   onSubmit,
   onDismiss,
 }: SupervisorCardItemProps) {
-  const fields = cardFieldsOf(card)
   const link = cardLinkPill(card)
+  const rawFields = cardFieldsOf(card, ui)
+  const fields = link
+    ? rawFields.filter((field) => !(field.type === 'display' && field.href === link.href))
+    : rawFields
   const serverSubmitting = card.phase === 'submitting'
   const busy = inFlight !== undefined || serverSubmitting
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
   const missingRequired = hasMissingRequiredField(fields, values)
-  const submitLabel = submitting ? submittingButtonLabel(card, runStatus) : submitButtonLabel(card, runStatus)
+  const submitLabel = submitting ? submittingButtonLabel(card, runStatus) : submitButtonLabel(card, runStatus, ui)
+  const dismissLabel = ui?.dismissLabel?.trim() || 'Dismiss'
   const allowDismiss = !card.blocking
   const actions = (
     <CardActionButtons
       cardTitle={card.title}
       submitLabel={submitLabel}
+      dismissLabel={dismissLabel}
       allowDismiss={allowDismiss}
       busy={busy}
       submitting={submitting}
@@ -320,15 +333,26 @@ function SupervisorCardItem({
       </div>
 
       {fields.length > 0 ? (
-        <div data-slot="card-fields" className="flex flex-col gap-2">
+        <div data-slot="card-fields" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {fields.map((field) => (
-            <CardFieldControl
+            <div
               key={field.id}
-              field={field}
-              value={values[field.id]}
-              disabled={busy}
-              onChange={(next) => onFieldChange(fields, field.id, next)}
-            />
+              data-field-id={field.id}
+              className={cn(
+                'min-w-0',
+                (field.type === 'display'
+                  || field.type === 'single_select'
+                  || field.type === 'multi_select'
+                  || (field.type === 'text' && field.multiline)) && 'sm:col-span-2',
+              )}
+            >
+              <CardFieldControl
+                field={field}
+                value={values[field.id]}
+                disabled={busy}
+                onChange={(next) => onFieldChange(fields, field.id, next)}
+              />
+            </div>
           ))}
         </div>
       ) : null}
@@ -367,6 +391,7 @@ function CardLeadingGlyph({ variant, busy }: { variant: 'blocking' | 'operator' 
 function CardActionButtons({
   cardTitle,
   submitLabel,
+  dismissLabel,
   allowDismiss,
   busy,
   submitting,
@@ -377,6 +402,7 @@ function CardActionButtons({
 }: {
   cardTitle: string
   submitLabel: string
+  dismissLabel: string
   allowDismiss: boolean
   busy: boolean
   submitting: boolean
@@ -393,11 +419,11 @@ function CardActionButtons({
           size="sm"
           variant="outline"
           data-action="card-dismiss"
-          aria-label={`Dismiss ${cardTitle}`}
+          aria-label={`${dismissLabel} ${cardTitle}`}
           disabled={busy}
           onClick={onDismiss}
         >
-          {dismissing ? 'Dismissing…' : 'Dismiss'}
+          {dismissing ? 'Dismissing…' : dismissLabel}
         </Button>
       ) : null}
       <Button
@@ -496,7 +522,7 @@ function CardFieldControl({
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className="flex min-h-9 items-center justify-between gap-3 rounded-md border border-border bg-background px-2.5 py-1.5 text-start text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 touch:min-h-tap"
+        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-md border border-border bg-background px-2.5 py-1.5 text-start text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap touch:min-h-tap"
       >
         <span className="min-w-0 flex-1">
           <span className="block font-medium text-foreground">{field.label}</span>
@@ -509,43 +535,99 @@ function CardFieldControl({
     )
   }
   if (field.type === 'single_select' || field.type === 'multi_select') {
-    const selected = field.type === 'multi_select'
-      ? (Array.isArray(value) ? value.map(String) : [])
-      : (typeof value === 'string' && value ? [value] : [])
-    const toggleOption = (optionValue: string) => {
-      if (field.type === 'single_select') {
-        onChange(optionValue)
-      } else {
-        onChange(selected.includes(optionValue) ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
-      }
-    }
     return (
-      <fieldset className="flex flex-col gap-1.5" disabled={disabled}>
-        <legend className="text-xs font-medium text-foreground">{field.label}</legend>
-        <div className="flex flex-wrap gap-1.5">
-          {field.options.map((option) => {
-            const active = selected.includes(option.value)
-            return (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={active}
-                disabled={disabled}
-                onClick={() => toggleOption(option.value)}
-                className={cn(
-                  'inline-flex min-h-8 items-center rounded-md border px-2.5 py-1 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 touch:min-h-tap',
-                  active
-                    ? 'border-accent-strong bg-accent-strong/15 text-accent-text'
-                    : 'border-border bg-background text-foreground pointer-hover:bg-muted',
-                )}
-              >
-                {option.label}
-              </button>
-            )
-          })}
-        </div>
-      </fieldset>
+      <CardSelectField
+        field={field}
+        value={value}
+        disabled={disabled}
+        inputId={inputId}
+        onChange={onChange}
+      />
     )
   }
   return null
+}
+
+function CardSelectField({
+  field,
+  value,
+  disabled,
+  inputId,
+  onChange,
+}: {
+  field: Extract<CardField, { type: 'single_select' | 'multi_select' }>
+  value: unknown
+  disabled: boolean
+  inputId: string
+  onChange: (next: unknown) => void
+}) {
+  const selected = field.type === 'multi_select'
+    ? (Array.isArray(value) ? value.map(String) : [])
+    : (typeof value === 'string' ? [value] : [])
+  const optionValues = new Set(field.options.map((option) => option.value))
+  const customSingle = field.type === 'single_select' && typeof value === 'string' && !optionValues.has(value) ? value : ''
+  const toggleOption = (optionValue: string) => {
+    if (field.type === 'single_select') {
+      onChange(optionValue)
+    } else {
+      onChange(selected.includes(optionValue) ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
+    }
+  }
+  return (
+    <fieldset className="flex flex-col gap-1.5" disabled={disabled}>
+      <legend className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
+        {field.header && field.header.trim().toLowerCase() !== field.label.trim().toLowerCase() ? (
+          <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-px text-xs font-semibold text-muted-foreground">
+            {field.header}
+          </span>
+        ) : null}
+        <span>{field.label}</span>
+      </legend>
+      <div className="flex flex-wrap gap-1.5">
+        {field.options.map((option) => {
+          const active = selected.includes(option.value)
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={active}
+              title={option.description}
+              disabled={disabled}
+              onClick={() => toggleOption(option.value)}
+              className={cn(
+                'inline-flex min-h-8 flex-col items-start justify-center rounded-md border px-2.5 py-1 text-start text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap max-md:min-w-tap touch:min-h-tap',
+                active
+                  ? 'border-accent-strong bg-accent-strong/15 text-accent-text'
+                  : 'border-border bg-background text-foreground pointer-hover:bg-muted',
+              )}
+            >
+              <span>{option.label}</span>
+              {option.description ? (
+                <span className="text-xs font-normal text-muted-foreground">{option.description}</span>
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+      {field.allowFreeText ? (
+        <input
+          id={inputId}
+          type="text"
+          value={customSingle}
+          placeholder="Custom value…"
+          disabled={disabled}
+          onChange={(event) => {
+            const raw = event.target.value
+            if (field.type === 'single_select') {
+              onChange(raw)
+            } else {
+              const preset = selected.filter((item) => optionValues.has(item))
+              onChange(raw.trim() ? [...preset, raw.trim()] : preset)
+            }
+          }}
+          className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 md:text-[13px] touch:min-h-tap"
+        />
+      ) : null}
+    </fieldset>
+  )
 }

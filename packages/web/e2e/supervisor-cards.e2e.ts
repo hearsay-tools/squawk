@@ -84,7 +84,7 @@ beforeAll(async () => {
         mkCard(cardIds.blk2, ids.barrier, { blocking: true, title: 'Confirm rollback window' }),
         mkCard(cardIds.op1, ids.barrier, {
           kind: 'start_task', authority: 'operator', notify: 'always', title: 'Start post-deploy smoke suite',
-          payload: { fields: [{ id: 'branch', type: 'text', label: 'Target branch', defaultValue: 'main', required: true }] },
+          payload: { task: 'Run post-deploy smoke suite on staging', title: 'Post-deploy smoke suite', workflow: 'quick-task', effort: 'high', worktree: true },
         }),
         mkCard(cardIds.man1, ids.barrier, {
           notify: 'always', title: 'Confirm production DNS cutover',
@@ -96,7 +96,10 @@ beforeAll(async () => {
     mkRun(ids.review, 'Audit webhook retry headers', { status: RUN_STATUS.review, createdAt: ts(-400) }),
     mkRun(ids.opOnly, 'Provision staging queue', {
       createdAt: ts(-300),
-      cards: [mkCard(cardIds.opOnly, ids.opOnly, { kind: 'start_task', authority: 'operator', title: 'Launch queue worker' })],
+      cards: [mkCard(cardIds.opOnly, ids.opOnly, {
+        kind: 'start_task', authority: 'operator', title: 'Launch queue worker',
+        payload: { task: 'Bootstrap staging queue worker and verify health checks', title: 'Staging queue worker', workflow: 'quick-task', worktree: false },
+      })],
     }),
     mkRun(ids.manualDone, 'Publish release notes', {
       createdAt: ts(-200),
@@ -230,5 +233,47 @@ describe('Supervisor Cards S1b', () => {
     browser.click(`[data-slot="activity-triage-drawer"] [data-card-id="${cardIds.actCard}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"]') === null`)
     browser.waitForFunction(`document.querySelector('${rowSel}') === null`)
+  })
+
+  it('submits multi-card blocking barrier in order and launches an edited start_task with provenance header', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.barrier}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.blk1}"]') !== null`)
+    browser.click(`[data-card-id="${cardIds.blk1}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.blk1}"]') === null`)
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${cardIds.blk2}"]') !== null`)).toBe(true)
+    browser.click(`[data-card-id="${cardIds.blk2}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
+
+    // Edit start_task declarative fields on opOnly and submit to launch a top-level task with proposedByRunId provenance
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.opOnly}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.opOnly}"] [data-field-id="title"] input') !== null`)
+    browser.fill(`[data-card-id="${cardIds.opOnly}"] [data-field-id="title"] input`, 'Operator-edited queue worker')
+    browser.click(`[data-card-id="${cardIds.opOnly}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.opOnly}"]') === null`)
+
+    // Open the newly created task from Tasks list and verify provenance line + link back
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    const launchedId = waitForSettledSample(browser, `(() => {
+      const rows = [...document.querySelectorAll('[data-task-row="true"]')];
+      const match = rows.find((r) => r.textContent?.includes('Operator-edited queue worker'));
+      return match?.getAttribute('data-run-id') ?? null;
+    })()`) as string
+    expect(launchedId).toMatch(/^[0-9a-f-]{36}$/)
+
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${launchedId}`)
+    const provenance = waitForSettledSample(browser, `(() => {
+      const el = document.querySelector('[data-slot="proposed-by-provenance"]');
+      const link = document.querySelector('[data-slot="proposed-by-link"]');
+      if (!el || !link) return null;
+      return { text: el.textContent?.trim() ?? '', href: link.getAttribute('href') ?? '' };
+    })()`) as { text: string; href: string }
+    expect(provenance.text).toContain('Proposed by task')
+    expect(provenance.text).toContain('Provision staging queue')
+    expect(provenance.text).toContain('approved by operator')
+    expect(provenance.href).toContain(`/tasks/${ids.opOnly}`)
+
+    snap('provenance-desktop-dark', '[data-slot="run-header"]', 'dark')
+    snap('provenance-desktop-light', '[data-slot="run-header"]', 'light')
   })
 })
