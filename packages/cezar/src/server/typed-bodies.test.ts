@@ -4,7 +4,8 @@ import type { artifactParamsSchema } from '@open-mercato/cezar-contract/artifact
 import type { taskWaitHttpRequestSchema } from '@open-mercato/cezar-contract/task-wait';
 import type { ExtractSchema } from 'hono/types';
 import { describe, expect, it } from 'vitest';
-import { archiveFinishedRequestSchema, createRunInputSchema, pinRunInputSchema } from '@open-mercato/cezar-contract/runs';
+import { archiveFinishedRequestSchema, pinRunInputSchema } from '@open-mercato/cezar-contract/run-requests';
+import { createRunInputSchema } from '@open-mercato/cezar-contract/runs';
 import { permissionDecisionSchema } from '@open-mercato/cezar-contract/permissions';
 import { setWorkspaceUiStateInputSchema } from '@open-mercato/cezar-contract/workspace';
 import type { z } from 'zod';

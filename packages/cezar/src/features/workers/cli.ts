@@ -15,7 +15,8 @@ import {
   workerSummaryRequestSchema,
   workerWaitRequestSchema,
 } from '@open-mercato/cezar-contract/delegation';
-import { apiRunSchema, taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
+import { apiRunSchema } from '@open-mercato/cezar-contract/runs';
+import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/run-requests';
 import { taskResultAcknowledgeResponseSchema, taskSummaryPageSchema } from '@open-mercato/cezar-contract/task-result';
 import { taskWaitHttpResponseSchema } from '@open-mercato/cezar-contract/task-wait';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';

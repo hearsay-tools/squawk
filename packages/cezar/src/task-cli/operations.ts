@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import {
-  apiRunSchema,
   archiveFinishedResponseSchema,
   cancelResponseSchema,
   finishResponseSchema,
   messageResponseSchema,
-  runRecordSchema,
   taskRemoveResultSchema,
+  type TaskRemoveResult,
+} from '@open-mercato/cezar-contract/run-requests';
+import {
+  apiRunSchema,
+  runRecordSchema,
   type ApiRun,
   type CreateRunInput,
   type RunRecord,
   type RunSummary,
-  type TaskRemoveResult,
 } from '@open-mercato/cezar-contract/runs';
 import type { TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
 import { changesPayloadSchema } from '@open-mercato/cezar-contract/repo';

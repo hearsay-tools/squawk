@@ -1,5 +1,6 @@
 import { NOW, next } from './test-factories.testkit.ts';
 import {
+  cardWaitEntrySchema,
   humanWaitEntrySchema,
   pluginWaitEntrySchema,
   prWaitEntrySchema,
@@ -12,7 +13,7 @@ import {
   waitPhaseSchema,
   waitViaSchema,
 } from './waits.ts';
-import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, SubagentWaitEntry, TaskWaitEntry, TimerWaitEntry } from './waits.ts';
+import type { CardWaitEntry, HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, SubagentWaitEntry, TaskWaitEntry, TimerWaitEntry } from './waits.ts';
 
 /**
  * Typed test data for waits (hearsay-tools/squawk#4143): the wait enum constants and the `make*Wait`
@@ -37,6 +38,7 @@ export const WAIT_KIND = {
   pr: prWaitEntrySchema.shape.kind.value,
   timer: timerWaitEntrySchema.shape.kind.value,
   human: humanWaitEntrySchema.shape.kind.value,
+  card: cardWaitEntrySchema.shape.kind.value,
   task: taskWaitEntrySchema.shape.kind.value,
   request: requestWaitEntrySchema.shape.kind.value,
   process: processWaitEntrySchema.shape.kind.value,
@@ -99,6 +101,17 @@ export function makeHumanWait(over: Partial<HumanWaitEntry> = {}): HumanWaitEntr
     ...waitBase(),
     kind: WAIT_KIND.human,
     via: WAIT_VIA.squawk_ask,
+    ...over,
+  };
+}
+
+/** An open blocking Supervisor Card barrier wait. */
+export function makeCardWait(over: Partial<CardWaitEntry> = {}): CardWaitEntry {
+  return {
+    ...waitBase(),
+    kind: WAIT_KIND.card,
+    via: WAIT_VIA.squawk_action,
+    cardIds: [uuid()],
     ...over,
   };
 }

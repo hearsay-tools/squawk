@@ -2,7 +2,7 @@ import type { ConversationMessage } from './conversations.ts';
 import type { DelegationState, RunDelegationSummary } from './delegation.ts';
 import type { RunRecord } from './runs.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
-import type { PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, SubagentWaitEntry, TaskWaitEntry, TimerWaitEntry, Wait, WaitingOn } from './waits.ts';
+import type { CardWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, SubagentWaitEntry, TaskWaitEntry, TimerWaitEntry, Wait, WaitingOn } from './waits.ts';
 
 /**
  * What a run waits on, read from its wait list in `waits.ts`. The attention ladder, the run
@@ -90,6 +90,8 @@ export function computeWaitingOn(run: WaitingOnInput): WaitingOn | undefined {
   const open = (Array.isArray(run.waits) ? run.waits : []).filter((wait) => wait?.phase === 'open');
   const human = open.filter((wait) => wait.kind === 'human');
   if (human.length) return human.some((wait) => wait.askSeq !== undefined) ? { kind: 'human', shown: true } : { kind: 'human' };
+  const cardWaits = open.filter((wait): wait is CardWaitEntry => wait.kind === 'card');
+  if (cardWaits.length) return { kind: 'card', count: new Set(cardWaits.flatMap((wait) => wait.cardIds)).size };
   if (isUsageLimitHold(run)) return { kind: 'usage-limit', at: run.autoResumeAt };
   const workers = workersOwed(open);
   if (workers !== undefined) {
@@ -124,6 +126,11 @@ export function computeWaitingOn(run: WaitingOnInput): WaitingOn | undefined {
 /** Whether the run waits on the user: an open human wait (phase 4b, hearsay-tools/cezarion#1236). */
 export function asksHuman(run: Pick<WaitingOnInput, 'waits'>): boolean {
   return Array.isArray(run.waits) && run.waits.some((wait) => wait?.kind === 'human' && wait.phase === 'open');
+}
+
+/** Whether the run has an open `kind: 'card'` blocking barrier wait. */
+export function hasOpenCardWait(run: Pick<WaitingOnInput, 'waits'>): boolean {
+  return Array.isArray(run.waits) && run.waits.some((wait) => wait?.kind === 'card' && wait.phase === 'open');
 }
 
 /** Whether a question waits on the user: an open human wait the agent opened, or one of Squawk's

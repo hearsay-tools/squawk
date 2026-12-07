@@ -78,6 +78,7 @@ export const activityWaitSchema = z.discriminatedUnion('kind', [
       queuedMessages: z.number().int().positive().optional(),
     }).strict(),
   }).strict(),
+  z.object({ kind: z.literal('card'), since: iso, detail: z.object({ count }).strict() }).strict(),
   z.object({ kind: z.literal('usage-limit'), detail: z.object({ resumeAt: z.string() }).strict() }).strict(),
   z.object({
     kind: z.literal('workers'),

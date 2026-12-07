@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { attachmentInputSchema } from './create-run-input.ts';
 import { workerDestroyWorkSchema } from './delegation.ts';
+import { queuedMessageSchema } from './queued-messages.ts';
 import { runnerSchema } from './runner.ts';
 
 // PATCH semantics are load-bearing here: an omitted field keeps its current value.
@@ -99,6 +100,82 @@ export const messageInputSchema = z
     message: 'message needs text or at least one attachment',
   });
 export type MessageInput = z.input<typeof messageInputSchema>;
+
+/** `POST /runs/:id/cancel` — genuinely a boolean: an already-settled run answers 200 + `false`. */
+export const cancelResponseSchema = z.object({ cancelled: z.boolean() });
+export type CancelResponse = z.infer<typeof cancelResponseSchema>;
+
+/** `DELETE /runs/:id/auto-resume` — idempotent per-task off switch for a pending usage-limit resume. */
+export const cancelAutoResumeResponseSchema = z.object({ cancelled: z.literal(true) });
+export type CancelAutoResumeResponse = z.infer<typeof cancelAutoResumeResponseSchema>;
+
+/** Which finished runs a sweep takes: unpinned, pinned, or both when absent. */
+export const archiveFinishedScopeSchema = z.enum(['unpinned', 'pinned']);
+export type ArchiveFinishedScope = z.infer<typeof archiveFinishedScopeSchema>;
+
+/** `POST /runs/archive-finished` body — optional; absent body sweeps both scopes. */
+export const archiveFinishedRequestSchema = z.object({
+  scope: archiveFinishedScopeSchema.optional(),
+  automation: z.boolean().optional(),
+});
+export type ArchiveFinishedRequest = z.infer<typeof archiveFinishedRequestSchema>;
+
+/** `POST /runs/archive-finished` response. */
+export const archiveFinishedResponseSchema = z.object({
+  archived: z.number(),
+  ids: z.array(z.string()),
+  pinnedIds: z.array(z.string()),
+});
+export type ArchiveFinishedResponse = z.infer<typeof archiveFinishedResponseSchema>;
+
+/** `POST /runs/read-all` body — optional; absent body stamps every origin. */
+export const markAllReadRequestSchema = z.object({ automation: z.boolean().optional() });
+export type MarkAllReadRequest = z.infer<typeof markAllReadRequestSchema>;
+
+export const markAllReadResponseSchema = z.object({ read: z.number() });
+export type MarkAllReadResponse = z.infer<typeof markAllReadResponseSchema>;
+
+/** `POST /runs/:id/finish` — "no open session" is a 409. */
+export const finishResponseSchema = z.object({ finished: z.literal(true) });
+export type FinishResponse = z.infer<typeof finishResponseSchema>;
+
+/** `POST /runs/:id/continue` — a refusal to reopen is a 409 carrying the engine's reason. */
+export const continueResponseSchema = z.object({ continued: z.literal(true) });
+export type ContinueResponse = z.infer<typeof continueResponseSchema>;
+
+/** `POST /runs/:id/pr` (201, spec 009) — the draft PR's URL and dry-run flag. */
+export const createPrResponseSchema = z.object({
+  url: z.string(),
+  dryRun: z.boolean(),
+});
+export type CreatePrResponse = z.infer<typeof createPrResponseSchema>;
+
+/** `POST /runs/:id/messages` — one of three shapes (#472): `delivered`, `queued`, or `deferred`. */
+export const messageResponseSchema = z.union([
+  z.object({ delivered: z.literal(true) }),
+  z.object({ queued: z.literal(true), message: queuedMessageSchema }),
+  z.object({ deferred: z.literal(true) }),
+]);
+export type MessageResponse = z.infer<typeof messageResponseSchema>;
+
+/** `PATCH /runs/:id/queued-messages/:msgId` (#472) — the replaced entry. */
+export const editQueuedMessageResponseSchema = z.object({ message: queuedMessageSchema });
+export type EditQueuedMessageResponse = z.infer<typeof editQueuedMessageResponseSchema>;
+
+/** `DELETE /runs/:id/queued-messages/:msgId` (#472) — `409 run already started` otherwise. */
+export const removeQueuedMessageResponseSchema = z.object({ removed: z.literal(true) });
+export type RemoveQueuedMessageResponse = z.infer<typeof removeQueuedMessageResponseSchema>;
+
+/** `POST /runs/:id/open-in-cli` — terminal spawned with `command`. */
+export const openInCliResponseSchema = z.object({
+  opened: z.literal(true),
+  command: z.string(),
+});
+export type OpenInCliResponse = z.infer<typeof openInCliResponseSchema>;
+
+/** `POST /runs/:id/remove-worktree` — per-row delete in the worktrees panel (#483). */
+export const removeWorktreeResponseSchema = z.object({ removed: z.literal(true) });
+export type RemoveWorktreeResponse = z.infer<typeof removeWorktreeResponseSchema>;
 
 export {
   cardParamsSchema,

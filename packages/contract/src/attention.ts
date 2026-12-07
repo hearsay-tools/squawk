@@ -195,8 +195,11 @@ type RungDecision = (run: AttentionInput, waitingOn: WaitingOn | undefined) => A
 /** Permission and failure short-circuit before reading waits. The remaining decisions stay
  * in ladder order, with cancelled as the final fallback. */
 const ATTENTION_LADDER: readonly RungDecision[] = [
-  // A shown question wins at any live status; an unshown one wins only after the turn parks.
-  (run, waitingOn) => waitingOn?.kind === 'human' && (waitingOn.shown || run.status === 'waiting') ? 'needs-you' : undefined,
+  // A shown question or open blocking card barrier wins at any live status; an unshown question wins only after the turn parks.
+  (run, waitingOn) => (waitingOn?.kind === 'human' && (waitingOn.shown || run.status === 'waiting'))
+    || waitingOn?.kind === 'card'
+    ? 'needs-you'
+    : undefined,
   (run) => run.status === 'review' ? 'needs-review' : undefined,
   (run) => run.status === 'running' ? 'running' : undefined,
   parkedRung,
@@ -288,7 +291,7 @@ export function deriveWebhookState(run: AttentionInput): WebhookTrigger | undefi
   if (rung === 'waiting-on-workers' && run.status === 'waiting' && resolveWaitingOn(run)?.kind === 'peers') return 'waiting-other';
   if (rung === 'needs-you' && run.status === 'waiting') {
     const kind = resolveWaitingOn(run)?.kind;
-    return kind === undefined || kind === 'human' ? 'needs-you' : 'waiting-other';
+    return kind === undefined || kind === 'human' || kind === 'card' ? 'needs-you' : 'waiting-other';
   }
   return WEBHOOK_STATE_OF_RUNG[rung];
 }

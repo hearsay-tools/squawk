@@ -8,7 +8,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
+import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/run-requests';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunner } from '../../core/runner-registry.ts';
