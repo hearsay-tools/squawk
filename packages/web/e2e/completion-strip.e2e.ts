@@ -125,9 +125,9 @@ it.each(phones.flatMap(phone => ['archive', 'blocked', 'pending'].map(view => ({
   expect(browser.evaluate(`(() => { const s = getComputedStyle(document.querySelector('${banner}')); return [s.borderTopLeftRadius, s.boxShadow, s.marginTop, s.marginBottom, s.borderTopWidth, s.borderBottomWidth].join('|') })()`)).toBe('0px|none|0px|0px|0px|1px')
   expect(closed.overflow).toBe(false)
   // Pending is progress, not a warning: its icon takes the muted text colour; the others stay amber.
-  const sameInk = browser.evaluate(`getComputedStyle(document.querySelector('${toggle} > svg')).color === getComputedStyle(document.querySelector('${toggle} > .truncate')).color`)
+  const sameInk = browser.evaluate(`getComputedStyle(document.querySelector('${toggle} > svg:not([data-slot="disclosure-chevron"])')).color === getComputedStyle(document.querySelector('${toggle} > .truncate')).color`)
   expect(sameInk).toBe(view === 'pending')
-  expect(browser.evaluate(`document.querySelector('${toggle} > svg').getAttribute('data-icon') ?? document.querySelector('${toggle} > svg').getAttribute('class')`)).toBeTruthy()
+  expect(browser.evaluate(`document.querySelector('${toggle} > svg:not([data-slot="disclosure-chevron"])').getAttribute('data-icon') ?? document.querySelector('${toggle} > svg:not([data-slot="disclosure-chevron"])').getAttribute('class')`)).toBeTruthy()
   expect(browser.evaluate(`document.querySelector('${toggle}').getAttribute('aria-expanded')`)).toBe('false')
   // The full reason stays in the accessibility tree while the row shows an ellipsis.
   const status = browser.evaluate(`(() => { const el = document.querySelector('${banner} [role="status"]'); return { live: el.getAttribute('aria-live'), atomic: el.getAttribute('aria-atomic'), hidden: el.checkVisibility(), text: el.textContent } })()`) as { live: string; atomic: string; hidden: boolean; text: string }
