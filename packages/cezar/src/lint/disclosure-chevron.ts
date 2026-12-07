@@ -17,11 +17,17 @@ function tagOf(opening: EsNode): string | undefined {
   return object?.type === 'JSXIdentifier' && property?.type === 'JSXIdentifier' ? `${String(object.name)}.${String(property.name)}` : undefined;
 }
 
-/** A fold trigger: a `<summary>`, a Radix collapsible trigger, or an element that states `aria-expanded`
- *  without opening a popup (a menu or listbox trigger states `aria-haspopup` and keeps its chevron). */
+/** The fold triggers by tag: the Disclosure triggers (which draw their own chevron), `<summary>` and Radix collapsible triggers. */
+const TRIGGER_TAGS = new Set([
+  'DisclosureTrigger', 'DisclosureButton', 'DisclosureSummary',
+  'summary', 'CollapsibleTrigger', 'Collapsible.Trigger', 'CollapsiblePrimitive.Trigger',
+]);
+
+/** A fold trigger: one of `TRIGGER_TAGS`, or an element that states `aria-expanded` without opening
+ *  a popup (a menu or listbox trigger states `aria-haspopup` and keeps its chevron). */
 function isFoldTrigger(opening: EsNode): boolean {
   const tag = tagOf(opening);
-  if (tag === 'summary' || tag === 'CollapsibleTrigger' || tag === 'Collapsible.Trigger' || tag === 'CollapsiblePrimitive.Trigger') return true;
+  if (tag && TRIGGER_TAGS.has(tag)) return true;
   return findAttr(opening, 'aria-expanded') !== undefined && findAttr(opening, 'aria-haspopup') === undefined;
 }
 

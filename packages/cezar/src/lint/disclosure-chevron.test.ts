@@ -25,6 +25,9 @@ describe('cez/disclosure-chevron', () => {
     ['a native summary', '<details><summary>Title<ChevronDownIcon /></summary></details>', 'ChevronDownIcon'],
     ['a Radix trigger', '<CollapsibleTrigger><ChevronRightIcon />Title</CollapsibleTrigger>', 'ChevronRightIcon'],
     ['a member Radix trigger', '<Collapsible.Trigger><ChevronRightIcon /></Collapsible.Trigger>', 'ChevronRightIcon'],
+    ['a second chevron in a DisclosureButton', '<DisclosureButton open={open}>Title<ChevronDownIcon /></DisclosureButton>', 'ChevronDownIcon'],
+    ['a second chevron in a DisclosureTrigger', '<DisclosureTrigger><span>Title</span><ChevronRightIcon /></DisclosureTrigger>', 'ChevronRightIcon'],
+    ['a second chevron in a DisclosureSummary', '<DisclosureSummary>Title<ChevronUpIcon /></DisclosureSummary>', 'ChevronUpIcon'],
   ])('blocks %s', (_label, jsx, tag) => {
     expect(scan(FILE, wrap(jsx))).toEqual([expect.stringContaining(`<${tag}>`)]);
   });
