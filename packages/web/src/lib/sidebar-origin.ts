@@ -26,6 +26,14 @@ export function sidebarSweepRuns(runs: readonly RunSummary[], origin: TaskOrigin
   return runs.filter((run) => !run.archived && matchesOrigin(run, origin))
 }
 
+/**
+ * True when the origin filter is what keeps an unarchived task out of the list. Asked for a row
+ * that just left the list, so the task is not in Needs you, which the filter never hides.
+ */
+export function sidebarHidesRun(runs: readonly RunSummary[], origin: TaskOrigin, id: string): boolean {
+  return origin !== 'all' && runs.some((run) => run.id === id && !run.archived && !matchesOrigin(run, origin))
+}
+
 /** Where a cut section's "3 of 24" goes: the Tasks page on the origin that section lists. */
 export function sidebarSectionPath(section: SidebarSection, origin: TaskOrigin): string {
   return sectionTasksPath(section, section === 'Needs you' || origin === 'all' ? undefined : origin)

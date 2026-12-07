@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { seedRuns } from './seed-runs'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
@@ -137,6 +137,7 @@ describe('task status groups and origin filter', () => {
     expect(browser.count(row('old'))).toBe(0)
     expect(browser.evaluate(`document.querySelector('${row('nightly')} [data-slot="task-row-automation"]')?.getAttribute('aria-label') ?? null`)).toBe('Automation: nightly-sweep')
     expect(browser.count(`${row('done')} [data-slot="task-row-automation"]`)).toBe(0)
+    settleVisual(browser, list, { idle: true })
     browser.screenshot(join(artifacts, 'sidebar-origin-all.png'), { viewport: true })
 
     pick('direct')
@@ -146,6 +147,7 @@ describe('task status groups and origin filter', () => {
     // The header keeps the count of every task and names the filter that is on.
     expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4')
     expect(browser.text(filter)).toContain('Direct')
+    settleVisual(browser, list, { idle: true })
     browser.screenshot(join(artifacts, 'sidebar-origin-direct.png'), { viewport: true })
 
     // The filter is stored in the browser, and Needs you ignores it.

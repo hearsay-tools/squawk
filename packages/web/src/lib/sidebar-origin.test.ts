@@ -8,6 +8,7 @@ import {
   SIDEBAR_ORIGIN_STORAGE_KEY,
   sidebarBuckets,
   sidebarSectionPath,
+  sidebarHidesRun,
   sidebarSweepRuns,
   writeStoredSidebarOrigin,
 } from './sidebar-origin'
@@ -88,6 +89,16 @@ describe('sidebarSweepRuns', () => {
     expect(ids('all')).toEqual(['manual', 'autonomous', 'manual-asks', 'scheduled', 'busy', 'asks', 'worker'])
     expect(ids('direct')).toEqual(['manual', 'autonomous', 'manual-asks'])
     expect(ids('automations')).toEqual(['scheduled', 'busy', 'asks', 'worker'])
+  })
+})
+
+describe('sidebarHidesRun', () => {
+  it('is true only for an unarchived task of the other origin, under a filter', () => {
+    const hidden = (origin: 'all' | 'direct' | 'automations') => fixture().map((r) => r.id).filter((id) => sidebarHidesRun(fixture(), origin, id))
+    expect(hidden('all')).toEqual([])
+    expect(hidden('direct')).toEqual(['scheduled', 'busy', 'asks', 'worker'])
+    expect(hidden('automations')).toEqual(['manual', 'autonomous', 'manual-asks'])
+    expect(sidebarHidesRun(fixture(), 'direct', 'unknown')).toBe(false)
   })
 })
 

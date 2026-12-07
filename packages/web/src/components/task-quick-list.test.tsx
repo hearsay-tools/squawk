@@ -873,6 +873,33 @@ describe('TaskQuickList', () => {
       expect(marks).toEqual(['task-row-automation', 'task-row-notify'])
     })
 
+    describe('a focused row the filter hides', () => {
+      const tree = (list: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
+        <TaskQuickList projectId="focus" runs={list} origin="direct" automations now={NOW} onOriginChange={() => {}} />
+      </MemoryRouter></QueryClientProvider>
+      const asks = () => auto({ id: 'asks', status: RUN_STATUS.waiting })
+      const focusAsks = () => act(() => (row('asks') as HTMLElement).querySelector('a')!.focus())
+
+      it.each([
+        { name: 'with other rows left', rest: [run({ id: 'a', status: RUN_STATUS.running })] },
+        { name: 'as the last listed row', rest: [] },
+      ])('moves focus to the filter when a Needs you row starts work, $name', ({ rest }) => {
+        const { rerender } = render(tree([asks(), ...rest]))
+        focusAsks()
+        rerender(tree([{ ...asks(), status: RUN_STATUS.running }, ...rest]))
+        expect(row('asks')).toBeNull()
+        expect(document.activeElement).toBe(filter())
+      })
+
+      it('leaves focus to the archive controller when the row is archived', () => {
+        const { rerender } = render(tree([asks()]))
+        focusAsks()
+        rerender(tree([{ ...asks(), archived: true }]))
+        expect(row('asks')).toBeNull()
+        expect(document.activeElement).toBe(document.body)
+      })
+    })
+
     it('offers the three origins with their counts and reports the pick, from the keyboard too', async () => {
       const { onOriginChange } = renderList({ runs: runs() })
       const trigger = filter() as HTMLElement

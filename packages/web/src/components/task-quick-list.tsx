@@ -31,7 +31,7 @@ import { useNoHover } from '@/lib/use-no-hover'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { isUnread } from '@/lib/read-state'
 import { runRowMeta, runRowTitle, type RunRowMeta } from '@/lib/run-row-meta'
-import { sidebarBuckets, sidebarSectionPath, sidebarSweepRuns } from '@/lib/sidebar-origin'
+import { sidebarBuckets, sidebarHidesRun, sidebarSectionPath, sidebarSweepRuns } from '@/lib/sidebar-origin'
 import {
   capBuckets,
   sidebarActiveRunId,
@@ -110,9 +110,10 @@ export function TaskQuickList({
   // The filter has a use only where the list holds an automation task. A filter that is on keeps
   // its control, so the user can always read it and clear it.
   const showFilter = showViewControls && automations && (counts.automations > 0 || origin !== 'all')
+  const filteredRowFocus = useFilteredRowFocus(runs, origin)
 
   return (
-    <div data-slot="quick-list">
+    <div data-slot="quick-list" {...filteredRowFocus}>
       {/* Sticky, not scrolled away: the header names a filter that is on, and a long Finished list
           must not be able to hide that Working and Finished are filtered. The count is every
           unarchived task, the Tasks page's Active count, whatever the filter. */}
@@ -149,6 +150,41 @@ export function TaskQuickList({
       )}
     </div>
   )
+}
+
+/** Which task row holds keyboard focus inside the element that takes `handlers`. */
+function useFocusedRow() {
+  const focusedRow = React.useRef<{ id: string; element: HTMLElement } | null>(null)
+  const handlers = React.useMemo(() => ({
+    onFocusCapture(event: React.FocusEvent<HTMLDivElement, HTMLElement>) {
+      const row = event.target.closest<HTMLElement>('[data-slot="task-row"]')
+      focusedRow.current = row?.dataset.runId ? { id: row.dataset.runId, element: event.target } : null
+    },
+    onBlurCapture(event: React.FocusEvent<HTMLDivElement>) {
+      // An intentional exit (including blur to body) must not be restored by a later update.
+      // Removing a focused row does not emit blur; that is the status-move path.
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null
+    },
+  }), [])
+  return [focusedRow, handlers] as const
+}
+
+/**
+ * A focused Needs you row leaves the list when its status moves and the origin filter hides its
+ * new section. Focus then goes to the filter's control, which names what hid the row, not to the
+ * body. Returns the props of the list's root element.
+ */
+function useFilteredRowFocus(runs: readonly RunSummary[], origin: TaskOrigin) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const [focusedRow, handlers] = useFocusedRow()
+  React.useLayoutEffect(() => {
+    const previous = focusedRow.current
+    if (!previous || previous.element.isConnected) return
+    focusedRow.current = null
+    if (document.activeElement !== document.body || !sidebarHidesRun(runs, origin, previous.id)) return
+    ref.current?.querySelector<HTMLElement>('[data-slot="sidebar-origin-filter"]')?.focus({ preventScroll: true })
+  })
+  return { ref, ...handlers }
 }
 
 /** How many runs each group sweep would take: the same predicate the server sweeps with. */
@@ -203,7 +239,7 @@ export function QuickListBuckets({
   const headingId = React.useId()
   const sections = useSidebarSections(sectionProjectId)
   const listRef = React.useRef<HTMLDivElement>(null)
-  const focusedRow = React.useRef<{ id: string; element: HTMLElement } | null>(null)
+  const [focusedRow, focusHandlers] = useFocusedRow()
   React.useLayoutEffect(() => {
     const previous = focusedRow.current
     if (!previous || previous.element.isConnected) return
@@ -225,14 +261,7 @@ export function QuickListBuckets({
   const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} webhooks={webhooks} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
 
   return (
-    <div ref={listRef} className="flex flex-col gap-3" onFocusCapture={event => {
-      const row = event.target.closest<HTMLElement>('[data-slot="task-row"]')
-      focusedRow.current = row?.dataset.runId ? { id: row.dataset.runId, element: event.target } : null
-    }} onBlurCapture={event => {
-      // An intentional exit (including blur to body) must not be restored by a later update.
-      // Removing a focused row does not emit blur; that is the status-move path above.
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null
-    }}>
+    <div ref={listRef} className="flex flex-col gap-3" {...focusHandlers}>
       {allBuckets.map((bucket) => {
         const archived = bucket.label === 'Archived'
         const collapsed = sections.isCollapsed(bucket.label)
