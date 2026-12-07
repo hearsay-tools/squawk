@@ -454,4 +454,39 @@ describe('merge_pr operator card kind', () => {
     expect(burst.filter((r) => !r.ok).map((r) => r.code)).toEqual(['cards_full', 'cards_full']);
     expect((store.getRun(raceRun.id)?.cards ?? []).filter((c) => c.phase === CARD_OPEN)).toHaveLength(5);
   });
+
+  it('rejects submission when a same-key card update lands while target resolution is awaited', async () => {
+    const updateRun = store.createRun({ title: 'update-race', workflow: 'quick-task', task: 't', steps: [] });
+    const updateGen = activateRun(updateRun);
+    const initCard = await controller.handleAction(updateRun.id, {
+      action: 'set', kind: 'merge_pr', key: 'pr-card', title: 'Merge 42', payload: { prNumber: 42 },
+    }, updateGen);
+    if (!initCard.ok) throw new Error(initCard.message);
+    let releaseForge!: () => void;
+    let onForgeRead!: () => void;
+    const forgeRead = new Promise<void>((resolve) => { onForgeRead = resolve; });
+    const mergeAfterUpdate = vi.fn();
+    const delayedForge = makeForge({ mergePR: mergeAfterUpdate });
+    const staleSubmit = controller.submitCard(updateRun.id, initCard.card.id, {}, OPERATOR_ACTOR, {
+      forge: {
+        resolveProjectForge: () => new Promise<CardProjectForge | null>((resolve) => {
+          releaseForge = () => resolve(delayedForge);
+          onForgeRead();
+        }),
+        getBranchHead: async () => undefined,
+        lookupMergedPullRequests: lookupMergedMock,
+      },
+    });
+    await forgeRead;
+    const updated = await controller.handleAction(updateRun.id, {
+      action: 'set', kind: 'merge_pr', key: 'pr-card', title: 'Merge 99', payload: { prUrl: PR_URL(99) },
+    }, updateGen);
+    expect(updated.ok).toBe(true);
+    releaseForge();
+    await expect(staleSubmit).rejects.toMatchObject({ status: 409, code: 'incompatible_state' });
+    expect(mergeAfterUpdate).not.toHaveBeenCalled();
+    expect(store.getRun(updateRun.id)?.cards?.find((c) => c.id === initCard.card.id)).toMatchObject({
+      phase: CARD_OPEN, title: 'Merge 99', pr: { owner: 'hearsay-tools', repo: 'squawk', number: 99 },
+    });
+  });
 });

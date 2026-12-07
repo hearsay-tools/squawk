@@ -460,6 +460,19 @@ export class CardController {
     const claimed = this.requireClaimedRun(runId);
     const currentCard = this.requireCard(claimed, cardId);
     this.assertCardSubmittable(currentCard);
+    if (
+      currentCard.updatedAt !== card.updatedAt
+      || currentCard.kind !== card.kind
+      || currentCard.blocking !== card.blocking
+      || currentCard.notify !== card.notify
+      || JSON.stringify(currentCard.payload) !== JSON.stringify(card.payload)
+    ) {
+      throw new CardActionError(
+        409,
+        'incompatible_state',
+        'Card changed while preparing submission; review the updated card and try again.',
+      );
+    }
 
     this.addActiveSubmit(runId, cardId);
     try {
