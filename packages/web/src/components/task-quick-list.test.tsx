@@ -867,6 +867,12 @@ describe('TaskQuickList', () => {
       expect((row('a') as HTMLElement).querySelector('[data-slot="task-row-automation"]')).toBeNull()
     })
 
+    it('puts the zap first on the meta line, before the webhook glyph', () => {
+      renderList({ runs: [auto({ id: 'both', status: RUN_STATUS.done, notify: true })] })
+      const marks = [...(row('both') as HTMLElement).querySelectorAll('[data-slot="task-row-meta"] [role="img"]')].map((mark) => mark.getAttribute('data-slot'))
+      expect(marks).toEqual(['task-row-automation', 'task-row-notify'])
+    })
+
     it('offers the three origins with their counts and reports the pick, from the keyboard too', async () => {
       const { onOriginChange } = renderList({ runs: runs() })
       const trigger = filter() as HTMLElement

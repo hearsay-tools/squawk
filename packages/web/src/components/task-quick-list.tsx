@@ -701,7 +701,8 @@ function RunRowMetaLine({
         isActive && 'text-muted-foreground',
       )}
     >
-      {/* Handed off to the task webhook (#729): first on the line, in the line's own colour
+      {automationId === undefined ? null : <AutomationMark automationId={automationId} />}
+      {/* Handed off to the task webhook (#729): at the line's start, after the automation zap, in the line's own colour
           (`currentColor`: `--soft-foreground`, one step up when selected) — a fact, not a
           status, so no tone. NOT part of `parts`: it must not count as content for the
           needs-you fallback above, and it takes no separator. */}
@@ -718,7 +719,6 @@ function RunRowMetaLine({
           <SendIcon aria-hidden="true" className="size-[10px]" />
         </span>
       ) : null}
-      {automationId === undefined ? null : <AutomationMark automationId={automationId} />}
       {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify || automationId !== undefined ? null : ' '}
     </div>
   )

@@ -135,6 +135,7 @@ describe('task status groups and origin filter', () => {
     expect(browser.count(row('old'))).toBe(0)
     expect(browser.evaluate(`document.querySelector('${row('nightly')} [data-slot="task-row-automation"]')?.getAttribute('aria-label') ?? null`)).toBe('Automation: nightly-sweep')
     expect(browser.count(`${row('done')} [data-slot="task-row-automation"]`)).toBe(0)
+    browser.screenshot(join(artifacts, 'sidebar-origin-all.png'), { viewport: true })
 
     pick('direct')
     browser.waitForFunction(`document.querySelector('${row('nightly')}') === null`)
