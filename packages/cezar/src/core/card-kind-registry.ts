@@ -33,6 +33,10 @@ export interface CardStartTaskResult {
   readonly created: boolean;
 }
 
+export interface CardSubmitOptions {
+  readonly checkProviders?: ((required: readonly string[]) => Promise<string | null>) | undefined;
+}
+
 export interface CardTaskServices {
   createTask(input: CardStartTaskInput): Promise<CardStartTaskResult>;
   findRunByClientRequestId(clientRequestId: string): Pick<RunRecord, 'id' | 'title' | 'workflow'> | undefined;

@@ -198,6 +198,12 @@ export const cardBarrierOutcomeSchema = z.object({
 }).strict();
 export type CardBarrierOutcome = z.infer<typeof cardBarrierOutcomeSchema>;
 
+/** Wait kind discriminator for blocking Supervisor Card barrier waits. */
+export const CARD_WAIT_KIND = 'card' as const;
+
+/** Maximum accumulated blocking card outcomes retained on a single `kind: 'card'` barrier wait. */
+export const CARD_BARRIER_OUTCOMES_MAX = 32;
+
 /** Dedicated blocking barrier wait shared by all open `blocking: true` Supervisor Cards on a run
  *  (spec `.ai/specs/2026-12-06-supervisor-cards.md` §2). `cardIds` holds currently open/submitting
  *  blocking card ids; `outcomes` accumulates submitted barrier outcomes in submission order until
@@ -206,7 +212,7 @@ export const cardWaitEntrySchema = z.object({
   ...waitBaseShape,
   kind: z.literal('card'),
   cardIds: z.array(z.uuid()).max(5),
-  outcomes: z.array(cardBarrierOutcomeSchema).max(5).optional(),
+  outcomes: z.array(cardBarrierOutcomeSchema).max(CARD_BARRIER_OUTCOMES_MAX).optional(),
 }).strict();
 export type CardWaitEntry = z.infer<typeof cardWaitEntrySchema>;
 

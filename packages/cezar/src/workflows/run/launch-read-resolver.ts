@@ -35,7 +35,8 @@ import { applyTemplate, resolveExtraSystemPrompt, resumeNotice } from './prompts
 import type { PendingJob } from './run-line.ts';
 import type { QueuedRevivalHost } from './queued-revival.ts';
 import type { ContinuationOpening, Execution, PendingContinuation, RunModuleContext, StartRunInput, StepModel, StepProfile } from './types.ts';
-import { resolveRunnerId, registeredRunnerId, runnersSealed, savedRunnerId } from '../../core/runner-registry.ts';
+import { resolveRunnerId, registeredRunnerId, registeredRunners, runnersSealed, savedRunnerId, savedRunnerRegistration } from '../../core/runner-registry.ts';
+import { providersRequiredByWorkflow } from '@open-mercato/cezar-contract/workflows';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 import { parseEffort } from '@open-mercato/cezar-contract/effort';
 import type { CardStartTaskInput } from '../../core/card-kind-registry.ts';
@@ -601,7 +602,7 @@ async function resolveCardTaskStart(
   repoRoot: string,
   home: Home,
   input: CardStartTaskInput,
-): Promise<{ workflow: WorkflowDef; startInput: StartRunInput }> {
+): Promise<{ workflow: WorkflowDef; startInput: StartRunInput; requiredProviders: readonly string[] }> {
   const task = input.task.trim();
   if (!task) throw new Error('Task prompt is required.');
   const pins = resolveCardLaunchPins(repoRoot, home, input);
@@ -609,6 +610,13 @@ async function resolveCardTaskStart(
   const loaded = await loadWorkflows(repoRoot);
   const workflow = loaded.workflows.find((candidate) => candidate.name === workflowName);
   if (!workflow) throw new Error(`Unknown workflow "${workflowName}".`);
+  const effectiveRunner = pins.runner ?? defaultRunner(await readLaunchConfig(repoRoot, home));
+  const executing = savedRunnerRegistration(effectiveRunner) === false ? resolveRunnerId(effectiveRunner) : effectiveRunner;
+  const requiredProviders = providersRequiredByWorkflow(
+    workflow,
+    resolveRunnerId(executing),
+    registeredRunners().map(({ id }) => id),
+  );
   const title = input.title?.trim() || undefined;
   const startInput: StartRunInput = {
     task,
@@ -618,7 +626,7 @@ async function resolveCardTaskStart(
     ...(input.autonomous !== undefined ? { autonomous: input.autonomous } : {}),
     proposedByRunId: input.proposedByRunId,
   };
-  return { workflow, startInput };
+  return { workflow, startInput, requiredProviders };
 }
 
 

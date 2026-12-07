@@ -21,7 +21,15 @@ import {
   type SubmitCardResponse,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import { cardKind, type AnyCardKindDefinition, type CardExecutionResult, type CardTaskServices } from '../../core/card-kind-registry.ts';
+import {
+  cardKind,
+  type AnyCardKindDefinition,
+  type CardExecutionResult,
+  type CardStartTaskInput,
+  type CardStartTaskResult,
+  type CardSubmitOptions,
+  type CardTaskServices,
+} from '../../core/card-kind-registry.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { INBOX_LIMIT, uuidFrom } from '../../core/uuid-from.ts';
@@ -42,6 +50,7 @@ import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
   detachBlockingCardFromBarrier,
+  openCardBarrierWait,
   reconcileCardBarrier,
   settleSubmittedBlockingCard,
 } from './card-barrier.ts';
@@ -63,7 +72,7 @@ export class CardActionError extends Error {
 export interface CardControllerHost {
   active: ReadonlyMap<string, ActiveRun>;
   waitEngine?: WaitEngine | undefined;
-  createTask?: CardTaskServices['createTask'] | undefined;
+  createTask?: ((input: CardStartTaskInput, opts?: CardSubmitOptions) => Promise<CardStartTaskResult>) | undefined;
   deliverConversationInput(runId: string): void;
   continueRun(runId: string, opts: ContinueRunOptions, defer: boolean): ContinuationResult;
 }
@@ -205,13 +214,13 @@ export class CardController {
     return this.memory.read(runId, 'activeCardSubmits')?.has(cardId) === true;
   }
 
-  private taskServices(): CardTaskServices {
+  private taskServices(opts?: CardSubmitOptions): CardTaskServices {
     return {
       createTask: async (input) => {
         if (!this.host.createTask) {
           throw new Error('Task creation is unavailable on this card controller.');
         }
-        return this.host.createTask(input);
+        return this.host.createTask(input, opts);
       },
       findRunByClientRequestId: (clientRequestId) => {
         const found = this.context.store.queries.findRunByClientRequestId(clientRequestId);
@@ -448,6 +457,7 @@ export class CardController {
     cardId: string,
     values: Record<string, unknown> | undefined,
     actor: TaskActor,
+    opts?: CardSubmitOptions,
   ): Promise<SubmitCardResponse> {
     await this.reconcileRunCards(runId);
     const initial = this.requireClaimedRun(runId);
@@ -492,12 +502,10 @@ export class CardController {
           actor,
           submitToken,
           effectiveTarget,
-          services: this.taskServices(),
+          services: this.taskServices(opts),
         });
       } catch (error) {
-        this.revertSubmitting(runId, cardId, submitToken);
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new CardActionError(409, 'card_execution_failed', detail || 'Card submission failed.');
+        return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
@@ -505,6 +513,31 @@ export class CardController {
     } finally {
       this.removeActiveSubmit(runId, cardId);
     }
+  }
+
+  private async recoverFailedExecution(
+    runId: string,
+    cardId: string,
+    submitToken: string,
+    submittingCard: SupervisorCard,
+    kindDef: AnyCardKindDefinition,
+    actor: TaskActor,
+    error: unknown,
+    opts?: CardSubmitOptions,
+  ): Promise<SubmitCardResponse> {
+    if (kindDef.reconcileSubmitting) {
+      const reconciled = await kindDef.reconcileSubmitting(submittingCard, {
+        runId,
+        services: this.taskServices(opts),
+      }).catch(() => undefined);
+      if (reconciled?.state === 'submitted') {
+        const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, reconciled.result);
+        return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
+      }
+    }
+    this.revertSubmitting(runId, cardId, submitToken);
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new CardActionError(409, 'card_execution_failed', detail || 'Card submission failed.');
   }
 
   private finishSubmittedCard(
@@ -636,13 +669,14 @@ export class CardController {
     }
   }
 
-  /** Reconcile stale `submitting` cards, missing worker notices, and pending deliveries on `runId` under family claim. */
+  /** Reconcile stale `submitting` cards, open barriers, missing worker notices, and pending deliveries under family claim. */
   async reconcileRunCards(runId: string): Promise<void> {
     const run = this.context.store.getRun(runId);
-    if (!run || run.archived || !run.cards?.length) return;
+    if (!run || run.archived) return;
+    if (!run.cards?.length && !openCardBarrierWait(run)) return;
     if (!this.claimFamily(run)) return;
 
-    const staleSubmitting = run.cards.filter(
+    const staleSubmitting = (run.cards ?? []).filter(
       (card) => card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id),
     );
     for (const card of staleSubmitting) {

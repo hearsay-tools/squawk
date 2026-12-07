@@ -180,6 +180,14 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(projected.cardUis?.[created.card.id]?.submitLabel).toBe('Start');
     expect(projected.cardUis?.[created.card.id]?.fields.map((f) => f.id)).toContain('task');
 
+    // D3: operator provider gate refuses disabled runner and reopens the card without creating a run
+    await expect(
+      manager.submitCard(run.id, created.card.id, { task: 'Run full smoke suite' }, OPERATOR_ACTOR, {
+        checkProviders: async (required) => (required.length > 0 ? `${required[0]} is disabled.` : null),
+      }),
+    ).rejects.toThrow(/is disabled/);
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === created.card.id)?.phase).toBe(CARD_OPEN);
+
     const submitted = await manager.submitCard(
       run.id,
       created.card.id,
@@ -194,6 +202,27 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
       proposedByRunId: run.id,
       worktree: false,
     });
+
+    // D2: startRun creates/enqueues a run and throws on a later write -> submitCard reconciles submitToken without duplicating
+    const partial = manager.handleCardAction(
+      run.id,
+      { action: 'set', kind: 'start_task', title: 'Partial launch', payload: { task: 'Partial work', worktree: false } },
+      toolGenerationOf(run.id),
+    );
+    if (!partial.ok) throw new Error(partial.message);
+    const realUpdate = store.updateRun.bind(store);
+    let threwOnce = false;
+    const updateSpy = vi.spyOn(store, 'updateRun').mockImplementation((id, patch) => {
+      if (!threwOnce && id !== run.id) {
+        threwOnce = true;
+        throw new Error('post-create write failed');
+      }
+      return realUpdate(id, patch);
+    });
+    const recovered = await manager.submitCard(run.id, partial.card.id, { task: 'Partial work', worktree: false }, OPERATOR_ACTOR);
+    updateSpy.mockRestore();
+    expect(recovered.card.phase).toBe('submitted');
+    expect(store.getRun(String(recovered.card.outcomeData?.taskId))?.proposedByRunId).toBe(run.id);
     release();
   });
 });

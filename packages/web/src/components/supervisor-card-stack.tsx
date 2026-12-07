@@ -565,7 +565,9 @@ function CardSelectField({
     ? (Array.isArray(value) ? value.map(String) : [])
     : (typeof value === 'string' ? [value] : [])
   const optionValues = new Set(field.options.map((option) => option.value))
-  const customSingle = field.type === 'single_select' && typeof value === 'string' && !optionValues.has(value) ? value : ''
+  const customValue = field.type === 'single_select'
+    ? (typeof value === 'string' && !optionValues.has(value) ? value : '')
+    : (selected.find((item) => !optionValues.has(item)) ?? '')
   const toggleOption = (optionValue: string) => {
     if (field.type === 'single_select') {
       onChange(optionValue)
@@ -613,7 +615,7 @@ function CardSelectField({
         <input
           id={inputId}
           type="text"
-          value={customSingle}
+          value={customValue}
           placeholder="Custom value…"
           disabled={disabled}
           onChange={(event) => {
@@ -622,7 +624,7 @@ function CardSelectField({
               onChange(raw)
             } else {
               const preset = selected.filter((item) => optionValues.has(item))
-              onChange(raw.trim() ? [...preset, raw.trim()] : preset)
+              onChange(raw.length > 0 ? [...preset, raw] : preset)
             }
           }}
           className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 md:text-[13px] touch:min-h-tap"

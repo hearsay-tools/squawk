@@ -32,6 +32,7 @@ import { WaitEngine } from './wait-engine.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
+const CARD_SUBMITTED: SupervisorCard['phase'] = 'submitted';
 
 describe('CardController, registry, and durability', () => {
   let dir: string;
@@ -533,5 +534,27 @@ describe('CardController, registry, and durability', () => {
     // Crash recovery: submitting card with unmatched submitToken -> reverts cleanly to open for fresh-token retry
     const missingRec = await startTaskCardKind.reconcileSubmitting!({ ...fakeCard, submitToken: token2 }, { runId: run.id, services });
     expect(missingRec).toEqual({ state: CARD_OPEN });
+  });
+
+  it('recovers orphaned open card barrier waits (D1) and allows >5 replenished barrier outcomes (B1)', async () => {
+    const run = store.createRun({ title: 'barrier-edge', workflow: 'quick-task', task: 't', steps: [] });
+    const gen = activateRun(run);
+    setRunStatus(store, run.id, RUN_STATUS.waiting);
+    const keep = controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Hold', blocking: true, notify: 'while-open' }, gen);
+    if (!keep.ok) throw new Error(keep.message);
+    for (let i = 1; i <= 5; i++) {
+      const extra = controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Extra ${i}`, blocking: true, notify: 'while-open' }, gen);
+      if (!extra.ok) throw new Error(extra.message);
+      await controller.submitCard(run.id, extra.card.id, { note: `ok-${i}` }, OPERATOR_ACTOR);
+    }
+    // D1: simulate crash right after final card commits submitted before barrier resolves
+    const beforeFinal = store.getRun(run.id)!;
+    const committedFinal: SupervisorCard = { ...keep.card, phase: CARD_SUBMITTED, resolvedAt: '2026-12-06T12:00:00.000Z', resolvedBy: 'operator', outcomeSummary: 'Done' };
+    store.updateRun(run.id, { cards: (beforeFinal.cards ?? []).map((c) => (c.id === keep.card.id ? committedFinal : c)) });
+    expect(store.queries.listCardReconcileIds()).toContain(run.id);
+    await controller.reconcileAll();
+    const resolvedWait = store.getRun(run.id)?.waits?.find((w) => w.kind === WAIT_KIND.card);
+    expect(resolvedWait?.phase).toBe('resolved');
+    expect(resolvedWait?.kind === WAIT_KIND.card ? resolvedWait.outcomes : []).toHaveLength(6);
   });
 });

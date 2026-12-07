@@ -5,7 +5,7 @@ import {
   supervisorCardSchema,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import type { CardBarrierOutcome, CardWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { CARD_BARRIER_OUTCOMES_MAX, type CardBarrierOutcome, type CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import {
   registerCompletionObligation,
   type CompletionObligationDefinition,
@@ -78,6 +78,13 @@ export function attachBlockingCardToBarrier(
   const existing = openCardBarrierWait(run);
   if (existing) {
     if (existing.cardIds.includes(cardId)) return { ok: true, waitId: existing.id };
+    if (existing.cardIds.length + (existing.outcomes?.length ?? 0) >= CARD_BARRIER_OUTCOMES_MAX) {
+      return {
+        ok: false,
+        code: 'unavailable',
+        message: `At most ${CARD_BARRIER_OUTCOMES_MAX} blocking card outcomes can accumulate in one barrier wait.`,
+      };
+    }
     const updated: CardWaitEntry = { ...existing, cardIds: [...existing.cardIds, cardId] };
     store.commitWait(runId, updated);
     return { ok: true, waitId: existing.id };

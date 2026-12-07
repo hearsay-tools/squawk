@@ -1,5 +1,5 @@
 import { atTaskHead } from './launch-read-resolver.ts';
-import type { CardStartTaskInput, CardStartTaskResult } from '../../core/card-kind-registry.ts';
+import type { CardStartTaskInput, CardStartTaskResult, CardSubmitOptions } from '../../core/card-kind-registry.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { clientRequestHash } from '../../runs/client-request.ts';
 import { extractTaskRefs, refineTaskRefs } from '../../runs/task-refs.ts';
@@ -102,8 +102,12 @@ export class RunStart {
   }
 
   /** Launch a top-level task from an operator-approved `start_task` supervisor card. */
-  async createTaskFromCard(input: CardStartTaskInput): Promise<CardStartTaskResult> {
-    const { workflow, startInput } = await atTaskHead.resolveCardTaskStart(this.context.repoRoot, this.context.home, input);
+  async createTaskFromCard(input: CardStartTaskInput, opts?: CardSubmitOptions): Promise<CardStartTaskResult> {
+    const { workflow, startInput, requiredProviders } = await atTaskHead.resolveCardTaskStart(this.context.repoRoot, this.context.home, input);
+    if (opts?.checkProviders) {
+      const blocked = await opts.checkProviders(requiredProviders);
+      if (blocked) throw new Error(blocked);
+    }
     const hash = clientRequestHash({
       task: startInput.task,
       workflow: workflow.name,

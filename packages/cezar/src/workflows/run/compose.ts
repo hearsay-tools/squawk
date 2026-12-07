@@ -602,7 +602,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.cardController = new CardController(context, modules.memory, {
     active: host.active,
     waitEngine: modules.waitEngine,
-    createTask: input => modules.runStart.createTaskFromCard(input),
+    createTask: (input, opts) => modules.runStart.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
   });

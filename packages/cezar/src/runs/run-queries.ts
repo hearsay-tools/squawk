@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { projectWriteRefused } from '../project-fence.ts';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
+import { CARD_WAIT_KIND } from '@open-mercato/cezar-contract/waits';
+import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { ArchivedRunsResponse, RunSummary } from '@open-mercato/cezar-contract';
 import { matchesRunSearch, sqlPrefilterTokens, type AutomationNames } from '@open-mercato/cezar-contract/run-search';
 import { listBranchOwners, type BranchOwner } from './branch-owners.ts';
@@ -502,15 +504,15 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     return run?.clientRequestId === clientRequestId ? run : undefined;
   }
 
-  /** Unarchived run ids that may need card crash or delivery reconciliation. */
+  /** Unarchived run ids that may need card crash, barrier, or delivery reconciliation. */
   listCardReconcileIds(): string[] {
     const ids = new Set<string>();
-    const where = `archived = 0 AND ${guardedJsonSql("CASE WHEN json_type(summary, '$.openCards') = 'array' THEN json_array_length(summary, '$.openCards') ELSE 0 END > 0 OR json_extract(summary, '$.hasPendingCardDelivery') = 1", 0)}`;
+    const where = `archived = 0 AND ${guardedJsonSql(`CASE WHEN json_type(summary, '$.openCards') = 'array' THEN json_array_length(summary, '$.openCards') ELSE 0 END > 0 OR json_extract(summary, '$.hasPendingCardDelivery') = 1 OR json_extract(summary, '$.waitingOn.kind') = '${CARD_WAIT_KIND}'`, 0)}`;
     for (const { id } of this.db?.listKeysWhere(where) ?? []) {
       if (!this.deleted.has(id) && !this.held.has(id) && !this.unreadable.has(id)) ids.add(id);
     }
     for (const [id, run] of this.held) {
-      if (!run.archived && !this.deleted.has(id) && hasCardArchiveBlocker(run)) ids.add(id);
+      if (!run.archived && !this.deleted.has(id) && (hasCardArchiveBlocker(run) || hasOpenCardWait(run))) ids.add(id);
     }
     return [...ids];
   }
