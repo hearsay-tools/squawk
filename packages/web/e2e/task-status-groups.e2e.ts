@@ -125,6 +125,8 @@ describe('task status groups and origin filter', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="dropdown-menu-radio-item"][data-origin="${origin}"]')?.checkVisibility() === true`)
       browser.click(`[data-slot="dropdown-menu-radio-item"][data-origin="${origin}"]`)
       browser.waitForFunction(`document.querySelector('${filter}')?.dataset.origin === '${origin}'`)
+      // A click on the control while the menu still closes dismisses it and opens nothing.
+      browser.waitForFunction(`document.querySelector('[data-slot="dropdown-menu-content"]') === null`)
     }
     browser.setViewport(1440, 900)
     browser.goto(`${baseUrl}/p/${project}/`)
