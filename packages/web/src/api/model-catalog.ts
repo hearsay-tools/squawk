@@ -3,7 +3,7 @@ import type { Runner } from '@open-mercato/cezar-api-client'
 import { getRunnerModels } from './model-catalog-client'
 import { workspaceQueryKeys } from './queries'
 
-/** Drop the cockpit's host model catalog so the next picker open rediscovers. Omit `runner` to bust every discovery runner (Providers "Check again"). */
+/** Drop the cockpit's host model catalog so the next picker open rediscovers. Omit `runner` to bust every discovery runner (Providers "Recheck"). */
 export function invalidateRunnerModels(
   queryClient: QueryClient,
   runner?: string,

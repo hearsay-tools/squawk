@@ -87,7 +87,7 @@ function ProviderHint({
   if (verificationFailed(state, statusIsError)) {
     return (
       <p className="mt-1.5 text-xs text-soft-foreground">
-        Verification failed. Check again when the provider is available.
+        Verification failed. Recheck when the provider is available.
       </p>
     )
   }
@@ -144,7 +144,7 @@ function ProviderActions({
             onError: (error) => toast(error.message, { tone: 'danger' }),
           })}
         >
-          Check again
+          Recheck
         </Button>
       ) : null}
       {state === 'disconnected' && provider.browserLogin ? <BrowserSignInButton provider={provider.id} label={provider.displayName} /> : null}
