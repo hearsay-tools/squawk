@@ -1,0 +1,146 @@
+import type { z } from 'zod';
+import {
+  CARD_KIND_MAX,
+  cardAuthoritySchema,
+  cardNotifySchema,
+  validateCardPolicy,
+  type CardAuthority,
+  type CardNotify,
+  type CardUiDescriptor,
+  type SupervisorCard,
+} from '@open-mercato/cezar-contract/cards';
+import type { RunRecord } from '@open-mercato/cezar-contract';
+import { createKeyedRegistry } from './registry.ts';
+import type { TaskActor } from './task-actor-policy.ts';
+
+export interface CardUiContext {
+  readonly run: Pick<RunRecord, 'id' | 'status' | 'archived'>;
+  readonly card: Pick<SupervisorCard, 'id' | 'kind' | 'authority' | 'blocking' | 'notify' | 'phase' | 'title' | 'context'>;
+}
+
+export interface CardExecuteContext<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TSubmit extends Record<string, unknown> = Record<string, unknown>,
+> {
+  readonly runId: string;
+  readonly card: SupervisorCard;
+  readonly input: TInput;
+  readonly submit: TSubmit;
+  readonly actor: TaskActor;
+  readonly submitToken: string;
+  readonly effectiveTarget?: Record<string, unknown> | undefined;
+}
+
+export interface CardExecutionResult {
+  readonly outcomeSummary: string;
+  readonly outcomeData?: Record<string, unknown> | undefined;
+}
+
+export type CardReconcileOutcome =
+  | { readonly state: 'submitted'; readonly result: CardExecutionResult }
+  | { readonly state: 'open'; readonly note?: string | undefined };
+
+export interface CardKindDefinition<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+  TSubmit extends Record<string, unknown> = Record<string, unknown>,
+> {
+  readonly kind: string;
+  readonly authority: CardAuthority;
+  readonly allowBlocking?: boolean | undefined;
+  readonly allowNonBlocking?: boolean | undefined;
+  readonly allowedNotify?: readonly CardNotify[] | undefined;
+  readonly defaultBlocking: boolean;
+  readonly defaultNotify: CardNotify;
+  readonly inputSchema: z.ZodType<TInput>;
+  readonly submitSchema: z.ZodType<TSubmit>;
+  describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
+  execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
+  resolveEffectiveTarget?(input: TInput, submit: TSubmit): Record<string, unknown> | undefined;
+  reconcileSubmitting?(card: SupervisorCard): Promise<CardReconcileOutcome>;
+}
+
+/** Type-erased registration accepted by the registry and `SquawkPluginApi`. */
+// oxlint-disable-next-line typescript/no-explicit-any -- Registry stores heterogeneous typed card kinds.
+export type AnyCardKindDefinition = CardKindDefinition<any, any>;
+
+const CARD_KIND_NAME = /^[a-z0-9][a-z0-9_-]*$/;
+
+const registry = createKeyedRegistry<string, AnyCardKindDefinition>({
+  name: 'Card kind registry',
+  bootHint: 'Call bootRuntime() before reading card kinds.',
+});
+
+function checkShape(definition: AnyCardKindDefinition): void {
+  if (!definition || typeof definition !== 'object') {
+    throw new Error('Card kind registry: definition must be an object.');
+  }
+  if (typeof definition.kind !== 'string' || definition.kind.length === 0 || definition.kind.length > CARD_KIND_MAX || !CARD_KIND_NAME.test(definition.kind)) {
+    throw new Error(`Card kind registry: invalid kind ${JSON.stringify(definition.kind)}.`);
+  }
+  if (!cardAuthoritySchema.safeParse(definition.authority).success) {
+    throw new Error(`Card kind registry: '${definition.kind}' has invalid authority.`);
+  }
+  if (typeof definition.defaultBlocking !== 'boolean') {
+    throw new Error(`Card kind registry: '${definition.kind}' needs a boolean defaultBlocking.`);
+  }
+  if (!cardNotifySchema.safeParse(definition.defaultNotify).success) {
+    throw new Error(`Card kind registry: '${definition.kind}' has invalid defaultNotify.`);
+  }
+  const policyCheck = validateCardPolicy(
+    { blocking: definition.defaultBlocking, notify: definition.defaultNotify },
+    {
+      allowBlocking: definition.allowBlocking,
+      allowNonBlocking: definition.allowNonBlocking,
+      allowedNotify: definition.allowedNotify,
+    },
+  );
+  if (!policyCheck.ok) {
+    throw new Error(`Card kind registry: '${definition.kind}' has invalid default policy: ${policyCheck.message}`);
+  }
+  if (!definition.inputSchema || typeof definition.inputSchema.safeParse !== 'function') {
+    throw new Error(`Card kind registry: '${definition.kind}' needs an inputSchema.`);
+  }
+  if (!definition.submitSchema || typeof definition.submitSchema.safeParse !== 'function') {
+    throw new Error(`Card kind registry: '${definition.kind}' needs a submitSchema.`);
+  }
+  if (typeof definition.describeUi !== 'function' || typeof definition.execute !== 'function') {
+    throw new Error(`Card kind registry: '${definition.kind}' needs describeUi and execute functions.`);
+  }
+}
+
+export function checkCardKindRegistration(definition: AnyCardKindDefinition): void {
+  checkShape(definition);
+  registry.check(definition.kind, definition);
+}
+
+export function registerCardKind<
+  TInput extends Record<string, unknown>,
+  TSubmit extends Record<string, unknown>,
+>(definition: CardKindDefinition<TInput, TSubmit>): void {
+  checkShape(definition);
+  registry.register(definition.kind, definition);
+}
+
+export function sealCardKinds(): void {
+  registry.seal();
+}
+
+export function cardKindsSealed(): boolean {
+  return registry.isSealed();
+}
+
+export function cardKind(kind: string): AnyCardKindDefinition | undefined {
+  return registry.get(kind);
+}
+
+export function hasCardKind(kind: string): boolean {
+  return registry.has(kind);
+}
+
+export function registeredCardKinds(): AnyCardKindDefinition[] {
+  return registry.values();
+}
+
+export function peekCardKinds(): string[] {
+  return registry.peekKeys();
+}

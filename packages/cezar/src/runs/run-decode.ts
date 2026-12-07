@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runPullRequestSchema, runRecordSchema as contractRunRecordSchema, stepStateSchema as contractStepStateSchema } from '@open-mercato/cezar-contract/runs';
 import { previewServerSchema } from '@open-mercato/cezar-contract/preview';
+import { supervisorCardSchema } from '@open-mercato/cezar-contract/cards';
 import { workerAcknowledgementSchema } from '@open-mercato/cezar-contract/task-result';
 import { waitSchema } from '@open-mercato/cezar-contract/waits';
 import { LEGACY_RUNNER_IDS } from '../core/runner-ids.ts';
@@ -83,6 +84,14 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   }).optional(),
   /** The handoff file's autosave records (hearsay-tools/cezarion#1809); unreadable drops the field. */
   handoffRecords: contractRunRecordSchema.shape.handoffRecords.catch(undefined),
+  cards: z.preprocess((value) => {
+    if (!Array.isArray(value)) return undefined;
+    const valid = value.flatMap((entry) => {
+      const parsed = supervisorCardSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
+    return valid.length > 0 ? valid : undefined;
+  }, z.array(supervisorCardSchema).optional()),
 });
 
 /** Read legacy wait fields into the wait list and salvage per entry, identically for live stores

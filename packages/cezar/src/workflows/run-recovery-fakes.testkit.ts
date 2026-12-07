@@ -22,6 +22,7 @@ export function recoveryOver(store: RunStore, overrides: Partial<RecoveryHost> =
     workerExecutionStopped: () => false,
     move: vi.fn<RecoveryHost['move']>((id, exit, patch) => store.move(id, exit, patch)),
     reconcileWorkerWaits: vi.fn(),
+    reconcileCards: vi.fn<NonNullable<RecoveryHost['reconcileCards']>>(async () => undefined),
     deliverConversationInput: vi.fn(),
     reviveQueuedRun: vi.fn<RecoveryHost['reviveQueuedRun']>(async () => undefined),
     settleSuccess: vi.fn<RecoveryHost['settleSuccess']>(async () => undefined),

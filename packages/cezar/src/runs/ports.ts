@@ -60,6 +60,7 @@ export interface RunQueries {
   listRunsWithWorktree(): RunRecord[];
   listBranchOwners(): BranchOwner[];
   findRunByClientRequestId(clientRequestId: string): RunRecord | undefined;
+  listCardReconcileIds(): string[];
   listFamilyRunIds(rootId: string): string[];
   withReadCache<T>(fn: () => T): T;
 }

@@ -1,10 +1,11 @@
 import { askErrorMessage, askInvalidInput, ciErrorMessage, doneErrorMessage, doneInvalidInput, waitInvalidInput } from './ci-wait/errors.ts';
 
+import { squawkActionAnswerSchema, squawkActionRequestSchema } from '@open-mercato/cezar-contract/cards';
 import { squawkAskAnswerSchema, squawkAskRequestSchema, squawkCancelWaitAnswerSchema, squawkCancelWaitRequestSchema, squawkDoneAnswerSchema, squawkDoneRequestSchema, squawkWaitAnswerSchema, squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ciWaitErrorCodeSchema } from '@open-mercato/cezar-contract/ci-wait';
 
 import type { AgentToolDefinition } from './ci-wait/tool-registry.ts';
-import { WAIT_TOOL, ASK_TOOL, CANCEL_WAIT_TOOL, DONE_TOOL, formatWaitTool, formatAskTool, formatCancelWaitTool, formatDoneTool } from './ci-wait/tools.ts';
+import { WAIT_TOOL, ASK_TOOL, CANCEL_WAIT_TOOL, DONE_TOOL, ACTION_TOOL, formatWaitTool, formatAskTool, formatCancelWaitTool, formatDoneTool, formatActionTool } from './ci-wait/tools.ts';
 
 import { bind, metadata } from './ci-wait/tool-definition.ts';
 const invalid = (message: string) => ({ ok: false, code: 'invalid_request', message });
@@ -30,4 +31,12 @@ export const coreAgentTools: AgentToolDefinition[] = [
     oversized: () => ({ cancelled: false, code: 'invalid_request', message: 'The arguments exceed 16 KiB.' }), unavailable: () => ({ cancelled: false, code: 'unavailable', message: ciErrorMessage('unavailable') }) },
   { ...metadata(DONE_TOOL, squawkDoneAnswerSchema, formatDoneTool), ...bind(squawkDoneRequestSchema, async (h, input, signal) => squawkDoneAnswerSchema.parse(await h.finishTurn(input, signal))),
     maxBodyBytes: 16_384, invalid: error => invalid(doneInvalidInput(error)), oversized: ordinaryLimit, unavailable: () => unavailable(doneErrorMessage('unavailable')) },
+  { ...metadata(ACTION_TOOL, squawkActionAnswerSchema, formatActionTool),
+    ...bind(squawkActionRequestSchema, async (h, input, signal) => squawkActionAnswerSchema.parse(
+      h.action ? await h.action(input, signal) : unavailable('Action tool unavailable in this session.'),
+    )),
+    maxBodyBytes: 262_144,
+    invalid: error => invalid(error.issues[0]?.message ?? 'Invalid squawk_action arguments.'),
+    oversized: () => invalid('The arguments exceed 256 KiB.'),
+    unavailable: () => unavailable('Action tool unavailable in this session.') },
 ];

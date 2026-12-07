@@ -28,6 +28,8 @@ export type SessionRunManager = TaskCleanupManager & Pick<RunManager,
   | 'registerRequestWait'
   | 'releaseInbox'
   | 'reserveInboxInputs'
+  | 'submitCard'
+  | 'dismissCard'
 >;
 
 export interface SessionProject {

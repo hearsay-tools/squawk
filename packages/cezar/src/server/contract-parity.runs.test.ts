@@ -17,6 +17,7 @@ import type {
   createPrResponseSchema,
   createRunResponseSchema,
   deleteRunResponseSchema,
+  dismissCardResponseSchema,
   editQueuedMessageResponseSchema,
   finishResponseSchema,
   gitCommitResponseSchema,
@@ -28,6 +29,7 @@ import type {
   runCommitsResponseSchema,
   runRecordSchema,
   runSummarySchema,
+  submitCardResponseSchema,
   taskResultAcknowledgeResponseSchema,
   taskResultSchema,
   taskSummaryPageSchema,
@@ -93,6 +95,8 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
   type RunResultAck200 = InferResponseType<Run['result']['acknowledge']['$post'], 200>;
   type RunSummary200 = InferResponseType<Run['summary']['$get'], 200>;
   type RunsWait200 = InferResponseType<Runs['wait']['$post'], 200>;
+  type CardSubmit200 = InferResponseType<Run['cards'][':cardId']['submit']['$post'], 200>;
+  type CardDismiss200 = InferResponseType<Run['cards'][':cardId']['dismiss']['$post'], 200>;
   type DeleteRun200 = InferResponseType<Run['$delete'], 200>;
 
   type _Checks = [
@@ -152,6 +156,8 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
     Assert<Exact<z.infer<typeof taskResultAcknowledgeResponseSchema>, RunResultAck200>>,
     Assert<Exact<z.infer<typeof taskSummaryPageSchema>, RunSummary200>>,
     Assert<Exact<z.infer<typeof taskWaitHttpResponseSchema>, RunsWait200>>,
+    Assert<ExactWire<z.infer<typeof submitCardResponseSchema>, CardSubmit200>>,
+    Assert<ExactWire<z.infer<typeof dismissCardResponseSchema>, CardDismiss200>>,
   ];
 
   it('is enforced by tsc, not at runtime', () => {

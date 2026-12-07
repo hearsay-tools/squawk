@@ -29,6 +29,10 @@ export interface RunSlot {
   nativeSkillRead?: NativeInputRead;
   /** Active supervisor question notice for this asking task, owned by `WorkerQuestions`. */
   questionNotice?: { supervisorId: string; noticeId: string };
+  /** Card IDs currently executing an in-process submit handler, owned by `CardController`. */
+  activeCardSubmits?: Set<string>;
+  /** True while `CardController` is reconciling pending card deliveries for this run. */
+  deliveryReconcileInFlight?: true;
 }
 
 /** The fields an execution owns: `dropActive` forgets them, as each owner did before. */
@@ -68,6 +72,18 @@ export class RunMemory {
     retry?.();
   });
 
+  private hasPinnedGuards(slot: RunSlot | undefined): boolean {
+    return Boolean(slot && ((slot.activeCardSubmits && slot.activeCardSubmits.size > 0) || slot.deliveryReconcileInFlight));
+  }
+
+  private retryHeldRelease(runId: string): void {
+    if (this.liveness.armedIn(runId, 'run').length || this.hasPinnedGuards(this.#slots.get(runId))) return;
+    const retry = this.#heldReleases.get(runId);
+    if (!retry) return;
+    this.#heldReleases.delete(runId);
+    retry();
+  }
+
   read<K extends keyof RunSlot>(runId: string, field: K): RunSlot[K] | undefined {
     return this.#slots.get(runId)?.[field];
   }
@@ -78,12 +94,14 @@ export class RunMemory {
     if (value === undefined) {
       if (!slot) return;
       delete slot[field];
-      if (Object.keys(slot).length === 0) { this.#slots.delete(runId); this.#heldReleases.delete(runId); }
+      if (Object.keys(slot).length === 0) { this.#slots.delete(runId); this.#heldReleases.delete(runId); return; }
+      this.retryHeldRelease(runId);
       return;
     }
     const next = slot ?? {};
     next[field] = value;
     if (!slot) this.#slots.set(runId, next);
+    if (field === 'activeCardSubmits') this.retryHeldRelease(runId);
   }
 
   /** Forget what the run's last execution held: called when it leaves the active registry. */
@@ -99,7 +117,7 @@ export class RunMemory {
    *  afresh, when the last one ends. `read` and `live` are asked only when the run holds a slot. */
   releaseIfEnded(runId: string, read: () => Pick<RunRecord, 'status' | 'waits'> | undefined, live: () => boolean): void {
     if (!this.#slots.has(runId)) return;
-    if (this.liveness.armedIn(runId, 'run').length) {
+    if (this.liveness.armedIn(runId, 'run').length || this.hasPinnedGuards(this.#slots.get(runId))) {
       this.#heldReleases.set(runId, () => this.releaseIfEnded(runId, read, live));
       return;
     }

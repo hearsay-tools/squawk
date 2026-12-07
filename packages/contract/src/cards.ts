@@ -1,0 +1,365 @@
+import { z } from 'zod';
+import { ASK_LIMITS } from './ask-schema.ts';
+import { DEFAULT_PULL_REQUEST_HOST, pullRequestUrlParts } from './pull-request-urls.ts';
+
+/**
+ * Supervisor Cards contract (`.ai/specs/2026-12-06-supervisor-cards.md` §1, §3, §5, §7).
+ * Node-free leaf module shared by contract schemas, the server, the api-client, and the cockpit.
+ */
+
+export const CARD_OPEN_LIMIT = 5;
+export const CARD_CLOSED_RETENTION_LIMIT = 16;
+export const CARD_TITLE_MAX = 160;
+export const CARD_CONTEXT_MAX = ASK_LIMITS.context;
+export const CARD_OUTCOME_SUMMARY_MAX = 1_000;
+export const CARD_KEY_MAX = 128;
+export const CARD_KIND_MAX = 64;
+
+export const cardPhaseSchema = z.enum(['open', 'submitting', 'submitted', 'dismissed', 'cleared']);
+export type CardPhase = z.infer<typeof cardPhaseSchema>;
+
+export const cardOpenPhaseSchema = z.enum(['open', 'submitting']);
+export type CardOpenPhase = z.infer<typeof cardOpenPhaseSchema>;
+
+export const cardAuthoritySchema = z.enum(['supervisor', 'operator']);
+export type CardAuthority = z.infer<typeof cardAuthoritySchema>;
+
+export const cardNotifySchema = z.enum(['never', 'while-open', 'always']);
+export type CardNotify = z.infer<typeof cardNotifySchema>;
+
+export const cardResolvedBySchema = z.enum(['operator', 'parent', 'agent', 'auto-clear', 'archive', 'stop']);
+export type CardResolvedBy = z.infer<typeof cardResolvedBySchema>;
+
+export const cardDeliveryPendingSchema = z.enum(['notify', 'continue']);
+export type CardDeliveryPending = z.infer<typeof cardDeliveryPendingSchema>;
+
+/** Matches `ArchivePullRequestIdentity` in `runs.ts` without introducing a module cycle. */
+export const cardPullRequestIdentitySchema = z.object({
+  host: z.string().min(1).optional(),
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  number: z.number().int().positive(),
+});
+export type CardPullRequestIdentity = z.infer<typeof cardPullRequestIdentitySchema>;
+
+export const cardSelectOptionSchema = z.object({
+  value: z.string().min(1).max(120),
+  label: z.string().min(1).max(120),
+  description: z.string().max(ASK_LIMITS.description).optional(),
+}).strict();
+export type CardSelectOption = z.infer<typeof cardSelectOptionSchema>;
+
+const cardSelectFieldBase = {
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(160),
+  header: z.string().min(1).max(ASK_LIMITS.header).optional(),
+  options: z.array(cardSelectOptionSchema).min(1),
+  allowFreeText: z.boolean().optional(),
+} as const;
+
+export const cardFieldSchema = z.discriminatedUnion('type', [
+  z.object({
+    id: z.string().min(1).max(64),
+    type: z.literal('text'),
+    label: z.string().min(1).max(160),
+    defaultValue: z.string().optional(),
+    placeholder: z.string().max(160).optional(),
+    multiline: z.boolean().optional(),
+    required: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    ...cardSelectFieldBase,
+    type: z.literal('single_select'),
+    defaultValue: z.string().optional(),
+  }).strict(),
+  z.object({
+    ...cardSelectFieldBase,
+    type: z.literal('multi_select'),
+    defaultValues: z.array(z.string()).optional(),
+  }).strict(),
+  z.object({
+    id: z.string().min(1).max(64),
+    type: z.literal('toggle'),
+    label: z.string().min(1).max(160),
+    description: z.string().max(ASK_LIMITS.description).optional(),
+    defaultValue: z.boolean().optional(),
+  }).strict(),
+  z.object({
+    id: z.string().min(1).max(64),
+    type: z.literal('display'),
+    label: z.string().min(1).max(160),
+    value: z.string().max(2_048),
+    href: z.string().max(2_048).optional(),
+  }).strict(),
+]);
+export type CardField = z.infer<typeof cardFieldSchema>;
+
+export const cardUiDescriptorSchema = z.object({
+  fields: z.array(cardFieldSchema),
+  submitLabel: z.string().min(1).max(60).optional(),
+  dismissLabel: z.string().min(1).max(60).optional(),
+}).strict();
+export type CardUiDescriptor = z.infer<typeof cardUiDescriptorSchema>;
+
+export const supervisorCardSchema = z.object({
+  id: z.uuid(),
+  key: z.string().min(1).max(CARD_KEY_MAX).optional(),
+  kind: z.string().min(1).max(CARD_KIND_MAX),
+  authority: cardAuthoritySchema,
+  blocking: z.boolean(),
+  notify: cardNotifySchema,
+  phase: cardPhaseSchema,
+  title: z.string().min(1).max(CARD_TITLE_MAX),
+  context: z.string().max(CARD_CONTEXT_MAX).optional(),
+  payload: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  createdByRunId: z.string().min(1),
+  resolvedAt: z.string().optional(),
+  resolvedBy: cardResolvedBySchema.optional(),
+  outcomeSummary: z.string().max(CARD_OUTCOME_SUMMARY_MAX).optional(),
+  outcomeData: z.record(z.string(), z.unknown()).optional(),
+  waitId: z.string().min(1).optional(),
+  submitToken: z.uuid().optional(),
+  submitStartedAt: z.string().optional(),
+  submittedValues: z.record(z.string(), z.unknown()).optional(),
+  effectiveTarget: z.record(z.string(), z.unknown()).optional(),
+  deliveryPending: cardDeliveryPendingSchema.optional(),
+});
+export type SupervisorCard = z.infer<typeof supervisorCardSchema>;
+
+export const supervisorCardSummarySchema = z.object({
+  id: z.uuid(),
+  kind: z.string().min(1).max(CARD_KIND_MAX),
+  authority: cardAuthoritySchema,
+  blocking: z.boolean(),
+  notify: cardNotifySchema,
+  phase: cardOpenPhaseSchema,
+  title: z.string().min(1).max(CARD_TITLE_MAX),
+  pr: cardPullRequestIdentitySchema.optional(),
+}).strict();
+export type SupervisorCardSummary = z.infer<typeof supervisorCardSummarySchema>;
+
+export const cardParamsSchema = z.object({
+  id: z.string().min(1),
+  cardId: z.string().min(1),
+});
+export type CardParams = z.infer<typeof cardParamsSchema>;
+
+export const submitCardRequestSchema = z.object({
+  values: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+export type SubmitCardRequest = z.infer<typeof submitCardRequestSchema>;
+
+export const dismissCardRequestSchema = z.object({}).strict();
+export type DismissCardRequest = z.infer<typeof dismissCardRequestSchema>;
+
+export const cardResumeRefusalSchema = z.enum(['no_session', 'cancelled', 'unavailable']);
+export type CardResumeRefusal = z.infer<typeof cardResumeRefusalSchema>;
+
+export const submitCardResponseSchema = z.object({
+  submitted: z.literal(true),
+  card: supervisorCardSchema,
+  resumed: z.boolean(),
+  resumeRefusal: cardResumeRefusalSchema.optional(),
+});
+export type SubmitCardResponse = z.infer<typeof submitCardResponseSchema>;
+
+export const dismissCardResponseSchema = z.object({
+  dismissed: z.literal(true),
+  card: supervisorCardSchema,
+});
+export type DismissCardResponse = z.infer<typeof dismissCardResponseSchema>;
+
+export const squawkActionSetSchema = z.object({
+  action: z.literal('set'),
+  kind: z.string().trim().min(1).max(CARD_KIND_MAX),
+  title: z.string().trim().min(1).max(CARD_TITLE_MAX),
+  key: z.string().trim().min(1).max(CARD_KEY_MAX).optional(),
+  context: z.string().max(CARD_CONTEXT_MAX).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+  blocking: z.boolean().optional(),
+  notify: cardNotifySchema.optional(),
+}).strict();
+export type SquawkActionSetRequest = z.infer<typeof squawkActionSetSchema>;
+
+export const squawkActionClearSchema = z.object({
+  action: z.literal('clear'),
+  cardId: z.string().trim().min(1).optional(),
+  key: z.string().trim().min(1).max(CARD_KEY_MAX).optional(),
+}).strict().refine(
+  (input) => input.cardId !== undefined || input.key !== undefined,
+  { message: 'clear requires cardId or key' },
+);
+export type SquawkActionClearRequest = z.infer<typeof squawkActionClearSchema>;
+
+export const squawkActionRequestSchema = z.discriminatedUnion('action', [
+  squawkActionSetSchema,
+  squawkActionClearSchema,
+]);
+export type SquawkActionRequest = z.infer<typeof squawkActionRequestSchema>;
+
+export const squawkActionErrorCodeSchema = z.enum([
+  'invalid_request',
+  'invalid_card_policy',
+  'unknown_card_kind',
+  'cards_full',
+  'card_not_found',
+  'card_submitting',
+  'blocking_unsupported',
+  'unsupported_forge',
+  'unavailable',
+]);
+export type SquawkActionErrorCode = z.infer<typeof squawkActionErrorCodeSchema>;
+
+export const squawkActionAnswerSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    action: z.enum(['set', 'clear']),
+    card: supervisorCardSchema,
+    updated: z.boolean().optional(),
+    open_cards: z.array(supervisorCardSummarySchema),
+  }),
+  z.object({
+    ok: z.literal(false),
+    code: squawkActionErrorCodeSchema,
+    message: z.string().min(1),
+    open_cards: z.array(supervisorCardSummarySchema).optional(),
+  }),
+]);
+export type SquawkActionAnswer = z.infer<typeof squawkActionAnswerSchema>;
+
+export interface CardPolicyBounds {
+  readonly allowBlocking?: boolean | undefined;
+  readonly allowNonBlocking?: boolean | undefined;
+  readonly allowedNotify?: readonly CardNotify[] | undefined;
+}
+
+export type CardPolicyCheck =
+  | { ok: true }
+  | { ok: false; code: 'invalid_card_policy'; message: string };
+
+/** Validate `(blocking, notify)` against the core matrix and optional per-kind bounds (§1). */
+export function validateCardPolicy(
+  policy: { blocking: boolean; notify: CardNotify },
+  bounds?: CardPolicyBounds,
+): CardPolicyCheck {
+  if (policy.blocking && policy.notify === 'never') {
+    return { ok: false, code: 'invalid_card_policy', message: 'A blocking card cannot use notify: "never" (it would deadlock the task).' };
+  }
+  if (policy.blocking && policy.notify === 'always') {
+    return { ok: false, code: 'invalid_card_policy', message: 'A blocking card cannot use notify: "always"; use notify: "while-open".' };
+  }
+  if (bounds?.allowBlocking === false && policy.blocking) {
+    return { ok: false, code: 'invalid_card_policy', message: 'This card kind does not allow blocking: true.' };
+  }
+  if (bounds?.allowNonBlocking === false && !policy.blocking) {
+    return { ok: false, code: 'invalid_card_policy', message: 'This card kind requires blocking: true.' };
+  }
+  if (bounds?.allowedNotify && !bounds.allowedNotify.includes(policy.notify)) {
+    return { ok: false, code: 'invalid_card_policy', message: `This card kind does not allow notify: "${policy.notify}".` };
+  }
+  return { ok: true };
+}
+
+export function isOpenCardPhase(phase: CardPhase): phase is CardOpenPhase {
+  return phase === 'open' || phase === 'submitting';
+}
+
+function cardPullRequestFromRecord(source: Record<string, unknown> | undefined): CardPullRequestIdentity | undefined {
+  if (!source) return undefined;
+  const direct = cardPullRequestIdentitySchema.safeParse(source.pr);
+  if (direct.success) return direct.data;
+  if (typeof source.url === 'string') {
+    const parts = pullRequestUrlParts(source.url);
+    if (parts) {
+      return parts.host === DEFAULT_PULL_REQUEST_HOST
+        ? { owner: parts.owner, repo: parts.repo, number: parts.number }
+        : { host: parts.host, owner: parts.owner, repo: parts.repo, number: parts.number };
+    }
+  }
+  return undefined;
+}
+
+/** Slim projection carried on `RunSummary.openCards`, `RunIndexEntry`, and `ActivityRun`. */
+export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSummary {
+  if (!isOpenCardPhase(card.phase)) {
+    throw new Error(`Cannot project closed card ${card.id} (phase: ${card.phase}) as open summary`);
+  }
+  const pr = cardPullRequestFromRecord(card.effectiveTarget) ?? cardPullRequestFromRecord(card.payload);
+  return {
+    id: card.id,
+    kind: card.kind,
+    authority: card.authority,
+    blocking: card.blocking,
+    notify: card.notify,
+    phase: card.phase,
+    title: card.title,
+    ...(pr ? { pr } : {}),
+  };
+}
+
+export interface CardPresenceInput {
+  openCards?: readonly SupervisorCardSummary[] | undefined;
+  hasPendingCardDelivery?: true | undefined;
+  cards?: readonly SupervisorCard[] | undefined;
+}
+
+/** Open/submitting card summaries of a run record or summary. */
+export function openCardsOf(run: Pick<CardPresenceInput, 'openCards' | 'cards'>): SupervisorCardSummary[] {
+  if (run.cards !== undefined) {
+    return run.cards.filter((card) => isOpenCardPhase(card.phase)).map(toSupervisorCardSummary);
+  }
+  return run.openCards ? [...run.openCards] : [];
+}
+
+/** Count of open/submitting cards on a run record or summary. */
+export function openCardCountOf(run: Pick<CardPresenceInput, 'openCards' | 'cards'>): number {
+  if (run.cards !== undefined) {
+    return run.cards.reduce((count, card) => count + (isOpenCardPhase(card.phase) ? 1 : 0), 0);
+  }
+  return run.openCards?.length ?? 0;
+}
+
+/** True when a run record or summary holds at least one open or submitting card. */
+export function hasOpenCard(run: Pick<CardPresenceInput, 'openCards' | 'cards'>): boolean {
+  return (run.openCards !== undefined && run.openCards.length > 0)
+    || (run.cards !== undefined && run.cards.some((card) => isOpenCardPhase(card.phase)));
+}
+
+/** True when a run record or summary holds at least one open or submitting blocking card. */
+export function hasBlockingOpenCard(run: Pick<CardPresenceInput, 'openCards' | 'cards'>): boolean {
+  return (run.openCards !== undefined && run.openCards.some((card) => card.blocking))
+    || (run.cards !== undefined && run.cards.some((card) => isOpenCardPhase(card.phase) && card.blocking));
+}
+
+/** True when a run record or summary holds a submitted card with undelivered wake intent. */
+export function hasPendingCardDelivery(run: Pick<CardPresenceInput, 'hasPendingCardDelivery' | 'cards'>): boolean {
+  return run.hasPendingCardDelivery === true
+    || (run.cards !== undefined && run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined));
+}
+
+/** True when a run blocks automatic archive/retention sweeps (§6). */
+export function hasCardArchiveBlocker(run: CardPresenceInput): boolean {
+  return hasOpenCard(run) || hasPendingCardDelivery(run);
+}
+
+/**
+ * Bound closed-card retention to `CARD_CLOSED_RETENTION_LIMIT` (16), always retaining open/submitting
+ * cards, closed cards still carrying `deliveryPending`, and any closed card referenced by a wait.
+ */
+export function pruneClosedCards(
+  cards: readonly SupervisorCard[],
+  referencedIds?: ReadonlySet<string>,
+): SupervisorCard[] {
+  const ordinaryClosed: Array<{ id: string; key: string; index: number }> = [];
+  cards.forEach((card, index) => {
+    if (isOpenCardPhase(card.phase)) return;
+    if (card.deliveryPending !== undefined || referencedIds?.has(card.id)) return;
+    ordinaryClosed.push({ id: card.id, key: card.resolvedAt ?? card.updatedAt ?? card.createdAt, index });
+  });
+  if (ordinaryClosed.length <= CARD_CLOSED_RETENTION_LIMIT) return [...cards];
+  ordinaryClosed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.index - b.index));
+  const drop = new Set(ordinaryClosed.slice(0, ordinaryClosed.length - CARD_CLOSED_RETENTION_LIMIT).map((entry) => entry.id));
+  return cards.filter((card) => !drop.has(card.id));
+}

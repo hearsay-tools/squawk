@@ -85,7 +85,7 @@ if (typeof flags.get('--tools') === 'string') {
   const TASK_SESSION_TOOLS = ['task_wait', 'task_status', 'task_log', 'task_diff', 'task_result', 'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start'];
   const registered = (name) => (BUILTIN_TOOLS.includes(name) && !GATED_TOOLS.has(name) && !disabled.includes(name))
     || mcpTools.includes(name)
-    || (extensions.length > 0 && (['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && productEnv('PREVIEW') === '1')
+    || (extensions.length > 0 && (['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'].includes(name) || ((name === 'squawk_preview_serve' || name === 'squawk_preview_stop') && productEnv('PREVIEW') === '1')
       || ((name === 'squawk_schedule_task' || name === 'squawk_scheduled_tasks' || name === 'squawk_automation') && productEnv('AUTOMATIONS') !== '0')
       || (hasTaskSession && TASK_SESSION_TOOLS.includes(name))));
   // Mirrors v18.4.11 `emt()`: every missing name in ONE error, unknown names first, then the

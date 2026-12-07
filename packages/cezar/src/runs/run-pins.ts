@@ -8,8 +8,9 @@ import type { RunPins } from './ports.ts';
 import type { RunRecord } from './store.ts';
 
 /** Who may hold a run in memory besides its own record (see `RunPinsTopic.pin`). `maintenance` is the
- *  RunManager's publish, worktree-reclaim and branch-cleanup claims, held across their async work. */
-export type RunPinHolder = 'active' | 'continue' | 'cleanup' | 'maintenance';
+ *  RunManager's publish, worktree-reclaim and branch-cleanup claims; `card-submit` holds a run while
+ *  one or more Supervisor Card submissions execute. */
+export type RunPinHolder = 'active' | 'continue' | 'cleanup' | 'maintenance' | 'card-submit';
 
 /** What the topic asks of the store; no import of `store.ts` values. */
 export interface PinsState {

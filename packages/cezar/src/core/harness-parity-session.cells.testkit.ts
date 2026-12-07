@@ -639,7 +639,7 @@ export const SESSION_GROUPS = {
             const session = controller.provision({ registerWait: async () => ({ answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
             const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, toolGrant, env: { ...session.env, CEZ_MOCK_ARGS_FILE: join(dir, 'wire'), CEZ_MOCK_CI_PR: wait.prUrl, CEZ_MOCK_CI_RESULT: join(dir, 'result'), CEZ_HANDOFF_FILE: '', } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
-            const waits = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done'];
+            const waits = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'];
             const expected = [...waits, ...(value === '1' ? ['squawk_preview_serve', 'squawk_preview_stop'] : []), ...(value !== '0' ? ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'] : [])];
             expect(JSON.parse(readFileSync(join(dir, 'result'), 'utf8')).names).toEqual(expected);
             const rows = readMockRecords<WireRow>(join(dir, 'wire'));

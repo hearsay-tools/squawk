@@ -36,6 +36,7 @@ import { TurnBookkeeper } from './turn-bookkeeping.ts';
 import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessionHost } from './squawk-tools.ts';
 import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
+import { CardController } from './card-controller.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
@@ -121,6 +122,7 @@ export interface RunModules {
   runFinish: RunFinish;
   runCancel: RunCancel;
   inputDelivery: InputDelivery;
+  cardController: CardController;
   squawkToolsHost: ToolHost;
 }
 
@@ -382,7 +384,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.claims = new MaintenanceClaims(context,
     { isActive: id => host.isActive(id), autosaveCleanupBlocker: id => host.autosaveCleanupBlocker(id),
       hasExecution: id => modules.workerExecutions.has(id), scheduleScratchCleanup: id => modules.workerScratchCleanup.schedule(id),
-      holdForMaintenance: ids => modules.claims.holdForMaintenance(ids) },
+      holdForMaintenance: ids => modules.claims.holdForMaintenance(ids),
+      onMaintenanceReleased: id => modules.cardController.onMaintenanceReleased(id) },
   );
   modules.attachments = new AttachmentWriter(context,
     { persistAttachment: (id, mediaType, data, prefix) => modules.attachments.persistAttachment(id, mediaType, data, prefix) },
@@ -454,6 +457,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
       settleSuccess: (...args) => modules.runSettlement.settleSuccess(...args),
       reconcileWorkerWaits: (...args) => host.reconcileWorkerWaits(...args),
       finishNonWorkerExecution: (...args) => host.finishNonWorkerExecution(...args),
+      reconcileCards: (family) => modules.cardController.reconcileAll(family),
       pump: (...args) => modules.line.pump(...args),
       recover: (...args) => host.recover(...args),
     }, RESTART_CONTINUATION_PROMPT);
@@ -595,9 +599,15 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reconcileWorkerWaits: () => host.reconcileWorkerWaits(), unreadInputGraceMs: () => host.unreadInputGraceMs(),
     submitAgentInput: (id, state, content, inputs, budget) => modules.inputDelivery.submitAgentInput(id, state, content, inputs, budget),
   }, MAX_AUTO_CONTINUES, modules.liveness, modules.memory);
+  modules.cardController = new CardController(context, modules.memory, {
+    active: host.active,
+    deliverConversationInput: id => host.deliverConversationInput(id),
+    continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
+  });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),
     cancelWait: (...args) => host.cancelWait(...args), acceptDone: (...args) => host.acceptDone(...args),
+    handleCardAction: (...args) => modules.cardController.handleAction(...args),
     registerPreviewServer: (...args) => registerPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args), stopPreviewServer: (...args) => stopPreviewServer(context.store, host.preview, host.squawkPort, () => context.disposed(), ...args),
     awaitToolService: (key, signal) => modules.toolServicesSlot.awaitToolService(key, signal) };
   return modules;

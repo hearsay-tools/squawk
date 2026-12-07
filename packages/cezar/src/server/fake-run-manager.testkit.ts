@@ -78,6 +78,8 @@ export class FakeRunManager implements ProjectRunManager {
   answerPendingQuestion(): ReturnType<RunManager['answerPendingQuestion']> {
     return { ok: false, code: 'incompatible_state', error: 'fake run manager' };
   }
+  submitCard(): ReturnType<RunManager['submitCard']> { notFaked('submitCard'); }
+  dismissCard(): ReturnType<RunManager['dismissCard']> { notFaked('dismissCard'); }
 
   // --- Accepting runs -----------------------------------------------------------------------------
 

@@ -76,6 +76,8 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await import('./workflows/step-kind-registry.ts');
   const { registerBuiltInTools, sealBuiltInTools } = await import('./built-in-tools.ts');
   const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import('./built-in-wait-kinds.ts');
+  const { registerBuiltInCardKinds } = await import('./core/manual-card.ts');
+  const { sealCardKinds } = await import('./core/card-kind-registry.ts');
   const { sealRunLifecycleListeners } = await import('./runs/lifecycle-registry.ts');
   const { sealRunners } = await import('./core/runner-registry.ts');
   const { sealHttpRoutes } = await import('./core/http-route-registry.ts');
@@ -94,6 +96,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   registerBuiltInStepKinds();
   registerBuiltInTools();
   registerBuiltInWaitKinds();
+  registerBuiltInCardKinds();
   await (bundledRunnersLoad ??= bundledRunnersDir === undefined
     ? loader.loadBundledRunners()
     : loader.loadBundledRunners(bundledRunnersDir, { allowEmpty: true }));
@@ -115,6 +118,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   sealBuiltInStepKinds();
   sealBuiltInTools();
   sealBuiltInWaitKinds();
+  sealCardKinds();
   sealRunLifecycleListeners();
   sealCompletionObligations();
   sealTaskSpawnGates();

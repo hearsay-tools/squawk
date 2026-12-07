@@ -18,6 +18,7 @@ import { ciErrorMessage, ToolsUnavailableError } from './errors.ts';
 export { ToolsUnavailableError } from './errors.ts';
 import { type ScheduleTaskAnswer, type ScheduleTaskRequest, type ScheduledTasksAnswer, type ScheduledTasksRequest } from '@open-mercato/cezar-contract/scheduled-tasks';
 import { type Wait, type WaitVia } from '@open-mercato/cezar-contract/waits';
+import { type SquawkActionAnswer, type SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
 import { type SquawkAskAnswer, type SquawkAskRequest, type SquawkCancelWaitAnswer, type SquawkCancelWaitRequest, type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitAnswer, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { type PreviewStopRequest, type PreviewStopResult, type PreviewServeRequest, type PreviewServeResult } from '@open-mercato/cezar-contract/preview';
@@ -46,6 +47,8 @@ export type SquawkToolHandlers = {
   cancelWait: (request: SquawkCancelWaitRequest, signal: AbortSignal) => Promise<SquawkCancelWaitAnswer>;
   /** `squawk_done` (hearsay-tools/cezarion#1234): accepted means the run, or a workflow step that is not the last, finishes at this turn's end (hearsay-tools/cezarion#1620). */
   finishTurn: (request: SquawkDoneRequest, signal: AbortSignal) => Promise<SquawkDoneAnswer>;
+  /** `squawk_action`: attaches or clears a Supervisor Card on this run. */
+  action?: (request: SquawkActionRequest, signal: AbortSignal) => Promise<SquawkActionAnswer>;
   /** #781: absent where no cockpit owns the run, which the route answers as `headless`. */
   registerPreview?: PreviewRegistration | undefined;
   stopPreview?: PreviewStop | undefined;

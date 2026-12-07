@@ -42,6 +42,7 @@ interface RunRecoveryHost {
   settleOrphanedWorkerExecution(id: string): boolean; settleRequestedRootFinish(id: string): Promise<void>;
   settleSuccess(id: string): Promise<void>; reconcileWorkerWaits(family?: string): void;
   finishNonWorkerExecution(id: string): void;
+  reconcileCards?(family?: string): Promise<void>;
   pump(): Promise<void>; recover(family?: string): Promise<void>;
 }
 
@@ -160,6 +161,7 @@ export class RunRecovery {
     // from it. `pump()` reconciles again on every sweep, so this is the fast path, not the only
     // one — see `reconcileAutoResumes`.
     this.autoResumeScheduler.reconcileAutoResumes();
+    await this.host.reconcileCards?.(familyRootId);
     void this.host.pump();
   }
 

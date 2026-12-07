@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ATTENTION_RUNGS } from './attention-constants.ts';
+import { supervisorCardSummarySchema } from './cards.ts';
 import { prWaitUntilSchema } from './ci-wait.ts';
 import { requestOutcomeSchema } from './conversations.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
@@ -136,6 +137,8 @@ const activityRunShape = {
   rate: z.array(count).length(ACTIVITY_RATE_SECONDS),
   /** One line of `RunRecord.error`. */
   error: z.string().max(ACTIVITY_ERROR_MAX).optional(),
+  /** Open or submitting Supervisor Cards on this task. */
+  openCards: z.array(supervisorCardSummarySchema).optional(),
 };
 
 /** A worker row under its root's card, settled workers included. */

@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
@@ -168,6 +169,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
   }),
   rule('withdraw-hold', ['archiveFields'], (write) => { if (write.archived && withdrawHold(write.run)) write.exit = 'withdraw-hold'; }),
   rule('clear-pin', ['archiveFields'], ({ run, archived }) => { if (archived) clearPin(run); }),
+  rule('clear-cards', ['archiveFields'], ({ run, archived, now }) => { if (archived) clearArchivedCards(run, now); }),
   // The ledger is staged before its recipient input, also when both are the same run.
   rule('redact-messages', ['conversation'], (write) => {
     write.state = { ...write.state, messages: write.state.messages.map(message => ({ ...message, text: write.redact(message.text) })) };
@@ -347,6 +349,15 @@ function resolveEditedTaskRefs(run: RunRecord, handle: RepoHandle | null | undef
   rescopeRun(run, handle);
 }
 
+function redactCardValue(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') return redact(value);
+  if (Array.isArray(value)) return value.map((item) => redactCardValue(item, redact));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactCardValue(item, redact)]));
+  }
+  return value;
+}
+
 /**
  * Scrub the free-text fields of a record patch (open-mercato/cezar#427 review). Redacting only
  * events left a hole: `titleSummary` is derived from the RAW first agent turn
@@ -368,6 +379,18 @@ export function redactPatch(
   }
   // A patched input queue persists as written, so its text is scrubbed like a delivered input.
   if (out.agentInputs) out.agentInputs = out.agentInputs.map(input => ({ ...input, text: redact(input.text) }));
+  if (out.cards) {
+    out.cards = out.cards.map(card => ({
+      ...card,
+      title: redact(card.title).slice(0, CARD_TITLE_MAX),
+      ...(card.context !== undefined ? { context: redact(card.context).slice(0, CARD_CONTEXT_MAX) } : {}),
+      ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary).slice(0, CARD_OUTCOME_SUMMARY_MAX) } : {}),
+      ...(card.effectiveTarget !== undefined ? { effectiveTarget: redactCardValue(card.effectiveTarget, redact) as Record<string, unknown> } : {}),
+      payload: redactCardValue(card.payload, redact) as Record<string, unknown>,
+      ...(card.submittedValues !== undefined ? { submittedValues: redactCardValue(card.submittedValues, redact) as Record<string, unknown> } : {}),
+      ...(card.outcomeData !== undefined ? { outcomeData: redactCardValue(card.outcomeData, redact) as Record<string, unknown> } : {}),
+    }));
+  }
   return out;
 }
 
@@ -405,4 +428,31 @@ function withdrawHold(run: RunRecord): boolean {
 export function clearPin(run: RunRecord): void {
   delete run.pinned;
   delete run.pinnedAt;
+}
+
+/** Manual archive silently clears open non-blocking cards and any pending card delivery (§6). */
+function clearArchivedCards(run: RunRecord, now: string): void {
+  if (!run.cards?.length) return;
+  let changed = false;
+  const next = run.cards.map((card) => {
+    if (isOpenCardPhase(card.phase) && !card.blocking) {
+      changed = true;
+      const {
+        submitToken: _token,
+        submitStartedAt: _startedAt,
+        submittedValues: _values,
+        effectiveTarget: _target,
+        deliveryPending: _pending,
+        ...base
+      } = card;
+      return { ...base, phase: 'cleared' as const, resolvedAt: now, resolvedBy: 'archive' as const, updatedAt: now };
+    }
+    if (card.deliveryPending !== undefined) {
+      changed = true;
+      const { deliveryPending: _pending, ...clean } = card;
+      return clean;
+    }
+    return card;
+  });
+  if (changed) run.cards = pruneClosedCards(next);
 }
