@@ -22,7 +22,7 @@ import {
  * shared by Project tasks and All tasks.
  *
  * Origin is the RECORDED provenance (`automationId`, from `automation` or `automationTrigger`), the
- * rule the sidebar's Automations tab already uses through `isAutomationTask`. An autonomous task a
+ * rule the sidebar's origin filter and zap mark use through `isAutomationTask`. An autonomous task a
  * person started is still a direct task: the flag says how it runs, not who started it.
  *
  * Grouping is the sidebar's own `groupRuns`, called directly so the two surfaces cannot disagree

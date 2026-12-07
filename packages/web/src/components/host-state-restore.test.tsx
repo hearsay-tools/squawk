@@ -18,7 +18,7 @@ import { toRailHostsData } from '@/components/app-shell-container'
 import { Composer } from '@/components/composer/composer'
 import { HostBoundary } from '@/components/host-boundary'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { StatusDot } from '@/components/status-dot'
 import { ThemeProvider } from '@/components/theme-provider'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
@@ -51,7 +51,7 @@ function renderHostRoutes(opts: { pathname: string; basename?: string; projects:
   client.setQueryData(queryKeys.health, makeHealthResponse(opts.bootProject))
   client.setQueryData(workspaceQueryKeys.projects, makeProjectsResponse(opts.projects, opts.bootProject))
   vi.stubGlobal('fetch', vi.fn(() => new Promise<never>(() => {})))
-  return render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}><ListViewProvider><AppRoutes /><LocationProbe /></ListViewProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter {...(opts.basename ? { basename: opts.basename } : {})} initialEntries={[opts.pathname]}><SidebarOriginProvider><AppRoutes /><LocationProbe /></SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
 }
 
 beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })) })

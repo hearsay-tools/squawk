@@ -90,7 +90,7 @@ export const LOAD_REPAIR_SQL = `live = 1 OR ${LEGACY_REFERENCE_HEAL_SQL}`;
 /**
  * Rows whose record names the automation that launched it while the stored summary does not
  * (hearsay-tools/cezarion#1332): summaries a Squawk wrote before `RunSummary.automationId`
- * existed. Open rewrites each one's summary once, so the sidebar's Automations tab classifies a
+ * existed. Open rewrites each one's summary once, so the sidebar's origin filter classifies a
  * finished task nobody has opened since the upgrade. `instr` keeps the JSON parse off every
  * other row.
  */

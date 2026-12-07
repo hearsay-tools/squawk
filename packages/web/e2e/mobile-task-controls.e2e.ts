@@ -97,15 +97,15 @@ describe('mobile Tasks controls', () => {
     browser.click(tab('archived'))
     browser.click('[aria-label^="Open projects"]')
     settle(drawer)
-    // The drawer shares the sidebar's quick-list view (#811), independently of the page's
+    // The drawer shows the sidebar's task list (#811), independently of the page's
     // Active/Archived selection. Opening it must not overwrite the page's query or selection.
     expect(browser.waitForValue(`document.querySelectorAll('${drawer} [data-slot="quick-list"]').length`, (count: number) => count === 1)).toBe(1)
-    expect(browser.count(`${drawer} [data-slot="view-tab"]`)).toBe(2)
-    // At 360px both sidebar tabs stay on screen, Active beside Automations (#1332).
-    expect(browser.evaluate(`[...document.querySelectorAll('${drawer} [data-slot="view-tab"]')].map(tab => {
-      const box = tab.getBoundingClientRect()
-      return tab.dataset.view + ':' + (box.width > 0 && box.right <= innerWidth)
-    })`)).toEqual(['active:true', 'automations:true'])
+    // At 360px the list's header, with its count and controls, stays on screen.
+    // Its parts are the title, the count and the group that holds the link to every task.
+    expect(waitForSettledSample(browser, `[...document.querySelectorAll('${drawer} [data-slot="quick-list-header"] > *')].map(part => {
+      const box = part.getBoundingClientRect()
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth
+    })`)).toEqual([true, true, true])
     browser.click('[aria-label="Close menu"]')
     browser.waitForFunction(`document.querySelector('${drawer}') === null`)
     expect(browser.evaluate(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`)).toBe('true')

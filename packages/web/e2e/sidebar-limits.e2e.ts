@@ -96,7 +96,7 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
     browser.evaluate(`document.querySelector('${finishedLink}').scrollIntoView({ block: 'center' })`)
     waitForSettledSample(browser, `document.querySelector('${finishedLink}').getBoundingClientRect().top`)
     browser.click(finishedLink)
-    const folds = browser.waitForValue(`location.search === '?origin=direct' && Object.fromEntries([...document.querySelectorAll('[data-slot="task-status-group"]')]
+    const folds = browser.waitForValue(`location.search === '' && Object.fromEntries([...document.querySelectorAll('[data-slot="task-status-group"]')]
       .filter(el => el.checkVisibility()).map(el => [el.dataset.bucket, el.querySelector('[data-slot="status-group-toggle"]').getAttribute('aria-expanded')]))`,
     value => typeof value === 'object' && value !== null && Object.keys(value).length === 3)
     expect(folds).toEqual({ 'Needs you': 'false', Finished: 'true', Working: 'false' })

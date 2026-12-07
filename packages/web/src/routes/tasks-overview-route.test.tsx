@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { TasksOverviewRoute } from '@/routes/tasks-overview'
@@ -45,12 +45,12 @@ describe('TasksOverviewRoute — wired to the app', () => {
     return render(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <ListViewProvider>
+          <SidebarOriginProvider>
             {/* Sidebar and overview together: they must keep independent Active/Archived state. */}
             <TaskQuickListContainer />
             <TasksOverviewRoute />
             <Toaster />
-          </ListViewProvider>
+          </SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -63,8 +63,14 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
   }
 
-  const sidebarTab = (view: string) =>
-    document.querySelector(`[data-slot="view-tab"][data-view="${view}"]`) as HTMLElement
+  const sidebarFilter = () => document.querySelector('[data-slot="sidebar-origin-filter"]') as HTMLElement
+  /** Picks an origin from the sidebar's filter menu. */
+  const pickSidebarOrigin = async (origin: string) => {
+    fireEvent.keyDown(sidebarFilter(), { key: 'Enter' })
+    await waitFor(() => expect(document.querySelector('[data-slot="dropdown-menu-radio-item"]')).not.toBeNull())
+    fireEvent.click(document.querySelector(`[data-slot="dropdown-menu-radio-item"][data-origin="${origin}"]`) as HTMLElement)
+    await waitFor(() => expect(sidebarFilter().dataset.origin).toBe(origin))
+  }
   const overviewTab = (view: string) =>
     document.querySelector(`[data-slot="overview-tab"][data-view="${view}"]`) as HTMLElement
   const sidebarRow = (id: string) => document.querySelector(`[data-slot="task-row"][data-run-id="${id}"]`)
@@ -75,7 +81,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async () => json([run({ title: 'Needle' }), run({ id: 'r2', title: 'Haystack' })]))
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><ListViewProvider><Navigator /><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><Navigator /><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     const box = await screen.findByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement
@@ -92,7 +98,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async () => json([run({ id: 'f1', title: 'Alpha' }), run({ id: 'f2', title: 'Beta' })]))
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><ListViewProvider><Navigator /><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><Navigator /><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     const box = await screen.findByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement
@@ -125,7 +131,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
       <QueryClientProvider client={client}>
         <Router location={typeof location === 'string' ? location : { ...location, state }}
           navigator={navigator} navigationType={NavigationType.Replace}>
-          <ListViewProvider><TasksOverviewRoute /></ListViewProvider>
+          <SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider>
         </Router>
       </QueryClientProvider>
     )
@@ -168,7 +174,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 200+'))
@@ -197,7 +203,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter initialEntries={['/?archived=1']}><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        <MemoryRouter initialEntries={['/?archived=1']}><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 201'))
@@ -225,31 +231,30 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(tableRow('arc')).not.toBeNull()
   })
 
-  it('keeps the sidebar Active/Automations tabs and the table Active/Archived tabs independent (#1332)', async () => {
+  it('keeps the sidebar origin filter and the table Active/Archived tabs independent', async () => {
     renderApp([
       run({ id: 'act', status: RUN_STATUS.running }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
       { ...run({ id: 'auto', status: RUN_STATUS.done }), automationId: 'auto-1' },
     ])
     await waitFor(() => expect(tableRow('act')).not.toBeNull())
-    await waitFor(() => expect(sidebarTab('automations')).not.toBeNull())
+    await waitFor(() => expect(sidebarFilter()).not.toBeNull())
+    // Both lists hold every unarchived task, automation-created ones included.
     expect(sidebarRow('act')).not.toBeNull()
-    expect(sidebarRow('auto')).toBeNull()
-    // The table's Active is every unarchived task, automation-created ones included.
+    expect(sidebarRow('auto')).not.toBeNull()
     expect(tableRow('auto')).not.toBeNull()
     expect(overviewTab('active').getAttribute('aria-pressed')).toBe('true')
-    expect(sidebarTab('active').getAttribute('aria-pressed')).toBe('true')
+    expect(sidebarFilter().dataset.origin).toBe('all')
 
     fireEvent.click(overviewTab('archived'))
     expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
-    expect(sidebarTab('active').getAttribute('aria-pressed')).toBe('true')
+    expect(sidebarFilter().dataset.origin).toBe('all')
     expect(tableRow('arc')).not.toBeNull()
     expect(tableRow('act')).toBeNull()
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('arc')).toBeNull()
 
-    fireEvent.click(sidebarTab('automations'))
-    expect(sidebarTab('automations').getAttribute('aria-pressed')).toBe('true')
+    await pickSidebarOrigin('automations')
     expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
     expect(tableRow('arc')).not.toBeNull()
     expect(tableRow('act')).toBeNull()
@@ -257,12 +262,12 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(sidebarRow('act')).toBeNull()
     expect(sidebarRow('arc')).toBeNull()
 
-    fireEvent.click(sidebarTab('active'))
-    expect(sidebarTab('active').getAttribute('aria-pressed')).toBe('true')
+    await pickSidebarOrigin('direct')
     expect(overviewTab('archived').getAttribute('aria-pressed')).toBe('true')
     expect(tableRow('arc')).not.toBeNull()
     expect(sidebarRow('act')).not.toBeNull()
     expect(sidebarRow('auto')).toBeNull()
+    localStorage.clear()
   })
 
   it('mounts the Active/Archived tabs with the project name already before them (hearsay-tools/squawk#4433)', async () => {
@@ -292,7 +297,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     try {
       render(
         <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+          <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
         </QueryClientProvider>,
       )
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
@@ -324,7 +329,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     // bound: a silent registry holds the tabs for the header's 1 s scope wait.
@@ -349,7 +354,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     const client = createQueryClient()
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter><ListViewProvider><TasksOverviewRoute /></ListViewProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
@@ -384,9 +389,9 @@ describe('TasksOverviewRoute — wired to the app', () => {
     const first = render(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <ListViewProvider>
+          <SidebarOriginProvider>
             <TasksOverviewRoute />
-          </ListViewProvider>
+          </SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -417,9 +422,9 @@ describe('TasksOverviewRoute — wired to the app', () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <ListViewProvider>
+          <SidebarOriginProvider>
             <TasksOverviewRoute />
-          </ListViewProvider>
+          </SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -455,7 +460,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><ListViewProvider><TasksOverviewRoute /><Toaster /></ListViewProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /><Toaster /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(document.querySelector('[data-slot="task-card"][data-run-id="d1"]')).not.toBeNull())

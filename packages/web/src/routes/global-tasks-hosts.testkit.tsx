@@ -7,7 +7,7 @@ import type {
   HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, HostsRunsSearchResponse, ProjectListEntry, RunIndexEntry,
 } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
 import { Toaster } from '@/components/ui/toaster'
 import { initHostContext } from '@/lib/host-context'
@@ -108,9 +108,9 @@ export function mountAllTasks(fixture: AllTasksFixture) {
   const client = createQueryClient()
   const onRender = vi.fn()
   render(
-    <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/tasks']}><ListViewProvider>
+    <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/tasks']}><SidebarOriginProvider>
       <Profiler id="all-tasks" onRender={onRender}><GlobalTasksRoute /></Profiler><Toaster />
-    </ListViewProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
+    </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
   )
   return { client, requests, onRender }
 }

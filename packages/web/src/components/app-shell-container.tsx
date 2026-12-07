@@ -12,7 +12,7 @@ import type { RailHostsData } from '@/components/rail-hosts'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { AppShell } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { automationsAvailable, reportsAvailability } from '@/lib/capabilities'
 import { isToolsPathname } from '@/lib/app-shell-route'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
@@ -344,9 +344,9 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const hostOffline = hostConnection.offline
 
   return (
-    // The sidebar's Active/Automations filter. The Tasks table owns a separate copy and is not a
+    // The sidebar's origin filter. The Tasks table owns a separate copy and is not a
     // consumer.
-    <ListViewProvider>
+    <SidebarOriginProvider>
       <AppShell
         repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
         breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects)}
@@ -375,6 +375,6 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
       {/* Global chrome, not a route: ⌘K must work on every URL. Mounted here (not in AppShell)
           because it needs the query client and router this container already assumes. */}
       <CommandPalette canCreateTask={projectSlots.hasProjects} />
-    </ListViewProvider>
+    </SidebarOriginProvider>
   )
 }

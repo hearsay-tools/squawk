@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { AppRoutes } from '@/routes'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
@@ -135,11 +135,11 @@ function renderAt(entry: string, seed?: Parameters<typeof seededClient>[0]) {
     <QueryClientProvider client={seededClient(seed)}>
       {/* The app shell normally provides it; the removal test navigates onto the tasks overview,
           which reads it. */}
-      <ListViewProvider>
+      <SidebarOriginProvider>
         <MemoryRouter initialEntries={[entry]}>
           <AppRoutes />
         </MemoryRouter>
-      </ListViewProvider>
+      </SidebarOriginProvider>
     </QueryClientProvider>,
   )
 }
@@ -265,9 +265,9 @@ describe('the General page', () => {
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/p/demo/settings']}>
-          <ListViewProvider>
+          <SidebarOriginProvider>
             <AppRoutes />
-          </ListViewProvider>
+          </SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>,
     )

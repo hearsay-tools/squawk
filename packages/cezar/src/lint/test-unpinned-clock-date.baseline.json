@@ -297,7 +297,7 @@
     "packages/web/src/components/sidebar-archive.test.tsx": 1,
     "packages/web/src/components/sidebar-limits.test.tsx": 3,
     "packages/web/src/components/sidebar-project-header.test.tsx": 1,
-    "packages/web/src/components/task-quick-list.test.tsx": 9,
+    "packages/web/src/components/task-quick-list.test.tsx": 1,
     "packages/web/src/components/use-workspace-signals.test.tsx": 2,
     "packages/web/src/lib/attention.test.ts": 14,
     "packages/web/src/lib/automation-format.test.ts": 14,

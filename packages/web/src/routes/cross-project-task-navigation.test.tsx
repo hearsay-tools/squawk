@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { AppearanceProvider } from '@/components/appearance-provider'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AppRoutes } from '@/routes'
 
@@ -144,10 +144,10 @@ function renderAt(entry: string) {
         <ThemeProvider>
           <AppearanceProvider>
             <MemoryRouter initialEntries={[entry]}>
-              <ListViewProvider>
+              <SidebarOriginProvider>
                 <AppRoutes />
                 <NavigationProbe />
-              </ListViewProvider>
+              </SidebarOriginProvider>
             </MemoryRouter>
           </AppearanceProvider>
         </ThemeProvider>

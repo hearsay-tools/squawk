@@ -8,7 +8,7 @@ import { createQueryClient } from './api/query-client'
 import { queryKeys, workspaceQueryKeys } from './api/queries'
 import type { ProjectsResponse, RunsIndexResponse, WorkspaceUiState } from '@open-mercato/cezar-api-client'
 import { AppearanceProvider } from './components/appearance-provider'
-import { ListViewProvider } from './components/list-view'
+import { SidebarOriginProvider } from './components/sidebar-origin-filter'
 import { ThemeProvider } from './components/theme-provider'
 import { LAST_LOCATION_STORAGE_KEY } from './lib/last-location'
 import { AppRoutes, matchProjectRoute, pageTitleContext } from './routes'
@@ -137,10 +137,10 @@ function renderAt(
       <ThemeProvider>
         <AppearanceProvider>
           <MemoryRouter initialEntries={[entry]}>
-            <ListViewProvider>
+            <SidebarOriginProvider>
               <AppRoutes />
               <LocationProbe />
-            </ListViewProvider>
+            </SidebarOriginProvider>
           </MemoryRouter>
         </AppearanceProvider>
       </ThemeProvider>
@@ -357,10 +357,10 @@ describe('scoped route map (/p/:projectId)', () => {
         <ThemeProvider>
           <AppearanceProvider>
             <MemoryRouter initialEntries={[`/p/${BOOT}/`]}>
-              <ListViewProvider>
+              <SidebarOriginProvider>
                 <AppRoutes />
                 <ProjectNavigationProbe />
-              </ListViewProvider>
+              </SidebarOriginProvider>
             </MemoryRouter>
           </AppearanceProvider>
         </ThemeProvider>
@@ -799,10 +799,10 @@ describe('the /p/default alias', () => {
         <ThemeProvider>
           <AppearanceProvider>
             <MemoryRouter initialEntries={['/p/default/tasks/x']}>
-              <ListViewProvider>
+              <SidebarOriginProvider>
                 <AppRoutes />
                 <LocationProbe />
-              </ListViewProvider>
+              </SidebarOriginProvider>
             </MemoryRouter>
           </AppearanceProvider>
         </ThemeProvider>

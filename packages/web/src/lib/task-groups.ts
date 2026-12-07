@@ -1,7 +1,6 @@
 import { deriveAttention, needsYou } from './attention'
 import { hasBlockingOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUnread } from '@open-mercato/cezar-api-client/contract/run-predicates'
-import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 import { normalizeSidebarLimits, type SidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
@@ -17,12 +16,8 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
  * `renderRunList`), which was the parity bar for R1: same buckets, same order, same queue numbers.
  */
 
-/** The Tasks table's Active/Archived. The sidebar asks a different question: `SidebarView`. */
+/** The Tasks table's Active/Archived. The sidebar lists unarchived tasks only. */
 export type ListView = 'active' | 'archived'
-
-/** The sidebar's two tabs (hearsay-tools/cezarion#1332): unarchived tasks split by who started
- *  them. Archived history lives on the Tasks table, which keeps `ListView`. */
-export type SidebarView = 'active' | 'automations'
 
 export type BucketLabel = 'Needs you' | 'Working' | 'Finished' | 'Archived'
 
@@ -394,15 +389,6 @@ export function listCounts(runs: readonly RunSummary[]): {
   return { active, archived, waiting }
 }
 
-/** The unarchived runs a sidebar tab lists: Automations holds the tasks an automation launched
- *  (`isAutomationTask`, the recorded origin), Active every other one. While automations are off
- *  (`automationsAvailable`) there is no Automations tab, and Active lists every unarchived run
- *  (hearsay-tools/squawk#1401). The result goes through `groupRuns(…, 'active')`, which drops
- *  owned workers and keeps the status sections. */
-export function sidebarRuns(runs: readonly RunSummary[], view: SidebarView, automations: boolean): RunSummary[] {
-  return runs.filter((run) => !run.archived && (!automations || isAutomationTask(run) === (view === 'automations')))
-}
-
 /** The sidebar's status sections, the ones a row budget can cut. */
 export type SidebarSection = Exclude<BucketLabel, 'Archived'>
 
@@ -414,39 +400,14 @@ export const SIDEBAR_SECTIONS = Object.keys(SECTION_SLUGS) as SidebarSection[]
 export const SECTION_PARAM = 'section'
 
 /**
- * Where a cut sidebar section's "3 of 24" goes: the Tasks page, filtered to the tab's origin so it
- * lists the same 24 tasks, with only that section unfolded. While automations are off the Active
- * tab lists every origin, so the link names none.
+ * Where a cut sidebar section's "3 of 24" goes: the Tasks page with only that section unfolded,
+ * filtered to `origin` when the section lists one origin, so the page lists the same 24 tasks.
  */
-export function sectionTasksPath(section: SidebarSection, view: SidebarView, automations: boolean): string {
+export function sectionTasksPath(section: SidebarSection, origin?: 'direct' | 'automations'): string {
   const slug = `${SECTION_PARAM}=${SECTION_SLUGS[section]}`
-  if (!automations) return `/?${slug}`
-  return `/?origin=${view === 'automations' ? 'automations' : 'direct'}&${slug}`
+  return origin === undefined ? `/?${slug}` : `/?origin=${origin}&${slug}`
 }
 
 export function parseSectionParam(value: string | null): SidebarSection | null {
   return SIDEBAR_SECTIONS.find((section) => SECTION_SLUGS[section] === value) ?? null
-}
-
-/** The sidebar tab counts, and each tab's own "needs you" count for its attention dot. While
- *  automations are off, Active counts every run, as it lists them (`sidebarRuns`). */
-export function sidebarCounts(runs: readonly RunSummary[], automations: boolean): {
-  active: number
-  automations: number
-  activeWaiting: number
-  automationsWaiting: number
-} {
-  const counts = { active: 0, automations: 0, activeWaiting: 0, automationsWaiting: 0 }
-  for (const run of runs) {
-    if (isOwnedWorker(run) || run.archived) continue
-    const waiting = needsYou(run) ? 1 : 0
-    if (automations && isAutomationTask(run)) {
-      counts.automations += 1
-      counts.automationsWaiting += waiting
-    } else {
-      counts.active += 1
-      counts.activeWaiting += waiting
-    }
-  }
-  return counts
 }
