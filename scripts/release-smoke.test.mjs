@@ -359,8 +359,9 @@ test('a kill that fails before npm closes is reported with the timeout, not as a
   const deps = { ...npm.deps, killTree: target => { npm.deps.killTree(target); throw denied; } };
   const call = runNpm(['view', 'fake'], { quiet: true, timeout: 10 }, deps);
   await npm.kill;
-  // An unhandled rejection would fail this test file before the close below.
-  await new Promise(resolve => setTimeout(resolve, 20));
+  // Node reports an unhandled rejection once the microtask queue drains, before the next
+  // macrotask: one setImmediate turn is enough for it to fail this file before the close.
+  await new Promise(resolve => setImmediate(resolve));
   npm.close();
   const error = await call.then(() => assert.fail('the call must fail'), caught => caught);
   assert.equal(error.timedOut, 10);
