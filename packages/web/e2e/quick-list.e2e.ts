@@ -1613,7 +1613,7 @@ describe('archive from the sidebar (#780)', () => {
         if (mobile) browser.waitForValue(`(() => { const el = document.querySelector('${surface}'); const toggle = el.querySelector('[data-bucket="Finished"] [data-slot="section-toggle"]'); toggle.scrollIntoView({ block: 'center' }); const r = toggle.getBoundingClientRect(); const scroller = el.closest('[data-slot="drawer-scroll"]').getBoundingClientRect(); return r.top >= scroller.top && r.bottom <= scroller.bottom; })()`)
         settleVisual(browser, surface, { theme: variant.theme })
         const facts = browser.waitForValue<{ height: number; count: string; unread: boolean }>(`(() => { const el = document.querySelector('${toggle}'); return { height: el.getBoundingClientRect().height, count: el.getAttribute('aria-label'), unread: !!el.querySelector('[aria-label="unread"]') }; })()`)
-        expect(facts.count).toBe('Finished 3')
+        expect(facts.count).toBe('Finished 3, unread tasks')
         expect(facts.unread).toBe(true)
         if (mobile) expect(facts.height).toBeGreaterThanOrEqual(44)
         const contrast = browser.evaluate(contrastSampleExpression(toggle)) as ContrastSample

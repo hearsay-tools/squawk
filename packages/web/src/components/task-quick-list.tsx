@@ -320,6 +320,7 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
       count={members.length}
       countShown={!cut}
       tone={tone}
+      unread={collapsed && members.some(isUnread)}
       className={cut ? 'shrink-0' : 'flex-1'}
       toggle={{
         slot: 'section-toggle',
@@ -328,9 +329,7 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
         onToggle: () => onToggle(label),
         className: cn('min-h-[44px] px-[10px] md:min-h-[32px] no-hover:min-h-[44px]', cut && 'pr-[4px]'),
       }}
-    >
-      {collapsed && members.some(isUnread) ? <span role="img" aria-label="unread" title="Unread tasks" className="size-[5px] shrink-0 rounded-full bg-foreground" /> : null}
-    </TaskSectionHeading>
+    />
   )
 }
 

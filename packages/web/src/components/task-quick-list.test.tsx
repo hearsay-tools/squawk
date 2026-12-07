@@ -262,7 +262,7 @@ describe('status section folding (#811)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finished 1' }))
     act(() => (row('move')!.querySelector('a') as HTMLElement).focus())
     rerender(tree([done, { ...working, status: RUN_STATUS.failed, finishedAt: ago(500) }]))
-    const folded = screen.getByRole('button', { name: 'Finished 2, contains failed tasks' })
+    const folded = screen.getByRole('button', { name: 'Finished 2, contains failed tasks, unread tasks' })
     expect(folded.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(folded)
     expect(within(folded).getByRole('img', { name: 'contains failed tasks' })).toBeTruthy()

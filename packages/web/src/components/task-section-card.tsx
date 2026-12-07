@@ -69,8 +69,8 @@ export function TaskSectionHeading({
   countShown = true,
   tone,
   toggle,
+  unread = false,
   className,
-  children,
 }: {
   id: string
   label: BucketLabel
@@ -85,8 +85,8 @@ export function TaskSectionHeading({
     className?: string | undefined
   } | undefined
   className?: string | undefined
-  /** Marks after the count, such as the sidebar's unread mark on a folded section. */
-  children?: React.ReactNode
+  /** A folded section that hides an unread task: draws the unread mark and names it on the toggle. */
+  unread?: boolean
 }) {
   const failed = tone === 'danger'
   const content = (
@@ -97,7 +97,7 @@ export function TaskSectionHeading({
         : <StatusDot tone={tone} aria-hidden="true" />}
       <span className={SECTION_INK[label]}>{label}</span>
       {countShown ? <>{' '}<Count value={count} variant="badge" className="bg-foreground/[0.11]" /></> : null}
-      {children}
+      {unread ? <span role="img" aria-label="unread" title="Unread tasks" className="size-[5px] shrink-0 rounded-full bg-foreground" /> : null}
     </>
   )
   if (!toggle) {
@@ -111,8 +111,8 @@ export function TaskSectionHeading({
         data-slot={toggle.slot}
         aria-expanded={!toggle.collapsed}
         aria-controls={toggle.controls}
-        // `Finished 3`, plus the one fact the dot's colour carries.
-        aria-label={`${label} ${count}${failed ? ', contains failed tasks' : ''}`}
+        // `Finished 3`, plus the facts only the marks carry. The name replaces the marks' own names.
+        aria-label={`${label} ${count}${failed ? ', contains failed tasks' : ''}${unread ? ', unread tasks' : ''}`}
         onClick={toggle.onToggle}
         className={cn('flex w-full items-center gap-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-link-foreground', toggle.className)}
       >
