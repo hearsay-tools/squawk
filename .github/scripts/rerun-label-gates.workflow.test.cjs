@@ -6,15 +6,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { runInNewContext } = require('node:vm');
 const yaml = require('yaml');
-const { CI_WORKFLOW, LABEL_GATES } = require('./rerun-label-gates.cjs');
+const { CI_WORKFLOW, LABEL_GATES, AUTO_MERGE_GATE } = require('./rerun-label-gates.cjs');
 
 const workflowsDir = path.join(__dirname, '..', 'workflows');
 const readYaml = name => yaml.parse(fs.readFileSync(path.join(workflowsDir, name), 'utf8'));
 
-test('rerun-label-gates workflow runs trusted base code on labeled events with per-PR lock and minimal write scope', () => {
+test('rerun-label-gates workflow runs trusted base code on label and title-edit events with per-PR lock and minimal write scope', () => {
   const wf = readYaml('rerun-label-gates.yml');
   assert.deepEqual(Object.keys(wf.on), ['pull_request_target']);
-  assert.deepEqual(wf.on.pull_request_target.types, ['labeled']);
+  assert.deepEqual(wf.on.pull_request_target.types, ['labeled', 'unlabeled', 'edited']);
   assert.deepEqual(wf.on.pull_request_target.branches, ['main', 'release/**']);
   assert.deepEqual(wf.permissions, {});
 
@@ -31,21 +31,40 @@ test('rerun-label-gates workflow runs trusted base code on labeled events with p
   assert.equal(checkout.with['sparse-checkout'], '.github/scripts');
   assert.doesNotMatch(JSON.stringify(job), /pull_request\.head|refs\/pull\/|allow-unsafe-pr-checkout/);
 
-  const runs = (state, label) => runInNewContext(job.if, {
-    github: { event: { pull_request: { state }, label: { name: label } } },
-  });
-  for (const label of Object.keys(LABEL_GATES)) {
-    assert.equal(runs('open', label), true, label);
-    assert.equal(runs('closed', label), false, label);
+  const runs = ({ state = 'open', action = 'labeled', label = '', labels = [], titleChanged = false }) => {
+    const expr = job.if
+      .replace(/contains\(github\.event\.pull_request\.labels\.\*\.name,\s*'([^']+)'\)/g, (_, name) =>
+        `github.event.pull_request.labels.some(l => l.name === '${name}')`,
+      );
+    return runInNewContext(expr, {
+      github: {
+        event: {
+          action,
+          label: label ? { name: label } : {},
+          changes: titleChanged ? { title: { from: 'old title' } } : {},
+          pull_request: { state, labels: labels.map(name => ({ name })) },
+        },
+      },
+    });
+  };
+  for (const label of [...Object.keys(LABEL_GATES), 'auto-merge']) {
+    assert.equal(runs({ state: 'open', action: 'labeled', label }), true, `labeled ${label}`);
+    assert.equal(runs({ state: 'closed', action: 'labeled', label }), false, `closed ${label}`);
   }
-  assert.equal(runs('open', 'auto-merge'), false);
-  assert.equal(runs('open', 'mutants'), false);
+  assert.equal(runs({ action: 'labeled', label: 'mutants' }), false);
+  assert.equal(runs({ action: 'unlabeled', label: 'auto-merge' }), true);
+  assert.equal(runs({ action: 'unlabeled', label: 'baseline-growth' }), false);
+  assert.equal(runs({ action: 'edited', titleChanged: true, labels: ['auto-merge'] }), true);
+  assert.equal(runs({ action: 'edited', titleChanged: false, labels: ['auto-merge'] }), false);
+  assert.equal(runs({ action: 'edited', titleChanged: true, labels: ['area-ci'] }), false);
+  assert.equal(runs({ state: 'closed', action: 'edited', titleChanged: true, labels: ['auto-merge'] }), false);
 });
 
-test('every job and step in LABEL_GATES matches ci.yml and sits outside Vitest dependencies', () => {
+test('every job and step in LABEL_GATES and AUTO_MERGE_GATE matches ci.yml and sits outside Vitest dependencies', () => {
   const ci = readYaml(CI_WORKFLOW);
   const byName = new Map(Object.entries(ci.jobs).map(([id, job]) => [job.name, { id, job }]));
-  for (const [label, gates] of Object.entries(LABEL_GATES)) {
+  const allGates = [...Object.entries(LABEL_GATES), ['auto-merge', [AUTO_MERGE_GATE]]];
+  for (const [label, gates] of allGates) {
     assert.ok(gates.length > 0, label);
     for (const gate of gates) {
       const entry = byName.get(gate.job);
