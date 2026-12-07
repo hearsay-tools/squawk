@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChartColumnIcon, LoaderCircleIcon } from 'lucide-react'
 import {
   BotIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
   CircleDotIcon,
   CircleIcon,
@@ -17,6 +16,7 @@ import {
 import type { ApiRun, StepState } from '@open-mercato/cezar-api-client'
 import { useHealth, useRuns } from '@/api/queries'
 import { DirectionalUsage } from '@/components/directional-usage'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { ReferenceStatusProvider, useConflictingPullRequests } from '@/components/reference-status'
 import { StatusDot } from '@/components/status-dot'
 import { Link } from '@/lib/project-router'
@@ -373,13 +373,12 @@ function ActivityHeader({
   const { cost } = activity
   const summaryReferences = [...new Map([...references, ...activity.waitReferences].map(reference => [referenceKey(reference), reference])).values()]
   return (
-    <button
-      type="button"
-      aria-expanded={open}
+    <DisclosureButton
+      open={open}
       aria-label={activityLabel(run, identity, activity, summaryReferences, open)}
       onClick={onToggle}
       // Folded, the row holds five values; 8px gaps leave a phone's status whole beside the step.
-      className={cn('flex min-h-tap w-full min-w-0 items-center px-3.5 py-2 text-start text-[14px] hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring', open ? 'gap-2.5' : 'gap-2')}
+      className={cn('min-h-tap w-full min-w-0 px-3.5 py-2 text-[14px] hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring', open ? 'gap-2.5' : 'gap-2')}
     >
       <LayersIcon aria-hidden className="size-4 shrink-0 text-accent-text" />
       {/* "Activity", not "Session activity": the whole page is the session, and the shorter
@@ -387,11 +386,7 @@ function ActivityHeader({
       <span className="shrink-0 font-semibold">Activity</span>
       {open ? null : <FoldedSummary run={run} identity={identity} activity={activity} summaryReferences={summaryReferences} />}
       {open && cost ? <span data-slot="run-activity-cost" className="ms-auto shrink-0 text-[13px] text-muted-foreground tabular-nums">{cost}</span> : null}
-      <ChevronDownIcon
-        aria-hidden
-        className={cn('size-4 shrink-0 text-soft-foreground motion-safe:transition-transform motion-reduce:transition-none', open && !cost && 'ms-auto', open && 'rotate-180')}
-      />
-    </button>
+    </DisclosureButton>
   )
 }
 
@@ -421,7 +416,7 @@ function FoldedSummary({
   // Status and step sit before the summary, outside its priority list, in priority order. The status
   // keeps its own width; the step grows from nothing up to its whole name; the summary grows only
   // into what the step leaves and drops its own items. When even that is too much, the status
-  // shortens too. Each keeps its glyph and two characters, so the chevron never leaves the card.
+  // shortens too. Each keeps its glyph and two characters, so nothing runs past the card's edge.
   const items: SummaryItem[] = [
     { id: 'runner', priority: 2, content: identity.runner },
     { id: 'model', priority: 4, content: identity.model },

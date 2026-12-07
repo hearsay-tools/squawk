@@ -1,13 +1,12 @@
 import type { TaskResult } from '@open-mercato/cezar-api-client'
 import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contract/task-result'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRightIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 
 import { queryKeys, useRunDiff, useRunResult } from '@/api/queries'
 import { isWorktreeRemovedResult, StoredDiffBanner } from '@/components/stored-diff-banner'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { highlight, highlightSync, type SynToken } from '@/lib/highlighter'
 import { diffTotals, parseUnifiedDiff, type DiffFile } from '@/lib/unified-diff'
 import { cn } from '@/lib/utils'
@@ -178,17 +177,14 @@ function DiffFileSection({ file }: { file: DiffFile }) {
   const badge = statusBadge[file.status]
   const fullPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
   return (
-    <Collapsible
+    <Disclosure
       open={open}
       onOpenChange={setOpen}
       data-slot="diff-file"
       className="min-w-0 overflow-hidden rounded-md border border-card-edge bg-card shadow-card"
     >
-      <CollapsibleTrigger className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-muted/50">
-        <ChevronRightIcon
-          className={cn('mbs-[1px] size-3.5 shrink-0 text-soft-foreground motion-safe:transition-transform', open && 'rotate-90')}
-          aria-hidden="true"
-        />
+      {/* Top-aligned, so a wrapped path keeps the chevron on its first line; 1px centres it there. */}
+      <DisclosureTrigger className="w-full items-start px-3 py-2 hover:bg-muted/50 [&>[data-slot=disclosure-chevron]]:mbs-[1px]">
         <span data-slot="diff-file-path" title={fullPath} className="min-w-0 wrap-anywhere font-mono text-xs font-medium">
           {file.oldPath ? (
             <>
@@ -213,8 +209,8 @@ function DiffFileSection({ file }: { file: DiffFile }) {
           <span className="text-semantic-green">+{file.additions}</span>{' '}
           <span className="text-semantic-red">−{file.deletions}</span>
         </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      </DisclosureTrigger>
+      <DisclosureContent>
         <div className="border-t border-border/50">
           {file.binary ? (
             <p className="px-4 py-2.5 text-xs text-soft-foreground">Binary file — no text diff.</p>
@@ -224,8 +220,8 @@ function DiffFileSection({ file }: { file: DiffFile }) {
             <DiffFileBody lines={file.lines} />
           )}
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 }
 
@@ -237,6 +233,7 @@ function DiffFileSection({ file }: { file: DiffFile }) {
  */
 function DiffFileBody({ lines }: { lines: string[] }) {
   const [expanded, setExpanded] = useState(false)
+  const bodyId = useId()
   const shown = expanded ? lines : lines.slice(0, DIFF_CLAMP_LINES)
   const text = shown.join('\n')
 
@@ -256,6 +253,7 @@ function DiffFileBody({ lines }: { lines: string[] }) {
   return (
     <>
       <pre
+        id={bodyId}
         data-slot="diff-file-body"
         className="overflow-x-auto py-2 font-mono text-xs leading-[1.7] whitespace-pre"
       >
@@ -286,6 +284,8 @@ function DiffFileBody({ lines }: { lines: string[] }) {
         <button
           type="button"
           data-slot="diff-file-toggle"
+          aria-expanded={expanded}
+          aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
           className="block w-full border-t border-border/50 px-4 py-1.5 text-left text-xs font-medium text-soft-foreground hover:text-foreground"
         >

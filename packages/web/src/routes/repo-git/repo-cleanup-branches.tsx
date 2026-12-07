@@ -5,14 +5,14 @@ import { deleteRepoBranches } from '@/api/client'
 import { queryKeys, useRepoBranches } from '@/api/queries'
 import type { RepoBranchEntry } from '@open-mercato/cezar-api-client'
 import { Path, RelativeTime } from '@/components/data-primitives'
-import { ChevronRightIcon, Trash2Icon } from '@/components/design-icons'
+import { Trash2Icon } from '@/components/design-icons'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
-import { cn } from '@/lib/utils'
 
 import { NO_FORGE_NOTE } from './repo-not-landed'
 
@@ -133,26 +133,23 @@ function BranchGroup({ kind, title, hint, rows, open, onToggle }: {
   const listId = `cleanup-branches-${kind}`
   return (
     <div data-slot="cleanup-branch-group" data-group={kind} className="border-b border-border last:border-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={listId}
+      {/* An empty group has nothing to fold: the button is disabled and its chevron keeps only its place. */}
+      <DisclosureButton
+        open={open}
+        controls={listId}
         disabled={rows.length === 0}
         onClick={onToggle}
-        className="flex min-h-[44px] w-full items-center gap-[12px] px-[14px] py-[4px] text-left hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:hover:bg-transparent"
+        className="min-h-[44px] w-full px-[14px] py-[4px] hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:hover:bg-transparent disabled:[&>[data-slot=disclosure-chevron]]:invisible"
       >
         <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
           <span className="truncate text-[12.5px] text-foreground">{title} · {rows.length}</span>
           <span className="truncate text-xs text-soft-foreground">{hint}</span>
         </span>
-        {rows.length > 0 ? (
-          <ChevronRightIcon aria-hidden="true" className={cn('size-[13px] shrink-0 text-soft-foreground transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
-        ) : null}
-      </button>
+      </DisclosureButton>
       {open ? (
         <ul id={listId} aria-label={title} className="flex flex-col pb-[6px]">
           {rows.map((entry) => (
-            <li key={entry.name} data-slot="cleanup-branch-row" data-branch={entry.name} className="flex min-h-[32px] items-center gap-[10px] px-[14px] pl-[26px] text-xs">
+            <li key={entry.name} data-slot="cleanup-branch-row" data-branch={entry.name} className="flex min-h-[32px] items-center gap-[10px] px-[14px] pl-[36px] text-xs">
               <Path value={entry.name} className="shrink-0 text-muted-foreground" />
               {entry.runId ? (
                 <Link to={`/tasks/${entry.runId}`} className="min-w-0 flex-1 truncate text-soft-foreground underline-offset-2 hover:text-foreground hover:underline">

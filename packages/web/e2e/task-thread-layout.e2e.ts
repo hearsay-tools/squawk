@@ -266,7 +266,7 @@ describe('task thread', () => {
     expect(browser.evaluate(`getComputedStyle(document.querySelector('${SESSION_ACTIVITY_SUMMARY} > svg:last-child')).transitionProperty`)).toBe('none')
     browser.click(SESSION_ACTIVITY_SUMMARY)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-usage"] > button') !== null`)
-    expect(browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="run-activity-usage"] > button > svg:last-child')).transitionProperty`)).toBe('none')
+    expect(browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="run-activity-usage"] > button > [data-slot="disclosure-chevron"]')).transitionDuration`)).toBe('0s')
     dismissWithEscape(browser, { content: '[data-slot="run-activity-popover"]', focus: SESSION_ACTIVITY_SUMMARY })
     expect(browser.waitForValue(`document.querySelector('${SESSION_ACTIVITY_SUMMARY}')?.getAttribute('aria-expanded') ?? null`)).toBe('false')
     browser.evaluate(`document.documentElement.classList.remove('light')`)

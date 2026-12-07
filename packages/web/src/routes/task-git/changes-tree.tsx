@@ -1,8 +1,9 @@
 import { FileIcon } from 'lucide-react'
-import { ChevronRightIcon, FolderIcon } from '@/components/design-icons'
+import { FolderIcon } from '@/components/design-icons'
 import { useState } from 'react'
 
 import { MiddleTruncatedName } from '@/components/code-workbench/middle-truncated-name'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
 import type { TreeDir, TreeFile } from './file-tree'
@@ -60,24 +61,19 @@ function DirNode({
   const [open, setOpen] = useState(true)
   return (
     <li>
-      <button
-        type="button"
+      <DisclosureButton
         data-slot="tree-dir"
         data-path={dir.path}
         data-state={open ? 'open' : 'closed'}
-        aria-expanded={open}
+        open={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-tap md:min-h-8 w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="min-h-tap md:min-h-8 w-full min-w-0 gap-1.5 rounded-sm px-1.5 py-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         style={{ paddingLeft: `${6 + depth * 14}px` }}
       >
-        <ChevronRightIcon size={16}
-          aria-hidden="true"
-          className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-90')}
-        />
         <FolderIcon size={16} aria-hidden="true" className="size-3.5 shrink-0" />
         <span title={dir.path} className="min-w-0 truncate font-medium">{dir.name}</span>
         <Counts adds={dir.adds} dels={dir.dels} />
-      </button>
+      </DisclosureButton>
       {open ? (
         <ul className="flex flex-col gap-px">
           {dir.dirs.map((child) => (

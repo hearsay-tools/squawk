@@ -1,12 +1,12 @@
 import { isValidElement, type ReactNode } from 'react'
 
-import { ChevronDownIcon } from '@/components/design-icons'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
 /**
  * One row of the Session activity accordion (#402, mockups `pasted-2/3.png`): a tinted section
- * glyph, the bold section title, its muted meter, and a chevron — the whole row is the
- * toggle. Its list nests underneath on a faintly lifted surface, so an open section reads as
+ * glyph, the bold section title, its muted meter, led by the fold chevron — the whole row is
+ * the toggle. Its list nests underneath on a faintly lifted surface, so an open section reads as
  * part of the same card rather than as another dock stacked on top of it.
  *
  * It lives in its own module because the workers section builds its row from inside
@@ -104,21 +104,17 @@ export function ActivityRow({
       className={cn('min-w-0 border-t border-border first:border-t-0', className)}
     >
       {disclosable ? (
-        <button
-          type="button"
-          aria-expanded={open}
+        <DisclosureButton
+          open={open}
           onClick={onToggle}
-          className="flex min-h-tap w-full min-w-0 items-center gap-2.5 px-3.5 py-2 text-start hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          className="min-h-tap w-full min-w-0 gap-2.5 px-3.5 py-2 hover:bg-muted/40 active:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
         >
           {head}
           {aside}
-          <ChevronDownIcon
-            aria-hidden
-            className={cn('size-4 shrink-0 text-soft-foreground motion-safe:transition-transform motion-reduce:transition-none', !aside && 'ms-auto', open && 'rotate-180')}
-          />
-        </button>
+        </DisclosureButton>
       ) : (
-        <div className="flex min-h-tap w-full min-w-0 items-center gap-2.5 px-3.5 py-2">{head}{aside}</div>
+        // The empty lead holds the chevron's place, so this row's icon lines up with its neighbours'.
+        <div className="flex min-h-tap w-full min-w-0 items-center gap-2.5 px-3.5 py-2"><span aria-hidden className="size-3.5 shrink-0" />{head}{aside}</div>
       )}
       {disclosable && open ? (
         <div data-slot="run-activity-body" className="min-w-0 border-t border-border/60 bg-muted/30 px-3.5 py-2.5">
