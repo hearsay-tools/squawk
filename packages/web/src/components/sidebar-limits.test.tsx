@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectListEntry, RunRecord, SidebarLimits } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
-import { ListViewProvider } from './list-view'
+import { SidebarOriginProvider } from './sidebar-origin-filter'
 import { AppShell } from './app-shell'
 import { ThemeProvider } from './theme-provider'
 import { TaskQuickListContainer } from './task-quick-list'
@@ -22,9 +22,9 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); setApiScope(null); vi.unstubAllGlobals() })
 
 function renderSidebar(client: ReturnType<typeof createQueryClient>, surface: 'desktop' | 'mobile', projectId: string, boot: boolean) {
-  render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[`/p/${projectId}/`]}><ListViewProvider>
+  render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[`/p/${projectId}/`]}><SidebarOriginProvider>
     <AppShell sidebarProjectId={projectId} taskQuickList={<TaskQuickListContainer projectId={projectId} boot={boot} />}><p>route</p></AppShell>
-  </ListViewProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
+  </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
   if (surface === 'mobile') fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
   const container = document.querySelector(surface === 'desktop' ? '[data-slot="sidebar"]' : '[data-slot="drawer-tasks"]')!
   return () => Array.from(container.querySelectorAll('[data-slot="task-row"]')).map(el => el.getAttribute('data-run-id'))

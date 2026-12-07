@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppShell } from '@/components/app-shell'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
 import { ThemeProvider } from '@/components/theme-provider'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
@@ -32,10 +32,10 @@ function openDrawer(route: string) {
   client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: {} })
   client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'boot', projects: [] })
   client.setQueryData(queryKeys.runs.list(), [{ id: 'finished', title: 'Finished task', task: 't', workflow: 'w', status: RUN_STATUS.done, createdAt: '2026-07-01T00:00:00Z', tokensUsed: 0, archived: false, steps: [] }])
-  render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[route]}><ListViewProvider>
+  render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[route]}><SidebarOriginProvider>
     <AppShell sidebarProjectId="boot" taskQuickList={<TaskQuickListContainer projectId="boot" boot />}><Location /></AppShell>
     <Toaster />
-  </ListViewProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
+  </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
   fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
   return screen.getByRole('dialog', { name: 'Navigation' })
 }

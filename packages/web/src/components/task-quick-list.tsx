@@ -1,23 +1,23 @@
 import { projectAddress } from '@/api/run-address'
-import { ArchiveIcon, ChevronRightIcon } from '@/components/design-icons'
+import { ArchiveIcon, ChevronRightIcon, ZapIcon } from '@/components/design-icons'
 import { SendIcon } from 'lucide-react'
-import { useQueries } from '@tanstack/react-query'
 import * as React from 'react'
 import { controlLocation } from '@open-mercato/cezar-api-client/contract/control-locations'
 import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
+import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { useSidebarArchive } from '@/components/sidebar-archive'
 import { useSidebarNavigate } from '@/components/shell-contexts'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useProjects, useReferenceProjectId, useRuns } from '@/api/queries'
+import { useAutomationNames, useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
 import type { ArchiveFinishedScope, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
-import { useListView } from '@/components/list-view'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
 import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot } from '@/components/run-row-actions'
+import { SidebarOriginFilter, useSidebarOrigin } from '@/components/sidebar-origin-filter'
 import { StatusDot } from '@/components/status-dot'
 import { TaskCardBadge } from '@/components/task-card-badge'
 import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
@@ -31,28 +31,25 @@ import { useNoHover } from '@/lib/use-no-hover'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { isUnread } from '@/lib/read-state'
 import { runRowMeta, runRowTitle, type RunRowMeta } from '@/lib/run-row-meta'
+import { sidebarBuckets, sidebarSectionPath, sidebarSweepRuns } from '@/lib/sidebar-origin'
 import {
   capBuckets,
-  groupRuns,
-  sidebarCounts,
-  sidebarRuns,
-  sectionTasksPath,
   sidebarActiveRunId,
-  SIDEBAR_BUCKET_ORDER,
   type SidebarSection,
-  type SidebarView,
   type QuickListBucket,
   type QuickListRow,
 } from '@/lib/task-groups'
-import { groupTone } from '@/lib/task-origin'
+import { groupTone, originAutomationFlag, originCounts, type TaskOrigin } from '@/lib/task-origin'
 import { sweepableRunCount, isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 import { useNow } from '@/lib/use-now'
 import { useSidebarSections } from '@/lib/use-sidebar-sections'
 import { cn } from '@/lib/utils'
 
 /**
- * The sidebar's task quick-list (spec, "App shell & navigation"): Active/Automations tabs, then the
- * runs grouped Needs you / Working / Finished.
+ * The sidebar's task quick-list (spec, "App shell & navigation"): the header with the origin
+ * filter, then every unarchived run grouped Needs you / Working / Finished. An automation task
+ * wears a zap on its meta line. The filter removes rows from Working and Finished only
+ * (`lib/sidebar-origin.ts`).
  *
  * Presentational — every decision it paints (which bucket, which order, which dot) is made by
  * `lib/task-groups.ts` and `lib/attention.ts`, which are pure and table-tested. What is left here
@@ -60,10 +57,10 @@ import { cn } from '@/lib/utils'
  */
 export function TaskQuickList({
   runs,
-  view,
+  origin,
   automations,
   webhooks = true,
-  onViewChange,
+  onOriginChange,
   currentRunId = null,
   now = Date.now(),
   onTogglePin,
@@ -76,12 +73,13 @@ export function TaskQuickList({
   projectId = null,
 }: {
   runs: RunSummary[]
-  view: SidebarView
-  /** `useAutomationsAvailable`: false hides the Automations tab and lists every origin in Active. */
+  /** The origin filter (`useSidebarOrigin`): All while automations are off. */
+  origin: TaskOrigin
+  /** `useAutomationsAvailable`: false hides the origin filter. */
   automations: boolean
   /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
   webhooks?: boolean
-  onViewChange: (view: SidebarView) => void
+  onOriginChange: (origin: TaskOrigin) => void
   /** The run open at `/tasks/:id`, so its row can show as active. */
   currentRunId?: string | null
   /** Injected so the ages are not racing the clock in tests. */
@@ -102,37 +100,36 @@ export function TaskQuickList({
   projectId?: string | null | undefined
 }) {
   const onNavigate = useSidebarNavigate()
-  const counts = sidebarCounts(runs, automations)
-  // Both tabs list unarchived tasks in status sections (hearsay-tools/cezarion#1332); archived
-  // history and Restore live on the Tasks table.
-  const inView = sidebarRuns(runs, view, automations)
-  const allBuckets = groupRuns(inView, 'active', undefined, SIDEBAR_BUCKET_ORDER)
+  const counts = originCounts(runs, 'active')
+  const allBuckets = sidebarBuckets(runs, origin)
   const buckets = capBuckets(allBuckets, sidebarLimits ?? rowLimit ?? { overall: null })
-  // From the tab's FULL list, not the capped buckets: "Archive all" sweeps rows the cap hides, so
-  // its visibility must not depend on which of them are painted. The container scopes the sweep
-  // itself to the same tab.
-  const sweepCounts = onSweep ? sweepCountsOf(inView) : undefined
+  // From the origin's FULL list, not the capped buckets: "Archive all" sweeps rows the cap hides,
+  // so its visibility must not depend on which of them are painted. The container scopes the
+  // sweep itself to the same origin.
+  const sweepCounts = onSweep ? sweepCountsOf(sidebarSweepRuns(runs, origin)) : undefined
+  // The filter has a use only where the list holds an automation task. A filter that is on keeps
+  // its control, so the user can always read it and clear it.
+  const showFilter = showViewControls && automations && (counts.automations > 0 || origin !== 'all')
 
   return (
     <div data-slot="quick-list">
-      <div data-slot="quick-list-header" className="flex min-h-tap items-center gap-1.5 pr-[6px] pl-[10px] md:min-h-[26px]">
+      {/* Sticky, not scrolled away: the header names a filter that is on, and a long Finished list
+          must not be able to hide that Working and Finished are filtered. The count is every
+          unarchived task, the Tasks page's Active count, whatever the filter. */}
+      <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-tap items-center gap-1.5 bg-sidebar pr-[6px] pb-2 pl-[10px] md:min-h-[34px]">
         <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
-        <span className="text-xs text-soft-foreground">{counts[view]}</span>
-        <Link to="/" onClick={onNavigate} className="ml-auto flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
-          All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
-        </Link>
+        <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all}</span>
+        <span className="ml-auto flex items-center gap-2">
+          {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} onChange={onOriginChange} /> : null}
+          <Link to="/" onClick={onNavigate} className="flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
+            All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
+          </Link>
+        </span>
       </div>
-      {/* Sticky, not scrolled away: the tabs say what you are looking at, and a long Finished list
-          must not be able to hide that the view is filtered. */}
-      {showViewControls ? <div className="sticky top-0 z-10 bg-sidebar pt-2 pb-2">
-        <div className="inline-flex w-full gap-0.5 rounded-md bg-muted p-[2px]">
-          <SidebarViewTabs view={view} automations={automations} onSelect={onViewChange} counts={counts} />
-        </div>
-      </div> : null}
 
       {allBuckets.length === 0 ? (
         <p className="px-3 py-3.5 text-xs text-soft-foreground">
-          {view === 'automations' ? 'No automation tasks.' : 'No tasks yet — describe one.'}
+          {origin === 'automations' ? 'No automation tasks.' : origin === 'direct' ? 'No direct tasks.' : 'No tasks yet — describe one.'}
         </p>
       ) : (
         <QuickListBuckets
@@ -146,8 +143,7 @@ export function TaskQuickList({
           onSweep={onSweep}
           sweeping={sweeping}
           sweepCounts={sweepCounts}
-          view={view}
-          automations={automations}
+          origin={origin}
           webhooks={webhooks}
         />
       )}
@@ -163,7 +159,7 @@ export function sweepCountsOf(runs: readonly RunSummary[]): { unpinned: number; 
 
 /**
  * The bucketed rows alone — the piece the multi-project sidebar reuses per project group
- * (step 3.3), without the Active/Automations tabs that belong to the boot list's framing.
+ * (step 3.3), without the header and origin filter that belong to the boot list's framing.
  *
  * `scope` prefixes every row target with an EXPLICIT `/p/<id>` (a non-active project's rows
  * must land in that project); `null` keeps the wrapper-Link default — the active scope.
@@ -181,8 +177,7 @@ export function QuickListBuckets({
   projectName,
   allBuckets = buckets,
   sectionProjectId = scope,
-  view = 'active',
-  automations,
+  origin = 'all',
   webhooks = true,
 }: {
   buckets: QuickListBucket[]
@@ -200,10 +195,8 @@ export function QuickListBuckets({
   sweepCounts?: { unpinned: number; pinned: number } | undefined
   /** Names the project in a group button's accessible name, where several lists share a page. */
   projectName?: string | undefined
-  /** The sidebar tab, so a cut section's "3 of 24" opens the Tasks page on the same origin. */
-  view?: SidebarView
-  /** `useAutomationsAvailable`, which decides what the tab's origin is. */
-  automations: boolean
+  /** The origin filter, so a cut section's "3 of 24" opens the Tasks page on the same origin. */
+  origin?: TaskOrigin
   /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
   webhooks?: boolean
 }) {
@@ -254,7 +247,7 @@ export function QuickListBuckets({
           <TaskSectionStrip open={!collapsed} className="justify-between pr-[6px]">
             <SectionHeading id={id} bucket={bucket} collapsed={collapsed} cut={cut} onToggle={sections.toggle} />
             {/* Outside the heading for the same reason as the sweep button below. */}
-            {cut ? <SectionCutLink section={bucket.label as SidebarSection} shown={rows.length} total={count} scope={scope} view={view} automations={automations} /> : null}
+            {cut ? <SectionCutLink section={bucket.label as SidebarSection} shown={rows.length} total={count} scope={scope} origin={origin} /> : null}
             {/* A sibling of the heading, so its accessible name stays `Finished 3`. */}
             {onSweep && sweepCounts ? <GroupSweepButton label={bucket.label} headingId={id} projectName={projectName} counts={sweepCounts} onSweep={onSweep} sweeping={sweeping} /> : null}
           </TaskSectionStrip>
@@ -279,18 +272,17 @@ export function QuickListBuckets({
  * A cut section's count, `3 of 24`: the sidebar shows 3 of the section's 24 tasks. It opens the
  * Tasks page with only this section unfolded; the tooltip names the setting that sets the cut.
  */
-function SectionCutLink({ section, shown, total, scope, view, automations }: {
+function SectionCutLink({ section, shown, total, scope, origin }: {
   section: SidebarSection
   shown: number
   total: number
   scope: string | null
-  view: SidebarView
-  automations: boolean
+  origin: TaskOrigin
 }) {
   const onNavigate = useSidebarNavigate()
   return (
     <Link
-      to={scopeTo(scope, sectionTasksPath(section, view, automations))}
+      to={scopeTo(scope, sidebarSectionPath(section, origin))}
       onClick={onNavigate}
       data-slot="section-cut-link"
       aria-label={`${section}: showing ${shown} of ${total}, see all`}
@@ -337,41 +329,6 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
   )
 }
 
-function ViewTab({
-  view,
-  current,
-  onSelect,
-  count,
-  children,
-}: {
-  view: SidebarView
-  current: SidebarView
-  onSelect: (view: SidebarView) => void
-  count: number
-  children: React.ReactNode
-}) {
-  const isActive = view === current
-  return (
-    <button
-      type="button"
-      data-slot="view-tab"
-      data-view={view}
-      // Toggle buttons rather than a real tablist: these filter one list in place, they do not
-      // switch between panels — `aria-pressed` is what that actually is.
-      aria-pressed={isActive}
-      onClick={() => onSelect(view)}
-      className={cn(
-        'flex min-h-tap min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[7px] text-xs font-medium text-muted-foreground md:min-h-[22px]',
-        isActive && 'bg-card font-semibold text-foreground shadow-xs'
-      )}
-    >
-      {children}
-      {/* No "0": an empty bucket says so by being empty. */}
-      {count > 0 ? <span className="font-mono text-xs tabular-nums">{count}</span> : null}
-    </button>
-  )
-}
-
 /**
  * Whether a list row's references render as inert text (#617 01b): on a device that cannot hover,
  * and in the mobile shell, where the row itself is the tap target. One condition for every task
@@ -381,6 +338,38 @@ function useRowReferencesInert(): boolean {
   const noHover = useNoHover()
   const desktop = useIsDesktop()
   return noHover || !desktop
+}
+
+/** Names an automation for a row's zap. The container answers from the project's automations;
+ *  without one the zap names the automation by id. */
+const AutomationNameContext = React.createContext<(automationId: string) => string | undefined>(() => undefined)
+
+/**
+ * Started by an automation: the Tasks table's automation tag, as its zap alone in the tag's info
+ * ink. The automation's name is the glyph's name and tooltip; the table shows it in words. First
+ * on the meta line like the notify glyph: a fact, no part of the line's `parts`, no separator.
+ */
+function AutomationMark({ automationId }: { automationId: string }) {
+  const label = `Automation: ${React.useContext(AutomationNameContext)(automationId) ?? automationId}`
+  return (
+    <span data-slot="task-row-automation" role="img" aria-label={label} title={label} className="mr-[4px] inline-block shrink-0 align-[-1px] text-semantic-info">
+      <ZapIcon aria-hidden="true" className="size-[10px]" />
+    </span>
+  )
+}
+
+/** The lookup behind the zap's tooltip: one read of the project's automations, and only where a
+ *  zap shows. */
+function useSidebarAutomationName({ runs, projectId, boot, enabled }: {
+  runs: readonly RunSummary[] | undefined
+  projectId: string | undefined
+  boot: boolean
+  enabled: boolean
+}) {
+  const target = boot ? undefined : projectId
+  const hasAutomationTask = (runs ?? []).some(run => !run.archived && isAutomationTask(run))
+  const nameIn = useAutomationNames([target], enabled && hasAutomationTask)
+  return React.useCallback((automationId: string) => nameIn(target, automationId), [nameIn, target])
 }
 
 function MetaSeparator() {
@@ -679,6 +668,7 @@ function RunRowMetaLine({
 }) {
   const { stateWord, references, age, key } = meta
   const showNotify = webhooks && run.notify === true
+  const automationId = run.automationId
   const openCards = run.archived ? [] : openCardsOf(run)
   const metaKey = `${key}|${showNotify ? 1 : 0}|${openCards.length}`
   const referenceScope = useReferenceScope()
@@ -728,7 +718,8 @@ function RunRowMetaLine({
           <SendIcon aria-hidden="true" className="size-[10px]" />
         </span>
       ) : null}
-      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify ? null : ' '}
+      {automationId === undefined ? null : <AutomationMark automationId={automationId} />}
+      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : showNotify || automationId !== undefined ? null : ' '}
     </div>
   )
 }
@@ -775,8 +766,8 @@ function GroupSweepButton({
 
 /**
  * The quick-list wired to live data: `useRuns()` for the list (kept fresh by the global SSE
- * stream, Step 3.2), the router for which row is open, and the sidebar Active/Automations context —
- * independent of the Tasks table's own tabs.
+ * stream, Step 3.2), the router for which row is open, and the sidebar's origin filter —
+ * independent of the Tasks table's own origin.
  */
 export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, boot = false, enabled = true }: { showViewControls?: boolean; projectId?: string | undefined; boot?: boolean; enabled?: boolean }) {
   const onNavigate = useSidebarNavigate()
@@ -788,7 +779,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
   const health = useHealth()
   const webhooks = useWebhooksAvailability() !== 'absent'
-  const [view, setView, automations] = useListView()
+  const [origin, setOrigin, automations] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
   const match = useProjectMatch('/tasks/:id/*')
   const exact = useProjectMatch('/tasks/:id')
@@ -798,7 +789,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const referenceProjectId = useReferenceProjectId()
   const projectId = explicitProjectId ?? referenceProjectId
   const repoBase = useProjectRepoBase(projectId)
-  const buckets = capBuckets(groupRuns(sidebarRuns(runs.data ?? [], view, automations), 'active', undefined, SIDEBAR_BUCKET_ORDER), sidebarLimits)
+  const buckets = capBuckets(sidebarBuckets(runs.data ?? [], origin), sidebarLimits)
   const referenceRequests = projectId === undefined ? [] : buckets.flatMap(bucket =>
     bucket.rows.flatMap(({ run }) =>
       taskReferences(run, repoBase).filter(ref => isOwnRepoReference(ref, repoBase)).map(
@@ -807,21 +798,24 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
     ),
   )
 
+  const automationName = useSidebarAutomationName({ runs: runs.data, projectId: explicitProjectId, boot, enabled })
+
   // Nothing at all until the list has answered: a skeleton here would be inventing rows, and an
   // empty state would claim "No tasks yet" before we know whether there are any.
   if (!runs.data) return null
 
   return (
     <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
+      <AutomationNameContext.Provider value={automationName}>
       <TaskQuickList
         showViewControls={showViewControls}
         sidebarLimits={sidebarLimits}
         projectId={projectId === 'default' ? health.data?.bootProject ?? null : projectId ?? null}
         runs={runs.data}
-        view={view}
+        origin={origin}
         automations={automations}
         webhooks={webhooks}
-        onViewChange={setView}
+        onOriginChange={setOrigin}
         // Both matches: `/tasks/:id` and its `/changes` and `/files` children all keep the row lit.
         currentRunId={match?.params.id ?? exact?.params.id ?? null}
         now={now}
@@ -830,69 +824,11 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
           pin.mutate({ id: run.id, pinned })
         }
         onArchiveRun={archive.archiveOne}
-        // Each tab sweeps only its own finished tasks: the ones it lists and counts.
-        onSweep={(scope) => archive.sweep(scope, automations ? view === 'automations' : undefined)}
+        // The sweep takes only the finished tasks of the origin the list shows.
+        onSweep={(scope) => archive.sweep(scope, originAutomationFlag(origin))}
         sweeping={archive.sweeping}
       />
+      </AutomationNameContext.Provider>
     </ReferenceStatusProvider>
-  )
-}
-
-/** One scope switcher above the project tree, shared by every sidebar run list. */
-export function SidebarSessionScope() {
-  const [view, setView, automations] = useListView()
-  const runs = useRuns()
-  const registry = useProjects().data
-  const runsProjectId = queryScope()
-  const otherProjects = (registry?.projects ?? []).filter((project) => project.id !== registry?.bootProject)
-  const otherLists = useQueries({
-    queries: otherProjects.map((project) => ({
-      queryKey: [project.id, 'runs', 'list'] as const,
-      queryFn: async () => [] as RunSummary[],
-      enabled: false,
-    })),
-  })
-  const seen = new Set<string>()
-  const combined: RunSummary[] = []
-  const add = (projectId: string, run: RunSummary) => {
-    const key = `${projectId}:${run.id}`
-    if (seen.has(key)) return
-    seen.add(key)
-    combined.push(run)
-  }
-  for (const run of runs.data ?? []) add(runsProjectId, run)
-  otherProjects.forEach((project, index) => {
-    for (const run of otherLists[index]?.data ?? []) add(project.id, run)
-  })
-  return (
-    <div data-slot="sidebar-session-scope" role="group" aria-label="Session scope" className="flex w-full gap-1 rounded-lg bg-muted p-[3px]">
-      <SidebarViewTabs view={view} automations={automations} onSelect={setView} counts={sidebarCounts(combined, automations)} />
-    </div>
-  )
-}
-
-/** Active and Automations (hearsay-tools/cezarion#1332), each with its count and, while another
- *  tab is selected, a dot when its own tasks need you: the one reason to look at a tab you are
- *  not on. Automations exists only while automations are available (hearsay-tools/squawk#1401). */
-function SidebarViewTabs({ view, automations, onSelect, counts }: {
-  view: SidebarView
-  automations: boolean
-  onSelect: (view: SidebarView) => void
-  counts: ReturnType<typeof sidebarCounts>
-}) {
-  const dot = <StatusDot tone="pending" pulse data-slot="waiting-dot" aria-label="Needs you" />
-  return (
-    <>
-      <ViewTab view="active" current={view} onSelect={onSelect} count={counts.active}>
-        Active
-        {counts.activeWaiting > 0 && view !== 'active' ? dot : null}
-      </ViewTab>
-      {automations ? (
-        <ViewTab view="automations" current={view} onSelect={onSelect} count={counts.automations}>
-          Automations
-          {counts.automationsWaiting > 0 && view !== 'automations' ? dot : null}
-        </ViewTab>
-      ) : null}
-    </>
   )
 }

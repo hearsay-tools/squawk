@@ -724,7 +724,7 @@ export function automationIdOf(run: Pick<RunRecord, 'automation' | 'automationTr
   return run.automation?.automationId ?? run.automationTrigger?.automationId;
 }
 
-/** Whether a list row is an automation-created task: the sidebar's Automations tab and its
+/** Whether a list row is an automation-created task: the sidebar's origin filter and its
  *  scoped "Archive all" read this, on the cockpit and in the store. */
 export function isAutomationTask(run: { automationId?: string | undefined }): boolean {
   return run.automationId !== undefined;

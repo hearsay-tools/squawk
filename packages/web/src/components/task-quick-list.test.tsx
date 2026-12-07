@@ -6,12 +6,11 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
-import { queryKeys, workspaceQueryKeys } from '@/api/queries'
-import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { queryKeys } from '@/api/queries'
 import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
-import { ListViewProvider } from '@/components/list-view'
+import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
-import { QuickListBuckets, SidebarSessionScope, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
+import { QuickListBuckets, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
 import { groupRuns } from '@/lib/task-groups'
@@ -70,8 +69,8 @@ function renderList(
   route = '/',
   repo?: { projectId: string; repoBase: string },
 ) {
-  const onViewChange = props.onViewChange ?? vi.fn()
-  const list = <TaskQuickList runs={[]} view="active" automations now={NOW} projectId="test-project" {...props} onViewChange={onViewChange} />
+  const onOriginChange = props.onOriginChange ?? vi.fn()
+  const list = <TaskQuickList runs={[]} origin="all" automations now={NOW} projectId="test-project" {...props} onOriginChange={onOriginChange} />
   const utils = render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[route]}>
@@ -93,7 +92,7 @@ function renderList(
       </MemoryRouter>
     </QueryClientProvider>
   )
-  return { ...utils, onViewChange }
+  return { ...utils, onOriginChange }
 }
 
 const location = () => screen.getByTestId('location').textContent
@@ -136,7 +135,7 @@ describe('status section folding (#811)', () => {
     const working = () => [run({ id: 'work', status: RUN_STATUS.running })]
     const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
       <button type="button">Outside navigation</button>
-      <TaskQuickList projectId="focus" runs={runs} view="active" automations onViewChange={() => {}} />
+      <TaskQuickList projectId="focus" runs={runs} origin="all" automations onOriginChange={() => {}} />
     </MemoryRouter></QueryClientProvider>
     const control = (selector: string) => {
       const element = document.querySelector<HTMLElement>(selector)
@@ -219,7 +218,7 @@ describe('status section folding (#811)', () => {
     renderList({ runs, rowLimit: 2 })
     const link = screen.getByRole('link', { name: 'Finished: showing 2 of 4, see all' })
     expect(link.textContent).toBe('2 of 4')
-    expect(link.getAttribute('href')).toBe('/?origin=direct&section=finished')
+    expect(link.getAttribute('href')).toBe('/?section=finished')
     expect(link.getAttribute('title')).toMatch(/2 of 4/)
     // The toggle keeps the full count, and the link stays out of the heading the sweep reads.
     expect(screen.getByRole('button', { name: 'Finished 4' })).toBeTruthy()
@@ -230,7 +229,7 @@ describe('status section folding (#811)', () => {
 
   it('links an automations section to the automations origin, and says 0 of N when the budget is spent', () => {
     // Working comes before Finished, so it spends the one-row budget first (hearsay-tools/squawk#4883).
-    renderList({ runs: [auto({ id: 'w', status: RUN_STATUS.running }), auto({ id: 'd1' }), auto({ id: 'd2' })], view: 'automations', rowLimit: 1 })
+    renderList({ runs: [auto({ id: 'w', status: RUN_STATUS.running }), auto({ id: 'd1' }), auto({ id: 'd2' })], origin: 'automations', rowLimit: 1 })
     const link = screen.getByRole('link', { name: 'Finished: showing 0 of 2, see all' })
     expect(link.getAttribute('href')).toBe('/?origin=automations&section=finished')
     expect(screen.queryByRole('link', { name: /^Working:/ })).toBeNull()
@@ -258,7 +257,7 @@ describe('status section folding (#811)', () => {
   it('moves live updates into saved folded sections without duplication, retaining attention and focus', () => {
     const done = run({ id: 'done', status: RUN_STATUS.done, finishedAt: ago(1000) })
     const working = run({ id: 'move', status: RUN_STATUS.running })
-    const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter><TaskQuickList projectId="live" runs={runs} view="active" automations onViewChange={() => {}} /></MemoryRouter></QueryClientProvider>
+    const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter><TaskQuickList projectId="live" runs={runs} origin="all" automations onOriginChange={() => {}} /></MemoryRouter></QueryClientProvider>
     const { rerender } = render(tree([done, working]))
     fireEvent.click(screen.getByRole('button', { name: 'Finished 1' }))
     act(() => (row('move')!.querySelector('a') as HTMLElement).focus())
@@ -824,8 +823,8 @@ describe('TaskQuickList', () => {
       expect(document.querySelector('[data-slot="pin-toggle"]')).toBeNull()
     })
 
-    it('paints the pin on the Automations tab too', () => {
-      renderList({ view: 'automations', runs: [auto({ id: 'nightly', status: RUN_STATUS.done })], onTogglePin: vi.fn() })
+    it('paints the pin under the Automations filter too', () => {
+      renderList({ origin: 'automations', runs: [auto({ id: 'nightly', status: RUN_STATUS.done })], onTogglePin: vi.fn() })
       expect(row('nightly')?.querySelector('[data-slot="pin-toggle"]')).not.toBeNull()
     })
 
@@ -835,7 +834,7 @@ describe('TaskQuickList', () => {
     })
   })
 
-  describe('the Active/Automations tabs (#1332)', () => {
+  describe('the origin filter', () => {
     const runs = () => [
       run({ id: 'a', status: RUN_STATUS.running }),
       run({ id: 'b', status: RUN_STATUS.waiting }),
@@ -843,82 +842,85 @@ describe('TaskQuickList', () => {
       auto({ id: 'n', status: RUN_STATUS.done }),
       auto({ id: 'gone', status: RUN_STATUS.done, archived: true }),
     ]
+    const filter = () => screen.queryByRole('button', { name: /^Task origin/ })
+    const count = () => document.querySelector('[data-slot="quick-list-count"]')?.textContent
 
-    it('shows counts and which view is on', () => {
-      renderList({ runs: runs(), view: 'active' })
-      const active = screen.getByRole('button', { name: /Active/ })
-      const automations = screen.getByRole('button', { name: /Automations/ })
-      expect(active.textContent).toBe('Active2')
-      expect(automations.textContent).toBe('Automations1')
-      expect(active.getAttribute('aria-pressed')).toBe('true')
-      expect(automations.getAttribute('aria-pressed')).toBe('false')
-      expect(automations.getAttribute('data-view')).toBe('automations')
+    it('lists every origin in one list and counts every unarchived task', () => {
+      renderList({ runs: runs() })
+      expect(row('a')).not.toBeNull()
+      expect(row('b')).not.toBeNull()
+      expect(row('n')).not.toBeNull()
+      expect(row('c')).toBeNull()
+      expect(row('gone')).toBeNull()
+      expect(count()).toBe('3')
+      expect(filter()?.getAttribute('aria-label')).toBe('Task origin: All')
+      // Off, the control is the icon alone.
+      expect(filter()?.textContent).toBe('')
       expect(screen.queryByRole('button', { name: /Archived/ })).toBeNull()
     })
 
-    it('reports the view the user picked, from the keyboard too', () => {
-      const { onViewChange } = renderList({ runs: runs(), view: 'active' })
-      const automations = screen.getByRole('button', { name: /Automations/ })
-      // Native buttons: Tab reaches them and Enter/Space activate them.
-      expect(automations.tagName).toBe('BUTTON')
-      automations.focus()
-      expect(document.activeElement).toBe(automations)
-      fireEvent.click(automations)
-      expect(onViewChange).toHaveBeenCalledWith('automations')
+    it('marks an automation task with a zap that names its automation', () => {
+      renderList({ runs: runs() })
+      const mark = within(row('n') as HTMLElement).getByRole('img', { name: 'Automation: auto-1' })
+      expect(mark.getAttribute('data-slot')).toBe('task-row-automation')
+      expect(mark.getAttribute('title')).toBe('Automation: auto-1')
+      expect((row('a') as HTMLElement).querySelector('[data-slot="task-row-automation"]')).toBeNull()
     })
 
-    it('renders no count for an empty bucket', () => {
-      renderList({ runs: [run({ status: RUN_STATUS.running })] })
-      // "Automations 0" is noise — an empty bucket says so by being empty.
-      expect(screen.getByRole('button', { name: /Automations/ }).textContent).toBe('Automations')
+    it('offers the three origins with their counts and reports the pick, from the keyboard too', async () => {
+      const { onOriginChange } = renderList({ runs: runs() })
+      const trigger = filter() as HTMLElement
+      expect(trigger.tagName).toBe('BUTTON')
+      fireEvent.keyDown(trigger, { key: 'Enter' })
+      const items = await screen.findAllByRole('menuitemradio')
+      expect(items.map((item) => item.textContent)).toEqual(['All3', 'Direct2', 'Automations1'])
+      expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false'])
+      expect(screen.getByText('Needs you always lists every task.')).toBeTruthy()
+      fireEvent.click(items[1] as HTMLElement)
+      expect(onOriginChange).toHaveBeenCalledWith('direct')
     })
 
-    it('flags a tab only for its own waiting runs, and only while you are looking elsewhere', () => {
-      const { unmount } = renderList({ runs: runs(), view: 'automations' })
-      const activeDot = () => screen.getByRole('button', { name: /Active/ }).querySelector('[data-slot="waiting-dot"]')
-      const automationsDot = () => screen.getByRole('button', { name: /Automations/ }).querySelector('[data-slot="waiting-dot"]')
-      expect(activeDot()?.getAttribute('data-tone')).toBe('pending')
+    it('filters Working and Finished to the origin, and never Needs you', () => {
+      const all = () => [...runs(), auto({ id: 'asks', status: RUN_STATUS.waiting }), auto({ id: 'busy', status: RUN_STATUS.running })]
+      const { unmount } = renderList({ runs: all(), origin: 'direct' })
+      expect(rowsIn('Needs you')).toHaveLength(2)
+      expect(row('asks')).not.toBeNull()
+      expect(row('a')).not.toBeNull()
+      expect(row('busy')).toBeNull()
+      expect(row('n')).toBeNull()
+      // The header keeps the count of every task and names the filter that is on.
+      expect(count()).toBe('5')
+      expect(filter()?.textContent).toBe('Direct')
+      expect(filter()?.getAttribute('aria-label')).toBe('Task origin: Direct')
       unmount()
 
-      // On the Active view the rows themselves say it, and no automation task is waiting.
-      const second = renderList({ runs: runs(), view: 'active' })
-      expect(document.querySelector('[data-slot="waiting-dot"]')).toBeNull()
-      second.unmount()
-
-      renderList({ runs: [run({ id: 'x' }), auto({ id: 'asks', status: RUN_STATUS.waiting })], view: 'active' })
-      expect(automationsDot()).not.toBeNull()
-      expect(activeDot()).toBeNull()
-    })
-
-    it('flags a tab for its pending permission request (hearsay-tools/squawk#2275)', () => {
-      const { unmount } = renderList({ runs: [run({ id: 'x', status: RUN_STATUS.running, hasPendingPermission: true })], view: 'automations' })
-      expect(screen.getByRole('button', { name: /Active/ }).querySelector('[data-slot="waiting-dot"]')?.getAttribute('data-tone')).toBe('pending')
-      unmount()
-
-      renderList({ runs: [run({ id: 'x' }), auto({ id: 'asks', status: RUN_STATUS.waiting, hasPendingPermission: true })], view: 'active' })
-      expect(screen.getByRole('button', { name: /Automations/ }).querySelector('[data-slot="waiting-dot"]')).not.toBeNull()
-    })
-
-    it('lists automation tasks in their status sections on the Automations tab', () => {
-      renderList({ runs: [...runs(), auto({ id: 'asks', status: RUN_STATUS.waiting })], view: 'automations' })
-      expect(rowsIn('Needs you')).toHaveLength(1)
-      expect(rowsIn('Finished')).toHaveLength(1)
+      renderList({ runs: all(), origin: 'automations' })
+      expect(rowsIn('Needs you')).toHaveLength(2)
+      expect(row('b')).not.toBeNull()
+      expect(row('busy')).not.toBeNull()
       expect(row('n')).not.toBeNull()
       expect(row('a')).toBeNull()
-      expect(row('gone')).toBeNull()
-      expect(row('c')).toBeNull()
+      expect(filter()?.textContent).toBe('Automations')
     })
 
-    it('keeps automation tasks out of Active', () => {
-      renderList({ runs: runs(), view: 'active' })
-      expect(row('a')).not.toBeNull()
-      expect(row('n')).toBeNull()
+    it('flags a pending permission request of either origin in Needs you (hearsay-tools/squawk#2275)', () => {
+      renderList({ runs: [run({ id: 'x' }), auto({ id: 'asks', status: RUN_STATUS.running, hasPendingPermission: true })], origin: 'direct' })
+      expect(rowsIn('Needs you')).toHaveLength(1)
+      expect(row('asks')).not.toBeNull()
     })
 
-    it('hides the Automations tab and lists automation tasks in Active while automations are off (hearsay-tools/squawk#1401)', () => {
-      renderList({ runs: runs(), view: 'active', automations: false })
-      expect(screen.queryByRole('button', { name: /Automations/ })).toBeNull()
-      expect(screen.getByRole('button', { name: /Active/ }).textContent).toBe('Active3')
+    it('shows no control while the list holds no automation task, unless a filter is on', () => {
+      const { unmount } = renderList({ runs: [run({ status: RUN_STATUS.running })] })
+      expect(filter()).toBeNull()
+      unmount()
+      renderList({ runs: [run({ status: RUN_STATUS.running })], origin: 'automations' })
+      expect(filter()?.textContent).toBe('Automations')
+    })
+
+    it('shows no control while automations are off (hearsay-tools/squawk#1401)', () => {
+      renderList({ runs: runs(), automations: false })
+      expect(filter()).toBeNull()
+      expect(count()).toBe('3')
       expect(row('a')).not.toBeNull()
       expect(row('n')).not.toBeNull()
       expect(row('gone')).toBeNull()
@@ -927,14 +929,19 @@ describe('TaskQuickList', () => {
 
   describe('empty states', () => {
     it('says there are no tasks, without inventing any', () => {
-      renderList({ runs: [], view: 'active' })
+      renderList({ runs: [] })
       expect(screen.getByText('No tasks yet — describe one.')).not.toBeNull()
       expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
     })
 
     it('says there are no automation tasks', () => {
-      renderList({ runs: [run({ status: RUN_STATUS.done }), auto({ archived: true })], view: 'automations' })
+      renderList({ runs: [run({ status: RUN_STATUS.done }), auto({ archived: true })], origin: 'automations' })
       expect(screen.getByText('No automation tasks.')).not.toBeNull()
+    })
+
+    it('says there are no direct tasks', () => {
+      renderList({ runs: [auto({ status: RUN_STATUS.done })], origin: 'direct' })
+      expect(screen.getByText('No direct tasks.')).not.toBeNull()
     })
   })
 })
@@ -950,14 +957,22 @@ describe('TaskQuickListContainer', () => {
     cleanup()
     fetchMock.mockReset()
     vi.unstubAllGlobals()
+    // The origin filter is stored in the browser.
+    localStorage.clear()
   })
+
+  /** Picks an origin from the header's filter menu. */
+  async function pickOrigin(name: 'All' | 'Direct' | 'Automations') {
+    fireEvent.keyDown(await screen.findByRole('button', { name: /^Task origin/ }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: new RegExp(`^${name}`) }))
+  }
 
   function renderContainer(runs: RunSummary[], route = '/') {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify(runs), { status: 200 }))
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={healthClient()}>
         <MemoryRouter initialEntries={[route]}>
-          <ListViewProvider>{children}</ListViewProvider>
+          <SidebarOriginProvider>{children}</SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -976,9 +991,9 @@ describe('TaskQuickListContainer', () => {
       }
       return new Response(JSON.stringify(path.includes('run-summaries') ? records : {}));
     });
-    render(<QueryClientProvider client={healthClient()}><MemoryRouter><ListViewProvider>
+    render(<QueryClientProvider client={healthClient()}><MemoryRouter><SidebarOriginProvider>
       <TaskQuickListContainer projectId="p" />
-    </ListViewProvider></MemoryRouter></QueryClientProvider>);
+    </SidebarOriginProvider></MemoryRouter></QueryClientProvider>);
     await waitFor(() => expect(requested.some(path => path.includes('prs=812%2C813'))).toBe(true));
   });
 
@@ -1019,7 +1034,7 @@ describe('TaskQuickListContainer', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={healthClient()}>
         <MemoryRouter initialEntries={['/']}>
-          <ListViewProvider>{children}</ListViewProvider>
+          <SidebarOriginProvider>{children}</SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>
     )
@@ -1042,7 +1057,7 @@ describe('TaskQuickListContainer', () => {
     expect(screen.getByText('Pinned attention')).toBeTruthy()
   })
 
-  it('sweeps only the selected tab\'s finished tasks (#1332)', async () => {
+  it('sweeps only the finished tasks of the origin the list shows', async () => {
     const rows = [run({ id: 'manual-done' }), auto({ id: 'auto-done' })]
     const sweeps: unknown[] = []
     fetchMock.mockImplementation(async (input, init) => {
@@ -1052,23 +1067,32 @@ describe('TaskQuickListContainer', () => {
       }
       return new Response(JSON.stringify(rows), { status: 200 })
     })
-    render(<QueryClientProvider client={healthClient()}><MemoryRouter><ListViewProvider>
+    render(<QueryClientProvider client={healthClient()}><MemoryRouter><SidebarOriginProvider>
       <TaskQuickListContainer />
-    </ListViewProvider></MemoryRouter></QueryClientProvider>)
-    fireEvent.click(await screen.findByRole('button', { name: /Automations/ }))
+    </SidebarOriginProvider></MemoryRouter></QueryClientProvider>)
+    const finished = () => within(document.querySelector('[data-bucket="Finished"]') as HTMLElement)
     await waitFor(() => expect(row('auto-done')).not.toBeNull())
-    // The tab's own count: one finished automation task, not the project's two.
-    expect(within(document.querySelector('[data-bucket="Finished"]') as HTMLElement).getByRole('heading', { name: 'Finished 1' })).toBeTruthy()
+    expect(finished().getByRole('heading', { name: 'Finished 2' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
-    await waitFor(() => expect(sweeps).toEqual([{ scope: 'unpinned', automation: true }]))
-    fireEvent.click(screen.getByRole('button', { name: /^Active/ }))
-    await waitFor(() => expect(row('manual-done')).not.toBeNull())
+    await waitFor(() => expect(sweeps).toEqual([{ scope: 'unpinned' }]))
+
+    await pickOrigin('Automations')
+    await waitFor(() => expect(row('manual-done')).toBeNull())
+    // The origin's own count: one finished automation task, not the project's two.
+    expect(finished().getByRole('heading', { name: 'Finished 1' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
     await waitFor(() => expect(sweeps).toHaveLength(2))
-    expect(sweeps[1]).toEqual({ scope: 'unpinned', automation: false })
+    expect(sweeps[1]).toEqual({ scope: 'unpinned', automation: true })
+
+    await pickOrigin('Direct')
+    await waitFor(() => expect(row('manual-done')).not.toBeNull())
+    expect(row('auto-done')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
+    await waitFor(() => expect(sweeps).toHaveLength(3))
+    expect(sweeps[2]).toEqual({ scope: 'unpinned', automation: false })
   })
 
-  it('falls back to Active, with every origin in it, when automations turn off (hearsay-tools/squawk#1401)', async () => {
+  it('lists every origin, without the control, when automations turn off (hearsay-tools/squawk#1401)', async () => {
     const rows = [run({ id: 'manual-done' }), auto({ id: 'auto-done' })]
     const sweeps: unknown[] = []
     fetchMock.mockImplementation(async (input, init) => {
@@ -1079,141 +1103,41 @@ describe('TaskQuickListContainer', () => {
       return new Response(JSON.stringify(rows), { status: 200 })
     })
     const client = healthClient(true)
-    render(<QueryClientProvider client={client}><MemoryRouter><ListViewProvider>
+    render(<QueryClientProvider client={client}><MemoryRouter><SidebarOriginProvider>
       <TaskQuickListContainer />
-    </ListViewProvider></MemoryRouter></QueryClientProvider>)
-    fireEvent.click(await screen.findByRole('button', { name: /Automations/ }))
+    </SidebarOriginProvider></MemoryRouter></QueryClientProvider>)
+    await pickOrigin('Automations')
     await waitFor(() => expect(row('manual-done')).toBeNull())
 
     act(() => { client.setQueryData(queryKeys.health, { capabilities: { automations: false } }) })
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Automations/ })).toBeNull())
-    expect(screen.getByRole('button', { name: /^Active/ }).getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Task origin/ })).toBeNull())
     expect(row('manual-done')).not.toBeNull()
     expect(row('auto-done')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
     await waitFor(() => expect(sweeps).toEqual([{ scope: 'unpinned' }]))
   })
 
-  it('drives the sidebar Active/Automations view', async () => {
+  it('drives the origin filter and stores the pick', async () => {
     renderContainer([run({ id: 'a', status: RUN_STATUS.running }), auto({ id: 'b', status: RUN_STATUS.done })])
 
     await waitFor(() => expect(row('a')).not.toBeNull())
-    expect(row('b')).toBeNull()
-    fireEvent.click(await screen.findByRole('button', { name: /Automations/ }))
+    expect(row('b')).not.toBeNull()
+    await pickOrigin('Direct')
 
+    await waitFor(() => expect(row('b')).toBeNull())
+    expect(row('a')).not.toBeNull()
+    expect(localStorage.getItem('cez-sidebar-origin')).toBe('direct')
+    await pickOrigin('All')
+    await waitFor(() => expect(row('b')).not.toBeNull())
+    expect(localStorage.getItem('cez-sidebar-origin')).toBeNull()
+  })
+
+  it('opens on the stored origin', async () => {
+    localStorage.setItem('cez-sidebar-origin', 'automations')
+    renderContainer([run({ id: 'a', status: RUN_STATUS.running }), auto({ id: 'b', status: RUN_STATUS.done })])
     await waitFor(() => expect(row('b')).not.toBeNull())
     expect(row('a')).toBeNull()
-  })
-})
-
-describe('SidebarSessionScope', () => {
-  const fetchMock = vi.fn<typeof fetch>()
-
-  beforeEach(() => {
-    vi.stubGlobal('fetch', fetchMock)
-  })
-
-  afterEach(() => {
-    cleanup()
-    fetchMock.mockReset()
-    vi.unstubAllGlobals()
-    setApiScope(null)
-  })
-
-  it('keeps colliding run ids from different projects in combined counts and the waiting indicator', async () => {
-    const sharedId = 'shared-across-projects'
-    fetchMock.mockImplementation(async (input) => {
-      const path = String(input).replace('?archived=recent', '')
-      if (path === '/api/v1/run-summaries') {
-        return new Response(JSON.stringify([run({ id: sharedId, status: RUN_STATUS.running })]), { status: 200 })
-      }
-      if (path === '/api/v1/projects') {
-        return new Response(
-          JSON.stringify({
-            projects: [
-              {
-                id: 'cezar',
-                name: 'cezar',
-                root: '/cezar',
-                addedAt: '2026-07-01T00:00:00.000Z',
-                lastOpenedAt: '2026-07-20T12:00:00.000Z',
-                source: 'local',
-                status: 'ok',
-              },
-              {
-                id: 'shop',
-                name: 'shop',
-                root: '/shop',
-                addedAt: '2026-07-01T00:00:00.000Z',
-                lastOpenedAt: '2026-07-19T00:00:00.000Z',
-                source: 'local',
-                status: 'ok',
-              },
-            ],
-            bootProject: 'cezar',
-            projectsDir: '/projects',
-          }),
-          { status: 200 },
-        )
-      }
-      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
-    })
-    const client = healthClient()
-    client.setQueryData(['shop', 'runs', 'list'], [run({ id: sharedId, status: RUN_STATUS.waiting })])
-    render(
-      <QueryClientProvider client={client}>
-        <ListViewProvider>
-          <SidebarSessionScope />
-        </ListViewProvider>
-      </QueryClientProvider>,
-    )
-
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Active/ }).textContent).toBe('Active2'),
-    )
-    fireEvent.click(screen.getByRole('button', { name: /Automations/ }))
-    expect(document.querySelector('[data-slot="waiting-dot"]')).not.toBeNull()
-  })
-
-  it('does not double-count a scoped run list that also sits in that project cache', async () => {
-    setApiScope('shop')
-    const shopRun = run({ id: 'shop-only', status: RUN_STATUS.waiting })
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'not found' }), { status: 404 }))
-    const client = healthClient()
-    client.setQueryData(workspaceQueryKeys.projects, {
-      projects: [
-        {
-          id: 'cezar',
-          name: 'cezar',
-          root: '/cezar',
-          addedAt: '2026-07-01T00:00:00.000Z',
-          lastOpenedAt: '2026-07-20T12:00:00.000Z',
-          source: 'local',
-          status: 'ok',
-        },
-        {
-          id: 'shop',
-          name: 'shop',
-          root: '/shop',
-          addedAt: '2026-07-01T00:00:00.000Z',
-          lastOpenedAt: '2026-07-19T00:00:00.000Z',
-          source: 'local',
-          status: 'ok',
-        },
-      ],
-      bootProject: 'cezar',
-      projectsDir: '/projects',
-    })
-    client.setQueryData(['shop', 'runs', 'list'], [shopRun])
-    render(
-      <QueryClientProvider client={client}>
-        <ListViewProvider>
-          <SidebarSessionScope />
-        </ListViewProvider>
-      </QueryClientProvider>,
-    )
-
-    expect(screen.getByRole('button', { name: /Active/ }).textContent).toBe('Active1')
+    expect(screen.getByRole('button', { name: 'Task origin: Automations' })).toBeTruthy()
   })
 })
 
@@ -1453,14 +1377,12 @@ function stubMedia({ noHover, desktop }: { noHover: boolean; desktop: boolean })
   }))
 }
 
-it('shows the selected view count and a project-scoped All link above retained view controls', () => {
-  const { onViewChange } = renderList({ runs: [run(), auto(), auto(), auto({ archived: true })], view: 'automations' }, '/p/project/tasks/task')
+it('shows the count of every task, the filter that is on and a project-scoped All link in the header', () => {
+  renderList({ runs: [run(), auto(), auto(), auto({ archived: true })], origin: 'automations' }, '/p/project/tasks/task')
   const header = document.querySelector('[data-slot="quick-list-header"]') as HTMLElement
   expect(header).not.toBeNull()
-  expect(header.textContent).toBe('Tasks2All')
+  expect(header.textContent).toBe('Tasks3AutomationsAll')
   expect(within(header).getByRole('link', { name: 'All' }).getAttribute('href')).toBe('/p/project/')
-  fireEvent.click(screen.getByRole('button', { name: /Active/ }))
-  expect(onViewChange).toHaveBeenCalledWith('active')
   fireEvent.click(within(header).getByRole('link', { name: 'All' }))
   expect(location()).toBe('/p/project/')
 })
@@ -1527,11 +1449,11 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
       client.setQueryData(['demo', 'ui-state'], {})
       return render(
         <QueryClientProvider client={client}>
-          <ListViewProvider>
+          <SidebarOriginProvider>
             <MemoryRouter initialEntries={['/p/demo/']}>
               <TaskQuickListContainer projectId="demo" />
             </MemoryRouter>
-          </ListViewProvider>
+          </SidebarOriginProvider>
         </QueryClientProvider>,
       )
     }
@@ -1747,7 +1669,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
           <MemoryRouter>
             <ReferenceStatusRegistry>
               <ReferenceStatusProvider projectId="p" repoBase="https://github.com/o/r" requests={[{ projectId: 'p', kind: 'PR', number: 594 }]}>
-                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} view="active" automations now={NOW} onViewChange={vi.fn()} />
+                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" automations now={NOW} onOriginChange={vi.fn()} />
               </ReferenceStatusProvider>
             </ReferenceStatusRegistry>
           </MemoryRouter>
@@ -1795,7 +1717,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
           <MemoryRouter>
             <ReferenceStatusRegistry>
               <ReferenceStatusProvider projectId="p" repoBase="https://github.com/o/r" requests={[{ projectId: 'p', kind: 'PR', number: 594 }]}>
-                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} view="active" automations now={NOW} onViewChange={vi.fn()} />
+                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" automations now={NOW} onOriginChange={vi.fn()} />
               </ReferenceStatusProvider>
             </ReferenceStatusRegistry>
           </MemoryRouter>
@@ -1914,7 +1836,7 @@ describe('sidebar archive (#780)', () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <QuickListBuckets buckets={groupRuns([run({ id: 'a' })], 'active')} automations sweepCounts={{ unpinned: 1, pinned: 0 }} onSweep={vi.fn()} projectName="shop" />
+          <QuickListBuckets buckets={groupRuns([run({ id: 'a' })], 'active')} sweepCounts={{ unpinned: 1, pinned: 0 }} onSweep={vi.fn()} projectName="shop" />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -2047,7 +1969,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
     const tree = (record: RunSummary) => (
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <TaskQuickList runs={[record]} view="active" automations now={NOW} onViewChange={vi.fn()} onArchiveRun={vi.fn()} onTogglePin={vi.fn()} />
+          <TaskQuickList runs={[record]} origin="all" automations now={NOW} onOriginChange={vi.fn()} onArchiveRun={vi.fn()} onTogglePin={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )

@@ -115,4 +115,45 @@ describe('task status groups and origin filter', () => {
       browser.waitForFunction(`!location.search.includes('origin=')`)
     })
   }
+
+  it('lists every origin in the sidebar, marks the automation task and filters Finished by origin', () => {
+    const list = '[data-slot="quick-list"]'
+    const row = (id: string) => `${list} [data-slot="task-row"][data-run-id="${id}"]`
+    const filter = `${list} [data-slot="sidebar-origin-filter"]`
+    const pick = (origin: string) => {
+      browser.click(filter)
+      browser.waitForFunction(`document.querySelector('[data-slot="dropdown-menu-radio-item"][data-origin="${origin}"]')?.checkVisibility() === true`)
+      browser.click(`[data-slot="dropdown-menu-radio-item"][data-origin="${origin}"]`)
+      browser.waitForFunction(`document.querySelector('${filter}')?.dataset.origin === '${origin}'`)
+    }
+    browser.setViewport(1440, 900)
+    browser.goto(`${baseUrl}/p/${project}/`)
+    browser.waitForFunction(`document.querySelector('${row('nightly')}') !== null`)
+
+    // One list: the review task, both finished direct tasks and the automation task, never the archived one.
+    expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4')
+    expect(browser.count(row('old'))).toBe(0)
+    expect(browser.evaluate(`document.querySelector('${row('nightly')} [data-slot="task-row-automation"]')?.getAttribute('aria-label') ?? null`)).toBe('Automation: nightly-sweep')
+    expect(browser.count(`${row('done')} [data-slot="task-row-automation"]`)).toBe(0)
+
+    pick('direct')
+    browser.waitForFunction(`document.querySelector('${row('nightly')}') === null`)
+    expect(browser.count(row('done'))).toBe(1)
+    expect(browser.count(row('review'))).toBe(1)
+    // The header keeps the count of every task and names the filter that is on.
+    expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4')
+    expect(browser.text(filter)).toContain('Direct')
+    browser.screenshot(join(artifacts, 'sidebar-origin-direct.png'), { viewport: true })
+
+    // The filter is stored in the browser, and Needs you ignores it.
+    browser.goto(`${baseUrl}/p/${project}/`)
+    browser.waitForFunction(`document.querySelector('${filter}')?.dataset.origin === 'direct'`)
+    pick('automations')
+    browser.waitForFunction(`document.querySelector('${row('nightly')}') !== null`)
+    expect(browser.count(row('done'))).toBe(0)
+    expect(browser.count(row('review'))).toBe(1)
+
+    pick('all')
+    browser.waitForFunction(`document.querySelector('${row('done')}') !== null`)
+  })
 })

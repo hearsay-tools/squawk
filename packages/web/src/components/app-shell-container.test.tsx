@@ -400,7 +400,7 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(inSidebar().getByRole('button', { name: 'More views' })).toBeTruthy())
   })
 
-  it('keeps the automations filter beside the current project tasks (#1332)', async () => {
+  it('keeps the origin filter beside the current project tasks', async () => {
     const active = run({ id: 'active-session', titleSummary: 'Current session' })
     const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done }), automationId: 'auto-1' }
     serve({
@@ -415,14 +415,18 @@ describe('sidebar wiring', () => {
     })
     renderShell('/p/cezar/new')
     await screen.findByRole('link', { name: /Current session/ })
-    const archivedTab = await screen.findByRole('button', { name: /^Automations/ })
+    const filter = await screen.findByRole('button', { name: 'Task origin: All' })
     const tree = document.querySelector('[data-slot="project-task-navigation"]')!
-    expect(tree.contains(archivedTab)).toBe(true)
-    fireEvent.click(archivedTab)
-    await waitFor(() => expect(document.querySelector('[data-run-id="archived-session"]')).not.toBeNull())
-    expect(screen.queryByRole('link', { name: /Current session/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /^Active/ }))
+    expect(tree.contains(filter)).toBe(true)
+    expect(document.querySelector('[data-run-id="archived-session"]')).not.toBeNull()
+    fireEvent.keyDown(filter, { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /^Automations/ }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Current session/ })).toBeNull())
+    expect(document.querySelector('[data-run-id="archived-session"]')).not.toBeNull()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Task origin: Automations' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /^All/ }))
     await waitFor(() => expect(document.querySelector('[data-run-id="active-session"]')).not.toBeNull())
+    localStorage.removeItem('cez-sidebar-origin')
   })
 
   it('hides every Automations entry, and lists automation tasks in Active, while automations are off (hearsay-tools/squawk#1401)', async () => {
@@ -482,7 +486,7 @@ describe('sidebar wiring', () => {
     expect(document.querySelector('[data-run-id="boot-task"]')).toBe(row)
   })
 
-  it('counts only current-project sessions in Active/Automations', async () => {
+  it('counts only current-project sessions in the task list header', async () => {
     localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ shop: false }))
     const bootActive = run({ id: 'boot-active', titleSummary: 'Boot active' })
     const shopWaiting = run({ id: 'shop-wait', titleSummary: 'Shop waiting', status: RUN_STATUS.waiting })
@@ -502,8 +506,9 @@ describe('sidebar wiring', () => {
     await screen.findByRole('link', { name: /Boot active/ })
     expect(screen.queryByRole('link', { name: /Shop waiting/ })).toBeNull()
     const list = within(document.querySelector('[data-slot="quick-list"]') as HTMLElement)
-    expect(list.getByRole('button', { name: /^Active/ }).textContent).toContain('1')
-    expect(list.getByRole('button', { name: /^Automations/ }).textContent).toBe('Automations')
+    expect((document.querySelector('[data-slot="quick-list-count"]') as HTMLElement).textContent).toBe('1')
+    // No automation task in the list: no filter control.
+    expect(list.queryByRole('button', { name: /^Task origin/ })).toBeNull()
     localStorage.removeItem('cez-sidebar-collapsed')
   })
 

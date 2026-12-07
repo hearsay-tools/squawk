@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-client'
-import { ListViewProvider, useListView } from '@/components/list-view'
+import { SidebarOriginProvider, useSidebarOrigin } from '@/components/sidebar-origin-filter'
 import { __clearRememberedStatusesForTests, workspaceQueryKeys } from '@/api/queries'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { answerFromRoutes, jsonResponse, type FetchRoute } from '@/test/fetch-routes'
@@ -359,11 +359,11 @@ function renderPage(client = createQueryClient(), entry = '/tasks') {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        <ListViewProvider>
+        <SidebarOriginProvider>
           <GlobalTasksRoute />
           <Toaster />
           <LocationProbe />
-        </ListViewProvider>
+        </SidebarOriginProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -377,10 +377,10 @@ function LocationProbe() {
 
 const search = () => screen.getByTestId('search').textContent ?? ''
 
-/** Reads the sidebar Active/Archived context — the table must not write it. */
+/** Reads the sidebar's origin filter — the table must not write it. */
 function SharedViewProbe() {
-  const [view] = useListView()
-  return <span data-testid="shared-view">{view}</span>
+  const [origin] = useSidebarOrigin()
+  return <span data-testid="shared-view">{origin}</span>
 }
 
 /** Set by the receipt test: what the index answers as `seenAt` on its NEXT read. */
@@ -708,10 +708,10 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       render(
         <QueryClientProvider client={createQueryClient()}>
           <MemoryRouter initialEntries={['/tasks?archived=1']}>
-            <ListViewProvider>
+            <SidebarOriginProvider>
               <GlobalTasksRoute />
               <SharedViewProbe />
-            </ListViewProvider>
+            </SidebarOriginProvider>
           </MemoryRouter>
         </QueryClientProvider>,
       )
@@ -721,7 +721,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       expect(screen.getByRole('button', { name: /^Archived(·|$)/ }).getAttribute('aria-pressed')).toBe(
         'true',
       )
-      expect(screen.getByTestId('shared-view').textContent).toBe('active')
+      expect(screen.getByTestId('shared-view').textContent).toBe('all')
     })
 
     it('keeps the untagged bucket readable in a shared link', async () => {

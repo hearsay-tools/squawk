@@ -354,25 +354,15 @@ describe('task quick-list', () => {
     browser.screenshot(`${artifactsDir}/quick-list-active-row.png`)
   })
 
-  it('switches to the automations view, and back (#1332)', () => {
+  it('lists every unarchived task under one header, with no origin filter while no task came from an automation', () => {
     browser.goto(`${baseUrl}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="quick-list-bucket"]') !== null`)
-    browser.waitForFunction(`document.querySelector('[data-slot="quick-list"] [data-slot="view-tab"]') !== null`)
-    expect(textOf('[data-slot="view-tab"][data-view="active"]')).toBe('Active5')
+    expect(textOf('[data-slot="quick-list"] [data-slot="quick-list-count"]')).toBe('5')
     // No fixture task came from an automation, and archived history is the Tasks table's.
-    expect(browser.count('[data-slot="view-tab"][data-view="archived"]')).toBe(0)
-
-    browser.click('[data-slot="view-tab"][data-view="automations"]')
-    expect(browser.waitForValue(`document.querySelector('[data-slot="quick-list"] p')?.textContent ?? null`)).toContain('automation')
-    // The active runs are gone, not merely restyled, and the archived one never shows.
-    expect(browser.count(`${ROW}[data-run-id="fix-review-pr"]`)).toBe(0)
+    expect(browser.count('[data-slot="quick-list"] [data-slot="sidebar-origin-filter"]')).toBe(0)
+    expect(browser.count(`${ROW} [data-slot="task-row-automation"]`)).toBe(0)
+    expect(browser.count(`${ROW}[data-run-id="fix-review-pr"]`)).toBe(1)
     expect(browser.count(`${ROW}[data-run-id="fix-archived"]`)).toBe(0)
-
-    browser.screenshot(`${artifactsDir}/quick-list-automations.png`)
-
-    browser.click('[data-slot="view-tab"][data-view="active"]')
-    browser.waitForFunction(`document.querySelector('[data-run-id="fix-review-pr"]') !== null`)
-    browser.press('Escape')
   })
 })
 
@@ -495,31 +485,15 @@ describe('tasks table overview', () => {
     })
   })
 
-  it('keeps the table archive filter and the sidebar tabs independent', () => {
+  it('keeps the sidebar on live tasks while the table browses archived history', () => {
     browser.click('[data-slot="overview-tab"][data-view="archived"]')
     browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-archived"]') !== null`)
     expect(browser.count(TABLE_ROW)).toBe(1)
     // The sidebar keeps showing live runs while the table browses archived history (#211).
-    browser.waitForFunction(`document.querySelector('[data-slot="quick-list"] [data-slot="view-tab"]') !== null`)
-    expect(
-      browser.evaluate(
-        `document.querySelector('[data-slot="view-tab"][data-view="active"]').getAttribute('aria-pressed')`
-      )
-    ).toBe('true')
     expect(browser.waitForValue<number>(`document.querySelectorAll('[data-slot="task-row"][data-run-id="fix-review-pr"]').length`, value => value > 0)).toBe(1)
+    expect(browser.count('[data-slot="task-row"][data-run-id="fix-archived"]')).toBe(0)
 
-    browser.click('[data-slot="view-tab"][data-view="automations"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="view-tab"][data-view="automations"]').getAttribute('aria-pressed') === 'true'`)
-    expect(
-      browser.evaluate(
-        `document.querySelector('[data-slot="overview-tab"][data-view="archived"]').getAttribute('aria-pressed')`
-      )
-    ).toBe('true')
-    expect(browser.count(`${TABLE_ROW}[data-run-id="fix-archived"]`)).toBe(1)
-
-    // Restore both independent controls so the following row-navigation case starts active.
-    browser.click('[data-slot="view-tab"][data-view="active"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="view-tab"][data-view="active"]').getAttribute('aria-pressed') === 'true'`)
+    // Restore the table so the following row-navigation case starts active.
     browser.click('[data-slot="overview-tab"][data-view="active"]')
     browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-review-pr"]') !== null`)
   })
