@@ -333,6 +333,7 @@ export class CardController {
     const existingCards = run.cards ?? [];
     const baseCard = this.buildNextCard(run, request, validated, new Date().toISOString());
     let nextCard = baseCard;
+    let downgradedBlockingId: string | undefined;
     if (validated.blocking) {
       if (!this.host.waitEngine) {
         return { ok: false, code: 'unavailable', message: 'Blocking card barrier wait is unavailable.', open_cards: openCardsOf(run) };
@@ -349,9 +350,7 @@ export class CardController {
       }
       nextCard = { ...baseCard, waitId: attached.waitId };
     } else if (matched?.blocking) {
-      if (this.host.waitEngine) {
-        detachBlockingCardFromBarrier(this.context.store, this.host.waitEngine, run.id, matched.id);
-      }
+      downgradedBlockingId = matched.id;
       const { waitId: _prevWaitId, ...withoutWait } = baseCard;
       nextCard = withoutWait;
     }
@@ -360,6 +359,9 @@ export class CardController {
       ? existingCards.map((card) => (card.id === matched.id ? nextCard : card))
       : [...existingCards, nextCard];
     const committed = this.persistCards(run.id, pruneClosedCards(updatedList, barrierReferencedCardIds(latestRun)));
+    if (downgradedBlockingId && this.host.waitEngine) {
+      detachBlockingCardFromBarrier(this.context.store, this.host.waitEngine, run.id, downgradedBlockingId);
+    }
     const saved = committed?.cards?.find((card) => card.id === nextCard.id) ?? nextCard;
     this.context.store.eventLog.appendEvent(run.id, {
       type: matched ? 'card.updated' : 'card.created',

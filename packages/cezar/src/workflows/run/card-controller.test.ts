@@ -572,5 +572,21 @@ describe('CardController, registry, and durability', () => {
     expect(bounded).toContain('Big A');
     expect(bounded).toContain('Big B');
     expect(oversized.outcomes[0]!.outcomeData).toEqual({ blob: huge });
+
+    // Downgrading the last blocking card persists the card change BEFORE detaching the barrier; a failed
+    // persist leaves the barrier intact, and a crash after persist reconciles the orphaned barrier cleanly.
+    const dRun = store.createRun({ title: 'downgrade-crash', workflow: 'quick-task', task: 't', steps: [] });
+    const dGen = activateRun(dRun);
+    const createdBlk = controller.handleAction(dRun.id, { action: 'set', key: 'gate', kind: 'manual', title: 'Gate', blocking: true, notify: 'while-open' }, dGen);
+    if (!createdBlk.ok) throw new Error(createdBlk.message);
+    const failPersist = vi.spyOn(store, 'updateRun').mockImplementationOnce(() => { throw new Error('disk write failed'); });
+    expect(() => controller.handleAction(dRun.id, { action: 'set', key: 'gate', kind: 'manual', title: 'Gate', blocking: false, notify: 'never' }, dGen)).toThrow('disk write failed');
+    failPersist.mockRestore();
+    expect(openCardBarrierWait(store.getRun(dRun.id))?.cardIds).toEqual([createdBlk.card.id]);
+    const downgraded: SupervisorCard = { ...createdBlk.card, blocking: false, notify: 'never' };
+    delete downgraded.waitId;
+    store.updateRun(dRun.id, { cards: [downgraded] });
+    await controller.reconcileAll();
+    expect(openCardBarrierWait(store.getRun(dRun.id))).toBeUndefined();
   });
 });
