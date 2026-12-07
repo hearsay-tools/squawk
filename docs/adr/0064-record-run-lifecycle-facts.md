@@ -53,7 +53,7 @@ Saved runs stay readable. A saved row with `workflowResumeStepId` is read as a `
 with mode `resume`. A saved synthetic step without `continuesStepId` keeps the rule from before
 this record.
 
-Implementation: [2026-11-15-run-lifecycle-facts.md](../../.ai/specs/2026-11-15-run-lifecycle-facts.md),
+Implementation: [2026-11-15-run-lifecycle-facts.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-15-run-lifecycle-facts.md),
 epic hearsay-tools/squawk#3643.
 
 Coverage: each slice in the spec names its tests; the rules are covered by

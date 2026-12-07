@@ -1,7 +1,7 @@
 # Use runner-native skills
 
 Supersedes [ADR 0023](0023-treat-skills-as-shared-content.md).
-Approved design: [runner-native skills](../../.ai/specs/2026-11-16-runner-native-skills.md),
+Approved design: [runner-native skills](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-16-runner-native-skills.md),
 including the owner's decisions D1 and D3 to D8 of 2026-11-16.
 
 ## Decision
@@ -11,7 +11,7 @@ Squawk asks the runner for metadata and starts the selected entry through its na
 The runner owns discovery and expansion. Squawk reads no skill file, installs no skill and
 puts no skill body into a system prompt.
 
-The [spec's product decisions](../../.ai/specs/2026-11-16-runner-native-skills.md#product-decisions-owner-2026-11-16)
+The [spec's product decisions](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-16-runner-native-skills.md#product-decisions-owner-2026-11-16)
 are binding:
 
 | Decision | Effect |
@@ -53,7 +53,7 @@ fallback does.
   adds no new locking or race machinery for that one-time transition.
 - Claude managed-policy hooks were not tested by the list probe. User and project hooks are
   disabled for that probe; user settings cannot disable managed hooks. The
-  [probe report](../../.ai/analysis/2026-11-16-runner-native-skills/claude.md) records the limit.
+  [probe report](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-11-16-runner-native-skills/claude.md) records the limit.
 
 ## Considered Options
 
@@ -61,7 +61,7 @@ fallback does.
   skills and can expose a different list from the one the session can trigger.
 - **Keep account-independent global skills.** Rejected by D1, reversing ADR 0023.
 
-Evidence: [list probes](../../.ai/analysis/2026-11-16-runner-native-skills/slice1-evidence.md),
-[trigger probes](../../.ai/analysis/2026-11-16-runner-native-skills/slice2-evidence.md),
+Evidence: [list probes](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-11-16-runner-native-skills/slice1-evidence.md),
+[trigger probes](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-11-16-runner-native-skills/slice2-evidence.md),
 `core/runner-skill-reference.test.ts`, `workflows/native-skill-input.test.ts` and
 `worktree-skill-cleanup.test.ts` under `packages/cezar/src/`.

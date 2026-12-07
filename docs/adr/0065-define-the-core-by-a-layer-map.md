@@ -51,7 +51,7 @@ Three rules bind the later steps:
    unstable: they can change in any release, under the repository's no-compatibility rule. This
    holds for the host-folder loader too, although it runs code from outside this repository.
    (Amended 2026-11-24 by owner decision 1 of the
-   [plugin loader spec](../../.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md);
+   [plugin loader spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md);
    [ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md) records the loader.
    The rule first started the promise when a loader ran outside code.)
 

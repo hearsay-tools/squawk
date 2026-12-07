@@ -1,6 +1,6 @@
 # Add a launch slot and load bundled feature plugins
 
-Approved design: [launch slot and bundled jobs feature plugin](../../.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md),
+Approved design: [launch slot and bundled jobs feature plugin](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md),
 including the owner's six decisions of 2026-11-26 (task `62289188`). Epic
 hearsay-tools/squawk#4309, first version of step 5 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). Builds on

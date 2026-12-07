@@ -1,6 +1,6 @@
 # Add a task file store, live topics, and bundled reports and webhooks
 
-Approved design: [task file store, and webhooks and reports as bundled feature plugins](../../.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md),
+Approved design: [task file store, and webhooks and reports as bundled feature plugins](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md),
 including the owner's decisions of 2026-11-30 (task `00a92a1c`). Epic
 hearsay-tools/squawk#4559, fourth epic of step 5 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). Builds on

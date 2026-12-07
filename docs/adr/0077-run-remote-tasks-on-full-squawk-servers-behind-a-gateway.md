@@ -1,6 +1,6 @@
 # Run remote tasks on full Squawk servers behind a gateway
 
-Approved design: [multi-host cockpit](../../.ai/specs/2026-11-30-multi-host-cockpit.md),
+Approved design: [multi-host cockpit](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-multi-host-cockpit.md),
 including the owner's decisions of 2026-11-29 and 2026-11-30 (task `a3af5a68`). Epic
 hearsay-tools/squawk#4536, Track: remote execution of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md#track-remote-execution).

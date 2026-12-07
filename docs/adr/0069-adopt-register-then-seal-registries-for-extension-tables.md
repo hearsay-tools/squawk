@@ -1,6 +1,6 @@
 # Adopt register-then-seal registries for extension tables
 
-Approved design: [open registries and small tables](../../.ai/specs/2026-11-23-open-registries-and-tables.md),
+Approved design: [open registries and small tables](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md),
 including the owner's six decisions of 2026-11-23 (tasks `caba5208` and `1bc159a9`). Epic
 hearsay-tools/squawk#4152, step 3 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). It applies
@@ -150,7 +150,7 @@ module.
   the contract and cockpit without editing core files.
 
 Implementation and reader rules: the spec's
-[implementation record](../../.ai/specs/2026-11-23-open-registries-and-tables.md#implementation-record).
+[implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md#implementation-record).
 
 Coverage under `packages/cezar/src/`: `core/registry.test.ts`, `core/runner-registry.test.ts`,
 `runs/removal-slots.test.ts`, `runs/removal-slots-unsealed.test.ts`, `ci-wait/tool-registry.test.ts`,

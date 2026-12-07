@@ -4,7 +4,7 @@
 recommend one category and one handling route. A routing label never grants
 blanket approval of new behavior; each task verifies the evidence and scope again.
 The reference analysis is in
-[the category report](../../.ai/analysis/2026-10-19-friction-categories.md).
+[the category report](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-10-19-friction-categories.md).
 
 A finding does not become a `friction` issue when an agent finds it. It goes to
 the [friction inbox](#friction-inbox) first. Only the issues the owner approves

@@ -9,7 +9,7 @@ The process wait kind was added for hearsay-tools/cezarion#1446 (owner approved 
 [Process wait decisions](#process-wait-decisions)).
 Supersedes the narrow re-arm design for hearsay-tools/cezarion#1197 and absorbs
 hearsay-tools/cezarion#1226 (agent-facing cancel).
-See also [the wait-kind table and engine spec](2026-11-09-wait-kind-table-and-engine.md)
+See also [the wait-kind table and engine spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-09-wait-kind-table-and-engine.md)
 (2026-11-09): the per-kind rules below move into one row per kind, executed by one wait engine.
 The rules stay.
 
@@ -40,7 +40,7 @@ may also lack it. This storage optionality does not permit a new `cezar_ask` cal
 
 The current run store uses schema 9. The [process-wait compatibility bump](#store-and-compatibility)
 requires it; the PR-only change added no bump. The durable version and downgrade rules are in
-[the run-store rules](../../docs/areas/runs-store.md).
+[the run-store rules](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/areas/runs-store.md).
 
 ## Why
 
@@ -1631,7 +1631,7 @@ or `cancelled`. Stored `ci` entries and a stored summary's `waitingOn` of `{ kin
 as checks waits. The PR-only change left `RUN_DATABASE_SCHEMA_VERSION` at 8; it added no bump.
 The combined implementation uses schema 9, required by the
 [process-wait compatibility bump](#store-and-compatibility). See
-[the run-store rules](../../docs/areas/runs-store.md) for the durable store version and
+[the run-store rules](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/docs/areas/runs-store.md) for the durable store version and
 downgrade rules.
 
 ### Transitions out (merge wait)

@@ -1,6 +1,6 @@
 # Keep runner folders self-contained
 
-Approved design: [self-contained runner folders](../../.ai/specs/2026-11-25-self-contained-runner-folders.md),
+Approved design: [self-contained runner folders](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md),
 including the owner's seven decisions of 2026-11-25 (task `77826c8b`). Epic
 hearsay-tools/squawk#4232, between step 4 and step 5 of the
 [plugin core roadmap](../../.ai/specs/2026-11-18-plugin-core-roadmap.md). It completes the host-folder
@@ -130,7 +130,7 @@ Paths below are under `packages/cezar/` unless noted.
   internal to tests and `hsq-without-bundled.mjs`.
 
 Implementation and reader rules: [plugins](../plugins.md), [AGENT_PROTOCOL.md](../../AGENT_PROTOCOL.md),
-and the spec's [implementation record](../../.ai/specs/2026-11-25-self-contained-runner-folders.md#implementation-record).
+and the spec's [implementation record](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md#implementation-record).
 
 Coverage under `packages/cezar/`: `src/core/native-mock.test.ts`, `src/core/skill-probe.test.ts`,
 `src/ci-wait/controller.test.ts`, `src/lint/runner-folder-escape.test.ts`, `src/pack-check.test.ts`,

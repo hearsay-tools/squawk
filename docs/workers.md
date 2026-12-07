@@ -65,11 +65,79 @@ hsq message cancel-request <request-UUID>
 
 Use `hsq message --help` for messaging commands. Use `hsq worker --help` to list worker operations and flags, or `hsq worker <operation> --help` for one operation. Explicit help prints human-readable text and exits successfully without an active delegation session. Commands otherwise return bounded JSON and a nonzero exit on failure or incomplete cleanup. A spawn into an isolated workspace requires a committed baseline (`parent-head` or an explicit ref) and pins its SHA at acceptance; dirty parent edits are excluded. A spawn with `--workspace shared` takes no baseline ([Shared workspace](#shared-workspace)). Optional `--context '<text>'` or `--context-file <UTF-8-file>` supplies selected context, not the parent's conversation. The two flags are mutually exclusive, and combined task/context text is limited to 100,000 characters. The API also accepts up to 32 pinned-baseline file or parent-attachment references, with at most 8 MiB of copied attachments. Inspect reports worker-local input locations. Reuse a request ID only with the same task, baseline, context, runner, model, effort and workflow when retrying a lost response. When a spawn's response is lost, the CLI reports `unavailable_transport` with `effect: "unknown"`, the `requestId` and the command to retry: the worker may exist, and the same command with the same `--request-id` returns it instead of creating another. `--runner` and its alias `--backend` count as the same field, so a retry may switch spelling. A parent holds at most 32 outstanding workers: accepted, live, or not yet verifiably destroyed. A verified destroy (`hsq worker destroy`, or **Clean up** on a finished worker in the cockpit's Workers list) frees a slot; incomplete cleanup keeps its slot until a retry completes. A worker that fails before its first step starts (for example, when its worktree cannot be made) holds no work, so Squawk destroys it by itself and frees its slot; `worker list` shows it as destroyed, and `collect` still reports its failure. When that failure leaves a worktree or branch Squawk cannot prove it made, the destroy stays incomplete, names what is left, and keeps the slot until you remove it and the next attempt completes. A parent can create at most 1,024 workers in total; past that, start a new task. These limits bound disk resources and runaway spawning, not spending: a worker can be resumed with Continue, and destroying it does not undo charges already made. Cost stays bounded by `maxParallel` and by stopping the parent. There are at most 32 undelivered steering messages per worker.
 
-In this repository, check `.ai/skills/campaign/SKILL.md` before spawning two workers that edit one file. For a stacked worker branch whose baseline is another open PR's head, merge the base PR first, then run `npm run restack -- <base PR number>` after the squash merge so the child branch replays cleanly onto `main`.
+In this repository, read [Stacked and overlapping branches](#stacked-and-overlapping-branches) before you start a worker on the head of an open pull request, or before two workers edit one file.
 
 A destroy deletes the worker's worktree and branch. It refuses to delete work: uncommitted changes in the worktree (staged, modified or untracked files; ignored files do not count), or commits on the worker branch, or only in its reflog, that no other branch or remote-tracking ref reaches. A commit also counts as landed when a candidate ref holds the commit's exact version of every file it changed since the worker's baseline: a cherry-pick, a squash merge, or a squash of the parent's branch (hearsay-tools/squawk#4659). A candidate that changed one of those files again proves nothing. The candidates, at most 8, are each remote's default branch, the local branch of the same name, and then the refs that contain the baseline, such as the parent's branch. Fetch first when the work landed upstream. The refusal comes before the destroy starts, so the worker is not stopped and you can still resume or collect it. The answer is `incomplete` with exit 1, a `work` field with `uncommittedFiles`, `commits` and `unreached` (up to 10 unreached commit SHAs, each marked when only the reflog keeps it), and an error that names the counts and the short SHAs. A refusal for a worker whose execution has ended does not list `process` in `remaining`. Land or commit what you need and run destroy again, or run `hsq worker destroy <worker-id> --discard-work` to delete the work. Destroy checks again under the worktree lock after the worker stops, so work written after the first check refuses the same way. The pending destroy keeps the `--discard-work` approval, so its automatic retries delete the work too. The cockpit's **Clean up** refuses the same way and then offers **Discard work and clean up**. A worker without such work is destroyed without a question (hearsay-tools/squawk#3553).
 
 Destroy and worker spawn share one worktree mutation lock per repository. An explicit destroy waits up to 30 seconds in its queue, less when stopping the worker already used part of a 40-second answer budget (never under 1 second); when the lock stays busy, the answer names the holder (its operation, task or worker id, and PID) and the time of the next automatic attempt. Stopping a worker can itself take up to 60 seconds, so the CLI's 45-second request bound can end first: the CLI then reports `unavailable_transport` with `effect: "unknown"`, the `workerId` and the command to run again. The destroy continues on the server; the same destroy command again, or `hsq worker inspect`, shows its result. A worker that changes while its destroy collects evidence answers `incompatible_state` with the same retry command. A worker's worktree creation waits 120 seconds plus 60 seconds for each claim queued ahead of it, at most 10 minutes; its `git worktree add` runs for at most 120 seconds, is retried once after its partial checkout is removed, and fails with Git's own error. An incomplete destroy reports the remaining resources and a reason that names the check that failed. Squawk retries that recorded request after a delay, including after the project's context recovers on server restart. It removes the owned checkout only after it has stopped the worker's processes and verified ownership. If the reason persists, read it, correct the blocker (a Git worktree lock, the ownership receipt, a process the worker started that would not stop) and use `hsq worker destroy <worker-id>` or the cockpit Destroy action to retry immediately. Squawk leaves ambiguous or replaced resources in place for operator review.
+
+### Stacked and overlapping branches
+
+Read this before you start a branch on the head of an open pull request, or before two parallel
+workers or slices edit one file. Campaigns follow their own stricter rule instead:
+[campaign skill](../.ai/skills/campaign/SKILL.md) and its
+[hot-file release](../.ai/skills/campaign/references/hot-file-release.md#preserve-progress-when-patches-overlap).
+
+**Deliver a stack from one worktree per branch** (hearsay-tools/squawk#4739). Build each slice in its own worker worktree, with one branch per worktree. Do not switch one worktree between the stack's branches: each switch makes Squeal list the whole tree again, and the test server boots cold (`test-env-up.sh --force`) and rebuilds when the build inputs changed. Open every stacked PR against `main`, not against the branch below it. CI runs on `pull_request` only for PRs into `main` and `release/**` (`.github/workflows/ci.yml`). Until the PR below is merged, a stacked PR's diff also includes that PR's commits. The PR bodies name the order: earlier slices say `Refs #<issue>`, and only the last says `Fixes #<issue>`. After each squash merge, restack the next branch with the command below and push it with the printed lease.
+
+**After the base pull request is squash-merged, restack with one command**
+(hearsay-tools/squawk#3970):
+
+```sh
+npm run restack -- <base PR number>             # replay only this branch's own commits onto origin/main
+npm run restack -- <base PR number> --merge     # keep the history: merge commits only, no force-push
+npm run restack -- <base PR number> --dry-run   # list the commits it would replay; change nothing
+```
+
+A branch older than the command has no `restack` script. Run main's copy on it; the script imports
+nothing beside it:
+
+```sh
+git fetch origin main && git show origin/main:scripts/restack-after-squash.mjs > "${TMPDIR:-/tmp}/restack.mjs"
+node "${TMPDIR:-/tmp}/restack.mjs" <base PR number>
+```
+
+Git reads the base's commits and the squash commit as different changes, so a plain
+`git merge origin/main` or `git rebase origin/main` conflicts in files this branch never changed.
+Merging the base's final head first does not help. `scripts/restack-after-squash.mjs` reads the
+base's final head from GitHub (`headRefOid`, fetched from `pull/<N>/head`, so a deleted branch
+works) and runs `git rebase --onto origin/main <final head>`. With `--merge` it merges the final
+head, then `origin/main` with the final head as the merge base, and writes nothing on a conflict.
+It refuses on an unmerged PR, a dirty tree, a detached HEAD or a branch that was not stacked on
+that PR. It never pushes: it prints the push command, with a lease on the old head after a rebase,
+and says whether the branch's own patch is unchanged, so that no new review round is needed.
+
+**Two slices that edit one file**, outside a campaign, in this order of preference:
+
+1. Cut the slices so that their file sets do not overlap.
+2. One slice owns every edit to the shared file.
+3. The second slice starts after the first merges.
+4. Last resort: the second slice starts on the first one's head and restacks with the command above
+   after the first is squash-merged.
+
+A rebase over a shared file sends a pull request through review and every check again. With 2, 3
+or 4, both pull request bodies name the shared file and the merge order.
+
+### Skill lists and accounts
+
+A skill is an entry the selected runner reports. Squawk lists metadata and sends native
+triggers. It reads no skill file, injects no skill body and installs no skills.
+The runner owns discovery, including project folders, user skills and plugins.
+Skills follow the step's account home, not a shared Squawk library.
+
+`GET /runner-skills?runner=<id>&account=<account>` is project-scoped under
+`/api/v1/p/:projectId` (the boot project's `/api/v1` form also works). An omitted account
+uses the project's session account. The response holds `runner`, `skills`, `problems`,
+`source` (`live`, `cache` or `unavailable`) and an optional `reason`.
+Each entry has `id`, `name` and optional `description`, `scope`, `plugin` and `path`.
+Use `id` for references and triggers; `name` is display text.
+Do not fill missing metadata by reading files.
+
+The server shares one `RunnerSkillCatalog`, keyed by runner, account home and working
+folder. Its default cache lifetime is 300 seconds. Concurrent reads join; each probe has
+a deadline. `refresh=1` invalidates the entry before reading. A failed probe retains the
+last good list with a reason, or answers `unavailable` when none exists.
+A picker with an unavailable list still accepts a typed id; step open checks it.
 
 ### Shared workspace
 

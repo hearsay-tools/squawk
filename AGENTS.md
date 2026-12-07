@@ -33,4 +33,5 @@ Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, 
 | Friction inbox | `node .github/scripts/friction-inbox.cjs post <file>` ([docs/sdlc/friction.md](docs/sdlc/friction.md#friction-inbox)) |
 | Delivery skills | `.ai/skills/auto-merge/SKILL.md`, `.ai/skills/land-pr/SKILL.md`, `.ai/skills/check-code-quality/SKILL.md`, `.ai/skills/campaign/SKILL.md` |
 | Runner protocol | `AGENT_PROTOCOL.md` |
+| Process and decisions | `SDLC.md`, `CODE_REVIEW.md`, `docs/adr/`, `docs/sdlc/regression-proof.md` (bug fixes), `packages/web/e2e/README.md` (e2e tests) |
 | Product vision | `VISION.md` |

@@ -47,7 +47,7 @@ Implementation: [run-exits.ts](../../packages/cezar/src/runs/run-exits.ts),
 [run-states.ts](../../packages/cezar/src/workflows/run-states.ts),
 [store.ts](../../packages/cezar/src/runs/store.ts),
 [record-write-rules.ts](../../packages/cezar/src/runs/record-write-rules.ts),
-[2026-11-03-run-store-owns-exits.md](../../.ai/specs/2026-11-03-run-store-owns-exits.md).
+[2026-11-03-run-store-owns-exits.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-03-run-store-owns-exits.md).
 
 Coverage: [run-exits.test.ts](../../packages/cezar/src/runs/run-exits.test.ts),
 [run-states.test.ts](../../packages/cezar/src/workflows/run-states.test.ts),
