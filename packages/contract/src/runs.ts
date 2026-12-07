@@ -5,7 +5,7 @@ import { runnerSchema } from './runner.ts';
 import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.ts';
 import { referenceStatusSchema } from './reference-status.ts';
 import { previewServerSchema } from './preview.ts';
-import { attachmentInputSchema, createRunInputBaseSchema } from './create-run-input.ts';
+import { createRunInputBaseSchema } from './create-run-input.ts';
 import { runWorkflowLabel } from './run-labels.ts';
 import { ARCHIVED_RUNS_PAGE_MAX } from './run-limits.ts';
 import { pullRequestUrlParts } from './pull-request-urls.ts';
@@ -17,6 +17,12 @@ import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
 import { computeWaitingOn, hasResolvedWait, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
+import {
+  isOpenCardPhase,
+  supervisorCardSchema,
+  supervisorCardSummarySchema,
+  toSupervisorCardSummary,
+} from './cards.ts';
 import { completionControlsShape, taskAccessShape } from './task-options.ts';
 import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
 import { taskWorkspaceRemovalSchema, taskWorkspaceSchema } from './task-workspace.ts';
@@ -440,6 +446,8 @@ export const runRecordSchema = z.object({
   workflowDef: workflowDefSchema.optional(),
   /** Squawk's autosave records for the handoff file (hearsay-tools/cezarion#1809). */
   handoffRecords: handoffRecordsSchema.optional(),
+  /** Supervisor Cards attached to this run (optional; omitted when empty to avoid write amplification). */
+  cards: z.array(supervisorCardSchema).optional(),
 });
 export type RunRecord = z.infer<typeof runRecordSchema>;
 
@@ -596,6 +604,10 @@ export const runSummarySchema = z.object({
   statePreview: runStatePreviewSchema.optional(),
   /** Present while the run's isolated worktree exists — the breadcrumb says "Isolated worktree". */
   worktreePath: z.string().optional(),
+  /** Open or submitting Supervisor Cards projected from `RunRecord.cards`. */
+  openCards: z.array(supervisorCardSummarySchema).optional(),
+  /** Present when a submitted card still owes a lifecycle notice or Continue admission. */
+  hasPendingCardDelivery: z.literal(true).optional(),
 });
 export type RunSummary = z.infer<typeof runSummarySchema>;
 
@@ -692,6 +704,13 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   const statePreview = deriveRunStatePreview(run, waitingOn);
   if (statePreview) summary.statePreview = statePreview;
   if (hasResolvedWait(run)) summary.waitWakePending = true;
+  if (run.cards?.length) {
+    const openCards = run.cards.filter((card) => isOpenCardPhase(card.phase)).map(toSupervisorCardSummary);
+    if (openCards.length > 0) summary.openCards = openCards;
+    if (run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined)) {
+      summary.hasPendingCardDelivery = true;
+    }
+  }
   if (run.usage) summary.usage = run.usage;
   const automationId = automationIdOf(run);
   if (automationId !== undefined) summary.automationId = automationId;
@@ -955,22 +974,6 @@ export const createRunInputSchema = createRunInputBaseSchema
 export type CreateRunInput = z.input<typeof createRunInputSchema>;
 
 /**
- * `POST /runs/:id/messages` — text and/or pasted attachments for a live session. Both keys have
- * server-side defaults, so an omitted `text` is `''` and an omitted `images` is `[]`; the refine
- * is what rejects a message that is empty in both.
- */
-export const messageInputSchema = z
-  .object({
-    text: z.string().max(100_000).default(''),
-    images: z.array(attachmentInputSchema).max(4).default([]),
-    askSeq: z.number().int().nonnegative().optional(),
-  })
-  .refine((m) => m.text.trim().length > 0 || m.images.length > 0, {
-    message: 'message needs text or at least one attachment',
-  });
-export type MessageInput = z.input<typeof messageInputSchema>;
-
-/**
  * `PATCH /runs/:id` (#389). `title` is trimmed server-side, 1–300 chars, and the edit sets both
  * `title` and `titleSummary` so it wins over any auto-summary. `task` (#472) is the initial
  * prompt, editable only while the run is still queued — any other status answers
@@ -983,17 +986,11 @@ export const patchRunInputSchema = z.object({
 });
 export type PatchRunInput = z.input<typeof patchRunInputSchema>;
 
-/** Per-project pin mutation. An absent flag pins; false removes both pin fields. */
-export const pinRunInputSchema = z.object({ pinned: z.boolean().optional() });
-export type PinRunInput = z.infer<typeof pinRunInputSchema>;
-
-/**
- * `POST /runs/:id/notify` (#589) — turn the task webhook on or off for one run, in any state.
- * `message` is the hand-off note: it goes to the webhook only (never into the agent session)
- * and is recorded as a `handoff` thread event. Bounded like a session message.
- */
-export const notifyRunInputSchema = z.object({
-  notify: z.boolean(),
-  message: z.string().trim().max(100_000).optional().transform((text) => (text ? text : undefined)),
-});
-export type NotifyRunInput = z.input<typeof notifyRunInputSchema>;
+export {
+  messageInputSchema,
+  notifyRunInputSchema,
+  pinRunInputSchema,
+  type MessageInput,
+  type NotifyRunInput,
+  type PinRunInput,
+} from './run-requests.ts';

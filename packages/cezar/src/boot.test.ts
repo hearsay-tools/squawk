@@ -18,6 +18,7 @@ const SEAL_ALLOWLIST = new Set([
   'built-in-run-slots.ts',
   'core/activity-requests-registry.ts',
   'core/capability-registry.ts',
+  'core/card-kind-registry.ts',
   'core/cli-registry.ts',
   'core/completion-obligation-registry.ts',
   'core/family-reconcile-registry.ts',

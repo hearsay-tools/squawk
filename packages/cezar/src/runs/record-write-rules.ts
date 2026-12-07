@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import { isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
@@ -168,6 +169,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
   }),
   rule('withdraw-hold', ['archiveFields'], (write) => { if (write.archived && withdrawHold(write.run)) write.exit = 'withdraw-hold'; }),
   rule('clear-pin', ['archiveFields'], ({ run, archived }) => { if (archived) clearPin(run); }),
+  rule('clear-cards', ['archiveFields'], ({ run, archived, now }) => { if (archived) clearArchivedCards(run, now); }),
   // The ledger is staged before its recipient input, also when both are the same run.
   rule('redact-messages', ['conversation'], (write) => {
     write.state = { ...write.state, messages: write.state.messages.map(message => ({ ...message, text: write.redact(message.text) })) };
@@ -368,6 +370,14 @@ export function redactPatch(
   }
   // A patched input queue persists as written, so its text is scrubbed like a delivered input.
   if (out.agentInputs) out.agentInputs = out.agentInputs.map(input => ({ ...input, text: redact(input.text) }));
+  if (out.cards) {
+    out.cards = out.cards.map(card => ({
+      ...card,
+      title: redact(card.title),
+      ...(card.context !== undefined ? { context: redact(card.context) } : {}),
+      ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary) } : {}),
+    }));
+  }
   return out;
 }
 
@@ -405,4 +415,31 @@ function withdrawHold(run: RunRecord): boolean {
 export function clearPin(run: RunRecord): void {
   delete run.pinned;
   delete run.pinnedAt;
+}
+
+/** Manual archive silently clears open non-blocking cards and any pending card delivery (§6). */
+function clearArchivedCards(run: RunRecord, now: string): void {
+  if (!run.cards?.length) return;
+  let changed = false;
+  const next = run.cards.map((card) => {
+    if (isOpenCardPhase(card.phase) && !card.blocking) {
+      changed = true;
+      const {
+        submitToken: _token,
+        submitStartedAt: _startedAt,
+        submittedValues: _values,
+        effectiveTarget: _target,
+        deliveryPending: _pending,
+        ...base
+      } = card;
+      return { ...base, phase: 'cleared' as const, resolvedAt: now, resolvedBy: 'archive' as const, updatedAt: now };
+    }
+    if (card.deliveryPending !== undefined) {
+      changed = true;
+      const { deliveryPending: _pending, ...clean } = card;
+      return clean;
+    }
+    return card;
+  });
+  if (changed) run.cards = pruneClosedCards(next);
 }

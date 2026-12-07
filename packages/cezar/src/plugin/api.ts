@@ -7,6 +7,7 @@
 import { checkActivityRequestReaderRegistration, registerActivityRequestReader, type ActivityRequestReaderDefinition } from '../core/activity-requests-registry.ts';
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCapabilityRegistration, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
+import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
@@ -51,6 +52,8 @@ export interface SquawkPluginApi {
   registerSessionRoute(route: SessionRouteDefinition): void;
   /** Attach a per-project participant to `FamilyReconciler`. */
   registerFamilyReconcileParticipant(participant: FamilyReconcileParticipantDefinition): void;
+  /** Add a Supervisor Card kind. */
+  registerCardKind(definition: AnyCardKindDefinition): void;
   onRunLifecycle(handlers: RunLifecycleHandlers): void;
 }
 
@@ -120,6 +123,9 @@ const sessionRoutes: KeyedTable<SessionRouteDefinition> = {
 const familyReconcileParticipants: KeyedTable<FamilyReconcileParticipantDefinition> = {
   name: 'Family reconcile participants', key: value => value.id, check: checkFamilyReconcileParticipantRegistration, commit: registerFamilyReconcileParticipant,
 };
+const cardKinds: KeyedTable<AnyCardKindDefinition> = {
+  name: 'Card kinds', key: value => value.kind, check: checkCardKindRegistration, commit: registerCardKind,
+};
 
 /** What one plugin's setup staged, in call order per registry. */
 interface StagedPlugin {
@@ -139,6 +145,7 @@ interface StagedPlugin {
   activityRequestReaders: ActivityRequestReaderDefinition[];
   sessionRoutes: SessionRouteDefinition[];
   familyReconcileParticipants: FamilyReconcileParticipantDefinition[];
+  cardKinds: AnyCardKindDefinition[];
   removalSlots: Array<Partial<RunSlots>>;
   lifecycle: RunLifecycleHandlers[];
 }
@@ -215,6 +222,7 @@ function checkStaged(staged: StagedPlugin): void {
   checkKeyed(sessionRoutes, staged.sessionRoutes);
   checkStagedSessionPrefixes(staged.sessionRoutes);
   checkKeyed(familyReconcileParticipants, staged.familyReconcileParticipants);
+  checkKeyed(cardKinds, staged.cardKinds);
   for (const slots of staged.removalSlots) checkSlots(slots);
   for (const handlers of staged.lifecycle) {
     if (typeof handlers !== 'object' || handlers === null) throw new Error('Run lifecycle listeners: handlers must be an object.');
@@ -239,6 +247,7 @@ function commitStaged(staged: StagedPlugin): void {
   for (const value of staged.activityRequestReaders) activityRequestReaders.commit(value);
   for (const value of staged.sessionRoutes) sessionRoutes.commit(value);
   for (const value of staged.familyReconcileParticipants) familyReconcileParticipants.commit(value);
+  for (const value of staged.cardKinds) cardKinds.commit(value);
   for (const slots of staged.removalSlots) registerRunSlots(slots);
   for (const handlers of staged.lifecycle) registerRunLifecycleListener(handlers);
 }
@@ -266,6 +275,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerActivityRequestReader: stage(staged.activityRequestReaders),
     registerSessionRoute: stage(staged.sessionRoutes),
     registerFamilyReconcileParticipant: stage(staged.familyReconcileParticipants),
+    registerCardKind: stage(staged.cardKinds),
     onRunLifecycle: stage(staged.lifecycle),
   };
 }
@@ -290,6 +300,7 @@ export interface PluginContributions {
   activityRequestReaders: string[];
   sessionRoutes: string[];
   familyReconcileParticipants: string[];
+  cardKinds: string[];
 }
 
 function contributions(staged: StagedPlugin): PluginContributions {
@@ -312,6 +323,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     activityRequestReaders: staged.activityRequestReaders.map(value => value.id),
     sessionRoutes: staged.sessionRoutes.map(value => value.id),
     familyReconcileParticipants: staged.familyReconcileParticipants.map(value => value.id),
+    cardKinds: staged.cardKinds.map(value => value.kind),
   };
 }
 
@@ -322,7 +334,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

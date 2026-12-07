@@ -848,6 +848,7 @@ export class RunStore {
       'workspace' in patch ||
       'workspaceRemoval' in patch ||
       'worktreeReclaimedAt' in patch ||
+      'cards' in patch ||
       [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging].some(value => value !== undefined);
     return this.writeRun(id, run, patch, committed ? 'committed' : 'debounced');
   }

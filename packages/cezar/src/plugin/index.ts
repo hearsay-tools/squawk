@@ -104,6 +104,14 @@ export type {
   FamilyReconcileParticipantHandle,
   FamilyReconcileProject,
 } from '../core/family-reconcile-registry.ts';
+export type {
+  AnyCardKindDefinition,
+  CardExecuteContext,
+  CardExecutionResult,
+  CardKindDefinition,
+  CardReconcileOutcome,
+  CardUiContext,
+} from '../core/card-kind-registry.ts';
 export type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';

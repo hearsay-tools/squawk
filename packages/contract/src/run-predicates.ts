@@ -1,3 +1,4 @@
+import { hasCardArchiveBlocker, type CardPresenceInput } from './cards.ts';
 import { isAutomationTask, type ArchiveFinishedScope, type RunRecord, type StepState } from './runs.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 
@@ -113,7 +114,7 @@ export function isSessionOpen(run: OwnershipInput): boolean {
 }
 
 /** What the archive sweep reads. The store passes records and summaries, the cockpit summaries. */
-export type SweepInput = Pick<RunRecord, 'archived' | 'status'> & Partial<Pick<RunRecord, 'pinned'>> & {
+export type SweepInput = Pick<RunRecord, 'archived' | 'status'> & Partial<Pick<RunRecord, 'pinned'>> & CardPresenceInput & {
   delegation?: { role?: string } | null | undefined;
   automationId?: string | undefined;
 };
@@ -122,11 +123,12 @@ export type SweepInput = Pick<RunRecord, 'archived' | 'status'> & Partial<Pick<R
  * The bulk-archive sweep's one predicate (hearsay-tools/cezarion#780, `POST /runs/archive-finished`): finished (a
  * usage-limit hold is `waiting`, hearsay-tools/cezarion#1236), not archived, not an owned worker
  * (those leave with their parent), in the tab `automation` names when given, then filtered by pin
- * state (`scope` absent = both).
+ * state (`scope` absent = both). Runs with open cards or pending card delivery stay out (§6).
  */
 export function isSweepable(run: SweepInput, scope?: ArchiveFinishedScope, automation?: boolean): boolean {
   if (run.archived || !(run.status === 'done' || run.status === 'failed' || run.status === 'cancelled')) return false;
   if (run.delegation?.role === 'worker') return false;
+  if (hasCardArchiveBlocker(run)) return false;
   if (automation !== undefined && isAutomationTask(run) !== automation) return false;
   if (scope === 'unpinned') return !run.pinned;
   if (scope === 'pinned') return run.pinned === true;
@@ -192,9 +194,9 @@ export function isUnread(run: ReadStateInput): boolean {
 /** History retention archives a settled, unpinned task with its whole worker family. A task at
  *  `review` stays, and so do a worker (it leaves with its root) and an invalid record. The store
  *  also keeps a family while any member is live (hearsay-tools/squawk#777). */
-export function isRetentionCandidate(run: Pick<RunRecord, 'status' | 'delegation' | 'pinned'>): boolean {
+export function isRetentionCandidate(run: Pick<RunRecord, 'status' | 'pinned'> & { delegation?: { role: string } | undefined } & CardPresenceInput): boolean {
   const settled = run.status === 'done' || run.status === 'failed' || run.status === 'cancelled';
-  return settled && (!run.delegation || run.delegation.role === 'root') && !run.pinned;
+  return settled && (!run.delegation || run.delegation.role === 'root') && !run.pinned && !hasCardArchiveBlocker(run);
 }
 
 /** Whether a record names a referenced PR or issue; repository scoping remains separate. */
@@ -209,8 +211,12 @@ export const UNREAD_RUN_RULE = {
   matches: isUnread,
 };
 
+const NO_CARD_ARCHIVE_BLOCKER_SQL =
+  "IFNULL(json_array_length(json_extract(summary, '$.openCards')), 0) = 0" +
+  " AND json_extract(summary, '$.hasPendingCardDelivery') IS NOT 1";
+
 export const SWEEPABLE_RUN_RULE = {
-  sql: "archived = 0 AND status IN ('done', 'failed', 'cancelled') AND parent_run_id IS NULL",
+  sql: `archived = 0 AND status IN ('done', 'failed', 'cancelled') AND parent_run_id IS NULL AND ${NO_CARD_ARCHIVE_BLOCKER_SQL}`,
   matches: isSweepable,
 };
 
@@ -218,7 +224,7 @@ export const RETENTION_RUN_RULE = {
   sql: "id IN (SELECT value FROM json_each(?)) AND status IN ('done', 'failed', 'cancelled')" +
     " AND parent_run_id IS NULL AND json_extract(summary, '$.delegation.role') IS NOT 'worker'" +
     " AND json_extract(summary, '$.delegation.role') IS NOT 'invalid'" +
-    " AND json_extract(summary, '$.pinned') IS NOT 1",
+    ` AND json_extract(summary, '$.pinned') IS NOT 1 AND ${NO_CARD_ARCHIVE_BLOCKER_SQL}`,
   matches: isRetentionCandidate,
 };
 

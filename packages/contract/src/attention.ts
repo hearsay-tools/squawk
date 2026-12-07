@@ -8,6 +8,7 @@ import {
   type AttentionRung,
   type WebhookTrigger,
 } from './attention-constants.ts';
+import { hasOpenCard, type CardPresenceInput } from './cards.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
 import type { RunIndexEntry, RunRecord, RunSummary } from './runs.ts';
 import type { WaitingOn } from './waits.ts';
@@ -78,7 +79,7 @@ function isUnseen(_run: AttentionInput): boolean {
  *  carry it. A summary carries `waitingOn`; a full or stream-patched record carries `waits` and no
  *  `waitingOn`, and `resolveWaitingOn` computes it from them (spec 2026-10-17-unified-waits). */
 export type AttentionInput = Pick<RunRecord, 'status' | 'autoResumeAt' | 'hasPendingPermission'> & Pick<RunIndexEntry, 'delegation'>
-  & Partial<Pick<RunSummary, 'waitingOn' | 'waitWakePending'>> & Partial<Pick<RunRecord, 'waits'>>;
+  & Partial<Pick<RunSummary, 'waitingOn' | 'waitWakePending'>> & Partial<Pick<RunRecord, 'waits'>> & Pick<CardPresenceInput, 'openCards' | 'cards'>;
 
 /** Dependency wording for a worker wait in the legacy `WorkerWait` shape, which the run's
  * relationship details show (#375). A worker can only wait on requests to its parent; only roots
@@ -243,7 +244,7 @@ export function rungNeedsYou(rung: AttentionRung): boolean {
 /** Whether a run sits under "Needs you" and counts toward its dots. An archived run never does.
  *  Notifications (`wantsAttention`) and `hsq task wait --for attention` keep their wider rule. */
 export function needsYou(run: AttentionInput & { archived?: boolean }): boolean {
-  return run.archived !== true && rungNeedsYou(deriveAttention(run).rung);
+  return run.archived !== true && (rungNeedsYou(deriveAttention(run).rung) || hasOpenCard(run));
 }
 
 /**
