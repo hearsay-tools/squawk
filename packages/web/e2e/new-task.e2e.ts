@@ -300,16 +300,22 @@ describe('the full-screen /new against a live dry-run server', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') === null`)
   })
 
-  it('the ✕ takes the picked skill back off, and the selected row toggles it off too', () => {
+  it('the "No skill" row takes the picked skill back off, and the selected row toggles it off too', () => {
     pickSpecWriter()
-    browser.waitForFunction(`document.querySelector('[data-slot="source-pill-clear"]') !== null`)
-    // One click, no menu — the affordance the report asked for.
-    browser.click('[data-slot="source-pill-clear"]')
+    browser.waitForFunction(
+      `document.querySelector('[data-slot="source-pill"]')?.textContent.includes('spec-writer')`,
+    )
+    // The way out is the first row of the menu.
+    openSourceMenu()
+    browser.evaluate(`{
+      const item = document.querySelector('[data-slot="source-option"][data-source-kind="none"]')
+      const label = item.querySelector('span')
+      label.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      label.click()
+    }`)
     browser.waitForFunction(
       `document.querySelector('[data-slot="source-pill"]')?.dataset.sourceKind === 'none'`,
     )
-    // Nothing picked, nothing to clear: the ✕ is gone with the selection.
-    expect(browser.count('[data-slot="source-pill-clear"]')).toBe(0)
     browser.screenshot(`${artifactsDir}/new-task-source-empty.png`)
 
     // The same state from inside the list: pick it, then pick it again.

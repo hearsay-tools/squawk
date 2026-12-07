@@ -154,10 +154,6 @@
   [data-route='new'] .new-task-editor textarea { min-block-size: 80px; }
 }
 
-/* The clear (✕) of the selected skill or workflow: a centered square touch target on phones. */
 @media (width < 48rem), (any-pointer: coarse) {
   .new-task-submission [data-slot='mode-seg'], [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: auto; }
-}
-@media (max-width: 767px) {
-  [data-route='new'] .new-task-source-clear { inline-size: 44px; block-size: 44px; padding: 0; }
 }

@@ -1,7 +1,7 @@
 import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon } from 'lucide-react'
-import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon, XIcon } from '@/components/design-icons'
+import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
 import { useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
@@ -13,7 +13,7 @@ import { useRunners } from '@/api/runners'
 import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
 import { FormPage } from '@/components/page-shell'
-import { chevron, chipClass } from '@/components/picker-pill'
+import { chevron, chipClass, usePickerPopover } from '@/components/picker-pill'
 import { PromptTemplateMenu } from '@/components/prompt-template-menu'
 import { SkillPreviewDialog } from '@/components/skill-detail'
 import {
@@ -494,20 +494,13 @@ function ProjectPill({
   projectId: string
   onPick: (projectId: string) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
+  const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
   const { order } = useProjectOrder()
   const selected = projects.find((project) => project.id === projectId)
   const matched = matchProjects(orderProjects(projects, order), search)
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setSearch('')
-      }}
-    >
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -618,7 +611,7 @@ function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
       title={
         source === null
           ? 'No skill — the task runs as one plain agent step. Pick a skill or workflow to change that.'
-          : `Runs the ${source.source} "${source.ref}" — pick it again, or press ✕, to run without it`
+          : `Runs the ${source.source} "${source.ref}" — pick it again, or pick "No skill", to run without it`
       }
       disabled={!ready}
       aria-busy={!ready || undefined}
@@ -634,7 +627,7 @@ function triggerFor({ source, ready, offersWorkflows, onPick, skillLabel }: {
         chipClass,
         source === null
           ? 'text-muted-foreground'
-          : 'rounded-r-none border-r-0 border-foreground/60 pr-1.5 font-semibold text-foreground',
+          : 'border-foreground/60 font-semibold text-foreground',
       )}
     >
       <SourceIcon
@@ -772,12 +765,13 @@ function GlobalGroup({ global, skillItem }: {
  * for both kinds of source — and one that can be EMPTY.
  *
  * `null` — no skill, no workflow — is a first-class state rather than a hidden default. It is
- * what a fresh `/new` opens on, and there are three ways back to it: the ✕ on the pill (one
- * click, no menu), picking the selected row again (the toggle the GitHub hand-off's workflow
- * row already had — this picker was the one that swallowed the second click), and the "No
- * skill" row at the head of the list. Before that the only exit was picking the `quick-task`
+ * what a fresh `/new` opens on, and there are three ways back to it: the "No skill" row at the
+ * head of the list, picking the selected row again (the toggle the GitHub hand-off's workflow
+ * row already had — this picker was the one that swallowed the second click), and Backspace or
+ * Delete on the focused pill. Before that the only exit was picking the `quick-task`
  * WORKFLOW, which reads as a third mode to learn rather than as "none of the above" — the
- * report this fixes was a user hunting for it.
+ * report this fixes was a user hunting for it. The pill has no clear button of its own: like
+ * every other pill in the composer, it changes its value in its menu.
  *
  * `quick-task` is therefore not a row of its own: it IS the run an empty picker performs, and
  * one run behind two names is what made the exit invisible. The "No skill" row carries the
@@ -808,8 +802,7 @@ function SourcePill({
   workflows: readonly WorkflowDef[]
   onPick: (source: TaskSource | null) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState('')
+  const { open, setOpen, search, setSearch, onOpenChange } = usePickerPopover()
   const [preview, setPreview] = useState<RunnerSkill | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const { mostUsed, project, global, ranked } = searchSkillsForDisplay(skills, search, skillUsage)
@@ -874,33 +867,10 @@ function SourcePill({
   return (
     <>
       <SkillPreviewDialog skill={preview} onClose={() => setPreview(null)} />
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setSearch('')
-        }}
-      >
-        {/* Split control, not a button inside a button: the trigger owns the menu, the ✕ owns
-            the clear, and the seam between them is the ✕'s left border. */}
+      <Popover open={open} onOpenChange={onOpenChange}>
         <span className="inline-flex items-center">
           <PopoverTrigger asChild>{trigger}</PopoverTrigger>
           {source?.source === 'skill' && unchecked ? <span role="status">Unchecked</span> : null}
-          {source !== null && ready ? (
-            <button
-              type="button"
-              data-slot="source-pill-clear"
-              aria-label={`Clear the ${source.source} ${source.ref}`}
-              title="Run without it"
-              onClick={() => onPick(null)}
-              className={cn(
-                chipClass,
-                'new-task-source-clear justify-center rounded-l-none border-foreground/60 px-2 text-soft-foreground hover:text-foreground',
-              )}
-            >
-              <XIcon aria-hidden="true" className="size-3" />
-            </button>
-          ) : null}
         </span>
         <PopoverContent
           align="start"
