@@ -60,6 +60,8 @@ import { seedHandoffFile } from '../handoff.ts';
 // Contract VALUES, like `workspaceUiStateSchema` in workspace/migrations.ts: the attachment
 // vocabulary the routes validate with is the same one the engine stores and re-reads by, so the
 // wire and the disk can never disagree about what counts as an image (#950).
+import type { DismissCardResponse, SquawkActionAnswer, SquawkActionRequest, SubmitCardResponse } from '@open-mercato/cezar-contract/cards';
+import type { TaskActor } from '../core/task-actor-policy.ts';
 import type { WorkerStopResult, WorkerWait, WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import {
@@ -310,6 +312,9 @@ export class RunManager {
             this.#rememberPublishedExecutionEnd(runId, { revision, settled });
           }
         },
+      }),
+      this.#store.lifecycle.subscribe({
+        'run.updated': ({ run }) => this.#modules.cardController.onRunUpdated(run),
       }),
       this.#store.lifecycle.subscribe({
         'run.created': ({ run }) => this.#releaseEndedRunMemory(run),
@@ -720,6 +725,21 @@ export class RunManager {
    * then offers "Continue" instead.
    */
   sendMessage(runId: string, content: PastedContent[], messageId?: string): boolean { return this.#modules.inputDelivery.sendMessage(runId, content, messageId); }
+
+  /** Attach or clear a Supervisor Card via `squawk_action`. */
+  handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): SquawkActionAnswer {
+    return this.#modules.cardController.handleAction(runId, request, generation, signal);
+  }
+
+  /** Submit a Supervisor Card (`POST /runs/:id/cards/:cardId/submit`). */
+  submitCard(runId: string, cardId: string, values: Record<string, unknown> | undefined, actor: TaskActor): Promise<SubmitCardResponse> {
+    return this.#modules.cardController.submitCard(runId, cardId, values, actor);
+  }
+
+  /** Dismiss a non-blocking Supervisor Card (`POST /runs/:id/cards/:cardId/dismiss`). */
+  dismissCard(runId: string, cardId: string, actor: TaskActor): Promise<DismissCardResponse> {
+    return this.#modules.cardController.dismissCard(runId, cardId, actor);
+  }
 
   /** Only an explicit option from the permission card may answer a native grant. */
   respondPermission(runId: string, requestId: string, optionId: string): boolean { return this.#modules.inputDelivery.respondPermission(runId, requestId, optionId); }

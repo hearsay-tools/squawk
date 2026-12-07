@@ -1,6 +1,7 @@
 import { agentToolMetadata, enabledAgentTools } from './tool-registry.ts';
 import { squawkAskRequestSchema, squawkCancelWaitRequestSchema, squawkDoneRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
+import { CARD_CONTEXT_MAX, CARD_KEY_MAX, CARD_KIND_MAX, CARD_OPEN_LIMIT, CARD_TITLE_MAX } from '@open-mercato/cezar-contract/cards';
 import { hasRegisteredWaitKind, registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
 import { cliCommandAdvertised } from '../core/cli-registry.ts';
 import { z } from 'zod';
@@ -77,6 +78,28 @@ export const doneToolDefinition = {
   name: 'squawk_done',
   description: `Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, your question to the user is still pending, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling squawk_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call squawk_done again when the task is complete.`,
   inputSchema: { ...z.toJSONSchema(squawkDoneRequestSchema, { io: 'input' }), type: 'object' as const },
+};
+
+/** Flat object schema for Anthropic API compatibility; server validates the discriminated union. */
+export const actionToolDefinition = {
+  name: 'squawk_action',
+  description: `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. "manual"), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached.`,
+  inputSchema: {
+    type: 'object' as const,
+    properties: {
+      action: { type: 'string', enum: ['set', 'clear'], description: '"set" creates or updates a card by key; "clear" closes an open card.' },
+      kind: { type: 'string', minLength: 1, maxLength: CARD_KIND_MAX, description: 'Registered card kind (e.g. "manual"). Required for action "set".' },
+      title: { type: 'string', minLength: 1, maxLength: CARD_TITLE_MAX, description: 'Short card title. Required for action "set".' },
+      key: { type: 'string', minLength: 1, maxLength: CARD_KEY_MAX, description: 'Optional per-run deduplication key for "set", or target key for "clear".' },
+      context: { type: 'string', maxLength: CARD_CONTEXT_MAX, description: 'Optional Markdown context shown with the card.' },
+      payload: { type: 'object', description: 'Optional kind-specific payload object.' },
+      blocking: { type: 'boolean', description: 'Whether the card blocks task progress (defaults to kind default).' },
+      notify: { type: 'string', enum: ['never', 'while-open', 'always'], description: 'How card submission notifies this task (defaults to kind default).' },
+      cardId: { type: 'string', minLength: 1, description: 'ID of an open card to close when action is "clear".' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
 };
 
 /** Tool definitions in registration order, evaluated only after boot seals. */

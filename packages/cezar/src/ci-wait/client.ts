@@ -3,6 +3,7 @@ import { agentToolCatalogSchema, agentToolResultSchema } from '@open-mercato/cez
 import { productEnv } from '../core/product-env.ts';
 import { randomUUID } from 'node:crypto';
 import { request } from 'node:http';
+import { squawkActionAnswerSchema, type SquawkActionAnswer } from '@open-mercato/cezar-contract/cards';
 import { squawkAskAnswerSchema, squawkCancelWaitAnswerSchema, squawkDoneAnswerSchema, squawkWaitAnswerSchema, type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkDoneAnswer, type SquawkWaitAnswer } from '@open-mercato/cezar-contract/wait-tools';
 
 const UNAVAILABLE = 'CI tool unavailable: the owning session is closed or the private IPC connection failed.';
@@ -37,6 +38,10 @@ export function callSquawkDone(input: unknown, env: NodeJS.ProcessEnv = process.
 /** hearsay-tools/cezarion#1234: unparsed too, so the server names the failing question. */
 export function callSquawkAsk(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkAskAnswer> {
   return callTool(input, env, 'squawk_ask', squawkAskAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
+}
+
+export function callSquawkAction(input: unknown, env: NodeJS.ProcessEnv = process.env): Promise<SquawkActionAnswer> {
+  return callTool(input, env, 'squawk_action', squawkActionAnswerSchema, { ok: false, code: 'unavailable', message: UNAVAILABLE });
 }
 
 export function callTool<T>(input: unknown, env: NodeJS.ProcessEnv, route: string, schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } }, unavailable: T, maxAnswerBytes = 32_768, timeoutMs = 15_000, typedErrors = false, method = 'POST', formatted = false): Promise<T> {

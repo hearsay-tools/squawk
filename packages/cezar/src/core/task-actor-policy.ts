@@ -6,7 +6,7 @@ import {
   type WorkerWorkspace,
 } from '@open-mercato/cezar-contract/delegation';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
-import type { TaskWaitFor, TaskWaitRelation } from '@open-mercato/cezar-contract';
+import type { SupervisorCard, TaskWaitFor, TaskWaitRelation } from '@open-mercato/cezar-contract';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../runs/store.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from '../runs/task-capacity.ts';
@@ -114,6 +114,7 @@ const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/runs\/[^/]+\/messages$/,
     /^\/runs\/[^/]+\/continue$/,
     /^\/runs\/[^/]+\/result\/acknowledge$/,
+    /^\/runs\/[^/]+\/cards\/[^/]+\/(submit|dismiss)$/,
     /^\/discover$/,
   ],
   DELETE: [
@@ -204,6 +205,51 @@ export function authorizeTaskAnswer(
   const destroy = target.delegation?.role === 'worker' ? target.delegation.destroy : undefined;
   if (destroy || target.stopping || !['queued', 'running', 'waiting'].includes(target.status)) {
     throw new DelegationPolicyError('incompatible_state', 'Supervised task is no longer accepting answers');
+  }
+}
+
+const CARD_SUBMIT_STATUSES: ReadonlySet<RunRecord['status']> = new Set(['queued', 'running', 'waiting', 'review', 'done', 'failed']);
+const CARD_DISMISS_STATUSES: ReadonlySet<RunRecord['status']> = new Set(['queued', 'running', 'waiting', 'review', 'done', 'failed', 'cancelled']);
+
+/** Verify a task actor directly supervises `target` before revealing card existence. */
+export function authorizeTaskCardTarget(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: RunRecord | undefined,
+  projectId: string,
+): asserts actorRun is RunRecord {
+  if (!isAuthenticatedCaller(caller) || caller.projectId !== projectId || !actorRun || caller.runId !== actorRun.id) {
+    denyTaskScope();
+  }
+  if (actorRun.delegation?.role === 'invalid') denyTaskScope();
+  if (!target || target.delegation?.role === 'invalid' || supervisorIdOf(target) !== actorRun.id) denyTaskScope();
+}
+
+/** Direct-supervisor submit or dismiss of a supervised task's card (`POST /runs/:id/cards/:cardId/submit|dismiss`). */
+export function authorizeTaskCardAction(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: RunRecord | undefined,
+  projectId: string,
+  card: Pick<SupervisorCard, 'authority' | 'blocking'>,
+  action: 'submit' | 'dismiss',
+): asserts actorRun is RunRecord {
+  authorizeTaskCardTarget(caller, actorRun, target, projectId);
+  if (card.authority === 'operator') denyTaskScope();
+  requireActiveActor(actorRun);
+  if (finishing(actorRun)) {
+    throw new DelegationPolicyError('incompatible_state', 'Parent finish is pending');
+  }
+  const destroy = target!.delegation?.role === 'worker' ? target!.delegation.destroy : undefined;
+  if (destroy || target!.stopping || historyDeleting(target!)) {
+    throw new DelegationPolicyError('incompatible_state', 'Supervised task cannot accept card actions right now');
+  }
+  const allowedStatuses = action === 'submit' ? CARD_SUBMIT_STATUSES : CARD_DISMISS_STATUSES;
+  if (!allowedStatuses.has(target!.status)) {
+    throw new DelegationPolicyError('incompatible_state', `Supervised task in status "${target!.status}" cannot ${action} this card`);
+  }
+  if (action === 'dismiss' && card.blocking) {
+    throw new DelegationPolicyError('incompatible_state', 'Blocking cards cannot be dismissed');
   }
 }
 
