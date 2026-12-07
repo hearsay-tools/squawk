@@ -407,5 +407,22 @@ describe('merge_pr operator card kind', () => {
     expect(stopReadyPR).not.toHaveBeenCalled();
     expect(stopMergePR).not.toHaveBeenCalled();
     expect(store.getRun(blkRun.id)?.cards?.find((c) => c.id === blkCard.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
+
+    // Concurrent set calls revalidate synchronously after await: key updates in place and 5-card cap holds
+    const raceRun = store.createRun({ title: 'concurrent-set', workflow: 'quick-task', task: 't', steps: [] });
+    const raceGen = activateRun(raceRun);
+    const [dupA, dupB] = await Promise.all([
+      controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', key: 'same', title: 'Merge A', payload: { prUrl: PR_URL(42) } }, raceGen),
+      controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', key: 'same', title: 'Merge B', payload: { prUrl: PR_URL(42) } }, raceGen),
+    ]);
+    expect(dupA.ok && dupB.ok).toBe(true);
+    expect((store.getRun(raceRun.id)?.cards ?? []).filter((c) => c.phase === CARD_OPEN)).toHaveLength(1);
+    const burst = await Promise.all(
+      [1, 2, 3, 4, 5, 6].map((i) =>
+        controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', title: `Burst ${i}`, payload: { prUrl: PR_URL(40 + i) } }, raceGen)),
+    );
+    expect(burst.filter((r) => r.ok)).toHaveLength(4);
+    expect(burst.filter((r) => !r.ok).map((r) => r.code)).toEqual(['cards_full', 'cards_full']);
+    expect((store.getRun(raceRun.id)?.cards ?? []).filter((c) => c.phase === CARD_OPEN)).toHaveLength(5);
   });
 });

@@ -262,10 +262,8 @@ export class CardController {
   private async prepareSetCard(
     initialRun: RunRecord,
     request: SquawkActionSetRequest,
-    generation: string,
-    signal?: AbortSignal,
   ): Promise<
-    | { ok: true; run: RunRecord; validated: Extract<ReturnType<CardController['validateSetRequest']>, { ok: true }>; pr?: CardPullRequestIdentity | undefined }
+    | { ok: true; pr?: CardPullRequestIdentity | undefined }
     | { ok: false; answer: SquawkActionAnswer }
   > {
     const initial = this.validateSetRequest(initialRun, request);
@@ -282,11 +280,19 @@ export class CardController {
       ? await initial.kindDef.extractPr(initial.payload, createCtx)
       : cardPullRequestFromRecord(initial.payload);
 
-    if (!initial.kindDef.checkCreate && !initial.kindDef.extractPr) {
-      return { ok: true, run: initialRun, validated: initial, pr };
-    }
-    const latest = this.context.store.getRun(initialRun.id);
-    const active = this.host.active.get(initialRun.id);
+    return { ok: true, pr };
+  }
+
+  private revalidateSetAfterPrepare(
+    runId: string,
+    request: SquawkActionSetRequest,
+    generation: string,
+    signal?: AbortSignal,
+  ):
+    | { ok: true; run: RunRecord; validated: Extract<ReturnType<CardController['validateSetRequest']>, { ok: true }> }
+    | { ok: false; answer: SquawkActionAnswer } {
+    const latest = this.context.store.getRun(runId);
+    const active = this.host.active.get(runId);
     const refusal = toolSessionRefusal(latest, active, active, generation, signal, this.context.disposed());
     if (refusal || !latest) {
       return { ok: false, answer: { ok: false, code: 'unavailable', message: `Action tool unavailable (${refusal ?? 'run_missing'}).` } };
@@ -296,7 +302,7 @@ export class CardController {
     }
     const revalidated = this.validateSetRequest(latest, request);
     if (!revalidated.ok) return revalidated;
-    return { ok: true, run: latest, validated: revalidated, pr };
+    return { ok: true, run: latest, validated: revalidated };
   }
 
   private async handleSet(
@@ -305,9 +311,13 @@ export class CardController {
     generation: string,
     signal?: AbortSignal,
   ): Promise<SquawkActionAnswer> {
-    const prepared = await this.prepareSetCard(initialRun, request, generation, signal);
+    const prepared = await this.prepareSetCard(initialRun, request);
     if (!prepared.ok) return prepared.answer;
-    const { run, validated, pr } = prepared;
+    // Revalidate synchronously after the final await so concurrent set calls cannot bypass dedupeKey or the 4-card cap.
+    const revalidated = this.revalidateSetAfterPrepare(initialRun.id, request, generation, signal);
+    if (!revalidated.ok) return revalidated.answer;
+    const { run, validated } = revalidated;
+    const { pr } = prepared;
     const { matched } = validated;
     const existingCards = run.cards ?? [];
     const baseCard = this.buildNextCard(run, request, { ...validated, pr }, new Date().toISOString());

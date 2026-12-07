@@ -182,11 +182,21 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     expect(store.getRun(fullRun.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
     expect(store.getRun(fullRun.id)?.agentInputs?.some((i) => i.id === cardAutoClearNoticeId(fullRun.id, fullCard.id))).toBe(true);
 
-    // Settling to done before retry clears deliveryPending silently without calling Continue
+    // Settling to done before retry survives store reopen via summary.hasPendingCardDelivery and clears silently without Continue
     store.updateRun(fullRun.id, { cards: [{ ...fullCard, phase: 'cleared', resolvedAt: MERGED_AT, resolvedBy: 'auto-clear', deliveryPending: 'notify' }] });
     setRunStatus(store, fullRun.id, RUN_STATUS.done);
-    await controller.reconcileAll();
+    store.persistence.flush();
+    store.close();
+    store = RunStore.open(dataDir, { keepLive: true });
+    expect(store.queries.listCardReconcileIds()).toContain(fullRun.id);
+    const reopenedController = new CardController(
+      { store, disposed: () => false } as never,
+      new RunMemory(),
+      { active: new Map(), deliverConversationInput: vi.fn(), continueRun: continueSpy as never },
+    );
+    await reopenedController.reconcileAll();
     expect(store.getRun(fullRun.id)?.cards?.[0]?.deliveryPending).toBeUndefined();
+    expect(store.queries.listCardReconcileIds()).not.toContain(fullRun.id);
     expect(continueSpy).not.toHaveBeenCalled();
   });
 

@@ -20,6 +20,7 @@ import { handoffRecordsSchema } from './handoff.ts';
 import {
   cardPullRequestIdentitySchema,
   cardUiDescriptorSchema,
+  hasPendingCardDelivery,
   isOpenCardPhase,
   supervisorCardSchema,
   supervisorCardSummarySchema,
@@ -714,7 +715,7 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   if (run.cards?.length) {
     const openCards = run.cards.filter((card) => isOpenCardPhase(card.phase)).map(toSupervisorCardSummary);
     if (openCards.length > 0) summary.openCards = openCards;
-    if (run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined)) {
+    if (hasPendingCardDelivery({ cards: run.cards })) {
       summary.hasPendingCardDelivery = true;
     }
   }

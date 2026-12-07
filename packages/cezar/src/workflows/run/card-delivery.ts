@@ -102,19 +102,17 @@ export function deliverCardOutcome(
   return deliverNoticeOutcome(deps, run, card);
 }
 
+function isRunActiveForNotice(run: RunRecord, statuses: ReadonlySet<RunRecord['status']>): boolean {
+  return statuses.has(run.status) && !run.stopping && !(run.delegation?.role === 'worker' && run.delegation.destroy);
+}
+
 function deliverAutoClearPendingNotice(
   deps: CardDeliveryDeps,
   run: RunRecord,
   card: SupervisorCard,
 ): { resumed: false; resumeRefusal?: undefined } {
   // Auto-clear notices apply only while the run is live (`running`/`waiting`); never continue settled tasks.
-  if (
-    card.resolvedBy !== 'auto-clear'
-    || card.notify !== 'while-open'
-    || !AUTO_CLEAR_LIVE_STATUSES.has(run.status)
-    || run.stopping
-    || (run.delegation?.role === 'worker' && run.delegation.destroy)
-  ) {
+  if (card.resolvedBy !== 'auto-clear' || card.notify !== 'while-open' || !isRunActiveForNotice(run, AUTO_CLEAR_LIVE_STATUSES)) {
     deps.clearDeliveryPending(run.id, card.id);
     return { resumed: false };
   }
@@ -171,7 +169,7 @@ function deliverNoticeOutcome(
   run: RunRecord,
   card: SupervisorCard,
 ): { resumed: false; resumeRefusal?: undefined } {
-  if (!LIVE_STATUSES.has(run.status) || run.stopping || (run.delegation?.role === 'worker' && run.delegation.destroy)) {
+  if (!isRunActiveForNotice(run, LIVE_STATUSES)) {
     deps.clearDeliveryPending(run.id, card.id);
     return { resumed: false };
   }
