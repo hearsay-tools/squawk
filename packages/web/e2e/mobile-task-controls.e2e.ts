@@ -102,7 +102,7 @@ describe('mobile Tasks controls', () => {
     expect(browser.waitForValue(`document.querySelectorAll('${drawer} [data-slot="quick-list"]').length`, (count: number) => count === 1)).toBe(1)
     // At 360px the list's header, with its count and controls, stays on screen.
     // Its parts are the title, the count and the group that holds the link to every task.
-    expect(browser.evaluate(`[...document.querySelectorAll('${drawer} [data-slot="quick-list-header"] > *')].map(part => {
+    expect(waitForSettledSample(browser, `[...document.querySelectorAll('${drawer} [data-slot="quick-list-header"] > *')].map(part => {
       const box = part.getBoundingClientRect()
       return box.width > 0 && box.left >= 0 && box.right <= innerWidth
     })`)).toEqual([true, true, true])
