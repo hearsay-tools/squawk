@@ -12,6 +12,7 @@
  */
 import type { Attention, RunStatus, WaitingOn, WebhookTrigger } from '@open-mercato/cezar-contract';
 import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import { hasBlockingOpenCard, openCardCountOf } from '@open-mercato/cezar-contract/cards';
 import { asksQuestion, resolveWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunExitId } from './run-exits.ts';
 import type { CommitSource } from './run-persistence.ts';
@@ -23,6 +24,8 @@ export interface AttentionSnapshot {
   waitingOnKind: WaitingOn['kind'] | undefined;
   webhookState: WebhookTrigger | undefined;
   asksQuestion: boolean;
+  openCardCount: number;
+  hasBlockingCard: boolean;
 }
 
 /** Why a `run.updated` fired beside the write itself: today's `CommitSource`, or `conflict` when
@@ -123,13 +126,22 @@ export function deriveAttentionSnapshot(run: Readonly<RunRecord>): AttentionSnap
   const attention = deriveAttention(run);
   const waitingOnKind = resolveWaitingOn(run)?.kind;
   const webhookState = deriveWebhookState(run);
-  return { attention, waitingOnKind, webhookState, asksQuestion: asksQuestion(run) };
+  return {
+    attention,
+    waitingOnKind,
+    webhookState,
+    asksQuestion: asksQuestion(run),
+    openCardCount: openCardCountOf(run),
+    hasBlockingCard: hasBlockingOpenCard(run),
+  };
 }
 
 function attentionSnapshotChanged(previous: AttentionSnapshot, current: AttentionSnapshot): boolean {
   return previous.attention.rung !== current.attention.rung
     || previous.webhookState !== current.webhookState
-    || previous.asksQuestion !== current.asksQuestion;
+    || previous.asksQuestion !== current.asksQuestion
+    || previous.openCardCount !== current.openCardCount
+    || previous.hasBlockingCard !== current.hasBlockingCard;
 }
 
 /**

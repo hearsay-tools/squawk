@@ -1,5 +1,6 @@
 import type { AttentionBucket, RunStatus } from '@open-mercato/cezar-contract';
 import { ATTENTION_RANK, deriveAttention } from '@open-mercato/cezar-contract/attention';
+import { hasBlockingOpenCard, type CardPresenceInput } from '@open-mercato/cezar-contract/cards';
 import type { TaskWaitFor } from '@open-mercato/cezar-contract/waits';
 import type { RunRecord } from '../../runs/store.ts';
 import { isTerminalStatus } from './task-execution-ended.ts';
@@ -15,7 +16,7 @@ import { isTerminalStatus } from './task-execution-ended.ts';
 
 export interface TaskWaitMatchInput {
   /** Target run record, or undefined when absent or unreadable. */
-  run: Pick<RunRecord, 'id' | 'status' | 'autoResumeAt' | 'hasPendingPermission' | 'delegation' | 'waits'> | undefined;
+  run: (Pick<RunRecord, 'id' | 'status' | 'autoResumeAt' | 'hasPendingPermission' | 'delegation' | 'waits'> & CardPresenceInput) | undefined;
   /** True when the row exists in storage but cannot be parsed (`store.isUnreadable(id)`). */
   unreadable: boolean;
   /** Whether the target's execution has ended (`isTaskExecutionEnded`). */
@@ -62,7 +63,7 @@ export function matchTaskWait(input: TaskWaitMatchInput, waitFor: readonly TaskW
   }
   const attention = deriveAttention(input.run);
   const settled = isTerminalStatus(input.run.status) && input.executionEnded;
-  const needsAttention = ATTENTION_RANK[attention.bucket] <= ATTENTION_RANK.waiting;
+  const needsAttention = ATTENTION_RANK[attention.bucket] <= ATTENTION_RANK.waiting || hasBlockingOpenCard(input.run);
   const wantsSettled = waitFor.includes('settled');
   const wantsAttention = waitFor.includes('attention');
   if (wantsSettled && settled) {

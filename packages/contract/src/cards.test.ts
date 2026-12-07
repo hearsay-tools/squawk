@@ -1,0 +1,127 @@
+// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+import { describe, expect, it } from 'vitest';
+import { deriveAttention, needsYou } from './attention.ts';
+import {
+  CARD_CLOSED_RETENTION_LIMIT,
+  CARD_OPEN_LIMIT,
+  cardFieldSchema,
+  hasCardArchiveBlocker,
+  hasOpenCard,
+  hasPendingCardDelivery,
+  pruneClosedCards,
+  toSupervisorCardSummary,
+  validateCardPolicy,
+  type SupervisorCard,
+} from './cards.ts';
+import { isRetentionCandidate, isSweepable } from './run-predicates.ts';
+import { runIndexEntrySchema, runSummarySchema, toRunSummary } from './runs.ts';
+import { makeRunRecord, RUN_STATUS } from './test-factories.testkit.ts';
+
+const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+const CARD_OPEN: SupervisorCard['phase'] = 'open';
+const makeCard = (n: number, extra: Partial<SupervisorCard> = {}): SupervisorCard => ({
+  id: UUID(n),
+  kind: 'manual',
+  authority: 'supervisor',
+  blocking: false,
+  notify: 'while-open',
+  phase: CARD_OPEN,
+  title: `Card ${n}`,
+  payload: {},
+  createdAt: '2026-12-06T10:00:00.000Z',
+  updatedAt: '2026-12-06T10:00:00.000Z',
+  createdByRunId: UUID(99),
+  ...extra,
+});
+
+describe('Supervisor Cards contract', () => {
+  it.each([
+    { blocking: true, notify: 'never' as const, ok: false },
+    { blocking: true, notify: 'always' as const, ok: false },
+    { blocking: true, notify: 'while-open' as const, ok: true },
+    { blocking: false, notify: 'never' as const, ok: true },
+    { blocking: false, notify: 'while-open' as const, ok: true },
+    { blocking: false, notify: 'always' as const, ok: true },
+  ])('validates policy matrix blocking=$blocking notify=$notify', ({ blocking, notify, ok }) => {
+    const res = validateCardPolicy({ blocking, notify });
+    expect(res.ok).toBe(ok);
+    if (!res.ok) expect(res.code).toBe('invalid_card_policy');
+  });
+
+  it('enforces per-kind policy bounds and declarative field union', () => {
+    expect(validateCardPolicy({ blocking: false, notify: 'never' }, { allowedNotify: ['while-open', 'always'] }).ok).toBe(false);
+    expect(validateCardPolicy({ blocking: true, notify: 'while-open' }, { allowBlocking: false }).ok).toBe(false);
+    for (const field of [
+      { id: 't', type: 'text', label: 'Note', multiline: true },
+      { id: 's', type: 'single_select', label: 'Pick', header: 'Short', options: [{ value: 'a', label: 'A' }] },
+      { id: 'm', type: 'multi_select', label: 'Many', options: [{ value: 'a', label: 'A' }], allowFreeText: true },
+      { id: 'g', type: 'toggle', label: 'Flag', defaultValue: true },
+      { id: 'd', type: 'display', label: 'PR', value: '#5037', href: 'https://github.com/hearsay-tools/squawk/pull/5037' },
+    ]) {
+      expect(cardFieldSchema.safeParse(field).success).toBe(true);
+    }
+    expect(cardFieldSchema.safeParse({ id: 'bad', type: 'single_select', label: 'Pick', header: 'TooLongHeader13', options: [{ value: 'a', label: 'A' }] }).success).toBe(false);
+    expect(CARD_OPEN_LIMIT).toBe(5);
+    expect(CARD_CLOSED_RETENTION_LIMIT).toBe(16);
+  });
+
+  it('projects zero extra keys without cards and preserves pre-cards summaries', () => {
+    const plain = makeRunRecord({ status: RUN_STATUS.done });
+    const summary = toRunSummary(plain);
+    expect('cards' in plain).toBe(false);
+    expect('openCards' in summary).toBe(false);
+    expect('hasPendingCardDelivery' in summary).toBe(false);
+    expect(runSummarySchema.safeParse(summary).success).toBe(true);
+
+    const open = makeCard(1, { payload: { url: 'https://github.com/hearsay-tools/squawk/pull/5037' } });
+    const pending = makeCard(2, { phase: 'submitted', deliveryPending: 'continue' });
+    const withCards = makeRunRecord({ status: RUN_STATUS.done, cards: [open, pending] });
+    const projected = toRunSummary(withCards);
+    expect(projected.openCards).toEqual([toSupervisorCardSummary(open)]);
+    expect(projected.openCards?.[0]?.pr).toEqual({ owner: 'hearsay-tools', repo: 'squawk', number: 5037 });
+    expect(projected.hasPendingCardDelivery).toBe(true);
+    expect(runIndexEntrySchema.parse({ projectId: 'p1', ...projected }).openCards).toHaveLength(1);
+  });
+
+  it('needsYou includes open cards while deriveAttention keeps real execution rung', () => {
+    const running = makeRunRecord({ status: RUN_STATUS.running, cards: [makeCard(1)] });
+    const done = makeRunRecord({ status: RUN_STATUS.done, cards: [makeCard(2)] });
+    expect(deriveAttention(running).rung).toBe('running');
+    expect(deriveAttention(done).rung).toBe('done');
+    expect(needsYou(running)).toBe(true);
+    expect(needsYou(done)).toBe(true);
+    expect(needsYou(toRunSummary(done))).toBe(true);
+    expect(needsYou({ ...done, archived: true })).toBe(false);
+    expect(hasOpenCard(toRunSummary(done))).toBe(true);
+    expect(hasPendingCardDelivery({ cards: [makeCard(3, { phase: 'submitted', deliveryPending: 'notify' })] })).toBe(true);
+  });
+
+  it('prunes closed cards past 16 while exempting open, pending-delivery, and referenced cards', () => {
+    const cards: SupervisorCard[] = [
+      makeCard(1, { phase: 'submitted', deliveryPending: 'notify' }),
+      makeCard(2, { phase: 'submitted' }),
+      ...Array.from({ length: 18 }, (_, i) => makeCard(i + 10, { phase: 'dismissed' })),
+      makeCard(99, { phase: CARD_OPEN }),
+    ];
+    const kept = pruneClosedCards(cards, new Set([UUID(2)]));
+    expect(kept.map((c) => c.id)).toContain(UUID(1));
+    expect(kept.map((c) => c.id)).toContain(UUID(2));
+    expect(kept.map((c) => c.id)).toContain(UUID(99));
+    expect(kept.filter((c) => c.phase === 'dismissed')).toHaveLength(CARD_CLOSED_RETENTION_LIMIT);
+    expect(kept.find((c) => c.id === UUID(10))).toBeUndefined();
+  });
+
+  it('blocks sweep and retention predicates whenever open cards or pending delivery exist', () => {
+    const openDone = makeRunRecord({ status: RUN_STATUS.done, cards: [makeCard(1)] });
+    const pendingDone = makeRunRecord({ status: RUN_STATUS.done, cards: [makeCard(2, { phase: 'submitted', deliveryPending: 'continue' })] });
+    const closedDone = makeRunRecord({ status: RUN_STATUS.done, cards: [makeCard(3, { phase: 'dismissed' })] });
+    for (const run of [openDone, toRunSummary(openDone), pendingDone, toRunSummary(pendingDone)]) {
+      expect(hasCardArchiveBlocker(run)).toBe(true);
+      expect(isSweepable(run)).toBe(false);
+      expect(isRetentionCandidate(run)).toBe(false);
+    }
+    expect(isSweepable(closedDone)).toBe(true);
+    expect(isRetentionCandidate(closedDone)).toBe(true);
+  });
+});

@@ -6,6 +6,7 @@
  * after the transcript facts it adopts archives into.
  */
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
+import { hasCardArchiveBlocker, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
@@ -13,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { archiveStoreFamily, type ArchiveFamilyState } from './archive-family.ts';
+import { guardedJsonSql } from './guarded-json-sql.ts';
 import { HistoryCompressor } from './history-compressor.ts';
 import { hasPlainHistory, historyPaths, restoreHistory } from './history-file.ts';
 import { snapshotRun } from './lifecycle.ts';
@@ -85,7 +87,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     for (const run of family) {
       const facts = this.state.transcriptFacts.factsFor(run.id).peek(run.id);
       if (!facts || !['done', 'review', 'failed', 'cancelled'].includes(run.status) || run.waits?.some(wait => wait.phase === 'open') ||
-        run.hasPendingPermission || facts.pendingAsk !== undefined)
+        run.hasPendingPermission || facts.pendingAsk !== undefined || hasCardArchiveBlocker(run))
         return 'Task or worker work still needs attention. Open the task or archive manually.';
       if (run.delegation?.role === 'invalid' || (run.delegation?.role === 'worker' && this.state.readWorkerExecution(run.id)?.phase !== 'complete'))
         return 'Worker execution has not settled. Open the worker or archive manually.';
@@ -210,6 +212,14 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       this.setArchiveBlocker(family[0]!.id, { message: 'PR associations cannot be resolved. Check task and worker PRs, or archive manually.' });
       return undefined;
     }
+    const unsettledCardMember = findUnsettledOpenCardMember(family, pullRequests);
+    if (unsettledCardMember) {
+      this.setArchiveBlocker(family[0]!.id, {
+        message: 'Task has an open action card whose pull request is not settled by this merge pass. Open it to respond, or archive manually.',
+        runId: unsettledCardMember.id,
+      });
+      return undefined;
+    }
     const fingerprint = archiveDigest(pullRequests);
     if (family[0]!.autoArchive?.fingerprint === fingerprint) return undefined;
     return { rootId: family[0]!.id, fingerprint, pullRequests, token: archiveDigest(family.map(({ archiveBlocker: _blocker, ...run }) => run)) };
@@ -224,6 +234,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     if (!current || current.token !== snapshot.token || current.fingerprint !== snapshot.fingerprint) return false;
     const merged = this.parseMergeObservations(observations, current.pullRequests);
     if (!merged) return false;
+    if (findUnsettledOpenCardMember(family, merged)) return false;
     const restoredAt = Math.max(0, ...family.map(run => run.manualUnarchivedAt ? Date.parse(run.manualUnarchivedAt) : 0));
     if (restoredAt && merged.every(pr => Date.parse(pr.mergedAt) <= restoredAt)) return false;
     const now = new Date().toISOString();
@@ -390,7 +401,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
     const picked: Array<readonly [Parameters<typeof isSweepable>[0] & { id: string }, ListOrder]> =
       [...this.state.held.values()].filter((run) => SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation))
         .map((run) => [run, this.state.listOrder(run)]);
-    for (const row of this.state.db()?.listWhere(SWEEPABLE_RUN_RULE.sql) ?? []) {
+    for (const row of this.state.db()?.listWhere(guardedJsonSql(SWEEPABLE_RUN_RULE.sql, 0)) ?? []) {
       if (this.state.held.has(row.id) || this.state.deleted.has(row.id)) continue;
       const summary = parseStoredSummary(row.summary);
       if (summary && SWEEPABLE_RUN_RULE.matches(summary, scope, automation)) picked.push([summary, row]);
@@ -406,6 +417,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       // or a prior cascade may already have archived this id.
       const run = this.state.record(candidate.id);
       if (!run || !SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation)) continue;
+      if (this.state.listWorkersOf(run.id).some((worker) => hasCardArchiveBlocker(worker))) continue;
       ids.push(run.id);
       if (run.pinned) pinnedIds.push(run.id);
       archived += this.applyArchivedCascade(run, true);
@@ -419,6 +431,16 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       this.compressor.enqueue(run.id);
     }
   }
+}
+
+function findUnsettledOpenCardMember(
+  family: readonly RunRecord[],
+  settledPullRequests: readonly ArchivePullRequestIdentity[],
+): RunRecord | undefined {
+  const settledKeys = new Set(settledPullRequests.map(pullRequestKey));
+  return family.find((member) =>
+    openCardsOf(member).some((card) => !card.pr || !settledKeys.has(pullRequestKey(card.pr))),
+  );
 }
 
 function storedPullRequestUrl(run: RunRecord, identity: ArchivePullRequestIdentity): string | undefined {

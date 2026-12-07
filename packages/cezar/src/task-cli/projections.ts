@@ -1,4 +1,5 @@
 import { deriveAttention, type AttentionBucket } from '@open-mercato/cezar-contract/attention';
+import { openCardsOf } from '@open-mercato/cezar-contract/cards';
 import type { ApiRun, RunStatus, RunSummary } from '@open-mercato/cezar-contract';
 import { askStatusFields, type AskContent } from '@open-mercato/cezar-contract/pending-ask';
 
@@ -47,11 +48,14 @@ export function attentionFields(run: Parameters<typeof deriveAttention>[0] & { a
 /** The pending ask names its fields `question` and `questionContext` here and in the task webhook
  *  (`askStatusFields`, hearsay-tools/cezarion#1808), so a field it gains reaches both. */
 export function projectStatus(run: ApiRun, url: string, pending?: AskContent) {
+  const openCards = openCardsOf(run);
   return defined({
     id: run.id,
     title: runTitle(run),
     status: run.status,
     ...attentionFields(run),
+    openCardCount: openCards.length > 0 ? openCards.length : undefined,
+    openCards: openCards.length > 0 ? openCards : undefined,
     currentStepId: run.currentStepId,
     ...askStatusFields(pending),
     branch: run.branch,
@@ -76,11 +80,14 @@ function listError(error: string | undefined): string | undefined {
 
 /** The record carries no `updatedAt`; the newest lifecycle stamp is the honest stand-in. */
 export function projectListRow(run: RunSummary | ApiRun) {
+  const openCards = openCardsOf(run);
   return defined({
     id: run.id,
     title: runTitle(run),
     status: run.status,
     ...attentionFields(run),
+    openCardCount: openCards.length > 0 ? openCards.length : undefined,
+    openCards: openCards.length > 0 ? openCards : undefined,
     // One next-action datum per status; details such as branch/diff/tokens stay on status.
     currentStepId: run.status === 'running' ? run.currentStepId : undefined,
     pullRequestUrl: SUCCESS_STATUSES.includes(run.status) ? run.pullRequestUrl : undefined,

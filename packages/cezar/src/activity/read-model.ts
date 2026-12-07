@@ -1,6 +1,7 @@
 import type { ActivityProject, ActivityRun, ActivitySnapshot, ActivityTool, ActivityWorker, ConversationMessage } from '@open-mercato/cezar-contract';
 import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@open-mercato/cezar-contract/activity';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
+import { hasOpenCard, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import type { RunRecord } from '../runs/store.ts';
@@ -134,7 +135,7 @@ function activeRoots(store: ActivityStore): { active: Set<string>; inReview: num
       if (isLiveStatus(summary.status)) parents.add(summary.delegation.parentRunId);
       continue;
     }
-    if (isLiveStatus(summary.status) || summary.status === 'review' || summary.status === 'failed') active.add(summary.id);
+    if (isLiveStatus(summary.status) || summary.status === 'review' || summary.status === 'failed' || hasOpenCard(summary)) active.add(summary.id);
     if (summary.status === 'review') inReview++;
   }
   for (const id of parents) active.add(id);
@@ -165,6 +166,7 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
   const activity = isLiveStatus(run.status) ? context.tools.read(run.id, context.now) : undefined;
   const wait = activityWait(run, ledger, context.ci);
   const error = firstLine(run.error, ACTIVITY_ERROR_MAX);
+  const openCards = openCardsOf(run);
   return {
     runId: run.id,
     title: run.titleSummary ?? run.title,
@@ -180,5 +182,6 @@ function activityRunBase(run: RunRecord, ledger: (id: string) => ConversationMes
     ...(activity?.tool === undefined ? {} : { tool: activity.tool }),
     rate: activity?.rate.length === ACTIVITY_RATE_SECONDS ? [...activity.rate] : Array.from({ length: ACTIVITY_RATE_SECONDS }, () => 0),
     ...(error === undefined ? {} : { error }),
+    ...(openCards.length > 0 ? { openCards } : {}),
   };
 }
