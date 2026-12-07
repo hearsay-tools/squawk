@@ -178,11 +178,15 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     browser.goto(`${mainOrigin}/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`)
     browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null`)
     writeFileSync(downFile, 'down', 'utf8')
-    browser.waitForFunction(`document.querySelector('[data-slot="host-offline-banner"]') !== null`)
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="rail-host-header"][data-host-id="remote-b"]')?.getAttribute('data-host-state') === 'unreachable'`,
-    )
-    expect(browser.text('[data-slot="rail-host-header"][data-host-id="remote-b"]')).toContain('Offline')
+    // The supervisor retries a dropped tunnel and shows `connecting` during each attempt, so the
+    // state, the label and the banner must be read in one snapshot (hearsay-tools/squawk#5051).
+    browser.waitForFunction(`(() => {
+      const header = document.querySelector('[data-slot="rail-host-header"][data-host-id="remote-b"]');
+      const banner = document.querySelector('[data-slot="host-offline-banner"]');
+      return header?.getAttribute('data-host-state') === 'unreachable'
+        && (header.textContent ?? '').includes('Offline')
+        && banner?.getAttribute('data-host-state') === 'unreachable';
+    })()`)
 
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', 'Ping while offline')
