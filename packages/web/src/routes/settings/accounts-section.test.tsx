@@ -322,7 +322,7 @@ describe('the global Agents section', () => {
       })
     })
 
-    it('hides Connect once the account IS signed in, but keeps Check again', async () => {
+    it('hides Connect once the account IS signed in, but keeps Recheck', async () => {
       serve({
         editable: true,
         profileCapableProviders: ['claude', 'codex'],
@@ -549,7 +549,7 @@ describe('the global Agents section', () => {
     expect(document.querySelector('[data-action="account-rename"]')).toBeNull()
     expect(document.querySelector('[data-action="account-remove"]')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull()
-    expect(within(rowFor('work') as HTMLElement).getByRole('button', { name: 'Check again' })).toBeTruthy()
+    expect(within(rowFor('work') as HTMLElement).getByRole('button', { name: 'Recheck' })).toBeTruthy()
   })
 
   it('allows full account management and shows the remote-settings warning when granted in hosted mode', async () => {
@@ -561,15 +561,17 @@ describe('the global Agents section', () => {
     expect(document.querySelector('[data-slot="accounts-hosted"]')).toBeNull()
     expect(document.querySelector('[data-action="accounts-add"]')).not.toBeNull()
     expect(rowFor('work')?.querySelector('[data-slot="account-path"]')?.textContent).toBe('~/.claude-work')
-    // One flat card: the first account's Check again sits beside Add account in the top row, next
-    // to the agent name and its CLI summary; a further account keeps its own Check again.
-    const head = rowFor('default')?.querySelector('[data-slot="agent-head"]')
+    // One flat card: the top row names the CLI and carries only Add account. Every account line,
+    // the discovered one included, carries its own actions with Recheck last, so the same button
+    // sits in the same place on every line.
+    const head = rowFor('default')?.closest('[data-slot="accounts-provider"]')?.querySelector('[data-slot="agent-head"]')
     expect(head?.querySelector('h3')?.textContent).toBe('Claude Code')
-    const headActions = head?.querySelector('[data-slot="account-actions"]')
-    expect([...(headActions?.querySelectorAll('button') ?? [])].map((b) => b.getAttribute('data-action'))).toEqual(['account-recheck', 'accounts-add'])
-    const actions = rowFor('work')?.querySelector('[data-slot="account-actions"]')
-    expect(actions?.querySelector('[data-action="account-recheck"]')).not.toBeNull()
-    expect(actions?.querySelector('[data-action="accounts-add"]')).toBeNull()
+    const headActions = head?.querySelector('[data-slot="accounts-actions"]')
+    expect([...(headActions?.querySelectorAll('button') ?? [])].map((b) => b.getAttribute('data-action'))).toEqual(['accounts-add'])
+    const actionOrder = (id: string) => [...(rowFor(id)?.querySelectorAll('[data-slot="account-actions"] button') ?? [])]
+      .map((b) => b.getAttribute('data-action'))
+    expect(actionOrder('default')).toEqual(['account-recheck'])
+    expect(actionOrder('work')).toEqual(['account-connect', 'account-rename', 'account-remove', 'account-recheck'])
     // No box inside the card: the install readout is inline text, not a bordered panel.
     expect(document.querySelector('.settings-readout')).toBeNull()
     const readout = rowFor('work')?.querySelector('.settings-account-readout')
@@ -585,7 +587,7 @@ describe('the global Agents section', () => {
     renderAccounts()
 
     const row = await waitForRow('default')
-    const head = row.querySelector('[data-slot="agent-head"]')!
+    const head = row.closest('[data-slot="accounts-provider"]')!.querySelector('[data-slot="agent-head"]')!
     // "Connected" in the top row read as "the account is ready" right above a folder that was not.
     await waitFor(() => expect(head.querySelector('[data-slot="agent-installed"]')?.textContent).toBe('CLI installed'))
     expect(head.querySelector('[data-slot="account-status"]')).toBeNull()
@@ -602,7 +604,7 @@ describe('the global Agents section', () => {
     expect(row.querySelector('[data-slot="account-folder-guidance"]')).not.toBeNull()
     // Signed in but no folder: Connect would only report "already connected", so none is offered.
     expect(row.querySelector('[data-action="account-connect"]')).toBeNull()
-    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toContain('Use Check again')
+    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toContain('Use Recheck')
   })
 
   it('shows a secondary outline Connect on an uninitialized account that is not connected', async () => {

@@ -113,7 +113,7 @@ it('keeps credential checks but hides terminal sign-in when the definition has n
   renderSettings({ runners: RUNNERS_RESPONSE.runners.map(row => row.id === 'codex' ? { ...row, terminalLogin: false } : row) })
   await within(card('codex')).findByText('Not connected')
   expect(within(card('codex')).queryByRole('button', { name: 'Connect' })).toBeNull()
-  expect(within(card('codex')).getByRole('button', { name: 'Check again' })).toBeTruthy()
+  expect(within(card('codex')).getByRole('button', { name: 'Recheck' })).toBeTruthy()
 })
 
 afterEach(() => {
@@ -175,7 +175,7 @@ describe('ProviderSettings', () => {
     expect(within(card('opencode')).getByRole('button', { name: 'Connect' })).toBeTruthy()
     expect(within(card('opencode')).getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(within(card('opencode')).getByText(new RegExp(`Squawk cannot validate.*task`, "i"))).toBeTruthy()
-    fireEvent.click(within(card('opencode')).getByRole('button', { name: 'Check again' }))
+    fireEvent.click(within(card('opencode')).getByRole('button', { name: 'Recheck' }))
     await within(card('opencode')).findByText('Not connected')
     expect(within(card('opencode')).getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
@@ -194,7 +194,7 @@ describe('ProviderSettings', () => {
 
     await within(card('codex')).findByText('Could not verify')
     expect(within(card('codex')).getByText(/verification failed/i)).toBeTruthy()
-    expect(within(card('codex')).getByRole('button', { name: 'Check again' })).toBeTruthy()
+    expect(within(card('codex')).getByRole('button', { name: 'Recheck' })).toBeTruthy()
     expect(within(card('codex')).queryByText('Not connected')).toBeNull()
     expect(within(card('codex')).queryByRole('button', { name: 'Connect' })).toBeNull()
   })
@@ -254,7 +254,7 @@ describe('ProviderSettings', () => {
     expect(writeText).toHaveBeenCalledWith('codex login --device-auth')
   })
 
-  it('removes a manual command once Check again verifies the provider is connected', async () => {
+  it('removes a manual command once Recheck verifies the provider is connected', async () => {
     serve({
       connectCode: 409,
       connect: { error: 'Run this command manually.', command: 'codex login --device-auth' },
@@ -271,7 +271,7 @@ describe('ProviderSettings', () => {
 
     const fallback = await screen.findByRole('region', { name: 'Codex manual sign-in' })
     expect(within(fallback).getByText('codex login --device-auth')).toBeTruthy()
-    fireEvent.click(within(card('codex')).getByRole('button', { name: 'Check again' }))
+    fireEvent.click(within(card('codex')).getByRole('button', { name: 'Recheck' }))
 
     await within(card('codex')).findByText('Connected')
     expect(screen.queryByRole('region', { name: 'Codex manual sign-in' })).toBeNull()
@@ -298,17 +298,17 @@ describe('ProviderSettings', () => {
     expect(screen.queryByText(secret)).toBeNull()
   })
 
-  it('Check again performs an explicit refreshed status request', async () => {
+  it('Recheck performs an explicit refreshed status request', async () => {
     serve()
     renderSettings()
 
-    fireEvent.click(await within(card('codex')).findByRole('button', { name: 'Check again' }))
+    fireEvent.click(await within(card('codex')).findByRole('button', { name: 'Recheck' }))
     await waitFor(() =>
       expect(requests.some((request) => request.url === '/api/v1/providers/status?refresh=1')).toBe(true),
     )
   })
 
-  it('surfaces a failed Check again without replacing the cached provider state', async () => {
+  it('surfaces a failed Recheck without replacing the cached provider state', async () => {
     serve({
       refreshStatus: { error: 'Provider refresh failed.' },
       refreshStatusCode: 500,
@@ -316,7 +316,7 @@ describe('ProviderSettings', () => {
     renderSettings()
 
     const codexCard = card('codex')
-    fireEvent.click(await within(codexCard).findByRole('button', { name: 'Check again' }))
+    fireEvent.click(await within(codexCard).findByRole('button', { name: 'Recheck' }))
     await waitFor(() =>
       expect(requests.some((request) => request.url === '/api/v1/providers/status?refresh=1')).toBe(true),
     )
