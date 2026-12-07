@@ -422,7 +422,19 @@ export function cardWaitEntry(turnId: string, cardIds: readonly string[]): CardW
   return { id: randomUUID(), kind: 'card', source: 'agent', via: 'squawk_action', registeredAt: new Date().toISOString(), phase: 'open', turnId, cardIds: [...cardIds] };
 }
 
-/** Format bundled outcomes of a resolved `kind: 'card'` barrier wait in submission order. */
+const CARD_BARRIER_RESULT_TEXT_MAX = 100_000;
+const CARD_BARRIER_TRUNCATED_SUFFIX = '\n… (truncated to fit agent input limit; full outcomes stored on run cards)';
+
+function formatBoundedOutcomeData(data: Record<string, unknown>, budget: number): string | undefined {
+  const serialized = JSON.stringify(data);
+  if (serialized.length <= budget) return serialized;
+  const note = '… (truncated; full outcomeData stored on card)';
+  if (budget <= note.length) return note.slice(0, Math.max(0, budget));
+  return `${serialized.slice(0, budget - note.length)}${note}`;
+}
+
+/** Format bundled outcomes of a resolved `kind: 'card'` barrier wait in submission order,
+ *  bounded to `agentInputSchema`'s 100,000-character limit while keeping stored outcomes intact. */
 export function formatCardBarrierResultText(wait: CardWaitEntry): string {
   const outcomes = wait.outcomes ?? [];
   if (outcomes.length === 0) {
@@ -431,16 +443,29 @@ export function formatCardBarrierResultText(wait: CardWaitEntry): string {
   const heading = outcomes.length === 1
     ? `Blocking supervisor card completed (barrier ${wait.id}):`
     : `All ${outcomes.length} blocking supervisor cards completed (barrier ${wait.id}), in submission order:`;
-  const lines = [heading];
-  for (const [index, entry] of outcomes.entries()) {
+  const summaryLines = outcomes.map((entry, index) => {
     const who = entry.resolvedBy === 'parent' ? 'supervisor' : entry.resolvedBy;
     const summary = entry.outcomeSummary?.trim() || `Submitted "${entry.title}"`;
-    lines.push(`${index + 1}. "${entry.title}" (${entry.kind}, id: ${entry.cardId}) submitted by ${who}: ${summary}`);
-    if (entry.outcomeData && Object.keys(entry.outcomeData).length > 0) {
-      lines.push(`   Outcome data: ${JSON.stringify(entry.outcomeData)}`);
+    return `${index + 1}. "${entry.title}" (${entry.kind}, id: ${entry.cardId}) submitted by ${who}: ${summary}`;
+  });
+  const dataEntries = outcomes.filter((entry) => entry.outcomeData && Object.keys(entry.outcomeData).length > 0);
+  const baseLength = heading.length + summaryLines.reduce((sum, line) => sum + 1 + line.length, 0);
+  const dataPrefixLen = '\n   Outcome data: '.length;
+  const perDataBudget = dataEntries.length > 0
+    ? Math.max(0, Math.floor((CARD_BARRIER_RESULT_TEXT_MAX - baseLength - dataEntries.length * dataPrefixLen) / dataEntries.length))
+    : 0;
+
+  const lines = [heading];
+  for (const [index, entry] of outcomes.entries()) {
+    lines.push(summaryLines[index]!);
+    if (entry.outcomeData && Object.keys(entry.outcomeData).length > 0 && perDataBudget > 0) {
+      const formatted = formatBoundedOutcomeData(entry.outcomeData, perDataBudget);
+      if (formatted) lines.push(`   Outcome data: ${formatted}`);
     }
   }
-  return lines.join('\n');
+  const text = lines.join('\n');
+  if (text.length <= CARD_BARRIER_RESULT_TEXT_MAX) return text;
+  return `${text.slice(0, CARD_BARRIER_RESULT_TEXT_MAX - CARD_BARRIER_TRUNCATED_SUFFIX.length)}${CARD_BARRIER_TRUNCATED_SUFFIX}`;
 }
 
 function humanAliasEntry(source: 'agent' | 'cezar', via: WaitVia, turnId: string, card: Pick<HumanWaitEntry, 'questions' | 'context'> | undefined): HumanWaitEntry {

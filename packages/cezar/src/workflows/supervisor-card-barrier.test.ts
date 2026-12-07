@@ -8,9 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
+import type { SessionOptions } from '../core/agent-runner.ts';
+import * as runners from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { withUsage } from '../server/runs-routes-helpers.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import { stateOf } from './run-states.ts';
@@ -37,12 +40,24 @@ sealTestRunners(claudeRunner);
  */
 
 let idleClock: ReturnType<typeof observationClock>;
+const callbacks = new Map<string, SessionOptions>();
 const CARD_OPEN = 'open' as const;
 
 function useBarrierFixture() {
   useWorkerWaitFixture({});
   beforeEach(() => {
+    callbacks.clear();
     idleClock = observationClock((delay) => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? ''));
+    const create = runners.createRunner;
+    vi.spyOn(runners, 'createRunner').mockImplementation(async (...args) => {
+      const runner = await create(...args);
+      const start = runner.startSession.bind(runner);
+      vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
+        if (spec.env?.CEZ_TASK_ID) callbacks.set(spec.env.CEZ_TASK_ID, options ?? {});
+        return start(spec, event, options);
+      });
+      return runner;
+    });
   });
   afterEach(() => {
     idleClock.restore();
@@ -123,12 +138,31 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
 
-    // 15m idle closes session while keeping waiting:card; Operator Continue refuses with pending blocking card
+    // 15m idle closes session while keeping waiting:card; bare Operator Continue and automated routed answers refuse
     await idleClock.advance(IDLE_TIMEOUT_MS);
     await until(() => !manager.isActive(run.id));
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
-    expect(manager.continueRun(run.id, { text: 'override' }, false)).toMatchObject({ ok: false, error: 'pending blocking card' });
+    expect(manager.continueRun(run.id, {}, false)).toMatchObject({ ok: false, error: 'pending blocking card' });
+    expect(manager.continueRun(run.id, { text: 'Routed parent reply', answerInputId: randomUUID() }, true)).toMatchObject({ ok: false, error: 'pending blocking card' });
     expect(manager.finish(run.id)).toBe(false);
+
+    // Explicit human message after idle close reopens the closed session while keeping the card barrier open
+    expect(manager.continueRun(run.id, { text: 'Use staging cluster while reviewing gates' }, false)).toMatchObject({ ok: true });
+    await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card' && manager.isActive(run.id));
+    expect(store.getRun(run.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run.id));
+
+    // Restart between accepting a human correction and opening-input delivery replays it while keeping the card barrier open
+    setRunStatus(store, run.id, RUN_STATUS.running);
+    store.updateRun(run.id, {
+      continuationMessage: { id: 'continue-human-crash', text: 'Replay after restart', createdAt: new Date().toISOString(), origin: 'human' },
+    });
+    await restart();
+    await until(() => store.getRun(run.id)?.continuationMessage === undefined && stateOf(store.getRun(run.id)!) === 'waiting:card');
+    expect(store.getRun(run.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run.id));
 
     // Restart keeps waiting:card parked with open barrier wait
     await restart();
@@ -139,6 +173,28 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(manager.isActive(run.id)).toBe(false);
     await manager.submitCard(run.id, c2.id, { note: 'Second done' }, OPERATOR_ACTOR);
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
+
+    // Spontaneous runner activity while parked in waiting:card resumes to running, cancels timers, and preserves the card barrier
+    const third = await heldParent();
+    const run3 = third.run;
+    setBlockingCard(run3.id, 'Async work gate');
+    const timer = await manager.squawkToolHandlers(run3.id, toolGenerationOf(run3.id)).registerWait(
+      { kind: WAIT_KIND.timer, seconds: 120, note: 'poll' },
+      WAIT_VIA.squawk_wait,
+      new AbortController().signal,
+    );
+    if (!timer.answer.ok) throw new Error(timer.answer.message);
+    const timerWaitId = timer.answer.wait_id;
+    third.release();
+    await until(() => stateOf(store.getRun(run3.id)!) === 'waiting:card');
+    callbacks.get(run3.id)?.onUiEvent?.({ type: 'turn.started', turnId: 'runner-async-turn' });
+    expect(store.getRun(run3.id)?.status).toBe(RUN_STATUS.running);
+    expect(store.getRun(run3.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
+    expect(store.getRun(run3.id)?.waits?.some((w) => w.id === timerWaitId)).toBe(false);
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    expect(manager.isActive(run3.id)).toBe(true);
+    manager.cancel(run3.id);
+    await until(() => store.getRun(run3.id)?.status === RUN_STATUS.cancelled);
 
     // Coexistence with squawk_ask + Stop clearing open blocking cards while keeping non-blocking cards
     const second = await heldParent();

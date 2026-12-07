@@ -214,11 +214,12 @@ export class WakeAdmission {
     return true;
   }
 
-  /** Parked with `workers` or `peers` as its top wait (hearsay-tools/cezarion#1235, hearsay-tools/cezarion#1995): the
-   *  park holds no slot, so runner activity resumes it as it resumes a monitoring park. */
+  /** Parked with `workers`, `peers`, or `card` as its top wait (hearsay-tools/cezarion#1235,
+   *  hearsay-tools/cezarion#1995, hearsay-tools/squawk#5039): the park holds no slot, so
+   *  spontaneous runner activity resumes it as it resumes a monitoring park while keeping the wait. */
   parkedOnWorkers(runId: string): boolean {
     const run = this.context.store.getRun(runId);
-    return run?.status === 'waiting' && ['workers', 'peers'].includes(computeWaitingOn(run)?.kind ?? '');
+    return run?.status === 'waiting' && ['workers', 'peers', 'card'].includes(computeWaitingOn(run)?.kind ?? '');
   }
 
   /** Leave the monitoring pool. Only a turn end or a terminal path does; a member's slot

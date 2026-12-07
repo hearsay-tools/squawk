@@ -334,7 +334,17 @@ export class ContinuationChecks {
   }
 
   private blockingCardRefusal(run: RunRecord): ContinuationRefusal | undefined {
-    if (hasBlockingOpenCard(run) && !this.opts.waitWake) return { ok: false, error: 'pending blocking card' };
+    if (!hasBlockingOpenCard(run) || this.opts.waitWake) return undefined;
+    // Bare Operator Continue, automated supervisor routed answers (`answerInputId`), and
+    // worker/conversation resumes stay refused while blocking cards are open; explicit human
+    // messages or operator question answers may reopen a closed session without cancelling the
+    // open `kind: 'card'` barrier wait.
+    if (this.opts.answerInputId) return { ok: false, error: 'pending blocking card' };
+    const answers = this.defer ? [run.continuationMessage, ...(run.queuedMessages ?? [])] : [this.opts];
+    const hasHumanInput = !this.conversation
+      && (!this.defer || run.continuationMessage?.origin === 'human')
+      && answers.some(answer => answer?.text?.trim() || answer?.images?.length);
+    if (!hasHumanInput) return { ok: false, error: 'pending blocking card' };
   }
 
   private waitingProcessRefusal(run: RunRecord): ContinuationRefusal | undefined {

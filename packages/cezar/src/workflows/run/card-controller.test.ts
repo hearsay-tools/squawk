@@ -556,5 +556,21 @@ describe('CardController, registry, and durability', () => {
     const resolvedWait = store.getRun(run.id)?.waits?.find((w) => w.kind === WAIT_KIND.card);
     expect(resolvedWait?.phase).toBe('resolved');
     expect(resolvedWait?.kind === WAIT_KIND.card ? resolvedWait.outcomes : []).toHaveLength(6);
+
+    // Aggregate barrier text stays within agentInputSchema's 100,000-character bound while retaining stored outcomes
+    if (resolvedWait?.kind !== WAIT_KIND.card) throw new Error('expected card wait');
+    const huge = 'x'.repeat(60_000);
+    const oversized = {
+      ...resolvedWait,
+      outcomes: [
+        { ...resolvedWait.outcomes![0]!, title: 'Big A', outcomeData: { blob: huge } },
+        { ...resolvedWait.outcomes![1]!, title: 'Big B', outcomeData: { blob: huge } },
+      ],
+    };
+    const bounded = formatCardBarrierResultText(oversized);
+    expect(bounded.length).toBeLessThanOrEqual(100_000);
+    expect(bounded).toContain('Big A');
+    expect(bounded).toContain('Big B');
+    expect(oversized.outcomes[0]!.outcomeData).toEqual({ blob: huge });
   });
 });
