@@ -193,7 +193,7 @@
    * release the transcript reserve and secondary ask/status labels so answer textareas and submit
    * buttons remain visible without clipping. */
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='paused-hint'],
-  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'] > span:first-child,
+  [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-header'] > :first-child > span:first-of-type,
   [data-route='task-thread'][data-compact-viewport='true'] [data-slot='ask-hint'] {
     display: none;
   }
@@ -289,7 +289,7 @@
 /* Expanded activity cards, source3A–3D: one surface with 10/12px insets. */
 [data-route='task-thread'] [data-slot='tool-card'] { border-radius: 7px; background: var(--task-brand-bg); }
 [data-route='task-thread'] [data-slot='tool-card'] > button { padding-block: calc(var(--spacing) * 2.5); padding-inline: calc(var(--spacing) * 3); }
-[data-route='task-thread'] [data-slot='tool-card'] > [data-slot='collapsible-content'] > div { background: transparent; border-block-start: 0; }
+[data-route='task-thread'] [data-slot='tool-card'] > [data-slot='disclosure-content'] > div { background: transparent; border-block-start: 0; }
 [data-route='task-thread'] [data-slot='tool-output'] pre,
 [data-route='task-thread'] [data-slot='tool-error'] { padding-block: calc(var(--spacing) * 2) calc(var(--spacing) * 2.5); padding-inline: calc(var(--spacing) * 3); }
 [data-route='task-thread'] [data-slot='tool-output-fade'] { --tw-gradient-to: var(--task-brand-bg); }
