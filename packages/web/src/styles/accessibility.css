@@ -22,14 +22,23 @@
 :is([data-slot='picker-search'], [data-slot='command-input-wrapper']) > input:focus-visible {
   outline: 2px solid transparent;
 }
+/* An agent message row is one control: the fold button's target covers the whole row, so the
+ * row carries the frame, inside the card that clips it. */
+[data-slot='conversation-row']:has(> [data-slot='conversation-body-toggle']:focus-visible) {
+  outline: 2px solid var(--link-foreground);
+  outline-offset: -2px;
+}
+[data-slot='conversation-row'] > [data-slot='conversation-body-toggle']:focus-visible { outline: 2px solid transparent; }
 @media (forced-colors: active) {
   :where(button, a, input, select, textarea, summary, [tabindex], [role='button']):focus-visible,
   [data-slot='code-editor']:has(textarea:focus-visible),
   [data-slot='composer-editor']:has(> textarea:focus-visible),
+  [data-slot='conversation-row']:has(> [data-slot='conversation-body-toggle']:focus-visible),
   :is([data-slot='picker-search'], [data-slot='command-input-wrapper']):has(> input:focus-visible) { outline-color: Highlight; }
   /* Forced colors repaints transparent outlines. The shell owns visible focus. */
   [data-slot='composer-editor'] > textarea:focus-visible,
   [data-slot='code-editor'] textarea:focus-visible,
+  [data-slot='conversation-row'] > [data-slot='conversation-body-toggle']:focus-visible,
   :is([data-slot='picker-search'], [data-slot='command-input-wrapper']) > input:focus-visible { outline-width: 0; }
 }
 :where(button, [role='button'], a[data-button-size]):not(:disabled):not([aria-disabled='true']):active {

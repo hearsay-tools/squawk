@@ -954,6 +954,9 @@ describe('UserBubble attachments', () => {
   })
 })
 
+const conversationCards = () => [...document.querySelectorAll<HTMLElement>('[data-slot="worker-conversation-card"]')]
+const conversationSlot = (root: Element, slot: string) => root.querySelector<HTMLElement>(`[data-slot="conversation-${slot}"]`)
+const foldToggle = (card: Element) => conversationSlot(card, 'body-toggle')!
 
 describe('parent/worker conversation transcript', () => {
   const parent = '11111111-1111-4111-8111-111111111111'
@@ -962,54 +965,80 @@ describe('parent/worker conversation transcript', () => {
   const message = (kind: string) => ({ id: kind === 'request' ? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', senderRunId: parent, recipientRunId: worker,
     kind, text: body, createdAt: '2026-09-08T12:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' })
 
-  it.each(['request', 'reply'])('starts a standalone %s body collapsed with its summary visible', kind => {
+  it.each([
+    ['request', 'Request to Worker', 'Pending'],
+    ['reply', 'Reply to Worker', undefined],
+  ])('starts a standalone %s folded to one row with its summary visible', (kind, heading, outcome) => {
     const entries = reduceThread(asRunEvents([{ type: 'conversation-message', message: message(kind), delivery: 'delivered' }]))
       .turns.flatMap(turn => turn.items).filter(entry => entry.kind === 'conversation')
     render(<MemoryRouter><WorkerConversationGroup block={groupWorkerConversation(entries)} runId={parent}
       taskTitles={{ [worker]: 'Worker' }} /></MemoryRouter>)
-    expect(screen.queryByText('Complete message')).toBeNull()
-    expect(screen.getByRole('link', { name: 'SENT to Worker' })).toBeTruthy()
-    expect(screen.getByText(kind === 'request' ? 'Request' : 'Reply')).toBeTruthy()
-    expect(screen.getByText('Delivered')).toBeTruthy()
-    expect(document.querySelector('time')?.getAttribute('datetime')).toBe(message(kind).createdAt)
-    const toggle = screen.getByRole('button', { name: 'Show message' })
+    const card = conversationCards()[0]!
+    const toggle = screen.getByRole('button', { name: heading })
+    expect(toggle).toBe(foldToggle(card))
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(conversationSlot(card, 'text')).toBeNull()
+    expect(conversationSlot(card, 'body')?.textContent).toBe('')
+    expect(within(conversationSlot(card, 'first-line')!).getByText('Complete message')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Worker' })).toBeTruthy()
+    // A plain delivery is not news on the folded row: only a request's outcome shows there.
+    expect(conversationSlot(card, 'outcome')?.textContent).toBe(outcome)
+    expect([...card.querySelectorAll('time')].map(time => time.getAttribute('datetime'))).toEqual([message(kind).createdAt])
     fireEvent.click(toggle)
-    expect(screen.getByRole('button', { name: 'Hide message' }).getAttribute('aria-expanded')).toBe('true')
-    expect(document.getElementById(toggle.getAttribute('aria-controls')!)?.textContent).toContain('Complete message')
-    expect(screen.getByText('Complete message')).toBeTruthy()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBe(conversationSlot(card, 'body'))
+    expect(within(conversationSlot(card, 'text')!).getByText('Complete message')).toBeTruthy()
+    expect(conversationSlot(card, 'history')?.textContent).toMatch(/^Sent \d\d:\d\d · delivered/)
     fireEvent.click(screen.getByRole('button', { name: 'Reference' }))
     expect(screen.getByRole('alertdialog').textContent).toContain('https://example.com')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(document.querySelector('pre')?.textContent).toContain('last line of code')
-    fireEvent.click(screen.getByRole('button', { name: 'Hide message' }))
-    expect(screen.queryByText('Complete message')).toBeNull()
+    expect(conversationSlot(card, 'text')?.querySelector('pre')?.textContent).toContain('last line of code')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(conversationSlot(card, 'text')).toBeNull()
+    expect(conversationSlot(card, 'body')?.textContent).toBe('')
   })
 
-  it('toggles each body and its metadata independently', () => {
+  it('unfolds each message and its technical details without touching the other message', () => {
     const entries = reduceThread(asRunEvents(['request', 'reply'].map(kind =>
       ({ type: 'conversation-message', message: message(kind), delivery: 'delivered' }))))
       .turns.flatMap(turn => turn.items)
     render(<MemoryRouter><SessionTranscript runId={parent} viewId="main"
       sections={[{ id: 'turn', entries }]} mode="document" /></MemoryRouter>)
-    const [request, reply] = [...document.querySelectorAll<HTMLElement>('[data-slot="worker-conversation-card"]')]
-    fireEvent.click(within(request!).getByRole('button', { name: 'Show message' }))
-    expect(within(request!).getByText('Complete message')).toBeTruthy()
-    expect(within(reply!).queryByText('Complete message')).toBeNull()
-    fireEvent.click(within(reply!).getByRole('button', { name: 'Details' }))
+    const [request, reply] = conversationCards()
+    fireEvent.click(foldToggle(request!))
+    expect(within(conversationSlot(request!, 'text')!).getByText('Complete message')).toBeTruthy()
+    expect(conversationSlot(reply!, 'text')).toBeNull()
+    fireEvent.click(foldToggle(reply!))
+    expect(within(reply!).queryByText('Message:', { exact: false })).toBeNull()
+    fireEvent.click(within(reply!).getByRole('button', { name: 'Technical details' }))
     expect(within(reply!).getByText('Message:', { exact: false })).toBeTruthy()
-    expect(within(reply!).queryByText('Complete message')).toBeNull()
-    fireEvent.click(within(request!).getByRole('button', { name: 'Hide message' }))
+    expect(within(request!).queryByText('Message:', { exact: false })).toBeNull()
+    fireEvent.click(foldToggle(request!))
+    expect(conversationSlot(request!, 'text')).toBeNull()
+    expect(within(conversationSlot(reply!, 'text')!).getByText('Complete message')).toBeTruthy()
     expect(within(reply!).getByText('Message:', { exact: false })).toBeTruthy()
   })
 
-  it.each(['progress', 'follow-up'])('keeps %s bodies visible by default', kind => {
+  it.each([
+    ['progress', 'Progress to Task'],
+    ['follow-up', 'Follow-up to Task'],
+  ])('starts a %s folded to its first line and unfolds to the full text', (kind, heading) => {
     const entries = reduceThread(asRunEvents([{ type: 'conversation-message', message: message(kind), delivery: 'delivered' }]))
       .turns.flatMap(turn => turn.items)
     render(<MemoryRouter><SessionTranscript runId={parent} viewId="main"
       sections={[{ id: 'turn', entries }]} mode="document" /></MemoryRouter>)
-    expect(screen.getByText('Complete message')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Show message' })).toBeNull()
+    const card = conversationCards()[0]!
+    const toggle = screen.getByRole('button', { name: heading })
+    expect(toggle).toBe(foldToggle(card))
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(within(conversationSlot(card, 'first-line')!).getByText('Complete message')).toBeTruthy()
+    expect(conversationSlot(card, 'text')).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const text = conversationSlot(card, 'text')!
+    expect(within(text).getByText('Complete message')).toBeTruthy()
+    expect(text.querySelector('pre')?.textContent).toContain('last line of code')
   })
 
   it('deduplicates replay, links both participants and preserves a human ask', () => {
@@ -1024,16 +1053,19 @@ describe('parent/worker conversation transcript', () => {
     expect(entries.filter(entry => entry.kind === 'note')).toHaveLength(0);
     expect(entries.find(entry => entry.kind === 'ask')).toMatchObject({ resolved: false });
     render(<MemoryRouter initialEntries={['/p/acme/tasks/current']}><SessionTranscript runId={senderRunId} viewId="main" sections={[{ id: 'conversation', entries }]} mode="document" taskTitles={{ [senderRunId]: 'Parent', [recipientRunId]: 'Alpha' }} /></MemoryRouter>);
-    expect(screen.getByRole('link', { name: 'SENT to Alpha' }).getAttribute('href')).toBe(`/p/acme/tasks/${recipientRunId}`);
-    expect(screen.queryByText(/Please inspect the parser/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show message' }));
-    expect(screen.getByText(/Please inspect the parser/)).toBeTruthy();
+    const card = conversationCards()[0]!;
+    expect(screen.getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe(`/p/acme/tasks/${recipientRunId}`);
+    expect(conversationSlot(card, 'text')).toBeNull();
+    expect(conversationSlot(card, 'first-line')?.textContent).toContain('Please inspect the parser');
+    const toggle = screen.getByRole('button', { name: 'Request to Alpha' });
+    expect(toggle).toBe(foldToggle(card));
+    fireEvent.click(toggle);
+    expect(conversationSlot(card, 'text')?.textContent).toContain('Please inspect the parser');
     expect(screen.getByText('Replied')).toBeTruthy();
-    expect(screen.getByText('Request')).toBeTruthy();
     expect(screen.queryByText(/Request outcome:/)).toBeNull();
     expect(document.body.textContent).not.toContain(senderRunId);
     expect(document.body.textContent).not.toContain(recipientRunId);
-    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Technical details' }));
     expect(screen.getByText(id, { exact: false })).toBeTruthy();
     expect(within(document.querySelector<HTMLElement>('[data-slot="conversation-details"]')!).getByText('Queued', { exact: true })).toBeTruthy();
   });
@@ -1064,13 +1096,19 @@ describe('parent/worker conversation transcript', () => {
         </main>
       </MemoryRouter>,
     )
-    expect(document.querySelectorAll('[data-slot="worker-conversation-card"]')).toHaveLength(2)
-    expect(screen.getByRole('link', { name: 'SENT to Alpha' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Alpha — Replied' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'SENT to Bravo' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Bravo — Pending' })).toBeTruthy()
-    for (const toggle of screen.getAllByRole('button', { name: 'Show message' })) fireEvent.click(toggle)
-    expect(screen.getByText('Got it — Alpha pong')).toBeTruthy()
+    expect(conversationCards()).toHaveLength(2)
+    const [sent, received] = conversationCards()
+    // Folded, the batch names its recipients by count and sums their outcomes; the reply names its sender.
+    expect(screen.getByRole('button', { name: 'Request to 2 workers' })).toBe(foldToggle(sent!))
+    expect(within(sent!).queryByRole('link')).toBeNull()
+    expect(conversationSlot(sent!, 'outcome')?.textContent).toBe('1 of 2 replied')
+    expect(screen.getByRole('button', { name: 'Reply from Alpha' })).toBe(foldToggle(received!))
+    expect(within(received!).getByRole('link', { name: 'Alpha' })).toBeTruthy()
+    for (const card of conversationCards()) fireEvent.click(foldToggle(card))
+    const recipients = within(conversationSlot(sent!, 'recipients')!)
+    expect(conversationSlot(recipients.getByRole('link', { name: 'Alpha' }).closest('li')!, 'outcome')?.textContent).toBe('Replied')
+    expect(conversationSlot(recipients.getByRole('link', { name: 'Bravo' }).closest('li')!, 'outcome')?.textContent).toBe('Pending')
+    expect(conversationSlot(received!, 'text')?.textContent).toContain('Got it — Alpha pong')
     expect(document.querySelector('[data-direction="inbound"]')?.textContent).toContain('Got it — Alpha pong')
     expect(document.querySelector('[data-direction="outbound"]')?.textContent).not.toContain('Got it — Alpha pong')
     expect(screen.getByRole('button', { name: 'View request to Alpha' })).toBeTruthy()
@@ -1086,7 +1124,7 @@ describe('parent/worker conversation transcript', () => {
     expect(document.activeElement).toBe(rows[2])
   })
 
-  it('shows each batched request time beside its recipient and identifies the first send in the corner', () => {
+  it('shows the first send time on the folded row and each batched request time beside its recipient when unfolded', () => {
     const parent = '11111111-1111-4111-8111-111111111111'
     const alpha = '22222222-2222-4222-8222-222222222222'
     const bravo = '55555555-5555-4555-8555-555555555555'
@@ -1102,10 +1140,13 @@ describe('parent/worker conversation transcript', () => {
     render(<MemoryRouter><SessionTranscript runId={parent} viewId="main" sections={[{ id: 'turn', entries }]}
       mode="document" taskTitles={{ [alpha]: 'Alpha', [bravo]: 'Bravo' }} /></MemoryRouter>)
 
-    expect(document.querySelectorAll('[data-slot="worker-conversation-card"]')).toHaveLength(1)
-    expect(screen.getByText(/First sent/).querySelector('time')?.getAttribute('datetime')).toBe(first.createdAt)
-    expect(screen.getByRole('link', { name: 'Alpha — Pending' }).closest('li')?.querySelector('time')?.getAttribute('datetime')).toBe(first.createdAt)
-    expect(screen.getByRole('link', { name: 'Bravo — Pending' }).closest('li')?.querySelector('time')?.getAttribute('datetime')).toBe(second.createdAt)
+    expect(conversationCards()).toHaveLength(1)
+    const card = conversationCards()[0]!
+    expect([...card.querySelectorAll('time')].map(time => time.getAttribute('datetime'))).toEqual([first.createdAt])
+    fireEvent.click(foldToggle(card))
+    const recipients = within(conversationSlot(card, 'recipients')!)
+    expect(recipients.getByRole('link', { name: 'Alpha' }).closest('li')?.querySelector('time')?.getAttribute('datetime')).toBe(first.createdAt)
+    expect(recipients.getByRole('link', { name: 'Bravo' }).closest('li')?.querySelector('time')?.getAttribute('datetime')).toBe(second.createdAt)
   })
 
   it.each(['timed-out', 'cancelled'])('links a late reply without rewriting a %s outcome', (status) => {
@@ -1123,9 +1164,12 @@ describe('parent/worker conversation transcript', () => {
     ])).turns.flatMap(turn => turn.items)
     render(<MemoryRouter><SessionTranscript runId={parent} viewId="main" sections={[{ id: 'turn', entries }]}
       mode="document" taskTitles={{ [alpha]: 'Alpha' }} /></MemoryRouter>)
-    expect(screen.getByRole('button', { name: 'View reply from Alpha' })).toBeTruthy()
+    const requestCard = conversationCards()[0]!
+    fireEvent.click(foldToggle(requestCard))
+    expect(within(requestCard).getByRole('button', { name: 'View reply from Alpha' })).toBeTruthy()
     expect(screen.getByText(status === 'timed-out' ? 'Timed out' : 'Cancelled')).toBeTruthy()
     expect(screen.queryByText('Replied')).toBeNull()
+    expect(conversationSlot(requestCard, 'history')?.textContent).not.toContain('replied')
   })
 
   it('does not offer a broken request link when only the reply is loaded', () => {
@@ -1139,11 +1183,13 @@ describe('parent/worker conversation transcript', () => {
     ])).turns.flatMap(turn => turn.items)
     render(<MemoryRouter><SessionTranscript runId="11111111-1111-4111-8111-111111111111" viewId="main"
       sections={[{ id: 'tail', entries }]} mode="document" /></MemoryRouter>)
-    expect(screen.getByText('Linked request is outside loaded history.')).toBeTruthy()
+    const card = conversationCards()[0]!
+    expect(conversationSlot(card, 'text')).toBeNull()
+    expect(conversationSlot(card, 'connector')).toBeNull()
+    fireEvent.click(foldToggle(card))
+    expect(screen.getByText('Linked request is outside loaded history.')).toBe(conversationSlot(card, 'connector'))
     expect(screen.queryByRole('button', { name: /View request/ })).toBeNull()
-    expect(screen.queryByText('Delayed response')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show message' }))
-    expect(screen.getByText('Delayed response')).toBeTruthy()
+    expect(conversationSlot(card, 'text')?.textContent).toContain('Delayed response')
   })
 
   // A recipient under review or already destroyed never receives the request, so the card
@@ -1202,26 +1248,41 @@ describe('conversation card delivery guidance', () => {
     render(<MemoryRouter><SessionTranscript runId={parent} viewId="main"
       sections={[{ id: 'turn', entries }]} mode="document"
       recipientBackends={backend ? { [recipient]: backend } : undefined} /></MemoryRouter>)
-    return document.querySelector('[data-slot="worker-conversation-card"]')!
+    return conversationCards()[0]!
+  }
+
+  // The folded row says only "Queued"; the guidance is part of the unfolded message.
+  function unfoldQueued(card: HTMLElement) {
+    expect(conversationSlot(card, 'outcome')?.textContent).toBe('Queued')
+    expect(conversationSlot(card, 'delivery-explanation')).toBeNull()
+    fireEvent.click(foldToggle(card))
   }
 
   it('says a queued message can reach a steering runner during its current turn', () => {
     const card = renderDelivery('queued', 'codex')
-    expect(card.querySelector('[data-slot="conversation-delivery-explanation"]')?.textContent).toMatch(/during (its|the) current turn/)
+    unfoldQueued(card)
+    expect(conversationSlot(card, 'delivery-explanation')?.textContent).toMatch(/during (its|the) current turn/)
     expect(card.textContent).not.toMatch(/wait.*turn.*end|next safe turn/i)
   })
 
   it('does not claim a turn boundary when the recipient backend is unknown', () => {
     const card = renderDelivery('queued')
-    expect(card.querySelector('[data-slot="conversation-delivery-explanation"]')?.textContent).toMatch(/Queued for delivery/)
+    unfoldQueued(card)
+    expect(conversationSlot(card, 'delivery-explanation')?.textContent).toMatch(/Queued for delivery/)
     expect(card.textContent).not.toMatch(/turn.*end|next safe turn/i)
   })
 
-  it.each(['delivered', 'consumed'] as const)('keeps the %s receipt without queued guidance', delivery => {
+  it.each([
+    ['delivered', / · delivered$/, 'Delivered'],
+    ['consumed', / · delivered · read$/, 'Read'],
+  ] as const)('keeps the %s receipt without queued guidance', (delivery, history, label) => {
     const card = renderDelivery(delivery, 'codex')
-    expect(card.querySelector('[data-slot="conversation-delivery-explanation"]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Details/ }))
-    expect(card.textContent).toContain(delivery === 'consumed' ? 'Read' : 'Delivered')
+    expect(conversationSlot(card, 'outcome')).toBeNull()
+    fireEvent.click(foldToggle(card))
+    expect(conversationSlot(card, 'delivery-explanation')).toBeNull()
+    expect(conversationSlot(card, 'history')?.textContent).toMatch(history)
+    fireEvent.click(within(card).getByRole('button', { name: 'Technical details' }))
+    expect(within(conversationSlot(card, 'details')!).getByText(label, { exact: true })).toBeTruthy()
   })
 })
 

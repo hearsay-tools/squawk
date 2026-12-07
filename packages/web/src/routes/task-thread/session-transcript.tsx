@@ -303,6 +303,11 @@ function sectionStamp(section: TranscriptSection): string | undefined {
  * into a neighbour: both render modes measure rows, and a stamp injected into an existing row
  * would change its height between virtua's measure and its paint.
  */
+/** An agent message row. Two in a row sit close together (hearsay-tools/squawk#5093). */
+function isMessageRow(row: TranscriptRowModel | undefined): boolean {
+  return row?.content.kind === 'block' && row.content.block.kind === 'worker-conversation'
+}
+
 export function buildTranscriptRows(
   sections: readonly TranscriptSection[],
   _runId: string,
@@ -398,9 +403,10 @@ export function SessionTranscript({
   }, [rowModels, controls.jumpToRow])
   const rows = useMemo<ThreadRow[]>(
     () =>
-      rowModels.map((row) => ({
+      rowModels.map((row, index) => ({
         key: row.key,
         node: renderRowContent(row, messageActions?.[row.key], renderAsk, renderPermission, runId, taskTitles, recipientBackends),
+        tight: isMessageRow(row) && isMessageRow(rowModels[index + 1]),
       })),
     [messageActions, renderAsk, renderPermission, rowModels, runId, taskTitles, recipientBackends],
   )

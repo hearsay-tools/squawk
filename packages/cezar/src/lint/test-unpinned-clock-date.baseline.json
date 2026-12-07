@@ -356,7 +356,6 @@
     "packages/web/src/routes/task-thread/active-provider.test.ts": 2,
     "packages/web/src/routes/task-thread/ask-answer.test.ts": 1,
     "packages/web/src/routes/task-thread/ask-card.test.tsx": 1,
-    "packages/web/src/routes/task-thread/conversation-card.test.tsx": 1,
     "packages/web/src/routes/task-thread/conversation-presentation.test.ts": 1,
     "packages/web/src/routes/task-thread/follow-up-engine.test.tsx": 6,
     "packages/web/src/routes/task-thread/handoff-action.test.tsx": 1,

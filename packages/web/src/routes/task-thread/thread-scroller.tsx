@@ -66,6 +66,8 @@ const READER_DIRECTION_SLOP_PX = 24
 export interface ThreadRow {
   key: string
   node: ReactNode
+  /** The row sits close to the next one: two agent messages in a row read as one exchange. */
+  tight?: boolean | undefined
 }
 
 export interface ThreadScrollControls {
@@ -764,7 +766,8 @@ export function ThreadRows({
           key={row.key}
           data-slot="thread-row"
           data-row-key={row.key}
-          className="flex w-full flex-col pb-2.5 [contain-intrinsic-block-size:auto_3rem] [content-visibility:auto]"
+          data-tight={row.tight ? '' : undefined}
+          className="flex w-full flex-col pb-2.5 data-tight:pb-2 [contain-intrinsic-block-size:auto_3rem] [content-visibility:auto]"
         >
           {row.node}
         </div>
@@ -915,7 +918,7 @@ function VirtualRowsSession({
         {...(hydration.cache !== undefined ? { cache: hydration.cache } : {})}
       >
         {rows.map((row) => (
-          <div key={row.key} data-slot="thread-row" data-row-key={row.key} className="flex w-full flex-col pb-2.5">
+          <div key={row.key} data-slot="thread-row" data-row-key={row.key} data-tight={row.tight ? '' : undefined} className="flex w-full flex-col pb-2.5 data-tight:pb-2">
             {row.node}
           </div>
         ))}

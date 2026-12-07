@@ -25,3 +25,14 @@ export function messageClockExpression(selector: string): string {
       width: box.width, height: box.height, overflow: card.scrollWidth > card.clientWidth };
   })()`
 }
+
+/** The height of every pointer target in the agent message rows. A fold button's target is its
+ *  `::after`, which covers the whole row (hearsay-tools/squawk#5093). */
+export function messageRowTargetsExpression(card: string): string {
+  return `[...document.querySelectorAll(${JSON.stringify(`${card} button, ${card} a`)})].map(el =>
+    el.dataset.slot === 'conversation-body-toggle' ? parseFloat(getComputedStyle(el, '::after').height) : el.getBoundingClientRect().height)`
+}
+
+/** The least height a pointer target in a message row may have: 44 px on a touch screen or below
+ *  768 px, 28 px with a mouse on a wider screen. */
+export const messageRowTargetFloor = (viewportWidth: number): number => (viewportWidth < 768 ? 44 : 28)

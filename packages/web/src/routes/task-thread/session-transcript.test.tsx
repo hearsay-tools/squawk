@@ -140,45 +140,80 @@ describe('worker message body replay and live updates', () => {
     sections={[{ id: 'turn', entries: reduceThread(asRunEvents(events)).turns.flatMap(turn => turn.items) }]}
     mode="document" taskTitles={{ [parent]: 'Parent', [worker]: 'Worker' }} /></MemoryRouter>
 
-  it.each([parent, worker])('collapses replayed request and reply bodies in the %s transcript', runId => {
+  const cards = () => [...document.querySelectorAll<HTMLElement>('[data-slot="worker-conversation-card"]')]
+  const slot = (root: Element, name: string) => root.querySelector<HTMLElement>(`[data-slot="conversation-${name}"]`)
+  const foldToggle = (card: Element) => slot(card, 'body-toggle')!
+  const fullText = (card: Element) => slot(card, 'text')?.textContent
+
+  it.each([
+    [parent, 'Request to Worker', 'Reply from Worker', 'View reply from Worker'],
+    [worker, 'Request from Parent', 'Reply to Parent', 'View reply to Parent'],
+  ])('collapses replayed request and reply bodies in the %s transcript', (runId, requestHeading, replyHeading, connector) => {
     render(transcript([queued, delivered, answered, response, queued, response], runId))
-    expect(document.querySelectorAll('[data-slot="worker-conversation-card"]')).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Show message' })).toHaveLength(2)
-    expect(screen.queryByText(request.text)).toBeNull()
-    expect(screen.queryByText(reply.text)).toBeNull()
+    expect(cards()).toHaveLength(2)
+    const [requestCard, replyCard] = cards()
+    expect(screen.getByRole('button', { name: requestHeading })).toBe(foldToggle(requestCard!))
+    expect(screen.getByRole('button', { name: replyHeading })).toBe(foldToggle(replyCard!))
+    for (const card of cards()) {
+      expect(foldToggle(card).getAttribute('aria-expanded')).toBe('false')
+      expect(fullText(card)).toBeUndefined()
+    }
+    expect(slot(requestCard!, 'first-line')?.textContent).toContain(request.text)
+    expect(slot(replyCard!, 'first-line')?.textContent).toContain(reply.text)
     expect(screen.getByText('Replied')).toBeTruthy()
-    expect(screen.getByRole('button', { name: runId === parent ? 'View reply from Worker' : 'View reply to Parent' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: connector })).toBeNull()
+    fireEvent.click(foldToggle(requestCard!))
+    expect(within(requestCard!).getByRole('button', { name: connector })).toBeTruthy()
+  })
+
+  it('sets a message row close to the message row that follows it (hearsay-tools/squawk#5093)', () => {
+    const note = { type: 'note', message: 'Independent work.' }
+    render(transcript([delivered, answered, response, note]))
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-slot="thread-row"]')]
+    expect(rows.map(row => [row.querySelector('[data-slot="worker-conversation-card"]')?.dataset.kind ?? 'other', row.hasAttribute('data-tight')]))
+      .toEqual([['request', true], ['reply', false], ['other', false]])
   })
 
   it('preserves the open body through delivery, outcome, and batch updates', () => {
     const view = render(transcript([queued]))
     expect(screen.getByText('Pending')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Show message' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Request to Worker' }))
     const second = { type: 'conversation-message', message: { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }, delivery: 'queued' }
     view.rerender(transcript([queued, delivered, second, answered, response]))
-    expect(screen.getByText(request.text)).toBeTruthy()
-    expect(screen.getByText('Replied')).toBeTruthy()
-    expect(screen.getByText('Pending')).toBeTruthy()
-    expect(screen.getByText('Queued', { exact: true })).toBeTruthy()
-    expect(screen.queryByText(reply.text)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Hide message' }).getAttribute('aria-expanded')).toBe('true')
+    expect(cards()).toHaveLength(2)
+    const [requestCard, replyCard] = cards()
+    expect(fullText(requestCard!)).toContain(request.text)
+    expect(screen.getByRole('button', { name: 'Request to 2 workers' }).getAttribute('aria-expanded')).toBe('true')
+    expect(slot(requestCard!, 'outcome')?.textContent).toBe('1 of 2 replied')
+    const recipients = within(slot(requestCard!, 'recipients')!)
+    expect(recipients.getByText('Replied')).toBeTruthy()
+    expect(recipients.getByText('Pending')).toBeTruthy()
+    fireEvent.click(within(requestCard!).getByRole('button', { name: 'Technical details' }))
+    expect(within(requestCard!).getByText('Delivered', { exact: true })).toBeTruthy()
+    expect(within(requestCard!).getByText('Queued', { exact: true })).toBeTruthy()
+    expect(foldToggle(replyCard!).getAttribute('aria-expanded')).toBe('false')
+    expect(fullText(replyCard!)).toBeUndefined()
   })
 
   it('restores an opened or closed body after row unmount, without opening the worker copy', () => {
     const view = render(transcript([delivered]))
-    fireEvent.click(screen.getByRole('button', { name: 'Show message' }))
+    const toggle = () => foldToggle(cards()[0]!)
+    const text = () => fullText(cards()[0]!)
+    fireEvent.click(toggle())
     view.rerender(transcript([]))
     view.rerender(transcript([delivered]))
-    expect(screen.getByText(request.text)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide message' }))
+    expect(text()).toContain(request.text)
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(toggle())
     view.rerender(transcript([]))
     view.rerender(transcript([delivered]))
-    expect(screen.queryByText(request.text)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show message' }))
+    expect(text()).toBeUndefined()
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle())
     view.rerender(transcript([delivered], worker))
-    expect(screen.queryByText(request.text)).toBeNull()
+    expect(text()).toBeUndefined()
     view.rerender(transcript([delivered]))
-    expect(screen.getByText(request.text)).toBeTruthy()
+    expect(text()).toContain(request.text)
   })
 })
 

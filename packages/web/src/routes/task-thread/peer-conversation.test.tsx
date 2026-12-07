@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client'
 import type { ApiRun, RunEvent } from '@open-mercato/cezar-api-client'
 
 import { SessionTranscript } from './session-transcript'
+import { clearOpenCardCache } from './thread-open-cards'
 import { reduceThread } from './thread-state'
 
 // The lookup a card makes for a peer the run list does not carry. Each test sets its answer.
@@ -18,6 +19,8 @@ vi.mock('@/api/queries', async (original) => ({
 
 afterEach(() => {
   cleanup()
+  // The fold state is cached per message id, and these tests share their ids.
+  clearOpenCardCache()
   lookup.answer = { data: undefined, isPending: true, error: null }
   lookup.ids = []
 })
@@ -48,6 +51,7 @@ function renderThread(events: object[], taskTitles: Record<string, string> = { [
 }
 
 const cards = () => [...document.querySelectorAll<HTMLElement>('[data-slot="worker-conversation-card"]')]
+const foldToggle = (card: HTMLElement) => card.querySelector<HTMLElement>('[data-slot="conversation-body-toggle"]')!
 
 describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
   it('names the peer by title, links its thread and marks the card as a peer card', () => {
@@ -55,8 +59,8 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
     const [card] = cards()
     expect(card!.getAttribute('data-relationship')).toBe('peer')
     expect(card!.getAttribute('data-direction')).toBe('outbound')
-    expect(within(card!).getByText('Peer')).toBeTruthy()
-    expect(within(card!).getByRole('link', { name: 'SENT to Schema task' }).getAttribute('href')).toBe(`/p/acme/tasks/${peer}`)
+    expect(within(card!).getByRole('button', { name: 'Request to peer Schema task' })).toBe(foldToggle(card!))
+    expect(within(card!).getByRole('link', { name: 'Schema task' }).getAttribute('href')).toBe(`/p/acme/tasks/${peer}`)
   })
 
   it('renders a request, its reply and its outcome in thread order, both as peer cards', () => {
@@ -71,7 +75,8 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
       ['reply', 'inbound', 'peer'],
     ])
     expect(within(cards()[0]!).getByText('Replied')).toBeTruthy()
-    expect(within(cards()[1]!).getByRole('link', { name: 'RECEIVED from Schema task' })).toBeTruthy()
+    expect(within(cards()[1]!).getByRole('button', { name: 'Reply from peer Schema task' })).toBe(foldToggle(cards()[1]!))
+    expect(within(cards()[1]!).getByRole('link', { name: 'Schema task' })).toBeTruthy()
     const order = [...document.querySelectorAll('[data-slot="worker-conversation-card"], [data-slot="assistant-message"]')].map((node) => node.getAttribute('data-slot'))
     expect(order[0]).toBe('worker-conversation-card')
     expect(order.at(-1)).toBe('worker-conversation-card')
@@ -89,7 +94,8 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
     lookup.answer = { data: { id: peer, title: 'Archived schema task' }, isPending: false, error: null }
     renderThread([{ type: 'conversation-message', message: peerRequest, delivery: 'delivered' }], { [self]: 'Coordinator' })
     expect(lookup.ids).toContain(peer)
-    expect(screen.getByRole('link', { name: 'SENT to Archived schema task' }).getAttribute('href')).toBe(`/p/acme/tasks/${peer}`)
+    expect(screen.getByRole('button', { name: 'Request to peer Archived schema task' })).toBe(foldToggle(cards()[0]!))
+    expect(screen.getByRole('link', { name: 'Archived schema task' }).getAttribute('href')).toBe(`/p/acme/tasks/${peer}`)
   })
 
   it('does not look up a peer the run list already names', () => {
@@ -115,6 +121,10 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
       { type: 'conversation-message', message: peerRequest, delivery: 'delivered' },
       { type: 'conversation-message', message: peerReply, delivery: 'delivered' },
     ])
+    for (const card of cards()) {
+      expect(within(card).queryByRole('button', { name: /^View / })).toBeNull()
+      fireEvent.click(foldToggle(card))
+    }
     expect(within(cards()[1]!).getByRole('button', { name: /View request to Schema task/ })).toBeTruthy()
     expect(within(cards()[0]!).getByRole('button', { name: /View reply from Schema task/ })).toBeTruthy()
   })
@@ -144,8 +154,9 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
     ], { [self]: 'Coordinator', [peer]: 'Schema task', [worker]: 'Worker' })
     const [workerCard, peerCard] = cards()
     expect(workerCard!.getAttribute('data-relationship')).toBe('family')
-    expect(within(workerCard!).queryByText('Peer')).toBeNull()
+    expect(within(workerCard!).getByRole('button', { name: 'Request to Worker' })).toBe(foldToggle(workerCard!))
     expect(peerCard!.getAttribute('data-relationship')).toBe('peer')
+    expect(within(peerCard!).getByRole('button', { name: 'Request to peer Schema task' })).toBe(foldToggle(peerCard!))
   })
 
   it('R1: a peer message beside an open question is a peer card, never a user message', () => {
@@ -162,8 +173,11 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
     expect(document.querySelector('[data-slot="user-bubble"]')).toBeNull()
     const [card] = cards()
     expect(card!.getAttribute('data-relationship')).toBe('peer')
-    expect(within(card!).getByText('Peer')).toBeTruthy()
-    fireEvent.click(within(card!).getByRole('button', { name: 'Details' }))
+    const toggle = within(card!).getByRole('button', { name: 'Progress from peer Schema task' })
+    expect(toggle).toBe(foldToggle(card!))
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    fireEvent.click(within(card!).getByRole('button', { name: 'Technical details' }))
     expect(within(card!).getByText('Relationship:', { exact: false })).toBeTruthy()
   })
 })
