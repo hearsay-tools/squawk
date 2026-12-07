@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
-import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
+import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/run-requests';
 import { taskResultSchema, taskSummaryPageSchema, type TaskResult } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeHumanWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';

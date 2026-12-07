@@ -1,4 +1,5 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
+import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { agentInputBatch, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
@@ -16,7 +17,7 @@ import type { RunLine } from './run-line.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
-import { waitDeliveryLabel } from './wait-kinds.ts';
+import { WAIT_KINDS, waitDeliveryLabel } from './wait-kinds.ts';
 import { withFailuresCleared } from './wake-ledger.ts';
 
 /** Owed wake payload carried directly on a sessionless continuation's opening turn
@@ -75,13 +76,16 @@ export function prepareOpeningWake(
   host.restoreWorkerWaitInputs(runId);
   let run = context.store.getRun(runId);
   if (!run) return { kind: 'empty', capped: false, blocked: false };
+  if (hasOpenCardWait(run)) return prompt.trim() ? { kind: 'none' } : { kind: 'empty', capped: false, blocked: false };
   run = ops.supersedeFallbackBeforeFlush(runId, state, run);
   const cappedWaits = cancelCappedOpeningWaits(host, ops.maxAutoContinues, runId, run);
   if (cappedWaits) run = context.store.getRun(runId)!;
   const selected = selectOpeningWakeBatch(context, host, ops, runId, state, run);
   if (!selected.batch) {
     if (prompt.trim()) return { kind: 'none' };
-    const blocked = resolvedWaits(run).length > 0 || host.pendingConversationWakes(run).length > 0;
+    const askPending = ops.questionPending(runId, state, run);
+    const eligibleResolved = resolvedWaits(run).filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
+    const blocked = eligibleResolved.length > 0 || host.pendingConversationWakes(run).length > 0;
     return { kind: 'empty', capped: cappedWaits || selected.cappedMessage, blocked };
   }
   const done = ops.noteAcceptedDone(runId, selected.batch.inputIds);
@@ -109,10 +113,11 @@ function selectOpeningWakeBatch(
   state: ActiveRun,
   run: RunRecord,
 ): { batch?: { text: string; inputIds: string[] } | undefined; cappedMessage: boolean } {
-  const resolved = resolvedWaits(run);
-  const owed = new Set(resolved.map(waitInputId));
-  const routedId = host.routedAnswer(runId)?.id;
+  const allResolved = resolvedWaits(run);
   const askPending = ops.questionPending(runId, state, run);
+  const resolved = allResolved.filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
+  const owed = new Set(allResolved.map(waitInputId));
+  const routedId = host.routedAnswer(runId)?.id;
   const beside = new Set(host.pendingConversationWakes(run).map(input => input.id));
   const atCap = host.countAutomaticWakes(runId) >= ops.maxAutoContinues;
   const format = (input: AgentInput) => formatAgentInput(input, context.store.conversations);

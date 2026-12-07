@@ -13,6 +13,40 @@ import type { RunRecord } from '@open-mercato/cezar-contract';
 import { createKeyedRegistry } from './registry.ts';
 import type { TaskActor } from './task-actor-policy.ts';
 
+export interface CardStartTaskInput {
+  readonly task: string;
+  readonly title?: string | undefined;
+  readonly workflow?: string | undefined;
+  readonly runner?: string | undefined;
+  readonly model?: string | undefined;
+  readonly effort?: string | undefined;
+  readonly worktree?: boolean | undefined;
+  readonly autonomous?: boolean | undefined;
+  readonly clientRequestId: string;
+  readonly proposedByRunId: string;
+}
+
+export interface CardStartTaskResult {
+  readonly taskId: string;
+  readonly title: string;
+  readonly workflow: string;
+  readonly created: boolean;
+}
+
+export interface CardSubmitOptions {
+  readonly checkProviders?: ((required: readonly string[]) => Promise<string | null>) | undefined;
+}
+
+export interface CardTaskServices {
+  createTask(input: CardStartTaskInput): Promise<CardStartTaskResult>;
+  findRunByClientRequestId(clientRequestId: string): Pick<RunRecord, 'id' | 'title' | 'workflow'> | undefined;
+}
+
+export interface CardReconcileContext {
+  readonly runId: string;
+  readonly services?: CardTaskServices | undefined;
+}
+
 export interface CardUiContext {
   readonly run: Pick<RunRecord, 'id' | 'status' | 'archived'>;
   readonly card: Pick<SupervisorCard, 'id' | 'kind' | 'authority' | 'blocking' | 'notify' | 'phase' | 'title' | 'context'>;
@@ -29,6 +63,7 @@ export interface CardExecuteContext<
   readonly actor: TaskActor;
   readonly submitToken: string;
   readonly effectiveTarget?: Record<string, unknown> | undefined;
+  readonly services?: CardTaskServices | undefined;
 }
 
 export interface CardExecutionResult {
@@ -56,7 +91,7 @@ export interface CardKindDefinition<
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
   resolveEffectiveTarget?(input: TInput, submit: TSubmit): Record<string, unknown> | undefined;
-  reconcileSubmitting?(card: SupervisorCard): Promise<CardReconcileOutcome>;
+  reconcileSubmitting?(card: SupervisorCard, ctx?: CardReconcileContext): Promise<CardReconcileOutcome>;
 }
 
 /** Type-erased registration accepted by the registry and `SquawkPluginApi`. */

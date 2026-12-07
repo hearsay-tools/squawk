@@ -324,7 +324,7 @@ export class WaitRegistry {
    * its result arrives with the next wake. A settled or unknown id is `not_found`. A human wait the
    * user already sees is theirs to answer (`human_question`); one from this turn can be withdrawn.
    */
-  cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' } {
+  cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' } {
     const state = this.host.active(runId);
     if (this.context.disposed() || !state || state.liveSession.ciGeneration !== generation) {
       throw Object.assign(new Error(waitErrorMessage('generation_mismatch')), { code: 'generation_mismatch' });
@@ -332,7 +332,9 @@ export class WaitRegistry {
     const wait = this.context.store.getRun(runId)?.waits?.find(entry => entry.id === waitId);
     if (!wait) return { cancelled: false, code: 'not_found' };
     if (wait.phase !== 'open') return { cancelled: false, code: 'already_resolved' };
-    if (waitPolicyForWait(wait).cancellable === 'unshown' && 'askSeq' in wait && wait.askSeq !== undefined) return { cancelled: false, code: 'human_question' };
+    const cancellable = waitPolicyForWait(wait).cancellable;
+    if (cancellable === 'never') return { cancelled: false, code: WAIT_KINDS.card.is(wait) ? 'blocking_card' : 'human_question' };
+    if (cancellable === 'unshown' && 'askSeq' in wait && wait.askSeq !== undefined) return { cancelled: false, code: 'human_question' };
     this.host.waitEngine.cancel(runId, [waitId]);
     return { cancelled: true };
   }

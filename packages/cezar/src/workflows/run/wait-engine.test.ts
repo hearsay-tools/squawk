@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import type { ProcessWaitResult, Wait } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makeHumanWait, makePluginWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerRequestWait, makeWorkerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeCardWait, makeHumanWait, makePluginWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerRequestWait, makeWorkerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
 import { WaitCapacityError } from '../../runs/wait-capacity.ts';
 import { createActiveRun } from '../active-run.ts';
@@ -77,6 +77,7 @@ const KINDS: { readonly [K in Kind]: { entry: (f: Fixture) => Wait; resolve: (f:
   process: { entry: () => makeProcessWait({ deadline: deadline() }),
     resolve: async f => { f.processExit.settle({ outcome: 'exited', observedAt: new Date().toISOString() }); await vi.advanceTimersByTimeAsync(0); } },
   human: { entry: () => makeHumanWait(), resolve: async (f, wait) => { f.engine.resolveWait(f.run.id, wait.id); } },
+  card: { entry: () => makeCardWait(), resolve: async (f, wait) => { f.engine.resolveWait(f.run.id, wait.id); } },
   task: { entry: () => makeWorkerWait({ deadline: deadline() }), resolve: passDeadline },
   request: { entry: () => makeWorkerRequestWait({ deadline: deadline() }), resolve: passDeadline },
   subagent: { entry: () => makeSubagentWait({ deadline: deadline() }), resolve: passDeadline },

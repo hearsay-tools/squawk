@@ -62,7 +62,7 @@ import { TaskMenu, taskSettingsItem, type TaskMenuGroup, type TaskMenuItem } fro
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
-import { CompactParentTaskLink, ParentTaskLink } from './parent-task-link'
+import { CompactParentTaskLink, ParentTaskLink, ProposedByLink } from './parent-task-link'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import { itemKey, sameItemTab, useItemTabFit, visibleItemTabs } from './item-tab-fold'
 
@@ -536,6 +536,7 @@ export function RunHeader({
       <CompletionStatus run={run} />
       <div className="w-full">
         <WorkerParentLink run={run} />
+        {run.proposedByRunId ? <ProposedByLink id={run.proposedByRunId} /> : null}
         {/* Pushed phone screen (#621): the shell's top bar carries back, the title with the
             status line under it and the run actions. The header below is the tab row
             alone (hearsay-tools/squawk#4581). The full status line, with its next check, stays

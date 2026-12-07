@@ -16,7 +16,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
-import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/runs';
+import { taskRemoveResultSchema } from '@open-mercato/cezar-contract/run-requests';
 import { taskResultSchema } from '@open-mercato/cezar-contract/task-result';
 import { taskWaitHttpResponseSchema } from '@open-mercato/cezar-contract/task-wait';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';

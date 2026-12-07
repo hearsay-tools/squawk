@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
+import type { CardSubmitOptions } from '../core/card-kind-registry.ts';
 import { fallbackProjectWriteError, projectPaths } from '../project-paths.ts';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { assertProjectAdmitted, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
@@ -732,8 +733,8 @@ export class RunManager {
   }
 
   /** Submit a Supervisor Card (`POST /runs/:id/cards/:cardId/submit`). */
-  submitCard(runId: string, cardId: string, values: Record<string, unknown> | undefined, actor: TaskActor): Promise<SubmitCardResponse> {
-    return this.#modules.cardController.submitCard(runId, cardId, values, actor);
+  submitCard(runId: string, cardId: string, values: Record<string, unknown> | undefined, actor: TaskActor, opts?: CardSubmitOptions): Promise<SubmitCardResponse> {
+    return this.#modules.cardController.submitCard(runId, cardId, values, actor, opts);
   }
 
   /** Dismiss a non-blocking Supervisor Card (`POST /runs/:id/cards/:cardId/dismiss`). */

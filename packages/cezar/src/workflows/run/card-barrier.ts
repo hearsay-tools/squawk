@@ -1,0 +1,279 @@
+import {
+  hasBlockingOpenCard,
+  isOpenCardPhase,
+  pruneClosedCards,
+  supervisorCardSchema,
+  type SupervisorCard,
+} from '@open-mercato/cezar-contract/cards';
+import { CARD_BARRIER_OUTCOMES_MAX, type CardBarrierOutcome, type CardWaitEntry } from '@open-mercato/cezar-contract/waits';
+import {
+  registerCompletionObligation,
+  type CompletionObligationDefinition,
+} from '../../core/completion-obligation-registry.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { ActiveRun } from '../active-run.ts';
+import type { WaitEngine } from './wait-engine.ts';
+import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
+
+export { formatCardBarrierResultText };
+
+/**
+ * Multi-card blocking barrier wait (`kind: 'card'`) and completion obligation helpers
+ * (`.ai/specs/2026-12-06-supervisor-cards.md` §2, §3, Transitions Out, Resume Table 2a).
+ */
+
+export interface CardBarrierResolvePayload {
+  readonly cardIds?: readonly string[];
+  readonly outcomes?: readonly CardBarrierOutcome[];
+}
+
+export function openCardBarrierWait(run: Pick<RunRecord, 'waits'> | undefined): CardWaitEntry | undefined {
+  return WAIT_KINDS.card.selectOpen(run?.waits ?? [])[0];
+}
+
+/** Card IDs referenced by any open or resolved `kind: 'card'` barrier wait so closed-card eviction
+ *  never drops submitted barrier outcomes before delivery. */
+export function barrierReferencedCardIds(run: Pick<RunRecord, 'waits'> | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const wait of WAIT_KINDS.card.select(run?.waits ?? [])) {
+    if (wait.phase !== 'open' && wait.phase !== 'resolved') continue;
+    for (const id of wait.cardIds) ids.add(id);
+    for (const outcome of wait.outcomes ?? []) ids.add(outcome.cardId);
+  }
+  return ids;
+}
+
+export function cardOutcomeFromCard(card: SupervisorCard): CardBarrierOutcome {
+  return {
+    cardId: card.id,
+    kind: card.kind,
+    title: card.title,
+    resolvedBy: card.resolvedBy ?? 'operator',
+    resolvedAt: card.resolvedAt ?? card.updatedAt,
+    ...(card.outcomeSummary !== undefined ? { outcomeSummary: card.outcomeSummary } : {}),
+    ...(card.outcomeData !== undefined ? { outcomeData: card.outcomeData } : {}),
+  };
+}
+
+function appendBarrierOutcome(
+  existing: readonly CardBarrierOutcome[] | undefined,
+  card: SupervisorCard,
+): CardBarrierOutcome[] {
+  const list = [...(existing ?? [])];
+  if (list.some((entry) => entry.cardId === card.id)) return list;
+  list.push(cardOutcomeFromCard(card));
+  return list;
+}
+
+/** Attach a blocking card to the run's single open `kind: 'card'` barrier wait (creating one if absent). */
+export function attachBlockingCardToBarrier(
+  store: RunStore,
+  waitEngine: WaitEngine,
+  runId: string,
+  state: ActiveRun | undefined,
+  cardId: string,
+): { ok: true; waitId: string } | { ok: false; code: 'unavailable'; message: string } {
+  const run = store.getRun(runId);
+  if (!run) return { ok: false, code: 'unavailable', message: 'Task no longer exists.' };
+  const existing = openCardBarrierWait(run);
+  if (existing) {
+    if (existing.cardIds.includes(cardId)) return { ok: true, waitId: existing.id };
+    if (existing.cardIds.length + (existing.outcomes?.length ?? 0) >= CARD_BARRIER_OUTCOMES_MAX) {
+      return {
+        ok: false,
+        code: 'unavailable',
+        message: `At most ${CARD_BARRIER_OUTCOMES_MAX} blocking card outcomes can accumulate in one barrier wait.`,
+      };
+    }
+    const updated: CardWaitEntry = { ...existing, cardIds: [...existing.cardIds, cardId] };
+    store.commitWait(runId, updated);
+    return { ok: true, waitId: existing.id };
+  }
+  if (!waitEngine.hasRoom(run)) {
+    return { ok: false, code: 'unavailable', message: 'Wait list is full; cancel an unused wait before opening a blocking card.' };
+  }
+  const wait = WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [cardId]);
+  const opened = waitEngine.open(runId, state, wait, {
+    withdraw: true,
+    onCommitFailure: { log: '[hsq] card barrier wait checkpoint failed' },
+    park: false,
+  });
+  if (opened.status !== 'opened') {
+    return { ok: false, code: 'unavailable', message: 'Could not open blocking card barrier wait.' };
+  }
+  return { ok: true, waitId: opened.wait.id };
+}
+
+/** Remove a cleared/downgraded blocking card from the barrier wait; resolve if other outcomes were
+ *  already submitted, or cancel cleanly when no blocking cards or outcomes remain. */
+export function detachBlockingCardFromBarrier(
+  store: RunStore,
+  waitEngine: WaitEngine,
+  runId: string,
+  cardId: string,
+): void {
+  const run = store.getRun(runId);
+  const barrier = openCardBarrierWait(run);
+  if (!barrier || !barrier.cardIds.includes(cardId)) return;
+  const remaining = barrier.cardIds.filter((id) => id !== cardId);
+  if (remaining.length > 0) {
+    store.commitWait(runId, { ...barrier, cardIds: remaining });
+    return;
+  }
+  if (barrier.outcomes && barrier.outcomes.length > 0) {
+    waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes: barrier.outcomes } satisfies CardBarrierResolvePayload);
+    return;
+  }
+  waitEngine.cancel(runId, [barrier.id], { onCommitFailure: 'skip', log: '[hsq] card barrier wait cancel failed' });
+}
+
+/** Record a submitted blocking card's outcome on the barrier wait. Resolves the barrier wait once
+ *  the last open/submitting blocking card closes. */
+export function settleSubmittedBlockingCard(
+  store: RunStore,
+  waitEngine: WaitEngine,
+  runId: string,
+  submittedCard: SupervisorCard,
+): { barrierResolved: boolean } {
+  const run = store.getRun(runId);
+  if (!run) return { barrierResolved: false };
+  const barrier = openCardBarrierWait(run);
+  if (!barrier) return { barrierResolved: false };
+
+  const outcomes = appendBarrierOutcome(barrier.outcomes, submittedCard);
+  const remaining = collectOpenBlockingIds(run.cards ?? [], barrier.cardIds, submittedCard.id);
+  if (remaining.length > 0) {
+    store.commitWait(runId, { ...barrier, cardIds: remaining, outcomes });
+    return { barrierResolved: false };
+  }
+  waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes } satisfies CardBarrierResolvePayload);
+  return { barrierResolved: true };
+}
+
+function collectBarrierOutcomes(
+  cards: readonly SupervisorCard[],
+  barrier: CardWaitEntry,
+): { outcomes: CardBarrierOutcome[]; changed: boolean } {
+  let outcomes = [...(barrier.outcomes ?? [])];
+  let changed = false;
+  for (const card of cards) {
+    const belongs = card.waitId === barrier.id || barrier.cardIds.includes(card.id);
+    if (!card.blocking || card.phase !== 'submitted' || !belongs) continue;
+    if (outcomes.some((entry) => entry.cardId === card.id)) continue;
+    outcomes = appendBarrierOutcome(outcomes, card);
+    changed = true;
+  }
+  return { outcomes, changed };
+}
+
+function collectOpenBlockingIds(
+  cards: readonly SupervisorCard[],
+  existingIds: readonly string[],
+  excludeId?: string,
+): string[] {
+  const openSet = new Set(
+    cards
+      .filter((card) => card.blocking && isOpenCardPhase(card.phase) && card.id !== excludeId)
+      .map((card) => card.id),
+  );
+  const ordered = existingIds.filter((id) => openSet.has(id));
+  const seen = new Set(ordered);
+  for (const id of openSet) {
+    if (!seen.has(id)) {
+      ordered.push(id);
+      seen.add(id);
+    }
+  }
+  return ordered;
+}
+
+/** Reconcile an open `kind: 'card'` barrier wait against `run.cards` after crash/restart recovery. */
+export function reconcileCardBarrier(store: RunStore, waitEngine: WaitEngine, runId: string): void {
+  const run = store.getRun(runId);
+  const barrier = run && !run.archived ? openCardBarrierWait(run) : undefined;
+  if (!run || !barrier) return;
+
+  const cards = run.cards ?? [];
+  const { outcomes, changed: outcomesChanged } = collectBarrierOutcomes(cards, barrier);
+  const remaining = collectOpenBlockingIds(cards, barrier.cardIds);
+
+  if (remaining.length === 0) {
+    if (outcomes.length > 0) {
+      waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes } satisfies CardBarrierResolvePayload);
+    } else {
+      waitEngine.cancel(runId, [barrier.id], { onCommitFailure: 'skip', log: '[hsq] card barrier reconcile cancel failed' });
+    }
+    return;
+  }
+
+  const idsChanged = remaining.length !== barrier.cardIds.length
+    || remaining.some((id, index) => id !== barrier.cardIds[index]);
+  if (idsChanged || outcomesChanged) {
+    store.commitWait(runId, { ...barrier, cardIds: remaining, ...(outcomes.length > 0 ? { outcomes } : {}) });
+  }
+}
+
+/** Operator Stop (`waiting.stop`, `waiting.stop-root-finish`): clear every open blocking card with
+ *  `resolvedBy: 'stop'`, leaving non-blocking cards untouched. */
+export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
+  const run = store.getRun(runId);
+  if (!run?.cards?.length) return;
+  const openBlocking = run.cards.filter(
+    (card) => card.blocking && isOpenCardPhase(card.phase)
+      && !(card.phase === 'submitting' && card.submitToken && store.queries.findRunByClientRequestId(card.submitToken)),
+  );
+  if (openBlocking.length === 0) return;
+
+  const now = new Date().toISOString();
+  const clearedIds = new Set(openBlocking.map((card) => card.id));
+  const nextCards = pruneClosedCards(
+    run.cards.map((card): SupervisorCard => {
+      if (!clearedIds.has(card.id)) return card;
+      const {
+        submitToken: _token,
+        submitStartedAt: _startedAt,
+        submittedValues: _values,
+        effectiveTarget: _target,
+        deliveryPending: _pending,
+        ...clean
+      } = card;
+      return supervisorCardSchema.parse({
+        ...clean,
+        phase: 'cleared',
+        resolvedAt: now,
+        resolvedBy: 'stop',
+        updatedAt: now,
+      });
+    }),
+    barrierReferencedCardIds(run),
+  );
+  store.updateRun(runId, { cards: nextCards.length > 0 ? nextCards : undefined });
+  for (const card of openBlocking) {
+    store.eventLog.appendEvent(runId, {
+      type: 'card.cleared',
+      cardId: card.id,
+      kind: card.kind,
+      resolvedBy: 'stop',
+    });
+  }
+}
+
+/** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
+ *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). */
+export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
+  id: 'core:blocking-cards',
+  bypassOnHumanFinish: false,
+  evaluate({ run }) {
+    if (!hasBlockingOpenCard(run)) return undefined;
+    const count = (run.cards ?? []).filter((card) => card.blocking && isOpenCardPhase(card.phase)).length;
+    const noun = count === 1 ? '1 required supervisor card is' : `${count} required supervisor cards are`;
+    return {
+      code: 'blocking_card_pending',
+      message: `${noun} still open. End your turn to wait for completion, or clear the card with squawk_action before finishing.`,
+    };
+  },
+};
+
+export function registerCoreCompletionObligations(): void {
+  registerCompletionObligation(blockingCardsCompletionObligation);
+}

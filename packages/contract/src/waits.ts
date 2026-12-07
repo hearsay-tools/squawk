@@ -34,6 +34,7 @@ export {
   workerWaitTargets,
   computeWaitingOn,
   asksHuman,
+  hasOpenCardWait,
   asksQuestion,
   questionWaits,
   hasResolvedWait,
@@ -94,7 +95,7 @@ export type WaitPhase = z.infer<typeof waitPhaseSchema>;
  *  wait Squawk opens when a turn ends with native subagents still running (hearsay-tools/cezarion#2431). */
 export const waitViaSchema = z.enum([
   // `cezar_wait`, `cezar_wait_for_ci` and `cezar_ask` are kept for stored rows and schema-16/17 boundary mapping (hearsay-tools/cezarion#1236, E6 P3).
-  'squawk_wait', 'squawk_ask', 'task_wait', 'cezar_wait', 'cezar_wait_for_ci', 'cezar_ask', 'monitoring-line', 'schedule-wakeup', 'ask-line', 'native-ask', 'no-wait', 'budget',
+  'squawk_wait', 'squawk_ask', 'squawk_action', 'task_wait', 'cezar_wait', 'cezar_wait_for_ci', 'cezar_ask', 'monitoring-line', 'schedule-wakeup', 'ask-line', 'native-ask', 'no-wait', 'budget',
   'cez-worker-wait', 'completion', 'cez-message-wait', 'native-subagents',
 ]);
 export type WaitVia = z.infer<typeof waitViaSchema>;
@@ -184,6 +185,36 @@ export const humanWaitEntrySchema = z.object({
   askSeq: z.number().int().nonnegative().optional(),
 }).strict();
 export type HumanWaitEntry = z.infer<typeof humanWaitEntrySchema>;
+
+/** One submitted blocking card outcome held on the `card` barrier wait until delivery. */
+export const cardBarrierOutcomeSchema = z.object({
+  cardId: z.uuid(),
+  kind: z.string().min(1).max(64),
+  title: z.string().min(1).max(160),
+  resolvedBy: z.enum(['operator', 'parent', 'agent', 'auto-clear', 'archive', 'stop']),
+  resolvedAt: z.string(),
+  outcomeSummary: z.string().max(1_000).optional(),
+  outcomeData: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+export type CardBarrierOutcome = z.infer<typeof cardBarrierOutcomeSchema>;
+
+/** Wait kind discriminator for blocking Supervisor Card barrier waits. */
+export const CARD_WAIT_KIND = 'card' as const;
+
+/** Maximum accumulated blocking card outcomes retained on a single `kind: 'card'` barrier wait. */
+export const CARD_BARRIER_OUTCOMES_MAX = 32;
+
+/** Dedicated blocking barrier wait shared by all open `blocking: true` Supervisor Cards on a run
+ *  (spec `.ai/specs/2026-12-06-supervisor-cards.md` §2). `cardIds` holds currently open/submitting
+ *  blocking card ids; `outcomes` accumulates submitted barrier outcomes in submission order until
+ *  delivery so closed-card eviction can never drop them. */
+export const cardWaitEntrySchema = z.object({
+  ...waitBaseShape,
+  kind: z.literal('card'),
+  cardIds: z.array(z.uuid()).max(5),
+  outcomes: z.array(cardBarrierOutcomeSchema).max(CARD_BARRIER_OUTCOMES_MAX).optional(),
+}).strict();
+export type CardWaitEntry = z.infer<typeof cardWaitEntrySchema>;
 
 export const attentionBucketSchema = z.enum(ATTENTION_BUCKETS);
 
@@ -448,6 +479,7 @@ export const waitSchema = z.discriminatedUnion('kind', [
   prWaitEntrySchema,
   timerWaitEntrySchema,
   humanWaitEntrySchema,
+  cardWaitEntrySchema,
   taskWaitEntrySchema,
   requestWaitEntrySchema,
   processWaitEntrySchema,
@@ -463,7 +495,7 @@ export type Wait = z.infer<typeof waitSchema>;
 const openWaitFields = { wait_id: z.uuid(), summary: z.string().max(256) };
 export const openWaitSchema = z.discriminatedUnion('kind', [
   z.object({ ...openWaitFields, kind: z.enum(['pr', 'timer', 'task', 'request', 'process', 'subagent']), deadline: z.iso.datetime() }).strict(),
-  z.object({ ...openWaitFields, kind: z.literal('human') }).strict(),
+  z.object({ ...openWaitFields, kind: z.enum(['human', 'card']) }).strict(),
   z.object({ ...openWaitFields, kind: z.literal('plugin'), pluginKind: z.string().min(1).max(64), deadline: z.iso.datetime().optional() }).strict(),
 ]);
 export type OpenWait = z.infer<typeof openWaitSchema>;
@@ -494,7 +526,7 @@ export type AskErrorCode = z.infer<typeof askErrorCodeSchema>;
 // `not_final_step` is kept the same way: every agent step accepts a done since
 // hearsay-tools/cezarion#1620.
 export const doneErrorCodeSchema = z.enum([
-  'workers_outstanding', 'workers_uncollected', 'worker_questions', 'requests_outstanding', 'requests_unanswered', 'human_question_pending', 'worker_wait_pending',
+  'workers_outstanding', 'workers_uncollected', 'worker_questions', 'requests_outstanding', 'requests_unanswered', 'human_question_pending', 'blocking_card_pending', 'worker_wait_pending',
   'root_finish_pending', 'not_final_step', 'manager_disposed', 'capability_revoked', 'run_missing', 'run_not_running', 'run_stopping',
   'session_replaced', 'session_closed', 'run_cancelled', 'finish_requested', 'generation_mismatch', 'invalid_request',
   'unavailable', 'input_pending',
@@ -532,6 +564,8 @@ const waitingOnUnionSchema = z.discriminatedUnion('kind', [
   /** `shown` once the user sees the question (its `askSeq`): attention reads that as Needs you at
    *  any status, a wake turn's included (phase 4b, hearsay-tools/cezarion#1236). */
   z.object({ kind: z.literal('human'), shown: z.literal(true).optional() }),
+  /** Blocking Supervisor Cards barrier (spec `2026-12-06-supervisor-cards.md` §2). */
+  z.object({ kind: z.literal('card'), count: z.number().int().nonnegative() }),
   // `autoResumeAt` is free text on the record, so the instant it carries is too.
   z.object({ kind: z.literal('usage-limit'), at: z.string() }),
   /** The workers still owed an outcome, or the replies awaited; 0 when the row cannot count.

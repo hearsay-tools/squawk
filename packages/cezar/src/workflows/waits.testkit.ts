@@ -15,11 +15,11 @@ export function monitoringTimerWait(run?: { waits?: Wait[] | undefined }): Timer
 }
 
 /** A CI or timer wait: the kinds with a deadline. */
-export type TimedWait = Exclude<Wait, { kind: 'human' }>;
+export type TimedWait = Exclude<Wait, { kind: 'human' | 'card' }>;
 
 /** Narrows a registration the test made with a CI or timer request. */
 export function timed(wait: Wait): TimedWait {
-  if (wait.kind === 'human') throw new Error(`expected a CI or timer wait, got human wait ${wait.id}`);
+  if (wait.kind === 'human' || wait.kind === 'card') throw new Error(`expected a CI or timer wait, got ${wait.kind} wait ${wait.id}`);
   return wait;
 }
 

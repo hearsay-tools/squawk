@@ -1,11 +1,11 @@
 import '../../built-in-wait-kinds.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { createActiveRun } from '../active-run.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import { cleanCloseFailsDelivery, shouldReparkWithoutWaits } from './wake-admission.ts';
+import { WakeAdmission, cleanCloseFailsDelivery, shouldReparkWithoutWaits } from './wake-admission.ts';
 
 function stateAtBoundary(boundary: boolean) {
   const state = createActiveRun({ cwd: '.', autonomous: false, pendingHumanAsk: false });
@@ -64,5 +64,35 @@ describe('cleanCloseFailsDelivery', () => {
     expect(owes).not.toHaveBeenCalled();
     expect(cleanCloseFailsDelivery(attempt, () => false, owes)).toBe(true);
     expect(cleanCloseFailsDelivery({ session, inputIds: ['first'] }, () => false, () => false)).toBe(false);
+  });
+});
+
+describe('WakeAdmission.deliverAdmittedWake with held card wait', () => {
+  it('dispatches routed answer instead of flushAgentInputs when only a resolved card wait is held behind a pending ask', () => {
+    const ts = makeTimerWait().registeredAt;
+    const run = makeRunRecord({
+      status: RUN_STATUS.waiting,
+      waits: [
+        { id: '00000000-0000-4000-8000-000000000201', kind: WAIT_KIND.human, phase: WAIT_PHASE.open, via: WAIT_VIA.squawk_ask, source: WAIT_SOURCE.agent, turnId: 't1', registeredAt: ts, askSeq: 1 },
+        { id: '00000000-0000-4000-8000-000000000202', kind: WAIT_KIND.card, source: WAIT_SOURCE.agent, phase: WAIT_PHASE.resolved, via: WAIT_VIA.squawk_action, turnId: 't1', registeredAt: ts, resolvedAt: ts, cardIds: [] },
+      ],
+    });
+    const state = stateAtBoundary(true);
+    const answerRoutedQuestion = vi.fn();
+    const flushAgentInputs = vi.fn();
+    const admission = new WakeAdmission(
+      { store: { getRun: () => run, transcriptFacts: { transcriptFacts: () => ({}) } } } as never,
+      {
+        active: new Map([[run.id, state]]),
+        workerQuestions: { pendingAnswer: () => ({ input: { id: 'reply-1' } }) },
+        answerRoutedQuestion,
+        flushAgentInputs,
+      } as never,
+      40,
+      5,
+    );
+    admission.deliverAdmittedWake(run.id);
+    expect(answerRoutedQuestion).toHaveBeenCalledWith(run.id, true);
+    expect(flushAgentInputs).not.toHaveBeenCalled();
   });
 });

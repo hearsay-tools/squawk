@@ -1,5 +1,6 @@
 import { hasCardArchiveBlocker, type CardPresenceInput } from './cards.ts';
-import { isAutomationTask, type ArchiveFinishedScope, type RunRecord, type StepState } from './runs.ts';
+import { isAutomationTask, type RunRecord, type StepState } from './runs.ts';
+import type { ArchiveFinishedScope } from './run-requests.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 
 /**

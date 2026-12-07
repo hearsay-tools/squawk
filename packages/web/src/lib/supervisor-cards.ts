@@ -3,6 +3,7 @@ import {
   isOpenCardPhase,
   type CardField,
   type CardResumeRefusal,
+  type CardUiDescriptor,
   type SupervisorCard,
 } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunStatus } from '@open-mercato/cezar-api-client'
@@ -53,8 +54,9 @@ const KIND_SUBMIT_LABEL: Record<string, string> = {
 export function submitButtonLabel(
   card: Pick<SupervisorCard, 'kind' | 'notify'>,
   runStatus: RunStatus,
+  ui?: CardUiDescriptor,
 ): string {
-  const base = KIND_SUBMIT_LABEL[card.kind] ?? 'Submit'
+  const base = ui?.submitLabel?.trim() || KIND_SUBMIT_LABEL[card.kind] || 'Submit'
   return cardWillContinueOnSubmit(card, runStatus) ? `${base} & continue` : base
 }
 
@@ -95,9 +97,12 @@ export function cardLinkPill(card: Pick<SupervisorCard, 'payload'>): { href: str
   }
 }
 
-/** Declarative `CardField[]` carried on a card payload when a kind provides editable fields (§5). */
-export function cardFieldsOf(card: Pick<SupervisorCard, 'payload'>): CardField[] {
-  const raw = card.payload.fields
+/** Declarative `CardField[]` from server-supplied `cardUis` descriptor, falling back to `payload.fields` (§5). */
+export function cardFieldsOf(
+  card: Pick<SupervisorCard, 'payload'>,
+  ui?: CardUiDescriptor,
+): CardField[] {
+  const raw = ui ? ui.fields : card.payload.fields
   if (!Array.isArray(raw)) return []
   const fields: CardField[] = []
   for (const entry of raw) {

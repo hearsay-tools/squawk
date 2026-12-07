@@ -68,6 +68,10 @@ export interface StartRunInput {
    *  creates the run, so a receipt never points at nothing after a crash. */
   automation?: RunRecord['automation'];
   automationTrigger?: RunRecord['automationTrigger'];
+  /** Optional explicit task title (e.g. operator-edited `start_task` supervisor card). */
+  title?: string | undefined;
+  /** Provenance when launched by an operator-approved `start_task` supervisor card. */
+  proposedByRunId?: string | undefined;
 }
 
 export interface PendingContinuation {

@@ -26,7 +26,8 @@ import type { RunLine } from './run-line.ts';
 import type { InboxClaims } from './inbox-claims.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { questionAnswerState } from './pending-question-answer.ts';
-import type { HumanWaits } from './human-waits.ts';
+import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { isQuestionPending, type HumanWaits } from './human-waits.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 
 type HumanAnswerBudget = { spent: number };
@@ -198,6 +199,10 @@ export class WakeAdmission {
     }
     clearIdleTimer(state);
     const top = computeWaitingOn(run)?.kind;
+    if (top === 'card') {
+      this.host.parkForUser(runId, state, state.liveSession.currentStepId);
+      return true;
+    }
     const { holdsSubagents, keepsSlot } = parkHold(run, state, top);
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
     if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
@@ -210,11 +215,12 @@ export class WakeAdmission {
     return true;
   }
 
-  /** Parked with `workers` or `peers` as its top wait (hearsay-tools/cezarion#1235, hearsay-tools/cezarion#1995): the
-   *  park holds no slot, so runner activity resumes it as it resumes a monitoring park. */
+  /** Parked with `workers`, `peers`, or `card` as its top wait (hearsay-tools/cezarion#1235,
+   *  hearsay-tools/cezarion#1995, hearsay-tools/squawk#5039): the park holds no slot, so
+   *  spontaneous runner activity resumes it as it resumes a monitoring park while keeping the wait. */
   parkedOnWorkers(runId: string): boolean {
     const run = this.context.store.getRun(runId);
-    return run?.status === 'waiting' && ['workers', 'peers'].includes(computeWaitingOn(run)?.kind ?? '');
+    return run?.status === 'waiting' && ['workers', 'peers', 'card'].includes(computeWaitingOn(run)?.kind ?? '');
   }
 
   /** Leave the monitoring pool. Only a turn end or a terminal path does; a member's slot
@@ -273,8 +279,10 @@ export class WakeAdmission {
 
   queueSessionlessWaitWake(runId: string, resolved: ReturnType<typeof resolvedWaits>): boolean {
     const run = this.context.store.getRun(runId);
+    const askPending = isQuestionPending(run) || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id));
+    const eligibleResolved = resolved.filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
     // A routed parent answer with no waits or other messages reopens directly through the answer seam.
-    if (run && !resolved.length && !this.pendingConversationWakes(run).length && this.routedAnswer(runId)) {
+    if (run && !eligibleResolved.length && !this.pendingConversationWakes(run).length && this.routedAnswer(runId)) {
       this.host.answerRoutedQuestion(runId, false);
       return true;
     }
@@ -369,8 +377,14 @@ export class WakeAdmission {
    *  else as one submission. */
   deliverAdmittedWake(runId: string): void {
     const state = this.host.active.get(runId);
+    const run = this.context.store.getRun(runId);
     const midTurn = !!state && state.boundary.atTurnBoundary !== state.liveSession.session;
-    if ((midTurn || !resolvedWaits(this.context.store.getRun(runId) ?? {}).length) && this.routedAnswer(runId)) this.host.answerRoutedQuestion(runId, true);
+    const askPending = isQuestionPending(run) || !!state?.boundary.pendingHumanAsk
+      || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id));
+    const eligibleResolved = run
+      ? resolvedWaits(run).filter(wait => !askPending || !WAIT_KINDS.card.is(wait))
+      : [];
+    if ((midTurn || !eligibleResolved.length) && this.routedAnswer(runId)) this.host.answerRoutedQuestion(runId, true);
     else this.host.flushAgentInputs(runId);
   }
 
@@ -435,7 +449,7 @@ function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | und
 /** A CI, process or timer park keeps its slot, and so does a wake due now with nothing open. */
 function parkTopKeepsSlot(run: RunRecord, top: WaitingOn['kind'] | undefined): boolean {
   if (top === undefined) return resolvedWaits(run).length > 0;
-  if (top === 'human' || top === 'usage-limit') return false;
+  if (top === 'human' || top === 'card' || top === 'usage-limit') return false;
   const selected = computeWaitingOn(run);
   const selectedWait = selected && 'waitId' in selected ? openWaits(run).find(wait => wait.id === selected.waitId) : undefined;
   if (selectedWait) return waitPolicyForWait(selectedWait).keepsSlot;

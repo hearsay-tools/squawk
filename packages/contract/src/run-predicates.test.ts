@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { deriveAttention } from './attention.ts';
 import { engineOwnsRun, isSessionOpen, isSweepable, latestSession, latestSessionStep, sessionRunner } from './run-predicates.ts';
 import { runStatusSchema } from './run-status.ts';
-import type { ArchiveFinishedScope, RunStatus } from './runs.ts';
+import type { RunStatus } from './runs.ts';
+import type { ArchiveFinishedScope } from './run-requests.ts';
 import { computeWaitingOn } from './waiting-on.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 

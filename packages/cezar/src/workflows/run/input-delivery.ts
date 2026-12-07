@@ -1,9 +1,10 @@
 import type { WaitEngine } from './wait-engine.ts';
-import { waitDeliveryLabel, waitPolicyForWait } from './wait-kinds.ts';
+import { WAIT_KINDS, waitDeliveryLabel, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge } from './turn-nudges.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
+import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { InputDelivery as InputDeliveryPolicy } from '../../core/agent-runner.ts';
 import { ReadonlySetView } from './readonly-collections.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
@@ -457,7 +458,7 @@ export class InputDelivery {
     const run = this.context.store.getRun(runId);
     return !!run && ['queued', 'running', 'waiting'].includes(run.status) &&
       !(run.delegation?.role === 'worker' && run.delegation.destroy) &&
-      (!!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id)) || harnessOwesInput(this.host.active.get(runId)));
+      ((!hasOpenCardWait(run) && !!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id))) || harnessOwesInput(this.host.active.get(runId)));
   }
 
   /** An idle, open boundary with nothing left to deliver: DONE closes, otherwise the
@@ -802,6 +803,9 @@ export class InputDelivery {
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
     run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
+    // Blocking supervisor cards hold worker messages and background wait results behind the barrier
+    // (human messages still deliver via deliverMessage).
+    if (hasOpenCardWait(run)) return false;
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
     // and messages; one pending mid-turn (a native ask) takes nothing until its turn ends.
     const askPending = this.questionPending(runId, state, run);
@@ -855,7 +859,7 @@ export class InputDelivery {
     // opening turn instead of waiting for it to end (#505).
     const wakeIds = new Set(state.inputState.openingWake?.inputIds ?? []);
     const allResolved = resolvedWaits(run);
-    const resolved = allResolved.filter(wait => !wakeIds.has(waitInputId(wait)));
+    const resolved = allResolved.filter(wait => !wakeIds.has(waitInputId(wait)) && (!askPending || !WAIT_KINDS.card.is(wait)));
     const owed = new Set(allResolved.map(waitInputId));
     // A resolved wait's input is delivered only by its admitted wake, never as ordinary input.
     // Beside a pending question only messages go with it (hearsay-tools/cezarion#1235).

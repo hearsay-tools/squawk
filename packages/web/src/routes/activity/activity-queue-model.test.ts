@@ -92,6 +92,7 @@ describe('activity-queue-model', () => {
     expect(summarize([proj]).needsYou).toBe(3)
     const { attention } = partitionActivity([proj])
     expect(attention.map((item) => item.runId)).toEqual(['c-blk', 'c-rev', 'c-op', 'c-man'])
+    // oxlint-disable-next-line cez/test-enum-literal -- AttentionItem kind, not Wait kind
     expect(attention[3]).toMatchObject({ runId: 'c-man', kind: 'card', stateLabel: 'Action needed', actionLabel: 'Resolve', blockingReason: 'Confirm DNS cutover' })
   })
 })

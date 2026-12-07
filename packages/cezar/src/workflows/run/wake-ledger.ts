@@ -1,11 +1,13 @@
 import { WAIT_KINDS } from './wait-kinds.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract';
+import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
 import { applyOutcomes, type RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitNamedInputIds } from '../waits.ts';
+import { isQuestionPending } from './human-waits.ts';
 
 interface ConversationWakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
@@ -93,7 +95,15 @@ export function pendingConversationWakes(run: RunRecord, reads: ConversationWake
 function owedWakeSources(run: RunRecord, reads: WakeReads, beforeHumanReset?: { spent: number }): (() => string[])[] {
   const answer = () => { const id = reads.routedAnswer(run.id)?.id; return id === undefined ? [] : [id]; };
   if (WAIT_KINDS.human.select(openWaits(run)).some(wait => wait.via === 'native-ask')) return [answer];
-  return [() => resolvedWaits(run).map(waitInputId), () => reads.pendingConversationWakes(run, beforeHumanReset).map(input => input.id), answer];
+  // Ask precedence for blocking supervisor cards: hold worker messages and background wait results
+  // until all open blocking cards close (human messages still deliver via deliverMessage).
+  if (hasOpenCardWait(run)) return [];
+  const questionOpen = isQuestionPending(run);
+  return [
+    () => resolvedWaits(run).filter(wait => !questionOpen || !WAIT_KINDS.card.is(wait)).map(waitInputId),
+    () => reads.pendingConversationWakes(run, beforeHumanReset).map(input => input.id),
+    answer,
+  ];
 }
 
 /** The inputs a wake owes, from every owed-wake source. A wake's opening prompt is an attempt to
