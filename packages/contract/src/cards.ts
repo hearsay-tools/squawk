@@ -280,9 +280,9 @@ export function cardPullRequestFromRecord(source: Record<string, unknown> | unde
   if (!source) return undefined;
   const direct = cardPullRequestIdentitySchema.safeParse(source.pr);
   if (direct.success) return normalizeCardPr(direct.data);
-  const rawUrl = typeof source.prUrl === 'string' ? source.prUrl : typeof source.url === 'string' ? source.url : undefined;
-  if (rawUrl) {
-    const parts = pullRequestUrlParts(rawUrl);
+  for (const candidate of [source.prUrl, source.url]) {
+    if (typeof candidate !== 'string' || !candidate) continue;
+    const parts = pullRequestUrlParts(candidate);
     if (parts) {
       return normalizeCardPr({
         host: parts.host,

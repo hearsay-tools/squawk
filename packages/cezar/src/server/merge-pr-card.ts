@@ -86,6 +86,29 @@ function identityFromRemote(remote: ForgeRemote, number: number): CardPullReques
   return normalizeIdentity({ host: remote.host, owner: remote.owner, repo: remote.repo, number });
 }
 
+function targetSelectorConflict(input: {
+  prUrl?: string | undefined;
+  url?: string | undefined;
+  prNumber?: number | undefined;
+  number?: number | undefined;
+  pr?: CardPullRequestIdentity | undefined;
+}): string | undefined {
+  const urlPrs = [input.prUrl, input.url].filter((v): v is string => Boolean(v)).map((v) => parsePullRequestUrl(v)).filter((v): v is CardPullRequestIdentity => Boolean(v));
+  const fullIdentities = [...(input.pr ? [normalizeIdentity(input.pr)] : []), ...urlPrs];
+  if (fullIdentities.length > 1) {
+    const first = pullRequestKey(fullIdentities[0]!);
+    if (fullIdentities.some((id) => pullRequestKey(id) !== first)) {
+      return 'Conflicting pull request target selectors (pr, prUrl, url) must refer to the same pull request';
+    }
+  }
+  const numbers = [input.prNumber, input.number].filter((n): n is number => n !== undefined);
+  const expectedNumber = fullIdentities[0]?.number ?? numbers[0];
+  if (expectedNumber !== undefined && numbers.some((n) => n !== expectedNumber)) {
+    return 'Conflicting pull request numbers across target selectors';
+  }
+  return undefined;
+}
+
 export const mergePrCardInputSchema = z.object({
   prUrl: z.string().url().max(2_048).optional(),
   url: z.string().url().max(2_048).optional(),
@@ -108,13 +131,14 @@ export const mergePrCardInputSchema = z.object({
     });
     return;
   }
-  if (rawUrl && !parsePullRequestUrl(rawUrl)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: [input.prUrl !== undefined ? 'prUrl' : 'url'],
-      message: 'Pull request URL must point to a valid pull request',
-    });
+  for (const field of ['prUrl', 'url'] as const) {
+    const candidate = input[field];
+    if (candidate && !parsePullRequestUrl(candidate)) {
+      ctx.addIssue({ code: 'custom', path: [field], message: 'Pull request URL must point to a valid pull request' });
+    }
   }
+  const conflict = targetSelectorConflict(input);
+  if (conflict) ctx.addIssue({ code: 'custom', message: conflict });
 });
 
 export type MergePrCardInput = z.infer<typeof mergePrCardInputSchema>;
@@ -255,6 +279,23 @@ function hasTargetChanged(
   return inputNumber !== undefined && pickedPr.number !== inputNumber;
 }
 
+async function resolveExpectedHeadSha(
+  input: MergePrCardInput,
+  submit: MergePrCardSubmit,
+  targetChanged: boolean,
+  expectedHeadRef: string | undefined,
+  ctx?: CardCreateContext,
+): Promise<string | undefined> {
+  if (submit.expectedHeadSha !== undefined) return optionalSha(submit.expectedHeadSha);
+  if (targetChanged) return undefined;
+  const explicit = optionalSha(input.expectedHeadSha);
+  if (explicit) return explicit;
+  const branch = ctx?.run.branch;
+  if (!branch || expectedHeadRef !== branch || !ctx?.services?.forge?.getBranchHead) return undefined;
+  const localHead = await ctx.services.forge.getBranchHead(branch).catch(() => undefined);
+  return localHead && SHA_RE.test(localHead.trim()) ? localHead.trim().toLowerCase() : undefined;
+}
+
 async function resolveMergePrTarget(
   input: MergePrCardInput,
   submit: MergePrCardSubmit,
@@ -268,7 +309,7 @@ async function resolveMergePrTarget(
 
   const targetChanged = hasTargetChanged(input, inputPr, picked.pr);
   const expectedHeadRef = resolveExpectedHeadRef(input, submit, targetChanged, ctx?.run.branch);
-  const expectedHeadSha = optionalSha(submit.expectedHeadSha ?? (targetChanged ? undefined : input.expectedHeadSha));
+  const expectedHeadSha = await resolveExpectedHeadSha(input, submit, targetChanged, expectedHeadRef, ctx);
   const method = resolvePreferredMethod(input.method, submit.method);
 
   return {
@@ -282,7 +323,7 @@ async function resolveMergePrTarget(
 
 function buildPrTargetFields(input: MergePrCardInput, cardPr: CardPullRequestIdentity | undefined): CardField[] {
   const pr = cardPr ?? cardPullRequestFromRecord(input);
-  const initialUrl = optionalTrimmed(input.prUrl ?? input.url) ?? (pr ? pullRequestWebUrl(pr) : undefined);
+  const initialUrl = pr ? pullRequestWebUrl(pr) : optionalTrimmed(input.prUrl ?? input.url);
   const initialNumber = pr?.number ?? input.prNumber ?? input.number;
   const linkValue = pr ? pullRequestKey(pr) : initialUrl ?? (initialNumber ? `#${initialNumber}` : 'Pull request');
   const fields: CardField[] = [

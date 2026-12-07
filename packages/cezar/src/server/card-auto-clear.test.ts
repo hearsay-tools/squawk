@@ -79,7 +79,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     store.updateRun(liveRoot.id, {
       cards: [
         makeCard(101, { kind: 'merge_pr', notify: 'while-open' }),
-        makeCard(102, { kind: 'manual', authority: 'supervisor', notify: 'never', payload: { url: PR_URL(102) }, pr: undefined }),
+        makeCard(102, { kind: 'manual', authority: 'supervisor', notify: 'never', payload: { prUrl: '', url: PR_URL(102) }, pr: undefined }),
         makeCard(103, { kind: 'merge_pr', phase: 'submitting', submitToken: UUID(500) }),
       ],
     });
@@ -101,7 +101,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     const worker = attachWorker(doneRoot, [makeCard(106, { kind: 'manual', authority: 'supervisor', notify: 'always', payload: { url: PR_URL(106) }, pr: undefined })]);
 
     store.persistence.flush();
-    expect(store.queries.listOpenCardAutoClearCandidates(0, 64).map((c) => c.id)).toEqual(
+    expect(store.queries.listOpenCardAutoClearCandidates(0, 64).items.map((c) => c.id)).toEqual(
       expect.arrayContaining([liveRoot.id, doneRoot.id, waitingRoot.id, worker.id]),
     );
 

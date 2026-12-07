@@ -217,15 +217,26 @@ describe('merge_pr operator card kind', () => {
       .rejects.toMatchObject({ status: 409, code: 'repository_mismatch' });
     expect(currentForge!.client.mergePR).not.toHaveBeenCalled();
 
-    // 2. Branch/head SHA mismatch refused; abbreviated SHA rejected; uppercase full SHA normalized
+    // 2. Branch/head SHA mismatch refused; abbreviated SHA and conflicting selectors rejected; blank SHA defaults to local branch head; uppercase full SHA normalized
     const shortSha = await controller.handleAction(run.id, {
       action: 'set', kind: 'merge_pr', title: 'Short SHA', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A.slice(0, 7) },
     }, gen);
     expect(shortSha).toMatchObject({ ok: false, code: 'invalid_request' });
+    const conflict = await controller.handleAction(run.id, {
+      action: 'set', kind: 'merge_pr', title: 'Conflict', payload: { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 }, prUrl: PR_URL(43) },
+    }, gen);
+    expect(conflict).toMatchObject({ ok: false, code: 'invalid_request' });
     await expect(controller.submitCard(run.id, created.card.id, { expectedHeadSha: SHA_A.slice(0, 7) }, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 400, code: 'invalid_request' });
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ headRef: 'wrong-branch' }) })) });
     await expect(controller.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR))
+      .rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
+    const defaultShaCard = await controller.handleAction(run.id, {
+      action: 'set', kind: 'merge_pr', title: 'Local head check', payload: { prUrl: PR_URL(42) },
+    }, gen);
+    if (!defaultShaCard.ok) throw new Error(defaultShaCard.message);
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ headSha: SHA_B }) })) });
+    await expect(controller.submitCard(run.id, defaultShaCard.card.id, {}, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
 
     // 3. Real GitHub-normalized state: optional check failure blocks when requirePassingChecks=true, allowed when false; required checks & reviews still block

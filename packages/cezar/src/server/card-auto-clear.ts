@@ -56,6 +56,7 @@ export interface CardAutoClearDeps {
 interface CandidateCollection {
   readonly runIds: readonly string[];
   readonly pullRequests: readonly ArchivePullRequestIdentity[];
+  readonly nextCursor: number;
 }
 
 /** Extract the PR identity from an open `merge_pr` or PR-linked `manual` card (`submitting` is never touched). */
@@ -184,8 +185,11 @@ function commitAutoClearedCards(
     barrierReferencedCardIds(run),
   );
   store.updateRun(run.id, { cards: updatedCards.length > 0 ? updatedCards : undefined });
+}
+
+function appendAutoClearEvents(store: RunStore, runId: string, matched: readonly { card: SupervisorCard; prKey: string }[]): void {
   for (const { card } of matched) {
-    store.eventLog.appendEvent(run.id, {
+    store.eventLog.appendEvent(runId, {
       type: 'card.cleared',
       cardId: card.id,
       kind: card.kind,
@@ -215,13 +219,15 @@ export function applyAutoClearToRun(
   const now = new Date().toISOString();
   commitAutoClearedCards(store, fresh, matched, now);
 
+  // Reconcile blocking barriers and live notices before best-effort audit events so an event-log
+  // write error can never leave a stale blocking card barrier wait or skip notice delivery.
   const clearedBlockingIds = matched.filter(({ card }) => card.blocking).map(({ card }) => card.id);
   if (clearedBlockingIds.length > 0) {
     if (manager?.reconcileAutoClearedCards) manager.reconcileAutoClearedCards(runId, clearedBlockingIds);
     else detachColdBarrierWait(store, runId, clearedBlockingIds);
   }
-
   deliverAutoClearNotices(store, store.getRun(runId) ?? fresh, matched, now, manager);
+  appendAutoClearEvents(store, runId, matched);
   return matched.length;
 }
 
@@ -236,11 +242,16 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     if (this.isBackedOff(project.id) || !current()) return;
     try {
       const collected = await this.collectCandidates(project, current);
-      if (!collected || collected.pullRequests.length === 0 || !current()) return;
+      if (!collected || !current()) return;
+      if (collected.pullRequests.length === 0) {
+        this.setCursor(project.id, collected.nextCursor);
+        return;
+      }
       const lookup = this.deps.lookup ?? ((identities, sig) => mergedPullRequestsByHost(identities, sig));
       const observed = await lookup([...collected.pullRequests], signal);
       if (!current()) return;
       this.clearFailure(project.id);
+      this.setCursor(project.id, collected.nextCursor);
       if (observed.length === 0) return;
       const mergedByKey = new Map(observed.map((pr) => [pullRequestKey(pr), pr]));
       await this.deps.withStore(project, async (store, valid) => {
@@ -262,12 +273,12 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     current: () => boolean,
   ): Promise<CandidateCollection | undefined> {
     return this.deps.withStore(project, async (store, valid) => {
-      if (!current() || !valid()) return { runIds: [], pullRequests: [] };
       const cursor = this.cursorOf(project.id);
-      const page = store.queries.listOpenCardAutoClearCandidates(cursor, PAGE_LIMIT);
+      if (!current() || !valid()) return { runIds: [], pullRequests: [], nextCursor: cursor };
+      const { items: page, nextCursor: pageCursor } = store.queries.listOpenCardAutoClearCandidates(cursor, PAGE_LIMIT);
       const runIds: string[] = [];
       const uniquePrs = new Map<string, ArchivePullRequestIdentity>();
-      let nextCursor = page.length === PAGE_LIMIT ? page.at(-1)!.seq : 0;
+      let nextCursor = pageCursor;
 
       for (const candidate of page) {
         if (!current() || !valid()) break;
@@ -289,8 +300,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
           break;
         }
       }
-      this.setCursor(project.id, nextCursor);
-      return { runIds, pullRequests: [...uniquePrs.values()] };
+      return { runIds, pullRequests: [...uniquePrs.values()], nextCursor };
     });
   }
 }
