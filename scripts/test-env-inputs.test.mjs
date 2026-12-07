@@ -94,9 +94,16 @@ test('the CLI describes the inputs for test-env-up.sh and refuses a malformed fi
 
 // Squeal's side of the split: the descriptor and the two test-home files HomeStore reads are runtime
 // files for browser specs (hearsay-tools/squawk#4768), and the inputs are declared, so a restart re-keys nothing and an input change re-keys every browser spec.
+// The first browser run creates the descriptor and install.json, so their rule sets createdByRun and
+// Squeal keeps that run (hearsay-tools/squawk#5068). .migrating stays absent after a normal run, so it
+// has its own rule without createdByRun.
 test('squeal.config.json ignores the descriptor for browser specs and declares the inputs', () => {
   const config = JSON.parse(readFileSync(join(repoRoot, 'squeal.config.json'), 'utf8'));
-  assert.deepEqual(config.runtimeFiles, [{ project: 'e2e', tests: config.checks.find((check) => check.name === 'browser').tests, paths: ['.ai/qa/test-env.json', '.ai/qa/cez-home/config/.migrating', '.ai/qa/cez-home/config/install.json'] }]);
+  const tests = config.checks.find((check) => check.name === 'browser').tests;
+  assert.deepEqual(config.runtimeFiles, [
+    { project: 'e2e', tests, paths: ['.ai/qa/test-env.json', '.ai/qa/cez-home/config/install.json'], createdByRun: true },
+    { project: 'e2e', tests, paths: ['.ai/qa/cez-home/config/.migrating'] },
+  ]);
   const e2eInputs = config.inputs['packages/web/e2e/*.e2e.ts'] ?? [];
   for (const declared of [TEST_ENV_INPUTS, '.ai/scripts/test-env-inputs.mjs', '.ai/scripts/test-env-up.sh']) {
     assert.ok(e2eInputs.includes(declared), `${declared} must be a declared browser-spec input`);

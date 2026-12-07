@@ -18,8 +18,8 @@ const step = (job, id) => job.steps.find((s) => s.id === id || s.name === id);
 // Squeal's GitHub Action (hearsay-tools/squeal spec 018 D20) puts `squeal` on the PATH and never
 // fails the job. Like every action here it is pinned to a full commit SHA; the comment names its
 // release tag.
-const SQUEAL_ACTION = 'hearsay-tools/squeal/ci@846c3a8069d2941eb5e63f590fd11047442202eb';
-const SQUEAL_PIN = `uses: ${SQUEAL_ACTION} # v0.1.641`;
+const SQUEAL_ACTION = 'hearsay-tools/squeal/ci@11e79c7dc6360360cea3793213080c36bea1712d';
+const SQUEAL_PIN = `uses: ${SQUEAL_ACTION} # v0.1.770`;
 
 function expression(raw, context) {
   const code = String(raw).replace(/^\$\{\{\s*|\s*\}\}$/g, '').replace(/needs\.([\w]+-[\w-]+)/g, "needs['$1']");
