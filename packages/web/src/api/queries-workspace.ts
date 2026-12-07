@@ -71,7 +71,7 @@ export function useProviderStatus() {
       )
     },
     // One bootstrap per session cache. Runtime incidents arrive over the workspace stream and
-    // user-driven Connect/Check again/Try again actions update this same key immediately; a
+    // user-driven Connect/Recheck/Try again actions update this same key immediately; a
     // background interval only re-probes unchanged credentials and can repeatedly challenge a
     // reverse-proxy-authenticated mobile browser. A focus refresh is allowed once the answer is
     // five minutes old, covering credentials changed outside Squawk without permanent polling.
@@ -443,7 +443,7 @@ export function useConnectAgentAccount() {
 }
 
 /**
- * Re-probe ONE account for real (`?refresh=1`), for the "Check again" the pane offers beside
+ * Re-probe ONE account for real (`?refresh=1`), for the "Recheck" the pane offers beside
  * Connect — the affordance the cached-by-default listing is designed around.
  *
  * Writes the answer straight into the per-account status cache so the row updates without a second

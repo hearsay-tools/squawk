@@ -292,12 +292,11 @@ function SummaryLine({ items }: { items: ReactNode[] }) {
 }
 
 /** The card's top row: name and inline summary on the left, compact actions on the right. */
-function AgentHead({ titleId, title, summary, actions, actionsSlot }: {
+function AgentHead({ titleId, title, summary, actions }: {
   titleId: string
   title: string
   summary: ReactNode[]
   actions: ReactNode
-  actionsSlot: 'account-actions' | 'accounts-actions'
 }) {
   return (
     <div data-slot="agent-head" className="settings-agent-head">
@@ -305,27 +304,16 @@ function AgentHead({ titleId, title, summary, actions, actionsSlot }: {
         <h3 id={titleId} className="settings-account-provider-title">{title}</h3>
         <SummaryLine items={summary} />
       </div>
-      {actions ? <div data-slot={actionsSlot} className="settings-account-actions">{actions}</div> : null}
+      {actions ? <div data-slot="accounts-actions" className="settings-account-actions">{actions}</div> : null}
     </div>
   )
 }
 
-/** What the card shows about the agent itself, shared by every login of the same CLI. */
-interface AgentFacts {
-  titleId: string
-  title: string
-  /** The CLI install readout and the account count; `null` entries are skipped. */
-  facts: ReactNode[]
-  /** Add account, when this agent can carry another login here. */
-  addButton: ReactNode
-}
-
 /** One agent, flattened into a single card: a top row with the name, an inline status summary and
- *  the actions, then one quiet metadata block per account. The top row describes the CLI (install
- *  and version, account count); each account block carries its own login state and folder
- *  readiness, so "signed in" never reads as "the folder is ready". The first account's actions
- *  ride in the top row, because for most agents it is the only login and a second box around it
- *  only cost height. */
+ *  the CLI's own actions, then one quiet line per account. The top row describes the CLI (install
+ *  and version, account count) and carries only what acts on the CLI: Add account. Each account
+ *  line carries its own login state, folder readiness and actions, so "signed in" never reads as
+ *  "the folder is ready" and Recheck never reads as a check of the whole CLI. */
 function AgentCard({
   entry,
   check,
@@ -359,23 +347,17 @@ function AgentCard({
   const addButton = editable && canCarryAccounts
     ? <Button type="button" variant="outline" size="sm" data-action="accounts-add" data-provider={provider} onClick={onAdd}>Add account</Button>
     : null
-  const agent: AgentFacts = {
-    titleId,
-    title,
-    facts: [
-      managed ? null : <InstallReadout entry={entry} check={check} />,
-      editable || accounts.length > 0 ? (
-        <span
-          className="settings-account-count"
-          title={`${discoveredCount} discovered, ${accounts.length - discoveredCount} added`}
-        >
-          {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
-        </span>
-      ) : null,
-    ],
-    addButton,
-  }
-  const [primary, ...others] = accounts
+  const facts = [
+    managed ? null : <InstallReadout entry={entry} check={check} />,
+    editable || accounts.length > 0 ? (
+      <span
+        className="settings-account-count"
+        title={`${discoveredCount} discovered, ${accounts.length - discoveredCount} added`}
+      >
+        {accounts.length} {accounts.length === 1 ? 'account' : 'accounts'}
+      </span>
+    ) : null,
+  ]
 
   return (
     <section
@@ -386,20 +368,11 @@ function AgentCard({
       data-provider={provider}
       className="settings-agent-card flex flex-col rounded-lg border border-border bg-card"
     >
-      {primary === undefined ? (
-        <AgentHead titleId={titleId} title={title} summary={agent.facts} actions={addButton} actionsSlot="accounts-actions" />
-      ) : null}
+      <AgentHead titleId={titleId} title={title} summary={facts} actions={addButton} />
       {managed ? <ManagedCli runner={provider} /> : null}
-      {primary !== undefined ? (
+      {accounts.length > 0 ? (
         <ul className="settings-agent-accounts">
-          <AccountRow
-            account={primary}
-            runners={runners}
-            editable={editable}
-            onRemove={() => onRemove(primary)}
-            agent={agent}
-          />
-          {others.map((account) => (
+          {accounts.map((account) => (
             <AccountRow
               key={account.id}
               account={account}
@@ -551,7 +524,7 @@ function AccountSignIn({ account, runners, status, editable }: {
                   {
                     onSuccess: (result) =>
                       toast(result.opened
-                        ? 'Finish signing in in the terminal, then Check again.'
+                        ? 'Finish signing in in the terminal, then Recheck.'
                         : 'This account is already connected.'),
                     // The server answers a copyable command when it cannot open a terminal (hosted
                     // mode, no emulator, a folder it refuses to embed). Showing it is the whole
@@ -582,7 +555,7 @@ function folderAdvisory(account: AgentProfile, runners: RunnersResponse, status:
       label: 'Not initialized',
       guidance: editable
         ? status.status === 'connected'
-          ? 'Folder not created yet. Use Check again to refresh.'
+          ? 'Folder not created yet. Use Recheck to refresh.'
           : 'Folder not created yet. Connect will make it.'
         : 'Folder not created on the host yet.',
     }
@@ -597,11 +570,10 @@ function folderAdvisory(account: AgentProfile, runners: RunnersResponse, status:
   return null
 }
 
-function AccountRow({ account, runners, editable, onRemove, agent }: {
+/** One account line. Its actions sit at the line's right edge, Recheck always last, so the
+ *  discovered account and added accounts put the same button in the same place. */
+function AccountRow({ account, runners, editable, onRemove }: {
   account: AgentProfile; runners: RunnersResponse; editable: boolean; onRemove: () => void
-  /** Set on the agent's first account: this row also renders the card's top row, so the account's
-   *  Check again sits beside the agent name instead of in a box of their own. */
-  agent?: AgentFacts
 }) {
   const routeId = agentAccountRouteId(account)
   const recheck = useRecheckAgentAccount()
@@ -630,25 +602,22 @@ function AccountRow({ account, runners, editable, onRemove, agent }: {
       <span data-slot="account-status" className="text-foreground">{presentation?.label ?? 'Checking…'}</span>
     </span>
   )
-  const actions = (
-    <>
-      <AccountSignIn account={account} runners={runners} status={status} editable={editable} />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        data-action="account-recheck"
-        disabled={recheck.isPending}
-        title="Re-probe this account's login now, instead of waiting for the cached answer"
-        onClick={() =>
-          recheck.mutate(routeId, {
-            onError: (error: Error) => toast(error.message, { tone: 'danger' }),
-          })
-        }
-      >
-        Check again
-      </Button>
-    </>
+  const recheckButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      data-action="account-recheck"
+      disabled={recheck.isPending}
+      title="Re-probe this account's login now, instead of waiting for the cached answer"
+      onClick={() =>
+        recheck.mutate(routeId, {
+          onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+        })
+      }
+    >
+      Recheck
+    </Button>
   )
   const name = (
     <>
@@ -686,30 +655,13 @@ function AccountRow({ account, runners, editable, onRemove, agent }: {
     </div>
   )
 
-  if (agent) {
-    return (
-      <li data-slot="account-row" data-account={account.id} data-primary="" className="settings-account-primary">
-        <AgentHead
-          titleId={agent.titleId}
-          title={agent.title}
-          summary={agent.facts}
-          actions={<>{actions}{agent.addButton}</>}
-          actionsSlot="account-actions"
-        />
-        <div className="settings-account-meta">
-          {readout}
-          {manage ? <div className="settings-account-actions">{manage}</div> : null}
-        </div>
-      </li>
-    )
-  }
-
   return (
     <li data-slot="account-row" data-account={account.id} className="settings-account-line">
       {readout}
-      <div data-slot="account-actions" className="settings-account-actions">
-        {actions}
+      <div data-slot="account-actions" className="settings-account-actions settings-account-row-actions">
+        <AccountSignIn account={account} runners={runners} status={status} editable={editable} />
         {manage}
+        {recheckButton}
       </div>
     </li>
   )
