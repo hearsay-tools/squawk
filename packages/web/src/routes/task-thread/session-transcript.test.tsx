@@ -195,6 +195,20 @@ describe('worker message body replay and live updates', () => {
     expect(fullText(replyCard!)).toBeUndefined()
   })
 
+  it('keeps a request unfolded when older history adds an earlier recipient to its batch', () => {
+    const view = render(transcript([delivered]))
+    fireEvent.click(foldToggle(cards()[0]!))
+    const earlier = { type: 'conversation-message', message: { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }, delivery: 'delivered' }
+    view.rerender(transcript([earlier, delivered]))
+    expect(cards()).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Request to 2 workers' }).getAttribute('aria-expanded')).toBe('true')
+    expect(fullText(cards()[0]!)).toContain(request.text)
+    // Folding the joined batch folds it for every message in it.
+    fireEvent.click(foldToggle(cards()[0]!))
+    view.rerender(transcript([delivered]))
+    expect(foldToggle(cards()[0]!).getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('restores an opened or closed body after row unmount, without opening the worker copy', () => {
     const view = render(transcript([delivered]))
     const toggle = () => foldToggle(cards()[0]!)

@@ -26,11 +26,27 @@ export function messageClockExpression(selector: string): string {
   })()`
 }
 
-/** The height of every pointer target in the agent message rows. A fold button's target is its
- *  `::after`, which covers the whole row (hearsay-tools/squawk#5093). */
-export function messageRowTargetsExpression(card: string): string {
-  return `[...document.querySelectorAll(${JSON.stringify(`${card} button, ${card} a`)})].map(el =>
-    el.dataset.slot === 'conversation-body-toggle' ? parseFloat(getComputedStyle(el, '::after').height) : el.getBoundingClientRect().height)`
+/** One agent message row, measured on its own: its card's height, whether it overflows, and the
+ *  height of every pointer target in it. */
+export interface MessageRowSample { overflow: boolean; height: number; targets: number[] }
+
+/** Measures the `index`-th agent message row. Rows are lazy, so the card is scrolled into view
+ *  and the sample is rejected until it has rendered, before any box read (hearsay-tools/squawk#795).
+ *  A fold button's target is its `::after`, which covers the whole row (hearsay-tools/squawk#5093). */
+export function messageRowExpression(card: string, index: number): string {
+  return `(() => {
+    const card = document.querySelectorAll(${JSON.stringify(card)})[${index}];
+    if (!card) return null;
+    const rendered = card.checkVisibility({ contentVisibilityAuto: true });
+    card.scrollIntoView({ block: 'center', inline: 'nearest' });
+    if (!rendered) return null;
+    return {
+      overflow: document.documentElement.scrollWidth > innerWidth || card.scrollWidth > card.clientWidth,
+      height: card.getBoundingClientRect().height,
+      targets: [...card.querySelectorAll('button, a')].map(el =>
+        el.dataset.slot === 'conversation-body-toggle' ? parseFloat(getComputedStyle(el, '::after').height) : el.getBoundingClientRect().height),
+    };
+  })()`
 }
 
 /** The least height a pointer target in a message row may have: 44 px on a touch screen or below

@@ -100,8 +100,10 @@ function WorkerConversationBatchCard({
 }) {
   const cache = useThreadCardCache()
   const first = batch.messages[0]
-  const cacheKey = `conversation-body:${first?.messageId ?? batch.id}`
-  const [open, setOpen] = useState(() => cache?.get(cacheKey) ?? false)
+  // One fold choice per message: a batch that gains an earlier recipient from older history gets a
+  // new first message, and it must keep the fold the reader chose.
+  const cacheKeys = first ? batch.messages.map((message) => `conversation-body:${message.messageId}`) : [`conversation-body:${batch.id}`]
+  const [open, setOpen] = useState(() => cacheKeys.some((key) => cache?.get(key) === true))
   const direction = conversationDirection(first ?? { senderRunId: batch.senderRunId }, runId)
   // `groupWorkerConversation` never mixes relationships in one batch, so the first decides.
   const peer = isPeerMessage(first)
@@ -118,7 +120,7 @@ function WorkerConversationBatchCard({
       className={cn('@container w-full min-w-0 overflow-hidden rounded-md border', surface.classes)}
     >
       <Disclosure open={open} onOpenChange={next => {
-        cache?.set(cacheKey, next)
+        for (const key of cacheKeys) cache?.set(key, next)
         setOpen(next)
       }} className="min-w-0 border-inherit">
         <ConversationRow batch={batch} open={open} words={words} outbound={direction === 'outbound'} peer={peer} counterpartIds={counterpartIds} accent={surface.accent} taskTitles={taskTitles} />
