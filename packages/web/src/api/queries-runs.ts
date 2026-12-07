@@ -543,15 +543,18 @@ function invalidateAfterCardMutation(
   }
 }
 
-/** Submit an open Supervisor Card and refresh run detail, summaries, index, and Activity. */
-export function useSubmitRunCard(runId: string, projectId?: string, hostId?: string) {
+function useCardMutation<TResult, TVariables>(
+  runId: string,
+  projectId: string | undefined,
+  hostId: string | undefined,
+  mutationFn: (variables: TVariables) => Promise<TResult>,
+) {
   const queryClient = useQueryClient()
   const writer = useRunCacheWriter()
   return useMutation({
     ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
     retry: false,
-    mutationFn: ({ cardId, values }: { cardId: string; values?: Record<string, unknown> | undefined }) =>
-      submitRunCard(projectId, runId, cardId, values, hostId),
+    mutationFn,
     onMutate: () => projectAddress({ projectId, hostId }),
     onSuccess: (_result, _variables, address) => {
       if (address) invalidateAfterCardMutation(queryClient, writer, address)
@@ -564,22 +567,13 @@ export function useSubmitRunCard(runId: string, projectId?: string, hostId?: str
   })
 }
 
+/** Submit an open Supervisor Card and refresh run detail, summaries, index, and Activity. */
+export function useSubmitRunCard(runId: string, projectId?: string, hostId?: string) {
+  return useCardMutation(runId, projectId, hostId, ({ cardId, values }: { cardId: string; values?: Record<string, unknown> | undefined }) =>
+    submitRunCard(projectId, runId, cardId, values, hostId))
+}
+
 /** Dismiss an open non-blocking Supervisor Card and refresh run detail, summaries, index, and Activity. */
 export function useDismissRunCard(runId: string, projectId?: string, hostId?: string) {
-  const queryClient = useQueryClient()
-  const writer = useRunCacheWriter()
-  return useMutation({
-    ...(hostId === undefined ? {} : { mutationKey: hostRunDetailKey(hostId, projectId ?? queryScope(), runId) }),
-    retry: false,
-    mutationFn: (cardId: string) => dismissRunCard(projectId, runId, cardId, hostId),
-    onMutate: () => projectAddress({ projectId, hostId }),
-    onSuccess: (_result, _cardId, address) => {
-      if (address) invalidateAfterCardMutation(queryClient, writer, address)
-    },
-    onError: (error, _cardId, address) => {
-      if (error instanceof ApiError && error.status === 409 && address) {
-        invalidateAfterCardMutation(queryClient, writer, address)
-      }
-    },
-  })
+  return useCardMutation(runId, projectId, hostId, (cardId: string) => dismissRunCard(projectId, runId, cardId, hostId))
 }

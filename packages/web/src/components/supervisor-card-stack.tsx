@@ -131,6 +131,20 @@ export function SupervisorCardStack({
   }
 
   const barrierHeader = barrierCounterLabel(grouped.blocking.length)
+  const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => (
+    <SupervisorCardItem
+      key={card.id}
+      card={card}
+      runStatus={run.status}
+      variant={variant}
+      inFlight={inFlight[card.id]}
+      error={errors[card.id]}
+      values={getValues(card, cardFieldsOf(card))}
+      onFieldChange={(fields, fieldId, value) => setFieldValue(card, fields, fieldId, value)}
+      onSubmit={(fields) => void handleSubmit(card, fields)}
+      onDismiss={() => void handleDismiss(card)}
+    />
+  )
 
   return (
     <section
@@ -177,20 +191,7 @@ export function SupervisorCardStack({
             </div>
           ) : null}
           <div className="divide-y divide-border">
-            {grouped.blocking.map((card) => (
-              <SupervisorCardItem
-                key={card.id}
-                card={card}
-                runStatus={run.status}
-                variant="blocking"
-                inFlight={inFlight[card.id]}
-                error={errors[card.id]}
-                values={getValues(card, cardFieldsOf(card))}
-                onFieldChange={(fields, fieldId, value) => setFieldValue(card, fields, fieldId, value)}
-                onSubmit={(fields) => void handleSubmit(card, fields)}
-                onDismiss={() => void handleDismiss(card)}
-              />
-            ))}
+            {grouped.blocking.map((card) => renderCard(card, 'blocking'))}
           </div>
         </div>
       ) : null}
@@ -199,17 +200,7 @@ export function SupervisorCardStack({
         <div data-slot="card-group-operator" className="flex flex-col gap-2">
           {grouped.operator.map((card) => (
             <div key={card.id} className="overflow-clip rounded-xl border border-accent-strong/35 bg-card">
-              <SupervisorCardItem
-                card={card}
-                runStatus={run.status}
-                variant="operator"
-                inFlight={inFlight[card.id]}
-                error={errors[card.id]}
-                values={getValues(card, cardFieldsOf(card))}
-                onFieldChange={(fields, fieldId, value) => setFieldValue(card, fields, fieldId, value)}
-                onSubmit={(fields) => void handleSubmit(card, fields)}
-                onDismiss={() => void handleDismiss(card)}
-              />
+              {renderCard(card, 'operator')}
             </div>
           ))}
         </div>
@@ -220,20 +211,7 @@ export function SupervisorCardStack({
           data-slot="card-group-supervisor"
           className="flex flex-col divide-y divide-border overflow-clip rounded-xl border border-border bg-card"
         >
-          {grouped.supervisor.map((card) => (
-            <SupervisorCardItem
-              key={card.id}
-              card={card}
-              runStatus={run.status}
-              variant="checklist"
-              inFlight={inFlight[card.id]}
-              error={errors[card.id]}
-              values={getValues(card, cardFieldsOf(card))}
-              onFieldChange={(fields, fieldId, value) => setFieldValue(card, fields, fieldId, value)}
-              onSubmit={(fields) => void handleSubmit(card, fields)}
-              onDismiss={() => void handleDismiss(card)}
-            />
-          ))}
+          {grouped.supervisor.map((card) => renderCard(card, 'checklist'))}
         </div>
       ) : null}
     </section>
@@ -272,6 +250,19 @@ function SupervisorCardItem({
   const missingRequired = hasMissingRequiredField(fields, values)
   const submitLabel = submitting ? submittingButtonLabel(card, runStatus) : submitButtonLabel(card, runStatus)
   const allowDismiss = !card.blocking
+  const actions = (
+    <CardActionButtons
+      cardTitle={card.title}
+      submitLabel={submitLabel}
+      allowDismiss={allowDismiss}
+      busy={busy}
+      submitting={submitting}
+      dismissing={dismissing}
+      missingRequired={missingRequired}
+      onSubmit={() => onSubmit(fields)}
+      onDismiss={onDismiss}
+    />
+  )
 
   return (
     <article
@@ -325,19 +316,7 @@ function SupervisorCardItem({
             ) : null}
           </div>
         </div>
-        {fields.length === 0 ? (
-          <CardActionButtons
-            cardTitle={card.title}
-            submitLabel={submitLabel}
-            allowDismiss={allowDismiss}
-            busy={busy}
-            submitting={submitting}
-            dismissing={dismissing}
-            missingRequired={missingRequired}
-            onSubmit={() => onSubmit(fields)}
-            onDismiss={onDismiss}
-          />
-        ) : null}
+        {fields.length === 0 ? actions : null}
       </div>
 
       {fields.length > 0 ? (
@@ -355,19 +334,7 @@ function SupervisorCardItem({
       ) : null}
 
       {fields.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <CardActionButtons
-            cardTitle={card.title}
-            submitLabel={submitLabel}
-            allowDismiss={allowDismiss}
-            busy={busy}
-            submitting={submitting}
-            dismissing={dismissing}
-            missingRequired={missingRequired}
-            onSubmit={() => onSubmit(fields)}
-            onDismiss={onDismiss}
-          />
-        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       ) : null}
 
       {error ? (
