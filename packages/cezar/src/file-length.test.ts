@@ -102,6 +102,13 @@ describe('the length gate on a pin directory', () => {
     expect(pins(dir)).toEqual({ 'packages/a/long.ts': 1500 });
   });
 
+  it('leaves unpinned and grown files to oxlint when oxlint ran in the same command, and keeps the pin checks', () => {
+    const dir = pinDirectory({ 'packages/a/long.ts.json': 1500, 'packages/a/shrunk.ts.json': 1200 });
+    expect(lengthProblems({ 'packages/a/long.ts': 1501, 'packages/a/new.ts': 1001, 'packages/a/shrunk.ts': 1100 }, 'report', () => {}, dir, false)).toEqual([
+      `packages/a/shrunk.ts:1 file-length: pinned at 1200, now 1100. The file got smaller: run npm run lint locally, which lowers or deletes the pin, and commit ${PINS}/`,
+    ]);
+  });
+
   it('pins what is over the limit only with the variable and no pins yet', () => {
     const dir = join(pinDirectory({}), 'missing');
     expect(lengthProblems({ 'packages/a/long.ts': 1500 }, 'lower', () => {}, dir)).toHaveLength(1);
