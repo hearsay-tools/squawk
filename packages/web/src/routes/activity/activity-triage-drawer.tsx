@@ -202,19 +202,27 @@ function AskDrawerBody({
     // The Question view fills the drawer's body: the context scrolls, the card stays pinned. The
     // Activity pages hold no composer for the task, so the card offers no `Write a reply`.
     return (
-      <div data-slot="activity-triage-question" className="min-h-0 flex-1">
-        <QuestionView ask={ask} run={run} projectId={record.projectId} allowReply={false} onAnswered={onResolved} />
+      <div data-slot="activity-triage-question" className="flex min-h-0 flex-1 flex-col">
+        <div className="max-h-[40%] shrink-0 overflow-y-auto border-b border-border px-4 py-3 empty:hidden">
+          <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" />
+        </div>
+        <div className="min-h-0 flex-1">
+          <QuestionView ask={ask} run={run} projectId={record.projectId} allowReply={false} onAnswered={onResolved} />
+        </div>
       </div>
     )
   }
   return (
     <DrawerScroller>
-      <QuickReplyFallback
-        run={run}
-        projectId={record.projectId}
-        prompt={record.blockingReason}
-        onResolved={onResolved}
-      />
+      <div className="flex flex-col gap-4">
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" />
+        <QuickReplyFallback
+          run={run}
+          projectId={record.projectId}
+          prompt={record.blockingReason}
+          onResolved={onResolved}
+        />
+      </div>
     </DrawerScroller>
   )
 }

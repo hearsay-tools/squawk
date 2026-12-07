@@ -381,4 +381,32 @@ describe('ActivityTriageDrawer inline resolution', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls).toContain(`POST /api/v1/p/acme/runs/run-card-done/cards/${cardId}/submit`)
   })
+
+  it('renders open supervisor cards alongside QuestionView for tasks awaiting squawk_ask', async () => {
+    const cardId = '00000000-0000-4000-8000-0000000000c6'
+    const openPhase = 'open' as const
+    const cardRecord = { id: cardId, kind: 'manual', authority: 'supervisor' as const, blocking: false, notify: 'while-open' as const, phase: openPhase, title: 'Verify feature flag', payload: {}, createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: CARD_RUN_ID }
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = new URL(String(input), 'http://cockpit.test').pathname
+      const key = `${init?.method ?? 'GET'} ${path}`
+      if (key === `GET /api/v1/p/acme/runs/${CARD_RUN_ID}`) {
+        return jsonResponse({
+          id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude',
+          status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null,
+          waits: [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, context: LONG_CONTEXT, questions: CARD_QUESTIONS })],
+          cards: [cardRecord],
+        })
+      }
+      return (MOCK_ROUTES[key] ?? (() => jsonResponse({ error: `unexpected ${path}` }, 404)))()
+    })
+    renderView([run({
+      runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
+      wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } },
+      openCards: [{ id: cardId, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', phase: openPhase, title: 'Verify feature flag' }],
+    })])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' })[1]!)
+    const drawer = await screen.findByRole('dialog')
+    expect(await within(drawer).findByText('Verify feature flag')).toBeTruthy()
+    expect(within(drawer).getByText('Which approach should I take?')).toBeTruthy()
+  })
 })
