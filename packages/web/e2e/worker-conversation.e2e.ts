@@ -188,9 +188,9 @@ describe('chronological worker conversation', () => {
       expect(wheel.deltaY).toBeLessThan(0)
       const wheelTop = browser.waitForStable<number>(`document.querySelector('[data-slot="thread-transcript"]').scrollTop`, { holdMs: 100 })
       expect(wheelTop).toBeLessThan(scroller.top)
-      hoverVisiblePoint(browser, `${request} [data-slot="collapsible-trigger"]`)
+      hoverVisiblePoint(browser, `${request} [data-slot="disclosure-trigger"]`)
       const visiblePoint = browser.waitForStable<{ y: number; headerBottom: number; visible: boolean }>(`(() => {
-        const target = document.querySelector('${request} [data-slot="collapsible-trigger"]');
+        const target = document.querySelector('${request} [data-slot="disclosure-trigger"]');
         const rect = target.getBoundingClientRect();
         const x = rect.left + rect.width / 2;
         const y = rect.top + rect.height / 2;
@@ -202,7 +202,7 @@ describe('chronological worker conversation', () => {
         matcher: (point) => point !== null,
       })
       expect(visiblePoint.visible && visiblePoint.y > visiblePoint.headerBottom).toBe(true)
-      browser.click(`${request} [data-slot="collapsible-trigger"]`)
+      browser.click(`${request} [data-slot="disclosure-trigger"]`)
       const detail = browser.waitForValue<string>(`document.querySelector('${request}').textContent`, value => value.includes('Delivery acknowledged'))
       expect(detail).toContain('2026-09-20T12:00:00Z')
       expect(detail).toContain('2026-09-20T12:04:00Z')
@@ -271,8 +271,8 @@ describe('chronological worker conversation', () => {
       browser.press('Enter')
       waitForFocusedCard(replyCard)
       browser.screenshot(join(artifacts, `${variant.id}-reply.png`), { viewport: true })
-      revealControl(browser, `${replyCard} [data-slot="collapsible-trigger"]`)
-      browser.click(`${replyCard} [data-slot="collapsible-trigger"]`)
+      revealControl(browser, `${replyCard} [data-slot="disclosure-trigger"]`)
+      browser.click(`${replyCard} [data-slot="disclosure-trigger"]`)
       browser.waitForFunction(`document.querySelector('${replyCard}').textContent.includes('${reply.id}')`)
     })
   }

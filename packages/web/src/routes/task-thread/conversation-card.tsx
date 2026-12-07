@@ -1,7 +1,6 @@
-import { ChevronRightIcon } from '@/components/design-icons'
 import { useContext, useState, type ReactNode } from 'react'
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
@@ -198,17 +197,16 @@ function ConversationBody({ batch }: { batch: WorkerConversationBatch }) {
   )
   if (batch.kind !== 'request' && batch.kind !== 'reply') return body
   return (
-    <Collapsible data-slot="conversation-body" open={open} onOpenChange={next => {
+    <Disclosure data-slot="conversation-body" open={open} onOpenChange={next => {
       cache?.set(cacheKey, next)
       setOpen(next)
     }} className="min-w-0">
-      <CollapsibleTrigger type="button" data-slot="conversation-body-toggle"
-        className="group/body inline-flex min-h-tap min-w-tap items-center gap-1.5 rounded-md px-2 text-start text-xs font-medium text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/40 [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 group-data-[state=open]/body:rotate-90" />
+      <DisclosureTrigger data-slot="conversation-body-toggle"
+        className="inline-flex min-h-tap min-w-tap gap-1.5 rounded-md px-2 text-start text-xs font-medium text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/40 [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:bg-background/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {open ? 'Hide message' : 'Show message'}
-      </CollapsibleTrigger>
-      <CollapsibleContent>{body}</CollapsibleContent>
-    </Collapsible>
+      </DisclosureTrigger>
+      <DisclosureContent>{body}</DisclosureContent>
+    </Disclosure>
   )
 }
 
@@ -256,12 +254,11 @@ function ConversationReference({
 
 function ConversationInspectDetails({ batch, heading }: { batch: WorkerConversationBatch; heading: string }) {
   return (
-    <Collapsible data-slot="conversation-details" className="group/details">
-      <CollapsibleTrigger type="button" className="inline-flex min-h-tap min-w-tap items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-muted-foreground hover:bg-background/40 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
-        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 transition-transform group-data-[state=open]/details:rotate-90" />
+    <Disclosure data-slot="conversation-details">
+      <DisclosureTrigger className="inline-flex min-h-tap min-w-tap gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-background/40 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
         Details
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      </DisclosureTrigger>
+      <DisclosureContent>
         <dl className="grid min-w-0 gap-1 break-all px-2 pb-1 font-mono text-xs text-muted-foreground">
           <div className="sr-only">{heading}</div>
           {batch.messages.flatMap((message) => inspectRows(message)).map((row, index) => (
@@ -271,8 +268,8 @@ function ConversationInspectDetails({ batch, heading }: { batch: WorkerConversat
             </div>
           ))}
         </dl>
-      </CollapsibleContent>
-    </Collapsible>
+      </DisclosureContent>
+    </Disclosure>
   )
 }
 

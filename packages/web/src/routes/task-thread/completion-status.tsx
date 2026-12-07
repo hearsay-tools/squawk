@@ -2,9 +2,10 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 
 import { usePatchRun } from '@/api/queries'
-import { ArrowUpRightIcon, ChevronDownIcon, RefreshCwIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { ArrowUpRightIcon, RefreshCwIcon, TriangleAlertIcon } from '@/components/design-icons'
 import { useIsDesktopViewport } from '@/components/mobile-run-bar'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
 import { cn, isHttpUrl } from '@/lib/utils'
 import { Link } from '@/lib/project-router'
@@ -107,8 +108,8 @@ function CompletionCard({ blocks }: { blocks: Block[] }) {
 }
 
 /** Phone: a flat strip as wide as the screen (it bleeds through the header's 16 px gutter, with
- *  no radius, shadow or margin and one hairline under it): one closed row (heading, the reason
- *  on one line, a chevron). A tap opens the full reason and the buttons. The polite status lines are in the page in both states — visually
+ *  no radius, shadow or margin and one hairline under it): one closed row (the fold chevron, heading and the reason
+ *  on one line). A tap opens the full reason and the buttons. The polite status lines are in the page in both states — visually
  *  hidden while closed — so a screen reader always gets the full reason; the row's own copy of
  *  the reason is hidden from it. When both kinds of block exist the row names the first and
  *  counts the rest. */
@@ -120,13 +121,12 @@ function CompletionStrip({ blocks }: { blocks: Block[] }) {
   const more = blocks.length - 1
   return (
     <section data-slot="completion-status" aria-label="Completion action" className="-mx-4 min-w-0 border-b border-card-edge bg-card">
-      <button
-        type="button"
+      <DisclosureButton
         data-slot="completion-status-toggle"
-        aria-expanded={open}
-        aria-controls={panelId}
+        open={open}
+        controls={panelId}
         onClick={() => setOpen(value => !value)}
-        className="flex min-h-tap w-full items-center gap-2 px-4 text-start text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+        className="min-h-tap w-full px-4 text-start text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
       >
         {first.pending
           ? <RefreshCwIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -134,8 +134,7 @@ function CompletionStrip({ blocks }: { blocks: Block[] }) {
         <span className="shrink-0 font-medium">{first.heading}</span>
         {open ? <span className="flex-1" /> : <span aria-hidden="true" className="min-w-0 flex-1 truncate text-muted-foreground">· {first.reason}</span>}
         {more > 0 ? <><span aria-hidden="true" className="shrink-0 text-muted-foreground">+{more}</span><span className="sr-only">and {more} more</span></> : null}
-        <ChevronDownIcon aria-hidden="true" className={cn('size-4 shrink-0 text-muted-foreground', open && 'rotate-180')} />
-      </button>
+      </DisclosureButton>
       <div id={panelId} className={cn(open && 'grid gap-2 px-4 pb-3')}>
         {blocks.map((block, index) => (
           <Fragment key={block.key}>

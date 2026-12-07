@@ -1,12 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, LocateFixedIcon, MessageSquareTextIcon } from 'lucide-react'
-import { ChevronDownIcon, ChevronUpIcon } from '@/components/design-icons'
 
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { ComposerThumbs } from '@/components/composer/composer-parts'
 import { Pill } from '@/components/pill'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -98,22 +98,6 @@ export function PendingAskHeader({
     <ShowOriginLink onShowOrigin={onShowOrigin} />
   ) : null
   const modeSwitch = showModeSwitch ? <AskModeSwitch mode={mode} onModeChange={onModeChange} /> : null
-  const foldButton = onFold ? (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      data-slot="ask-fold"
-      aria-label="Fold the question"
-      title="Fold the question"
-      aria-expanded="true"
-      className={cn('shrink-0 text-muted-foreground', compact && !contextControl && 'ms-auto')}
-      onClick={onFold}
-    >
-      <ChevronDownIcon aria-hidden="true" className="size-4" />
-    </Button>
-  ) : null
-
   if (compact) {
     return (
       <div
@@ -121,25 +105,26 @@ export function PendingAskHeader({
         data-compact="true"
         className="flex shrink-0 items-center gap-1.5 border-b border-border/70 py-1 ps-1.5 pe-1"
       >
-        {/* Visually hidden when modeSwitch takes the left edge: the top bar says "Needs you", and
-            the card keeps its spoken name. Without modeSwitch (e.g. Activity triage drawer), keep
-            the heading visible so the header is never an empty bar. */}
-        <span className={showModeSwitch ? 'sr-only' : 'ps-1.5 text-xs font-semibold text-link-foreground'}>
-          Needs your answer
-        </span>
-        {stepped && mode === 'options' ? (
-          <span
-            data-slot="ask-step-indicator"
-            className={showModeSwitch
-              ? 'sr-only'
-              : 'rounded-full bg-accent-strong/15 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums'}
-          >
-            {stepLabel}
+        {/* Visually hidden when modeSwitch shares the row: the top bar says "Needs you", and the
+            card keeps its spoken name. Without modeSwitch (e.g. Activity triage drawer), keep the
+            heading visible so the header is never an empty bar. */}
+        <AskHeaderLead onFold={onFold} className="min-h-tap ps-1 md:min-h-7">
+          <span className={showModeSwitch ? 'sr-only' : 'text-xs font-semibold text-link-foreground'}>
+            Needs your answer
           </span>
-        ) : null}
+          {stepped && mode === 'options' ? (
+            <span
+              data-slot="ask-step-indicator"
+              className={showModeSwitch
+                ? 'sr-only'
+                : 'rounded-full bg-accent-strong/15 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums'}
+            >
+              {stepLabel}
+            </span>
+          ) : null}
+        </AskHeaderLead>
         {modeSwitch}
         {contextControl}
-        {foldButton}
       </div>
     )
   }
@@ -149,23 +134,52 @@ export function PendingAskHeader({
       data-slot="ask-header"
       className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/70 px-2.5 py-1.5 md:px-3 md:py-2"
     >
-      <span className="text-xs font-semibold text-link-foreground">Needs your answer</span>
-      {supervisorNotified ? <SupervisorNotifiedPill /> : null}
-      {stepped && mode === 'options' ? (
-        <span
-          data-slot="ask-step-indicator"
-          className="rounded-full bg-accent-strong/15 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums"
-        >
-          {stepLabel}
-        </span>
-      ) : null}
+      <AskHeaderLead onFold={onFold} className="min-h-7">
+        <span className="text-xs font-semibold text-link-foreground">Needs your answer</span>
+        {supervisorNotified ? <SupervisorNotifiedPill /> : null}
+        {stepped && mode === 'options' ? (
+          <span
+            data-slot="ask-step-indicator"
+            className="rounded-full bg-accent-strong/15 px-2 py-0.5 text-xs font-semibold text-foreground tabular-nums"
+          >
+            {stepLabel}
+          </span>
+        ) : null}
+      </AskHeaderLead>
 
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
         {contextControl}
         {modeSwitch}
-        {foldButton}
       </div>
     </div>
+  )
+}
+
+/**
+ * The header's leading group. When the card folds it is the fold trigger: the chevron, then the
+ * heading, stretched over the row's free width; the mode switch and context links stay outside it.
+ * The folded card's row (`FoldedAskRow`) is the same trigger, closed.
+ */
+function AskHeaderLead({
+  onFold,
+  className,
+  children,
+}: {
+  onFold: (() => void) | undefined
+  className: string
+  children: ReactNode
+}) {
+  if (!onFold) return <div className={cn('flex min-w-0 items-center gap-2', className)}>{children}</div>
+  return (
+    <DisclosureButton
+      data-slot="ask-fold"
+      open
+      title="Fold the question"
+      onClick={onFold}
+      className={cn('min-w-0 flex-1 rounded-md focus-visible:outline-2 focus-visible:outline-ring', className)}
+    >
+      {children}
+    </DisclosureButton>
   )
 }
 
@@ -216,7 +230,7 @@ function AskModeSwitch({
 }
 
 /**
- * The folded pinned question on a phone (hearsay-tools/squawk#4584): one button row with the
+ * The folded pinned question on a phone (hearsay-tools/squawk#4584): one fold trigger row with the
  * question's tag, its text on one line and, for a stepped question, its position. A tap opens
  * the card again; the card's state lives above this row, so answers and drafts stay.
  */
@@ -224,20 +238,25 @@ export function FoldedAskRow({
   tag,
   text,
   position,
+  compact,
   onOpen,
 }: {
   tag: string
   text: string
   position: string | undefined
+  /** The open card's header is compact: keep the chevron where that header draws it. */
+  compact: boolean
   onOpen: () => void
 }) {
   return (
-    <button
-      type="button"
+    <DisclosureButton
       data-slot="ask-folded-row"
-      aria-expanded="false"
+      open={false}
       onClick={onOpen}
-      className="flex min-h-tap w-full min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring"
+      className={cn(
+        'min-h-tap w-full min-w-0 rounded-xl px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring',
+        !compact && 'md:px-3',
+      )}
     >
       <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
         {tag}
@@ -249,8 +268,7 @@ export function FoldedAskRow({
         </span>
       ) : null}
       <span className="sr-only">Open the question</span>
-      <ChevronUpIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+    </DisclosureButton>
   )
 }
 

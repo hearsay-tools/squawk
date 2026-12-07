@@ -583,7 +583,7 @@ function PendingAskContent({
       )}
     >
       {folded ? (
-        <FoldedPendingAskRow state={state} stepLabel={stepLabel} onOpen={() => fold.onFoldChange(false)} />
+        <FoldedPendingAskRow state={state} stepLabel={stepLabel} compact={compact} onOpen={() => fold.onFoldChange(false)} />
       ) : (
         <OpenPendingAsk
           state={state}
@@ -698,21 +698,24 @@ function OpenPendingAsk({
 function FoldedPendingAskRow({
   state,
   stepLabel,
+  compact,
   onOpen,
 }: {
   state: ReturnType<typeof usePendingAskState>
   stepLabel: string
+  compact: boolean
   onOpen: () => void
 }) {
   const question = state.questions[Math.min(state.stepIndex, state.questions.length - 1)]
   if (state.onCommentStep) {
-    return <FoldedAskRow tag="Comment" text="Add a comment, then send." position={undefined} onOpen={onOpen} />
+    return <FoldedAskRow tag="Comment" text="Add a comment, then send." position={undefined} compact={compact} onOpen={onOpen} />
   }
   return (
     <FoldedAskRow
       tag={question?.header ?? ''}
       text={question?.question ?? ''}
       position={state.stepped ? stepLabel : undefined}
+      compact={compact}
       onOpen={onOpen}
     />
   )

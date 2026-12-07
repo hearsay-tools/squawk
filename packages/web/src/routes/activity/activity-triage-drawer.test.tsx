@@ -211,7 +211,7 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(within(drawer).getByRole('button', { name: 'Minimal' })).toBeTruthy()
     expect(drawer.querySelector('[data-slot="ask-mode-reply"]')).toBeNull()
     expect(within(drawer).queryByRole('textbox', { name: /reply/i })).toBeNull()
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Fold the question' }))
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Needs your answer/ }))
     expect(view?.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
     fireEvent.click(within(drawer).getByRole('button', { name: /Which approach should I take\?/ }))
     expect(view?.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')
