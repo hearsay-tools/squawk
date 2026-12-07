@@ -163,6 +163,8 @@ export function scanLayerImports(file: string, source: string, map = (loadedMap 
   });
 }
 
+const noLayer = (file: string): string => `${file} has no layer. Add it to ${layerMapFile} (ADR 0065)`;
+
 const applies = (file: string) => file.startsWith(SRC) && isLayeredSource(file);
 
 /** Every source file the map must place, relative to `packages/cezar/src/`. */
@@ -184,9 +186,10 @@ export function layeredSources(root = repoRoot): string[] {
 /**
  * The map's problems under `root`: a source file no path covers, a path that covers no file, a
  * path listed twice, two paths of one length that place a file in two layers, and a layer name
- * outside the five kinds.
+ * outside the five kinds. With `perFile` false, a file with no layer is left out: oxlint's `cez/layer-import` reported
+ * it in the same command (hearsay-tools/squawk#5077).
  */
-export function layerMapProblems(root = repoRoot): string[] {
+export function layerMapProblems(root = repoRoot, perFile = true): string[] {
   const map = readLayerMap(join(root, layerMapFile));
   const files = layeredSources(root);
   const problems: string[] = [];
@@ -201,7 +204,7 @@ export function layerMapProblems(root = repoRoot): string[] {
   for (const file of files) {
     const [first, second] = matches(file, map);
     if (first === undefined) {
-      problems.push(`${SRC}${file}:1 cez/layer-import: ${file} has no layer. Add it to ${layerMapFile} (ADR 0065)`);
+      if (perFile) problems.push(`${SRC}${file}:1 cez/layer-import: ${noLayer(file)}`);
     } else if (second !== undefined && second.path.length === first.path.length && second.layer !== first.layer) {
       problems.push(`${at} ${first.path} and ${second.path} both place ${file}; make one path longer`);
     }
@@ -263,7 +266,11 @@ export function layerImportVisitors(report: Report, file: string, map = (loadedM
 
 export const layerImport: AstRule = {
   name: 'layer-import',
-  description: 'A core file imports no feature file and no runner file (ADR 0065, hearsay-tools/squawk#3706).',
+  description: 'Each source file has a layer, and a core file imports no feature file and no runner file (ADR 0065, hearsay-tools/squawk#3706).',
   applies,
-  create: (report, context) => layerImportVisitors(report, context.file),
+  create(report, context) {
+    const local = context.file.slice(SRC.length);
+    if (layerOf(local, loadedMap ??= readLayerMap()) !== undefined) return layerImportVisitors(report, context.file);
+    return { Program: (program) => report(program, noLayer(local), { line: 1, column: 0 }) };
+  },
 };

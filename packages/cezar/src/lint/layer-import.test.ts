@@ -140,6 +140,17 @@ describe('layer-import (hearsay-tools/squawk#3706)', () => {
     ]);
   });
 
+  it('leaves the file with no layer to oxlint when oxlint ran in the same command', () => {
+    const root = tree({ 'packages/cezar/src/core/a.ts': '', 'packages/cezar/src/loose.ts': '' }, { core: ['core/', 'gone/'] });
+    expect(layerMapProblems(root, false)).toEqual([`${layerMapFile}:1 cez/layer-import: gone/ matches no source file; remove it`]);
+  });
+
+  it('reports a file with no layer in oxlint, at its first line', () => {
+    expect(checkRule(layerImport, 'packages/cezar/src/no-layer-probe.ts', 'export const x = 1;\n')).toEqual([
+      { line: 1, message: `no-layer-probe.ts has no layer. Add it to ${layerMapFile} (ADR 0065)` },
+    ]);
+  });
+
   it('fails two paths of one length that place a file in two layers', () => {
     const root = tree({ 'packages/cezar/src/ab.ts': '' }, { core: ['a*'], 'feature:x': ['ab.t*'], shell: ['ab.ts'] });
     expect(layerMapProblems(root)).toEqual([

@@ -46,10 +46,12 @@ import { unitWaitDiscipline } from './unit-wait-discipline.ts';
 import { stubbornTestChild } from './stubborn-test-child.ts';
 import { testUnpinnedClockDate } from './test-unpinned-clock-date.ts';
 import { bundledFeatureImport } from './bundled-feature-import.ts';
+import { fileLength } from './file-length.ts';
+import { kebabFilenames } from './kebab-filenames.ts';
 
 /** The rules that visit oxlint's syntax tree (hearsay-tools/squawk#3774). */
 export const AST_RULES: AstRule[] = [
-  probeReleasePort, productEnvRead, homeBoundary, testHomeWrite, card2Contrast, contractRootImport,
+  fileLength, kebabFilenames, probeReleasePort, productEnvRead, homeBoundary, testHomeWrite, card2Contrast, contractRootImport,
   designGuardian, layerImport, mockLifecycleBoundary, mockScenarioBoundary, nativeMockSource, pageShellOverride, buttonSizeOverride, touchTargetSpacing, useDataPrimitives,
   parityRunnerSubset, rawQuerySetter, regexModuleSyntax, runFactReader, runHistoryReader, runnerFactCombination,
   runnerIdBranch, runnerRosterLiteral, undocumentedEnvName,

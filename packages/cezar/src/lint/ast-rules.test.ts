@@ -6,7 +6,7 @@ import { ruleCases } from './ast-rule.testkit.ts';
 import { capabilityReadOutsideOwner } from './capability-read-outside-owner.ts';
 import { childKilledRead } from './child-killed-read.ts';
 import { checkContractShims, contractShimProblems } from './contract-shims.ts';
-import { invalidKebabPaths } from './kebab-filenames.ts';
+import { invalidKebabPaths, kebabFilenames } from './kebab-filenames.ts';
 import { liveTransportOutsideOwner } from './live-transport-outside-owner.ts';
 import { noJsonStringifyShell } from './no-json-stringify-shell.ts';
 import { packageBoundaryImport } from './package-boundary-import.ts';
@@ -202,7 +202,19 @@ ruleCases(noJsonStringifyShell, {
   ],
 });
 
+ruleCases(kebabFilenames, { file: 'packages/cezar/src/core/shell-env.ts', valid: ['export const x = 1'], invalid: [] });
+ruleCases(kebabFilenames, { file: 'packages/web/src/Bad_Dir/ok.tsx', valid: [], invalid: ['export const x = 1'] });
+
 describe('kebab-filenames', () => {
+  it('reports in oxlint the paths oxlint reads, and leaves the other paths to the repository pass', () => {
+    const paths = ['packages/cezar/src/BadFile.ts', 'packages/cezar/src/Bad.mts', 'packages/web/src/Bad.css', 'packages/web/src/Bad.json'];
+    expect(paths.filter((path) => kebabFilenames.applies(path))).toEqual(['packages/cezar/src/BadFile.ts', 'packages/cezar/src/Bad.mts']);
+    expect(invalidKebabPaths(paths, true)).toEqual([
+      'packages/web/src/Bad.css:1 kebab-filenames: "Bad.css" must use kebab-case (lowercase letters, digits, hyphens and dots)',
+      'packages/web/src/Bad.json:1 kebab-filenames: "Bad.json" must use kebab-case (lowercase letters, digits, hyphens and dots)',
+    ]);
+  });
+
   it('accepts kebab-case and allowed fixtures/readmes, and rejects CamelCase or snake_case', () => {
     expect(invalidKebabPaths([
       'packages/cezar/src/core/shell-env.ts',

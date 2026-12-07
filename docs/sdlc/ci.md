@@ -749,8 +749,11 @@ For an owner-approved increase, the owner adds the `baseline-growth` label. `.gi
 CRAP is not part of this gate; CI reports it without failing (§ CRAP report for changed functions).
 
 **File length.** `npm run lint` pins every non-test source file over 1,000 lines with one pin file,
-`packages/cezar/src/file-length.baseline/<source path>.json` holding `{ "lines": N }`. `npm run prepr` runs the budget even when Squeal supplies oxlint results. No unit test
-runs this repository-wide check. It fails when a pinned file grows and when another file passes 1,000 lines.
+`packages/cezar/src/file-length.baseline/<source path>.json` holding `{ "lines": N }`. Oxlint's `cez/file-length`
+rule fails a pinned file that grows and another file that passes 1,000 lines, so Squeal's edit-time lint reports it
+on the edit (hearsay-tools/squawk#5077). The lint runner's repository pass keeps the pins: it lowers a pin when its
+file gets smaller and fails a stale or invalid pin. `npm run prepr` runs that pass, and the whole budget, even when
+Squeal supplies oxlint results.
 Make room by a verbatim move of whole functions to a sibling module; never join lines to fit. Print a
 file's lines left before you plan a change to it:
 

@@ -1,10 +1,15 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { gitSync } from '../git-command.ts';
+import type { AstRule } from './ast-rule.ts';
 import { baselineMode, printLowered, type BaselineMode } from './baseline-mode.ts';
 
 /**
  * Source files over 1,000 lines are pinned at their current length (hearsay-tools/cezarion#1800).
+ *
+ * Two places check the budget. Oxlint's `cez/file-length` rule reports a file over the limit or over its pin, so
+ * Squeal's edit-time lint shows it on the edit that grows the file (hearsay-tools/squawk#5077). The repository pass
+ * in `run.ts` keeps what needs every file: invalid pin files, stale pins, and lowering them.
  *
  * A pinned file may not grow, and no other file may pass the limit. Each pin is its own file,
  * `packages/cezar/src/file-length.baseline/<source path>.json` holding `{ "lines": <n> }`, so two pull requests that
@@ -27,6 +32,8 @@ const COUNTED = /\.(ts|tsx|mjs|cjs)$/;
 const EXCLUDED = /\.(test|testkit|e2e)\.|\/test\/|__fixtures__|\/fixtures\//;
 export const isCounted = (path: string): boolean => COUNTED.test(path) && !EXCLUDED.test(path);
 export const lineCount = (text: string): number => text.split('\n').length - 1;
+const UNPINNED_FIX = `${MAKE_ROOM}. Do not add a pin for the file`;
+const GROWN_FIX = `${MAKE_ROOM}. Then npm run lint lowers the pin`;
 const lengthOf = (lengths: Record<string, number>, path: string): number => lengths[path] ?? 0;
 
 /** Each pinned source path with its pin. */
@@ -105,8 +112,11 @@ function writePins(dir: string, previous: Pins, next: Pins): void {
   }
 }
 
-/** The length budget for `lengths` against the pins in `dir`, after `mode` updated them. */
-export function lengthProblems(lengths: Record<string, number>, mode: BaselineMode, notify: (line: string) => void, dir = join(repo, PINS)): string[] {
+/**
+ * The length budget for `lengths` against the pins in `dir`, after `mode` updated them. With `perFile` false, the
+ * unpinned and grown files are left out, because oxlint's `cez/file-length` reported them in the same command.
+ */
+export function lengthProblems(lengths: Record<string, number>, mode: BaselineMode, notify: (line: string) => void, dir = join(repo, PINS), perFile = true): string[] {
   const { pins, invalid } = readPins(dir);
   if (invalid.length > 0) return invalid;
   const fresh = mode === 'write' && Object.keys(pins).length === 0;
@@ -120,16 +130,48 @@ export function lengthProblems(lengths: Record<string, number>, mode: BaselineMo
     return `${entry.slice(0, at)}:1 file-length: ${entry.slice(at + 2)}. ${fix}`;
   };
   return [
-    ...unpinned.map((entry) => report(entry, `${MAKE_ROOM}. Do not add a pin for the file`)),
-    ...grown.map((entry) => report(entry, `${MAKE_ROOM}. Then npm run lint lowers the pin`)),
+    ...(perFile ? unpinned.map((entry) => report(entry, UNPINNED_FIX)) : []),
+    ...(perFile ? grown.map((entry) => report(entry, GROWN_FIX)) : []),
     ...left.map((entry) => report(entry, `The file got smaller: run npm run lint locally, which lowers or deletes the pin, and commit ${PINS}/`)),
   ];
 }
 
-/** The repository length budget. A local run lowers the pins of files that got smaller and says so. */
-export function fileLengthProblems(mode: BaselineMode = baselineMode(process.env.FILE_LENGTH_UPDATE === '1'), notify = printLowered): string[] {
-  return lengthProblems(sourceLengths(), mode, notify);
+/**
+ * The repository length budget. A local run lowers the pins of files that got smaller and says so. With `perFile`
+ * false, only the pin checks run; oxlint reported each file over its budget.
+ */
+export function fileLengthProblems(perFile = true, mode: BaselineMode = baselineMode(process.env.FILE_LENGTH_UPDATE === '1'), notify = printLowered): string[] {
+  return lengthProblems(sourceLengths(), mode, notify, join(repo, PINS), perFile);
 }
+
+/** The pin of one source path, or undefined when it has no valid pin file. */
+function pinOf(path: string): number | undefined {
+  const file = pinFile(join(repo, PINS), path);
+  return existsSync(file) ? pinIn(readFileSync(file, 'utf8')) : undefined;
+}
+
+/** The finding for one file of `lines` lines with `pin`, without its path, or undefined when it fits. */
+export function lengthFinding(lines: number, pin: number | undefined): string | undefined {
+  const { unpinned, grown } = compareLengths({ file: lines }, pin === undefined ? {} : { file: pin });
+  const [entry, fix] = unpinned.length > 0 ? [unpinned[0]!, UNPINNED_FIX] : grown.length > 0 ? [grown[0]!, GROWN_FIX] : [];
+  return entry === undefined ? undefined : `${entry.slice('file: '.length)}. ${fix}`;
+}
+
+/** The budget of each counted source, checked by oxlint on the file an edit grows (hearsay-tools/squawk#5077). */
+export const fileLength: AstRule = {
+  name: 'file-length',
+  description: 'A source file stays at or under 1,000 lines, or under its shrink-only pin (hearsay-tools/cezarion#1800).',
+  applies: (file) => file.startsWith('packages/') && isCounted(file),
+  create: (report, { file, sourceCode }) => ({
+    'Program:exit'(program) {
+      const lines = lineCount(sourceCode.text);
+      if (lines <= LIMIT) return;
+      const pin = pinOf(file);
+      const message = lengthFinding(lines, pin);
+      if (message !== undefined) report(program, message, { line: (pin ?? LIMIT) + 1, column: 0 });
+    },
+  }),
+};
 
 /**
  * One line per path: its length, its pin or the limit, and the lines left. A path under a test path is

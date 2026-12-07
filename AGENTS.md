@@ -16,7 +16,7 @@ Never run a test runner by hand (no daemon: `squeal start`); never loop Squeal w
 
 ### Architecture
 
-Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, `kebab-filenames`, strict TS7, and Vitest guards. Never pass `JSON.stringify` into shell commands in `scripts/` or `.ai/scripts/` either (use `shellQuote` or argv arrays).
+Enforced by `cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, strict TS7, and Vitest guards. Never pass `JSON.stringify` into shell commands in `scripts/` or `.ai/scripts/` either (use `shellQuote` or argv arrays).
 
 ### Dev flow bindings
 

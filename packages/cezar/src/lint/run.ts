@@ -191,8 +191,17 @@ export function waitProblems(): string[] {
   return [...serverWaitProblems(), ...unitWaitProblems()];
 }
 
-export function repositoryProblems(): string[] {
-  return [...staleEntries(), ...layerMapProblems(), ...staleProductEnvReads(), ...fileLengthProblems(), ...kebabFilenameProblems(), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems()];
+/**
+ * The checks oxlint cannot run, because each needs more than one file: stale baseline and reader-list entries, the
+ * layer map, the file-length pins, contract shims, stylesheets (oxlint reads no CSS) and test files outside
+ * `packages/` (Squeal lints `packages/` only). Three checks also have a per-file part that oxlint runs as `cez/file-length`,
+ * `cez/kebab-filenames` and `cez/layer-import` (hearsay-tools/squawk#5077). When oxlint ran in the same command,
+ * those parts are left out here, so each finding prints once. Without oxlint (`--repository-only`, the pre-PR gate),
+ * they stay: Squeal lints only the changed files, and a pin edit changes no source file.
+ */
+export function repositoryProblems(oxlintRan = false): string[] {
+  const perFile = !oxlintRan;
+  return [...staleEntries(), ...layerMapProblems(repoRoot, perFile), ...staleProductEnvReads(), ...fileLengthProblems(perFile), ...kebabFilenameProblems(repoRoot, oxlintRan), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems()];
 }
 
 async function lintProblems(withOxlint: boolean): Promise<string[]> {
@@ -203,7 +212,7 @@ async function lintProblems(withOxlint: boolean): Promise<string[]> {
   child.catch(() => {});
   const waits = waitProblems();
   const oxlint = await child;
-  return [...waits, ...oxlint, ...repositoryProblems()];
+  return [...waits, ...oxlint, ...repositoryProblems(withOxlint)];
 }
 
 if (import.meta.main) {

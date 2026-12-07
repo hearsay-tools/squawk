@@ -210,11 +210,17 @@ const APPROVED: Record<string, string> = {
   'packages/cezar/src/pkg-boundary-approved.test.ts': "import { createSquawkClient } from '@open-mercato/cezar-api-client/client';\n",
 };
 
+// Fixtures sit at invented paths that layers.json does not place. Each one's own rule is the
+// subject, so the no-layer reports are kept apart; one test below checks them.
+const NO_LAYER = /^(\S+):1:1 cez\(layer-import\): \S+ has no layer\. /;
+let noLayer: string[] = [];
 let problems: string[] = [];
 beforeAll(async () => {
   const original = { ...Object.fromEntries(Object.values(VIOLATIONS)), ...APPROVED, 'packages/cezar/src/broken.ts': 'let x = ;\n' };
   const files = { ...original, ...fixtureFiles };
-  fixtureFindings = await oxlintProblems(seeded(files), ['packages']);
+  const all = await oxlintProblems(seeded(files), ['packages']);
+  noLayer = all.filter(problem => NO_LAYER.test(problem));
+  fixtureFindings = all.filter(problem => !NO_LAYER.test(problem));
   // Tool/config errors and diagnostics without a seeded path must also fail the suite.
   expect(fixtureFindings.filter(problem => !Object.keys(files).some(file => problem.startsWith(`${file}:`)))).toEqual([]);
   problems = fixtureFindings.filter(problem => Object.keys(original).some(file => problem.startsWith(`${file}:`)));
@@ -379,6 +385,19 @@ describe('the cez rules under oxlint', () => {
     expect(findingsFor(file)).toEqual([expect.stringContaining('cez(runner-folder-escape)')]);
   }, OXLINT_TIMEOUT_MS);
 
+  it('reports a cezar source with no layer at its first line, and a layered one not', () => {
+    expect(noLayer).toContainEqual('packages/cezar/src/send-session.ts:1:1 cez(layer-import): send-session.ts has no layer. Add it to packages/cezar/src/lint/layers.json (ADR 0065)');
+    expect(noLayer.filter(problem => problem.startsWith('packages/cezar/src/runners/') || problem.startsWith('packages/web/'))).toEqual([]);
+  });
+
+  it.each(fixtureCases([['packages/cezar/src/core/Bad_Name.ts', 'export const a = 1;\n']]))('oxlint refuses a name that is not kebab-case in %s', (file) => {
+    expect(findingsFor(file)).toEqual([`${file}:1:1 cez(kebab-filenames): "Bad_Name.ts" must use kebab-case (lowercase letters, digits, hyphens and dots)`]);
+  }, OXLINT_TIMEOUT_MS);
+
+  it.each(fixtureCases([['packages/cezar/src/core/long.ts', 'x;\n'.repeat(1001)]]))('oxlint refuses a source over 1,000 lines in %s', (file) => {
+    expect(findingsFor(file)).toEqual([expect.stringMatching(new RegExp(`^${file.replaceAll('.', '\\.')}:1001:1 cez\\(file-length\\): 1001 lines, over the limit of 1000\\. `))]);
+  }, OXLINT_TIMEOUT_MS);
+
   it('fails a file oxlint cannot parse', () => {
     expect(problems).toContainEqual(expect.stringMatching(/^packages\/cezar\/src\/broken\.ts:1:\d+ oxlint: /));
   });
@@ -390,23 +409,23 @@ describe('the cez rules under oxlint', () => {
 
 describe('lint fails closed', () => {
   it('when the plugin does not load', { timeout: OXLINT_TIMEOUT_MS }, async () => {
-    const root = seeded({ 'packages/cezar/src/a.ts': 'export const a = 1;\n' }, { ...cezOnly, jsPlugins: ['./missing-plugin.ts'] });
+    const root = seeded({ 'packages/cezar/src/core/a.ts': 'export const a = 1;\n' }, { ...cezOnly, jsPlugins: ['./missing-plugin.ts'] });
     expect(await oxlintProblems(root, ['packages'])).toEqual([expect.stringMatching(/^oxlint failed \(exit \d+\): /)]);
   });
 
   it('when the config leaves a cez rule off', { timeout: OXLINT_TIMEOUT_MS }, async () => {
     const rules = { ...cezOnly.rules, 'cez/run-fact-reader': 'off' };
-    const root = seeded({ 'packages/cezar/src/a.ts': 'export const a = 1;\n' }, { ...cezOnly, rules });
+    const root = seeded({ 'packages/cezar/src/core/a.ts': 'export const a = 1;\n' }, { ...cezOnly, rules });
     expect(await oxlintProblems(root, ['packages'])).toEqual([`oxlint ran ${RULES.length - 1} rules, but .oxlintrc.json turns on ${RULES.length} (${RULES.length} cez + 0 built-in)`]);
   });
 
   it('runs an explicitly listed built-in rule', { timeout: OXLINT_TIMEOUT_MS }, async () => {
-    const root = seeded({ 'packages/cezar/src/a.ts': 'debugger;\n' }, { ...cezOnly, rules: { ...cezOnly.rules, 'no-debugger': 'error' } });
+    const root = seeded({ 'packages/cezar/src/core/a.ts': 'debugger;\n' }, { ...cezOnly, rules: { ...cezOnly.rules, 'no-debugger': 'error' } });
     expect(await oxlintProblems(root, ['packages'])).toEqual([expect.stringContaining('eslint(no-debugger)')]);
   });
 
   it('when a built-in plugin is missing', { timeout: OXLINT_TIMEOUT_MS }, async () => {
-    const root = seeded({ 'packages/cezar/src/a.ts': 'export const a = 1;\n' }, { ...cezOnly, rules: { ...cezOnly.rules, 'unicorn/no-new-array': 'error' } });
+    const root = seeded({ 'packages/cezar/src/core/a.ts': 'export const a = 1;\n' }, { ...cezOnly, rules: { ...cezOnly.rules, 'unicorn/no-new-array': 'error' } });
     expect(await oxlintProblems(root, ['packages'])).toEqual([
       '.oxlintrc.json: built-in rule unicorn/no-new-array requires plugin unicorn in plugins',
       `oxlint ran ${RULES.length} rules, but .oxlintrc.json turns on ${RULES.length + 1} (${RULES.length} cez + 1 built-in)`,
@@ -414,7 +433,7 @@ describe('lint fails closed', () => {
   });
 
   it('when a category can add implicit rules', { timeout: OXLINT_TIMEOUT_MS }, async () => {
-    const root = seeded({ 'packages/cezar/src/a.ts': 'export const a = 1;\n' }, { ...cezOnly, categories: { correctness: 'error' } });
+    const root = seeded({ 'packages/cezar/src/core/a.ts': 'export const a = 1;\n' }, { ...cezOnly, categories: { correctness: 'error' } });
     expect(await oxlintProblems(root, ['packages'])).toContain('.oxlintrc.json: category correctness must be off; list built-in rules explicitly');
   });
 
