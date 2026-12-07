@@ -548,6 +548,22 @@ function CardFieldControl({
   return null
 }
 
+function updateMultiSelectCustom(
+  selected: readonly string[],
+  prevApplied: string,
+  prevAdded: boolean,
+  raw: string,
+): { next: string[]; applied: string; added: boolean } {
+  let base = selected
+  if (prevAdded && prevApplied.length > 0) {
+    const idx = selected.indexOf(prevApplied)
+    if (idx >= 0) base = [...selected.slice(0, idx), ...selected.slice(idx + 1)]
+  }
+  if (raw.length === 0) return { next: [...base], applied: '', added: false }
+  if (base.includes(raw)) return { next: [...base], applied: raw, added: false }
+  return { next: [...base, raw], applied: raw, added: true }
+}
+
 function CardSelectField({
   field,
   value,
@@ -565,16 +581,33 @@ function CardSelectField({
     ? (Array.isArray(value) ? value.map(String) : [])
     : (typeof value === 'string' ? [value] : [])
   const optionValues = new Set(field.options.map((option) => option.value))
-  const customValue = field.type === 'single_select'
+  const initialCustom = field.type === 'single_select'
     ? (typeof value === 'string' && !optionValues.has(value) ? value : '')
     : (selected.find((item) => !optionValues.has(item)) ?? '')
+  const [customDraft, setCustomDraft] = useState(initialCustom)
+  const [customApplied, setCustomApplied] = useState(initialCustom)
+  const [customAdded, setCustomAdded] = useState(initialCustom.length > 0)
+  const extraCustoms = field.type === 'multi_select'
+    ? selected.filter((item) => !optionValues.has(item) && item !== customApplied)
+    : []
+
   const toggleOption = (optionValue: string) => {
     if (field.type === 'single_select') {
+      setCustomDraft('')
+      setCustomApplied('')
+      setCustomAdded(false)
       onChange(optionValue)
-    } else {
-      onChange(selected.includes(optionValue) ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
+      return
     }
+    const removing = selected.includes(optionValue)
+    if (removing && optionValue === customApplied) {
+      setCustomDraft('')
+      setCustomApplied('')
+      setCustomAdded(false)
+    }
+    onChange(removing ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
   }
+
   return (
     <fieldset className="flex flex-col gap-1.5" disabled={disabled}>
       <legend className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
@@ -610,21 +643,39 @@ function CardSelectField({
             </button>
           )
         })}
+        {extraCustoms.map((item) => (
+          <button
+            key={`custom:${item}`}
+            type="button"
+            aria-pressed
+            disabled={disabled}
+            onClick={() => onChange(selected.filter((entry) => entry !== item))}
+            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-accent-strong bg-accent-strong/15 px-2.5 py-1 text-xs font-medium text-accent-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap max-md:min-w-tap touch:min-h-tap"
+          >
+            <span>{item}</span>
+            <XIcon className="size-3" aria-hidden="true" />
+          </button>
+        ))}
       </div>
       {field.allowFreeText ? (
         <input
           id={inputId}
           type="text"
-          value={customValue}
+          value={customDraft}
           placeholder="Custom value…"
           disabled={disabled}
           onChange={(event) => {
             const raw = event.target.value
+            setCustomDraft(raw)
             if (field.type === 'single_select') {
+              setCustomApplied(raw)
+              setCustomAdded(raw.length > 0)
               onChange(raw)
             } else {
-              const preset = selected.filter((item) => optionValues.has(item))
-              onChange(raw.length > 0 ? [...preset, raw] : preset)
+              const updated = updateMultiSelectCustom(selected, customApplied, customAdded, raw)
+              setCustomApplied(updated.applied)
+              setCustomAdded(updated.added)
+              onChange(updated.next)
             }
           }}
           className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 md:text-[13px] touch:min-h-tap"

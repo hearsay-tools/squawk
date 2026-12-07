@@ -144,7 +144,7 @@ describe('SupervisorCardStack', () => {
         fields: [
           { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Audit logs', multiline: true, required: true },
           { id: 'effort', type: 'single_select', label: 'Effort', header: 'Effort', options: [{ value: 'low', label: 'Low', description: 'Fast' }, { value: 'high', label: 'High' }], defaultValue: 'low', allowFreeText: true },
-          { id: 'tags', type: 'multi_select', label: 'Tags', allowFreeText: true, options: [{ value: 'ops', label: 'Ops' }, { value: 'sec', label: 'Sec' }], defaultValues: ['ops'] },
+          { id: 'tags', type: 'multi_select', label: 'Tags', allowFreeText: true, options: [{ value: 'ops', label: 'Ops' }, { value: 'sec', label: 'Sec' }], defaultValues: ['ops', 'alpha', 'beta'] },
           { id: 'worktree', type: 'toggle', label: 'Isolated worktree', description: 'Separate branch', defaultValue: true },
           { id: 'source', type: 'display', label: 'Source', value: 'Incident #9', href: 'https://example.com/inc/9' },
         ],
@@ -161,15 +161,23 @@ describe('SupervisorCardStack', () => {
     expect(screen.getByRole('link', { name: /Incident #9/ })).toBeTruthy()
     expect(container.querySelectorAll('[data-card-id="00000000-0000-4000-8000-000000000042"] [data-slot="card-fields"]')).toHaveLength(0)
 
+    const [singleCustom, multiCustom] = screen.getAllByPlaceholderText('Custom value…') as [HTMLInputElement, HTMLInputElement]
+    // Typing text that temporarily matches preset "high" keeps the custom draft intact
+    fireEvent.change(singleCustom, { target: { value: 'high' } })
+    expect(singleCustom.value).toBe('high')
+    fireEvent.change(singleCustom, { target: { value: 'highlights' } })
+    expect(singleCustom.value).toBe('highlights')
     fireEvent.click(screen.getByRole('button', { name: 'High' }))
-    const customInput = screen.getAllByPlaceholderText('Custom value…')[1] as HTMLInputElement
-    fireEvent.change(customInput, { target: { value: 'custom tag' } })
-    expect(customInput.value).toBe('custom tag')
+    expect(singleCustom.value).toBe('')
+    // Multi-select editing "alpha" -> "alpha2" preserves unrelated custom selection "beta"
+    expect(multiCustom.value).toBe('alpha')
+    fireEvent.change(multiCustom, { target: { value: 'alpha2' } })
+    expect(multiCustom.value).toBe('alpha2')
     fireEvent.click(screen.getByRole('switch', { name: /Isolated worktree/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Launch: Launch triage' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { values: Record<string, unknown> }
-    expect(body.values).toMatchObject({ task: 'Audit logs', effort: 'high', tags: ['ops', 'custom tag'], worktree: false })
+    expect(body.values).toMatchObject({ task: 'Audit logs', effort: 'high', tags: ['ops', 'beta', 'alpha2'], worktree: false })
   })
 
   it('renders ProposedByLink provenance with link to proposing task', async () => {

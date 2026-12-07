@@ -218,7 +218,10 @@ export function reconcileCardBarrier(store: RunStore, waitEngine: WaitEngine, ru
 export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
   const run = store.getRun(runId);
   if (!run?.cards?.length) return;
-  const openBlocking = run.cards.filter((card) => card.blocking && isOpenCardPhase(card.phase));
+  const openBlocking = run.cards.filter(
+    (card) => card.blocking && isOpenCardPhase(card.phase)
+      && !(card.phase === 'submitting' && card.submitToken && store.queries.findRunByClientRequestId(card.submitToken)),
+  );
   if (openBlocking.length === 0) return;
 
   const now = new Date().toISOString();

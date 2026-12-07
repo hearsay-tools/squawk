@@ -37,7 +37,7 @@ export const startTaskCardSubmitSchema = z.object({
   task: z.string().trim().min(1).max(200_000).optional(),
   title: z.string().max(160).optional(),
   workflow: z.string().max(120).optional(),
-  runner: z.string().max(64).optional(),
+  runner: z.string().max(80).optional(),
   model: z.string().max(120).optional(),
   effort: z.string().max(32).optional(),
   worktree: z.boolean().optional(),
@@ -58,15 +58,31 @@ interface EffectiveStartTaskTarget extends Record<string, unknown> {
 }
 
 const DEFAULT_SENTINEL = 'default';
+const DEFAULT_RUNNER_OPTION = '__squawk_default__';
+const RUNNER_OPTION_PREFIX = 'runner:';
 
 function optionalTrimmed(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
 }
 
-function optionalSelection(value: string | undefined): string | undefined {
+function encodeRunnerOption(runnerId: string): string {
+  return `${RUNNER_OPTION_PREFIX}${runnerId}`;
+}
+
+function optionalRunner(value: string | undefined): string | undefined {
   const trimmed = optionalTrimmed(value);
-  return trimmed && trimmed.toLowerCase() !== DEFAULT_SENTINEL ? trimmed : undefined;
+  if (!trimmed || trimmed === DEFAULT_RUNNER_OPTION) return undefined;
+  if (trimmed.startsWith(RUNNER_OPTION_PREFIX)) {
+    return optionalTrimmed(trimmed.slice(RUNNER_OPTION_PREFIX.length));
+  }
+  return trimmed;
+}
+
+function optionalEffort(value: string | undefined): string | undefined {
+  const trimmed = optionalTrimmed(value);
+  const lowered = trimmed?.toLowerCase();
+  return trimmed && lowered !== DEFAULT_SENTINEL && lowered !== 'auto' ? trimmed : undefined;
 }
 
 function resolveStartTaskTarget(
@@ -76,9 +92,9 @@ function resolveStartTaskTarget(
   const task = optionalTrimmed(submit.task) ?? input.task.trim();
   const title = submit.title !== undefined ? optionalTrimmed(submit.title) : optionalTrimmed(input.title);
   const workflow = submit.workflow !== undefined ? optionalTrimmed(submit.workflow) : optionalTrimmed(input.workflow);
-  const runner = submit.runner !== undefined ? optionalSelection(submit.runner) : optionalSelection(input.runner);
+  const runner = submit.runner !== undefined ? optionalRunner(submit.runner) : optionalRunner(input.runner);
   const model = submit.model !== undefined ? optionalTrimmed(submit.model) : optionalTrimmed(input.model);
-  const effort = submit.effort !== undefined ? optionalSelection(submit.effort) : optionalSelection(input.effort);
+  const effort = submit.effort !== undefined ? optionalEffort(submit.effort) : optionalEffort(input.effort);
   const defaultWorktree = input.noWorktree ? false : (input.worktree ?? true);
   const worktree = submit.worktree ?? defaultWorktree;
   const autonomous = submit.autonomous ?? (input.autonomous ?? false);
@@ -95,16 +111,16 @@ function resolveStartTaskTarget(
 }
 
 function runnerOptions(proposedRunner: string | undefined): Array<{ value: string; label: string }> {
-  const options: Array<{ value: string; label: string }> = [{ value: DEFAULT_SENTINEL, label: 'Default' }];
-  const seen = new Set<string>([DEFAULT_SENTINEL]);
+  const options: Array<{ value: string; label: string }> = [{ value: DEFAULT_RUNNER_OPTION, label: 'Default' }];
+  const seen = new Set<string>();
   if (runnersSealed()) {
     for (const runner of registeredRunners()) {
       seen.add(runner.id);
-      options.push({ value: runner.id, label: runner.id });
+      options.push({ value: encodeRunnerOption(runner.id), label: runner.id });
     }
   }
   if (proposedRunner && !seen.has(proposedRunner)) {
-    options.push({ value: proposedRunner, label: proposedRunner });
+    options.push({ value: encodeRunnerOption(proposedRunner), label: proposedRunner });
   }
   return options;
 }
@@ -148,7 +164,7 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       label: 'Runner',
       header: 'Runner',
       options: runnerOptions(input.runner),
-      defaultValue: input.runner ?? DEFAULT_SENTINEL,
+      defaultValue: input.runner ? encodeRunnerOption(input.runner) : DEFAULT_RUNNER_OPTION,
     },
     {
       id: 'model',
@@ -163,7 +179,7 @@ function buildStartTaskFields(input: StartTaskCardInput): CardField[] {
       label: 'Effort',
       header: 'Effort',
       options: effortOptions(),
-      defaultValue: input.effort ?? DEFAULT_SENTINEL,
+      defaultValue: optionalEffort(input.effort) ?? DEFAULT_SENTINEL,
     },
     {
       id: 'worktree',

@@ -15,6 +15,7 @@ export const CANCEL_MESSAGES = {
   not_found: 'No open wait has this wait_id. open_waits lists the waits still open.',
   already_resolved: 'This wait already resolved; its result arrives with your next wake. Cancelling it changed nothing.',
   human_question: 'The user already sees this question, so only their answer closes it. End your turn to wait for the answer.',
+  blocking_card: 'Blocking supervisor cards cannot be cancelled with squawk_cancel_wait. Wait for the operator or supervisor to submit them, or clear them with squawk_action.',
 } as const;
 
 /** A run that failed while it still owed wait results keeps them, and its open waits, until a human

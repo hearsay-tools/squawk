@@ -584,11 +584,12 @@ function resolveCardLaunchPins(
 ): { runner?: string; model?: string; effort?: string } {
   const model = input.model?.trim() || undefined;
   const rawEffort = input.effort?.trim() || undefined;
-  if (agentModelsLocked(repoRoot, process.env, home) && (model || rawEffort)) {
+  const normalizedEffort = rawEffort?.toLowerCase() === 'auto' ? undefined : rawEffort;
+  if (agentModelsLocked(repoRoot, process.env, home) && (model || normalizedEffort)) {
     throw new Error(AGENT_MODELS_LOCKED_ERROR);
   }
-  const effort = rawEffort ? parseEffort(rawEffort) : undefined;
-  if (rawEffort && !effort) throw new Error(`Invalid effort "${rawEffort}".`);
+  const effort = normalizedEffort ? parseEffort(normalizedEffort) : undefined;
+  if (normalizedEffort && !effort) throw new Error(`Invalid effort "${rawEffort}".`);
   const rawRunner = input.runner?.trim() || undefined;
   const runner = rawRunner ? (runnersSealed() ? registeredRunnerId(rawRunner) : rawRunner) : undefined;
   return {

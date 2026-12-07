@@ -108,6 +108,13 @@ export class RunStart {
       const blocked = await opts.checkProviders(requiredProviders);
       if (blocked) throw new Error(blocked);
     }
+    const proposingRun = this.context.store.getRun(input.proposedByRunId);
+    const activeClaim = proposingRun?.cards?.find(
+      (card) => card.phase === 'submitting' && card.submitToken === input.clientRequestId,
+    );
+    if (!activeClaim || (activeClaim.blocking && (proposingRun?.stopping || proposingRun?.status === 'cancelled'))) {
+      throw new Error('Card submission was cancelled before task creation.');
+    }
     const hash = clientRequestHash({
       task: startInput.task,
       workflow: workflow.name,

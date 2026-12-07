@@ -8,11 +8,11 @@ import {
   type AttentionRung,
   type WebhookTrigger,
 } from './attention-constants.ts';
-import { hasOpenCard, type CardPresenceInput } from './cards.ts';
+import { hasBlockingOpenCard, hasOpenCard, type CardPresenceInput } from './cards.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
 import type { RunIndexEntry, RunRecord, RunSummary } from './runs.ts';
 import type { WaitingOn } from './waits.ts';
-import { hasResolvedWait, resolveWaitingOn } from './waiting-on.ts';
+import { hasOpenCardWait, hasResolvedWait, resolveWaitingOn } from './waiting-on.ts';
 
 export {
   ATTENTION_BUCKETS,
@@ -198,6 +198,7 @@ const ATTENTION_LADDER: readonly RungDecision[] = [
   // A shown question or open blocking card barrier wins at any live status; an unshown question wins only after the turn parks.
   (run, waitingOn) => (waitingOn?.kind === 'human' && (waitingOn.shown || run.status === 'waiting'))
     || waitingOn?.kind === 'card'
+    || (waitingOn !== undefined && (hasOpenCardWait(run) || hasBlockingOpenCard(run)))
     ? 'needs-you'
     : undefined,
   (run) => run.status === 'review' ? 'needs-review' : undefined,

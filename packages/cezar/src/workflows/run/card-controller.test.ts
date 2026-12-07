@@ -534,6 +534,21 @@ describe('CardController, registry, and durability', () => {
     // Crash recovery: submitting card with unmatched submitToken -> reverts cleanly to open for fresh-token retry
     const missingRec = await startTaskCardKind.reconcileSubmitting!({ ...fakeCard, submitToken: token2 }, { runId: run.id, services });
     expect(missingRec).toEqual({ state: CARD_OPEN });
+
+    // Runner ID "Default" stays distinct from the Default option, and effort "auto" normalizes to unset
+    const defaultRunnerUi = startTaskCardKind.describeUi({ task: 'Run', runner: 'Default', effort: 'auto' }, {} as never);
+    const runnerField = defaultRunnerUi.fields.find((f) => f.id === 'runner');
+    expect(runnerField && 'defaultValue' in runnerField ? runnerField.defaultValue : undefined).toBe('runner:Default');
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'Default', effort: 'auto' }, {})).toMatchObject({ runner: 'Default' });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', effort: 'auto' }, {})).not.toHaveProperty('effort');
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'Default' }, { runner: '__squawk_default__' })).not.toHaveProperty('runner');
+
+    // Clear on Stop preserves a submitting blocking card whose task already exists in store
+    const stopRun = store.createRun({ title: 'stop-submitting', workflow: 'quick-task', task: 't', steps: [] });
+    const subCard: SupervisorCard = { ...fakeCard, id: UUID(904), blocking: true, createdByRunId: stopRun.id, submitToken: token1 };
+    store.updateRun(stopRun.id, { cards: [subCard] });
+    clearBlockingCardsOnStop(store, stopRun.id);
+    expect(store.getRun(stopRun.id)?.cards?.find((c) => c.id === subCard.id)).toMatchObject({ phase: 'submitting', submitToken: token1 });
   });
 
   it('recovers orphaned open card barrier waits (D1) and allows >5 replenished barrier outcomes (B1)', async () => {

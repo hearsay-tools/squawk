@@ -458,7 +458,7 @@ export class InputDelivery {
     const run = this.context.store.getRun(runId);
     return !!run && ['queued', 'running', 'waiting'].includes(run.status) &&
       !(run.delegation?.role === 'worker' && run.delegation.destroy) &&
-      (!!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id)) || harnessOwesInput(this.host.active.get(runId)));
+      ((!hasOpenCardWait(run) && !!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id))) || harnessOwesInput(this.host.active.get(runId)));
   }
 
   /** An idle, open boundary with nothing left to deliver: DONE closes, otherwise the

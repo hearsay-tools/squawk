@@ -97,6 +97,12 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(manager.continueRun(run.id, { text: 'go' }, false)).toMatchObject({ ok: false, error: 'run is still active' });
 
     // Turn ends -> parks in waiting:card with parkReason: 'turn', Needs you attention + webhook + task wait match
+    const barrierWaitId = store.getRun(run.id)?.waits?.find((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)?.id;
+    expect(barrierWaitId).toBeTruthy();
+    const cancelCardWait = await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).cancelWait({ wait_id: barrierWaitId! }, new AbortController().signal);
+    expect(cancelCardWait).toMatchObject({ cancelled: false, code: 'blocking_card' });
+    // Worker/lifecycle input queued behind an open blocking card must not prevent parking at turn end
+    store.commitAgentInputs(run.id, [{ id: randomUUID(), source: 'lifecycle', parentRunId: run.id, text: 'Held behind barrier', createdAt: new Date().toISOString() }]);
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
     const parked = store.getRun(run.id)!;
@@ -195,8 +201,9 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(manager.isActive(run3.id)).toBe(true);
     manager.cancel(run3.id);
     await until(() => store.getRun(run3.id)?.status === RUN_STATUS.cancelled);
+  });
 
-    // Coexistence with squawk_ask + Stop clearing open blocking cards while keeping non-blocking cards
+  it('respects squawk_ask precedence on live/opening wakes and keeps Stop cancellation reachable when card cleanup throws', async () => {
     const second = await heldParent();
     const run2 = second.run;
     const blk = setBlockingCard(run2.id, 'Final signoff');
@@ -206,17 +213,35 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
       context: 'Need choice',
       questions: [{ header: 'Choice', question: 'Pick one?', options: [{ label: 'A' }, { label: 'B' }] }],
     }, new AbortController().signal);
+    const timer = await manager.squawkToolHandlers(run2.id, toolGenerationOf(run2.id)).registerWait(
+      { kind: WAIT_KIND.timer, seconds: 1800, note: 'ci check' },
+      WAIT_VIA.squawk_wait,
+      new AbortController().signal,
+    );
+    if (!timer.answer.ok) throw new Error(timer.answer.message);
+    const timerId = timer.answer.wait_id;
     second.release();
     await until(() => store.getRun(run2.id)?.status === RUN_STATUS.waiting);
     expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
     expect(await manager.submitCard(run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
     expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
 
+    // Sessionless opening wake behind an unanswered squawk_ask delivers eligible non-card waits while holding the resolved card wait
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run2.id));
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => Boolean(store.getRun(run2.id)?.lastWaits?.some((w) => w.id === timerId && w.phase === WAIT_PHASE.delivered)));
+    expect(store.getRun(run2.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.resolved)).toBe(true);
+
     const blkStop = setBlockingCard(run2.id, 'Stop me');
+    // A DB error during card cleanup must not skip Stop cancellation of waits and the session
+    const failClear = vi.spyOn(store, 'updateRun').mockImplementationOnce(() => { throw new Error('transient card clear error'); });
     expect(manager.cancel(run2.id)).toBe(true);
+    failClear.mockRestore();
     await until(() => store.getRun(run2.id)?.status === RUN_STATUS.cancelled);
-    expect(store.getRun(run2.id)?.cards?.find((c) => c.id === blkStop.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
+    expect(store.getRun(run2.id)?.waits ?? []).toHaveLength(0);
     expect(store.getRun(run2.id)?.cards?.find((c) => c.id === nb.card.id)).toMatchObject({ phase: CARD_OPEN });
+    expect(store.getRun(run2.id)?.cards?.find((c) => c.id === blkStop.id)?.phase).toBe(CARD_OPEN);
   });
 
   it('launches a top-level task with proposedByRunId via start_task card and projects cardUis', async () => {
@@ -247,7 +272,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     const submitted = await manager.submitCard(
       run.id,
       created.card.id,
-      { task: 'Run full smoke suite', title: 'Operator smoke suite', worktree: false },
+      { task: 'Run full smoke suite', title: 'Operator smoke suite', effort: 'auto', worktree: false },
       OPERATOR_ACTOR,
     );
     const taskId = String(submitted.card.outcomeData?.taskId);
@@ -280,5 +305,41 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(recovered.card.phase).toBe('submitted');
     expect(store.getRun(String(recovered.card.outcomeData?.taskId))?.proposedByRunId).toBe(run.id);
     release();
+  });
+
+  it('retains submitToken on failed start_task reconciliation and aborts blocking launch raced with Stop', async () => {
+    const { run } = await heldParent();
+    const lookupFail = manager.handleCardAction(
+      run.id,
+      { action: 'set', kind: 'start_task', title: 'Lookup fail', payload: { task: 'Keep token', worktree: false } },
+      toolGenerationOf(run.id),
+    );
+    if (!lookupFail.ok) throw new Error(lookupFail.message);
+    const failLookupSpy = vi.spyOn(store.queries, 'findRunByClientRequestId').mockImplementationOnce(() => { throw new Error('db busy'); });
+    await expect(
+      manager.submitCard(run.id, lookupFail.card.id, {}, OPERATOR_ACTOR, { checkProviders: async () => 'runner down' }),
+    ).rejects.toThrow(/runner down/);
+    failLookupSpy.mockRestore();
+    const kept = store.getRun(run.id)?.cards?.find((c) => c.id === lookupFail.card.id);
+    expect(kept?.phase).toBe('submitting');
+    expect(kept?.submitToken).toBeTruthy();
+
+    // Blocking start_task cancelled by Stop while awaiting checkProviders creates no orphan task
+    const blkStart = manager.handleCardAction(
+      run.id,
+      { action: 'set', kind: 'start_task', title: 'Race stop', blocking: true, notify: 'while-open', payload: { task: 'No orphan' } },
+      toolGenerationOf(run.id),
+    );
+    if (!blkStart.ok) throw new Error(blkStart.message);
+    let releaseGate!: () => void;
+    const gate = new Promise<null>((resolve) => { releaseGate = () => resolve(null); });
+    const raceSubmit = manager.submitCard(run.id, blkStart.card.id, {}, OPERATOR_ACTOR, { checkProviders: () => gate });
+    await until(() => store.getRun(run.id)?.cards?.find((c) => c.id === blkStart.card.id)?.phase === 'submitting');
+    const runsBeforeRace = store.queries.listRuns().length;
+    manager.cancel(run.id);
+    releaseGate();
+    await expect(raceSubmit).rejects.toThrow();
+    expect(store.queries.listRuns().length).toBe(runsBeforeRace);
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === blkStart.card.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
   });
 });

@@ -262,12 +262,16 @@ describe('Supervisor Cards S1b', () => {
     expect(launchedId).toMatch(/^[0-9a-f-]{36}$/)
 
     browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${launchedId}`)
-    const provenance = waitForSettledSample(browser, `(() => {
+    const provenance = waitForSettledSample<{ text: string; href: string }>(
+      browser,
+      `(() => {
       const el = document.querySelector('[data-slot="proposed-by-provenance"]');
       const link = document.querySelector('[data-slot="proposed-by-link"]');
       if (!el || !link) return null;
       return { text: el.textContent?.trim() ?? '', href: link.getAttribute('href') ?? '' };
-    })()`) as { text: string; href: string }
+    })()`,
+      (sample) => sample.text.includes('Provision staging queue'),
+    )
     expect(provenance.text).toContain('Proposed by task')
     expect(provenance.text).toContain('Provision staging queue')
     expect(provenance.text).toContain('approved by operator')

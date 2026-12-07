@@ -26,7 +26,8 @@ import type { RunLine } from './run-line.ts';
 import type { InboxClaims } from './inbox-claims.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { questionAnswerState } from './pending-question-answer.ts';
-import type { HumanWaits } from './human-waits.ts';
+import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { isQuestionPending, type HumanWaits } from './human-waits.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 
 type HumanAnswerBudget = { spent: number };
@@ -278,8 +279,10 @@ export class WakeAdmission {
 
   queueSessionlessWaitWake(runId: string, resolved: ReturnType<typeof resolvedWaits>): boolean {
     const run = this.context.store.getRun(runId);
+    const askPending = isQuestionPending(run) || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id));
+    const eligibleResolved = resolved.filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
     // A routed parent answer with no waits or other messages reopens directly through the answer seam.
-    if (run && !resolved.length && !this.pendingConversationWakes(run).length && this.routedAnswer(runId)) {
+    if (run && !eligibleResolved.length && !this.pendingConversationWakes(run).length && this.routedAnswer(runId)) {
       this.host.answerRoutedQuestion(runId, false);
       return true;
     }
@@ -374,8 +377,14 @@ export class WakeAdmission {
    *  else as one submission. */
   deliverAdmittedWake(runId: string): void {
     const state = this.host.active.get(runId);
+    const run = this.context.store.getRun(runId);
     const midTurn = !!state && state.boundary.atTurnBoundary !== state.liveSession.session;
-    if ((midTurn || !resolvedWaits(this.context.store.getRun(runId) ?? {}).length) && this.routedAnswer(runId)) this.host.answerRoutedQuestion(runId, true);
+    const askPending = isQuestionPending(run) || !!state?.boundary.pendingHumanAsk
+      || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id));
+    const eligibleResolved = run
+      ? resolvedWaits(run).filter(wait => !askPending || !WAIT_KINDS.card.is(wait))
+      : [];
+    if ((midTurn || !eligibleResolved.length) && this.routedAnswer(runId)) this.host.answerRoutedQuestion(runId, true);
     else this.host.flushAgentInputs(runId);
   }
 

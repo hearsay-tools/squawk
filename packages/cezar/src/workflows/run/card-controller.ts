@@ -528,11 +528,18 @@ export class CardController {
     opts?: CardSubmitOptions,
   ): Promise<SubmitCardResponse> {
     if (kindDef.reconcileSubmitting) {
-      const reconciled = await kindDef.reconcileSubmitting(submittingCard, {
-        runId,
-        services: this.taskServices(opts),
-      }).catch(() => undefined);
-      if (reconciled?.state === 'submitted') {
+      let reconciled: Awaited<ReturnType<NonNullable<AnyCardKindDefinition['reconcileSubmitting']>>>;
+      try {
+        reconciled = await kindDef.reconcileSubmitting(submittingCard, {
+          runId,
+          services: this.taskServices(opts),
+        });
+      } catch {
+        // Existence of side effects is unknown; keep submitting + submitToken for later reconciliation.
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new CardActionError(409, 'card_execution_failed', detail || 'Card submission failed.');
+      }
+      if (reconciled.state === 'submitted') {
         const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, reconciled.result);
         return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
       }
@@ -734,7 +741,8 @@ export class CardController {
         }
       }
     } catch {
-      this.revertSubmitting(runId, current.id, current.submitToken);
+      // Keep the card `submitting` with its submitToken when lookup or checkpointing fails so
+      // a later reconcile pass retries without risking duplicate execution.
     } finally {
       this.removeActiveSubmit(runId, current.id);
     }
