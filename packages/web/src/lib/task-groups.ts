@@ -1,4 +1,4 @@
-import { ATTENTION_RANK, deriveAttention, needsYou } from './attention'
+import { needsYou } from './attention'
 import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 import { normalizeSidebarLimits, type SidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
@@ -60,19 +60,6 @@ const SCHEDULED_WEIGHT = 3
 
 export const statusWeight = (run: RunSummary): number =>
   isUsageLimitHold(run) ? SCHEDULED_WEIGHT : STATUS_ORDER[run.status] ?? 9
-
-/**
- * The run a set of runs shows the dot of (#617 01a), such as a sidebar section header: the loudest
- * by attention — `ATTENTION_RANK[deriveAttention(run).bucket]`, so a failed or needs-you run is
- * never hidden behind a done one. Ties break on status weight (queued before done inside the quiet
- * rung), then list order.
- */
-export function loudestMember(members: readonly RunSummary[]): RunSummary {
-  const rank = (run: RunSummary) => ATTENTION_RANK[deriveAttention(run).bucket]
-  return [...members].sort(
-    (a, b) => rank(a) - rank(b) || statusWeight(a) - statusWeight(b),
-  )[0]!
-}
 
 /** One row of the quick-list: a single run. Historical variant runs are ordinary rows since the
  *  compare page was retired (hearsay-tools/cezarion#1760). */

@@ -13,7 +13,6 @@ import {
   capBuckets,
   groupRuns,
   listCounts,
-  loudestMember,
   parseSectionParam,
   queuePositions,
   refPrefixMatches,
@@ -661,25 +660,6 @@ describe('owned workers are not list rows (#312)', () => {
 
   it('returns the current id when it is not an owned worker', () => {
     expect(sidebarActiveRunId('missing', [])).toBe('missing')
-  })
-})
-
-describe("a section's dot (#617): the loudest run by attention, not the list's first", () => {
-  it('shows a failed run over a done one, though sortRuns ranks done first', () => {
-    expect(loudestMember([
-      run({ id: 'd', status: RUN_STATUS.done, finishedAt: '2026-07-14T11:00:00.000Z' }),
-      run({ id: 'f', status: RUN_STATUS.failed, finishedAt: '2026-07-14T11:00:00.000Z' }),
-    ]).id).toBe('f')
-  })
-
-  it('shows a needs-you run over a pinned done one', () => {
-    expect(loudestMember([run({ id: 'pd', status: RUN_STATUS.done, pinned: true }), run({ id: 'w', status: RUN_STATUS.waiting })]).id).toBe('w')
-  })
-
-  it('breaks a tie on the same attention rung by status weight, then list order', () => {
-    expect(loudestMember([run({ id: 'b', status: RUN_STATUS.running }), run({ id: 'a', status: RUN_STATUS.running })]).id).toBe('b')
-    // Same `none` rung: queued (still to happen) outranks done.
-    expect(loudestMember([run({ id: 'dd', status: RUN_STATUS.done }), run({ id: 'q', status: RUN_STATUS.queued })]).id).toBe('q')
   })
 })
 

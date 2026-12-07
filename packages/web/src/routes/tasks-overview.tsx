@@ -49,7 +49,6 @@ import {
   TasksLoading,
   areAllGroupsCollapsed,
   awaitingFirstAnswer,
-  headingTone,
   tasksOverviewDensity,
   tasksOverviewHeader,
   useTaskHeaderScope,
@@ -64,6 +63,7 @@ import { DirectionalUsage, directionalUsageLabel } from '@/components/directiona
 import { Pill } from '@/components/pill'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceStatusProvider } from '@/components/reference-status'
+import { useTaskListFrameClass } from '@/components/task-section-card'
 import { StatusGroupSection } from '@/components/task-status-groups'
 import { EditableRunTitle, TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
@@ -88,6 +88,7 @@ import {
   archivedTabCount,
   groupMembers,
   groupProjectRuns,
+  groupTone,
   matchesOrigin,
   originAutomationFlag,
   originCounts,
@@ -431,7 +432,7 @@ function ProjectTaskResults({
             id={`tasks-group-${view}-${group.label.replaceAll(' ', '-')}`}
             label={group.label}
             count={members.length}
-            tone={headingTone(group.label, members)}
+            tone={groupTone(group.label, members)}
             folded={folds.isFolded(group.label)}
             collapsed={folds.isCollapsed(group.label)}
             onToggle={() => folds.toggle(group.label)}
@@ -577,6 +578,7 @@ function GroupedTasks({
     },
     [onTogglePin],
   )
+  const frame = useTaskListFrameClass()
   const handleSwipeArchive = React.useCallback(
     (item: { run: RunSummary }) => onArchiveRun?.(item.run) ?? Promise.resolve(false),
     [onArchiveRun],
@@ -584,7 +586,7 @@ function GroupedTasks({
 
   if (desktop && detailedTable) {
     return (
-      <div data-slot="tasks-table" className="overflow-x-auto rounded-lg border border-card-edge bg-card shadow-card">
+      <div data-slot="tasks-table" className={cn('overflow-x-auto', frame)}>
         <TooltipProvider>
           <div
             role="table"

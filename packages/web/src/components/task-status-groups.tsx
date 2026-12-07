@@ -2,8 +2,7 @@ import * as React from 'react'
 
 import { useTaskPreviewHandoff } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
-import { ChevronDownIcon, ChevronRightIcon } from '@/components/design-icons'
-import { StatusDot } from '@/components/status-dot'
+import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
 import { Button } from '@/components/ui/button'
 import type { AttentionTone } from '@/lib/attention'
 import type { BucketLabel } from '@/lib/task-groups'
@@ -128,24 +127,9 @@ export function TaskOriginRow({ origin, counts, automations, onChange, labels, o
   )
 }
 
-/** What the heading dot says, for a reader who cannot see its colour. */
-function headingDotLabel(label: BucketLabel, tone: AttentionTone): string {
-  if (tone === 'danger') return 'contains failed tasks'
-  switch (label) {
-    case 'Needs you':
-      return 'needs you'
-    case 'Working':
-      return 'working'
-    case 'Finished':
-      return 'finished'
-    case 'Archived':
-      return 'archived'
-  }
-}
-
 /**
- * One status group: a disclosure heading that keeps its name, count and dot when folded, and its
- * rows. `folded` is the reader's saved choice; `collapsed` is what renders, which a search can
+ * One status group: a section card whose heading keeps its name, count and dot when folded, and
+ * its rows. `folded` is the reader's saved choice; `collapsed` is what renders, which a search can
  * override to show a match without changing the saved choice.
  */
 export function StatusGroupSection({
@@ -167,30 +151,22 @@ export function StatusGroupSection({
   onToggle: () => void
   children: React.ReactNode
 }) {
-  const Disclosure = collapsed ? ChevronRightIcon : ChevronDownIcon
   return (
-    <section data-slot="task-status-group" data-bucket={label} data-folded={folded} data-tone={tone} aria-labelledby={`${id}-heading`} className="flex flex-col gap-2.5">
-      <h2 id={`${id}-heading`} className="text-[13px] font-semibold text-foreground">
-        <button
-          type="button"
-          data-slot="status-group-toggle"
-          aria-expanded={!collapsed}
-          aria-controls={`${id}-rows`}
-          // The sidebar's `Finished 3` grammar, plus the one fact the dot's colour carries.
-          aria-label={`${label} ${count}${tone === 'danger' ? ', contains failed tasks' : ''}`}
-          onClick={onToggle}
-          className="inline-flex min-h-tap items-center gap-2 rounded-md pr-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
-        >
-          <Disclosure className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <StatusDot tone={tone} role="img" aria-label={headingDotLabel(label, tone)} title={headingDotLabel(label, tone)} />
-          <span>{label}</span>{' '}
-          <Count value={count} className="font-normal text-muted-foreground" />
-        </button>
-      </h2>
+    <TaskSectionCard data-slot="task-status-group" data-bucket={label} data-folded={folded} data-tone={tone} aria-labelledby={`${id}-heading`}>
+      <TaskSectionStrip open={!collapsed}>
+        <TaskSectionHeading
+          id={`${id}-heading`}
+          label={label}
+          count={count}
+          tone={tone}
+          className="flex-1"
+          toggle={{ slot: 'status-group-toggle', collapsed, controls: `${id}-rows`, onToggle, className: 'min-h-tap px-4 md:min-h-[38px]' }}
+        />
+      </TaskSectionStrip>
       <div id={`${id}-rows`} hidden={collapsed}>
         {collapsed ? null : children}
       </div>
-    </section>
+    </TaskSectionCard>
   )
 }
 

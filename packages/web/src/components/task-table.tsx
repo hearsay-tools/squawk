@@ -14,6 +14,7 @@ import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
 import { guardSwipeStart, RunRowSwipeFrame, UnreadMark } from '@/components/run-row-actions'
 import { TaskListItems } from '@/components/task-list-items'
+import { useTaskListFrameClass } from '@/components/task-section-card'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -836,6 +837,7 @@ export function TaskTable({
   )
   const gridTemplate = React.useMemo(() => gridTemplateFor(columns), [columns])
   const tableMinWidth = React.useMemo(() => tableMinWidthPx(columns), [columns])
+  const frame = useTaskListFrameClass()
 
   if (density === 'card') {
     return (
@@ -844,7 +846,7 @@ export function TaskTable({
           data-slot="task-cards"
           data-task-table="true"
           data-density="card"
-          className="flex flex-col overflow-hidden rounded-lg border border-card-edge bg-card shadow-card"
+          className={cn('flex flex-col overflow-hidden', frame)}
         >
           <TaskListItems itemSize={107} items={items} itemKey={(item) => item.key}>
             {(item) => (
@@ -880,7 +882,7 @@ export function TaskTable({
         data-density={density}
         data-head={showHeader}
         data-reference-column={showReferences}
-        className="overflow-x-auto rounded-lg border border-card-edge bg-card shadow-card"
+        className={cn('overflow-x-auto', frame)}
       >
         <div
           role="table"

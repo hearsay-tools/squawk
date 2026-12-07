@@ -20,7 +20,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import type { AttentionTone } from '@/lib/attention'
 import { Link } from '@/lib/project-router'
 import {
   isColumnExpanded,
@@ -29,19 +28,11 @@ import {
   type TaskColumnId,
 } from '@/lib/task-columns'
 import { ARCHIVED_WINDOW, listCounts, type BucketLabel, type ListView } from '@/lib/task-groups'
-import { availableOrigin, groupTone, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
 import type { ArchivedPages } from './tasks-overview'
-
-/**
- * A status group heading's dot. Finished holds successful and failed tasks alike, so its heading
- * stays neutral; each row's own status dot reports the outcome. Every other group keeps its tone.
- */
-export function headingTone(label: BucketLabel, members: readonly RunSummary[]): AttentionTone {
-  return label === 'Finished' ? 'neutral' : groupTone(label, members)
-}
 
 /** A task title link's type in a list row: one size, line height and weight rule on both lists.
  *  One line ends in an ellipsis; two lines (the detailed table's tall rows) wrap, then clamp. */

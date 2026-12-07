@@ -22,7 +22,6 @@ import {
   TaskViewTabs,
   areAllGroupsCollapsed,
   awaitingFirstAnswer,
-  headingTone,
 } from './task-list-parts'
 import {
   PageShellActionButton,
@@ -84,6 +83,7 @@ import { BUCKET_ORDER, type BucketLabel, type ListView } from '@/lib/task-groups
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
   groupIndexedTasks,
+  groupTone,
   originCounts,
   rowTasks,
   type TaskOrigin,
@@ -749,7 +749,7 @@ function GroupedTaskLists({
                 id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
                 label={group.label}
                 count={group.rows.length}
-                tone={headingTone(
+                tone={groupTone(
                   group.label,
                   group.label === 'Finished' ? group.rows.map((row) => row.run.run) : [],
                 )}
