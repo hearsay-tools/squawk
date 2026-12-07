@@ -11,7 +11,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { get, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -54,8 +54,6 @@ export function bootEnv(env, home) {
   };
 }
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-
 // npm processes a new version before the registry serves it. On 2026-11-13 a nightly
 // appeared 6 min 12 s after `npm publish` returned (hearsay-tools/squawk#3483).
 export const PUBLISH_WAIT_MS = 15 * 60_000;
@@ -64,12 +62,45 @@ export const PUBLISH_WAIT_MS = 15 * 60_000;
 export const INSTALL_WAIT_MS = 5 * 60_000;
 export const POLL_MS = 15_000;
 
+// npm's own CLI, started by this Node without a shell: on Windows `npm.cmd` needs cmd.exe,
+// and a timeout that ends cmd.exe leaves npm running (hearsay-tools/squawk#5024).
+export function npmCli(execPath = process.execPath, platform = process.platform) {
+  const path = platform === 'win32' ? win32 : posix;
+  const lib = platform === 'win32' ? path.dirname(execPath) : path.join(path.dirname(execPath), '..', 'lib');
+  return path.join(lib, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+}
+
+// Ends npm and every process it started. On POSIX npm leads its own process group.
+export function killProcessTree(child, platform = process.platform) {
+  if (platform === 'win32') {
+    const taskkill = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return once(taskkill, 'close');
+  }
+  process.kill(-child.pid, 'SIGKILL');
+  return Promise.resolve();
+}
+
 // `--prefer-online` revalidates npm's local metadata cache, so a document cached before
 // the version appeared cannot keep answering "no such version". `timeout` stops one stalled
-// call; it is never 0, which would mean no limit.
-function runNpm(args, { quiet = false, timeout } = {}) {
-  return execFileSync(npm, args, {
-    encoding: 'utf8', shell: process.platform === 'win32', timeout, stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+// call; it is never 0, which would mean no limit. The call settles only after npm has
+// exited, so nothing it started still writes into the smoke's directory.
+export function runNpm(args, { quiet = false, timeout } = {}, { start = spawn, killTree = killProcessTree } = {}) {
+  const command = `npm ${args.join(' ')}`;
+  return new Promise((resolve, reject) => {
+    const child = start(process.execPath, [npmCli(), ...args],
+      { stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit', detached: process.platform !== 'win32' });
+    let stdout = '', stderr = '', spawnError, killed;
+    child.stdout?.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    child.stderr?.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    child.once('error', error => { spawnError = error; });
+    const timer = setTimeout(() => { killed = Promise.resolve().then(() => killTree(child)); }, timeout);
+    child.once('close', async (status, signal) => {
+      clearTimeout(timer);
+      const killError = await killed?.then(() => undefined, error => error);
+      if (status === 0 && !killed && !spawnError) return resolve(stdout);
+      const error = spawnError ?? new Error(`Command failed: ${command}`, killError ? { cause: killError } : undefined);
+      reject(Object.assign(error, { stdout, stderr, status, signal, timedOut: killed ? timeout : undefined }));
+    });
   });
 }
 
@@ -99,19 +130,22 @@ function relay(output, log) {
   for (const line of `${output ?? ''}`.split(/\r?\n/)) if (/\S/.test(line)) log(`release-smoke: npm: ${quoted(line)}`);
 }
 
-// A child process error from execFileSync reads `Command failed: <command>`, which the filer
+// A child process error reads `Command failed: <command>`, which the filer
 // skips as a wrapper line; name the command and how it ended instead.
 function describe(error) {
   const first = error.message.split('\n')[0];
   const command = /^Command failed: (.+)$/.exec(first)?.[1];
   if (!command) return first;
+  if (error.timedOut) return `${command} did not finish within ${Math.round(error.timedOut / 1000)} s`;
   if (error.signal) return `${command} ended with signal ${error.signal}`;
   return Number.isInteger(error.status) ? `${command} ended with code ${error.status}` : `${command} did not complete`;
 }
 
 // The line a failed smoke ends on, in the `Error:` form the CI failure filer reads as the cause.
+// A cleanup that also failed comes after the failure that ended the smoke.
 export function failureLine(error) {
-  return `release-smoke: Error: ${describe(error)}`;
+  const errors = error instanceof AggregateError ? error.errors : [error];
+  return `release-smoke: Error: ${errors.map(describe).join('; then ')}`;
 }
 
 // Each attempt may run for what is left of `waitMs`, and at least one poll interval, so a
@@ -136,14 +170,14 @@ export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.
   mkdirSync(prefix, { recursive: true });
   const version = spec.slice(spec.lastIndexOf('@') + 1);
   await untilDeadline(`${spec} is not on the registry`, async (timeout) => {
-    const shown = `${exec(['view', spec, 'version', '--prefer-online'], { quiet: true, timeout }) ?? ''}`.trim();
+    const shown = `${await exec(['view', spec, 'version', '--prefer-online'], { quiet: true, timeout }) ?? ''}`.trim();
     if (shown !== version) throw new Error(`npm view printed "${shown}"`);
   }, PUBLISH_WAIT_MS, clock);
   log(`release-smoke: the registry serves ${spec}.`);
   // npm's own output goes through `relay`, so a failed attempt cannot become the filed cause.
-  await untilDeadline(`${spec} did not install`, (timeout) => {
+  await untilDeadline(`${spec} did not install`, async (timeout) => {
     try {
-      relay(exec(['install', '--prefer-online', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel=error', spec], { quiet: true, timeout }), log);
+      relay(await exec(['install', '--prefer-online', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel=error', spec], { quiet: true, timeout }), log);
     } catch (error) {
       relay(error.stdout, log);
       relay(error.stderr, log);
@@ -260,50 +294,66 @@ export function upgradeHoldsProjects(upgradeFrom, platform) {
   return false;
 }
 
-// `install` is the registry install; tests pass a local one.
-export async function run({ name, version, upgradeFrom }, { install = registryInstall, platform = process.platform } = {}) {
+// `install` is the registry install and `remove` deletes the work directory; tests pass fakes.
+export async function run({ name, version, upgradeFrom }, { install = registryInstall, platform = process.platform, remove = rmSync } = {}) {
   if (upgradeFrom && !upgradeHoldsProjects(upgradeFrom, platform)) {
     console.log(`release-smoke: ${upgradeFrom} keeps no project on ${platform}, so the upgrade check is skipped.`);
     upgradeFrom = undefined;
   }
   const root = mkdtempSync(join(tmpdir(), 'release-smoke-'));
   try {
-    const repository = name => {
-      const dir = join(root, name);
-      mkdirSync(dir);
-      const git = (...args) => execFileSync('git', ['-c', 'user.name=Release smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
-      git('init', '-q', '-b', 'main');
-      git('commit', '--allow-empty', '-qm', 'fixture');
-      return dir;
-    };
-    const repo = repository('repo');
-    const home = join(root, 'home');
-    let before = [];
-    if (upgradeFrom) {
-      await install(join(root, 'previous'), `${name}@${upgradeFrom}`);
-      const server = await boot({ bin: binary(join(root, 'previous'), name), home, repo });
-      try {
-        // A second project only the saved registry knows: the new version boots the first
-        // repository, so a lost registry would register that one again and drop this one.
-        const added = await localPost(`${server.base}/api/v1/projects`, { root: repository('saved') });
-        if (added.status !== 200) throw new Error(`${upgradeFrom} refused to register a second project (HTTP ${added.status}): ${added.body.slice(0, 200)}`);
-        before = await projectIds(server.base);
-      } finally { await server.stop(); }
-      if (before.length < 2) throw new Error(`${upgradeFrom} kept ${before.length} project(s); the upgrade check needs the boot project and a saved one`);
-      console.log(`release-smoke: ${upgradeFrom} booted with projects ${before.join(', ')}.`);
-    }
-    await install(join(root, 'current'), `${name}@${version}`);
-    const server = await boot({ bin: binary(join(root, 'current'), name), home, repo });
+    await smoke(root, { name, version, upgradeFrom }, install);
+  } catch (error) {
+    removeRoot(root, error, remove);
+    throw error;
+  }
+  removeRoot(root, undefined, remove);
+}
+
+// A cleanup error never hides the failure that ended the smoke: both are thrown together.
+export function removeRoot(root, failure, remove = rmSync) {
+  try { remove(root, { recursive: true, force: true }); } catch (cleanup) {
+    if (!failure) throw cleanup;
+    throw new AggregateError([failure, cleanup], failure.message);
+  }
+}
+
+async function smoke(root, { name, version, upgradeFrom }, install) {
+  const repository = name => {
+    const dir = join(root, name);
+    mkdirSync(dir);
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Release smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('commit', '--allow-empty', '-qm', 'fixture');
+    return dir;
+  };
+  const repo = repository('repo');
+  const home = join(root, 'home');
+  let before = [];
+  if (upgradeFrom) {
+    await install(join(root, 'previous'), `${name}@${upgradeFrom}`);
+    const server = await boot({ bin: binary(join(root, 'previous'), name), home, repo });
     try {
-      if (server.health.version !== version) throw new Error(`Booted version ${server.health.version}, expected ${version}`);
-      const after = new Set(await projectIds(server.base));
-      const lost = before.filter(id => !after.has(id));
-      if (lost.length) throw new Error(`The upgrade lost projects: ${lost.join(', ')}`);
-      if (!after.size) throw new Error('The booted server registered no project');
-      await checkCockpit(server.base);
+      // A second project only the saved registry knows: the new version boots the first
+      // repository, so a lost registry would register that one again and drop this one.
+      const added = await localPost(`${server.base}/api/v1/projects`, { root: repository('saved') });
+      if (added.status !== 200) throw new Error(`${upgradeFrom} refused to register a second project (HTTP ${added.status}): ${added.body.slice(0, 200)}`);
+      before = await projectIds(server.base);
     } finally { await server.stop(); }
-    console.log(`release-smoke: ${name}@${version} installed, booted and served the cockpit${upgradeFrom ? ` after ${upgradeFrom}` : ''} on Node ${process.version}.`);
-  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
+    if (before.length < 2) throw new Error(`${upgradeFrom} kept ${before.length} project(s); the upgrade check needs the boot project and a saved one`);
+    console.log(`release-smoke: ${upgradeFrom} booted with projects ${before.join(', ')}.`);
+  }
+  await install(join(root, 'current'), `${name}@${version}`);
+  const server = await boot({ bin: binary(join(root, 'current'), name), home, repo });
+  try {
+    if (server.health.version !== version) throw new Error(`Booted version ${server.health.version}, expected ${version}`);
+    const after = new Set(await projectIds(server.base));
+    const lost = before.filter(id => !after.has(id));
+    if (lost.length) throw new Error(`The upgrade lost projects: ${lost.join(', ')}`);
+    if (!after.size) throw new Error('The booted server registered no project');
+    await checkCockpit(server.base);
+  } finally { await server.stop(); }
+  console.log(`release-smoke: ${name}@${version} installed, booted and served the cockpit${upgradeFrom ? ` after ${upgradeFrom}` : ''} on Node ${process.version}.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
