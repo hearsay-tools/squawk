@@ -283,7 +283,7 @@ describe('merge_pr operator card kind', () => {
       phase: 'submitting',
       title: 'Merge PR',
       payload: { prUrl: PR_URL(42) },
-      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 99 },
+      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
       effectiveTarget: {
         pr: { owner: 'hearsay-tools', repo: 'squawk', number: 99 },
         number: 99,
@@ -299,7 +299,7 @@ describe('merge_pr operator card kind', () => {
     };
     store.updateRun(run.id, { cards: [editedCard] });
 
-    // Case 1: live prMergeState reports edited PR 99 is merged -> commits submitted + continues
+    // Case 1: live prMergeState reports edited PR 99 is merged -> commits submitted with pr=99 + continues
     const prMergeState = vi.fn(async (num: number) => ({
       available: true as const,
       mergeState: makeMergeState({ number: num, url: PR_URL(num), state: num === 99 ? 'merged' : 'open' }),
@@ -309,11 +309,12 @@ describe('merge_pr operator card kind', () => {
     expect(prMergeState).toHaveBeenCalledWith(99, { refresh: true });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(301))).toMatchObject({
       phase: 'submitted',
+      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 99 },
       outcomeData: { number: 99, reconciled: true },
     });
     expect(continueMock).toHaveBeenCalledTimes(1);
 
-    // Case 2: live prMergeState reports open -> reverts to open, restores original PR 42, records verification note
+    // Case 2: live prMergeState reports open -> reverts to open, preserves original PR 42, records verification note
     const openCard: SupervisorCard = { ...editedCard, id: UUID(303), submitToken: UUID(304) };
     store.updateRun(run.id, { cards: [openCard] });
     currentForge = makeForge({
@@ -328,7 +329,7 @@ describe('merge_pr operator card kind', () => {
     expect(reverted?.submitToken).toBeUndefined();
     expect(store.eventLog.readEvents(run.id).some((e) => e.type === 'note' && String(e.message).includes('PR #99'))).toBe(true);
 
-    // Case 3: prMergeState unavailable -> falls back to mergedPullRequestsByHost (merged -> submitted; error -> open with note)
+    // Case 3: prMergeState unavailable -> falls back to mergedPullRequestsByHost (merged -> submitted; numeric payload + null forge -> preserves original PR 42)
     const fallbackCard: SupervisorCard = { ...editedCard, id: UUID(305), submitToken: UUID(306), notify: 'while-open' };
     store.updateRun(run.id, { cards: [fallbackCard] });
     currentForge = makeForge({ prMergeState: undefined });
@@ -336,14 +337,42 @@ describe('merge_pr operator card kind', () => {
     await controller.reconcileAll();
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(305))).toMatchObject({
       phase: 'submitted',
+      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 99 },
       outcomeData: { number: 99, mergedAt: '2026-12-07T10:01:00.000Z', reconciled: true },
     });
 
-    const errCard: SupervisorCard = { ...editedCard, id: UUID(307), submitToken: UUID(308), notify: 'while-open' };
-    store.updateRun(run.id, { cards: [errCard] });
+    // Numeric original target (prNumber: 42) edited to PR 99 keeps card.pr=42 while submitting and across null-forge crash recovery
+    const numRun = store.createRun({ title: 'num-crash', workflow: 'quick-task', task: 't', steps: [] });
+    const numGen = activateRun(numRun);
+    currentForge = makeForge();
+    const createdNum = await controller.handleAction(numRun.id, {
+      action: 'set', kind: 'merge_pr', title: 'Merge numeric', payload: { prNumber: 42 },
+    }, numGen);
+    if (!createdNum.ok) throw new Error(createdNum.message);
+    let midSubmitCard: SupervisorCard | undefined;
+    currentForge = makeForge({
+      prMergeState: vi.fn(async () => {
+        midSubmitCard = store.getRun(numRun.id)?.cards?.find((c) => c.id === createdNum.card.id);
+        throw new Error('offline');
+      }),
+    });
+    lookupMergedMock.mockRejectedValueOnce(new Error('network down'));
+    await expect(controller.submitCard(numRun.id, createdNum.card.id, { prNumber: 99 }, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
+    expect(midSubmitCard).toMatchObject({
+      phase: 'submitting',
+      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
+      effectiveTarget: { number: 99 },
+    });
+    // Simulate persisted crash state with null forge on restart -> reopens with pr=42 and cleared effectiveTarget
+    store.updateRun(numRun.id, { cards: [midSubmitCard!] });
+    currentForge = null;
     lookupMergedMock.mockRejectedValueOnce(new Error('network down'));
     await controller.reconcileAll();
-    expect(store.getRun(run.id)?.cards?.find((c) => c.id === UUID(307))?.phase).toBe('open');
+    expect(store.getRun(numRun.id)?.cards?.find((c) => c.id === createdNum.card.id)).toMatchObject({
+      phase: CARD_OPEN,
+      pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
+    });
+    expect(store.getRun(numRun.id)?.cards?.find((c) => c.id === createdNum.card.id)?.effectiveTarget).toBeUndefined();
   });
 
   it('handles ambiguous mergePR failure by reconciling against live PR state without leaving submitting wedged', async () => {

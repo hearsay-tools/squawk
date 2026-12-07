@@ -460,7 +460,6 @@ export class CardController {
     const claimed = this.requireClaimedRun(runId);
     const currentCard = this.requireCard(claimed, cardId);
     this.assertCardSubmittable(currentCard);
-    const previousPr = currentCard.pr;
 
     this.addActiveSubmit(runId, cardId);
     try {
@@ -492,7 +491,7 @@ export class CardController {
           canProceed,
         });
       } catch (error) {
-        return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, previousPr, opts);
+        return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
@@ -510,11 +509,10 @@ export class CardController {
     kindDef: AnyCardKindDefinition,
     actor: TaskActor,
     error: unknown,
-    previousPr: CardPullRequestIdentity | undefined,
     opts?: CardSubmitOptions,
   ): Promise<SubmitCardResponse> {
     if (error instanceof CardSubmitRefusalError && !error.mutated) {
-      this.revertSubmitting(runId, cardId, submitToken, previousPr);
+      this.revertSubmitting(runId, cardId, submitToken);
       throw new CardActionError(409, error.code, error.message);
     }
     if (kindDef.reconcileSubmitting) {
@@ -534,7 +532,7 @@ export class CardController {
         return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
       }
     }
-    this.revertSubmitting(runId, cardId, submitToken, previousPr);
+    this.revertSubmitting(runId, cardId, submitToken);
     const detail = error instanceof Error ? error.message : String(error);
     throw new CardActionError(409, 'card_execution_failed', detail || 'Card submission failed.');
   }
@@ -735,15 +733,7 @@ export class CardController {
         const actor: TaskActor = { kind: 'operator' };
         this.commitSubmitted(runId, current.id, current.submitToken, actor, outcome.result);
       } else {
-        const run = this.context.store.getRun(runId);
-        let restoredPr = cardPullRequestFromRecord(current.payload);
-        if (!restoredPr && kindDef.extractPr && run) {
-          const parsedInput = kindDef.inputSchema.safeParse(current.payload);
-          if (parsedInput.success) {
-            restoredPr = await Promise.resolve(kindDef.extractPr(parsedInput.data, this.createContext(run))).catch(() => undefined);
-          }
-        }
-        this.revertSubmitting(runId, current.id, current.submitToken, restoredPr ?? current.pr);
+        this.revertSubmitting(runId, current.id, current.submitToken);
         if (outcome.note) {
           this.context.store.eventLog.appendEvent(runId, { type: 'note', message: outcome.note });
         }
@@ -809,7 +799,7 @@ export class CardController {
     const current = this.context.store.getRun(run.id) ?? run;
     const card = this.requireCard(current, cardId);
     this.assertCardSubmittable(card);
-    const effectivePr = cardPullRequestFromRecord(claim.effectiveTarget);
+    // Keep card.pr as the pre-submit identity while submitting (effectiveTarget carries any edited target for summary/reconcile).
     const submitting: SupervisorCard = {
       ...card,
       phase: 'submitting',
@@ -817,7 +807,6 @@ export class CardController {
       submitStartedAt: claim.submitStartedAt,
       submittedValues: claim.submittedValues,
       ...(claim.effectiveTarget !== undefined ? { effectiveTarget: claim.effectiveTarget } : {}),
-      ...(effectivePr ? { pr: effectivePr } : {}),
       updatedAt: claim.submitStartedAt,
     };
     const nextCards = (current.cards ?? []).map((entry) => (entry.id === cardId ? submitting : entry));
@@ -825,22 +814,15 @@ export class CardController {
     return committed?.cards?.find((entry) => entry.id === cardId) ?? submitting;
   }
 
-  private revertSubmitting(
-    runId: string,
-    cardId: string,
-    expectedToken: string | undefined,
-    restorePr?: CardPullRequestIdentity | undefined,
-  ): void {
+  private revertSubmitting(runId: string, cardId: string, expectedToken?: string): void {
     const run = this.context.store.getRun(runId);
     if (!run || !run.cards?.length) return;
     const card = run.cards.find((entry) => entry.id === cardId);
     if (!card || card.phase !== 'submitting') return;
     if (expectedToken !== undefined && card.submitToken !== expectedToken) return;
     const now = new Date().toISOString();
-    const { pr: _currentPr, ...clean } = stripSubmitScratch(card);
     const reverted: SupervisorCard = {
-      ...clean,
-      ...(restorePr !== undefined ? { pr: restorePr } : {}),
+      ...stripSubmitScratch(card),
       phase: 'open',
       updatedAt: now,
     };
@@ -862,8 +844,10 @@ export class CardController {
     const now = new Date().toISOString();
     const resolvedBy = isTaskActor(actor) ? 'parent' : 'operator';
     const deliveryPending = card.blocking ? undefined : deliveryIntentFor(card, run.status);
+    const committedPr = cardPullRequestFromRecord(card.effectiveTarget) ?? card.pr;
     const submitted: SupervisorCard = {
       ...stripSubmitScratch(card),
+      ...(committedPr ? { pr: committedPr } : {}),
       phase: 'submitted',
       resolvedAt: now,
       resolvedBy,
