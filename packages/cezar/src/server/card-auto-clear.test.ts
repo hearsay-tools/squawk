@@ -1,0 +1,250 @@
+// real-clock: fixed ISO timestamps and direct coordinator ticks only.
+import './merge-pr-card.testkit.ts';
+import '../core-registries.testkit.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MergedPullRequest, SupervisorCard } from '@open-mercato/cezar-contract';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { closeClaimSession, openClaimSession } from '../runs/run-claims.ts';
+import { RunDatabase } from '../runs/run-database.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
+import { RunStore, type RunRecord } from '../runs/store.ts';
+import { cardAutoClearNoticeId } from '../workflows/run/card-helpers.ts';
+import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
+import { CardAutoClearCoordinator } from './card-auto-clear.ts';
+
+const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const CARD_OPEN: SupervisorCard['phase'] = 'open';
+const PR_URL = (n: number) => `https://github.com/hearsay-tools/squawk/pull/${n}`;
+const MERGED_AT = '2026-12-07T12:00:00.000Z';
+
+function makeCard(n: number, extra: Partial<SupervisorCard> = {}): SupervisorCard {
+  return {
+    id: UUID(n),
+    kind: 'merge_pr',
+    authority: 'operator',
+    blocking: false,
+    notify: 'while-open',
+    phase: CARD_OPEN,
+    title: `Card ${n}`,
+    payload: { prUrl: PR_URL(n) },
+    pr: { owner: 'hearsay-tools', repo: 'squawk', number: n },
+    createdAt: '2026-12-07T10:00:00.000Z',
+    updatedAt: '2026-12-07T10:00:00.000Z',
+    createdByRunId: UUID(1),
+    ...extra,
+  };
+}
+
+describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => {
+  let rootDir: string;
+  let dataDir: string;
+  let store: RunStore;
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), 'hsq-card-autoclear-'));
+    dataDir = join(rootDir, '.ai', 'cezar');
+    store = RunStore.open(dataDir, { keepLive: true });
+  });
+
+  afterEach(() => {
+    store.close();
+    rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  function attachWorker(root: RunRecord, cards: SupervisorCard[], status: RunRecord['status'] = RUN_STATUS.done): RunRecord {
+    const worker = store.createRun({ title: 'worker', workflow: 'quick-task', task: 'w', steps: [] });
+    store.updateRun(worker.id, {
+      supervisorRunId: root.id,
+      delegation: {
+        role: 'worker', parentRunId: root.id, permissions: [],
+        workspace: { ownerRunId: worker.id, resourceId: UUID(90), kind: 'owned-isolated', path: rootDir, branch: 'b', baselineSha: 'a'.repeat(40) },
+      },
+      cards,
+    });
+    setRunStatus(store, worker.id, status);
+    return store.getRun(worker.id)!;
+  }
+
+  it('auto-clears open merge_pr and PR-linked manual cards on live & done roots/workers independently of archiveOnMerge, notifying only live while-open tasks and never continuing settled runs', async () => {
+    // 1. Live running root with merge_pr (while-open), manual PR (never), and submitting merge_pr (must not be clobbered)
+    const liveRoot = store.createRun({ title: 'live-root', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, liveRoot.id, RUN_STATUS.running);
+    store.updateRun(liveRoot.id, {
+      cards: [
+        makeCard(101, { kind: 'merge_pr', notify: 'while-open' }),
+        makeCard(102, { kind: 'manual', authority: 'supervisor', notify: 'never', payload: { url: PR_URL(102) }, pr: undefined }),
+        makeCard(103, { kind: 'merge_pr', phase: 'submitting', submitToken: UUID(500) }),
+      ],
+    });
+
+    // 2. Cold done root with notify: 'always' (must clear silently, NEVER Continue)
+    const doneRoot = store.createRun({ title: 'done-root', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(doneRoot.id, { cards: [makeCard(104, { notify: 'always' })] });
+    setRunStatus(store, doneRoot.id, RUN_STATUS.done);
+
+    // 3. Live waiting root with blocking merge_pr card + open card barrier wait
+    const waitingRoot = store.createRun({ title: 'waiting-root', workflow: 'quick-task', task: 't', steps: [] });
+    setRunStatus(store, waitingRoot.id, RUN_STATUS.waiting);
+    const waitEntry = WAIT_KINDS.card.entry('turn-1', [UUID(105)]);
+    const blkCard = makeCard(105, { blocking: true, notify: 'while-open', waitId: waitEntry.id });
+    store.updateRun(waitingRoot.id, { cards: [blkCard] });
+    store.commitWait(waitingRoot.id, waitEntry);
+
+    // 4. Worker under doneRoot with PR-linked manual card
+    const worker = attachWorker(doneRoot, [makeCard(106, { kind: 'manual', authority: 'supervisor', notify: 'always', payload: { url: PR_URL(106) }, pr: undefined })]);
+
+    store.persistence.flush();
+    expect(store.queries.listOpenCardAutoClearCandidates(0, 64).map((c) => c.id)).toEqual(
+      expect.arrayContaining([liveRoot.id, doneRoot.id, waitingRoot.id, worker.id]),
+    );
+
+    const delivered: string[] = [];
+    const reconciledBlocking: Array<{ runId: string; ids: readonly string[] }> = [];
+    const lookup = vi.fn(async (): Promise<MergedPullRequest[]> => [
+      { owner: 'hearsay-tools', repo: 'squawk', number: 101, mergedAt: MERGED_AT },
+      { owner: 'hearsay-tools', repo: 'squawk', number: 102, mergedAt: MERGED_AT },
+      { owner: 'hearsay-tools', repo: 'squawk', number: 103, mergedAt: MERGED_AT },
+      { owner: 'hearsay-tools', repo: 'squawk', number: 104, mergedAt: MERGED_AT },
+      { owner: 'hearsay-tools', repo: 'squawk', number: 105, mergedAt: MERGED_AT },
+      { owner: 'hearsay-tools', repo: 'squawk', number: 106, mergedAt: MERGED_AT },
+    ]);
+
+    const coordinator = new CardAutoClearCoordinator({
+      projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+      withStore: async (_project, work) => work(store, () => true),
+      lookup,
+      activeManager: () => ({
+        deliverConversationInput: (id) => delivered.push(id),
+        reconcileAutoClearedCards: (runId, ids) => reconciledBlocking.push({ runId, ids }),
+      }),
+    });
+
+    await coordinator.tick();
+
+    // Live root: 101 & 102 cleared, 103 still submitting; only 101 (while-open) produced a lifecycle notice
+    const liveAfter = store.getRun(liveRoot.id)!;
+    expect(liveAfter.cards?.find((c) => c.id === UUID(101))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(liveAfter.cards?.find((c) => c.id === UUID(102))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(liveAfter.cards?.find((c) => c.id === UUID(103))).toMatchObject({ phase: 'submitting', submitToken: UUID(500) });
+    expect(liveAfter.agentInputs?.map((i) => i.id)).toEqual([cardAutoClearNoticeId(liveRoot.id, UUID(101))]);
+    expect(liveAfter.agentInputs?.[0]?.source).toBe('lifecycle');
+    expect(delivered).toContain(liveRoot.id);
+
+    // Done root & worker: cleared silently, stay done, zero notices, zero continuation
+    const doneAfter = store.getRun(doneRoot.id)!;
+    expect(doneAfter.status).toBe(RUN_STATUS.done);
+    expect(doneAfter.cards?.find((c) => c.id === UUID(104))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(doneAfter.agentInputs ?? []).toHaveLength(0);
+    expect(doneAfter.continuationMessage).toBeUndefined();
+    const workerAfter = store.getRun(worker.id)!;
+    expect(workerAfter.cards?.find((c) => c.id === UUID(106))).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(workerAfter.agentInputs ?? []).toHaveLength(0);
+
+    // Waiting root with blocking card: cleared, barrier detached, lifecycle notice delivered
+    expect(store.getRun(waitingRoot.id)?.cards?.find((c) => c.id === blkCard.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+    expect(reconciledBlocking).toEqual([{ runId: waitingRoot.id, ids: [blkCard.id] }]);
+    expect(store.getRun(waitingRoot.id)?.agentInputs?.map((i) => i.id)).toEqual([cardAutoClearNoticeId(waitingRoot.id, blkCard.id)]);
+  });
+
+  it('skips foreign-claimed runs with zero writes, cancels cold barrier waits without a RunManager, and pauses on rate limits', async () => {
+    const foreignRun = store.createRun({ title: 'foreign', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(foreignRun.id, { cards: [makeCard(201)] });
+    setRunStatus(store, foreignRun.id, RUN_STATUS.done);
+    const coldBlk = store.createRun({ title: 'cold-blk', workflow: 'quick-task', task: 't', steps: [] });
+    const coldWait = WAIT_KINDS.card.entry('turn-cold', [UUID(202)]);
+    const blkCard = makeCard(202, { blocking: true, notify: 'while-open', waitId: coldWait.id });
+    store.updateRun(coldBlk.id, { cards: [blkCard] });
+    store.commitWait(coldBlk.id, coldWait);
+    store.persistence.flush();
+
+    // Claim foreignRun from another live session directly in SQLite
+    const otherOwner = openClaimSession();
+    const rawDb = RunDatabase.open(join(dataDir, 'runs.db'));
+    try {
+      rawDb.releaseClaims(store.claims.runOwnership(foreignRun.id) ? '' : '');
+      // Reopen store without holding foreignRun claim so foreign owner holds it
+      store.close();
+      rawDb.takeClaims(otherOwner, [{ family: foreignRun.id, expect: null }]);
+      store = RunStore.open(dataDir, { keepLive: true });
+
+      const lookup = vi.fn()
+        .mockRejectedValueOnce(new ForgeRateLimitedError('rate limited'))
+        .mockResolvedValueOnce([
+          { owner: 'hearsay-tools', repo: 'squawk', number: 201, mergedAt: MERGED_AT },
+          { owner: 'hearsay-tools', repo: 'squawk', number: 202, mergedAt: MERGED_AT },
+        ]);
+      const coordinator = new CardAutoClearCoordinator({
+        projects: async () => [{ id: 'p1', root: rootDir, status: 'ok' }],
+        withStore: async (_project, work) => work(store, () => true),
+        lookup,
+      });
+
+      // First tick hits rate limit -> pauses without failure backoff so immediate second tick succeeds
+      await coordinator.tick();
+      await coordinator.tick();
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(store.getRun(foreignRun.id)?.cards?.[0]?.phase).toBe('open');
+      expect(store.getRun(coldBlk.id)?.cards?.[0]).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear' });
+      expect(store.getRun(coldBlk.id)?.waits ?? []).toHaveLength(0);
+    } finally {
+      rawDb.close();
+      closeClaimSession(otherOwner.session);
+    }
+  });
+
+  it('allows archiveOnMerge when all family open cards match the merged PR and blocks on unrelated, submitting, or deliveryPending cards', async () => {
+    const root = store.createRun({ title: 'family-merge', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(root.id, {
+      delegation: { role: 'root', permissions: ['spawn'], receipts: [] },
+      pullRequestUrl: PR_URL(300),
+      cards: [makeCard(300, { payload: { prUrl: PR_URL(300) }, pr: undefined })],
+    });
+    const worker = store.createOwnedRun(
+      { title: 'worker', task: 'w', workflow: 'quick-task', runner: 'claude', steps: [] },
+      root.id,
+      UUID(901),
+      {
+        role: 'worker',
+        permissions: [],
+        parentRunId: root.id,
+        workspace: { ownerRunId: UUID(902), resourceId: UUID(903), kind: 'owned-isolated', path: rootDir, branch: 'b', baselineSha: 'a'.repeat(40) },
+      },
+      'a'.repeat(64),
+      () => undefined,
+    );
+    store.updateRun(worker.id, { cards: [makeCard(300, { id: UUID(310), kind: 'manual', authority: 'supervisor', payload: { url: PR_URL(300) }, pr: undefined })] });
+    setRunStatus(store, root.id, RUN_STATUS.done);
+    store.move(worker.id, 'stop-worker');
+    const proof = store.workerExecutions.readWorkerExecution(worker.id)!;
+    expect(store.workerExecutions.commitWorkerExecutionComplete(worker.id, proof.generation)).toBe(true);
+    await store.archive.prepareArchiveOnMerge(root.id);
+    const repoBase = 'https://github.com/hearsay-tools/squawk';
+
+    // Worker holding unrelated open card blocks archiveOnMerge
+    store.updateRun(worker.id, { cards: [makeCard(999, { id: UUID(311) })] });
+    expect(store.archive.archiveOnMergeSnapshot(root.id, repoBase)).toBeUndefined();
+
+    // Worker holding deliveryPending blocks archiveOnMerge
+    store.updateRun(worker.id, { cards: [makeCard(300, { id: UUID(311), phase: 'submitted', deliveryPending: 'continue' })] });
+    expect(store.archive.archiveOnMergeSnapshot(root.id, repoBase)).toBeUndefined();
+
+    // Root holding submitting card blocks archiveOnMerge
+    store.updateRun(worker.id, { cards: [makeCard(300, { id: UUID(310), kind: 'manual', authority: 'supervisor', payload: { url: PR_URL(300) }, pr: undefined })] });
+    store.updateRun(root.id, { cards: [makeCard(300, { phase: 'submitting', submitToken: UUID(312) })] });
+    expect(store.archive.archiveOnMergeSnapshot(root.id, repoBase)).toBeUndefined();
+
+    // All family open cards match PR 300 -> archiveOnMerge succeeds and clears cards across root and worker
+    store.updateRun(root.id, { cards: [makeCard(300, { payload: { prUrl: PR_URL(300) }, pr: undefined })] });
+    const snap = store.archive.archiveOnMergeSnapshot(root.id, repoBase);
+    expect(snap).toBeDefined();
+    expect(store.archive.archiveAfterMerge(snap!, [{ owner: 'hearsay-tools', repo: 'squawk', number: 300, mergedAt: MERGED_AT }], repoBase)).toBe(true);
+    expect(store.getRun(root.id)?.archived).toBe(true);
+    expect(store.getRun(root.id)?.cards?.[0]).toMatchObject({ phase: 'cleared', resolvedBy: 'archive' });
+    expect(store.getRun(worker.id)?.archived).toBe(true);
+    expect(store.getRun(worker.id)?.cards?.[0]).toMatchObject({ phase: 'cleared', resolvedBy: 'archive' });
+  });
+});

@@ -1,0 +1,647 @@
+import { z } from 'zod';
+import {
+  cardPullRequestFromRecord,
+  cardPullRequestIdentitySchema,
+  type CardField,
+  type CardPullRequestIdentity,
+  type CardUiDescriptor,
+  type SupervisorCard,
+} from '@open-mercato/cezar-contract/cards';
+import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-contract/pull-request-urls';
+import {
+  CardSubmitRefusalError,
+  registerCardKind,
+  type CardCreateContext,
+  type CardExecuteContext,
+  type CardExecutionResult,
+  type CardKindDefinition,
+  type CardReconcileContext,
+  type CardReconcileOutcome,
+  type CardUiContext,
+} from '../core/card-kind-registry.ts';
+import { defined } from '../core/defined.ts';
+import {
+  pullRequestWebUrl,
+  type ForgeMergeMethod,
+  type ForgePrMergeState,
+  type ForgeRemote,
+} from '../core/forge-registry.ts';
+import { parsePullRequestUrl, pullRequestKey } from '../runs/pull-requests.ts';
+import { projectForgeWebRoot } from './project-forge.ts';
+import {
+  isPullRequestInRepository,
+  mergeBlocker,
+  prMatchesExpectedTarget,
+  promoteDraftPullRequest,
+  resolveMergeDriverFromForge,
+  resolveMergeMethod,
+  type ResolvedMergeDriver,
+} from './pr-merge-helpers.ts';
+
+/**
+ * Built-in `merge_pr` operator card kind (`.ai/specs/2026-12-06-supervisor-cards.md` §1, §4, §5,
+ * Lock & Ownership Table, Slice 3).
+ *
+ * Agents propose merging a pull request; only the human operator can edit options and submit.
+ * Execution reuses `CompletionActionCoordinator`'s safety checks (forge capability, repository and
+ * head ownership, draft promotion, CI checks, mergeability blockers, already-merged reconciliation)
+ * and persists the resolved target in `effectiveTarget` so crashes reconcile against operator edits.
+ */
+
+const SHA_RE = /^[0-9a-f]{7,64}$/i;
+const DEFAULT_METHOD_SENTINEL = 'default';
+const SETTLED_CONTINUABLE_STATUSES = new Set(['done', 'review', 'failed']);
+const RECONCILE_LOOKUP_TIMEOUT_MS = 15_000;
+
+function optionalTrimmed(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function parsePositiveIntInput(value: number | string | undefined): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value > 0 ? value : undefined;
+  }
+  const trimmed = optionalTrimmed(value);
+  if (!trimmed || !/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function normalizeIdentity(identity: CardPullRequestIdentity): CardPullRequestIdentity {
+  const host = identity.host?.toLowerCase();
+  const owner = identity.owner.toLowerCase();
+  const repo = identity.repo.toLowerCase();
+  return !host || host === DEFAULT_PULL_REQUEST_HOST
+    ? { owner, repo, number: identity.number }
+    : { host, owner, repo, number: identity.number };
+}
+
+function identityFromRemote(remote: ForgeRemote, number: number): CardPullRequestIdentity {
+  return normalizeIdentity({ host: remote.host, owner: remote.owner, repo: remote.repo, number });
+}
+
+export const mergePrCardInputSchema = z.object({
+  prUrl: z.string().url().max(2_048).optional(),
+  url: z.string().url().max(2_048).optional(),
+  prNumber: z.number().int().positive().optional(),
+  number: z.number().int().positive().optional(),
+  pr: cardPullRequestIdentitySchema.optional(),
+  branch: z.string().trim().min(1).max(255).optional(),
+  expectedHeadRef: z.string().trim().min(1).max(255).optional(),
+  expectedHeadSha: z.string().trim().regex(SHA_RE, 'expectedHeadSha must be a git commit SHA').optional(),
+  method: z.enum(['squash', 'merge', 'rebase']).optional(),
+  requirePassingChecks: z.boolean().optional(),
+  markReady: z.boolean().optional(),
+}).strict().superRefine((input, ctx) => {
+  const rawUrl = input.prUrl ?? input.url;
+  const rawNumber = input.prNumber ?? input.number;
+  if (!rawUrl && rawNumber === undefined && !input.pr) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'merge_pr requires prUrl, url, prNumber, number, or pr',
+    });
+    return;
+  }
+  if (rawUrl && !parsePullRequestUrl(rawUrl)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [input.prUrl !== undefined ? 'prUrl' : 'url'],
+      message: 'Pull request URL must point to a valid pull request',
+    });
+  }
+});
+
+export type MergePrCardInput = z.infer<typeof mergePrCardInputSchema>;
+
+export const mergePrCardSubmitSchema = z.object({
+  prUrl: z.string().max(2_048).optional(),
+  url: z.string().max(2_048).optional(),
+  prNumber: z.union([z.number().int().positive(), z.string().max(32)]).optional(),
+  number: z.union([z.number().int().positive(), z.string().max(32)]).optional(),
+  method: z.enum([DEFAULT_METHOD_SENTINEL, 'squash', 'merge', 'rebase']).optional(),
+  expectedHeadRef: z.string().max(255).optional(),
+  expectedHeadSha: z.string().max(64).optional(),
+  requirePassingChecks: z.boolean().optional(),
+  markReady: z.boolean().optional(),
+}).strict().superRefine((submit, ctx) => {
+  const rawUrl = optionalTrimmed(submit.prUrl ?? submit.url);
+  if (rawUrl && !parsePullRequestUrl(rawUrl)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [submit.prUrl !== undefined ? 'prUrl' : 'url'],
+      message: 'Pull request URL must point to a valid pull request',
+    });
+  }
+  const rawNumber = submit.prNumber ?? submit.number;
+  if (typeof rawNumber === 'string' && rawNumber.trim().length > 0 && parsePositiveIntInput(rawNumber) === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [submit.prNumber !== undefined ? 'prNumber' : 'number'],
+      message: 'Pull request number must be a positive integer',
+    });
+  }
+  const sha = optionalTrimmed(submit.expectedHeadSha);
+  if (sha && !SHA_RE.test(sha)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['expectedHeadSha'],
+      message: 'expectedHeadSha must be a git commit SHA',
+    });
+  }
+});
+
+export type MergePrCardSubmit = z.infer<typeof mergePrCardSubmitSchema>;
+
+export interface EffectiveMergePrTarget extends Record<string, unknown> {
+  pr: CardPullRequestIdentity;
+  number: number;
+  url?: string;
+  method?: ForgeMergeMethod;
+  expectedHeadRef?: string;
+  expectedHeadSha?: string;
+  requirePassingChecks: boolean;
+  markReady: boolean;
+}
+
+function resolveInputPrIdentity(
+  input: MergePrCardInput,
+  remote?: ForgeRemote,
+): CardPullRequestIdentity | undefined {
+  const direct = cardPullRequestFromRecord(input);
+  if (direct) return direct;
+  const num = input.prNumber ?? input.number;
+  if (num !== undefined && remote) return identityFromRemote(remote, num);
+  return undefined;
+}
+
+function parseEffectiveTarget(raw: Record<string, unknown> | undefined): EffectiveMergePrTarget | undefined {
+  if (!raw) return undefined;
+  const pr = cardPullRequestFromRecord(raw);
+  if (!pr) return undefined;
+  const method = raw.method === 'squash' || raw.method === 'merge' || raw.method === 'rebase'
+    ? raw.method
+    : undefined;
+  return {
+    pr,
+    number: pr.number,
+    ...(typeof raw.url === 'string' && raw.url ? { url: raw.url } : {}),
+    ...(method ? { method } : {}),
+    ...(typeof raw.expectedHeadRef === 'string' && raw.expectedHeadRef ? { expectedHeadRef: raw.expectedHeadRef } : {}),
+    ...(typeof raw.expectedHeadSha === 'string' && raw.expectedHeadSha ? { expectedHeadSha: raw.expectedHeadSha } : {}),
+    requirePassingChecks: typeof raw.requirePassingChecks === 'boolean' ? raw.requirePassingChecks : true,
+    markReady: typeof raw.markReady === 'boolean' ? raw.markReady : true,
+  };
+}
+
+function pickSubmittedPr(
+  input: MergePrCardInput,
+  submit: MergePrCardSubmit,
+  inputPr: CardPullRequestIdentity | undefined,
+  remote: ForgeRemote | undefined,
+): { pr: CardPullRequestIdentity; url?: string | undefined } | undefined {
+  const submitUrl = optionalTrimmed(submit.prUrl ?? submit.url);
+  if (submitUrl) {
+    const pr = parsePullRequestUrl(submitUrl);
+    return pr ? { pr, url: submitUrl } : undefined;
+  }
+  const submitNum = parsePositiveIntInput(submit.prNumber ?? submit.number);
+  if (submitNum !== undefined) {
+    const pr = remote
+      ? identityFromRemote(remote, submitNum)
+      : inputPr
+        ? normalizeIdentity({ ...inputPr, number: submitNum })
+        : undefined;
+    return pr ? { pr, url: pullRequestWebUrl(pr) } : undefined;
+  }
+  if (!inputPr) return undefined;
+  return { pr: inputPr, url: optionalTrimmed(input.prUrl ?? input.url) ?? pullRequestWebUrl(inputPr) };
+}
+
+function resolveExpectedHeadRef(
+  input: MergePrCardInput,
+  submit: MergePrCardSubmit,
+  targetChanged: boolean,
+  runBranch: string | undefined,
+): string | undefined {
+  if (submit.expectedHeadRef !== undefined) return optionalTrimmed(submit.expectedHeadRef);
+  if (input.expectedHeadRef !== undefined || input.branch !== undefined) {
+    return optionalTrimmed(input.expectedHeadRef ?? input.branch);
+  }
+  return targetChanged ? undefined : optionalTrimmed(runBranch);
+}
+
+function resolvePreferredMethod(
+  inputMethod: ForgeMergeMethod | undefined,
+  submitMethod: MergePrCardSubmit['method'],
+): ForgeMergeMethod | undefined {
+  if (submitMethod === undefined) return inputMethod;
+  return submitMethod === DEFAULT_METHOD_SENTINEL ? undefined : submitMethod;
+}
+
+function hasTargetChanged(
+  input: MergePrCardInput,
+  inputPr: CardPullRequestIdentity | undefined,
+  pickedPr: CardPullRequestIdentity,
+): boolean {
+  if (inputPr) return pullRequestKey(pickedPr) !== pullRequestKey(inputPr);
+  const inputNumber = input.prNumber ?? input.number;
+  return inputNumber !== undefined && pickedPr.number !== inputNumber;
+}
+
+async function resolveMergePrTarget(
+  input: MergePrCardInput,
+  submit: MergePrCardSubmit,
+  ctx?: CardCreateContext,
+): Promise<EffectiveMergePrTarget | undefined> {
+  const projectForge = await ctx?.services?.forge?.resolveProjectForge().catch(() => null);
+  const remote = projectForge?.remote;
+  const inputPr = resolveInputPrIdentity(input, remote);
+  const picked = pickSubmittedPr(input, submit, inputPr, remote);
+  if (!picked) return undefined;
+
+  const targetChanged = hasTargetChanged(input, inputPr, picked.pr);
+  const expectedHeadRef = resolveExpectedHeadRef(input, submit, targetChanged, ctx?.run.branch);
+  const expectedHeadSha = optionalTrimmed(submit.expectedHeadSha ?? input.expectedHeadSha);
+  const method = resolvePreferredMethod(input.method, submit.method);
+
+  return {
+    pr: picked.pr,
+    number: picked.pr.number,
+    ...defined({ url: picked.url, method, expectedHeadRef, expectedHeadSha }),
+    requirePassingChecks: submit.requirePassingChecks ?? input.requirePassingChecks ?? true,
+    markReady: submit.markReady ?? input.markReady ?? true,
+  };
+}
+
+function buildPrTargetFields(input: MergePrCardInput, cardPr: CardPullRequestIdentity | undefined): CardField[] {
+  const pr = cardPr ?? cardPullRequestFromRecord(input);
+  const initialUrl = optionalTrimmed(input.prUrl ?? input.url) ?? (pr ? pullRequestWebUrl(pr) : undefined);
+  const initialNumber = pr?.number ?? input.prNumber ?? input.number;
+  const linkValue = pr ? pullRequestKey(pr) : initialUrl ?? (initialNumber ? `#${initialNumber}` : 'Pull request');
+  const fields: CardField[] = [
+    {
+      id: 'prLink',
+      type: 'display',
+      label: 'Pull request',
+      value: linkValue,
+      ...(initialUrl ? { href: initialUrl } : {}),
+    },
+  ];
+  if (initialUrl) {
+    fields.push({
+      id: 'prUrl',
+      type: 'text',
+      label: 'PR URL',
+      defaultValue: initialUrl,
+      placeholder: 'https://github.com/owner/repo/pull/123',
+      required: true,
+    });
+  } else if (initialNumber !== undefined) {
+    fields.push({
+      id: 'prNumber',
+      type: 'text',
+      label: 'PR number',
+      defaultValue: String(initialNumber),
+      placeholder: '123',
+      required: true,
+    });
+  }
+  return fields;
+}
+
+function buildMergePrFields(input: MergePrCardInput, ctx: CardUiContext): CardField[] {
+  const defaultBranch = optionalTrimmed(input.expectedHeadRef ?? input.branch) ?? optionalTrimmed(ctx.run.branch) ?? '';
+  return [
+    ...buildPrTargetFields(input, ctx.card.pr),
+    {
+      id: 'method',
+      type: 'single_select',
+      label: 'Merge method',
+      header: 'Method',
+      options: [
+        { value: DEFAULT_METHOD_SENTINEL, label: 'Repository default' },
+        { value: 'squash', label: 'Squash' },
+        { value: 'merge', label: 'Merge commit' },
+        { value: 'rebase', label: 'Rebase' },
+      ],
+      defaultValue: input.method ?? DEFAULT_METHOD_SENTINEL,
+    },
+    {
+      id: 'expectedHeadRef',
+      type: 'text',
+      label: 'Expected branch',
+      defaultValue: defaultBranch,
+      placeholder: 'Any branch',
+    },
+    {
+      id: 'expectedHeadSha',
+      type: 'text',
+      label: 'Expected head SHA',
+      defaultValue: optionalTrimmed(input.expectedHeadSha) ?? '',
+      placeholder: 'Current PR head',
+    },
+    {
+      id: 'requirePassingChecks',
+      type: 'toggle',
+      label: 'Require passing checks',
+      description: 'Require CI checks to be present and passing before merging',
+      defaultValue: input.requirePassingChecks ?? true,
+    },
+    {
+      id: 'markReady',
+      type: 'toggle',
+      label: 'Mark draft ready',
+      description: 'Promote a draft pull request to ready for review before merging',
+      defaultValue: input.markReady ?? true,
+    },
+  ];
+}
+
+function alreadyMergedResult(
+  identity: CardPullRequestIdentity,
+  url: string | undefined,
+  headSha?: string,
+): CardExecutionResult {
+  return {
+    outcomeSummary: `PR #${identity.number} was already merged`,
+    outcomeData: {
+      number: identity.number,
+      ...(url ? { url } : {}),
+      pr: identity,
+      alreadyMerged: true,
+      ...(headSha ? { headSha } : {}),
+    },
+  };
+}
+
+function mergedResult(
+  identity: CardPullRequestIdentity,
+  merged: { number: number; url: string; method: ForgeMergeMethod; mergeCommitSha?: string },
+): CardExecutionResult {
+  const shortSha = merged.mergeCommitSha ? ` (${merged.mergeCommitSha.slice(0, 7)})` : '';
+  return {
+    outcomeSummary: `Merged PR #${merged.number} via ${merged.method}${shortSha}`,
+    outcomeData: {
+      number: merged.number,
+      url: merged.url,
+      method: merged.method,
+      pr: identity,
+      ...(merged.mergeCommitSha ? { mergeSha: merged.mergeCommitSha } : {}),
+    },
+  };
+}
+
+async function promoteDraftIfNeeded(
+  resolved: ResolvedMergeDriver,
+  target: EffectiveMergePrTarget,
+  state: ForgePrMergeState,
+): Promise<ForgePrMergeState> {
+  if (!state.isDraft) return state;
+  if (!target.markReady) {
+    throw new CardSubmitRefusalError(
+      'pr_draft',
+      'The PR is still a draft. Enable "Mark draft ready" or mark it ready before merging.',
+      { mutated: false },
+    );
+  }
+  const ready = await promoteDraftPullRequest(resolved.driver, resolved.forgeId, target.number, {
+    expectedHeadSha: target.expectedHeadSha ?? state.headSha,
+    expectedHeadRef: target.expectedHeadRef ?? state.headRef,
+  });
+  if (!ready || typeof ready === 'string') {
+    throw new CardSubmitRefusalError(
+      'draft_ready_failed',
+      ready ?? 'Could not mark the draft PR ready for review.',
+      { mutated: false },
+    );
+  }
+  const expected = { expectedHeadRef: target.expectedHeadRef, expectedHeadSha: target.expectedHeadSha };
+  if (!prMatchesExpectedTarget(ready.mergeState, target.pr, resolved.repository, expected)) {
+    throw new CardSubmitRefusalError(
+      'ownership_mismatch',
+      'The PR changed while it was marked ready. Review its branch and head before retrying.',
+      { mutated: false },
+    );
+  }
+  return ready.mergeState;
+}
+
+async function resolveLiveMergeState(
+  resolved: ResolvedMergeDriver,
+  target: EffectiveMergePrTarget,
+): Promise<{ alreadyMerged: CardExecutionResult } | { state: ForgePrMergeState }> {
+  const stateResult = await resolved.driver.prMergeState(target.number, { refresh: true });
+  if (!stateResult.available) {
+    throw new CardSubmitRefusalError('merge_unavailable', stateResult.reason, { mutated: false });
+  }
+  const state = stateResult.mergeState;
+  const expected = { expectedHeadRef: target.expectedHeadRef, expectedHeadSha: target.expectedHeadSha };
+  if (!prMatchesExpectedTarget(state, target.pr, resolved.repository, expected)) {
+    throw new CardSubmitRefusalError(
+      'ownership_mismatch',
+      'The PR repository, branch, or head SHA differs from the expected target. Review the PR before retrying.',
+      { mutated: false },
+    );
+  }
+  if (state.state === 'merged') {
+    return { alreadyMerged: alreadyMergedResult(target.pr, state.url || target.url, state.headSha) };
+  }
+  if (state.state !== 'open') {
+    throw new CardSubmitRefusalError('pr_closed', `PR #${target.number} is closed without a merge.`, { mutated: false });
+  }
+  return { state: await promoteDraftIfNeeded(resolved, target, state) };
+}
+
+async function reconcileViaLiveState(
+  forgeServices: NonNullable<NonNullable<CardReconcileContext['services']>['forge']>,
+  identity: CardPullRequestIdentity,
+  targetUrl: string | undefined,
+): Promise<CardReconcileOutcome | undefined> {
+  try {
+    const projectForge = await forgeServices.resolveProjectForge();
+    if (!projectForge?.client.prMergeState) return undefined;
+    if (!isPullRequestInRepository(identity, projectForgeWebRoot(projectForge))) return undefined;
+    const live = await projectForge.client.prMergeState(identity.number, { refresh: true });
+    if (!live.available) return undefined;
+    if (live.mergeState.state === 'merged') {
+      return {
+        state: 'submitted',
+        result: {
+          outcomeSummary: `Merged PR #${identity.number}`,
+          outcomeData: {
+            number: identity.number,
+            url: live.mergeState.url || targetUrl,
+            pr: identity,
+            reconciled: true,
+          },
+        },
+      };
+    }
+    return {
+      state: 'open',
+      note: `PR #${identity.number} is ${live.mergeState.state} after an interrupted merge submission. Verify the PR on the forge before retrying.`,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function reconcileViaBatchLookup(
+  forgeServices: NonNullable<NonNullable<CardReconcileContext['services']>['forge']>,
+  identity: CardPullRequestIdentity,
+  targetUrl: string | undefined,
+): Promise<CardReconcileOutcome | undefined> {
+  try {
+    const merged = await forgeServices.lookupMergedPullRequests(
+      [identity],
+      AbortSignal.timeout(RECONCILE_LOOKUP_TIMEOUT_MS),
+    );
+    const match = merged.find((pr) => pullRequestKey(pr) === pullRequestKey(identity));
+    if (!match) return undefined;
+    return {
+      state: 'submitted',
+      result: {
+        outcomeSummary: `Merged PR #${identity.number}`,
+        outcomeData: {
+          number: identity.number,
+          ...(targetUrl ? { url: targetUrl } : {}),
+          pr: identity,
+          mergedAt: match.mergedAt,
+          reconciled: true,
+        },
+      },
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSubmit> = {
+  kind: 'merge_pr',
+  authority: 'operator',
+  allowBlocking: true,
+  allowNonBlocking: true,
+  allowedNotify: ['never', 'while-open', 'always'],
+  defaultBlocking: false,
+  defaultNotify: 'while-open',
+  inputSchema: mergePrCardInputSchema,
+  submitSchema: mergePrCardSubmitSchema,
+
+  async checkCreate(input: MergePrCardInput, ctx: CardCreateContext) {
+    const projectForge = await ctx.services?.forge?.resolveProjectForge() ?? null;
+    const resolved = resolveMergeDriverFromForge(projectForge);
+    if (!resolved.ok) {
+      return { ok: false, code: 'unsupported_forge', message: resolved.reason };
+    }
+    const pr = resolveInputPrIdentity(input, projectForge!.remote);
+    if (!pr) {
+      return { ok: false, code: 'invalid_request', message: 'Could not resolve a pull request target.' };
+    }
+    return { ok: true };
+  },
+
+  async extractPr(input: MergePrCardInput, ctx: CardCreateContext) {
+    const direct = cardPullRequestFromRecord(input);
+    if (direct) return direct;
+    const projectForge = await ctx.services?.forge?.resolveProjectForge().catch(() => null);
+    return resolveInputPrIdentity(input, projectForge?.remote);
+  },
+
+  describeUi(input: MergePrCardInput, ctx: CardUiContext): CardUiDescriptor {
+    const willContinue = ctx.card.notify === 'always' && SETTLED_CONTINUABLE_STATUSES.has(ctx.run.status);
+    return {
+      fields: buildMergePrFields(input, ctx),
+      submitLabel: willContinue ? 'Merge & continue' : 'Merge',
+      dismissLabel: 'Dismiss',
+    };
+  },
+
+  async resolveEffectiveTarget(input: MergePrCardInput, submit: MergePrCardSubmit, ctx?: CardCreateContext) {
+    return resolveMergePrTarget(input, submit, ctx);
+  },
+
+  async execute(ctx: CardExecuteContext<MergePrCardInput, MergePrCardSubmit>): Promise<CardExecutionResult> {
+    if (ctx.actor.kind !== 'operator') {
+      throw new CardSubmitRefusalError('denied_scope', 'Only an operator can submit merge_pr cards.', { mutated: false });
+    }
+    const forgeServices = ctx.services?.forge;
+    if (!forgeServices) {
+      throw new CardSubmitRefusalError('unsupported_forge', 'Forge service is unavailable.', { mutated: false });
+    }
+    const resolved = resolveMergeDriverFromForge(await forgeServices.resolveProjectForge());
+    if (!resolved.ok) {
+      throw new CardSubmitRefusalError('unsupported_forge', resolved.reason, { mutated: false });
+    }
+
+    const target = parseEffectiveTarget(ctx.effectiveTarget)
+      ?? await resolveMergePrTarget(ctx.input, ctx.submit, {
+        run: ctx.run ?? { id: ctx.runId },
+        services: ctx.services,
+      });
+    if (!target) {
+      throw new CardSubmitRefusalError('invalid_request', 'Could not resolve a pull request target.', { mutated: false });
+    }
+    if (!isPullRequestInRepository(target.pr, resolved.repository)) {
+      throw new CardSubmitRefusalError(
+        'repository_mismatch',
+        `PR ${pullRequestKey(target.pr)} does not belong to this project's repository.`,
+        { mutated: false },
+      );
+    }
+
+    const live = await resolveLiveMergeState(resolved, target);
+    if ('alreadyMerged' in live) return live.alreadyMerged;
+
+    const blocker = mergeBlocker(live.state, {
+      requirePassingChecks: target.requirePassingChecks,
+      preferredMethod: target.method,
+    });
+    if (blocker) {
+      throw new CardSubmitRefusalError('merge_blocked', blocker, { mutated: false });
+    }
+    const method = resolveMergeMethod(live.state, target.method);
+    if (!method) {
+      throw new CardSubmitRefusalError('merge_blocked', 'The repository has no permitted merge method.', { mutated: false });
+    }
+
+    const merged = await resolved.driver.mergePR(target.number, {
+      method,
+      expectedHeadSha: target.expectedHeadSha ?? live.state.headSha,
+      expectedHeadRef: target.expectedHeadRef ?? live.state.headRef,
+      requirePassingChecks: target.requirePassingChecks,
+    });
+    if (!merged.merged) {
+      // Throw a plain Error so CardController runs reconcileSubmitting in case the merge landed.
+      throw new Error(merged.error);
+    }
+    return mergedResult(target.pr, merged);
+  },
+
+  async reconcileSubmitting(card: SupervisorCard, ctx?: CardReconcileContext): Promise<CardReconcileOutcome> {
+    const target = parseEffectiveTarget(card.effectiveTarget);
+    const identity = target?.pr ?? card.pr ?? cardPullRequestFromRecord(card.payload);
+    if (!identity) {
+      return {
+        state: 'open',
+        note: 'Merge submission was interrupted and no pull request target was recorded. Verify the PR on the forge before retrying.',
+      };
+    }
+    const targetUrl = target?.url ?? pullRequestWebUrl(identity);
+    const forgeServices = ctx?.services?.forge;
+    if (forgeServices) {
+      const liveOutcome = await reconcileViaLiveState(forgeServices, identity, targetUrl);
+      if (liveOutcome) return liveOutcome;
+      const batchOutcome = await reconcileViaBatchLookup(forgeServices, identity, targetUrl);
+      if (batchOutcome) return batchOutcome;
+    }
+    return {
+      state: 'open',
+      note: `Could not confirm whether PR #${identity.number} merged after interruption. Verify the PR on the forge before retrying.`,
+    };
+  },
+};
+
+export function registerMergePrCardKind(): void {
+  registerCardKind(mergePrCardKind);
+}

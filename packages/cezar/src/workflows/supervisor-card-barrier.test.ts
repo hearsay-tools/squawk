@@ -73,8 +73,8 @@ async function heldParent() {
   return { run, release: () => writeFileSync(gate, 'release') };
 }
 
-function setBlockingCard(runId: string, title: string, key?: string) {
-  const res = manager.handleCardAction(
+async function setBlockingCard(runId: string, title: string, key?: string) {
+  const res = await manager.handleCardAction(
     runId,
     { action: 'set', kind: 'manual', title, ...(key ? { key } : {}), blocking: true, notify: 'while-open' },
     toolGenerationOf(runId),
@@ -88,8 +88,8 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
 
   it('parks in waiting:card, enforces done/Finish/Continue gates, holds worker input, allows human messages, and wakes once on final submit', async () => {
     const { run, release } = await heldParent();
-    const c1 = setBlockingCard(run.id, 'Approve schema');
-    const c2 = setBlockingCard(run.id, 'Confirm window');
+    const c1 = await setBlockingCard(run.id, 'Approve schema');
+    const c2 = await setBlockingCard(run.id, 'Confirm window');
 
     // Gates refuse while blocking cards are open
     expect(manager.acceptDone(run.id, toolGenerationOf(run.id), {})).toMatchObject({ ok: false, code: 'blocking_card_pending' });
@@ -139,8 +139,8 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
 
   it('reopens after 15m idle close on final blocking submit, refuses sessionless Continue, survives restart, and respects squawk_ask & Stop', async () => {
     const { run, release } = await heldParent();
-    const c1 = setBlockingCard(run.id, 'Gate 1');
-    const c2 = setBlockingCard(run.id, 'Gate 2');
+    const c1 = await setBlockingCard(run.id, 'Gate 1');
+    const c2 = await setBlockingCard(run.id, 'Gate 2');
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
 
@@ -183,7 +183,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     // Spontaneous runner activity while parked in waiting:card resumes to running, cancels timers, and preserves the card barrier
     const third = await heldParent();
     const run3 = third.run;
-    setBlockingCard(run3.id, 'Async work gate');
+    await setBlockingCard(run3.id, 'Async work gate');
     const timer = await manager.squawkToolHandlers(run3.id, toolGenerationOf(run3.id)).registerWait(
       { kind: WAIT_KIND.timer, seconds: 120, note: 'poll' },
       WAIT_VIA.squawk_wait,
@@ -206,8 +206,8 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
   it('respects squawk_ask precedence on live/opening wakes and keeps Stop cancellation reachable when card cleanup throws', async () => {
     const second = await heldParent();
     const run2 = second.run;
-    const blk = setBlockingCard(run2.id, 'Final signoff');
-    const nb = manager.handleCardAction(run2.id, { action: 'set', kind: 'manual', title: 'Optional note', blocking: false, notify: 'never' }, toolGenerationOf(run2.id));
+    const blk = await setBlockingCard(run2.id, 'Final signoff');
+    const nb = await manager.handleCardAction(run2.id, { action: 'set', kind: 'manual', title: 'Optional note', blocking: false, notify: 'never' }, toolGenerationOf(run2.id));
     if (!nb.ok) throw new Error(nb.message);
     await manager.squawkToolHandlers(run2.id, toolGenerationOf(run2.id)).ask({
       context: 'Need choice',
@@ -233,7 +233,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     await until(() => Boolean(store.getRun(run2.id)?.lastWaits?.some((w) => w.id === timerId && w.phase === WAIT_PHASE.delivered)));
     expect(store.getRun(run2.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.resolved)).toBe(true);
 
-    const blkStop = setBlockingCard(run2.id, 'Stop me');
+    const blkStop = await setBlockingCard(run2.id, 'Stop me');
     // A DB error during card cleanup must not skip Stop cancellation of waits and the session
     const failClear = vi.spyOn(store, 'updateRun').mockImplementationOnce(() => { throw new Error('transient card clear error'); });
     expect(manager.cancel(run2.id)).toBe(true);
@@ -246,7 +246,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
 
   it('launches a top-level task with proposedByRunId via start_task card and projects cardUis', async () => {
     const { run, release } = await heldParent();
-    const created = manager.handleCardAction(
+    const created = await manager.handleCardAction(
       run.id,
       {
         action: 'set',
@@ -285,7 +285,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     });
 
     // D2: startRun creates/enqueues a run and throws on a later write -> submitCard reconciles submitToken without duplicating
-    const partial = manager.handleCardAction(
+    const partial = await manager.handleCardAction(
       run.id,
       { action: 'set', kind: 'start_task', title: 'Partial launch', payload: { task: 'Partial work', worktree: false } },
       toolGenerationOf(run.id),
@@ -309,7 +309,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
 
   it('retains submitToken on failed start_task reconciliation and aborts blocking launch raced with Stop', async () => {
     const { run } = await heldParent();
-    const lookupFail = manager.handleCardAction(
+    const lookupFail = await manager.handleCardAction(
       run.id,
       { action: 'set', kind: 'start_task', title: 'Lookup fail', payload: { task: 'Keep token', worktree: false } },
       toolGenerationOf(run.id),
@@ -325,7 +325,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(kept?.submitToken).toBeTruthy();
 
     // Blocking start_task cancelled by Stop while awaiting checkProviders creates no orphan task
-    const blkStart = manager.handleCardAction(
+    const blkStart = await manager.handleCardAction(
       run.id,
       { action: 'set', kind: 'start_task', title: 'Race stop', blocking: true, notify: 'while-open', payload: { task: 'No orphan' } },
       toolGenerationOf(run.id),

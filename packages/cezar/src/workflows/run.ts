@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
-import type { CardSubmitOptions } from '../core/card-kind-registry.ts';
+import type { CardForgeServices, CardSubmitOptions } from '../core/card-kind-registry.ts';
+import { createCoreCardForgeServices } from './run/card-forge.ts';
 import { fallbackProjectWriteError, projectPaths } from '../project-paths.ts';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { assertProjectAdmitted, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
@@ -205,7 +206,7 @@ export class RunManager {
   constructor(
     store: RunStore,
     repoRoot: string,
-    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; preview?: PreviewHostLike | undefined; squawkPort?: (() => number | undefined) | undefined; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; toolActivity?: ToolActivityTracker | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined },
+    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; preview?: PreviewHostLike | undefined; squawkPort?: (() => number | undefined) | undefined; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; toolActivity?: ToolActivityTracker | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined },
   ) {
     this.#store = store;
     this.#repoRoot = repoRoot;
@@ -219,6 +220,7 @@ export class RunManager {
     this.#context = { skillCatalog: options.skillCatalog, home: options.home, createRunner: options.createRunner, timings: options.timings, store, repoRoot, dataDir: this.#dataDir, semaphore: this.#semaphore, disposed: () => this.#disposed, work: options.work ?? new TrackedWork(), sweepBranches: options.sweepBranches, toolActivity: this.#toolActivity };
     const facade = this;
     this.#modules = composeRunModules(this.#context, {
+      cardForge: options.cardForge ?? createCoreCardForgeServices(repoRoot),
       unreadInputGraceMs: () => unreadInputGraceMs,
       noWaitNudgeReplyMs: () => options.noWaitNudgeReplyMs,
       subagentWaitMs: () => ({ graceMs: options.subagentGraceMs, deadlineMs: options.subagentDeadlineMs }),
@@ -728,8 +730,13 @@ export class RunManager {
   sendMessage(runId: string, content: PastedContent[], messageId?: string): boolean { return this.#modules.inputDelivery.sendMessage(runId, content, messageId); }
 
   /** Attach or clear a Supervisor Card via `squawk_action`. */
-  handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): SquawkActionAnswer {
+  handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): Promise<SquawkActionAnswer> {
     return this.#modules.cardController.handleAction(runId, request, generation, signal);
+  }
+
+  /** Detach externally auto-cleared blocking cards from the live `kind: 'card'` barrier wait. */
+  reconcileAutoClearedCards(runId: string, clearedBlockingIds: readonly string[]): void {
+    this.#modules.cardController.reconcileAutoClearedCards(runId, clearedBlockingIds);
   }
 
   /** Submit a Supervisor Card (`POST /runs/:id/cards/:cardId/submit`). */

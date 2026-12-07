@@ -561,7 +561,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ continued: true });
     })
-    .route('/', createCardRoutes({ providerActionError }))
+    .route('/', createCardRoutes({ providerActionError, projectForge }))
 
     .post('/runs/:id/open-in-cli', async (c) => {
       const project = c.get('project');

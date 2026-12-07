@@ -49,6 +49,7 @@ describe('supervisor-cards helpers', () => {
     expect(submitButtonLabel(always('manual'), 'done')).toBe('Done & continue')
     expect(submitButtonLabel(always('start_task'), 'review')).toBe('Start & continue')
     expect(submitButtonLabel(always('merge_pr'), 'failed')).toBe('Merge & continue')
+    expect(submitButtonLabel(always('merge_pr'), 'done', { fields: [], submitLabel: 'Merge & continue' })).toBe('Merge & continue')
     expect(submitButtonLabel(always('question'), 'done')).toBe('Answer & continue')
     expect(submitButtonLabel(always('manual'), 'running')).toBe('Done')
     expect(submitButtonLabel(always('manual'), 'cancelled')).toBe('Done')

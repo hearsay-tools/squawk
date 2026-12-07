@@ -66,7 +66,7 @@ export type ToolHost = {
   registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<HumanWaitEntry>;
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
-  handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): SquawkActionAnswer;
+  handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): Promise<SquawkActionAnswer>;
   registerPreviewServer(runId: string, request: PreviewServeRequest, signal?: AbortSignal): Promise<PreviewServeResult>;
   stopPreviewServer(runId: string, request: PreviewStopRequest, signal?: AbortSignal): Promise<PreviewStopResult>;
   awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined>;

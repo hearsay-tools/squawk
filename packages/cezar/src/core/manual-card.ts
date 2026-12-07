@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CARD_OUTCOME_SUMMARY_MAX,
+  cardPullRequestFromRecord,
   cardPullRequestIdentitySchema,
   type CardUiDescriptor,
 } from '@open-mercato/cezar-contract/cards';
@@ -29,6 +30,9 @@ export const manualCardKind: CardKindDefinition<ManualCardInput, ManualCardSubmi
   defaultNotify: 'while-open',
   inputSchema: manualCardInputSchema,
   submitSchema: manualCardSubmitSchema,
+  extractPr(input) {
+    return cardPullRequestFromRecord(input);
+  },
   describeUi(input): CardUiDescriptor {
     return {
       fields: input.url

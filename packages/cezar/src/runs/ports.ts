@@ -61,6 +61,7 @@ export interface RunQueries {
   listBranchOwners(): BranchOwner[];
   findRunByClientRequestId(clientRequestId: string): RunRecord | undefined;
   listCardReconcileIds(): string[];
+  listOpenCardAutoClearCandidates(afterSeq?: number, limit?: number): Array<{ id: string; seq: number }>;
   listFamilyRunIds(rootId: string): string[];
   withReadCache<T>(fn: () => T): T;
 }

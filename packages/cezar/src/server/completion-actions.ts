@@ -1,9 +1,20 @@
 import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
 import type { RunRecord, RunStore } from '../runs/store.ts';
-import { archivePullRequests, parsePullRequestUrl, pullRequestKey, sameRepository } from '../runs/pull-requests.ts';
+import { archivePullRequests, parsePullRequestUrl, sameRepository } from '../runs/pull-requests.ts';
 import type { ArchiveProject } from './archive-on-merge.ts';
-import type { ForgePrMergeState, ForgePrMergeStateResult, ForgeProjectClient } from '../core/forge-registry.ts';
-import { projectForgeWebRoot, type ProjectForge } from './project-forge.ts';
+import { BoundedProjectPoller } from './bounded-project-poller.ts';
+import type { ForgePrMergeState } from '../core/forge-registry.ts';
+import type { ProjectForge } from './project-forge.ts';
+import {
+  cannotMergeReason,
+  mergeBlocker,
+  prOwnedByTask,
+  promoteDraftPullRequest,
+  resolveMergeDriverFromForge,
+  type MergeDriver,
+} from './pr-merge-helpers.ts';
+
+export { cannotMergeReason };
 
 export interface CompletionActionDeps {
   projects(): Promise<readonly ArchiveProject[]>;
@@ -13,66 +24,35 @@ export interface CompletionActionDeps {
   head(project: ArchiveProject, branch: string): Promise<string | undefined>;
 }
 
-type MergeDriver = ForgeProjectClient & {
-  prMergeState: NonNullable<ForgeProjectClient['prMergeState']>;
-  mergePR: NonNullable<ForgeProjectClient['mergePR']>;
-};
-
-/** Decision 5 of spec 2026-11-28-forge-plugin-seam: the blocker of a forge without merge methods. */
-export function cannotMergeReason(forgeId: string): string {
-  return `forge \`${forgeId}\` cannot merge pull requests`;
-}
-
 /** Durable task intent drives bounded background work. No browser, agent, or recovery is needed. */
-export class CompletionActionCoordinator {
-  private timer?: ReturnType<typeof setTimeout> | undefined;
-  private stopped = false;
-  private busy = false;
-  private projectCursor = 0;
-  private readonly cursors = new Map<string, number>();
+export class CompletionActionCoordinator extends BoundedProjectPoller<ArchiveProject> {
   private readonly retries = new Map<string, { attempts: number; nextAt: number }>();
 
-  constructor(private readonly deps: CompletionActionDeps, private readonly interval = 15_000) {}
-
-  start(): void {
-    if (this.timer || this.busy) return;
-    this.stopped = false;
-    const poll = async () => {
-      await this.tick();
-      if (!this.stopped) { this.timer = setTimeout(poll, this.interval); this.timer.unref?.(); }
-    };
-    this.timer = setTimeout(poll, 0); this.timer.unref?.();
+  constructor(private readonly deps: CompletionActionDeps, private readonly retryInterval = 15_000) {
+    super({ interval: retryInterval, checkAdmission: false });
   }
 
-  stop(): void { this.stopped = true; if (this.timer) clearTimeout(this.timer); this.timer = undefined; }
+  protected listProjects(): Promise<readonly ArchiveProject[]> { return this.deps.projects(); }
 
-  async tick(): Promise<void> {
-    if (this.busy || this.stopped) return;
-    this.busy = true;
-    try {
-      const projects = (await this.deps.projects()).filter(project => project.status !== 'missing');
-      const ids = new Set(projects.map(project => project.id));
-      for (const id of this.cursors.keys()) if (!ids.has(id)) this.cursors.delete(id);
-      // Four projects and four tasks per project. Keyset cursors keep blocked tasks fair.
-      for (let i = 0; i < Math.min(4, projects.length) && !this.stopped; i++) {
-        const project = projects[this.projectCursor++ % projects.length]!;
-        await this.deps.withStore(project, async (store, valid) => {
-          await this.processProjectCompletions(project, store, valid);
-        }).catch(() => undefined); // An unavailable project cannot stop the other projects.
-      }
-      while (this.retries.size > 1024) this.retries.delete(this.retries.keys().next().value!);
-    } finally { this.busy = false; }
+  protected async tickProject(project: ArchiveProject): Promise<void> {
+    await this.deps.withStore(project, async (store, valid) => {
+      await this.processProjectCompletions(project, store, valid);
+    }).catch(() => undefined); // An unavailable project cannot stop the other projects.
+  }
+
+  protected override afterTick(): void {
+    while (this.retries.size > 1024) this.retries.delete(this.retries.keys().next().value!);
   }
 
   private async processProjectCompletions(project: ArchiveProject, store: RunStore, valid: () => boolean): Promise<void> {
-    if (!valid() || this.stopped) return;
-    const page = store.archive.listCompletionCandidates(this.cursors.get(project.id) ?? 0, 16);
-    this.cursors.set(project.id, page.length === 16 ? page.at(-1)!.seq : 0);
+    if (!valid() || this.isStopped) return;
+    const page = store.archive.listCompletionCandidates(this.cursorOf(project.id), 16);
+    this.setCursor(project.id, page.length === 16 ? page.at(-1)!.seq : 0);
     let admitted = 0;
     for (const item of page) {
-      if (!valid() || this.stopped) break;
+      if (!valid() || this.isStopped) break;
       if (!await this.processCompletionCandidate(project, store, valid, item)) continue;
-      if (++admitted === 4) { this.cursors.set(project.id, item.seq); break; }
+      if (++admitted === 4) { this.setCursor(project.id, item.seq); break; }
     }
   }
 
@@ -84,7 +64,7 @@ export class CompletionActionCoordinator {
     const key = `${project.id}:${run.id}:${token}`;
     if ((this.retries.get(key)?.nextAt ?? 0) > Date.now()) return false;
     const current = () => {
-      if (this.stopped || !valid()) return false;
+      if (this.isStopped || !valid()) return false;
       const latest = store.getRun(item.id);
       return store.archive.canCompleteAction(item.id, token) && latest?.branch === run.branch;
     };
@@ -117,7 +97,7 @@ export class CompletionActionCoordinator {
   private backoff(key: string): void {
     const attempts = Math.min(6, (this.retries.get(key)?.attempts ?? 0) + 1);
     this.retries.delete(key);
-    this.retries.set(key, { attempts, nextAt: Date.now() + Math.min(300_000, this.interval * 2 ** (attempts - 1)) });
+    this.retries.set(key, { attempts, nextAt: Date.now() + Math.min(300_000, this.retryInterval * 2 ** (attempts - 1)) });
   }
 
   /** undefined means intent changed; empty string means all verified work is complete. */
@@ -147,12 +127,12 @@ export class CompletionActionCoordinator {
   ): Promise<{ ok: true; driver: MergeDriver; forgeId: string; repository: string } | { ok: false; result?: string }> {
     const resolved = await this.deps.forge(project);
     if (!current()) return { ok: false };
-    if (!resolved) return { ok: false, result: 'PR auto-merge is unavailable for this repository. Merge manually or turn it off.' };
-    const { client } = resolved;
-    // A forge without the merge state and merge methods blocks with a visible reason, and the
-    // task stays visible.
-    if (!client.prMergeState || !client.mergePR) return { ok: false, result: cannotMergeReason(resolved.forge.id) };
-    return { ok: true, driver: client as MergeDriver, forgeId: resolved.forge.id, repository: projectForgeWebRoot(resolved) };
+    const driver = resolveMergeDriverFromForge(
+      resolved,
+      'PR auto-merge is unavailable for this repository. Merge manually or turn it off.',
+    );
+    if (!driver.ok) return { ok: false, result: driver.reason };
+    return driver;
   }
 
   private async mergeCreatedPullRequest(
@@ -169,7 +149,11 @@ export class CompletionActionCoordinator {
     if (state.state === 'merged') return true; // Reconcile a successful mutation whose response was lost.
     if (state.state !== 'open') return 'The task PR is closed without a merge. Reopen it or turn off Auto-merge PR.';
     if (state.isDraft) {
-      const ready = await this.markDraftReady(driver, forgeId, identity.number, branch, head, current);
+      const ready = await promoteDraftPullRequest(driver, forgeId, identity.number, {
+        expectedHeadSha: head,
+        expectedHeadRef: branch,
+        canProceed: current,
+      });
       if (!ready || typeof ready === 'string') return ready;
       result = ready;
       state = result.mergeState;
@@ -178,16 +162,6 @@ export class CompletionActionCoordinator {
     const blocker = mergeBlocker(state);
     if (blocker) return blocker;
     return this.commitPullRequestMerge(project, driver, identity.number, branch, head, state, current);
-  }
-
-  private async markDraftReady(
-    driver: MergeDriver, forgeId: string, number: number, branch: string, head: string, current: () => boolean,
-  ): Promise<Extract<ForgePrMergeStateResult, { available: true }> | string | undefined> {
-    if (!driver.readyPR) return cannotMergeReason(forgeId);
-    const result = await driver.readyPR(number, { expectedHeadSha: head, expectedHeadRef: branch, canProceed: current });
-    if (!current()) return;
-    if (!result.available) return result.reason;
-    return result;
   }
 
   private async commitPullRequestMerge(
@@ -233,20 +207,4 @@ function localCreatedIdentities(
   if (!local || !own || local.some(pr => !sameRepository(pr, own)))
     return 'A created PR has an unknown or different repository. Check its association or merge manually.';
   return local;
-}
-
-function prOwnedByTask(
-  state: ForgePrMergeState, branch: string, head: string, identity: ArchivePullRequestIdentity, repository: string,
-): boolean {
-  return state.headRef === branch && state.headSha === head &&
-    !!archivePullRequests([{ pullRequestUrl: state.url }], repository)?.some(pr => pullRequestKey(pr) === pullRequestKey(identity));
-}
-
-function mergeBlocker(state: ForgePrMergeState): string | undefined {
-  if (state.isDraft) return 'The PR is still a draft. Mark it ready or merge manually.';
-  if (!state.checks.length) return 'Waiting for CI checks on the current PR head.';
-  if (state.checks.some(check => check.state !== 'passing')) return 'Waiting for all CI checks on the current PR head to pass.';
-  if (!state.canMerge) return state.blockers.map(blocker => blocker.message).join(' ') || 'Waiting for GitHub review and branch requirements.';
-  if (!state.defaultMethod || !state.methods.includes(state.defaultMethod)) return 'The repository has no permitted merge method. Merge manually.';
-  return undefined;
 }

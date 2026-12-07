@@ -1,10 +1,12 @@
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract';
 import type { RunStore } from '../runs/store.ts';
 import type { ArchiveOnMergeSnapshot } from '../runs/run-archive.ts';
-import { pullRequestHost, pullRequestKey } from '../runs/pull-requests.ts';
-import { projectPaths } from '../project-paths.ts';
-import { withProjectAdmission } from './cockpit-ownership.ts';
-import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition } from '../core/forge-registry.ts';
+import { pullRequestKey } from '../runs/pull-requests.ts';
+import { ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { mergedPullRequestsByHost } from '../core/merged-pull-requests.ts';
+import { BoundedProjectPoller } from './bounded-project-poller.ts';
+
+export { mergedPullRequestsByHost };
 
 export interface ArchiveProject { id: string; root: string; status?: string }
 export interface ArchiveOnMergeDeps {
@@ -16,112 +18,26 @@ export interface ArchiveOnMergeDeps {
 }
 interface PendingMergeSet { projectId: string; rootId: string; token: string; offset: number; merged: Map<string, MergedPullRequest> }
 
-/**
- * The merged PRs among `identities`, asked of the forge that serves each one: one
- * `mergedPullRequests` batch per forge and host. Each PR's forge is matched on its own
- * repository, so two forges that share a host get only their own PRs. A PR that no forge serves
- * is not asked, so it stays unconfirmed and keeps its family visible. Never sends a PR to another
- * host's forge.
- */
-export async function mergedPullRequestsByHost(
-  identities: readonly ArchivePullRequestIdentity[], signal: AbortSignal,
-  forgeFor: (identity: ArchivePullRequestIdentity) => ForgeDefinition | null = forgeForPullRequest,
-): Promise<MergedPullRequest[]> {
-  const batches = new Map<ForgeDefinition, Map<string, ArchivePullRequestIdentity[]>>();
-  for (const identity of identities) {
-    const forge = forgeFor(identity);
-    if (!forge) continue;
-    const hosts = batches.get(forge) ?? new Map<string, ArchivePullRequestIdentity[]>();
-    batches.set(forge, hosts);
-    const host = pullRequestHost(identity);
-    hosts.set(host, [...(hosts.get(host) ?? []), identity]);
-  }
-  const merged: MergedPullRequest[] = [];
-  for (const [forge, hosts] of batches) {
-    for (const group of hosts.values()) {
-      if (signal.aborted) return merged;
-      merged.push(...await askedMerged(forge, group, signal));
-    }
-  }
-  return merged;
-}
-
-/** One forge's answer, counted only for a PR it was asked about, under the identity it was
- *  asked with: a forge cannot confirm a PR it was not asked about. */
-async function askedMerged(forge: ForgeDefinition, group: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]> {
-  const asked = new Map(group.map(identity => [repositoryNumber(identity), identity]));
-  return (await forge.mergedPullRequests(group, signal)).flatMap(pr => {
-    const identity = asked.get(repositoryNumber(pr));
-    return identity ? [{ ...identity, mergedAt: pr.mergedAt }] : [];
-  });
-}
-
-function repositoryNumber(pr: Pick<ArchivePullRequestIdentity, 'owner' | 'repo' | 'number'>): string {
-  return `${pr.owner}/${pr.repo}#${pr.number}`.toLowerCase();
-}
-
 /** One browser-independent workspace poller. Never builds a manager or recovers a run. */
-export class ArchiveOnMergeCoordinator {
-  private timer?: ReturnType<typeof setTimeout> | undefined;
-  private busy = false;
-  private stopped = false;
-  private generation = 0;
-  private abort?: AbortController | undefined;
-  private projectCursor = 0;
-  private readonly cursors = new Map<string, number>();
+export class ArchiveOnMergeCoordinator extends BoundedProjectPoller<ArchiveProject> {
   private readonly pending = new Map<string, PendingMergeSet>();
-  private readonly failures = new Map<string, { count: number; nextAt: number }>();
 
-  constructor(private readonly deps: ArchiveOnMergeDeps, private readonly interval = 60_000) {}
-
-  start(): void {
-    if (this.timer || this.busy) return;
-    this.stopped = false;
-    const poll = async () => {
-      await this.tick();
-      if (!this.stopped) { this.timer = setTimeout(poll, this.interval); this.timer.unref?.(); }
-    };
-    this.timer = setTimeout(poll, 0); this.timer.unref?.();
+  constructor(private readonly deps: ArchiveOnMergeDeps, interval = 60_000) {
+    super({ interval, tickTimeoutMs: 30_000 });
   }
 
-  stop(): void {
-    this.stopped = true; this.invalidate();
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+  protected listProjects(): Promise<readonly ArchiveProject[]> { return this.deps.projects(); }
+
+  protected override onPrune(ids: ReadonlySet<string>): void {
+    for (const [key, state] of this.pending) if (!ids.has(state.projectId)) this.pending.delete(key);
   }
 
-  /** A saved preference invalidates lookups already in flight, even if changed back quickly. */
-  invalidate(): void { this.generation++; this.abort?.abort(); this.pending.clear(); }
+  protected override onInvalidate(): void { this.pending.clear(); }
 
-  async tick(): Promise<void> {
-    if (this.busy || this.stopped) return;
-    this.busy = true;
-    const generation = this.generation;
-    const abort = new AbortController(); this.abort = abort;
-    const timeout = setTimeout(() => abort.abort(), 30_000); timeout.unref?.();
-    const current = () => !this.stopped && generation === this.generation && !abort.signal.aborted;
-    try {
-      const projects = (await this.deps.projects()).filter(project => project.status !== 'missing');
-      const ids = new Set(projects.map(project => project.id));
-      for (const id of this.cursors.keys()) if (!ids.has(id)) { this.cursors.delete(id); this.failures.delete(id); }
-      for (const [key, state] of this.pending) if (!ids.has(state.projectId)) this.pending.delete(key);
-      if (!projects.length || !current()) return;
-      // Four projects per tick avoids a minute per unopened project. Each project remains bounded.
-      for (let i = 0; i < Math.min(4, projects.length) && current(); i++) {
-        const project = projects[this.projectCursor++ % projects.length]!;
-        // Checked before the tick, the config read included; a fenced project waits a tick.
-        await withProjectAdmission(projectPaths(project.root).write, this.tickProject.bind(this, project, abort.signal, current), () => undefined);
-      }
-    } catch {
-      // A registry outage leaves tasks visible until the next bounded poll.
-    } finally {
-      clearTimeout(timeout); this.abort = undefined; this.busy = false;
-    }
-  }
-  private async tickProject(project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
+  protected async tickProject(project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
     let roots: string[] = [];
     try {
-      if ((this.failures.get(project.id)?.nextAt ?? 0) > Date.now() || !await this.deps.enabled(project) || !current()) return;
+      if (this.isBackedOff(project.id) || !await this.deps.enabled(project) || !current()) return;
       const repoBase = await this.deps.repository(project);
       const snapshots = await this.collectArchiveSnapshots(project, repoBase, current);
       if (!snapshots?.length || !current()) return;
@@ -131,7 +47,7 @@ export class ArchiveOnMergeCoordinator {
       const observed = await this.deps.lookup(project.root, [...requests.values()], signal);
       if (!current()) return;
       await this.applyMergeObservations(project, snapshots, observed, repoBase, current);
-      this.failures.delete(project.id);
+      this.clearFailure(project.id);
     } catch (error) {
       // A rate limit is a pause, not a failure: no blocker and no failure count. The forge refuses
       // lookups until the pause ends, so the next tick after it retries.
@@ -176,15 +92,15 @@ export class ArchiveOnMergeCoordinator {
     isActive: (id: string) => boolean, current: () => boolean, valid: () => boolean,
   ): Promise<ArchiveOnMergeSnapshot[]> {
     const out: ArchiveOnMergeSnapshot[] = [];
-    const page = store.archive.listArchiveOnMergeCandidates(this.cursors.get(project.id) ?? 0, 64);
-    this.cursors.set(project.id, page.length === 64 ? page.at(-1)!.seq : 0);
+    const page = store.archive.listArchiveOnMergeCandidates(this.cursorOf(project.id), 64);
+    this.setCursor(project.id, page.length === 64 ? page.at(-1)!.seq : 0);
     for (const candidate of page) {
       if (!store.archive.hasArchiveOnMergeAssociations(candidate.id)) continue;
       await store.archive.prepareArchiveOnMerge(candidate.id);
       if (!current() || !valid()) break;
       const snapshot = store.archive.archiveOnMergeSnapshot(candidate.id, repoBase, isActive);
       if (snapshot) out.push(snapshot);
-      if (out.length === 4) { this.cursors.set(project.id, candidate.seq); break; }
+      if (out.length === 4) { this.setCursor(project.id, candidate.seq); break; }
     }
     return out;
   }
@@ -274,8 +190,7 @@ export class ArchiveOnMergeCoordinator {
     await this.deps.withStore(project, async (store, _active, valid) => {
       if (current() && valid()) for (const id of roots) store.archive.setArchiveBlocker(id, { message: 'Could not confirm PR merge status. Check GitHub or archive manually.' });
     }).catch(() => undefined);
-    const count = Math.min(5, (this.failures.get(project.id)?.count ?? 0) + 1);
-    this.failures.set(project.id, { count, nextAt: Date.now() + Math.min(900_000, this.interval * 2 ** (count - 1)) });
+    this.recordFailure(project.id);
   }
 
 }
