@@ -417,7 +417,7 @@
   },
   "remote": {
     "setup": ".ai/scripts/squeal-remote-setup.sh",
-    "alwaysLocal": ["packages/web/e2e/*.e2e.ts"]
+    "needsRepository": ["packages/web/e2e/*.e2e.ts"]
   },
   "requires": {
     "commands": {
