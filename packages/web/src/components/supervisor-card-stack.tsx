@@ -564,6 +564,24 @@ function updateMultiSelectCustom(
   return { next: [...base, raw], applied: raw, added: true }
 }
 
+function sameSelectValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, index) => String(item) === String(b[index]))
+  }
+  return Object.is(a, b)
+}
+
+function initialCustomSelection(
+  fieldType: 'single_select' | 'multi_select',
+  value: unknown,
+  selected: readonly string[],
+  optionValues: ReadonlySet<string>,
+): string {
+  return fieldType === 'single_select'
+    ? (typeof value === 'string' && !optionValues.has(value) ? value : '')
+    : (selected.find((item) => !optionValues.has(item)) ?? '')
+}
+
 function CardSelectField({
   field,
   value,
@@ -581,12 +599,21 @@ function CardSelectField({
     ? (Array.isArray(value) ? value.map(String) : [])
     : (typeof value === 'string' ? [value] : [])
   const optionValues = new Set(field.options.map((option) => option.value))
-  const initialCustom = field.type === 'single_select'
-    ? (typeof value === 'string' && !optionValues.has(value) ? value : '')
-    : (selected.find((item) => !optionValues.has(item)) ?? '')
+  const initialCustom = initialCustomSelection(field.type, value, selected, optionValues)
+  const [lastSynced, setLastSynced] = useState<unknown>(value)
   const [customDraft, setCustomDraft] = useState(initialCustom)
   const [customApplied, setCustomApplied] = useState(initialCustom)
   const [customAdded, setCustomAdded] = useState(initialCustom.length > 0)
+  if (!sameSelectValue(value, lastSynced)) {
+    setLastSynced(value)
+    setCustomDraft(initialCustom)
+    setCustomApplied(initialCustom)
+    setCustomAdded(initialCustom.length > 0)
+  }
+  const emit = (next: unknown) => {
+    setLastSynced(next)
+    onChange(next)
+  }
   const extraCustoms = field.type === 'multi_select'
     ? selected.filter((item) => !optionValues.has(item) && item !== customApplied)
     : []
@@ -596,7 +623,7 @@ function CardSelectField({
       setCustomDraft('')
       setCustomApplied('')
       setCustomAdded(false)
-      onChange(optionValue)
+      emit(optionValue)
       return
     }
     const removing = selected.includes(optionValue)
@@ -605,7 +632,7 @@ function CardSelectField({
       setCustomApplied('')
       setCustomAdded(false)
     }
-    onChange(removing ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
+    emit(removing ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
   }
 
   return (
@@ -649,7 +676,7 @@ function CardSelectField({
             type="button"
             aria-pressed
             disabled={disabled}
-            onClick={() => onChange(selected.filter((entry) => entry !== item))}
+            onClick={() => emit(selected.filter((entry) => entry !== item))}
             className="inline-flex min-h-8 items-center gap-1 rounded-md border border-accent-strong bg-accent-strong/15 px-2.5 py-1 text-xs font-medium text-accent-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap max-md:min-w-tap touch:min-h-tap"
           >
             <span>{item}</span>
@@ -670,12 +697,12 @@ function CardSelectField({
             if (field.type === 'single_select') {
               setCustomApplied(raw)
               setCustomAdded(raw.length > 0)
-              onChange(raw)
+              emit(raw)
             } else {
               const updated = updateMultiSelectCustom(selected, customApplied, customAdded, raw)
               setCustomApplied(updated.applied)
               setCustomAdded(updated.added)
-              onChange(updated.next)
+              emit(updated.next)
             }
           }}
           className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 md:text-[13px] touch:min-h-tap"

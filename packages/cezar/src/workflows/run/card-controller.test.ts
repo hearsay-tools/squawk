@@ -540,6 +540,8 @@ describe('CardController, registry, and durability', () => {
     const runnerField = defaultRunnerUi.fields.find((f) => f.id === 'runner');
     expect(runnerField && 'defaultValue' in runnerField ? runnerField.defaultValue : undefined).toBe('runner:Default');
     expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'Default', effort: 'auto' }, {})).toMatchObject({ runner: 'Default' });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'runner:claude' }, {})).toMatchObject({ runner: 'runner:claude' });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: '__squawk_default__' }, {})).toMatchObject({ runner: '__squawk_default__' });
     expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', effort: 'auto' }, {})).not.toHaveProperty('effort');
     expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run', runner: 'Default' }, { runner: '__squawk_default__' })).not.toHaveProperty('runner');
 

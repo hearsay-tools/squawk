@@ -92,7 +92,7 @@ function resolveStartTaskTarget(
   const task = optionalTrimmed(submit.task) ?? input.task.trim();
   const title = submit.title !== undefined ? optionalTrimmed(submit.title) : optionalTrimmed(input.title);
   const workflow = submit.workflow !== undefined ? optionalTrimmed(submit.workflow) : optionalTrimmed(input.workflow);
-  const runner = submit.runner !== undefined ? optionalRunner(submit.runner) : optionalRunner(input.runner);
+  const runner = submit.runner !== undefined ? optionalRunner(submit.runner) : optionalTrimmed(input.runner);
   const model = submit.model !== undefined ? optionalTrimmed(submit.model) : optionalTrimmed(input.model);
   const effort = submit.effort !== undefined ? optionalEffort(submit.effort) : optionalEffort(input.effort);
   const defaultWorktree = input.noWorktree ? false : (input.worktree ?? true);

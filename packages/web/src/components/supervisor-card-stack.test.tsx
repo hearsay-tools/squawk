@@ -180,6 +180,38 @@ describe('SupervisorCardStack', () => {
     expect(body.values).toMatchObject({ task: 'Audit logs', effort: 'high', tags: ['ops', 'beta', 'alpha2'], worktree: false })
   })
 
+  it('syncs custom select input when a keyed server update changes an untouched card default', async () => {
+    const id = '00000000-0000-4000-8000-000000000051'
+    const c1 = card(id, { kind: 'custom', authority: 'operator', title: 'Updateable' })
+    const makeUi = (defaultValue: string): Record<string, CardUiDescriptor> => ({
+      [id]: {
+        submitLabel: 'Send',
+        fields: [{ id: 'mode', type: 'single_select', label: 'Mode', options: [{ value: 'low', label: 'Low' }], defaultValue, allowFreeText: true }],
+      },
+    })
+    fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...c1, phase: CARD_SUBMITTED }, resumed: false }))
+    const qc = createQueryClient()
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('alpha') }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect((screen.getByPlaceholderText('Custom value…') as HTMLInputElement).value).toBe('alpha')
+    rerender(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <SupervisorCardStack run={{ id: 'run-sync', status: RUN_STATUS.running, cards: [c1], cardUis: makeUi('beta') }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect((screen.getByPlaceholderText('Custom value…') as HTMLInputElement).value).toBe('beta')
+    fireEvent.click(screen.getByRole('button', { name: 'Send: Updateable' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ values: { mode: 'beta' } })
+  })
+
   it('renders ProposedByLink provenance with link to proposing task', async () => {
     const proposerId = '00000000-0000-4000-8000-000000000099'
     fetchMock.mockResolvedValue(jsonResponse({ id: proposerId, title: 'Release coordinator', status: RUN_STATUS.done, workflow: 'quick-task', task: 't', createdAt: '2025-12-06T10:00:00.000Z', tokensUsed: 0, steps: [] }))
