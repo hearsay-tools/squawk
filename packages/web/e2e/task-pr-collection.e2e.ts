@@ -118,11 +118,19 @@ describe('complete task PR collection', () => {
     for (const number of numbers) {
       browser.goto(`${base}${taskPath()}`)
       const direct = `[data-slot="run-tabs"] a[href$="/pr/${number}"]`
-      const available = browser.waitForValue<boolean>(`(() => {
-        if (!document.querySelector('[data-slot="run-tabs"]')) return null
+      // The row is final only when the item tabs exist (they wait for the repo base) and every
+      // item's status request has ended; until then the tabs and the "+N" fold can still move.
+      const available = waitForSettledSample<boolean>(browser, `(() => {
+        if (!document.querySelector('[data-slot="run-tabs"] a[href$="/pr/128"]')) return null
+        const items = [...document.querySelectorAll('[data-slot="run-tabs"] [data-slot="reference-inline"]')]
+        if (items.some(item => item.dataset.state === 'idle' || item.dataset.state === 'loading')) return null
         return !!document.querySelector('${direct}')
-      })()`, value => typeof value === 'boolean')
-      if (!available) browser.click('[data-slot="run-tabs"] button[aria-label$="more linked items"]')
+      })()`, () => true, '[data-slot="run-tabs"]')
+      if (!available) {
+        browser.click('[data-slot="run-tabs-more"]')
+        browser.waitForValue(`document.querySelector('[data-slot="run-tabs-more"]')?.getAttribute('aria-expanded') === 'true'`,
+          undefined, { failure: `the "+N" press did not open the linked-items menu for PR ${number}` })
+      }
       browser.click(available ? direct : `[role="menuitem"][href$="/pr/${number}"]`)
       expect(browser.waitForValue(`location.pathname.endsWith('/pr/${number}')`)).toBe(true)
       expect(browser.waitForValue(`(() => { const text = document.querySelector('[data-slot="run-tabs"] [aria-current="page"]')?.textContent; return text?.includes('#${number}') ? text : null })()`)).toContain(`#${number}`)

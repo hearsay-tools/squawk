@@ -648,6 +648,7 @@ export function ReferenceInline({
     <span
       data-slot="reference-inline"
       data-status={entry.status}
+      data-state={entry.state}
       {...chipConflictingProps(conflicting)}
       className={cn('inline-flex items-center gap-1', presentation && REFERENCE_TONE_TEXT[presentation.tone], className)}
     >
