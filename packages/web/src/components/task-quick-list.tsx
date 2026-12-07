@@ -16,9 +16,10 @@ import { DiffStatLabel } from '@/components/diff-stat'
 import { useListView } from '@/components/list-view'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
-import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot, UnreadMark } from '@/components/run-row-actions'
+import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot } from '@/components/run-row-actions'
 import { StatusDot } from '@/components/status-dot'
 import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
+import { UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { deriveAttention } from '@/lib/attention'
 import { useWebhooksAvailability } from '@/lib/capabilities'
 import { runStatusPresentation } from '@/lib/status-semantics'
@@ -391,7 +392,7 @@ function MetaSeparator() {
  *              [state word · references · age] [+N] [pin][archive]
  *
  * On a device that cannot hover, and in the mobile shell, the action group gives way to a 44px
- * slot at the row's end that holds the unread mark and the pin; archive is a swipe there.
+ * slot at the row's end that holds the pin; archive is a swipe there.
  *
  * The whole row opens `/tasks/:id` — empty space and the status dot included — but a click that
  * lands on any nested anchor or button (a reference, the title's real `<Link>`, the pin) belongs
@@ -451,8 +452,7 @@ function RunRow({
   const isActive = run.id === currentRunId
   const { title, displayTitle } = runRowTitle(run)
   // Read/unread (#unread-done-items): an unread done item is promoted (bright + semibold) and
-  // wears a neutral trailing mark; a read one stays muted so the history steps back. The leading
-  // status dot alone says done/failed, so the row never shows two identical dots.
+  // wears the unread bar (`unread-mark.tsx`); a read one stays muted so the history steps back.
   const unread = isUnread(run)
   const meta = runRowMeta({ run, attention, queuePosition, inWorkingGroup, scope, now })
   // The sibling slot below and the meta line's reference list meet through this element.
@@ -465,6 +465,7 @@ function RunRow({
       swipe={swipe}
       title={title}
       onArchive={() => onArchiveRun?.(run)}
+      unread={unread}
     >
       <div
         data-slot="task-row"
@@ -493,6 +494,7 @@ function RunRow({
           // Neutral, not teal (#617): the selected fill is a surface step, and it holds under the
           // pointer so hovering the open task does not make it look unselected.
           isActive && 'bg-sidebar-row-selected hover:bg-sidebar-row-selected',
+          unread && UNREAD_ROW_CLASS,
         )}
       >
         {/* Line boxes and slots are fixed px, not spacing units: `ultra` density shrinks
@@ -504,9 +506,6 @@ function RunRow({
           <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
         </span>
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* On the title line, out of flow, so the action group below ends at the same x on a
-              read and an unread row. The title link steps aside for it. */}
-          {unread && !inertReferences ? <UnreadMark className="absolute top-[6.5px] right-0" /> : null}
           <RunRowTitleLink
             run={run}
             to={to}
@@ -514,10 +513,10 @@ function RunRow({
             displayTitle={displayTitle}
             isActive={isActive}
             unread={unread}
-            unreadInset={unread && !inertReferences}
             swipeable={swipeable}
             onNavigate={onNavigate}
           />
+          {unread ? <UnreadMark /> : null}
           {/* Line 2: the meta line, then what trails it. Where a pointer can hover that is the
               reference overflow and the action group; elsewhere both sit in the row's 44px slot. */}
           <div className="flex min-w-0 items-center gap-1">
@@ -535,7 +534,7 @@ function RunRow({
           </div>
         </div>
         {run.delegation?.role === 'worker' ? <span className="sr-only">Worker · {runStatusPresentation(run, attention).label}</span> : null}
-        <RunRowEnd run={run} unread={unread} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} />
+        <RunRowEnd run={run} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} />
       </div>
     </RunRowSwipeFrame>
   )
@@ -562,12 +561,11 @@ function RunRowLineEnd({ run, title, inertReferences, overflowRef, onTogglePin, 
 
 /**
  * What ends the row beside the title column on a device that cannot hover, and in the mobile
- * shell: the reference overflow and the 44px slot that holds the unread mark and the pin. Where
- * a pointer can hover, nothing: the column holds the unread mark and the action group itself.
+ * shell: the reference overflow and the 44px slot that holds the pin. Where a pointer can hover,
+ * nothing: the column holds the action group itself.
  */
-function RunRowEnd({ run, unread, inertReferences, overflowRef, onTogglePin }: {
+function RunRowEnd({ run, inertReferences, overflowRef, onTogglePin }: {
   run: RunSummary
-  unread: boolean
   inertReferences: boolean
   /** Present when the row has references: binds the overflow slot of the mobile layout. */
   overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
@@ -577,7 +575,7 @@ function RunRowEnd({ run, unread, inertReferences, overflowRef, onTogglePin }: {
   return (
     <>
       {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="-my-1.5 shrink-0 self-center empty:hidden" /> : null}
-      <RunRowTouchSlot run={run} unread={unread} onTogglePin={onTogglePin} />
+      <RunRowTouchSlot run={run} onTogglePin={onTogglePin} />
     </>
   )
 }
@@ -590,7 +588,6 @@ function RunRowTitleLink({
   displayTitle,
   isActive,
   unread,
-  unreadInset = false,
   swipeable,
   onNavigate,
 }: {
@@ -602,8 +599,6 @@ function RunRowTitleLink({
   displayTitle: string
   isActive: boolean
   unread: boolean
-  /** Leave room at the line's end for the unread mark the column paints there. */
-  unreadInset?: boolean
   swipeable: boolean
   onNavigate: (() => void) | undefined
 }) {
@@ -617,7 +612,7 @@ function RunRowTitleLink({
       aria-current={isActive ? 'page' : undefined}
       // A mouse drag on a swipeable row is the swipe, not a native link drag.
       draggable={swipeable ? false : undefined}
-      className={cn('flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground', unreadInset && 'pr-3.5')}
+      className={cn('flex min-h-[19px] min-w-0 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground')}
     >
       <span
         data-slot="task-row-title"

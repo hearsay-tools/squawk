@@ -10,6 +10,7 @@ import { normalizeExpandedColumns } from '@/lib/task-columns'
 import { globalTaskToTaskModel, projectRunToTaskModel } from '@/lib/task-model'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { TaskStatePreview, TaskTable } from './task-table'
+import { UNREAD_ROW_CLASS } from './unread-mark'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -218,18 +219,24 @@ describe('TaskTable', () => {
     expect(model.textContent).toContain('opus-4.6')
   })
 
-  it('marks an unread finished row with one neutral mark, never a second status dot (hearsay-tools/squawk#5028)', () => {
-    const item = projectRunToTaskModel({
-      run: makeRun({ status: RUN_STATUS.done, waitingOn: undefined, statePreview: undefined, finishedAt: '2026-11-27T10:10:00.000Z' }),
-      runners: RUNNERS_RESPONSE,
-      now,
-    })
-    expect(item.unread).toBe(true)
-    const { container } = renderWithRouter(<TaskTable items={[item]} density="table" now={now} liveUsageSource="snapshot" />)
-    const marker = container.querySelector('[data-slot="unread-marker"]') as HTMLElement
-    expect(marker.getAttribute('aria-label')).toBe('unread')
-    expect(marker.hasAttribute('data-tone')).toBe(false)
-    expect(container.querySelectorAll('[data-slot="status-dot"][data-tone="success"]')).toHaveLength(1)
+  it.each(['table', 'card'] as const)('marks an unread finished %s row with the neutral bar, never a second status dot (hearsay-tools/squawk#5028)', (density) => {
+    const finished = { status: RUN_STATUS.done, waitingOn: undefined, statePreview: undefined, finishedAt: '2026-11-27T10:10:00.000Z' } as const
+    const items = [
+      projectRunToTaskModel({ run: makeRun({ ...finished, id: 'unread' }), runners: RUNNERS_RESPONSE, now }),
+      projectRunToTaskModel({ run: makeRun({ ...finished, id: 'read', seenAt: '2026-11-27T10:11:00.000Z' }), runners: RUNNERS_RESPONSE, now }),
+    ]
+    expect(items.map((item) => item.unread)).toEqual([true, false])
+    const { container } = renderWithRouter(<TaskTable items={items} density={density} now={now} liveUsageSource="snapshot" />)
+    const row = (id: string) => container.querySelector(`[data-task-row][data-run-id="${id}"]`) as HTMLElement
+    const title = (id: string) => row(id).querySelector('[data-task-control="title"]') as HTMLElement
+    expect(row('unread').className).toContain(UNREAD_ROW_CLASS)
+    expect(row('unread').querySelector('[data-slot="unread-marker"]')!.getAttribute('aria-label')).toBe('unread')
+    expect(title('unread').className).toContain('font-semibold text-foreground')
+    // A read outcome steps back: no bar, no mark, a muted title.
+    expect(row('read').className).not.toContain(UNREAD_ROW_CLASS)
+    expect(row('read').querySelector('[data-slot="unread-marker"]')).toBeNull()
+    expect(title('read').className).toContain('text-muted-foreground')
+    expect(container.querySelectorAll('[data-slot="status-dot"][data-tone="success"]')).toHaveLength(2)
   })
 })
 

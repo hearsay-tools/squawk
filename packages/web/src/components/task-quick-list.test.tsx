@@ -12,6 +12,7 @@ import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { ListViewProvider } from '@/components/list-view'
 import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
 import { QuickListBuckets, SidebarSessionScope, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
+import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
 import { groupRuns } from '@/lib/task-groups'
 import {
@@ -1280,7 +1281,7 @@ describe('the calmer row (#617)', () => {
     waits: [workerWait({ workerIds: Array.from({ length: workers }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`) })],
   } as Partial<RunRecord>)
 
-  it('marks an unread row with one neutral mark, not a second outcome-coloured dot', () => {
+  it('marks an unread row with the neutral bar and a hidden name, never a second dot', () => {
     renderList({
       runs: [
         run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
@@ -1291,8 +1292,9 @@ describe('the calmer row (#617)', () => {
     const marker = (id: string) => row(id)?.querySelector('[data-slot="unread-marker"]') as HTMLElement
     for (const id of ['d', 'f']) {
       expect(marker(id).getAttribute('aria-label')).toBe('unread')
-      expect(marker(id).hasAttribute('data-tone')).toBe(false)
-      expect(marker(id).className).toContain('bg-foreground')
+      expect(marker(id).className).toBe('sr-only')
+      expect(row(id)!.className).toContain(UNREAD_ROW_CLASS)
+      expect(row(id)!.querySelectorAll('[data-slot="status-dot"]')).toHaveLength(1)
     }
   })
 

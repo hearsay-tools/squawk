@@ -6,22 +6,6 @@ import { PinToggle } from '@/components/pin-toggle'
 import type { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { cn } from '@/lib/utils'
 
-/**
- * The unread mark: a small neutral dot. It is not the outcome colour, so a finished row does not
- * show two identical dots beside its status dot, which already says done or failed.
- */
-export function UnreadMark({ className }: { className?: string | undefined }) {
-  return (
-    <span
-      role="img"
-      aria-label="unread"
-      title="Unread — not opened since it finished"
-      data-slot="unread-marker"
-      className={cn('size-1.5 shrink-0 rounded-full bg-foreground', className)}
-    />
-  )
-}
-
 /** One button of the action group: an 18px by 20px target that takes its own fill under the
  *  pointer. Narrow on purpose: every pixel here comes out of the meta line's references. */
 const ROW_ACTION_CLASS = 'h-5 w-[18px] rounded-[5px] hover:bg-muted'
@@ -92,22 +76,19 @@ export function RunRowActions({
 
 /**
  * The trailing slot of a sidebar task row on a device that cannot hover, and in the mobile
- * shell: the unread marker and the pin as a 44px target. The slot is 44px wide and stretches to
+ * shell: the pin as a 44px target. The slot is 44px wide and stretches to
  * the row's height, so the target stays inside its own row. There is no archive button: these
  * rows swipe (#780 §7).
  */
 export function RunRowTouchSlot({
   run,
-  unread,
   onTogglePin,
 }: {
   run: RunSummary
-  unread: boolean
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
 }) {
   return (
     <span data-slot="task-row-trailing" className="relative flex w-tap shrink-0 items-center justify-center self-stretch">
-      {unread ? <UnreadMark className={onTogglePin ? 'absolute top-1/2 left-0 -translate-y-1/2' : undefined} /> : null}
       {onTogglePin ? (
         <PinToggle
           pinned={Boolean(run.pinned)}
@@ -135,12 +116,15 @@ export function RunRowSwipeFrame({
   title,
   onArchive,
   shape = 'row',
+  unread = false,
   children,
 }: {
   inertReferences: boolean
   swipeable: boolean
   /** `row`: a rounded sidebar row. `card`: a full-width task list card, square like its list. */
   shape?: 'row' | 'card'
+  /** An unread row's bar is square: the frame must not clip its corners round. */
+  unread?: boolean
   swipe: Pick<ReturnType<typeof useSwipeToArchive>, 'surfaceRef' | 'offset' | 'phase' | 'past' | 'close'>
   title: string
   /** The same archive the gesture runs: resolving `false` (or rejecting) snaps the row back. */
@@ -156,7 +140,7 @@ export function RunRowSwipeFrame({
       data-phase={swipeable ? swipe.phase : undefined}
       // `pan-y pinch-zoom`: the browser keeps vertical scrolling and pinch zoom; the gesture only
       // ever reads horizontal moves.
-      className={cn('relative', shape === 'row' && 'rounded-[6px]', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
+      className={cn('relative', shape === 'row' && 'rounded-[6px]', unread && 'rounded-l-none', swipeable && 'touch-pan-y touch-pinch-zoom overflow-hidden')}
     >
       {/* Tapping the parked action leaves the row parked until the list drops it, or until the
           archive fails: then it snaps back, as a released swipe does. */}

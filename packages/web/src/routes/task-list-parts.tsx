@@ -34,17 +34,6 @@ import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
 import type { ArchivedPages } from './tasks-overview'
 
-/** A task title link's type in a list row: one size, line height and weight rule on both lists.
- *  One line ends in an ellipsis; two lines (the detailed table's tall rows) wrap, then clamp. */
-export function taskTitleClass(unread: boolean, readDone: boolean, lines: 1 | 2 = 1): string {
-  return cn(
-    lines === 2
-      ? 'line-clamp-2 min-w-0 whitespace-normal rounded-sm text-[13px] leading-[18px]'
-      : 'min-w-0 truncate rounded-sm text-[13px] leading-[18px]',
-    unread ? 'font-semibold text-foreground' : readDone ? 'font-normal text-foreground' : 'font-medium text-foreground',
-  )
-}
-
 /** A timestamp's full local date and time, for the `title` of a relative age. */
 export function fullTime(iso: string | undefined): string | undefined {
   return formatFullTime(iso)

@@ -1,4 +1,5 @@
 import { needsYou } from './attention'
+import { isUnread } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 import { normalizeSidebarLimits, type SidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
@@ -49,17 +50,22 @@ const STATUS_ORDER: Partial<Record<RunSummary['status'], number>> = {
   review: 1,
   running: 2,
   queued: 4,
-  done: 5,
-  failed: 6,
-  cancelled: 7,
+  done: 6,
+  failed: 7,
+  cancelled: 8,
 }
 
 /** Not a status of its own: `scheduled` is a usage-limit hold (`isUsageLimitHold`,
  *  hearsay-tools/cezarion#1236), the rule the status pill reads (`lib/attention.ts`). */
 const SCHEDULED_WEIGHT = 3
 
+/** Not a status either: an unread outcome (`isUnread`, done or failed) ranks above every read
+ *  one, so the top of Finished is what the reader has not opened yet. It stays below all active
+ *  work, and a pin still comes first. */
+const UNREAD_WEIGHT = 5
+
 export const statusWeight = (run: RunSummary): number =>
-  isUsageLimitHold(run) ? SCHEDULED_WEIGHT : STATUS_ORDER[run.status] ?? 9
+  isUsageLimitHold(run) ? SCHEDULED_WEIGHT : isUnread(run) ? UNREAD_WEIGHT : STATUS_ORDER[run.status] ?? 9
 
 /** One row of the quick-list: a single run. Historical variant runs are ordinary rows since the
  *  compare page was retired (hearsay-tools/cezarion#1760). */
@@ -174,7 +180,8 @@ export function queuePositions(runs: readonly RunSummary[]): Map<string, number>
 }
 
 /**
- * Ordering between two runs in `view`: pins first (outside Archived), then status weight, then
+ * Ordering between two runs in `view`: pins first (outside Archived), then status weight (an
+ * unread outcome ranks above the read ones), then
  * appointment (`scheduled`), FIFO (`queued`) or recency (`createdAt` descending).
  *
  * ISO-8601 strings compare lexicographically because every timestamp Squawk writes is UTC
