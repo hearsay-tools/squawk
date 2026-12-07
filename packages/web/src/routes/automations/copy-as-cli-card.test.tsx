@@ -39,23 +39,22 @@ describe('CopyAsCliCard', () => {
 
   // The command box starts folded: Copy works while it is closed, and the open box wraps every
   // token inside the card instead of clipping it at the right edge.
-  it('folds the command behind Show command and wraps it when open', async () => {
+  it('folds the command behind its heading and wraps it when open', async () => {
     const writeText = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
     renderInProject(<CopyAsCliCard saveLabel="Save paused" editing={false} draft={draft} />)
-    const toggle = screen.getByRole('button', { name: 'Show command' })
+    const toggle = screen.getByRole('button', { name: 'Copy as CLI' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(toggle.textContent).toBe('Show')
-    // The button base sets shrink-0; the toggle must give way so Copy stays inside the card.
-    expect(toggle.className.split(' ')).toContain('shrink')
-    expect(toggle.className.split(' ')).not.toContain('shrink-0')
+    expect(toggle.closest('h2')?.id).toBe('copy-as-cli-heading')
+    // Copy is a row action, so it stays outside the fold trigger.
+    expect(toggle.contains(screen.getByRole('button', { name: 'Copy' }))).toBe(false)
     const box = document.getElementById(toggle.getAttribute('aria-controls')!)!
     expect(box.hidden).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(cliLines(line)))
 
     fireEvent.click(toggle)
-    expect(screen.getByRole('button', { name: 'Hide command' }).getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(box.hidden).toBe(false)
     const pre = box.querySelector('pre')!
     expect(pre.className).toContain('whitespace-pre-wrap')

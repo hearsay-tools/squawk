@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react'
 
-import { ChevronDownIcon } from '@/components/design-icons'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
 /**
@@ -39,16 +39,12 @@ export function MobileDisclosure({
   const bodyId = useId()
   return (
     <>
-      <button
-        type="button"
+      <DisclosureButton
         data-slot={slot}
-        aria-expanded={open}
-        aria-controls={bodyId}
+        open={open}
+        controls={bodyId}
         onClick={() => onOpenChange(!open)}
-        className={cn(
-          'flex min-h-tap w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-semibold text-foreground md:hidden',
-          className,
-        )}
+        className={cn('min-h-tap w-full px-3.5 py-2 text-xs font-semibold text-foreground md:hidden', className)}
       >
         <span className="flex min-w-0 flex-col">
           <span>{title}</span>
@@ -58,12 +54,7 @@ export function MobileDisclosure({
             </span>
           ) : null}
         </span>
-        <ChevronDownIcon
-          size={16}
-          aria-hidden="true"
-          className={cn('size-4 shrink-0 text-muted-foreground motion-safe:transition-transform', open && 'rotate-180')}
-        />
-      </button>
+      </DisclosureButton>
       <div id={bodyId} data-slot={`${slot}-body`} data-state={open ? 'open' : 'closed'} className={open ? openClassName : 'hidden md:block'}>
         {children}
       </div>

@@ -22,6 +22,7 @@ import type { RunnerEntry } from '@open-mercato/cezar-api-client/contract/runner
 import { runnerEntries, runnerIds, useRunners } from '@/api/runners'
 import type { ConfigResponse, Runner, SetConfigInput } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
@@ -333,7 +334,7 @@ function AgentsForm({
         </OptionRow>
       </section>
       <details className="settings-disclosure">
-        <summary>Provider connections</summary>
+        <DisclosureSummary>Provider connections</DisclosureSummary>
         <ProviderSettings />
       </details>
     </div>

@@ -18,6 +18,7 @@ import {
 } from '@/components/page-shell'
 import { Pill } from '@/components/pill'
 import { Button } from '@/components/ui/button'
+import { DisclosureSummary } from '@/components/ui/disclosure'
 import { dayTime, relativeIn } from '@/lib/automation-format'
 import { Link } from '@/lib/project-router'
 import { automationStatusPresentation } from '@/lib/status-semantics'
@@ -361,7 +362,7 @@ function CardNote({ note }: { note: Note }) {
       {note.text}
       {note.details ? <>
         {' · '}<GlobalLink className="inline-flex min-h-tap items-center underline underline-offset-4" to={agentCardPath('gh')}>Set up</GlobalLink>
-        <details><summary className="min-h-tap cursor-pointer">Command details</summary><pre className="whitespace-pre-wrap break-words">{note.details}</pre></details>
+        <details><DisclosureSummary className="min-h-tap">Command details</DisclosureSummary><pre className="whitespace-pre-wrap break-words">{note.details}</pre></details>
       </> : null}
       {note.runId ? <> · <Link className="inline-flex min-h-tap items-center underline underline-offset-4" to={`/tasks/${note.runId}`}>Open task</Link></> : null}
     </div>
