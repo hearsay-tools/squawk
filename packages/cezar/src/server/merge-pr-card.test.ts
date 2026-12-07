@@ -236,8 +236,11 @@ describe('merge_pr operator card kind', () => {
     }, gen);
     if (!defaultShaCard.ok) throw new Error(defaultShaCard.message);
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ headSha: SHA_B }) })) });
-    await expect(controller.submitCard(run.id, defaultShaCard.card.id, {}, OPERATOR_ACTOR))
+    await expect(controller.submitCard(run.id, defaultShaCard.card.id, { expectedHeadSha: '' }, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
+    await expect(controller.submitCard(run.id, defaultShaCard.card.id, { expectedHeadSha: '' }, OPERATOR_ACTOR, {
+      forge: { resolveProjectForge: async () => makeForge(), getBranchHead: async () => undefined, lookupMergedPullRequests: lookupMergedMock },
+    })).rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
 
     // 3. Real GitHub-normalized state: optional check failure blocks when requirePassingChecks=true, allowed when false; required checks & reviews still block
     const ghPolicy = { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, squash_merge_commit_title: 'PR_TITLE' };

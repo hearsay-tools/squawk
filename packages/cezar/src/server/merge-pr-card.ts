@@ -286,7 +286,8 @@ async function resolveExpectedHeadSha(
   expectedHeadRef: string | undefined,
   ctx?: CardCreateContext,
 ): Promise<string | undefined> {
-  if (submit.expectedHeadSha !== undefined) return optionalSha(submit.expectedHeadSha);
+  const submitted = optionalSha(submit.expectedHeadSha);
+  if (submitted) return submitted;
   if (targetChanged) return undefined;
   const explicit = optionalSha(input.expectedHeadSha);
   if (explicit) return explicit;
@@ -579,6 +580,27 @@ async function reconcileViaBatchLookup(
   }
 }
 
+function assertMergeTargetGuards(
+  target: EffectiveMergePrTarget,
+  repository: string,
+  runBranch: string | undefined,
+): void {
+  if (!isPullRequestInRepository(target.pr, repository)) {
+    throw new CardSubmitRefusalError(
+      'repository_mismatch',
+      `PR ${pullRequestKey(target.pr)} does not belong to this project's repository.`,
+      { mutated: false },
+    );
+  }
+  if (!target.expectedHeadSha && runBranch && target.expectedHeadRef === runBranch) {
+    throw new CardSubmitRefusalError(
+      'ownership_mismatch',
+      `Local branch "${runBranch}" head could not be resolved; enter the expected head SHA explicitly to merge.`,
+      { mutated: false },
+    );
+  }
+}
+
 export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSubmit> = {
   kind: 'merge_pr',
   authority: 'operator',
@@ -644,13 +666,7 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
     if (!target) {
       throw new CardSubmitRefusalError('invalid_request', 'Could not resolve a pull request target.', { mutated: false });
     }
-    if (!isPullRequestInRepository(target.pr, resolved.repository)) {
-      throw new CardSubmitRefusalError(
-        'repository_mismatch',
-        `PR ${pullRequestKey(target.pr)} does not belong to this project's repository.`,
-        { mutated: false },
-      );
-    }
+    assertMergeTargetGuards(target, resolved.repository, ctx.run?.branch);
 
     const live = await resolveLiveMergeState(resolved, target, ctx.canProceed);
     if ('alreadyMerged' in live) return live.alreadyMerged;
