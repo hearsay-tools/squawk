@@ -69,6 +69,20 @@ export function waitForSettledSample<T = unknown>(
   return sample.value
 }
 
+/**
+ * hearsay-tools/squawk#5072: no CSS transition runs on an element the browser renders. Chromium
+ * does not update the animations of a skipped `content-visibility: auto` subtree: a colour fade
+ * that is running when its transcript row leaves the viewport stays in `document.getAnimations()`
+ * until the row is shown again. Such a fade is not painted, so it does not block a screenshot.
+ */
+export const VISIBLE_TRANSITIONS_ENDED = `document.getAnimations().every(animation =>
+  !(animation instanceof CSSTransition) || !animation.effect?.target?.checkVisibility({ contentVisibilityAuto: true }))`
+
+/** Wait for the colour fades of a theme switch to end on every rendered element. */
+export function waitForVisibleTransitions(browser: AgentBrowser): void {
+  browser.waitForFunction(VISIBLE_TRANSITIONS_ENDED)
+}
+
 /** A native click on a control below the fold. agent-browser refuses a target outside the
  * viewport, and a scroll followed at once by a click races layout that still moves
  * (hearsay-tools/squawk#3487). Scroll and read the box in one settled sample, then click. */

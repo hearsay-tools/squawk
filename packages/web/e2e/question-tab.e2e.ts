@@ -13,7 +13,7 @@ import { captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFix
 import { waitForStatus } from './poll'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
-import { waitForSettledSample } from './visual-ready'
+import { waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 // fixture-server starts: 1
 
 /**
@@ -241,14 +241,13 @@ function sampleView(matcher: (value: ViewSample) => boolean = () => true): ViewS
 
 /** The PR's evidence: one viewport screenshot in each theme, the dark one first. */
 function shootBothThemes(name: string) {
-  const settled = `document.getAnimations().every(animation => !(animation instanceof CSSTransition))`
-  browser.waitForFunction(settled)
+  waitForVisibleTransitions(browser)
   browser.screenshot(join(artifacts, `${name}-dark.png`), { viewport: true })
   browser.evaluate(`document.documentElement.classList.add('light')`)
-  browser.waitForFunction(settled)
+  waitForVisibleTransitions(browser)
   browser.screenshot(join(artifacts, `${name}-light.png`), { viewport: true })
   browser.evaluate(`document.documentElement.classList.remove('light')`)
-  browser.waitForFunction(settled)
+  waitForVisibleTransitions(browser)
 }
 
 /** Pick the first option of the view's question and send it. */
