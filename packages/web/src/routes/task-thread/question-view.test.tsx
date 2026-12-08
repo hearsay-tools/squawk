@@ -83,6 +83,8 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(context.querySelector('time')).not.toBeNull()
     expect(context.querySelector('button[aria-label="Copy reply"]')?.textContent).toBe('Copy')
     expect(context.querySelector('button[aria-label="Copy reply as markdown"]')?.textContent).toBe('Copy markdown')
+    // A phone shows the icons on the label's line, and keeps the names for a screen reader.
+    expect(context.querySelector('button[aria-label="Copy reply"] [aria-live]')?.className).toBe('max-md:sr-only')
   })
 
   it('on a phone, labels the fold chevron beside the mode switch, and the spoken name holds the label (hearsay-tools/squawk#5130)', () => {
