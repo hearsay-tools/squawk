@@ -262,13 +262,14 @@ function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; acco
       }
     }),
   })
-  const probed = new Map(missing.map((account, index) => [account.id, probes[index]?.data?.status?.status]))
+  // Keyed by route id: every discovered account is `default`, so the id alone would mix providers.
+  const probed = new Map(missing.map((account, index) => [agentAccountRouteId(account), probes[index]?.data?.status?.status]))
   let connected = 0
   let checking = 0
   for (const entry of runners.runners) {
     const states = accounts
       .filter((account) => account.provider === entry.id)
-      .map((account) => account.status?.status ?? probed.get(account.id))
+      .map((account) => account.status?.status ?? probed.get(agentAccountRouteId(account)))
     if (states.includes('connected')) connected += 1
     else if (states.includes(undefined)) checking += 1
   }
