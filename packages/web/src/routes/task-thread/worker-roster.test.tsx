@@ -1,5 +1,6 @@
 import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { makeTimerWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -45,7 +46,11 @@ function Roster({ run }: { run: ApiRun }) {
   return <WorkerRoster run={run} open={open} onToggle={() => setOpen(value => !value)} />
 }
 
-function setup(initial: WorkerInspection[], destroyResponse: (workerId: string) => Response | Promise<Response> = workerId => json({ workerId, state: 'complete', remaining: [] })) {
+function setup(
+  initial: WorkerInspection[],
+  destroyResponse: (workerId: string) => Response | Promise<Response> = workerId => json({ workerId, state: 'complete', remaining: [] }),
+  summaries: ApiRun[] = [],
+) {
   const destroyed: string[] = []
   // The family the next relationships answer lists; a test changes it to move a worker on.
   let workers = initial
@@ -57,7 +62,7 @@ function setup(initial: WorkerInspection[], destroyResponse: (workerId: string) 
       destroyed.push(workerId)
       return destroyResponse(workerId)
     }
-    if (path.endsWith('/run-summaries')) return json([])
+    if (path.endsWith('/run-summaries')) return json(summaries)
     return json({})
   }))
   const client = createQueryClient(); client.setDefaultOptions({ queries: { retry: false } })
@@ -90,6 +95,45 @@ it('shows the family as a proportion bar, with workers in progress before finish
   expect(groupLabels()).toEqual(['In progress 2', 'Finished 3'])
   expect(items().map(item => item.getAttribute('data-status'))).toEqual(['review', 'running', 'cancelled', 'done', 'done'])
   expect(screen.getByRole('status', { name: 'Worker capacity: 3 of 32 in use' })).toBeTruthy()
+})
+
+/** A worker's own run as the run list holds it. */
+const workerRun = (index: number, extra: Partial<ApiRun>): ApiRun => ({
+  id: idOf(index), title: `Worker ${index}`, task: 'Do part', workflow: 'quick-task', status: RUN_STATUS.waiting, createdAt: at, tokensUsed: 0, archived: false, steps: [],
+  delegation: { role: 'worker', permissions: [], parentRunId: parentId, workspace: workspaceOf(idOf(index)) },
+  ...extra,
+}) as ApiRun
+
+// hearsay-tools/squawk#5107: amber is the colour of Needs you. A worker parked on a timer waits in
+// the working violet, as Live Activity paints it; only a worker whose run asks for a person is amber.
+it('colours a worker parked on a timer violet, and keeps amber for a worker that needs a person', async () => {
+  setup(
+    [worker(0, STATUS.waiting), worker(1, STATUS.waiting)],
+    undefined,
+    [workerRun(0, { waits: [makeTimerWait()] }), workerRun(1, {})],
+  )
+  const bar = await screen.findByRole('img', { name: 'Workers by status: 1 Needs you, 1 Waiting' })
+  expect([...bar.children].map(segment => [segment.getAttribute('data-status'), segment.className])).toEqual([
+    ['needs-you', expect.stringContaining('bg-pending-strong')],
+    ['waiting', expect.stringContaining('bg-status-running')],
+  ])
+  const dot = (name: string) => filters().getByRole('button', { name }).querySelector('[data-slot="status-dot"]')
+  expect(dot('1 Waiting')?.outerHTML).not.toMatch(/pending|amber/)
+  expect(dot('1 Needs you')?.outerHTML).toMatch(/pending|amber/)
+  const statusWord = (index: number, text: string) => within(screen.getByRole('link', { name: `Worker task ${idOf(index)}` })).getByText(text)
+  expect(statusWord(0, 'Waiting').className).toContain('text-semantic-violet')
+  expect(statusWord(1, 'Needs you').className).toContain('text-semantic-amber')
+  // The server status stays `waiting` on both rows; only the presentation splits.
+  expect(items().map(item => item.getAttribute('data-status'))).toEqual(['waiting', 'waiting'])
+  fireEvent.click(filters().getByRole('button', { name: '1 Waiting' }))
+  expect(items()).toHaveLength(1)
+  expect(screen.getByRole('link', { name: `Worker task ${idOf(0)}` })).toBeTruthy()
+})
+
+it('keeps a waiting worker out of amber when its run is not in the run list', async () => {
+  setup([worker(0, STATUS.waiting)])
+  await screen.findByRole('img', { name: 'Workers by status: 1 Waiting' })
+  expect(within(screen.getByRole('link', { name: `Worker task ${idOf(0)}` })).getByText('Waiting').className).toContain('text-semantic-violet')
 })
 
 it('filters the list with a status pill, and All shows every worker again', async () => {

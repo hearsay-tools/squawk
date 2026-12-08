@@ -21,7 +21,7 @@ import { ActivityRow } from './run-activity-row'
 import type { SectionDisclosure } from './run-activity-dock'
 import {
   CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, supervisedBy, useRelatedRunTitle,
-  workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone,
+  useShownWorkerStatus, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
 } from './run-relationships'
 
 type WorkerStatus = WorkerInspection['status']
@@ -30,10 +30,14 @@ type WorkerStatus = WorkerInspection['status']
 export const FINISHED_FOLD = 8
 
 /** One status in the family: its filter pill's dot and its segment of the proportion bar. The
- *  order is the order of the pills and of the bar: what still moves first. */
-const STATUS_MARKS: ReadonlyArray<{ status: WorkerStatus; tone: StatusDotTone; shape: StatusDotShape; bar: string }> = [
+ *  order is the order of the pills and of the bar: what asks for a person first, then what still
+ *  moves. Amber is only for a worker that needs a person; a worker parked on a timer, a check or
+ *  its parent's reply waits in the working violet, with the ring of a run waiting outside itself
+ *  (hearsay-tools/squawk#5107). */
+const STATUS_MARKS: ReadonlyArray<{ status: ShownWorkerStatus; tone: StatusDotTone; shape: StatusDotShape; bar: string }> = [
+  { status: 'needs-you', tone: 'pending', shape: 'filled', bar: 'bg-pending-strong' },
   { status: 'running', tone: 'running', shape: 'filled', bar: 'bg-status-running' },
-  { status: 'waiting', tone: 'pending', shape: 'filled', bar: 'bg-pending-strong' },
+  { status: 'waiting', tone: 'running', shape: 'ring', bar: 'bg-status-running/50' },
   { status: 'queued', tone: 'neutral', shape: 'ring', bar: 'bg-disabled-foreground' },
   { status: 'review', tone: 'info', shape: 'filled', bar: 'bg-info' },
   { status: 'done', tone: 'success', shape: 'filled', bar: 'bg-success' },
@@ -46,6 +50,8 @@ const FINISHED = new Set<WorkerStatus>(['done', 'failed', 'cancelled'])
 interface RosterEntry {
   id: string
   worker: WorkerInspection | undefined
+  /** The worker's status as shown: `waiting` split by whether it needs a person. */
+  shown?: ShownWorkerStatus | undefined
 }
 
 /** A worker the bulk clean up takes: finished, with cleanup still owed. A worker at its review gate
@@ -64,14 +70,18 @@ function bulkCleanable(entry: RosterEntry): entry is RosterEntry & { worker: Wor
  */
 export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; className?: string | undefined } & SectionDisclosure) {
   const query = useRunRelationships(run.id)
-  const [filter, setFilter] = useState<WorkerStatus | 'all'>('all')
+  const [filter, setFilter] = useState<ShownWorkerStatus | 'all'>('all')
   const [showAll, setShowAll] = useState(false)
+  const shownStatus = useShownWorkerStatus()
   const workers = new Map(query.data?.workers.map(worker => [worker.workerId, worker]))
-  const entries: RosterEntry[] = workerIdsOf(run.delegation, query.data).map(id => ({ id, worker: workers.get(id) }))
-  const tally = STATUS_MARKS.map(mark => ({ ...mark, count: entries.filter(entry => entry.worker?.status === mark.status).length })).filter(mark => mark.count > 0)
+  const entries: RosterEntry[] = workerIdsOf(run.delegation, query.data).map(id => {
+    const worker = workers.get(id)
+    return { id, worker, shown: worker ? shownStatus(worker) : undefined }
+  })
+  const tally = STATUS_MARKS.map(mark => ({ ...mark, count: entries.filter(entry => entry.shown === mark.status).length })).filter(mark => mark.count > 0)
   // A filter whose last worker changed status shows everything again instead of an empty list.
   const active = filter !== 'all' && tally.some(mark => mark.status === filter) ? filter : 'all'
-  const shown = active === 'all' ? entries : entries.filter(entry => entry.worker?.status === active)
+  const shown = active === 'all' ? entries : entries.filter(entry => entry.shown === active)
   const finished = shown.filter(entry => entry.worker === undefined || FINISHED.has(entry.worker.status))
   const inProgress = shown.filter(entry => !finished.includes(entry))
   const visibleFinished = showAll ? finished : finished.slice(0, FINISHED_FOLD)
@@ -204,7 +214,7 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp }: {
 
 /** One worker: a link to its task (inside Activity when this task supervises it), its status in
  *  words, and the clean up offer at the row's end. */
-function RosterRow({ entry: { id, worker }, run, titleOfRun, lookedUp }: {
+function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp }: {
   entry: RosterEntry
   run: ApiRun
   titleOfRun: (id: string) => string | undefined
@@ -219,12 +229,12 @@ function RosterRow({ entry: { id, worker }, run, titleOfRun, lookedUp }: {
         aria-label={`Worker task ${id}`}
         className="group flex min-h-tap min-w-0 flex-1 basis-48 items-center gap-2.5 rounded-md px-1.5 py-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <WorkerGlyph status={worker?.status} />
+        <WorkerGlyph status={shown} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
           {detail}
         </span>
-        <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(worker?.status))}>{worker ? workerStatusLabel(worker.status) : unknownStatus(lookedUp)}</span>
+        <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(shown))}>{shown ? workerStatusLabel(shown) : unknownStatus(lookedUp)}</span>
         {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
       </Link>
       {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} compact /> : null}

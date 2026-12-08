@@ -14,7 +14,7 @@ import { ActivityBackRow } from './activity-back-row'
 import { AskCard, AskContext } from './ask-card'
 import { PermissionCard } from './permission-card'
 import { PreviewPaneContext } from './preview/preview-state'
-import { findSupervisedTask, listsWorkers, useRelatedRunTitle, WorkerGlyph, workerStatusLabel } from './run-relationships'
+import { findSupervisedTask, listsWorkers, shownWorkerStatus, useRelatedRunTitle, WorkerGlyph, workerStatusLabel } from './run-relationships'
 import { SessionTranscript, mainTranscriptSections, pendingThreadAsk } from './session-transcript'
 import type { ThreadAsk, ThreadPermission, ThreadState } from './thread-state'
 import { useThreadScroll } from './thread-scroller'
@@ -62,6 +62,7 @@ export function ActivityTaskView({ supervisorId, task, relationships }: {
   const titleOf = useRelatedRunTitle(relationships)
   const deleted = run.error instanceof ApiError && run.error.status === 404
   const status = run.data?.status ?? task.status
+  const shown = shownWorkerStatus(status, run.data)
   const name = run.data ? runTitle(run.data) : titleOf(taskId) ?? `Task ${taskId.slice(0, 8)}`
   // `Open task` goes where the task's page shows its question, as the drawer's does (task-page spec, Question).
   const openPath = run.data && questionWaits(run.data) ? `/tasks/${taskId}/question` : `/tasks/${taskId}`
@@ -69,9 +70,9 @@ export function ActivityTaskView({ supervisorId, task, relationships }: {
     <div data-slot="activity-task" data-task-id={taskId} data-supervisor-id={supervisorId} className="flex min-h-0 flex-1 flex-col">
       <ActivityBackRow
         runId={supervisorId}
-        icon={<WorkerGlyph status={status} />}
+        icon={<WorkerGlyph status={shown} />}
         name={name}
-        state={<span data-status={status}>{`task · ${workerStatusLabel(status).toLowerCase()}`}</span>}
+        state={<span data-status={status}>{`task · ${workerStatusLabel(shown).toLowerCase()}`}</span>}
         action={deleted ? undefined : (
           <Button asChild variant="outline" size="sm" className="shrink-0">
             <Link to={openPath} data-slot="activity-open-task">Open task</Link>
