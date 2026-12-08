@@ -13,7 +13,7 @@ import { dismissWithEscape } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample, waitForVisibleTransitions } from './visual-ready'
 // fixture-server starts: 1
 
 /**
@@ -355,15 +355,14 @@ const popoverOpens = () => {
 /** Screenshots in the dark theme, then in the light one, each once the theme's colour
  *  transitions have ended. */
 const shoot = (name: string) => {
-  const settled = `document.getAnimations().every(animation => !(animation instanceof CSSTransition))`
   browser.evaluate(`document.documentElement.classList.remove('light')`)
-  browser.waitForFunction(settled)
+  waitForVisibleTransitions(browser)
   browser.screenshot(join(artifacts, `${name}-dark.png`))
   browser.evaluate(`document.documentElement.classList.add('light')`)
-  browser.waitForFunction(settled)
+  waitForVisibleTransitions(browser)
   browser.screenshot(join(artifacts, `${name}-light.png`))
   browser.evaluate(`document.documentElement.classList.remove('light')`)
-  browser.waitForFunction(settled)
+  waitForVisibleTransitions(browser)
 }
 
 /** A subagent row of the Activity tab: open the Subagents section, then click the second row.
