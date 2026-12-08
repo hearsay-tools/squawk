@@ -2,13 +2,12 @@ import { CircleDashed, Eye } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 
 import {
-  BotIcon, ChevronRightIcon, CircleDotIcon, CircleXIcon, GitPullRequestIcon, UserRoundIcon,
+  BotIcon, CircleDotIcon, CircleXIcon, GitPullRequestIcon, UserRoundIcon,
 } from '@/components/design-icons'
 import {
-  SCREEN_LIST_CHEVRON_CLASS, SCREEN_LIST_COUNT_CLASS, SCREEN_LIST_GROUP_CLASS, SCREEN_LIST_GROUP_LABEL_CLASS,
-  SCREEN_LIST_ICON_CLASS, SCREEN_LIST_ROW_CLASS, SIDEBAR_LIST_COUNT_CLASS, SIDEBAR_LIST_GROUP_CLASS,
-  SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS,
-  SIDEBAR_SELECTED_CLASS,
+  SCREEN_PILL_CLASS, SCREEN_PILL_COUNT_CLASS, SCREEN_PILL_STRIP_CLASS, SIDEBAR_LIST_COUNT_CLASS,
+  SIDEBAR_LIST_GROUP_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS,
+  SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -40,20 +39,32 @@ function disabledReason(id: GithubRowId, blocked: Model['blocked']): string | nu
   return null
 }
 
+/** The count beside a filter: a known count prints, zero included; an unknown one is a muted
+ *  dash, never a blank that reads as zero next to a real 0. One rule for the sidebar and pills. */
+function FilterCountText({ id, model, className }: { id: GithubRowId; model: Model; className: string }) {
+  const count = model.counts[id]
+  const text = formatCount(count)
+  return text ? (
+    <span data-slot="gh-filter-count" title={countTitle(id, count)} className={className}>{text}</span>
+  ) : (
+    <span data-slot="gh-filter-count-unknown" title={UNKNOWN_COUNT_TITLE} className={cn(className, 'opacity-60')}>
+      <span aria-hidden="true">–</span>
+      <span className="sr-only">count not known</span>
+    </span>
+  )
+}
+
 /**
- * The two filter groups, shared by the desktop sidebar (`variant="sidebar"`, 32px rows) and the
- * phone's filter screen (`variant="screen"`, 48px rows with chevrons). `activeId` lights one row
- * (`aria-current="page"`); the screen passes none.
+ * The two filter groups of the desktop sidebar (32px rows). `activeId` lights one row
+ * (`aria-current="page"`).
  */
-export function GithubFilterList({ model, variant, activeId, onNavigate, keep }: {
+export function GithubFilterList({ model, activeId, onNavigate, keep }: {
   model: Model
-  variant: 'sidebar' | 'screen'
   activeId?: GithubRowId | null
   onNavigate?: (() => void) | undefined
   /** The list on screen: its rows carry its narrows (`githubListNarrows`) to the new filter. */
   keep?: { view: GithubListView; narrows: string } | undefined
 }) {
-  const screen = variant === 'screen'
   const groups = [
     { key: 'issues', label: 'Issues', rows: ISSUE_ROWS },
     { key: 'prs', label: 'Pull requests', rows: PR_ROWS },
@@ -62,36 +73,23 @@ export function GithubFilterList({ model, variant, activeId, onNavigate, keep }:
     <>
       {groups.map((group) => (
         // Board: the second sidebar group adds 6px of its own to the body's 12px gap (as Settings does).
-        <nav key={group.key} aria-label={group.label} data-slot="github-filter-group" data-group={group.key} className={screen ? SCREEN_LIST_GROUP_CLASS : cn(SIDEBAR_LIST_GROUP_CLASS, group.key === 'prs' && 'pt-[6px]')}>
-          <h3 className={screen ? SCREEN_LIST_GROUP_LABEL_CLASS : SIDEBAR_LIST_GROUP_LABEL_CLASS}>{group.label}</h3>
+        <nav key={group.key} aria-label={group.label} data-slot="github-filter-group" data-group={group.key} className={cn(SIDEBAR_LIST_GROUP_CLASS, group.key === 'prs' && 'pt-[6px]')}>
+          <h3 className={SIDEBAR_LIST_GROUP_LABEL_CLASS}>{group.label}</h3>
           {group.rows.map(({ id, label }) => {
             const Icon = ICONS[id]
             const active = activeId === id
             const reason = disabledReason(id, model.blocked)
-            const count = model.counts[id]
-            const text = formatCount(count)
-            const countClass = screen ? SCREEN_LIST_COUNT_CLASS : SIDEBAR_LIST_COUNT_CLASS
             const className = cn(
               // The final board sets the sidebar label at 12.5px; the shared row class still says 13.
-              screen ? SCREEN_LIST_ROW_CLASS : cn(SIDEBAR_LIST_ROW_CLASS, 'text-[12.5px]'),
+              SIDEBAR_LIST_ROW_CLASS, 'text-[12.5px]',
               reason ? 'cursor-not-allowed opacity-60' : SIDEBAR_LIST_ROW_HOVER_CLASS,
               active && SIDEBAR_SELECTED_CLASS,
             )
             const content = (
               <>
-                <Icon aria-hidden="true" className={screen ? SCREEN_LIST_ICON_CLASS : SIDEBAR_LIST_ICON_CLASS} />
+                <Icon aria-hidden="true" className={SIDEBAR_LIST_ICON_CLASS} />
                 <span className="truncate">{label}</span>
-                {/* One rule for every row: a known count prints, zero included; an unknown one is a
-                    muted dash, never a blank that reads as zero next to a real 0. */}
-                {text ? (
-                  <span data-slot="gh-filter-count" title={countTitle(id, count)} className={countClass}>{text}</span>
-                ) : (
-                  <span data-slot="gh-filter-count-unknown" title={UNKNOWN_COUNT_TITLE} className={cn(countClass, 'opacity-60')}>
-                    <span aria-hidden="true">–</span>
-                    <span className="sr-only">count not known</span>
-                  </span>
-                )}
-                {screen ? <ChevronRightIcon aria-hidden="true" className={SCREEN_LIST_CHEVRON_CLASS} /> : null}
+                <FilterCountText id={id} model={model} className={SIDEBAR_LIST_COUNT_CLASS} />
               </>
             )
             if (reason) {
@@ -112,5 +110,54 @@ export function GithubFilterList({ model, variant, activeId, onNavigate, keep }:
         </nav>
       ))}
     </>
+  )
+}
+
+/** The phone strip's order: All open first, since it is the list `/github` opens on. */
+function allFirst(rows: readonly { id: GithubRowId; label: string }[], all: GithubRowId) {
+  return [...rows.filter((row) => row.id === all), ...rows.filter((row) => row.id !== all)]
+}
+const PILL_ROWS: Record<GithubListView, readonly { id: GithubRowId; label: string }[]> = {
+  issues: allFirst(ISSUE_ROWS, 'all'),
+  prs: allFirst(PR_ROWS, 'all-prs'),
+}
+
+/**
+ * The phone's filters for the open list (hearsay-tools/squawk#5169): the view's rows as 44px pills
+ * in one row that scrolls sideways, the open one lit. The list follows on the same screen, so
+ * `/github` opens on its issues rather than on a menu. A pill keeps the list's narrows.
+ */
+export function GithubFilterPills({ model, view, activeId, narrows }: {
+  model: Model
+  view: GithubListView
+  activeId: GithubRowId
+  narrows: string
+}) {
+  return (
+    <nav aria-label={view === 'issues' ? 'Issue filters' : 'Pull request filters'} data-slot="gh-filter-pills" className={SCREEN_PILL_STRIP_CLASS}>
+      {PILL_ROWS[view].map(({ id, label }) => {
+        const reason = disabledReason(id, model.blocked)
+        const content = (
+          <>
+            {label}
+            <FilterCountText id={id} model={model} className={SCREEN_PILL_COUNT_CLASS} />
+          </>
+        )
+        if (reason) {
+          return (
+            <span key={id} data-gh-filter={id} aria-disabled="true" title={reason} className={cn(SCREEN_PILL_CLASS, 'cursor-not-allowed opacity-60')}>
+              {content}
+              <span className="sr-only">{reason}</span>
+            </span>
+          )
+        }
+        const { filter } = filterForRow(id)
+        return (
+          <Link key={id} to={githubFilterPath(view, filter, undefined, '', narrows)} data-gh-filter={id} aria-current={activeId === id ? 'page' : undefined} className={SCREEN_PILL_CLASS}>
+            {content}
+          </Link>
+        )
+      })}
+    </nav>
   )
 }

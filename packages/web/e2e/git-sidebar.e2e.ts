@@ -14,8 +14,8 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 // fixture-server starts: 1
 
 /**
- * Issue 06 §3 (#622, Git slice) and issue 08 §C: the Git view's sidebar (desktop) and Git screen
- * (phone), in a real browser against its own fixture server. The checkout block and the sections
+ * Issue 06 §3 (#622, Git slice) and issue 08 §C: the Git view's sidebar (desktop) and the phone's
+ * checkout block and section pills (hearsay-tools/squawk#5169), in a real browser against its own fixture server. The checkout block and the sections
  * read `GET /repo`, `GET /repo/branches` and `GET /worktrees`, and act through `POST /repo/pull`,
  * `POST /repo/branch`, `PUT /config` and `POST /repo/branches/delete`.
  *
@@ -37,7 +37,7 @@ const DESKTOP = { width: 1440, height: 900 }
 const SIDEBAR = '[data-slot="git-sidebar"]'
 const CHECKOUT = '[data-slot="git-checkout"]'
 const SECTIONS = '[data-slot="git-sections"]'
-const SCREEN = '[data-slot="git-screen"]'
+const PHONE_TOP = '[data-slot="git-phone-sections"]'
 const HEADER = '[data-slot="repo-header"]'
 
 const A_WORKTREES = ['wt-done', 'wt-review']
@@ -168,7 +168,7 @@ const sectionsJs = (container: string) => `(() => {
   if (!box) return null;
   return [...box.querySelectorAll('a[data-git-section]')].map((row) => ({
     section: row.dataset.gitSection,
-    label: row.querySelector('span.truncate')?.textContent ?? null,
+    label: row.querySelector('[data-slot="git-section-label"]')?.textContent ?? null,
     count: row.querySelector('[data-slot="git-section-count"]')?.textContent ?? null,
     href: row.getAttribute('href'),
     current: row.getAttribute('aria-current'),
@@ -415,44 +415,59 @@ describe('Git → Not landed and the branch cleanup (issue 08 §C)', () => {
   }, 90_000)
 })
 
-describe('the phone Git screen (issue 06 §3)', () => {
-  it('opens the checkout block and the sections as 48px rows with chevrons; a section pushes its screen', () => {
+describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
+  it('opens on the checkout block, the section pills and Recently on main; a pill swaps the section in place', () => {
     for (const branch of ['cez/orphan1', 'cez/merged1']) {
       execFileSync('git', ['-C', root, 'branch', '-D', branch])
     }
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped('/git')}`)
-    const rows = browser.waitForValue<SectionRow[]>(sectionsJs(SCREEN), (value) => Array.isArray(value) && value[1]?.count !== null && value[2]?.count !== null)
-    expect(rows.map(({ section, label, count, href, height }) => ({ section, label, count, href, height }))).toEqual([
-      { section: 'main', label: 'Recently on main', count: '3 today', href: `${scoped('/git')}?view=repo`, height: 48 },
-      { section: 'not-landed', label: 'Not landed', count: '1', href: scoped('/git/not-landed'), height: 48 },
-      { section: 'cleanup', label: 'Cleanup', count: rows[2]!.count, href: scoped('/git/cleanup'), height: 48 },
-      { section: 'branches', label: 'All branches', count: '3', href: scoped('/git/branches'), height: 48 },
+    const rows = browser.waitForValue<SectionRow[]>(sectionsJs(PHONE_TOP), (value) => Array.isArray(value) && value[1]?.count !== null && value[2]?.count !== null)
+    expect(rows.map(({ section, label, count, href, current, height }) => ({ section, label, count, href, current, height }))).toEqual([
+      { section: 'main', label: 'Recently on main', count: '3 today', href: scoped('/git'), current: 'page', height: 44 },
+      { section: 'not-landed', label: 'Not landed', count: '1', href: scoped('/git/not-landed'), current: null, height: 44 },
+      { section: 'cleanup', label: 'Cleanup', count: rows[2]!.count, href: scoped('/git/cleanup'), current: null, height: 44 },
+      { section: 'branches', label: 'All branches', count: '3', href: scoped('/git/branches'), current: null, height: 44 },
     ])
-    expect(browser.count(`${SCREEN} ${CHECKOUT}[data-variant="screen"]`)).toBe(1)
-    expect(browser.count(`${SCREEN} [data-slot="git-uncommitted"]`)).toBe(1)
+    expect(browser.count(`${PHONE_TOP} ${CHECKOUT}[data-variant="screen"]`)).toBe(1)
+    expect(browser.count(`${PHONE_TOP} [data-slot="git-uncommitted"]`)).toBe(1)
     expect(browser.count('[data-slot="git-worktree-row"]')).toBe(0)
+    expect(browser.count('[data-slot="git-back"]')).toBe(0)
     expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(1)
-    expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= innerWidth`)).toBe(true)
+    expect(browser.text(`${HEADER} h1`)).toBe('Recently on main')
+    // Content first: the newest commit sits above the tab bar on the first screen, and the pills
+    // scroll inside their own row, never the page.
+    browser.waitForFunction(has('[data-slot="commit-row"]'))
+    expect(waitForSettledSample(browser, `(() => {
+      const row = document.querySelector('[data-slot="commit-row"]').getBoundingClientRect();
+      const bar = document.querySelector('[data-slot="mobile-tab-bar"]').getBoundingClientRect();
+      return row.bottom <= bar.top && document.documentElement.scrollWidth <= innerWidth;
+    })()`)).toBe(true)
     for (const theme of ['light', 'dark'] as const) {
       setTheme(theme)
       browser.screenshot(`${artifactsDir}/git-view-phone-${theme}.png`, { viewport: true })
     }
 
-    browser.click(`${SCREEN} a[data-git-section="cleanup"]`)
+    browser.click(`${PHONE_TOP} a[data-git-section="cleanup"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/git/cleanup'))).toBe(scoped('/git/cleanup'))
     browser.waitForFunction(has('[data-slot="worktrees-panel"]'))
-    expect(browser.count(SCREEN)).toBe(0)
-    // A section keeps the tab bar like every view's sub-page (hearsay-tools/squawk#4915); Back to Git leads home.
+    // A section keeps the pills, lit on itself, and the tab bar (hearsay-tools/squawk#4915).
+    expect(browser.waitForValue(`document.querySelector(${JSON.stringify(`${PHONE_TOP} a[aria-current="page"]`)})?.dataset.gitSection ?? null`, (value) => value === 'cleanup')).toBe('cleanup')
     expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(1)
-    browser.click('[data-slot="git-back"]')
-    expect(browser.waitForValue(locationJs, (value) => value === scoped('/git'))).toBe(scoped('/git'))
-    browser.waitForFunction(has(`${SCREEN} ${SECTIONS}`))
+    expect(browser.count('[data-slot="git-back"]')).toBe(0)
 
-    browser.click(`${SCREEN} a[data-git-section="main"]`)
-    expect(browser.waitForValue(locationJs, (value) => value === `${scoped('/git')}?view=repo`)).toBe(`${scoped('/git')}?view=repo`)
+    browser.click(`${PHONE_TOP} a[data-git-section="main"]`)
+    expect(browser.waitForValue(locationJs, (value) => value === scoped('/git'))).toBe(scoped('/git'))
     browser.waitForFunction(has('[data-slot="repo-commit-day"]'))
     expect(browser.text(`${HEADER} h1`)).toBe('Recently on main')
-    expect(browser.count(SCREEN)).toBe(0)
+
+    // The uncommitted files are a page of their own, with Back to Git.
+    browser.click(`${PHONE_TOP} [data-slot="git-uncommitted"]`)
+    expect(browser.waitForValue(locationJs, (value) => value === scoped('/git/changes'))).toBe(scoped('/git/changes'))
+    browser.waitForFunction(has('[data-slot="git-back"]'))
+    expect(browser.count(PHONE_TOP)).toBe(0)
+    browser.click('[data-slot="git-back"]')
+    expect(browser.waitForValue(locationJs, (value) => value === scoped('/git'))).toBe(scoped('/git'))
+    browser.waitForFunction(has(`${PHONE_TOP} ${SECTIONS}`))
   }, 90_000)
 })

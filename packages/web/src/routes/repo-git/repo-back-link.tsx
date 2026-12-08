@@ -1,7 +1,8 @@
 import { ArrowLeftIcon } from '@/components/design-icons'
 import { Link } from '@/lib/project-router'
 
-/** The phone's way back to the Git screen; present through every repository data gate.
+/** The phone's way back to `/git` from a page of its own (the uncommitted files, a commit);
+ *  present through every repository data gate.
  *  Own file: the loading surface is eager (routes.tsx), the repository view is a lazy chunk.
  *  It sits on the shell's own top padding: `-mt-3` takes back the 44px tap box's slack above the
  *  12px label, and no inline padding, so it lines up with the title (hearsay-tools/squawk#4915). */

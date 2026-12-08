@@ -5,6 +5,7 @@ import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
+import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { Navigate } from '@/lib/project-router'
 
 import { putUiState } from '@/api/client'
@@ -29,7 +30,7 @@ import { useAutomationsAvailable } from '@/lib/capabilities'
 
 import { IssueLinkedTasks } from './issue-linked-tasks'
 import { allLabels, labelDotStyle } from './github-filter'
-import { GithubFilterScreen } from './github-filter-screen'
+import { GithubFilterPills } from './github-filter-list'
 import { GithubLoading } from './github-loading'
 import { githubHeaderProps, GithubNothingSelected, GithubPageActions } from './github-masthead'
 import { GithubRow, type GithubDetailLinkState } from './github-row'
@@ -37,8 +38,9 @@ import { referenceColumnWidth, rowReferenceStatus } from './github-row-model'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
-  githubFilterPath, GITHUB_PAGE_SIZE, type GithubFilter,
+  githubFilterPath, GITHUB_PAGE_SIZE, rowIdOf, type GithubFilter,
 } from './github-sidebar-model'
+import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { HandToAgent } from './hand-to-agent'
 import { focusHandToAgentPrompt, HandoffHeaderAction } from './handoff-header-action'
@@ -120,7 +122,7 @@ export function GithubRoute({
   const saveGithubView = useSaveGithubView()
   const handToAgent = useHandToAgentState()
   const uiState = useUiState()
-  const entry = githubEntry({ index, isDesktop, listInUrl, n, rememberedView: uiState.data?.githubView })
+  const restorePrs = restoresPrs({ index, isDesktop, listInUrl, rememberedView: uiState.data?.githubView })
   // The one row whose summary is open, by URL; a list opens one row at a time, like Skills.
   const [expandedUrl, setExpandedUrl] = useState<string | null>(null)
   // The list state, each hook reading what the ones above it derived. Every one of them must sit
@@ -143,7 +145,7 @@ export function GithubRoute({
   // clicked resolves to "not among the open issues". `/github/prs` and `/github/prs/:n` never had
   // the bug precisely because they already shared one element type. Below the hooks, like every
   // other early return in this component.
-  if (entry.restorePrs) {
+  if (restorePrs) {
     return <Navigate to="/github/prs" replace />
   }
 
@@ -167,12 +169,6 @@ export function GithubRoute({
   openThreadRef.current = null
   const onRefresh = () => refresh.mutate(exact.exactTargetRef.current)
 
-  // On a phone the bare `/github` is the filter screen (#622): the sidebar's list as its own
-  // screen. Picking a row pushes the list with an explicit `?filter=`, which this skips.
-  if (entry.filterScreen && gh.available) {
-    return <GithubFilterScreen onRefresh={onRefresh} refreshing={refresh.isPending} />
-  }
-
   if (!gh.available) {
     return <GithubUnavailable reason={gh.reason} refreshing={refresh.isPending} onRetry={onRefresh} />
   }
@@ -192,7 +188,7 @@ export function GithubRoute({
     : null
   const openThread = selected ?? expanded
   openThreadRef.current = openThread ? { kind: openThread.kind, number: openThread.number } : null
-  const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, isDesktop, narrows)
+  const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, narrows)
   const rows: GithubRowContext = {
     view,
     filter: linkFilter,
@@ -212,8 +208,6 @@ export function GithubRoute({
     view,
     activeFilter,
     isDesktop,
-    listInUrl,
-    n,
     gh,
     actions: { automationsAvailable, refreshing: refresh.isPending, onRefresh },
   })
@@ -258,7 +252,8 @@ export function GithubRoute({
       header={header}
     >
       <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
-        <GithubTabs view={view} isDesktop={isDesktop} gh={gh} onSaveView={saveGithubView} />
+        <GithubTabs view={view} gh={gh} onSaveView={saveGithubView} />
+        {isDesktop ? null : <GithubPhoneFilters view={view} activeFilter={activeFilter} narrows={narrows} />}
         <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
       </header>
       <GithubListPane
@@ -274,20 +269,17 @@ export function GithubRoute({
   )
 }
 
-/** Which screen the bare `/github` entry shows. On a phone it is the filter screen (#622); on a
- *  desktop it restores the remembered sub-tab (#417). A `?filter=` (even `all`), a list narrow
- *  (hearsay-tools/squawk#4390) or a `:n` deep link renders exactly what the URL says instead. */
-function githubEntry({ index, isDesktop, listInUrl, n, rememberedView }: {
+/** Whether the bare `/github` hands off to the remembered Pull requests tab: desktop only (#417).
+ *  A phone opens it on the All open issues, with the filters as pills above them
+ *  (hearsay-tools/squawk#5169). A `?filter=` (even `all`) or a list narrow
+ *  (hearsay-tools/squawk#4390) renders exactly what the URL says instead. */
+function restoresPrs({ index, isDesktop, listInUrl, rememberedView }: {
   index: boolean
   isDesktop: boolean
   listInUrl: boolean
-  n: string | undefined
   rememberedView: UiState['githubView']
-}) {
-  return {
-    filterScreen: index && !isDesktop && !listInUrl && n === undefined,
-    restorePrs: index && isDesktop && !listInUrl && rememberedView === 'prs',
-  }
+}): boolean {
+  return index && isDesktop && !listInUrl && rememberedView === 'prs'
 }
 
 /** Persist the tab choice (#417), mirroring the appearance provider's read-then-write
@@ -345,11 +337,9 @@ function selectGithubItem({ number, fullList, filterRows, remoteDetail, exactDet
 
 /** Every link out of a list keeps its filter and narrows, so Back and the detail tabs return to
  *  the same list. */
-function githubListLinks(view: GithubView, rawFilterParam: string | null, activeFilter: GithubFilter, isDesktop: boolean, narrows: string) {
+function githubListLinks(view: GithubView, rawFilterParam: string | null, activeFilter: GithubFilter, narrows: string) {
   const linkFilter = rawFilterParam === null ? null : activeFilter
-  // On a phone an unfiltered issue detail must still go Back to a LIST: the bare `/github` there is
-  // the filter screen, so it names `all` explicitly.
-  const listPath = githubFilterPath(view, linkFilter ?? (view === 'issues' && !isDesktop ? 'all' : null), undefined, '', narrows)
+  const listPath = githubFilterPath(view, linkFilter, undefined, '', narrows)
   return { linkFilter, listPath }
 }
 
@@ -452,26 +442,30 @@ function GithubUnavailable({ reason, refreshing, onRetry }: {
   )
 }
 
-/** The Issues / Pull requests tabs with their open totals. Desktop only: a phone changes the list
- *  on the filter screen, which holds both groups, and its header names the list, so the tabs
- *  would be a second place for the same choice. */
-function GithubTabs({ view, isDesktop, gh, onSaveView }: {
+/** The Issues / Pull requests tabs with their open totals, at every width. On a phone each tab is
+ *  a 44px tap target. */
+function GithubTabs({ view, gh, onSaveView }: {
   view: GithubView
-  isDesktop: boolean
   gh: GithubData
   onSaveView: (next: GithubView) => void
 }) {
-  if (!isDesktop) return null
   return (
     <div data-slot="gh-tabs" className="flex min-h-tap flex-wrap items-center gap-3">
-      <TabLink to="/github" active={view === 'issues'} onClick={() => onSaveView('issues')}>
+      <TabLink to="/github" active={view === 'issues'} onClick={() => onSaveView('issues')} className="max-md:h-tap">
         Issues · {gh.issuesTotal ?? gh.issues.length}
       </TabLink>
-      <TabLink to="/github/prs" active={view === 'prs'} onClick={() => onSaveView('prs')}>
+      <TabLink to="/github/prs" active={view === 'prs'} onClick={() => onSaveView('prs')} className="max-md:h-tap">
         Pull requests · {gh.prsTotal ?? gh.prs.length}
       </TabLink>
     </div>
   )
+}
+
+/** The phone's filter pills for the open view (hearsay-tools/squawk#5169); the desktop sidebar
+ *  holds the same filters. */
+function GithubPhoneFilters({ view, activeFilter, narrows }: { view: GithubView; activeFilter: GithubFilter; narrows: string }) {
+  const model = useGithubFilterModel(queryScope())
+  return <GithubFilterPills model={model} view={view} activeId={rowIdOf(view, activeFilter)} narrows={narrows} />
 }
 
 /** The search box and the label narrow, on one line at every width: two controls cannot

@@ -16,8 +16,8 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 // fixture-server starts: 1
 
 /**
- * #622 (GitHub slice): the GitHub view's own sidebar (desktop) and filter index (phone), in a real
- * browser against its own fixture server.
+ * #622 (GitHub slice): the GitHub view's own sidebar (desktop) and filter pills above the list
+ * (phone, hearsay-tools/squawk#5169), in a real browser against its own fixture server.
  *
  * The fixture server is a dry-run Squawk whose project has a `github.com/example/sidebar-fixture`
  * remote and a hand-written `runs.json`; the GitHub payloads are served through Chrome's network
@@ -36,9 +36,8 @@ const PHONE = { width: 360, height: 640 }
 const DESKTOP = { width: 1440, height: 900 }
 
 const SIDEBAR = '[data-slot="github-sidebar"]'
-const SCREEN = '[data-slot="github-filter-screen"]'
+const PILLS = '[data-slot="gh-filter-pills"]'
 const TAB_BAR = '[data-slot="mobile-tab-bar"]'
-const BACK = '[data-slot="gh-back-filters"]'
 const COUNT = '[data-slot="gh-filter-count"]'
 const ROWS = '[data-slot="gh-rows"] [data-slot="gh-row"]'
 
@@ -170,9 +169,6 @@ function openRow(browser: AgentBrowser, number: number): void {
   browser.waitForFunction(`document.querySelector(${JSON.stringify(open)}) !== null`)
   clickInView(browser, open)
 }
-
-/** Rows actually on screen: the list may stay mounted under the phone's filter index. */
-const visibleRowsJs = `[...document.querySelectorAll('[data-slot="gh-row"]')].filter((row) => row.offsetParent !== null).length`
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 
@@ -504,64 +500,71 @@ describe('GitHub counts that cannot be known (#622)', () => {
   }, 90_000)
 })
 
-describe('GitHub phone filter index at 360x640 (#622)', () => {
-  const openIndex = () => {
+describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5169)', () => {
+  const ISSUE_PILLS = ['all', 'assigned', 'no-task', 'has-task']
+  const PR_PILLS = ['all-prs', 'review', 'mine', 'failing']
+  const ISSUE_COUNTS = { all: '6', assigned: '2', 'no-task': '4', 'has-task': '2' }
+  const PR_COUNTS = { 'all-prs': '5', review: '2', mine: '2', failing: `${SEARCH_MAX}+` }
+  const pillIdsJs = `[...document.querySelectorAll('${PILLS} [data-gh-filter]')].map((pill) => pill.getAttribute('data-gh-filter'))`
+  const openList = (path = '/github') => {
     browser.setViewport(PHONE.width, PHONE.height)
-    browser.goto(`${base}${scoped('/github')}`)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SCREEN)}) !== null`)
+    browser.goto(`${base}${scoped(path)}`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
   }
 
-  it('opens the filter index from the GitHub tab, even when another view is remembered', async () => {
+  it('opens on the All open issues from the GitHub tab, even when another view is remembered', async () => {
     await remember('prs')
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('${TAB_BAR} a[data-tab="/github"]') !== null`)
     browser.click(`${TAB_BAR} a[data-tab="/github"]`)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))} && document.querySelector(${JSON.stringify(SCREEN)}) !== null`)
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/github'))} && document.querySelector(${JSON.stringify(PILLS)}) !== null`)
     expect(browser.waitForValue(`location.search`, (value) => value === '')).toBe('')
     expect(browser.waitForValue(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() ?? false`, (value) => value === false)).toBe(false)
-    expect(browser.waitForValue(visibleRowsJs, (value) => value === 0)).toBe(0)
+    expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['all']))).toEqual(['all'])
     await remember('issues')
   }, 90_000)
 
-  it('lists all eight filters as touch targets with the same honest counts', () => {
+  it('draws the repo header, both tabs and the view\'s pills as touch targets with honest counts, the list on the first screen', () => {
     for (const theme of ['light', 'dark'] as const) {
-      openIndex()
+      openList()
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
-      expect(browser.waitForValue(`[...document.querySelectorAll('${SCREEN} [data-gh-filter]')].map((row) => row.getAttribute('data-gh-filter'))`, sameJson(ALL_FILTERS)))
-        .toEqual(ALL_FILTERS)
-      expect(browser.waitForValue(countsJs(SCREEN), sameJson(EXPECTED_COUNTS))).toEqual(EXPECTED_COUNTS)
-      const facts = waitForSettledSample<{ light: boolean; minHeight: number; overflow: boolean; sidebarHidden: boolean }>(browser, `(() => {
-        const rows = [...document.querySelectorAll('${SCREEN} [data-gh-filter]')];
-        if (rows.length === 0) return null;
+      expect(browser.waitForValue(pillIdsJs, sameJson(ISSUE_PILLS))).toEqual(ISSUE_PILLS)
+      expect(browser.waitForValue(countsJs(PILLS), sameJson(ISSUE_COUNTS))).toEqual(ISSUE_COUNTS)
+      const facts = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
+        const pills = [...document.querySelectorAll('${PILLS} [data-gh-filter]')];
+        const tabs = [...document.querySelectorAll('[data-slot="gh-tabs"] a')];
+        const row = document.querySelector(${JSON.stringify(ROWS)});
+        const bar = document.querySelector('${TAB_BAR}');
+        if (pills.length === 0 || tabs.length !== 2 || !row || !bar) return null;
+        const strip = document.querySelector('${PILLS}');
         return {
           light: document.documentElement.classList.contains('light'),
-          minHeight: Math.min(...rows.map((row) => row.getBoundingClientRect().height)),
+          repo: document.querySelector('[data-slot="gh-repo"]')?.textContent ?? null,
+          minHeight: Math.min(...[...pills, ...tabs].map((el) => el.getBoundingClientRect().height)),
+          oneRow: new Set(pills.map((pill) => Math.round(pill.getBoundingClientRect().top))).size === 1,
+          stripScrolls: getComputedStyle(strip).overflowX === 'auto',
+          rowAboveTabBar: row.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 1,
           overflow: document.documentElement.scrollWidth > innerWidth,
           sidebarHidden: !(document.querySelector('${SIDEBAR}')?.checkVisibility() ?? false),
         };
       })()`)
-      expect(facts).toMatchObject({ light: theme === 'light', overflow: false, sidebarHidden: true })
+      expect(facts).toMatchObject({ light: theme === 'light', repo: REPO, oneRow: true, stripScrolls: true, rowAboveTabBar: true, overflow: false, sidebarHidden: true })
       expect(facts.minHeight).toBeGreaterThanOrEqual(44)
-      browser.screenshot(`${artifactsDir}/github-filter-screen-${theme}.png`, { viewport: true })
+      browser.screenshot(`${artifactsDir}/github-filter-pills-${theme}.png`, { viewport: true })
     }
   }, 90_000)
 
-  it('pushes the filtered list and Back returns to the index; the choice survives a resize', () => {
-    openIndex()
-    browser.click(`${SCREEN} [data-gh-filter="no-task"]`)
+  it('a pill swaps the list in place; the choice survives a resize, and All open returns', () => {
+    openList()
+    browser.click(`${PILLS} [data-gh-filter="no-task"]`)
     const listUrl = `${scoped('/github')}?filter=no-task`
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
-    expect(browser.count(SCREEN)).toBe(0)
-    // The pushed list keeps the bottom tabs and adds an in-page Back that says where it goes.
-    const back = browser.waitForValue<string>(`(() => {
-      const el = document.querySelector('${BACK}');
-      return el ? (el.getAttribute('aria-label') ?? '') + ' ' + el.textContent : null;
-    })()`)
-    expect(back).toMatch(/filters/i)
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['no-task']))).toEqual(['no-task'])
     // The header names the list, and the toolbar is one line that fits the screen: search and
-    // Labels, with no tabs and no Clear button while nothing narrows the list.
+    // Labels, with no Clear button while nothing narrows the list.
     const header = waitForSettledSample<Record<string, unknown>>(browser, `(() => {
       const title = document.querySelector('[data-slot="gh-masthead"] h1');
       const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]');
@@ -582,27 +585,30 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
       };
     })()`)
     expect(header).toEqual({
-      title: 'Issues · No task yet', tabs: 0, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
+      title: 'Issues · No task yet', tabs: 1, oneLine: true, toolbarFits: true, clearShown: false, listInTopHalf: true, overflow: false,
     })
 
-    // A resize to desktop and back must not throw the phone back to the index (nor reset the filter).
+    // A resize to desktop and back keeps the filter.
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
     browser.setViewport(PHONE.width, PHONE.height)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
-    expect(browser.count(SCREEN)).toBe(0)
 
-    browser.click(BACK)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SCREEN)}) !== null`)
-    expect(browser.waitForValue(locationJs, (value) => value === scoped('/github'))).toBe(scoped('/github'))
-    expect(browser.waitForValue(visibleRowsJs, (value) => value === 0)).toBe(0)
+    browser.click(`${PILLS} [data-gh-filter="all"]`)
+    const allUrl = `${scoped('/github')}?filter=all`
+    expect(browser.waitForValue(locationJs, (value) => value === allUrl)).toBe(allUrl)
+    expect(browser.waitForValue(rowNumbersJs, sameJson(range(101, 106)))).toEqual(range(101, 106))
   }, 90_000)
 
-  it('pushes PR filters under /github/prs and keeps the filter through detail and Back', () => {
-    openIndex()
-    browser.click(`${SCREEN} [data-gh-filter="review"]`)
+  it('the Pull requests tab swaps the pills; a PR filter keeps through detail and Back', () => {
+    openList()
+    browser.click(`[data-slot="gh-tabs"] a[href="${scoped('/github/prs')}"]`)
+    expect(browser.waitForValue(locationJs, (value) => value === scoped('/github/prs'))).toBe(scoped('/github/prs'))
+    expect(browser.waitForValue(pillIdsJs, sameJson(PR_PILLS))).toEqual(PR_PILLS)
+    expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
+    browser.click(`${PILLS} [data-gh-filter="review"]`)
     const listUrl = `${scoped('/github/prs')}?filter=review`
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
@@ -619,38 +625,37 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
     browser.click('[data-slot="gh-back"]')
     expect(browser.waitForValue(locationJs, (value) => value === listUrl)).toBe(listUrl)
     expect(browser.waitForValue(rowNumbersJs, sameJson([203, 210]))).toEqual([203, 210])
+    expect(browser.waitForValue(currentJs(PILLS), sameJson(['review']))).toEqual(['review'])
   }, 90_000)
 
-  it('scrolls the last filter row clear of the New task button and the tab bar, and it stays clickable', () => {
-    openIndex()
-    expect(browser.waitForValue(countsJs(SCREEN), sameJson(EXPECTED_COUNTS))).toEqual(EXPECTED_COUNTS)
+  it('scrolls the last pill into its row, clear of the page edge, and it stays clickable', () => {
+    openList('/github/prs')
+    expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
     const facts = waitForSettledSample<Record<string, boolean>>(browser, `(() => {
-      const main = document.querySelector('[data-slot="main"]');
-      const row = document.querySelector('${SCREEN} [data-gh-filter="all-prs"]');
-      if (!main || !row) return null;
-      main.scrollTop = main.scrollHeight;
-      const rect = row.getBoundingClientRect();
-      const fab = document.querySelector('[data-slot="mobile-new-task"]')?.getBoundingClientRect();
-      const tabs = document.querySelector('${TAB_BAR}')?.getBoundingClientRect();
+      const strip = document.querySelector('${PILLS}');
+      const pill = strip?.querySelector('[data-gh-filter="failing"]');
+      if (!strip || !pill) return null;
+      strip.scrollLeft = strip.scrollWidth;
+      const rect = pill.getBoundingClientRect();
       const hits = [0.1, 0.5, 0.9].map((x) => document.elementFromPoint(rect.left + rect.width * x, rect.top + rect.height / 2));
       return {
-        inViewport: rect.top >= 0 && rect.bottom <= innerHeight,
-        aboveTabBar: !tabs || rect.bottom <= tabs.top + 1,
-        clearOfFab: !fab || rect.bottom <= fab.top + 1 || rect.top >= fab.bottom || rect.right <= fab.left || rect.left >= fab.right,
-        hitsRow: hits.every((hit) => hit !== null && row.contains(hit)),
+        inViewport: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight,
+        hitsPill: hits.every((hit) => hit !== null && pill.contains(hit)),
+        overflow: document.documentElement.scrollWidth > innerWidth,
       };
     })()`)
-    browser.screenshot(`${artifactsDir}/github-filter-screen-scrolled.png`, { viewport: true })
-    expect(facts).toEqual({ inViewport: true, aboveTabBar: true, clearOfFab: true, hitsRow: true })
-    browser.click(`${SCREEN} [data-gh-filter="all-prs"]`)
-    expect(browser.waitForValue(locationJs, (value) => String(value).startsWith(`${scoped('/github/prs')}`))).toContain('/github/prs')
+    browser.screenshot(`${artifactsDir}/github-filter-pills-scrolled.png`, { viewport: true })
+    expect(facts).toEqual({ inViewport: true, hitsPill: true, overflow: false })
+    browser.click(`${PILLS} [data-gh-filter="failing"]`)
+    const url = `${scoped('/github/prs')}?filter=failing`
+    expect(browser.waitForValue(locationJs, (value) => value === url)).toBe(url)
   }, 90_000)
 
   // Rule: Accessibility rules (focus).
-  it('is keyboard operable: Tab reaches a row with a visible focus ring and Enter opens its filter', () => {
-    openIndex()
-    expect(browser.waitForValue(countsJs(SCREEN), sameJson(EXPECTED_COUNTS))).toEqual(EXPECTED_COUNTS)
-    focusWithKeyboard(browser, `${SCREEN} [data-gh-filter="mine"]`)
+  it('is keyboard operable: Tab reaches a pill with a visible focus ring and Enter opens its filter', () => {
+    openList('/github/prs')
+    expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
+    focusWithKeyboard(browser, `${PILLS} [data-gh-filter="mine"]`)
     const ring = browser.waitForValue<Record<string, unknown>>(`(() => {
       const el = document.activeElement;
       if (!el || el.getAttribute('data-gh-filter') !== 'mine') return null;
@@ -668,6 +673,7 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${ISSUES.length}`)
+    expect(browser.count(PILLS)).toBe(0)
     focusWithKeyboard(browser, `${SIDEBAR} [data-gh-filter="has-task"]`)
     expect(waitForSettledSample(browser, `Boolean(document.activeElement?.matches(':focus-visible') && document.activeElement.getAttribute('data-gh-filter') === 'has-task')`)).toBe(true)
     browser.press('Enter')
@@ -677,15 +683,15 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
   }, 90_000)
 
   // Rule: Accessibility rules (reduced motion).
-  it('runs no animation or transition on the filter index under reduced motion', () => {
+  it('runs no animation or transition on the filter pills under reduced motion', () => {
     const calm = session('reduced', PHONE)
     route(calm)
     calm.setReducedMotion()
     calm.goto(`${base}${scoped('/github')}`)
-    calm.waitForFunction(`document.querySelector(${JSON.stringify(SCREEN)}) !== null`)
-    expect(calm.waitForValue(countsJs(SCREEN), sameJson(EXPECTED_COUNTS))).toEqual(EXPECTED_COUNTS)
+    calm.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
+    expect(calm.waitForValue(countsJs(PILLS), sameJson(ISSUE_COUNTS))).toEqual(ISSUE_COUNTS)
     const facts = calm.waitForValue<Record<string, unknown>>(`(() => {
-      const box = document.querySelector('${SCREEN}');
+      const box = document.querySelector('${PILLS}');
       if (!box) return null;
       const nodes = [box, ...box.querySelectorAll('*')];
       return {
@@ -697,10 +703,10 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
     expect(facts).toEqual({ reduced: true, animations: 0, transitions: [] })
   }, 90_000)
 
-  it('lays the one-column list out after a phone filter index is resized to desktop', () => {
-    openIndex()
+  it('lays the one-column list out, without the pills, after the phone list is resized to desktop', () => {
+    openList()
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null && document.querySelector(${JSON.stringify(SCREEN)}) === null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null && document.querySelector(${JSON.stringify(PILLS)}) === null`)
     const facts = waitForSettledSample<Record<string, boolean>>(browser, `(() => {
       const list = document.querySelector('[data-slot="gh-list"]');
       const header = document.querySelector('[data-slot="gh-header"]');
@@ -715,10 +721,10 @@ describe('GitHub phone filter index at 360x640 (#622)', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('[data-route="tasks"]') !== null`)
-    expect(browser.count(SCREEN)).toBe(0)
+    expect(browser.count(PILLS)).toBe(0)
     expect(browser.count(SIDEBAR)).toBe(0)
     browser.goto(`${base}/settings/global/appearance`)
     browser.waitForFunction(`document.querySelector('[data-route="settings-global-appearance"]') !== null`)
-    expect(browser.count(SCREEN)).toBe(0)
+    expect(browser.count(PILLS)).toBe(0)
   }, 90_000)
 })

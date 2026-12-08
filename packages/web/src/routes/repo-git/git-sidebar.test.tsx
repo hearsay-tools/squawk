@@ -15,7 +15,7 @@ import { RepoGitRoute } from './repo-git'
 import { RepoGitLoading } from './repo-git-loading'
 
 /**
- * The Git view's sidebar and phone screen (issue 06 §3, #622): the checkout block (branch menu,
+ * The Git view's sidebar and phone pill strip (issue 06 §3, #622): the checkout block (branch menu,
  * Pull, base-branch picker, the issue 08 freshness line, uncommitted warning) and the sections
  * Recently on main, Not landed, Cleanup and All branches. No task-worktree list.
  */
@@ -105,7 +105,7 @@ function renderRoute(entry: string) {
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/git" element={<RepoGitRoute section="main" index />} />
+          <Route path="/git" element={<RepoGitRoute section="main" />} />
           <Route path="/git/commits" element={<RepoGitRoute section="main" />} />
           <Route path="/git/commits/:sha" element={<RepoGitRoute section="main" />} />
           <Route path="/git/not-landed" element={<RepoGitRoute section="not-landed" />} />
@@ -124,7 +124,7 @@ const q = (selector: string) => document.querySelector<HTMLElement>(selector)
 const qa = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
 const sectionRows = (root = '[data-slot="git-sections"]') => qa(`${root} a[data-git-section]`).map((row) => ({
   section: row.dataset.gitSection,
-  text: row.querySelector('span.truncate')?.textContent,
+  text: row.querySelector('[data-slot="git-section-label"]')?.textContent,
   count: row.querySelector('[data-slot="git-section-count"]')?.textContent ?? null,
   href: row.getAttribute('href'),
   current: row.getAttribute('aria-current'),
@@ -539,46 +539,74 @@ describe('the checkout block', () => {
   })
 })
 
-describe('the phone Git screen', () => {
+describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
   beforeEach(() => setDesktop(false))
 
   it.each(['2026-10-03T00:01:00', '2026-10-03T12:00:00'])(
-    'bare /git is the checkout block and the sections at %s', async (now) => {
+    'bare /git is the checkout block, the section pills and Recently on main at %s', async (now) => {
       // Pin the local day, including just after midnight: five minutes ago can be yesterday.
       vi.spyOn(Date, 'now').mockReturnValue(new Date(now).getTime())
       stub({ 'GET /api/v1/repo': () => json({ ...REPO,
         log: [{ ...REPO.log[0]!, at: new Date(Date.now()).toISOString() }],
       }) })
       renderRoute('/git')
-      await waitFor(() => expect(q('[data-slot="git-screen"] [data-slot="git-checkout"]')).not.toBeNull())
-      // Repo, branches and worktrees settle independently; wait for all exact row states.
-      await waitFor(() => expect(sectionRows()).toEqual([
-        { section: 'main', text: 'Recently on main', count: '1 today', href: '/git?view=repo', current: null },
+      await waitFor(() => expect(q('[data-slot="git-phone-sections"] [data-slot="git-checkout"]')).not.toBeNull())
+      // Repo, branches and worktrees settle independently; wait for all exact pill states.
+      await waitFor(() => expect(sectionRows('[data-slot="git-phone-sections"] [data-slot="git-sections"]')).toEqual([
+        { section: 'main', text: 'Recently on main', count: '1 today', href: '/git', current: 'page' },
         { section: 'not-landed', text: 'Not landed', count: '3', href: '/git/not-landed', current: null },
         { section: 'cleanup', text: 'Cleanup', count: '4.2 GB', href: '/git/cleanup', current: null },
         { section: 'branches', text: 'All branches', count: '2', href: '/git/branches', current: null },
       ]))
-      expect(q('[data-slot="git-worktree-list"]')).toBeNull()
+      expect(q('[data-slot="git-sections"]')?.dataset.variant).toBe('pills')
+      // The commits are on the first screen, under the pills; the bare /git never links to itself.
+      expect(q('[data-slot="repo-commits"]')).not.toBeNull()
+      expect(q('[data-slot="repo-header"]')?.textContent).toContain('Recently on main')
+      expect(q('[data-slot="git-back"]')).toBeNull()
+      expect(q('[data-slot="git-refresh"]')).not.toBeNull()
     },
   )
 
-  it('a section pushes its screen, which leads back to Git', async () => {
+  it('every pill is a 44px tap target in one row that scrolls sideways', async () => {
     stub()
     renderRoute('/git')
-    await waitFor(() => expect(q('a[data-git-section="main"]')).not.toBeNull())
-    fireEvent.click(q('a[data-git-section="main"]')!)
-    await waitFor(() => expect(q('[data-slot="repo-commits"]')).not.toBeNull())
-    expect(screen.getByTestId('where').textContent).toBe('/git?view=repo')
-    expect(q('[data-slot="git-back"]')?.getAttribute('href')).toBe('/git')
-    expect(q('[data-slot="git-back"]')?.textContent).toBe('Back to Git')
+    await waitFor(() => expect(qa('[data-slot="git-sections"] a[data-git-section]')).toHaveLength(4))
+    expect(q('[data-slot="git-sections"]')!.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'overflow-x-auto']))
+    for (const pill of qa('[data-slot="git-sections"] a[data-git-section]')) {
+      expect(pill.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-h-tap', 'shrink-0']))
+    }
   })
 
-  it.each(['/git/commits', '/git/commits/abc1234', '/git/not-landed', '/git/cleanup', '/git/branches', '/git/changes'])('%s stays its section, never the screen', async (entry) => {
+  it.each([
+    ['/git/not-landed', 'not-landed'],
+    ['/git/cleanup', 'cleanup'],
+    ['/git/branches', 'branches'],
+    ['/git/commits', 'main'],
+  ])('%s keeps the pills, with its own section lit, and no Back to Git', async (entry, section) => {
+    stub()
+    renderRoute(entry)
+    await waitFor(() => expect(q('[data-slot="git-phone-sections"]')).not.toBeNull())
+    expect(qa('[data-slot="git-sections"] a[aria-current="page"]').map((pill) => pill.dataset.gitSection)).toEqual([section])
+    expect(q('[data-slot="git-back"]')).toBeNull()
+  })
+
+  it('a pill opens its section under the same pills', async () => {
+    stub()
+    renderRoute('/git')
+    await waitFor(() => expect(q('a[data-git-section="branches"]')).not.toBeNull())
+    fireEvent.click(q('a[data-git-section="branches"]')!)
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/git/branches'))
+    await waitFor(() => expect(q('a[data-git-section="branches"]')?.getAttribute('aria-current')).toBe('page'))
+    expect(q('a[data-git-section="main"]')?.getAttribute('aria-current')).toBeNull()
+  })
+
+  it.each(['/git/commits/abc1234', '/git/changes'])('%s is a page of its own, with Back to Git and no pills', async (entry) => {
     stub()
     renderRoute(entry)
     await waitFor(() => expect(q('[data-slot="repo-header"]')).not.toBeNull())
-    expect(q('[data-slot="git-screen"]')).toBeNull()
-    expect(q('[data-slot="git-back"]')).not.toBeNull()
+    expect(q('[data-slot="git-phone-sections"]')).toBeNull()
+    expect(q('[data-slot="git-back"]')?.getAttribute('href')).toBe('/git')
+    expect(q('[data-slot="git-back"]')?.textContent).toBe('Back to Git')
     // Back to Git opens the page on the shell's own top padding and lines up with the title: the
     // row takes back the tap box's slack and adds no padding of its own (hearsay-tools/squawk#4915).
     const row = q('[data-slot="git-back-row"]')!
@@ -588,19 +616,20 @@ describe('the phone Git screen', () => {
     expect(row.className).not.toMatch(/(^|\s)(p[xt]-|pt-|px-)/)
   })
 
-  it('desktop /git is Recently on main, ?view=repo or not, without the phone chrome', async () => {
+  it('desktop /git is Recently on main without the phone chrome', async () => {
     setDesktop(true)
     stub()
-    renderRoute('/git?view=repo')
+    renderRoute('/git')
     await waitFor(() => expect(q('[data-slot="repo-commits"]')).not.toBeNull())
-    expect(q('[data-slot="git-screen"]')).toBeNull()
+    expect(q('[data-slot="git-phone-sections"]')).toBeNull()
+    expect(q('[data-slot="git-refresh"]')).toBeNull()
   })
 
-  it('the screen degrades honestly outside a git repository and still offers the sections', async () => {
+  it('outside a git repository the bare /git says so, without a Back to Git to itself', async () => {
     stub({ 'GET /api/v1/repo': () => json({ info: null, status: [], log: [], branches: [], baseBranch: null, tracking: null }) })
     renderRoute('/git')
-    await waitFor(() => expect(q('[data-slot="git-screen-not-git"]')).not.toBeNull())
-    expect(sectionRows()).toHaveLength(4)
+    await waitFor(() => expect(screen.getByText('Not a git repository')).toBeTruthy())
+    expect(q('[data-slot="git-back"]')).toBeNull()
   })
 })
 
@@ -614,20 +643,20 @@ describe('the suspended lazy Git routes (routes.tsx fallbacks)', () => {
     )
   }
 
-  it.each(['/git/commits', '/git/commits/abc1234', '/git/not-landed', '/git/cleanup', '/git/branches', '/git/changes', '/git?view=repo'])('%s offers Back to Git while its chunk loads', (entry) => {
+  it.each(['/git/commits/abc1234', '/git/changes'])('%s offers Back to Git while its chunk loads', (entry) => {
     renderFallback(entry)
     expect(q('[data-slot="git-back"]')?.getAttribute('href')).toBe('/git')
   })
 
+  it.each(['/git', '/git/commits', '/git/not-landed', '/git/cleanup', '/git/branches'])('%s draws no Back to Git while it loads: its pills follow', (entry) => {
+    renderFallback(entry)
+    expect(q('[data-slot="git-back"]')).toBeNull()
+  })
+
   it('keeps the whole Back to Git tap box inside the flush loading surface (no pull-up margin)', () => {
-    renderFallback('/git/branches')
+    renderFallback('/git/changes')
     const row = q('[data-slot="git-back-row"]')!
     expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['px-4', 'pt-2']))
     expect(row.className).not.toContain('-mt-')
-  })
-
-  it('the bare /git index never links to itself', () => {
-    renderFallback('/git')
-    expect(q('[data-slot="git-back"]')).toBeNull()
   })
 })

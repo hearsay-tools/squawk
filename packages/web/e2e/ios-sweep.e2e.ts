@@ -143,20 +143,16 @@ describe('iOS sweep — every primary view at 390×844', () => {
   })
 
 
-  it('/git (Git screen)', () => {
-    // Bare /git is the Git screen below md (issue 06 §3): the checkout block and the sections.
-    sweep('git-screen', '/git', '[data-slot="git-screen"] [data-slot="git-sections"]')
-  })
-
-  it('/git?view=repo (Recently on main)', () => {
-    sweep('git', '/git?view=repo', '[data-slot="repo-header"]')
+  it('/git (Recently on main under the checkout block and section pills)', () => {
+    // Bare /git opens on its commits below md too (hearsay-tools/squawk#5169).
+    sweep('git', '/git', '[data-slot="git-phone-sections"] [data-slot="git-sections"]')
   })
 
   it('/github (forge-gated, like github.e2e.ts)', () => {
     // The shared env runs under CEZ_DRY_RUN=1, whose forge driver always reports available.
     expect(forgeAvailable).toBe(true)
-    // Bare /github is the filter index at phone width (#622); the sweep wants the list.
-    sweep('github', '/github?filter=all', '[data-slot="gh-header"]')
+    // Bare /github opens on the All open issues under the filter pills (hearsay-tools/squawk#5169).
+    sweep('github', '/github', '[data-slot="gh-header"] [data-slot="gh-filter-pills"]')
   })
 
   // Automations are opt-in (#801) and this shared environment runs without the flag, so a sweep

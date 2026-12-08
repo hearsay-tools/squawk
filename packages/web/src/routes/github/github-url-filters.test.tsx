@@ -97,12 +97,12 @@ describe('GitHub filters in the URL', () => {
     expect(currentUrl()).toBe('/github/prs')
   })
 
-  it('drops a search write still waiting when the user goes Back to filters', async () => {
+  it('drops a search write still waiting when the user goes to the bare list', async () => {
     stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse(DATA) })
     renderAt('/github?filter=all')
     await waitFor(() => expect(listed()).toHaveLength(2))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search issues' }), { target: { value: 'login' } })
-    fireEvent.click(document.querySelector<HTMLElement>('[data-slot="gh-back-filters"]')!)
+    fireEvent.click(screen.getByRole('link', { name: /Issues ·/ }))
     await waitFor(() => expect(currentUrl()).toBe('/github'))
     // Real time on purpose: the test proves the 250 ms search write never lands, so it lets that
     // pause pass in full.

@@ -20,7 +20,8 @@ import { cn } from '@/lib/utils'
 import { checkoutTracking, fetchedAgo, GIT_SECTION_PATH } from './git-sections'
 import { useGitCheckout } from './use-git-checkout'
 
-/** The board's two sizes of one card: the desktop sidebar's and the phone Git screen's. */
+/** The board's two sizes of one card: the desktop sidebar's, and the phone's above the Git
+ *  section pills, kept compact so the section's own list still starts on the first screen. */
 const SIZES = {
   sidebar: {
     card: 'gap-[8px] rounded-[8px] p-[10px]',
@@ -34,7 +35,7 @@ const SIZES = {
     dirty: 'gap-[6px] pt-[6px] text-xs [&>svg]:size-[12px]',
   },
   screen: {
-    card: 'gap-[10px] rounded-[10px] p-[12px]',
+    card: 'gap-[4px] rounded-[10px] px-[12px] py-[6px]',
     branchRow: 'gap-[8px]',
     branchIcon: 'size-[16px]',
     branch: 'text-[14px]',
@@ -42,7 +43,7 @@ const SIZES = {
     pull: 'h-[36px] gap-[6px] rounded-[8px] px-[14px] text-[13px] [&>svg]:size-[14px]',
     line: 'text-[12px]',
     lineChevron: 'size-[12px]',
-    dirty: 'h-[40px] gap-[8px] pt-[4px] text-[13px] [&>svg:first-child]:size-[14px] [&>svg:last-child]:size-[15px]',
+    dirty: 'min-h-tap gap-[8px] text-[13px] [&>svg:first-child]:size-[14px] [&>svg:last-child]:size-[15px]',
   },
 } as const
 

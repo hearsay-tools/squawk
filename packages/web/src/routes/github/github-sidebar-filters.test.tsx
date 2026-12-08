@@ -327,14 +327,14 @@ describe('filter list (#622)', () => {
     setDesktop(false)
     const sent = stub()
     renderAt('/github')
-    await waitFor(() => expect(document.querySelector('[data-slot="github-filter-screen"]')).not.toBeNull())
+    await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
     expect(sent.some((path) => path.includes('refresh=1'))).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Refresh from GitHub' }))
     await waitFor(() => expect(sent.some((path) => path.includes('/github?') && path.includes('refresh=1'))).toBe(true))
   })
 })
 
-describe('the phone filter screen and entry rules', () => {
+describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', () => {
   it('Clear filters removes the narrows and keeps the sidebar filter and unrelated query keys', async () => {
     stub()
     renderAt('/github?origin=direct&filter=assigned&q=issue')
@@ -344,20 +344,42 @@ describe('the phone filter screen and entry rules', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Clear filters' }).disabled).toBe(true)
   })
 
-  it('bare /github on a phone is the filter screen; a row pushes the list with a way back', async () => {
+  it('bare /github on a phone is the All open issues under the filter pills; a pill swaps the list in place', async () => {
     setDesktop(false)
     stub({ uiState: { githubView: 'prs' } })
     renderAt('/github')
-    const screenEl = await screen.findByRole('heading', { name: 'GitHub' })
-    expect(screenEl).not.toBeNull()
-    expect(document.querySelector('[data-slot="github-filter-screen"]')).not.toBeNull()
+    // The list is on the first screen: no redirect to the remembered tab, no menu to pass.
+    await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
     expect(where()).toBe('/github')
-    await waitFor(() => expect(document.querySelector('[data-gh-filter="assigned"] [data-slot="gh-filter-count"]')?.textContent).toBe('1'))
-    fireEvent.click(document.querySelector('[data-gh-filter="assigned"]')!)
+    const pills = () => [...document.querySelectorAll<HTMLElement>('[data-slot="gh-filter-pills"] [data-gh-filter]')]
+    expect(pills().map((pill) => pill.dataset.ghFilter)).toEqual(['all', 'assigned', 'no-task', 'has-task'])
+    expect(pills().filter((pill) => pill.getAttribute('aria-current') === 'page').map((pill) => pill.dataset.ghFilter)).toEqual(['all'])
+    for (const pill of pills()) expect(pill.className.split(/\s+/)).toEqual(expect.arrayContaining(['min-h-tap', 'shrink-0']))
+    expect(document.querySelector('[data-slot="gh-filter-pills"]')!.className.split(/\s+/)).toContain('overflow-x-auto')
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-filter-pills"] [data-gh-filter="assigned"] [data-slot="gh-filter-count"]')?.textContent).toBe('1'))
+    fireEvent.click(document.querySelector('[data-slot="gh-filter-pills"] [data-gh-filter="assigned"]')!)
     await waitFor(() => expect(numbers()).toEqual([1]))
     expect(where()).toBe('/github?filter=assigned')
-    fireEvent.click(screen.getByText('Back to filters'))
-    await waitFor(() => expect(document.querySelector('[data-slot="github-filter-screen"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="gh-filter-pills"] [data-gh-filter="assigned"]')?.getAttribute('aria-current')).toBe('page')
+    expect(screen.queryByText('Back to filters')).toBeNull()
+  })
+
+  it('the phone pull-request pills lead with All open and keep the list narrows', async () => {
+    setDesktop(false)
+    stub()
+    renderAt('/github/prs?q=fix')
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-filter-pills"]')).not.toBeNull())
+    const pills = [...document.querySelectorAll<HTMLElement>('[data-slot="gh-filter-pills"] [data-gh-filter]')]
+    expect(pills.map((pill) => pill.dataset.ghFilter)).toEqual(['all-prs', 'review', 'mine', 'failing'])
+    expect(document.querySelector('[data-slot="gh-filter-pills"] [data-gh-filter="mine"]')?.getAttribute('href')).toBe('/github/prs?filter=mine&q=fix')
+  })
+
+  it('desktop draws no filter pills: the sidebar holds the filters', async () => {
+    setDesktop(true)
+    stub()
+    renderAt('/github?filter=all')
+    await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
+    expect(document.querySelector('[data-slot="gh-filter-pills"]')).toBeNull()
   })
 
   it('the phone list header names the list and holds an icon Refresh; the search box and Labels share one line', async () => {
@@ -365,9 +387,11 @@ describe('the phone filter screen and entry rules', () => {
     stub()
     renderAt('/github?filter=no-task')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    // The header is the one place that says which list is open; the filter screen changes it.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues · No task yet')
-    expect(document.querySelector('[data-slot="gh-tabs"]')).toBeNull()
+    // Issues | Pull requests, then the view's filter pills, above the search line.
+    const header = document.querySelector('[data-slot="gh-header"]')!
+    expect([...header.children].map((child) => child.getAttribute('data-slot'))).toEqual(['gh-tabs', 'gh-filter-pills', 'gh-filter-toolbar'])
+    expect([...header.querySelectorAll('[data-slot="gh-tabs"] a')].every((tab) => tab.className.split(/\s+/).includes('max-md:h-tap'))).toBe(true)
     const refresh = screen.getByRole('button', { name: 'Refresh from GitHub' })
     expect(refresh.getAttribute('data-slot')).toBe('gh-refresh')
     expect(refresh.textContent).toBe('')
@@ -390,12 +414,12 @@ describe('the phone filter screen and entry rules', () => {
     await waitFor(() => expect(where()).toBe('/github/prs'))
   })
 
-  it('Back from an unfiltered issue on a phone returns to a list, not the filter screen', async () => {
+  it('Back from an unfiltered issue on a phone returns to the bare list', async () => {
     setDesktop(false)
     stub()
     renderAt('/github/issues/2')
     const back = await screen.findByText('Back to the list')
-    expect(back.closest('a')?.getAttribute('href')).toBe('/github?filter=all')
+    expect(back.closest('a')?.getAttribute('href')).toBe('/github')
   })
 
   it('bare /github/prs stays a list on a phone (deep links keep working)', async () => {

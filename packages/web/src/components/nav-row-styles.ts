@@ -69,15 +69,11 @@ export const SIDEBAR_LIST_ICON_CLASS = 'size-[15px] shrink-0 text-soft-foregroun
 export const SIDEBAR_LIST_COUNT_CLASS = 'ml-auto text-xs tabular-nums text-soft-foreground'
 
 /*
- * The same lists as their own phone screen (board "Mobile · same principles", GitHub screen):
- * 14px screen padding, a 22px bold title, 16px between groups, 12px group labels, and 48px rows
- * with an 18px icon, a 14px label, a 13px count and a 15px chevron.
+ * A view's sections as a phone pill strip (hearsay-tools/squawk#5169): one row above the open list
+ * that scrolls sideways, so the list itself keeps the first screen. Each pill is a 44px tap
+ * target; the open one (`aria-current="page"`) takes the sidebar's selected fill. The focus ring
+ * sits inside the pill, because the strip's scroll box clips anything outside it.
  */
-export const SCREEN_LIST_BODY_CLASS = 'flex min-h-full flex-col px-[14px] pt-[14px] pb-[calc(90px+env(safe-area-inset-bottom))]'
-export const SCREEN_LIST_TITLE_CLASS = 'px-[10px] text-[22px] leading-tight font-bold'
-export const SCREEN_LIST_GROUP_CLASS = 'mb-[16px] flex flex-col'
-export const SCREEN_LIST_GROUP_LABEL_CLASS = 'px-[10px] pt-[2px] pb-[4px] text-[12px] font-medium text-soft-foreground'
-export const SCREEN_LIST_ROW_CLASS = 'group flex h-[48px] items-center gap-[12px] rounded-[8px] px-[10px] text-[14px] text-foreground focus-visible:outline-2 focus-visible:outline-ring'
-export const SCREEN_LIST_ICON_CLASS = 'size-[18px] shrink-0 text-soft-foreground group-aria-[current=page]:text-foreground'
-export const SCREEN_LIST_COUNT_CLASS = 'ml-auto text-[13px] tabular-nums text-soft-foreground'
-export const SCREEN_LIST_CHEVRON_CLASS = 'size-[15px] shrink-0 text-soft-foreground'
+export const SCREEN_PILL_STRIP_CLASS = 'flex min-w-0 gap-[6px] overflow-x-auto [scrollbar-width:none]'
+export const SCREEN_PILL_CLASS = 'inline-flex min-h-tap shrink-0 items-center gap-[6px] rounded-full border border-border px-[12px] text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:border-transparent aria-[current=page]:bg-sidebar-row-selected aria-[current=page]:text-foreground'
+export const SCREEN_PILL_COUNT_CLASS = 'text-[12px] tabular-nums text-soft-foreground'

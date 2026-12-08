@@ -51,8 +51,8 @@ describe('Git page headings at the review viewports', () => {
       for (const theme of ['light', 'dark'] as const) {
         it(`${page.name} at ${viewport.width}x${viewport.height} in ${theme} keeps one visible title, context, and first-row access`, () => {
           browser.setViewport(viewport.width, viewport.height)
-          // Below md a bare /github is the filter index and a bare /git the Git screen (#622):
-          // the phone asks for the list / Recently on main itself.
+          // The phone asks for the list / Recently on main by an explicit URL; both open the
+          // same page as the bare path (hearsay-tools/squawk#5169).
           const phoneQuery = page.name === 'GitHub' ? '?filter=all' : '?view=repo'
           browser.goto(`${baseUrl}${scoped(viewport === PHONE ? `${page.path}${phoneQuery}` : page.path)}`)
           browser.waitForFunction(`document.querySelector(${JSON.stringify(page.content)}) !== null`)

@@ -11,7 +11,7 @@ import {
 } from './github-sidebar-model'
 
 /**
- * What the sidebar list and the phone's filter screen both read: the shared open list, the
+ * What the sidebar list and the phone's filter pills both read: the shared open list, the
  * project's runs (for the task join) and the two qualifier searches, reduced to counts.
  *
  * `scope` is the EXPLICIT cache/request scope — `'default'` for the boot project, the id

@@ -1,16 +1,16 @@
 import { BrushIcon, GitPullRequestArrowIcon } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 
-import { ChevronRightIcon, GitBranchIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
+import { GitBranchIcon, GitCommitHorizontalIcon } from '@/components/design-icons'
 import {
-  SCREEN_LIST_CHEVRON_CLASS, SCREEN_LIST_COUNT_CLASS, SCREEN_LIST_GROUP_CLASS, SCREEN_LIST_ICON_CLASS,
-  SCREEN_LIST_ROW_CLASS, SIDEBAR_LIST_COUNT_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS,
-  SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_LIST_UNLABELLED_GROUP_CLASS, SIDEBAR_SELECTED_CLASS,
+  SCREEN_PILL_CLASS, SCREEN_PILL_COUNT_CLASS, SCREEN_PILL_STRIP_CLASS, SIDEBAR_LIST_COUNT_CLASS,
+  SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS,
+  SIDEBAR_LIST_UNLABELLED_GROUP_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
-import { GIT_PHONE_MAIN_PATH, GIT_SECTION_PATH, type GitSection } from './git-sections'
+import { GIT_SECTION_PATH, type GitSection } from './git-sections'
 
 export type GitListSection = Exclude<GitSection, 'changes'>
 
@@ -37,44 +37,42 @@ export function gitSectionLabel(section: GitSection, branch: string | null): str
 const ORDER: readonly GitListSection[] = ['main', 'not-landed', 'cleanup', 'branches']
 
 /**
- * The Git sections (issue 06 §3), shared by the desktop sidebar (`variant="sidebar"`, 32px rows,
- * the open section lit) and the phone Git screen (`variant="screen"`, 48px rows with chevrons).
+ * The Git sections (issue 06 §3), shared by the desktop sidebar (`variant="sidebar"`, 32px rows)
+ * and the phone's pill strip above the open section (`variant="pills"`, hearsay-tools/squawk#5169:
+ * 44px pills in one row that scrolls sideways). The open section is lit in both.
  * A null count draws nothing: unknown is never shown as zero.
  */
 export function GitSectionList({ branch, counts, variant, active, onNavigate }: {
   branch: string | null
   counts: Record<GitListSection, string | null>
-  variant: 'sidebar' | 'screen'
+  variant: 'sidebar' | 'pills'
   active?: GitSection | null
   onNavigate?: (() => void) | undefined
 }) {
-  const screen = variant === 'screen'
+  const pills = variant === 'pills'
   return (
-    <nav aria-label="Git sections" data-slot="git-sections" className={screen ? SCREEN_LIST_GROUP_CLASS : SIDEBAR_LIST_UNLABELLED_GROUP_CLASS}>
+    <nav aria-label="Git sections" data-slot="git-sections" data-variant={variant} className={pills ? SCREEN_PILL_STRIP_CLASS : SIDEBAR_LIST_UNLABELLED_GROUP_CLASS}>
       {ORDER.map((section) => {
         const Icon = ICONS[section]
-        const current = !screen && active === section
+        const current = active === section
         const count = counts[section]
         return (
           <Link
             key={section}
-            to={screen && section === 'main' ? GIT_PHONE_MAIN_PATH : GIT_SECTION_PATH[section]}
+            to={GIT_SECTION_PATH[section]}
             data-git-section={section}
             aria-current={current ? 'page' : undefined}
             onClick={onNavigate}
-            className={cn(
+            className={pills ? SCREEN_PILL_CLASS : cn(
               // The final board sets the sidebar label at 12.5px; the shared row class still says 13.
-              screen ? SCREEN_LIST_ROW_CLASS : cn(SIDEBAR_LIST_ROW_CLASS, 'text-[12.5px]'),
-              SIDEBAR_LIST_ROW_HOVER_CLASS,
-              current && SIDEBAR_SELECTED_CLASS,
+              SIDEBAR_LIST_ROW_CLASS, 'text-[12.5px]', SIDEBAR_LIST_ROW_HOVER_CLASS, current && SIDEBAR_SELECTED_CLASS,
             )}
           >
-            <Icon aria-hidden="true" className={screen ? SCREEN_LIST_ICON_CLASS : SIDEBAR_LIST_ICON_CLASS} />
-            <span className="min-w-0 flex-1 truncate">{gitSectionLabel(section, branch)}</span>
+            {pills ? null : <Icon aria-hidden="true" className={SIDEBAR_LIST_ICON_CLASS} />}
+            <span data-slot="git-section-label" className={pills ? undefined : 'min-w-0 flex-1 truncate'}>{gitSectionLabel(section, branch)}</span>
             {count ? (
-              <span data-slot="git-section-count" className={screen ? SCREEN_LIST_COUNT_CLASS : SIDEBAR_LIST_COUNT_CLASS}>{count}</span>
+              <span data-slot="git-section-count" className={pills ? SCREEN_PILL_COUNT_CLASS : SIDEBAR_LIST_COUNT_CLASS}>{count}</span>
             ) : null}
-            {screen ? <ChevronRightIcon aria-hidden="true" className={SCREEN_LIST_CHEVRON_CLASS} /> : null}
           </Link>
         )
       })}

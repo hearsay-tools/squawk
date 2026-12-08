@@ -18,10 +18,9 @@ let rememberGithubView: GitHubFixture['rememberGithubView']
 let waitForGitHubSurface: GitHubFixture['waitForGitHubSurface']
 let openGitHub: GitHubFixture['openGitHub']
 let clickGitHubTab: GitHubFixture['clickGitHubTab']
-let openGitHubFilter: GitHubFixture['openGitHubFilter']
 
 beforeAll(async () => {
-  ({ browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab, openGitHubFilter } = await createGitHubFixture(sessionId))
+  ({ browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab } = await createGitHubFixture(sessionId))
 })
 
 beforeEach(async () => {
@@ -184,13 +183,11 @@ describe('the GitHub tab against the live dry-run server', () => {
         };
         document.querySelector('a[href="${scoped('/github')}"]').click();
       })()`)
-      const phone = viewport === REVIEW_PHONE
-      // A phone lands on the filter index (#622) and has no tabs: each list opens from its row there.
-      if (!phone) waitForGitHubSurface(scoped('/github'))
+      // A phone lands on the list too, with the same tabs (hearsay-tools/squawk#5169).
+      waitForGitHubSurface(scoped('/github'))
 
       for (const view of ['issues', 'prs'] as const) {
-        if (phone) openGitHubFilter(view === 'issues' ? 'all' : 'all-prs')
-        else clickGitHubTab(view === 'issues' ? '/github' : '/github/prs')
+        clickGitHubTab(view === 'issues' ? '/github' : '/github/prs')
         browser.waitForFunction(
           `document.querySelector('[data-slot="gh-row"]')?.getAttribute('data-kind') === ${JSON.stringify(view === 'issues' ? 'issue' : 'pr')}
              && document.querySelector('[data-slot="gh-row"]').textContent.includes(${JSON.stringify(longTitle)})`,

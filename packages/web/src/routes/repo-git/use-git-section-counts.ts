@@ -17,12 +17,12 @@ import { commitsToday } from './git-sections'
  * answers. On the phone only, as the board draws it, Recently on main counts the commits that
  * landed today. `scope` is explicit (the sidebar sits above the `ProjectScopeProvider`).
  */
-export function useGitSectionCounts(scope: string, repo: RepoResponse | null, variant: 'sidebar' | 'screen'): Record<GitListSection, string | null> {
+export function useGitSectionCounts(scope: string, repo: RepoResponse | null, variant: 'sidebar' | 'pills'): Record<GitListSection, string | null> {
   const worktrees = useProjectWorktrees(scope)
   const branches = useProjectRepoBranchCounts(scope)
   const totalBytes = worktrees.data?.totalBytes ?? null
   const counts = branches.data?.counts ?? null
-  const today = repo && variant === 'screen' ? commitsToday(repo.log) : 0
+  const today = repo && variant === 'pills' ? commitsToday(repo.log) : 0
   return {
     main: today > 0 ? `${today} today` : null,
     // A known zero draws no count, like an empty list; null is unknown and draws nothing either.

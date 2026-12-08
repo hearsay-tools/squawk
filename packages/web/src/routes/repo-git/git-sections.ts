@@ -22,11 +22,7 @@ export function gitSectionOf(pathname: string): GitSection | null {
   return /^\/git(?:\/commits(?:\/[^/]+)?)?\/?$/.test(flat) ? 'main' : null
 }
 
-/**
- * Where each section lives. On a phone the bare `/git` is the Git screen (checkout block and the
- * section rows), so the phone reaches Recently on main as `/git?view=repo` (`GIT_PHONE_MAIN_PATH`);
- * desktop treats both spellings the same.
- */
+/** Where each section lives, at every width. */
 export const GIT_SECTION_PATH: Record<GitSection, string> = {
   main: '/git',
   'not-landed': '/git/not-landed',
@@ -34,8 +30,6 @@ export const GIT_SECTION_PATH: Record<GitSection, string> = {
   branches: '/git/branches',
   changes: '/git/changes',
 }
-
-export const GIT_PHONE_MAIN_PATH = '/git?view=repo'
 
 const GIT_AGE_SECONDS: Record<string, number> = {
   second: 1, minute: 60, hour: 3600, day: 86_400, week: 7 * 86_400, month: 30 * 86_400, year: 365 * 86_400,

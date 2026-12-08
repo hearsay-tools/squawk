@@ -70,7 +70,7 @@ export function githubListNarrows(params: URLSearchParams): string {
 }
 
 /** The list (or, with `number`, detail) path. A filter is always written explicitly so a bare
- *  `/github` keeps its own meaning (remembered tab on desktop, the filter screen on a phone).
+ *  `/github` keeps its own meaning (the remembered tab on desktop).
  *  `narrows` (from `githubListNarrows`) follows it, so the link opens the same narrowed list. */
 export function githubFilterPath(view: GithubListView, filter: GithubFilter | null, number?: number, tail = '', narrows = ''): string {
   const base = view === 'issues' ? '/github' : '/github/prs'

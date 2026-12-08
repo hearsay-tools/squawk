@@ -1,7 +1,7 @@
 import type { GithubData } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { RelativeTime } from '@/components/data-primitives'
-import { ArrowLeftIcon, CircleDotIcon, GitPullRequestIcon, RefreshCwIcon } from '@/components/design-icons'
+import { CircleDotIcon, GitPullRequestIcon, RefreshCwIcon } from '@/components/design-icons'
 import { PageShellActionButton, type PageShellHeaderProps } from '@/components/page-shell'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -12,26 +12,22 @@ type GithubPageActionsProps = {
   automationsAvailable: boolean
   refreshing: boolean
   onRefresh: () => void
-  /** The phone header: Refresh alone, as an icon beside the title, like the filter screen. */
+  /** The phone header: Refresh alone, as an icon beside the title. */
   compact?: boolean
 }
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
-export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n, gh, actions }: {
+export function githubHeaderProps({ view, activeFilter, isDesktop, gh, actions }: {
   view: GithubView
   activeFilter: GithubFilter
   isDesktop: boolean
-  /** The URL names a list (`?filter=` or a narrow), not the bare entry. */
-  listInUrl: boolean
-  n: string | undefined
   gh: GithubData
   actions: GithubPageActionsProps
 }): PageShellHeaderProps {
   return {
     headerSlot: 'gh-masthead',
-    // The list names itself at every width: on a phone the header is the only place that says
-    // which of the filter screen's rows is open.
+    // The list names itself at every width.
     title: view === 'issues' ? 'Issues' : 'Pull requests',
     scope: ACTIVE_FILTER_LABEL[activeFilter],
     scopeSlot: 'gh-title-qualifier',
@@ -44,14 +40,6 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, listInUrl, n,
       </span>
     ) : undefined,
     secondaryActions: <GithubPageActions {...actions} compact={!isDesktop} />,
-    headerExtra: listInUrl && n === undefined ? (
-      <div data-slot="gh-filter-context" className="mt-1 flex min-w-0 items-center md:hidden">
-        <Link to="/github" data-slot="gh-back-filters" className="inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground">
-          <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
-          Back to filters
-        </Link>
-      </div>
-    ) : undefined,
   }
 }
 
