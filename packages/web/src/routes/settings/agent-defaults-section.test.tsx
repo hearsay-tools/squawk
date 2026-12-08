@@ -17,6 +17,7 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { chooseOption, openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
+import { findRunnerRadio, openRunnerPicker, runnerRadio, runnerRow, runnerRows } from '@/test/settings-agent-picker.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
 import { hasUnsentInput } from '@/lib/version-reload'
@@ -298,6 +299,26 @@ describe('the agent defaults form', () => {
     expect(providers.closest('details')).not.toBeNull()
   })
 
+  it('draws Default runner as a dropdown: caret at the right edge, no fold chevron (hearsay-tools/squawk#5109)', async () => {
+    serve({ config: { defaultRunner: 'codex' } })
+    renderAt('/settings/agent-defaults')
+
+    const trigger = await waitFor(() => {
+      const el = document.querySelector<HTMLButtonElement>('[data-slot="settings-agent-picker-trigger"]')
+      expect(el?.textContent).toBe('Codex')
+      return el!
+    })
+    expect(trigger.tagName).toBe('BUTTON')
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(trigger.querySelector('[data-slot="disclosure-chevron"]')).toBeNull()
+    expect(trigger.lastElementChild?.getAttribute('data-slot')).toBe('settings-agent-picker-caret')
+    expect(document.querySelector('[data-slot="agents-runner"]')).toBeNull()
+
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(runnerRadio('Codex').getAttribute('aria-checked')).toBe('true')
+  })
+
   it('keeps a saved disconnected runner selected while disabling its runner and model controls', async () => {
     serve({
       config: { defaultRunner: 'codex', defaultModels: { codex: 'gpt-5-codex' } },
@@ -311,14 +332,14 @@ describe('the agent defaults form', () => {
     })
     renderAt('/settings/agent-defaults')
 
-    const codex = await screen.findByRole('radio', { name: 'Codex' })
+    const codex = await findRunnerRadio('Codex')
     expect(codex.getAttribute('aria-checked')).toBe('true')
     expect((codex as HTMLButtonElement).disabled).toBe(true)
     const model = screen.getByLabelText<HTMLButtonElement>('Default model for codex')
     expect(selectedValue(model)).toBe('gpt-5-codex')
     expect(model.disabled).toBe(true)
 
-    expect((screen.getByRole('radio', { name: 'Claude Code' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(runnerRadio('Claude Code').disabled).toBe(false)
     expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(false)
   })
 
@@ -427,7 +448,7 @@ describe('the agent defaults form', () => {
     })
     renderAt('/settings/agent-defaults')
 
-    const codex = await screen.findByRole('radio', { name: 'Codex' })
+    const codex = await findRunnerRadio('Codex')
     expect(codex.getAttribute('aria-checked')).toBe('true')
     expect((codex as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByLabelText<HTMLButtonElement>('Default model for codex').disabled).toBe(true)
@@ -438,7 +459,7 @@ describe('the agent defaults form', () => {
     serve({ providerStatusPending: true })
     renderAt('/settings/agent-defaults')
 
-    const claude = await screen.findByRole('radio', { name: 'Claude Code' })
+    const claude = await findRunnerRadio('Claude Code')
     expect((claude as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(true)
     expect((screen.getByLabelText<HTMLTextAreaElement>('System prompt')).disabled).toBe(false)
@@ -461,7 +482,7 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
 
     expect(await screen.findByText('Provider status could not be loaded')).toBeTruthy()
-    expect((screen.getByRole('radio', { name: 'Claude Code' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(runnerRadio('Claude Code').disabled).toBe(true)
     expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(true)
     expect(screen.getByLabelText<HTMLTextAreaElement>('System prompt').disabled).toBe(false)
     expect(screen.getByLabelText<HTMLButtonElement>('Review changes before finishing').disabled).toBe(false)
@@ -475,7 +496,7 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
 
     expect(await screen.findByText('Provider status could not be loaded')).toBeTruthy()
-    expect((screen.getByRole('radio', { name: 'Claude Code' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(runnerRadio('Claude Code').disabled).toBe(true)
     expect(screen.getByLabelText<HTMLButtonElement>('Default model for claude').disabled).toBe(true)
     expect(screen.getByLabelText<HTMLTextAreaElement>('System prompt').disabled).toBe(false)
     expect(screen.queryByText(secret)).toBeNull()
@@ -485,7 +506,7 @@ describe('the agent defaults form', () => {
     serve({ providerStatusAfterFirstError: 'refresh probe failed' })
     const client = renderAt('/settings/agent-defaults')
 
-    const claude = await screen.findByRole('radio', { name: 'Claude Code' })
+    const claude = await findRunnerRadio('Claude Code')
     expect((claude as HTMLButtonElement).disabled).toBe(false)
     await act(() => client.refetchQueries({ queryKey: workspaceQueryKeys.providerStatus }))
 
@@ -506,8 +527,8 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
 
     await waitFor(() => expect(form()).not.toBeNull())
-    expect(screen.getByRole('radio', { name: 'Codex' }).getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByRole('radio', { name: 'Claude Code' }).getAttribute('aria-checked')).toBe('false')
+    expect(runnerRadio('Codex').getAttribute('aria-checked')).toBe('true')
+    expect(runnerRadio('Claude Code').getAttribute('aria-checked')).toBe('false')
     expect(selectedValue(screen.getByLabelText('Default model for claude'))).toBe('opus')
     expect(selectedValue(screen.getByLabelText('Default model for codex'))).toBe('')
     expect(screen.getByLabelText<HTMLTextAreaElement>('System prompt').value).toBe('Be brief.')
@@ -548,11 +569,11 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
+    fireEvent.click(runnerRadio('Codex'))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ defaultRunner: 'codex' })
     await waitFor(() =>
-      expect(screen.getByRole('radio', { name: 'Codex' }).getAttribute('aria-checked')).toBe('true'),
+      expect(runnerRadio('Codex').getAttribute('aria-checked')).toBe('true'),
     )
   })
 
@@ -625,7 +646,7 @@ describe('the agent defaults form', () => {
     expect(claudeModel.textContent).toContain('native-sonnet')
     expect(screen.queryByRole('combobox', { name: 'Default model for claude' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
+    fireEvent.click(runnerRadio('Codex'))
     await waitFor(() => expect(puts()).toHaveLength(1))
     expect(puts()[0]?.body).toEqual({ defaultRunner: 'codex' })
     expect(screen.getByLabelText('Default model for codex').textContent).toContain('gpt-5.6-codex')
@@ -765,14 +786,14 @@ describe('the agent defaults form', () => {
     renderAt('/settings/agent-defaults')
     await waitFor(() => expect(form()).not.toBeNull())
 
-    fireEvent.click(screen.getByRole('radio', { name: 'OpenCode' }))
+    fireEvent.click(runnerRadio('OpenCode'))
     await waitFor(() =>
       expect(document.querySelector('[data-slot="toast"]')?.textContent).toContain(
         'config.json is locked by another cockpit',
       ),
     )
     // The control did not lie: the runner stayed where the server left it.
-    expect(screen.getByRole('radio', { name: 'Claude Code' }).getAttribute('aria-checked')).toBe('true')
+    expect(runnerRadio('Claude Code').getAttribute('aria-checked')).toBe('true')
   })
 
   /**
@@ -782,11 +803,8 @@ describe('the agent defaults form', () => {
    * exactly the control they saw before.
    */
   describe('the default agent carries the account', () => {
-    const rows = () => [...document.querySelectorAll('[data-slot="agents-runner"] [role="radio"]')]
-    const rowFor = (runner: string, account = '') =>
-      document.querySelector<HTMLButtonElement>(
-        `[data-slot="agents-runner"] [data-value="${runner}"][data-account="${account}"]`,
-      )
+    const rows = runnerRows
+    const rowFor = (runner: string, account = '') => runnerRow(`[data-value="${runner}"][data-account="${account}"]`)
     const selections = () =>
       requests.filter((r) => r.url === '/api/v1/workspace/agent-profiles/selection')
 
@@ -849,7 +867,7 @@ describe('the agent defaults form', () => {
         profileId: 'klaudiusz',
       })
       // An account-only change still shows the field's quiet Saved cue once it lands.
-      await waitFor(() => expect(rowFor('claude', 'klaudiusz')!.closest('.settings-field')?.querySelector('[data-slot="settings-saved-cue"]')?.textContent).toBe('Saved'))
+      await waitFor(() => expect(document.querySelector('[data-slot="settings-agent-picker-trigger"]')!.closest('.settings-field')?.querySelector('[data-slot="settings-saved-cue"]')?.textContent).toBe('Saved'))
       // claude was ALREADY the default runner, so nothing needed saying to the repo config…
       expect(puts()).toHaveLength(0)
       // …nor to the project registry, whose schema a downgraded Squawk would rewrite.
@@ -901,8 +919,11 @@ describe('the agent defaults form', () => {
       })
       renderAt('/settings/agent-defaults')
 
-      await waitFor(() =>
-        expect(document.querySelector('[data-slot="agents-account-missing"][data-runner="claude"]')).not.toBeNull())
+      // The warning sits beside its row in the open dropdown.
+      await waitFor(() => {
+        openRunnerPicker()
+        expect(document.querySelector('[data-slot="agents-account-missing"][data-runner="claude"]')).not.toBeNull()
+      })
     })
 
     it('uses projectSelections and omits host paths in hosted read-only mode', async () => {
