@@ -74,6 +74,7 @@ const COMMIT: RepoCommitPayload = {
   subject: 'feat: add the thing',
   author: 'Ada',
   when: '2 hours ago',
+  at: '2026-09-30T10:00:00',
   files: [CHANGES.files[0]!],
   stat: { adds: 2, dels: 0, files: 1 },
 }
@@ -418,6 +419,39 @@ describe('the Git view Recently on main section', () => {
     expect(document.querySelector('[data-slot="commit-row"][data-sha="abc1234"]')?.getAttribute('aria-current')).toBeNull()
     expect(document.querySelector('[data-slot="commit-back"]')).toBeNull()
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Recently on main')
+  })
+
+  it('shows one age and one short sha for the selected commit in the list and its header (hearsay-tools/squawk#5109)', async () => {
+    // git's `%cr` rounds 4.6 days up to "5 days ago"; the committer date says 4d. Both places read the date.
+    const sha = `f0e7142c${'0'.repeat(32)}`
+    const at = new Date(Date.now() - 4.6 * 86_400_000).toISOString()
+    const entry = { hash: sha, subject: 'chore: add project skills', author: 'Cezarion', when: '5 days ago', at }
+    stubFetch({
+      'GET /api/v1/repo': () => jsonResponse({ ...REPO, log: [entry] }),
+      [`GET /api/v1/repo/commit/${sha}?structured=1`]: () => jsonResponse({ ...COMMIT, sha, subject: entry.subject, author: entry.author, when: entry.when, at }),
+    })
+    renderAt('/git/commits')
+    await waitFor(() => expect(document.querySelector('[data-slot="repo-commit-preview"] [data-slot="commit-age"]')).not.toBeNull())
+
+    const row = document.querySelector('[data-slot="commit-row-meta"]')!
+    const header = document.querySelector('[data-slot="repo-commit-preview"] [data-slot="commit-meta"]')!
+    const rowAge = [...row.querySelectorAll('span[title]')].at(-1)?.textContent
+    expect(rowAge).toBe('4d')
+    expect(header.querySelector('[data-slot="commit-age"]')?.textContent).toBe(rowAge)
+    expect(row.querySelector('[data-slot="commit-sha"]')?.textContent).toBe('f0e7142c')
+    expect(header.querySelector(`[title="${sha}"]`)?.textContent).toBe('f0e7142c')
+  })
+
+  it('marks the row of an abbreviated-sha link now that the log sends full hashes (hearsay-tools/squawk#5109)', async () => {
+    const sha = `f0e7142c${'0'.repeat(32)}`
+    const entry = { hash: sha, subject: 'chore: add project skills', author: 'Cezarion', when: '5 days ago', at: '2026-09-30T10:00:00' }
+    stubFetch({
+      'GET /api/v1/repo': () => jsonResponse({ ...REPO, log: [entry, { ...entry, hash: `5e14eda5${'1'.repeat(32)}`, subject: 'feat: other' }] }),
+      'GET /api/v1/repo/commit/f0e7142?structured=1': () => jsonResponse({ ...COMMIT, sha, subject: entry.subject }),
+    })
+    renderAt('/git/commits/f0e7142')
+    await waitFor(() => expect(document.querySelector(`[data-slot="commit-row"][data-sha="${sha}"]`)?.getAttribute('aria-current')).toBe('true'))
+    expect(document.querySelectorAll('[data-slot="commit-row"][aria-current="true"]')).toHaveLength(1)
   })
 
   it('on desktop a deep link renders that commit’s structured diff beside the list', async () => {

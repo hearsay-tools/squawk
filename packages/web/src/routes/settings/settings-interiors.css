@@ -123,11 +123,12 @@
   .settings-route [data-slot=project-general] > section { padding: 16px; }
 }
 
-.settings-agent-picker { border: 1px solid var(--border); border-radius: 6px; background: var(--background); min-width: 0; }
-.settings-agent-picker summary { min-height: 44px; display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-inline: 12px; list-style: none; cursor: pointer; font-size: 13px; }
-.settings-agent-picker summary::-webkit-details-marker { display: none; }
-.settings-agent-picker [data-slot=agents-runner] { display: flex; flex-direction: column; width: 100%; max-width: none; border: 0; border-block-start: 1px solid var(--border); padding: 4px; }
-.settings-agent-picker [role=radio] { font-family: inherit; white-space: normal; }
+/* The Default runner dropdown: a select-shaped trigger, caret at the right edge, like Default model. */
+.settings-agent-picker { width: 100%; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; padding-block: 10px; padding-inline: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); color: var(--foreground); cursor: pointer; font-size: 13px; }
+.settings-agent-picker:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); }
+.settings-agent-picker:disabled { cursor: not-allowed; opacity: 0.5; }
+.settings-agent-picker-menu [data-slot=agents-runner] { display: flex; flex-direction: column; width: 100%; max-width: none; border: 0; padding: 4px; }
+.settings-agent-picker-menu [role=radio] { font-family: inherit; white-space: normal; }
 
 .settings-panel [data-slot=settings-config-editor] > [data-slot=agent-config-editor-frame] { margin-block-start: 8px; }
 

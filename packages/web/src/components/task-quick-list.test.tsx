@@ -1254,6 +1254,24 @@ describe('the calmer row (#617)', () => {
     expect(row('ask')!.getAttribute('data-active')).toBe('true')
   })
 
+  it('holds the open Needs you dot still in the dark theme only, so Needs review stays blue on the amber fill (hearsay-tools/squawk#5109)', () => {
+    renderList({ runs: [run({ id: 'ask', status: RUN_STATUS.review })], currentRunId: 'ask' }, '/tasks/ask')
+    const rows = document.querySelector('[data-bucket="Needs you"] [id$="-rows"]')!.className
+    // A pulsing dot fades to half strength; over the dark amber fill the blue then reads amber.
+    expect(rows).toContain('[:root:not(.light)_&_[data-slot=task-row][data-active]_[data-slot=status-dot][data-tone=info]]:animate-none')
+    const dot = dotOf('ask') as HTMLElement
+    expect(dot.getAttribute('data-tone')).toBe('info')
+    expect(dot.className).toContain('bg-info')
+  })
+
+  it('keeps a running dot pulsing on the open dark Needs you row (hearsay-tools/squawk#5109)', () => {
+    renderList({ runs: [run({ id: 'ask', status: RUN_STATUS.review })], currentRunId: 'ask' }, '/tasks/ask')
+    const rows = document.querySelector('[data-bucket="Needs you"] [id$="-rows"]')!.className
+    // The still rule names the blue tone only: a running (violet) dot keeps the transitioning pulse.
+    expect(rows).not.toMatch(/\[data-slot=status-dot\]\]:animate-none/)
+    expect(rows).toMatch(/\[data-slot=status-dot\]\[data-tone=info\]\]:animate-none/)
+  })
+
   it('marks an unread row with the neutral bar and a hidden name, never a second dot', () => {
     renderList({
       runs: [

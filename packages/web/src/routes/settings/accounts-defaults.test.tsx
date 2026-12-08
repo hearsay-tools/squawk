@@ -10,6 +10,7 @@ import type {
   WorkspaceConfigResponse,
 } from '@open-mercato/cezar-api-client'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
+import { runnerRow, runnerRows } from '@/test/settings-agent-picker.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
@@ -139,9 +140,8 @@ function renderAccounts() {
   )
 }
 
-const rows = () => [...document.querySelectorAll('[data-slot="agents-runner"] [role="radio"]')]
-const rowFor = (runner: string) =>
-  document.querySelector<HTMLButtonElement>(`[data-slot="agents-runner"] [data-value="${runner}"]`)
+const rows = runnerRows
+const rowFor = (runner: string) => runnerRow(`[data-value="${runner}"]`)
 const configPuts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')
 const selections = () =>
   requests.filter((r) => r.url === '/api/v1/workspace/agent-profiles/selection')

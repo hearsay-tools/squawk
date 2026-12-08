@@ -387,6 +387,8 @@ export interface CommitPayload {
   author: string;
   /** Relative time ("3 hours ago") — same `%cr` format the /api/repo log uses. */
   when: string;
+  /** Committer date, strict ISO 8601 (`%cI`), as on a log row: the cockpit computes the same age from it. */
+  at: string;
   files: ChangedFile[];
   stat: { adds: number; dels: number; files: number };
 }
@@ -404,11 +406,11 @@ export async function collectCommitChanges(
   sha: string,
   patchCap = PATCH_CAP,
 ): Promise<CommitChangesResult> {
-  if (!/^[0-9a-f]{4,40}$/i.test(sha)) return { ok: false, error: `not a commit hash: ${sha}` };
+  if (!COMMIT_SHA_PATTERN.test(sha)) return { ok: false, error: `not a commit hash: ${sha}` };
 
-  const meta = await git(dir, ['show', '-s', '--format=%H%x1f%s%x1f%an%x1f%cr', `${sha}^{commit}`]);
+  const meta = await git(dir, ['show', '-s', '--format=%H%x1f%s%x1f%an%x1f%cr%x1f%cI', `${sha}^{commit}`]);
   if (!meta.ok) return { ok: false, error: gitReason(meta, `unknown commit: ${sha}`) };
-  const [fullSha = '', subject = '', author = '', when = ''] = meta.stdout.trim().split('\x1f');
+  const [fullSha = '', subject = '', author = '', when = '', at = ''] = meta.stdout.trim().split('\x1f');
 
   const common = ['diff-tree', '--no-commit-id', '--root', '-r', '-M'];
   const nameStatus = await git(dir, [...common, '--name-status', '-z', fullSha]);
@@ -419,7 +421,7 @@ export async function collectCommitChanges(
   if (!patchOut.ok) return { ok: false, error: gitReason(patchOut, 'git diff-tree failed') };
 
   const payload = assemblePayload(nameStatus.stdout, numstat.stdout, patchOut.stdout, patchCap);
-  return { ok: true, commit: { sha: fullSha, subject, author, when, ...payload } };
+  return { ok: true, commit: { sha: fullSha, subject, author, when, at, ...payload } };
 }
 
 // ---- worktree file browsing ---------------------------------------------------
