@@ -15,7 +15,6 @@ import {
   resolveTaskWaitScope,
   waitCapacityPolicyError,
 } from '../wait-scope.ts';
-import { providerOwnsInput } from './inbox-claims.ts';
 import { executionBlockedByRootFinish, familyOf, historyDeletionPending, rootFinishRequested } from './run-guards.ts';
 import { reconcileTaskWait, taskRevisionOf } from './task-wait-reconcile.ts';
 import {
@@ -236,7 +235,7 @@ function resolvePeerTaskNow(context: WaitWatchContext): boolean {
     store: context.store,
     isActive: (id) => context.host.isActive(id),
     now: new Date().toISOString(),
-    isInputOwned: (inputId) => providerOwnsInput(run, context.host.active(context.runId), inputId),
+    isInputOwned: (inputId) => context.host.providerOwnsInboxInput?.(context.runId, inputId) ?? false,
   });
   if (reason) {
     context.resolve(undefined, { ...next, result: { reason } });

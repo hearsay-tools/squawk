@@ -23,14 +23,6 @@ interface InboxClaimsHost {
   armInboxClaimExpiry(runId: string): void;
 }
 
-/** A wait wake is only a pointer. Only provider submission/opening prompts own delivery. */
-export function providerOwnsInput(run: RunRecord | undefined, state: ActiveRun | undefined, id: string): boolean {
-  return !!state?.inputState.agentInputFlight?.inputIds.includes(id)
-    || state?.inputState.openingAgentInputId === id
-    || !!state?.inputState.openingWake?.inputIds.includes(id)
-    || run?.continuationMessage?.agentInputId === id;
-}
-
 export class InboxClaims {
   constructor(private readonly context: RunModuleContext, private readonly host: InboxClaimsHost,
     private readonly timers = new LivenessTimers()) {}
@@ -41,7 +33,10 @@ export class InboxClaims {
 
   /** A wait wake is only a pointer. Only provider submission/opening prompts own delivery. */
   providerOwnsInboxInput(runId: string, id: string): boolean {
-    return providerOwnsInput(this.context.store.getRun(runId), this.host.activeGet(runId), id);
+    const state = this.host.activeGet(runId);
+    return !!state?.inputState.agentInputFlight?.inputIds.includes(id) || state?.inputState.openingAgentInputId === id ||
+      !!state?.inputState.openingWake?.inputIds.includes(id) ||
+      this.context.store.getRun(runId)?.continuationMessage?.agentInputId === id;
   }
 
   canClaimInboxInput(runId: string, id: string): boolean {

@@ -28,6 +28,7 @@ const deadlineSignal = new AbortController().signal;
 export interface WaitEngineHost extends WaitFeatureServices {
   active(id: string): ActiveRun | undefined;
   isActive(id: string): boolean;
+  providerOwnsInboxInput?(id: string, inputId: string): boolean;
   canProceedWithRun(id: string, run: RunRecord | undefined): run is RunRecord;
   reconcileWorkerWaits(family?: string): void;
   noticeParkedWorkers(id: string): void;
