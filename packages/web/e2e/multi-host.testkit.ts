@@ -106,10 +106,15 @@ export interface HostNetworkLog {
   flush: () => Promise<void>
 }
 
+function sentByHostPage(documentUrl: unknown): boolean {
+  return typeof documentUrl === 'string' && new URL(documentUrl).pathname.startsWith('/h/')
+}
+
 /**
- * Record every browser network request (`/api/v1/*`) and every WebSocket created via Chrome CDP
- * (`Network.enable`) while `work` runs under a host prefix. Covers fetch, EventSource, workers,
- * and document subresources.
+ * Record every WebSocket, and every `/api/v1/*` request that a page under a host prefix sends
+ * (`/h/<hostId>/...`) via Chrome CDP (`Network.enable`) while `work` runs. Covers fetch,
+ * EventSource and document subresources. A request counts by the page that sent it, so the main
+ * page's own requests before a cross-host navigation unloads it are not recorded.
  */
 export async function withHostNetworkTrace(
   browser: AgentBrowser,
@@ -135,7 +140,7 @@ export async function withHostNetworkTrace(
         log.webSockets.push(event.params.url)
       } else if (event.method === 'Network.requestWillBeSent' && typeof event.params?.request?.url === 'string') {
         const pathname = new URL(event.params.request.url).pathname
-        if (pathname.startsWith('/api/v1/')) log.apiPaths.push(pathname)
+        if (pathname.startsWith('/api/v1/') && sentByHostPage(event.params.documentURL)) log.apiPaths.push(pathname)
       }
     })
     try {
