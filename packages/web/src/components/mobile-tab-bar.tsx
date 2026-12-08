@@ -72,16 +72,17 @@ export function MobileTabBar({
     || (activeTo !== null && MORE_SHEET_PATHS.includes(activeTo) && items.some((item) => item.to === activeTo))
   const tasksBadge = attentionBadgeParts(signal, FOR_YOU_CATEGORIES).primary !== null
 
-  // The active tab: an accent bar on the bar's top edge, as wide as and centered over the
-  // selected fill behind its icon
-  // (hearsay-tools/squawk#4945), not only brighter ink. Both are the cockpit's own: the accent is
+  // The active tab: an accent pill inset 2px below the bar's top border, as wide as and centered
+  // over the selected fill behind its icon (hearsay-tools/squawk#4945), not only brighter ink.
+  // The inset keeps it off the border seam, so it never merges with a card edge scrolled above
+  // the bar (hearsay-tools/squawk#5132). Both are the cockpit's own: the accent is
   // the line tabs' underline, the fill the sidebar's selected row.
   const tabClass = (active: boolean) =>
     cn(
       'relative flex h-full min-h-tap min-w-tap flex-1 flex-col items-center justify-center gap-[3px] text-xs leading-none focus-visible:outline-2 focus-visible:outline-ring',
       active ? 'font-semibold text-foreground' : 'font-medium text-soft-foreground',
     )
-  const indicator = (active: boolean) => active ? <span aria-hidden="true" data-slot="mobile-tab-indicator" className="absolute top-0 left-1/2 h-[3px] w-[48px] -translate-x-1/2 rounded-b-[3px] bg-accent-strong" /> : null
+  const indicator = (active: boolean) => active ? <span aria-hidden="true" data-slot="mobile-tab-indicator" className="absolute top-[2px] left-1/2 h-[3px] w-[48px] -translate-x-1/2 rounded-full bg-accent-strong" /> : null
   const iconClass = (active: boolean) => cn('flex h-[26px] w-[48px] items-center justify-center rounded-full', active && 'bg-sidebar-row-selected')
 
   return (

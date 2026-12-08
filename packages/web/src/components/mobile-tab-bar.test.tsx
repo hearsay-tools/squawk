@@ -97,6 +97,13 @@ describe('MobileTabBar', () => {
     },
   )
 
+  it('insets the indicator below the bar\'s top border as a pill, off the seam (hearsay-tools/squawk#5132)', () => {
+    renderBar('/p/cezarion/activity')
+    const classes = (bar().querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement).className.split(' ')
+    expect(classes).toEqual(expect.arrayContaining(['top-[2px]', 'rounded-full']))
+    expect(classes).not.toContain('top-0')
+  })
+
   it.each(['/tools', '/tools/', '/Tools'])('lights More on Workspace Tools at %s, a view with no tab of its own (hearsay-tools/squawk#5006)', (entry) => {
     renderBar(entry, { forge: true }, { activeTo: null })
     const more = within(bar()).getByRole('button', { name: 'More' })
