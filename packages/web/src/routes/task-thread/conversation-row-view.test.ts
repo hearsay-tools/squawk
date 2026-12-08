@@ -47,8 +47,9 @@ describe('the folded row heading (hearsay-tools/squawk#5093)', () => {
     expect(conversationCounterpartRole(false, 'worker-run', undefined)).toBe('worker')
   })
 
-  it('reads the viewer\'s parent only from a worker\'s delegation', () => {
+  it('reads the viewer\'s parent from a worker\'s delegation: its supervisor, else the family root', () => {
     expect(viewerParentRunId({ delegation: { role: 'worker', parentRunId: 'parent-run' } as ApiRun['delegation'] })).toBe('parent-run')
+    expect(viewerParentRunId({ delegation: { role: 'worker', parentRunId: 'family-root', supervisorRunId: 'supervisor' } as ApiRun['delegation'] })).toBe('supervisor')
     expect(viewerParentRunId({ delegation: { role: 'root' } as ApiRun['delegation'] })).toBeUndefined()
     expect(viewerParentRunId({})).toBeUndefined()
   })

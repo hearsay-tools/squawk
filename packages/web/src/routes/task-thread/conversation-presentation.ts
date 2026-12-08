@@ -144,9 +144,10 @@ export function conversationDeliveryExplanation(
 /** Who the other task is to the viewer: a peer root task, the viewer's own parent, or one of its workers. */
 export type ConversationCounterpartRole = 'peer' | 'parent' | 'worker'
 
-/** The viewer's parent task, when the viewer is a worker. */
+/** The viewer's parent task, when the viewer is a worker: the task that started and supervises it.
+ *  A nested worker's `parentRunId` is the family root, not its parent. */
 export function viewerParentRunId(run: Pick<ApiRun, 'delegation'>): string | undefined {
-  return run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined
+  return run.delegation?.role === 'worker' ? run.delegation.supervisorRunId ?? run.delegation.parentRunId : undefined
 }
 
 export function conversationCounterpartRole(peer: boolean, counterpartRunId: string | undefined, viewerParentRunId: string | undefined): ConversationCounterpartRole {
