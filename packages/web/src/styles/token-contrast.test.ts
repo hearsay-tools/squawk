@@ -244,4 +244,29 @@ describe('cockpit design token contrast (dark & light)', () => {
     expect(contrastRatio(lightBorderCard, lightCard), 'light --border-card vs card').toBeGreaterThanOrEqual(1.5)
     expect(contrastRatio(lightBorderCard, lightBase), 'light --border-card vs canvas').toBeGreaterThanOrEqual(1.35)
   })
+
+  // hearsay-tools/squawk#5165: inter-task cards carry a role tint in both themes.
+  it('tints each inter-task card role apart and keeps its label and body text at AA', () => {
+    const roles = ['outbound', 'inbound', 'peer'] as const
+    for (const theme of THEMES) {
+      const raised = resolveToken('surface-raised', theme.tokens, theme.fallback)
+      const backgrounds = roles.map((role) => resolveToken(`message-${role}-bg`, theme.tokens, theme.fallback))
+      expect(new Set([raised, ...backgrounds]).size, `${theme.name} role backgrounds differ from the card and each other`).toBe(4)
+      for (const role of roles) {
+        const bg = resolveToken(`message-${role}-bg`, theme.tokens, theme.fallback)
+        for (const text of [`message-${role}-accent`, 'text-primary', 'text-secondary', 'text-muted']) {
+          const ratio = contrastRatio(resolveToken(text, theme.tokens, theme.fallback), bg)
+          expect(ratio, `${theme.name} --${text} on --message-${role}-bg (${ratio.toFixed(2)}:1)`).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(resolveToken(`message-${role}-border`, theme.tokens, theme.fallback), `${theme.name} --message-${role}-border`).not.toBe(resolveToken('border-subtle', theme.tokens, theme.fallback))
+      }
+    }
+  })
+
+  it('keeps the dark peer accent hue apart from the teal agent accent', () => {
+    const hue = (token: string) => Number(/^oklch\(\s*[\d.]+\s+[\d.]+\s+([\d.]+)/.exec(resolveToken(token, darkTokens, darkTokens))![1])
+    expect(hue('message-peer-accent')).toBeGreaterThanOrEqual(130)
+    expect(hue('message-peer-accent')).toBeLessThanOrEqual(140)
+    expect(hue('message-agent-accent') - hue('message-peer-accent')).toBeGreaterThanOrEqual(40)
+  })
 })

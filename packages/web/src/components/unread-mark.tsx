@@ -1,17 +1,18 @@
+import { cn } from '@/lib/utils'
 import { isReadDoneItem, isUnread } from '@/lib/read-state'
 
 /**
  * The unread treatment of a task row, the same in the sidebar, the Tasks tables and the phone
- * cards: a short teal pill inside the row's left edge (`.unread-row` in `index.css`) and a semibold
- * title. The pill is brand teal, not a status colour: colour for done or failed stays with the
- * status dot. A row carries no unread dot. A folded section's heading keeps one in the same teal
- * (`task-section-card.tsx`), because it has no row to carry a pill.
+ * cards: a semibold title and a small brand-teal dot after it (`UnreadMark`). The dot is brand
+ * teal, not a status colour: colour for done or failed stays with the status dot. An unread row
+ * has no left bar: in the sidebar the left bar marks only the open task. The class has no paint;
+ * it names the unread row for tests and styles that look for it.
  */
 export const UNREAD_ROW_CLASS = 'unread-row'
 
-/** The unread row's name for assistive technology. The bar is paint only. */
-export function UnreadMark() {
-  return <span role="img" aria-label="unread" data-slot="unread-marker" className="sr-only" />
+/** The unread dot after a row's title, named for assistive technology. */
+export function UnreadMark({ className }: { className?: string | undefined }) {
+  return <span role="img" aria-label="unread" data-slot="unread-marker" className={cn('size-[6px] shrink-0 rounded-full bg-accent-text', className)} />
 }
 
 /**

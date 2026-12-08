@@ -147,16 +147,19 @@
   --message-agent-bg: var(--surface-raised);
   --message-agent-border: var(--border-subtle);
   --message-agent-accent: var(--accent-text);
-  --message-outbound-bg: var(--surface-raised);
-  --message-outbound-border: var(--border-subtle);
+  /* Inter-task cards (worker outbound, worker inbound, peer) take a faint tint of their accent hue
+   * on the raised surface and a border in the same hue, so the three roles scan apart as in light. */
+  --message-outbound-bg: oklch(0.26500000 0.01800000 255.000000);
+  --message-outbound-border: oklch(0.38000000 0.05500000 255.000000);
   --message-outbound-accent: oklch(0.77792681 0.11495880 254.588347);
-  --message-inbound-bg: var(--surface-raised);
-  --message-inbound-border: var(--border-subtle);
+  --message-inbound-bg: oklch(0.26500000 0.01800000 299.000000);
+  --message-inbound-border: oklch(0.38000000 0.05500000 299.000000);
   --message-inbound-accent: oklch(0.78270926 0.12895489 299.255507);
-  /* Peer tasks: green, apart from the worker blue and purple and the yellow human message. Never red: that reads as a failure. */
-  --message-peer-bg: var(--surface-raised);
-  --message-peer-border: var(--border-subtle);
-  --message-peer-accent: oklch(0.80000000 0.13000000 150.000000);
+  /* Peer tasks: green, apart from the worker blue and purple and the yellow human message. Never red: that reads as a failure.
+   * Hue 135, toward lime, so it stays apart from the teal agent accent (hue 182). */
+  --message-peer-bg: oklch(0.26500000 0.01800000 135.000000);
+  --message-peer-border: oklch(0.38000000 0.05500000 135.000000);
+  --message-peer-accent: oklch(0.80000000 0.14000000 135.000000);
 
   /* Existing semantic names remain the compatibility layer for every screen. */
   --background: var(--surface-base);
@@ -801,24 +804,6 @@
 
 /* The approved navigation selection uses its surface, while focus remains outlined. */
 [data-slot='sidebar-content'] .selection-row::before { content: none; }
-
-/* The unread task row (`unread-mark.tsx`): a 2px brand-teal pill inside the row's left edge, inset
- * from top and bottom so stacked unread rows read as separate marks. `::after`, because the
- * sidebar turns off `.selection-row::before`. */
-.unread-row {
-  position: relative;
-}
-
-.unread-row::after {
-  content: '';
-  position: absolute;
-  inset-block: 9px;
-  inset-inline-start: 3px;
-  width: 2px;
-  border-radius: 99px;
-  background: var(--accent-text);
-  pointer-events: none;
-}
 
 /* The Tools wrench keeps the board's 15px (its own size class); this 17px floor is for the version/update side. */
 [data-slot='sidebar-footer-controls'] [data-slot='version-action'] svg { width: 17px; height: 17px; }

@@ -480,7 +480,7 @@ function RunRow({
   const isActive = run.id === currentRunId
   const { title, displayTitle } = runRowTitle(run)
   // Read/unread (#unread-done-items): an unread done item is promoted (bright + semibold) and
-  // wears the unread bar (`unread-mark.tsx`); a read one stays muted so the history steps back.
+  // wears the unread dot (`unread-mark.tsx`); a read one stays muted so the history steps back.
   const unread = isUnread(run)
   const meta = runRowMeta({ run, attention, queuePosition, inWorkingGroup, scope, now })
   // The sibling slot below and the meta line's reference list meet through this element.
@@ -520,7 +520,8 @@ function RunRow({
           swipeable && swipe.phase !== 'dragging' && 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out',
           // The selected fill is a neutral surface step (#617) and holds under the pointer. A 2px
           // teal bar and a hairline inset frame mark the open task in every group and theme, so an
-          // open Working or Finished row reads as clearly as an open Needs you row.
+          // open Working or Finished row reads as clearly as an open Needs you row. Only the open
+          // task wears a left bar; an unread row wears a dot after its title.
           isActive && ACTIVE_ROW_CLASS,
           unread && UNREAD_ROW_CLASS,
         )}
@@ -544,7 +545,6 @@ function RunRow({
             swipeable={swipeable}
             onNavigate={onNavigate}
           />
-          {unread ? <UnreadMark /> : null}
           {/* Line 2: the meta line, then what trails it. Where a pointer can hover that is the
               reference overflow and the action group; elsewhere both sit in the row's 44px slot. */}
           <div className="flex min-w-0 items-center gap-1">
@@ -656,6 +656,8 @@ function RunRowTitleLink({
       >
         {displayTitle}
       </span>
+      {/* The unread dot sits after the title, centred on its first 19px line. */}
+      {unread ? <UnreadMark className="mt-[6.5px]" /> : null}
       {/* The diff numbers, once a turn has changed a line (R2 #389). Nothing before that — a
           sidebar row has no column to hold an em dash open for.
 
