@@ -409,4 +409,37 @@ describe('ActivityTriageDrawer inline resolution', () => {
     expect(await within(drawer).findByText('Verify feature flag')).toBeTruthy()
     expect(within(drawer).getByText('Which approach should I take?')).toBeTruthy()
   })
+
+  it('renders unified question card inside SupervisorCardStack without duplicate QuestionView chrome', async () => {
+    const qId = '00000000-0000-4000-8000-000000000088'
+    const openPhase = 'open' as const
+    const qCard = {
+      id: qId, kind: 'question', authority: 'supervisor' as const, blocking: true, notify: 'while-open' as const,
+      phase: openPhase, title: 'Storage', context: 'Pick one backend.',
+      payload: { questions: [{ id: 'db', header: 'Storage', question: 'Which storage backend?', options: [{ label: 'SQLite' }, { label: 'Postgres' }] }], askSeq: 7 },
+      createdAt: iso(-20_000), updatedAt: iso(-20_000), createdByRunId: CARD_RUN_ID,
+    }
+    fetchMock.mockImplementation(async (input) => {
+      const path = new URL(String(input), 'http://localhost').pathname
+      if (path === `/api/v1/p/acme/runs/${CARD_RUN_ID}`) {
+        return jsonResponse({
+          id: CARD_RUN_ID, title: 'Pick an approach', task: 'Pick', workflow: 'quick-task', runner: 'claude',
+          status: RUN_STATUS.waiting, createdAt: iso(-60_000), tokensUsed: 0, steps: [], sessionActive: true, finishBlocked: null,
+          waits: [makeHumanWait({ registeredAt: iso(-30_000), askSeq: 7, context: 'Pick one backend.', questions: CARD_QUESTIONS })],
+          cards: [qCard],
+        })
+      }
+      return jsonResponse({ error: `unexpected ${path}` }, 404)
+    })
+    renderView([run({
+      runId: CARD_RUN_ID, title: 'Pick an approach', status: RUN_STATUS.waiting, rung: 'needs-you',
+      wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-20_000), detail: { reason: 'question', question: 'Which storage backend?' } },
+      openCards: [{ id: qId, kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: openPhase, title: 'Storage' }],
+    })])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Answer' })[1]!)
+    const drawer = await screen.findByRole('dialog')
+    expect(await within(drawer).findByText('Which storage backend?')).toBeTruthy()
+    expect(drawer.querySelectorAll('[data-slot="supervisor-card"][data-card-kind="question"]')).toHaveLength(1)
+    expect(drawer.querySelectorAll('[data-slot="ask-card"]')).toHaveLength(0)
+  })
 })

@@ -226,12 +226,18 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(await manager.submitCard(run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
     expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:human');
 
-    // Sessionless opening wake behind an unanswered squawk_ask delivers eligible non-card waits while holding the resolved card wait
+    // Slice 4: squawk_ask joins the shared card barrier, so submitting `blk` keeps the barrier open
+    // on the question card and holds the background timer across idle close until the question closes.
+    const qCard = store.getRun(run2.id)?.cards?.find((c) => c.kind === 'question' && c.phase === CARD_OPEN);
+    expect(qCard).toBeDefined();
     await idleClock.advance(IDLE_TIMEOUT_MS);
     await until(() => !manager.isActive(run2.id));
     await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => Boolean(store.getRun(run2.id)?.waits?.some((w) => w.id === timerId && w.phase === WAIT_PHASE.resolved)));
+    expect(store.getRun(run2.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
+    expect(await manager.submitCard(run2.id, qCard!.id, { q_0: 'A' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(store.getRun(run2.id)?.lastWaits?.some((w) => w.id === timerId && w.phase === WAIT_PHASE.delivered)));
-    expect(store.getRun(run2.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.resolved)).toBe(true);
+    await until(() => manager.isActive(run2.id));
 
     const blkStop = await setBlockingCard(run2.id, 'Stop me');
     // A DB error during card cleanup must not skip Stop cancellation of waits and the session

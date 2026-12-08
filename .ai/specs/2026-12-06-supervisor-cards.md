@@ -1,5 +1,5 @@
 # Supervisor Cards
-Status: active
+Status: done
 
 ## Goal
 

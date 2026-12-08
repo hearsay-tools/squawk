@@ -51,17 +51,19 @@ export type CardSelectOption = z.infer<typeof cardSelectOptionSchema>;
 
 const cardSelectFieldBase = {
   id: z.string().min(1).max(64),
-  label: z.string().min(1).max(160),
+  label: z.string().min(1).max(ASK_LIMITS.question),
   header: z.string().min(1).max(ASK_LIMITS.header).optional(),
   options: z.array(cardSelectOptionSchema).min(1),
   allowFreeText: z.boolean().optional(),
+  required: z.boolean().optional(),
 } as const;
 
 export const cardFieldSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string().min(1).max(64),
     type: z.literal('text'),
-    label: z.string().min(1).max(160),
+    label: z.string().min(1).max(ASK_LIMITS.question),
+    header: z.string().min(1).max(ASK_LIMITS.header).optional(),
     defaultValue: z.string().optional(),
     placeholder: z.string().max(160).optional(),
     multiline: z.boolean().optional(),

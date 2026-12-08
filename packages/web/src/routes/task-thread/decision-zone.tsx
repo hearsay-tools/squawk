@@ -13,6 +13,7 @@ import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
+import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { runTitle } from '@/lib/task-groups'
 import { taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
@@ -212,6 +213,9 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
 
+  const questionHandledByCardStack = pinnedAsk !== undefined && hasOpenQuestionCard(run)
+  const legacyPinnedAsk = questionHandledByCardStack ? undefined : pinnedAsk
+
   const {
     hasPendingAsk,
     isReviewGate,
@@ -220,7 +224,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     composerHidden,
     optionDeliveryPending,
   } = resolveDecisionZoneView({
-    pinnedAskId: pinnedAsk?.id,
+    pinnedAskId: legacyPinnedAsk?.id,
     run,
     askMode,
     replyPending: reply.isPending,
@@ -282,10 +286,10 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
 
         <SupervisorCardStack run={run} surface="thread" />
 
-        {pinnedAsk !== undefined ? (
+        {legacyPinnedAsk !== undefined ? (
           <AskCard
-            key={pinnedAsk.id}
-            ask={{ ...pinnedAsk, placement: 'pinned' }}
+            key={legacyPinnedAsk.id}
+            ask={{ ...legacyPinnedAsk, placement: 'pinned' }}
             run={run}
             surface="decision-zone"
             hideReplyBody

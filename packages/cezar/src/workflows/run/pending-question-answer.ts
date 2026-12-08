@@ -129,7 +129,7 @@ function isStaleAnswer(projectionIds: readonly string[], openAskSeq: number | un
 }
 
 export type AskCloseEvent =
-  | { type: 'human-input-delivered'; askSeq: number; source?: 'human' | 'parent' | 'cezar' | undefined; closingInputId?: string | undefined }
+  | { type: 'human-input-delivered'; askSeq: number; source?: 'human' | 'parent' | 'cezar' | undefined; closingInputId?: string | undefined; answer?: string | undefined }
   | { type: 'human-ask-closed'; askSeq: number; reason: 'finish' | 'superseded' | 'parent-stopped' | 'worker-stopped' | 'undeliverable' };
 
 /** The one on-close cleanup (hearsay-tools/squawk#4779): close the ask and record which input
@@ -142,10 +142,11 @@ export function closeAsk(
   taskId: string,
   close: AskCloseEvent,
 ): void {
+  const { answer: _passedAnswer, ...closeWithoutAnswer } = close.type === 'human-input-delivered' ? close : { ...close, answer: undefined };
   const answer = close.type === 'human-input-delivered' && close.source === 'parent' && close.closingInputId !== undefined
     ? store.getRun(taskId)?.agentInputs?.find(input => input.id === close.closingInputId)?.text
     : undefined;
-  store.eventLog.appendEvent(taskId, { ...askClosedEvent(close), ...(answer ? { answer } : {}) });
+  store.eventLog.appendEvent(taskId, { ...askClosedEvent(closeWithoutAnswer), ...(answer ? { answer } : {}) });
   retireStaleQueuedAnswers(store, retireInput, taskId);
 }
 

@@ -14,6 +14,7 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
+import { isAskLinkedQuestionCard } from './card-helpers.ts';
 
 export { formatCardBarrierResultText };
 
@@ -92,7 +93,12 @@ export function attachBlockingCardToBarrier(
   if (!waitEngine.hasRoom(run)) {
     return { ok: false, code: 'unavailable', message: 'Wait list is full; cancel an unused wait before opening a blocking card.' };
   }
-  const wait = WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [cardId]);
+  // Any open ask-linked question card joins the new blocking barrier automatically (Slice 4).
+  const openAskIds = (run.cards ?? [])
+    .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && isAskLinkedQuestionCard(card))
+    .map((card) => card.id);
+  const initialIds = [...openAskIds, cardId];
+  const wait = WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', initialIds);
   const opened = waitEngine.open(runId, state, wait, {
     withdraw: true,
     onCommitFailure: { log: '[hsq] card barrier wait checkpoint failed' },
@@ -100,6 +106,14 @@ export function attachBlockingCardToBarrier(
   });
   if (opened.status !== 'opened') {
     return { ok: false, code: 'unavailable', message: 'Could not open blocking card barrier wait.' };
+  }
+  if (openAskIds.length > 0) {
+    const latest = store.getRun(runId);
+    if (latest?.cards?.length) {
+      const joinedSet = new Set(openAskIds);
+      const patched = latest.cards.map((card) => (joinedSet.has(card.id) ? { ...card, waitId: opened.wait.id } : card));
+      store.updateRun(runId, { cards: patched });
+    }
   }
   return { ok: true, waitId: opened.wait.id };
 }
@@ -259,13 +273,18 @@ export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
 }
 
 /** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
- *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). */
+ *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). On human Finish,
+ *  lone-root `squawk_ask`-linked question cards defer to Finish's own question-close rule. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
   bypassOnHumanFinish: false,
-  evaluate({ run }) {
+  evaluate({ run, humanFinish }) {
     if (!hasBlockingOpenCard(run)) return undefined;
-    const count = (run.cards ?? []).filter((card) => card.blocking && isOpenCardPhase(card.phase)).length;
+    const blocking = (run.cards ?? []).filter((card) =>
+      card.blocking && isOpenCardPhase(card.phase) && (!humanFinish || !isAskLinkedQuestionCard(card)),
+    );
+    const count = blocking.length;
+    if (count === 0) return undefined;
     const noun = count === 1 ? '1 required supervisor card is' : `${count} required supervisor cards are`;
     return {
       code: 'blocking_card_pending',

@@ -45,6 +45,8 @@ import { toolSessionRefusal } from './squawk-tools.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
+import type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult } from './pending-question-answer.ts';
+import { finishSubmittedAskQuestionCard } from './question-card-bridge.ts';
 import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
@@ -63,6 +65,7 @@ import {
   cardOutcomeNoticeId,
   deliveryIntentFor,
   isPlainRecord,
+  questionCardAskSeq,
   stripDeliveryPending,
   stripSubmitScratch,
   supervisorCardNoticeId,
@@ -77,6 +80,8 @@ export interface CardControllerHost {
   createTask?: ((input: CardStartTaskInput, opts?: CardSubmitOptions) => Promise<CardStartTaskResult>) | undefined;
   deliverConversationInput(runId: string): void;
   continueRun(runId: string, opts: ContinueRunOptions, defer: boolean): ContinuationResult;
+  answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
+  settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;
 }
 
 function runContextOf(run: RunRecord): CardRunContext {
@@ -526,7 +531,7 @@ export class CardController {
   ): Promise<SubmitCardResponse> {
     if (error instanceof CardSubmitRefusalError && !error.mutated) {
       this.revertSubmitting(runId, cardId, submitToken);
-      throw new CardActionError(409, error.code, error.message);
+      throw new CardActionError(error.status, error.code, error.message);
     }
     if (kindDef.reconcileSubmitting) {
       let reconciled: Awaited<ReturnType<NonNullable<AnyCardKindDefinition['reconcileSubmitting']>>>;
@@ -557,6 +562,19 @@ export class CardController {
     runStatus: RunRecord['status'],
     actor: TaskActor,
   ): SubmitCardResponse {
+    if (questionCardAskSeq(submittedCard) !== undefined) {
+      return finishSubmittedAskQuestionCard(
+        {
+          store: this.context.store,
+          waitEngine: this.host.waitEngine,
+          answerPendingQuestion: this.host.answerPendingQuestion,
+          settleLinkedAskForBarrier: this.host.settleLinkedAskForBarrier,
+        },
+        runId,
+        submittedCard,
+        actor,
+      );
+    }
     if (submittedCard.blocking) {
       const barrier = this.host.waitEngine
         ? settleSubmittedBlockingCard(this.context.store, this.host.waitEngine, runId, submittedCard)

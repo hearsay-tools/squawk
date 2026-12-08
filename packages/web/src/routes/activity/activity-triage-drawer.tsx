@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
+import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
 
 import { useAskAnswer } from '@/routes/task-thread/ask-answer'
@@ -184,15 +185,25 @@ function AskDrawerBody({
   run: ApiRun
   onResolved: () => void
 }) {
-  // Always read fresh history context when opening a question: answering Q1 and opening Q2
+  const unifiedQuestionCard = hasOpenQuestionCard(run)
+  // Always read fresh history context when opening a legacy question: answering Q1 and opening Q2
   // on the same task within 5 minutes must never reuse Q1's cached options.
   const contextQuery = useQuery({
     queryKey: ['activity-triage', 'history-context', record.projectId, record.runId, record.ageSince ?? '', record.blockingReason] as const,
     queryFn: ({ signal }) => getRunHistoryContext(record.runId, { projectId: record.projectId, signal }),
+    enabled: !unifiedQuestionCard,
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
   })
+
+  if (unifiedQuestionCard) {
+    return (
+      <DrawerScroller>
+        <SupervisorCardStack run={run} projectId={record.projectId} surface="drawer" onAllResolved={onResolved} />
+      </DrawerScroller>
+    )
+  }
 
   if (contextQuery.isPending) {
     return <DrawerScroller><p data-slot="triage-loading" className="text-xs text-muted-foreground">Loading question…</p></DrawerScroller>

@@ -226,4 +226,43 @@ describe('SupervisorCardStack', () => {
     expect(link.getAttribute('href')).toBe(`/tasks/${proposerId}`)
     expect(screen.getByText(/approved by operator/)).toBeTruthy()
   })
+
+  it('renders question card with single-select, multi-select, and open text beside a blocking action card', async () => {
+    const qId = '00000000-0000-4000-8000-000000000061'
+    const mId = '00000000-0000-4000-8000-000000000062'
+    const qCard = card(qId, {
+      kind: 'question',
+      blocking: true,
+      notify: 'while-open',
+      title: 'Target · Suites · Notes',
+      context: 'Choose rollout preferences before cutover.',
+      payload: {
+        questions: [
+          { id: 'env', header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
+          { id: 'suites', header: 'Suites', question: 'Which suites?', options: [{ label: 'Unit' }, { label: 'E2E' }], multiSelect: true },
+          { id: 'notes', header: 'Notes', question: 'Rollout notes?' },
+        ],
+      },
+    })
+    const mCard = card(mId, { blocking: true, title: 'Confirm rollback window' })
+    fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...qCard, phase: CARD_SUBMITTED }, resumed: false }))
+    renderStack({ id: 'run-q', status: RUN_STATUS.waiting, cards: [qCard, mCard] })
+
+    expect(screen.getByText('2 required items · task resumes when all 2 are done')).toBeTruthy()
+    const submitBtn = screen.getByRole('button', { name: 'Answer: Target · Suites · Notes' }) as HTMLButtonElement
+    expect(submitBtn.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'E2E' }))
+    expect(submitBtn.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/Rollout notes/), { target: { value: 'Watch error budget' } })
+    expect(submitBtn.disabled).toBe(false)
+
+    fireEvent.click(submitBtn)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      values: { env: 'Staging', suites: ['Unit', 'E2E'], notes: 'Watch error budget' },
+    })
+  })
 })

@@ -36,7 +36,10 @@ function activeAskControl(card: HTMLElement, root?: HTMLElement): HTMLElement {
 /** The pinned card's first answer control under `root`, or null while it is not mounted. */
 export function pinnedAnswerControl(root: HTMLElement): HTMLElement | null {
   const card = root.querySelector<HTMLElement>('[data-slot="ask-card"][data-pinned="true"]')
-  return card ? activeAskControl(card, root) : null
+  if (card) return activeAskControl(card, root)
+  const questionCard = root.querySelector<HTMLElement>('[data-slot="supervisor-card"][data-card-kind="question"]')
+  if (!questionCard) return null
+  return questionCard.querySelector<HTMLElement>(':is(button, input, textarea):not(:disabled)') ?? questionCard
 }
 
 /**

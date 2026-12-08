@@ -143,6 +143,15 @@ function humanDecision(
   }
 }
 
+function liveNeedsYouDecision(
+  base: Pick<DecisionRecord, 'runId' | 'projectId' | 'projectName' | 'task'>,
+): DecisionRecord {
+  if (base.task.wait?.kind !== 'human' && (base.task.openCards?.length ?? 0) > 0) {
+    return cardDecision(base)
+  }
+  return humanDecision(base)
+}
+
 function decisionFor(project: Pick<ActivityProject, 'projectId' | 'name'>, task: ActivityRun): DecisionRecord {
   const base = { runId: task.runId, projectId: project.projectId, projectName: project.name, task }
   const settledAge = task.finishedAt ?? task.startedAt ?? task.createdAt
@@ -170,7 +179,7 @@ function decisionFor(project: Pick<ActivityProject, 'projectId' | 'name'>, task:
     }
   }
   if (isLiveStatus(task.status) && task.rung === 'needs-you') {
-    return humanDecision(base)
+    return liveNeedsYouDecision(base)
   }
   if ((task.openCards?.length ?? 0) > 0 && task.status !== 'failed' && task.rung !== 'failed') {
     return cardDecision(base)

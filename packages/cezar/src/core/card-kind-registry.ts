@@ -76,14 +76,16 @@ export type CardCreateCheck =
 /** Typed refusal thrown by a card kind handler; `mutated: false` skips crash reconciliation and reverts cleanly to `open`. */
 export class CardSubmitRefusalError extends Error {
   readonly mutated: boolean;
+  readonly status: 400 | 409;
   constructor(
     readonly code: string,
     message: string,
-    options?: { readonly mutated?: boolean | undefined },
+    options?: { readonly mutated?: boolean | undefined; readonly status?: 400 | 409 | undefined },
   ) {
     super(message);
     this.name = 'CardSubmitRefusalError';
     this.mutated = options?.mutated ?? false;
+    this.status = options?.status ?? 409;
   }
 }
 
