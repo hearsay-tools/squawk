@@ -333,12 +333,13 @@ describe('chronological worker conversation', () => {
       { direction: 'inbound', expanded: 'false', bodyVisible: false, firstLine: reqA.text },
       { direction: 'outbound', expanded: 'false', bodyVisible: false, firstLine: reply.text },
     ])
-    // A folded request and its folded reply together take at most 70 px of the thread.
+    // A folded request and its folded reply together take at most 130 px of the thread: two rows of
+    // two short lines each (hearsay-tools/squawk#5106). A third line in either row would pass it.
     const pair = waitForSettledSample<number>(browser, `(() => {
       const cards = [...document.querySelectorAll('${card}')];
       return cards.at(-1).getBoundingClientRect().bottom - cards[0].getBoundingClientRect().top;
     })()`)
-    expect(pair).toBeLessThanOrEqual(70)
+    expect(pair).toBeLessThanOrEqual(130)
   })
 
   it('expands a long body and preserves it across virtual row navigation', () => {

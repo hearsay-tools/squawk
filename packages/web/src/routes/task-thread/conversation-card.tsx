@@ -28,11 +28,12 @@ import { useThreadCardCache } from './thread-open-cards'
 /**
  * Agent messages in the task thread: parent/worker and peer messages, one row per batch.
  *
- * The one way to draw an agent message, for every kind (hearsay-tools/squawk#5093): it folds to one
- * row with the tool row's geometry.
- * - Folded, the row says the kind and direction, the other task, the first line of the text, a
- *   status only when it is news, and the send time. A message that was not delivered keeps a
- *   second line with the reason.
+ * The one way to draw an agent message, for every kind (hearsay-tools/squawk#5093): it folds to a
+ * short row.
+ * - Folded, the first line says the kind and direction, the other task and the send time. The
+ *   second line holds the first line of the text and a status only when it is news, at every
+ *   width, so the text keeps room beside a long task name (hearsay-tools/squawk#5106). A message
+ *   that was not delivered keeps a third line with the reason.
  * - Unfolded (`conversation-card-body.tsx`), it adds the full text, the history line, the link to
  *   its request or reply, and the technical details.
  * - The colour says who: one accent per direction for the family, one for a peer. A rail in the
@@ -168,7 +169,7 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
   const firstLine = conversationFirstLine(batch.text)
   const status = batch.messages.length === 1 && first ? conversationStatusView(first) : conversationBatchStatusView(batch.messages)
   return (
-    <div data-slot="conversation-row" className="relative flex min-h-[28px] w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] has-[[data-slot=conversation-body-toggle]:hover]:bg-foreground/5 touch:min-h-tap @max-[560px]:flex-wrap @max-[560px]:gap-y-0 @max-[560px]:pb-1.5">
+    <div data-slot="conversation-row" className="relative flex min-h-[28px] w-full min-w-0 flex-wrap items-center gap-1.5 gap-y-0 rounded-md px-2.5 pb-1.5 text-[13px] has-[[data-slot=conversation-body-toggle]:hover]:bg-foreground/5 touch:min-h-tap">
       <DisclosureTrigger
         data-slot="conversation-body-toggle"
         aria-labelledby={`${wordsId} ${namesId}`}
@@ -182,8 +183,7 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
           <span data-slot="conversation-relation" className="text-soft-foreground">{words.relation}</span>
         </span>
       </DisclosureTrigger>
-      {/* On a wide row the name is capped, so the first line of the text keeps room. */}
-      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 shrink items-center font-medium @max-[560px]:flex-1 @min-[560px]:max-w-[7rem]">
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}
@@ -194,19 +194,16 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
       <div
         data-slot="conversation-first-line"
         className={cn(
-          'flex min-w-0 flex-1 gap-1.5 text-muted-foreground @max-[560px]:order-last @max-[560px]:basis-[calc(100%-130px)] @max-[560px]:pl-5',
-          open && 'invisible @max-[560px]:hidden',
+          'order-last flex min-w-0 flex-1 basis-[calc(100%-130px)] gap-1.5 pl-5 text-muted-foreground',
+          open && 'hidden',
         )}
       >
         {firstLine !== '' ? (
-          <>
-            <span aria-hidden className="text-soft-foreground @max-[560px]:hidden">—</span>
-            <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap"><Markdown inline>{firstLine}</Markdown></div>
-          </>
+          <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap"><Markdown inline>{firstLine}</Markdown></div>
         ) : null}
       </div>
-      {/* On a narrow row the status sits on the second line, beside the first line of the text. */}
-      <ConversationStatus status={status} className={cn('px-1', !open && '@max-[560px]:order-last')} />
+      {/* Folded, the status sits on the second line, beside the first line of the text. */}
+      <ConversationStatus status={status} className={cn('px-1', !open && 'order-last')} />
       <SentTime at={first?.createdAt ?? first?.recordedAt} />
     </div>
   )

@@ -80,7 +80,7 @@ it('renders an empty batch without inventing a recipient or timestamp', () => {
   expect(slot('conversation-text')?.textContent).toBe('Check the parser')
 })
 
-describe('the one-line row (hearsay-tools/squawk#5093)', () => {
+describe('the folded row (hearsay-tools/squawk#5093)', () => {
   it.each([
     ['request', 'parent', 'worker', 'Request to worker Worker'],
     ['reply', 'worker', 'parent', 'Reply from worker Worker'],
@@ -90,7 +90,7 @@ describe('the one-line row (hearsay-tools/squawk#5093)', () => {
     show([message({ messageKind, senderRunId, recipientRunId })], '\nLane A **done**.\n\nThirteen files changed.')
     expect(screen.getByRole('button', { name })).toBe(toggle())
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
-    expect(slot('conversation-first-line')?.textContent).toBe('—Lane A done.')
+    expect(slot('conversation-first-line')?.textContent).toBe('Lane A done.')
     expect(slot('conversation-body')?.textContent).toBe('')
     unfold()
     expect(toggle().getAttribute('aria-expanded')).toBe('true')
@@ -111,10 +111,17 @@ describe('the one-line row (hearsay-tools/squawk#5093)', () => {
     expect(screen.getByRole('button', { name })).toBe(toggle())
   })
 
-  it('caps the name on a wide row so the first line keeps room, and keeps the full name on hover', () => {
+  it('puts the first line on its own line under the heading at every width, and keeps the full name on hover', () => {
     show([message()])
-    expect(slot('conversation-row')?.querySelector('[data-slot="conversation-counterpart-names"]')?.className).toContain('@min-[560px]:max-w-[7rem]')
+    const row = slot('conversation-row')!
+    const firstLine = slot('conversation-first-line')!
+    expect(row.className.split(' ')).toContain('flex-wrap')
+    expect(firstLine.className.split(' ')).toEqual(expect.arrayContaining(['order-last', 'basis-[calc(100%-130px)]']))
+    expect(row.querySelector('[data-slot="conversation-counterpart-names"]')?.className.split(' ')).toContain('flex-1')
+    expect(row.className + firstLine.className).not.toContain('@max-[560px]')
     expect(screen.getByRole('link', { name: 'Worker' }).getAttribute('title')).toBe('Worker')
+    unfold()
+    expect(slot('conversation-first-line')?.className.split(' ')).toContain('hidden')
   })
 
   it('shows no first line for a message without text', () => {
