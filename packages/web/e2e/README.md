@@ -536,11 +536,13 @@ earlier run.
 **Screenshots in both themes.** The cockpit theme is the `cez-theme` key in `localStorage`
 (`dark` by default). `agent-browser set media light` changes nothing unless that key is
 `system`. Set the key and reload, as `.ai/browsers/agent-browser.md` says. In a spec, use
-`clickAppearanceControl(browser, 'theme', 'light')` from `appearance-control.ts`. Then call
-`settleVisual(browser, target, { theme: 'light' })` before the capture: it waits for the
-`light` class and for running CSS transitions on the target, its descendants and its
-ancestors to end. A capture taken right after the class changes shows colours half-way
-through the transition.
+`clickAppearanceControl(browser, 'theme', 'light')` from `appearance-control.ts`. A capture
+taken right after the class changes shows colours half-way through the transition, so wait
+first. For one element, `settleVisual(browser, target, { theme: 'light' })` waits for the
+`light` class and for running animations on the target, its descendants and its ancestors.
+For the whole page, `waitForVisibleTransitions(browser)` (`visual-ready.ts`) waits for every
+`CSSTransition` on a rendered element. It skips elements in a skipped `content-visibility:
+auto` subtree, where Chromium keeps a transition running until the element is shown again.
 
 **Seeded screenshots.** `node .ai/scripts/cockpit-audit-screenshots/capture.mjs` builds an
 isolated cockpit, seeds fixed multi-project state (repos with commits, runs, waits,
