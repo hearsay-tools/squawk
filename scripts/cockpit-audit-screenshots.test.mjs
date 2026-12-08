@@ -241,10 +241,13 @@ test('seeded runs carry aligned askSeq events and valid root/worker delegation s
   const worker = apiRuns.find((r) => r.id === RUN_IDS.worker);
   assert.equal(review.agentInputs.length, 1);
   assert.ok(review.agentInputs[0].consumedAt, 'review peer request input is marked consumed');
+  assert.equal(review.agentInputs[0].parentRunId, RUN_IDS.parent, 'review peer request input points to conversation ledger owner');
   assert.equal(parent.agentInputs.length, 2);
   assert.ok(parent.agentInputs.every((input) => input.consumedAt), 'parent inbound inputs are marked consumed');
+  assert.ok(parent.agentInputs.every((input) => input.parentRunId === RUN_IDS.parent), 'parent inbound inputs point to conversation ledger owner');
   assert.equal(worker.agentInputs.length, 1);
   assert.ok(worker.agentInputs[0].consumedAt, 'worker request input is marked consumed');
+  assert.equal(worker.agentInputs[0].parentRunId, RUN_IDS.parent, 'worker request input points to conversation ledger owner');
 
   const reviewTranscript = buildReviewTranscript(now);
   const consumedReviewEvents = reviewTranscript.filter((e) => e.type === 'conversation-message' && e.delivery === 'consumed');

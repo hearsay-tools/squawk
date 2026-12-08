@@ -569,7 +569,7 @@ export function buildParentConversation(now) {
   };
 }
 
-function settledConversationInput(message, consumedAt) {
+function settledConversationInput(message, consumedAt, ledgerOwnerRunId) {
   const conversation = {
     senderRunId: message.senderRunId,
     recipientRunId: message.recipientRunId,
@@ -580,7 +580,7 @@ function settledConversationInput(message, consumedAt) {
   return {
     id: message.id,
     source: 'agent',
-    parentRunId: message.senderRunId,
+    parentRunId: ledgerOwnerRunId,
     text: message.text,
     createdAt: message.createdAt,
     deliveredAt: message.createdAt,
@@ -685,7 +685,7 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
       { id: 'implement', name: 'Implement', kind: 'agent', status: 'done', iterations: 1, tokensUsed: 78_400, costUsd: 0.73, startedAt: tMinus(97), finishedAt: tMinus(26), backend: 'claude' },
       { id: 'verify', name: 'Verify', kind: 'check', status: 'done', iterations: 1, tokensUsed: 0, startedAt: tMinus(25), finishedAt: tMinus(22) },
     ],
-    agentInputs: [settledConversationInput(peerRequest, tMinus(17))],
+    agentInputs: [settledConversationInput(peerRequest, tMinus(17), RUN_IDS.parent)],
   };
 
   const parent = {
@@ -722,8 +722,8 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
       conversation: parentConversation,
     },
     agentInputs: [
-      settledConversationInput(peerReply, tMinus(10)),
-      settledConversationInput(workerProgress, tMinus(6)),
+      settledConversationInput(peerReply, tMinus(10), RUN_IDS.parent),
+      settledConversationInput(workerProgress, tMinus(6), RUN_IDS.parent),
     ],
     waits: [
       {
@@ -780,7 +780,7 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
         baselineSha: baseSha,
       },
     },
-    agentInputs: [settledConversationInput(workerRequest, tMinus(13))],
+    agentInputs: [settledConversationInput(workerRequest, tMinus(13), RUN_IDS.parent)],
     waits: [
       {
         id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
