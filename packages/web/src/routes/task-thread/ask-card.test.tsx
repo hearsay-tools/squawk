@@ -854,7 +854,7 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     renderFoldable({ ...singleAsk, context: 'Why it matters.' })
     // The compact header: the context link reads "Context" and keeps its spoken name.
     expect(screen.getByRole('link', { name: 'Show context' }).textContent).toBe('Context')
-    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an option to send.')
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
@@ -912,7 +912,7 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(screen.queryByRole('button', { name: /^Needs your answer/ })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Where asked' }).textContent).toBe('Where asked')
-    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an option to send.')
   })
 
   it('shows the matching send hint for multi-select, multi-question, and closed asks in compact mobile mode (hearsay-tools/squawk#4855)', () => {
@@ -996,7 +996,7 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
   it('has no fold control without the fold prop', () => {
     renderAsk({ ...singleAsk, placement: 'pinned' })
     expect(screen.queryByRole('button', { name: /^Needs your answer/ })).toBeNull()
-    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Tap an option to send.')
+    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an option to send.')
   })
 })
 

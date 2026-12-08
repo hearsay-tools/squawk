@@ -204,13 +204,21 @@ describe('ActivityBoard', () => {
       renderBoard(project({ tasks: [A, B, PARENT], requests: [PEER, FAMILY] }))
       const entries = Array.from(document.querySelectorAll('[data-slot="activity-request"]')) as HTMLElement[]
       expect(entries.map((entry) => entry.textContent)).toEqual([
-        expect.stringMatching(/^Porting upstream SSE.*Implementing worker spawnRequest.*Peer · open 4:10reply due in 5:50$/),
-        expect.stringMatching(/^Draft top-5 report.*Coordinating friction digestRequest“Keep 5 cards or show 7\?”Worker → parent · open 2:10$/),
+        expect.stringMatching(/^Porting upstream SSE.*Implementing worker spawnRequest.*Peer · open 4mreply due in 5:50$/),
+        expect.stringMatching(/^Draft top-5 report.*Coordinating friction digestRequest“Keep 5 cards or show 7\?”Worker → parent · open 2m$/),
       ])
       // Sentence case, as the task thread writes it, not a transformed `REQUEST` (hearsay-tools/squawk#5125).
       const kind = entries[0]!.querySelector('[data-slot="activity-request-kind"]') as HTMLElement
       expect(kind.textContent).toBe('Request')
       expect(kind.className.split(' ')).not.toContain('uppercase')
+    })
+
+    it('colours each request by its direction, as the task thread does (hearsay-tools/squawk#5158)', () => {
+      const asked = request({ relationship: 'family', senderRunId: 'task-p', recipientRunId: 'worker-w', text: 'Split the report?', deadline: undefined })
+      renderBoard(project({ tasks: [A, B, PARENT], requests: [PEER, FAMILY, asked] }))
+      const tones = Array.from(document.querySelectorAll('[data-slot="activity-request-kind"]'), (kind) => kind.className.split(' ').find((name) => name.startsWith('text-message-')))
+      expect(tones).toEqual(['text-message-peer-accent', 'text-message-inbound-accent', 'text-message-outbound-accent'])
+      expect(document.querySelectorAll('[data-slot="activity-request"]')[2]?.textContent).toContain('Parent → worker · open 4m')
     })
   })
 })

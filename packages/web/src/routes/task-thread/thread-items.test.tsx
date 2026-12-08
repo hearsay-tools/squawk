@@ -942,6 +942,27 @@ describe('transcript card chrome', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 767px)'))
     expect(phone).toMatch(/\[data-slot='thread-transcript'\]:not\(:focus-visible\) \{\s*mask-image: linear-gradient\(to bottom, transparent, black 12px\);/)
   })
+
+  it('fades the top 16px of a wider transcript only once it scrolls (hearsay-tools/squawk#5158)', () => {
+    const css = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'session-layout.css'), 'utf8')
+    const wide = css.slice(css.indexOf('@media (min-width: 768px)'))
+    expect(wide).toMatch(/\[data-slot='thread-transcript'\]\[data-scrolled-top\]:not\(:focus-visible\) \{\s*mask-image: linear-gradient\(to bottom, transparent, black 16px\);/)
+    // A static mask, never an animation that stays running and holds up readiness waits.
+    expect(css).not.toMatch(/animation-timeline/)
+    const { container, unmount } = render(<div data-slot="thread-transcript"><SessionTranscript runId="r1" viewId="main" sections={[]} mode="document" /></div>)
+    const scroller = container.querySelector<HTMLElement>('[data-slot="thread-transcript"]')!
+    expect(scroller.dataset.scrolledTop).toBeUndefined()
+    scroller.scrollTop = 120
+    fireEvent.scroll(scroller)
+    expect(scroller.dataset.scrolledTop).toBe('true')
+    scroller.scrollTop = 0
+    fireEvent.scroll(scroller)
+    expect(scroller.dataset.scrolledTop).toBeUndefined()
+    scroller.scrollTop = 40
+    fireEvent.scroll(scroller)
+    unmount()
+    expect(scroller.dataset.scrolledTop).toBeUndefined()
+  })
 })
 
 describe('UserBubble attachments', () => {

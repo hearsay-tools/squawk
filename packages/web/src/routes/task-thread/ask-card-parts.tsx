@@ -470,7 +470,7 @@ function AskFooterHint({
       {resuming
         ? 'Reopens the closed session.'
         : oneTap
-          ? 'Tap an option to send.'
+          ? 'Choose an option to send.'
           : 'Choose an answer, then send.'}
     </span>
   )
