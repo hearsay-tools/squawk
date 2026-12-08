@@ -4,7 +4,8 @@
    can leave a desktop viewport narrow. engine-pills.tsx measures the same 550px / 767px
    boundaries so DOM order (keyboard focus, #492) matches the visual order below. Model takes the
    flexible track; PickerPillGroup's `fill` drops the prefixes before Model gets narrower than a
-   max-content sibling. */
+   max-content sibling. On the compact row Runner takes the flexible track and truncates, so a long
+   runner · account label cannot squeeze Effort to a bare chevron or push the row past its box. */
 [data-slot='engine-row-box'] { container: engine-row / inline-size; min-width: 0; width: 100%; }
 .engine-row { display: grid; gap: 10px; grid-template-columns: max-content minmax(0, 1fr) max-content; }
 /* A disabled pill is wrapped in a span that owns the grid cell; the button owns the slot. */
@@ -16,14 +17,14 @@
   .engine-row:not(:has([data-slot='runner-pill'])) { grid-template-columns: minmax(0, 1fr) max-content; }
 }
 @container engine-row (max-width: 549.99px) {
-  .engine-row { grid-template-columns: max-content minmax(0, 1fr); }
+  .engine-row { grid-template-columns: minmax(0, 1fr) max-content; }
   .engine-row > :is([data-slot='model-pill'], :has(> [data-slot='model-pill'])) { grid-column: 1 / -1; grid-row: 2; }
   .engine-row > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 2; grid-row: 1; }
   .engine-row:not(:has([data-slot='runner-pill'])) > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 1 / -1; }
   .engine-row :is([data-slot='runner-pill'], [data-slot='effort-pill']) > svg:first-child { display: none; }
 }
 @media (max-width: 767px) {
-  .engine-row { grid-template-columns: max-content minmax(0, 1fr); }
+  .engine-row { grid-template-columns: minmax(0, 1fr) max-content; }
   .engine-row > :is([data-slot='model-pill'], :has(> [data-slot='model-pill'])) { grid-column: 1 / -1; grid-row: 2; }
   .engine-row > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 2; grid-row: 1; }
   .engine-row:not(:has([data-slot='runner-pill'])) > :is([data-slot='effort-pill'], :has(> [data-slot='effort-pill'])) { grid-column: 1 / -1; }
