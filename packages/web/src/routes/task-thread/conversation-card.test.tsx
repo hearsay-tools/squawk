@@ -260,9 +260,11 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
     expect(slot('conversation-fold-status')!.className.split(' ')).toEqual(expect.arrayContaining(['max-md:basis-full', 'max-md:ms-0']))
   })
 
-  it('keeps the 44px counterpart link from opening a gap under the heading on a touch screen', () => {
+  it('pulls the 44px counterpart link up under the heading on a touch screen, never over the preview', () => {
     show([message()])
-    expect(slot('conversation-counterpart-names')!.className.split(' ')).toContain('touch:[&_a]:my-[-10px]')
+    const names = slot('conversation-counterpart-names')!.className.split(' ')
+    expect(names).toContain('touch:[&_a]:mt-[-12px]')
+    expect(names.some(name => /\b(my|mb)-/.test(name))).toBe(false)
   })
 
   it('makes Re: HH:MM a button to the loaded request, above the fold target', () => {
@@ -271,6 +273,8 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
     const jump = cue()!
     expect(jump.tagName).toBe('BUTTON')
     expect(jump.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'z-10']))
+    // No pseudo-element hit area: it would reach over the preview above it.
+    expect(jump.className).not.toMatch(/before:/)
     expect(jump.getAttribute('title')).toMatch(/^Go to the request from \d\d:\d\d$/)
     fireEvent.click(jump)
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ message: sentRequest }))

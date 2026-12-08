@@ -173,8 +173,8 @@ function foldCue(
 
 /**
  * A reply's `Re: 12:38` is a button to the request it answers when that request is loaded
- * (hearsay-tools/squawk#5142). It sits above the row's fold target, and a pseudo-element gives it
- * a 44px hit area on a touch screen without making the line taller.
+ * (hearsay-tools/squawk#5142). It sits above the row's fold target; on a touch screen the button
+ * floor (`styles/accessibility.css`) gives it a 44px box of its own.
  */
 function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
   if (!cue) return null
@@ -190,7 +190,7 @@ function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() =
       data-slot="conversation-fold-cue"
       title={`Go to the request from ${cue.text.replace(/^Re: /, '')}`}
       onClick={onJump}
-      className="relative z-10 rounded-sm tabular-nums underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring touch:before:absolute touch:before:inset-x-0 touch:before:inset-y-[-14px]"
+      className="relative z-10 rounded-sm tabular-nums underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
     >
       {words}
     </button>
@@ -267,9 +267,10 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
         </span>
       </DisclosureTrigger>
       {/* A phone gives the other task's name a line of its own, under the heading and send time.
-          The link keeps its 44px touch target, but the negative margin lets it overlap the lines
-          around it instead of opening a gap (hearsay-tools/squawk#5142). */}
-      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5 touch:[&_a]:my-[-10px]">
+          The link keeps its 44px touch target. Its top edge moves up into the empty lower part of
+          the heading's 44px box, under the heading words, so the two boxes leave no gap between
+          the lines; the preview below keeps clear of the link (hearsay-tools/squawk#5142). */}
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5 touch:[&_a]:mt-[-12px]">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}
