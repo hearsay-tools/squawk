@@ -1219,6 +1219,13 @@ describe('linked issue and PR tabs (#692)', () => {
         expect(scrolled.at(-1)).toBe(link('Report Late'))
         expect(names()).toEqual(['Session', 'Files', 'Report Late'])
       })
+
+      it('an active report whose Reports · N tab mounts late still scrolls it into view (hearsay-tools/squawk#5137)', () => {
+        stubFetch()
+        const view = render(header({ kind: 'report', id: A }, []))
+        view.rerender(header({ kind: 'report', id: A }, [report(A, 'Late'), report(B, 'Later')]))
+        expect(scrolled.at(-1)).toBe(within(tabRow()).getByRole('button', { name: 'Reports, 2, showing Late' }))
+      })
     })
   })
 

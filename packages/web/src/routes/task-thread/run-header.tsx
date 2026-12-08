@@ -408,7 +408,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   // link can appear after mount (review g3 #2). Each active link scrolls into view once: a tab
   // that joins later leaves the row where the reader put it (hearsay-tools/squawk#4908).
   const activeKey = activeItem ? itemKey(activeItem) : String(tab)
-  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}`
+  const tabSignature = `${inlineItemTabs.map(itemKey).join(',')}|${String(previewTab)}|${String(questionTab)}|${reports.length}`
   const scrolledTab = useRef<Element | null>(null)
   useEffect(() => {
     if (!scrolls) { scrolledTab.current = null; return }
