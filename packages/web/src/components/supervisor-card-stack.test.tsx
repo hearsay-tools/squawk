@@ -276,7 +276,10 @@ describe('SupervisorCardStack', () => {
       title: 'Target',
       payload: {
         askRequestId: 'ask-draft-1',
-        questions: [{ header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+        questions: [
+          { header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
+          { header: 'Regions', question: 'Which regions?', options: [{ label: 'EU' }, { label: 'US' }], multiSelect: true },
+        ],
       },
     })
     const queryClient = createQueryClient()
@@ -291,6 +294,11 @@ describe('SupervisorCardStack', () => {
       </QueryClientProvider>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    const customInput = screen.getByLabelText('Custom value for Regions') as HTMLInputElement
+    fireEvent.change(customInput, { target: { value: 'New ' } })
+    expect(customInput.value).toBe('New ')
+    fireEvent.change(customInput, { target: { value: 'New York' } })
+    expect(customInput.value).toBe('New York')
     fireEvent.click(screen.getByRole('button', { name: 'Fold question' }))
     expect(onFoldChange).toHaveBeenCalledWith(true)
 

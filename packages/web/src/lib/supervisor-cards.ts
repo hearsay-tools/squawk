@@ -79,8 +79,8 @@ export function questionDraftToValues(
       values[field.id] = other !== undefined && other !== '' ? other : (draft.selections[index]?.[0] ?? '')
     } else if (field.type === 'multi_select') {
       const base = draft.selections[index] ?? []
-      const other = draft.otherAnswers[index]?.trim()
-      values[field.id] = other ? [...base, other] : [...base]
+      const other = draft.otherAnswers[index]
+      values[field.id] = other !== undefined && other !== '' ? [...base, other] : [...base]
     }
   })
   if (draft.additionalComment.trim()) {
