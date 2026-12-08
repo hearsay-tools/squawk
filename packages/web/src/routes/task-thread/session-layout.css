@@ -46,23 +46,12 @@
     mask-image: linear-gradient(to bottom, transparent, black 12px);
   }
 }
-/* Wider screens: once the transcript scrolls, a 16px fade softens the top edge, so a card scrolled
- * under it never ends in a hard cut. The fade grows over the first 16px of scroll and is absent at
- * rest; a browser without scroll-driven animations shows no fade. */
-@property --thread-top-fade {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
-@keyframes thread-top-fade {
-  to { --thread-top-fade: 16px; }
-}
+/* Wider screens: once the transcript scrolls down (`data-scrolled-top`, set by
+ * `session-transcript.tsx`), a 16px fade softens the top edge, so a card scrolled under it never
+ * ends in a hard cut. At rest the top is not faded. */
 @media (min-width: 768px) {
-  [data-route='task-thread'] [data-slot='thread-transcript']:not(:focus-visible) {
-    mask-image: linear-gradient(to bottom, transparent, black var(--thread-top-fade));
-    animation: thread-top-fade linear both;
-    animation-timeline: scroll(self);
-    animation-range: 0px 16px;
+  [data-route='task-thread'] [data-slot='thread-transcript'][data-scrolled-top]:not(:focus-visible) {
+    mask-image: linear-gradient(to bottom, transparent, black 16px);
   }
 }
 [data-route='task-thread'] [data-slot='thread-transcript']:focus-visible {

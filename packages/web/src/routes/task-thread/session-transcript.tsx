@@ -1,6 +1,6 @@
 import { isSkillInputEcho } from './thread-skill-input'
 import { previewAvailable } from '@/lib/capabilities'
-import { useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { TaskFileScope } from './task-file-scope'
 import { ReportMessageKeyContext } from './report-cards'
 import { PermissionCard } from './permission-card'
@@ -368,6 +368,29 @@ export function buildTranscriptRows(
   return rows
 }
 
+/**
+ * Marks the task thread's scroll container `data-scrolled-top` while it is scrolled down, so its
+ * stylesheet fades the top edge (hearsay-tools/squawk#5158). The container belongs to the route,
+ * so a hidden probe inside it finds it. A static mask, not a scroll-driven animation: nothing keeps
+ * running while the reader does not scroll.
+ */
+function useScrolledTopProbe() {
+  return useCallback((probe: HTMLElement | null) => {
+    const scroller = probe?.closest<HTMLElement>('[data-slot="thread-transcript"]')
+    if (!scroller) return undefined
+    const mark = () => {
+      if (scroller.scrollTop > 0) scroller.dataset.scrolledTop = 'true'
+      else delete scroller.dataset.scrolledTop
+    }
+    mark()
+    scroller.addEventListener('scroll', mark, { passive: true })
+    return () => {
+      scroller.removeEventListener('scroll', mark)
+      delete scroller.dataset.scrolledTop
+    }
+  }, [])
+}
+
 export function SessionTranscript({
   runId,
   viewId,
@@ -414,6 +437,7 @@ export function SessionTranscript({
     [messageActions, renderAsk, renderPermission, rowModels, runId, taskTitles, recipientBackends],
   )
   const rowMode = renderMode ?? threadRenderMode('', rows.length)
+  const scrolledTopProbe = useScrolledTopProbe()
 
   const transcript =
     rows.length === 0 ? (
@@ -445,7 +469,10 @@ export function SessionTranscript({
           ) : null}
         </div>
       ) : (
-        transcript
+        <>
+          <span hidden data-slot="transcript-scroll-probe" ref={scrolledTopProbe} />
+          {transcript}
+        </>
       )}
       </ConversationViewerParent.Provider>
       </ConversationNavigation.Provider>
