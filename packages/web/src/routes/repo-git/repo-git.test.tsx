@@ -442,6 +442,18 @@ describe('the Git view Recently on main section', () => {
     expect(header.querySelector(`[title="${sha}"]`)?.textContent).toBe('f0e7142c')
   })
 
+  it('marks the row of an abbreviated-sha link now that the log sends full hashes (hearsay-tools/squawk#5109)', async () => {
+    const sha = `f0e7142c${'0'.repeat(32)}`
+    const entry = { hash: sha, subject: 'chore: add project skills', author: 'Cezarion', when: '5 days ago', at: '2026-09-30T10:00:00' }
+    stubFetch({
+      'GET /api/v1/repo': () => jsonResponse({ ...REPO, log: [entry, { ...entry, hash: `5e14eda5${'1'.repeat(32)}`, subject: 'feat: other' }] }),
+      'GET /api/v1/repo/commit/f0e7142?structured=1': () => jsonResponse({ ...COMMIT, sha, subject: entry.subject }),
+    })
+    renderAt('/git/commits/f0e7142')
+    await waitFor(() => expect(document.querySelector(`[data-slot="commit-row"][data-sha="${sha}"]`)?.getAttribute('aria-current')).toBe('true'))
+    expect(document.querySelectorAll('[data-slot="commit-row"][aria-current="true"]')).toHaveLength(1)
+  })
+
   it('on desktop a deep link renders that commit’s structured diff beside the list', async () => {
     stubFetch()
     renderAt('/git/commits/abc1234')
