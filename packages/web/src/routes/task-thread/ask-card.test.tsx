@@ -9,7 +9,7 @@ import { ApiError } from '@/api/client'
 import { createQueryClient } from '@/api/query-client'
 import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
 import { seedRunners } from '@/test/runners.testkit'
-import { AskCard } from './ask-card'
+import { AskCard, AskContext } from './ask-card'
 import type { ThreadAsk } from './thread-state'
 import type { ApiRun, ProviderStatusResponse, StepState } from '@open-mercato/cezar-api-client'
 
@@ -1041,5 +1041,14 @@ describe('AskCard — read only', () => {
   it('in the transcript it keeps the context the agent sent above the card', () => {
     readOnly({ ...singleAsk, context: 'The parser plan.' })
     expect(screen.getByRole('region', { name: 'Context' }).textContent).toContain('The parser plan.')
+  })
+})
+
+describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
+  it('takes the agent response body size, like the agent responses around it', () => {
+    render(<MemoryRouter><AskContext text="The draft" /></MemoryRouter>)
+    const context = screen.getByRole('region', { name: 'Context' })
+    expect(context.className).not.toMatch(/\btext-(sm|xs|base)\b/)
+    expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
   })
 })

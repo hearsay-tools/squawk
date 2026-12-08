@@ -27,10 +27,10 @@
 
 /* Confirmed 193-frame source: session tabs in 2A–2D and 3A–3D. */
 [data-slot='run-tabs'] { gap: calc(var(--spacing) * 6); }
-[data-slot='run-tabs'] > a { height: 44px; padding-inline: 4px; font-size: 12px; font-weight: 400; }
-/* The item tabs' "+N" overflow trigger (#692) is a button, not a link, but sits in the row as a tab. */
-[data-slot='run-tabs'] > [data-slot='run-tabs-more'] { height: 44px; padding-inline: 4px; font-size: 12px; font-weight: 400; }
-[data-slot='run-tabs'] > a[aria-current='page'] { color: var(--foreground); border-block-end-color: var(--accent-text); }
+/* The item tabs' "+N" overflow trigger (#692) and the `Reports · N` menu (hearsay-tools/squawk#5142)
+ * are buttons, not links, but sit in the row as tabs, on the same baseline. */
+[data-slot='run-tabs'] > :is(a, [data-slot='run-tabs-more'], [data-slot='run-tabs-reports']) { height: 44px; padding-inline: 4px; font-size: 12px; font-weight: 400; }
+[data-slot='run-tabs'] > :is(a, [data-slot='run-tabs-reports'])[aria-current='page'] { color: var(--foreground); border-block-end-color: var(--accent-text); }
 @media (max-width: 767px) {
   [data-slot='run-tabs'] { gap: calc(var(--spacing) * 2); }
   [data-slot='run-tabs'] > :is(a, button) { min-inline-size: 44px; }
@@ -45,16 +45,15 @@
 }
 
 [data-slot='run-tabs'] { margin-block-start: calc(var(--spacing) * 3); }
-[data-slot='run-tabs'] > a[aria-current='page'] { font-weight: 600; }
+[data-slot='run-tabs'] > :is(a, [data-slot='run-tabs-reports'])[aria-current='page'] { font-weight: 600; }
 /* Pushed phone screen (#621): the facet tabs sit directly under the shell's top bar, and read in
  * neutral ink rather than the desktop's teal accent: active --foreground with a 2px underline,
  * inactive --soft-foreground, counts quiet at 11.5px. */
 @media (max-width: 767px) {
   [data-slot='run-tabs'][data-phone-bar] { margin-block-start: 0; }
-  [data-slot='run-tabs'][data-phone-bar] > a { color: var(--soft-foreground); font-weight: 500; }
-  [data-slot='run-tabs'][data-phone-bar] > [data-slot='run-tabs-more'] { color: var(--soft-foreground); font-weight: 500; }
-  [data-slot='run-tabs'][data-phone-bar] > a[aria-current='page'] { color: var(--foreground); font-weight: 600; border-block-end-color: var(--accent-text); border-block-end-width: 2px; }
-  [data-slot='run-tabs'][data-phone-bar] > a [data-slot='tab-count'] { font-size: 12px; color: var(--soft-foreground); }
+  [data-slot='run-tabs'][data-phone-bar] > :is(a, [data-slot='run-tabs-more'], [data-slot='run-tabs-reports']) { color: var(--soft-foreground); font-weight: 500; }
+  [data-slot='run-tabs'][data-phone-bar] > :is(a, [data-slot='run-tabs-reports'])[aria-current='page'] { color: var(--foreground); font-weight: 600; border-block-end-color: var(--accent-text); border-block-end-width: 2px; }
+  [data-slot='run-tabs'][data-phone-bar] > :is(a, [data-slot='run-tabs-reports']) [data-slot='tab-count'] { font-size: 12px; color: var(--soft-foreground); }
 }
 @media (min-width: 768px) {
   [data-slot='run-header'] { padding-block-start: calc(var(--spacing) * 5.5); }

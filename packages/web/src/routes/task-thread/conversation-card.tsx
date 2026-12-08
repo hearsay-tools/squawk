@@ -34,10 +34,12 @@ import { useThreadCardCache } from './thread-open-cards'
  * The one way to draw an agent message, for every kind (hearsay-tools/squawk#5093): it folds to a
  * short row.
  * - Folded, the first line says the kind and direction, the other task and the send time. The
- *   second line holds the first line of the text and a status only when it is news, at every
- *   width, so the text keeps room beside a long task name (hearsay-tools/squawk#5106). The status
- *   and its cue (`Re: 12:38`, `due 14:56`) stay one group. On a phone the other task's name takes
- *   a line of its own (hearsay-tools/squawk#5130). A message that was not delivered keeps a line
+ *   second line holds the first line of the text, up to two lines, and a status only when it is
+ *   news, at every width, so the text keeps room beside a long task name
+ *   (hearsay-tools/squawk#5106). The status and its cue (`Re: 12:38`, `due 14:56`) stay one group;
+ *   `Re: 12:38` goes to its request. On a phone the other task's name takes a line of its own
+ *   (hearsay-tools/squawk#5130), and the status group a line under the text
+ *   (hearsay-tools/squawk#5142). A message that was not delivered keeps a line
  *   with the reason.
  * - Unfolded (`conversation-card-body.tsx`), it adds the full text, the history line, the link to
  *   its request or reply, and the technical details.
@@ -159,7 +161,7 @@ function WorkerConversationBatchCard({
 function foldCue(
   message: Pick<ThreadConversationMessage, 'messageKind' | 'outcome' | 'deadline'>,
   answersRequestSentAt: string | undefined,
-): { text: string; label: string } | undefined {
+): FoldCueView | undefined {
   if (message.messageKind === 'reply') {
     const asked = clockLabel(answersRequestSentAt)
     return asked === undefined ? undefined : { text: `Re: ${asked}`, label: `answers the request from ${asked}` }
@@ -169,29 +171,62 @@ function foldCue(
   return due === undefined ? undefined : { text: `due ${due}`, label: `deadline ${due}` }
 }
 
-function FoldCue({ cue }: { cue: { text: string; label: string } | undefined }) {
+/**
+ * A reply's `Re: 12:38` is a button to the request it answers when that request is loaded
+ * (hearsay-tools/squawk#5142). It sits above the row's fold target, and a pseudo-element gives it
+ * a 44px hit area on a touch screen without making the line taller.
+ */
+function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
   if (!cue) return null
-  return (
-    <span data-slot="conversation-fold-cue" title={cue.label} className="tabular-nums">
+  const words = (
+    <>
       <span aria-hidden>{cue.text}</span>
       <span className="sr-only">{cue.label}</span>
+    </>
+  )
+  return onJump ? (
+    <button
+      type="button"
+      data-slot="conversation-fold-cue"
+      title={`Go to the request from ${cue.text.replace(/^Re: /, '')}`}
+      onClick={onJump}
+      className="relative z-10 rounded-sm tabular-nums underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring touch:before:absolute touch:before:inset-x-0 touch:before:inset-y-[-14px]"
+    >
+      {words}
+    </button>
+  ) : (
+    <span data-slot="conversation-fold-cue" title={cue.label} className="tabular-nums">{words}</span>
+  )
+}
+
+type FoldCueView = { text: string; label: string }
+
+/**
+ * The folded row's status and cue, as one group that never wraps: `○ Pending · due 14:56`. The
+ * group shrinks the first line of the text, so the cue never falls to a line of its own. On a
+ * phone the group takes its own line under the text, so the text keeps the full width.
+ */
+function FoldStatus({ status, cue, onJump }: { status: ConversationStatusView | undefined; cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
+  if (!status && !cue) return null
+  return (
+    <span data-slot="conversation-fold-status" className="ms-auto flex shrink-0 items-center gap-1.5 px-1 text-xs whitespace-nowrap text-muted-foreground max-md:ms-0 max-md:basis-full max-md:px-0">
+      <ConversationStatus status={status} />
+      {status && cue ? <span aria-hidden>·</span> : null}
+      <FoldCue cue={cue} onJump={onJump} />
     </span>
   )
 }
 
-/**
- * The folded row's status and cue, as one group that never wraps: `○ Pending · due 14:56`. The
- * group shrinks the first line of the text, so the cue never falls to a line of its own.
- */
-function FoldStatus({ status, cue }: { status: ConversationStatusView | undefined; cue: { text: string; label: string } | undefined }) {
-  if (!status && !cue) return null
-  return (
-    <span data-slot="conversation-fold-status" className="ms-auto flex shrink-0 items-center gap-1.5 px-1 text-xs whitespace-nowrap text-muted-foreground">
-      <ConversationStatus status={status} />
-      {status && cue ? <span aria-hidden>·</span> : null}
-      <FoldCue cue={cue} />
-    </span>
-  )
+/** The folded row's status, its cue, and the jump from a reply to the loaded request it answers. */
+function useFoldStatus(batch: WorkerConversationBatch) {
+  const { targets, navigate } = useContext(ConversationNavigation)
+  const sole = batch.messages.length === 1 ? batch.messages[0] : undefined
+  const status = sole ? conversationStatusView(sole) : conversationBatchStatusView(batch.messages)
+  const target = sole?.requestId ? targets.get(sole.requestId) : undefined
+  const request = target?.message
+  const cue = sole ? foldCue(sole, request?.createdAt ?? request?.recordedAt) : undefined
+  const jump = target && sole?.messageKind === 'reply' ? () => navigate(target) : undefined
+  return { status, cue, jump }
 }
 
 /**
@@ -215,11 +250,7 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
   const first = batch.messages[0]
   const DirectionIcon = outbound ? ArrowUpRightIcon : ArrowDownLeftIcon
   const firstLine = conversationFirstLine(batch.text)
-  const sole = batch.messages.length === 1 ? first : undefined
-  const status = sole ? conversationStatusView(sole) : conversationBatchStatusView(batch.messages)
-  const { targets } = useContext(ConversationNavigation)
-  const request = sole?.requestId ? targets.get(sole.requestId)?.message : undefined
-  const cue = sole ? foldCue(sole, request?.createdAt ?? request?.recordedAt) : undefined
+  const { status, cue, jump } = useFoldStatus(batch)
   return (
     <div data-slot="conversation-row" className="relative flex min-h-[28px] w-full min-w-0 flex-wrap items-center gap-1.5 gap-y-0 rounded-md px-2.5 pb-1.5 text-[13px] has-[[data-slot=conversation-body-toggle]:hover]:bg-foreground/5 max-md:min-h-tap touch:min-h-tap">
       <DisclosureTrigger
@@ -235,8 +266,10 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
           <span data-slot="conversation-relation" className="text-soft-foreground">{words.relation}</span>
         </span>
       </DisclosureTrigger>
-      {/* A phone gives the other task's name a line of its own, under the heading and send time. */}
-      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5">
+      {/* A phone gives the other task's name a line of its own, under the heading and send time.
+          The link keeps its 44px touch target, but the negative margin lets it overlap the lines
+          around it instead of opening a gap (hearsay-tools/squawk#5142). */}
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5 touch:[&_a]:my-[-10px]">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}
@@ -247,15 +280,15 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
       {open ? <ConversationStatus status={status} className="px-1" /> : null}
       <SentTime at={first?.createdAt ?? first?.recordedAt} className="ms-auto" />
       {/* Folded, the second line holds the first line of the text and the status group. Markdown's
-          block root resets white-space, so every descendant is forced inline: one line on a wide
-          screen, two on a phone. */}
-      <div data-slot="conversation-second-line" className={cn('order-last flex min-w-0 basis-full items-center gap-1.5 pl-5', open && 'hidden')}>
-        <div data-slot="conversation-first-line" className="flex min-w-0 flex-1 text-muted-foreground">
+          block root resets white-space, so every descendant is forced inline: at most two lines at
+          every width. A phone puts the status group on a line of its own under the text. */}
+      <div data-slot="conversation-second-line" className={cn('order-last flex min-w-0 basis-full items-center gap-1.5 pl-5 max-md:flex-wrap max-md:gap-y-0.5', open && 'hidden')}>
+        <div data-slot="conversation-first-line" className="flex min-w-0 flex-1 text-muted-foreground max-md:basis-full">
           {firstLine !== '' ? (
-            <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap max-md:line-clamp-2 max-md:whitespace-normal max-md:[overflow-wrap:anywhere] max-md:[&_*]:whitespace-normal"><Markdown inline>{firstLine}</Markdown></div>
+            <div className="line-clamp-2 min-w-0 whitespace-normal [overflow-wrap:anywhere] [&_*]:inline [&_*]:whitespace-normal"><Markdown inline>{firstLine}</Markdown></div>
           ) : null}
         </div>
-        {open ? null : <FoldStatus status={status} cue={cue} />}
+        {open ? null : <FoldStatus status={status} cue={cue} onJump={jump} />}
       </div>
     </div>
   )

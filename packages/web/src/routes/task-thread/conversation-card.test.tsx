@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WorkerConversationGroup } from './conversation-card'
 import { ConversationNavigation, ConversationViewerParent } from './conversation-navigation'
 import { THREAD_CONVERSATION_PENDING_STATUSES, type ThreadConversationMessage } from './thread-state'
@@ -12,8 +12,8 @@ const message = (extra: Partial<ThreadConversationMessage> = {}): ThreadConversa
   senderRunId: 'parent', recipientRunId: 'worker', messageKind: 'request', delivery: 'delivered',
   ...extra,
 })
-function show(messages: ThreadConversationMessage[], text = 'Check the parser', viewer: { runId: string; parentRunId?: string } = { runId: 'parent' }, loaded: readonly ThreadConversationMessage[] = []) {
-  const navigation = { targets: new Map(loaded.map((target, rowIndex) => [target.messageId, { message: target, rowKey: target.id, rowIndex }])), replies: new Map(), navigate: () => {} }
+function show(messages: ThreadConversationMessage[], text = 'Check the parser', viewer: { runId: string; parentRunId?: string } = { runId: 'parent' }, loaded: readonly ThreadConversationMessage[] = [], navigate: (target: unknown) => void = () => {}) {
+  const navigation = { targets: new Map(loaded.map((target, rowIndex) => [target.messageId, { message: target, rowKey: target.id, rowIndex }])), replies: new Map(), navigate }
   return render(<MemoryRouter><ConversationNavigation.Provider value={navigation}><ConversationViewerParent.Provider value={viewer.parentRunId}><WorkerConversationGroup runId={viewer.runId} taskTitles={{ worker: 'Worker', other: 'Other', parent: 'Parent' }} recipientBackends={{ worker: 'claude' }} block={{
     kind: 'worker-conversation', id: 'block', batches: [{
       id: 'batch', kind: messages[0]?.messageKind ?? 'request', text, senderRunId: messages[0]?.senderRunId ?? 'parent', messages,
@@ -243,10 +243,44 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
     expect(cue()).toBeNull()
   })
 
-  it('gives a phone two lines of preview and a 44px row', () => {
+  it('gives the preview up to two lines at every width and a phone a 44px row', () => {
     show([message()])
     expect(slot('conversation-row')?.className.split(' ')).toContain('max-md:min-h-tap')
-    expect(slot('conversation-first-line')?.firstElementChild?.className.split(' ')).toEqual(expect.arrayContaining(['max-md:line-clamp-2', 'max-md:[&_*]:whitespace-normal']))
+    const preview = slot('conversation-first-line')!.firstElementChild!.className.split(' ')
+    expect(preview).toEqual(expect.arrayContaining(['line-clamp-2', 'whitespace-normal', '[&_*]:whitespace-normal']))
+    expect(preview).not.toContain('truncate')
+    expect(preview.some(name => name.startsWith('max-md:'))).toBe(false)
+  })
+
+  it('puts the status group on a line of its own under the full-width preview on a phone (hearsay-tools/squawk#5142)', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    show([message({ deadline: '2026-10-30T12:10:00.000Z', outcome: { status: 'pending' } })])
+    expect(slot('conversation-second-line')!.className.split(' ')).toContain('max-md:flex-wrap')
+    expect(slot('conversation-first-line')!.className.split(' ')).toContain('max-md:basis-full')
+    expect(slot('conversation-fold-status')!.className.split(' ')).toEqual(expect.arrayContaining(['max-md:basis-full', 'max-md:ms-0']))
+  })
+
+  it('keeps the 44px counterpart link from opening a gap under the heading on a touch screen', () => {
+    show([message()])
+    expect(slot('conversation-counterpart-names')!.className.split(' ')).toContain('touch:[&_a]:my-[-10px]')
+  })
+
+  it('makes Re: HH:MM a button to the loaded request, above the fold target', () => {
+    const navigate = vi.fn()
+    show([message({ id: 'event-2', messageId: 'reply-1', messageKind: 'reply', requestId: 'request-1', senderRunId: 'worker', recipientRunId: 'parent' })], 'Done.', undefined, [sentRequest], navigate)
+    const jump = cue()!
+    expect(jump.tagName).toBe('BUTTON')
+    expect(jump.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'z-10']))
+    expect(jump.getAttribute('title')).toMatch(/^Go to the request from \d\d:\d\d$/)
+    fireEvent.click(jump)
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ message: sentRequest }))
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('keeps the due time of a pending request as text', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    show([message({ deadline: '2026-10-30T12:10:00.000Z', outcome: { status: 'pending' } })], undefined, undefined, [sentRequest])
+    expect(cue()!.tagName).toBe('SPAN')
   })
 
   it('draws the 3px accent rail in both themes', () => {

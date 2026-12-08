@@ -233,7 +233,7 @@ export function AskContext({ text, ts }: { text: string; ts?: string | undefined
         data-slot="ask-context"
         role="region"
         aria-label="Context"
-        className="break-words text-sm text-foreground"
+        className="break-words text-foreground"
       >
         <Markdown breaks>{text}</Markdown>
       </div>

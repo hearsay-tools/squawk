@@ -72,6 +72,17 @@ describe('ActivityWaits', () => {
     expect(toggle()).toBeNull()
   })
 
+  it('shows only the deadline of a wait whose words are the card heading (hearsay-tools/squawk#5142)', () => {
+    render(<ActivityWaits run={run({ waits: [workers(61), timer(5)] })} heading="Waiting for 1 worker" />)
+    const [next, echoed] = lines(groups()[0]!)
+    expect(next!.textContent).toContain('Next automatic check')
+    expect(echoed!.querySelector('[data-slot="activity-wait-echo"]')!.textContent).toBe('Deadline')
+    expect(echoed!.querySelector('.sr-only')!.textContent).toBe('Waiting for 1 worker')
+    expect(echoed!.querySelector('time')!.getAttribute('datetime')).toBe(minute(10))
+    const drawn = [...echoed!.querySelectorAll('span')].filter(span => !span.closest('.sr-only') && span.children.length === 0).map(span => span.textContent)
+    expect(drawn).not.toContain('Waiting for 1 worker')
+  })
+
   it('puts a result the agent has not read first, with no time', () => {
     render(<ActivityWaits run={run({ waits: [timer(5), ci(474, { phase: WAIT_PHASE.resolved, result: observed(OUTCOME.passed) })] })} />)
     const [first, second] = lines(groups()[0]!)
