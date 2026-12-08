@@ -39,6 +39,13 @@
   overscroll-behavior-block: contain;
   scroll-padding-block: 12px 56px;
 }
+/* Phone: a line scrolled half under the tab bar fades out instead of showing as a cut sliver.
+ * The fade spans the transcript's 12px top padding, so content at rest is never dimmed. */
+@media (max-width: 767px) {
+  [data-route='task-thread'] [data-slot='thread-transcript']:not(:focus-visible) {
+    mask-image: linear-gradient(to bottom, transparent, black 12px);
+  }
+}
 [data-route='task-thread'] [data-slot='thread-transcript']:focus-visible {
   outline: 2px solid var(--link-foreground);
   outline-offset: -2px;

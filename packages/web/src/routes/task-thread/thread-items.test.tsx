@@ -30,12 +30,14 @@ import {
   NoteLine,
   OUTPUT_CLAMP_LINES,
   AssistantMessage,
+  ConversationMessage,
   ProviderAuthRequiredCard,
   ReasoningItem,
   ToolCard,
   ToolStreak,
   UserBubble,
 } from './thread-items'
+import { AskContext } from './ask-card'
 import { WorkerConversationGroup } from './conversation-card'
 import { reduceThread } from './thread-state'
 import { SessionTranscript } from './session-transcript'
@@ -904,6 +906,41 @@ describe('peer message color tokens (hearsay-tools/cezarion#1992)', () => {
     expect(ratio(value(lightBlock, 'message-peer-accent'), value(lightBlock, 'message-peer-bg'))).toBeGreaterThanOrEqual(4.5)
     expect(ratio(value(lightBlock, 'text-primary'), value(lightBlock, 'message-peer-bg'))).toBeGreaterThanOrEqual(4.5)
     expect(ratio(value(lightBlock, 'text-muted'), value(lightBlock, 'message-peer-bg'))).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+// hearsay-tools/squawk#5122: one card grammar for both themes, and a time on every agent card.
+describe('transcript card chrome', () => {
+  // Any readable time: the tests check that a time shows, not what it says.
+  const sent = new Date().toISOString()
+
+  it('draws the 3px accent rail in both themes', () => {
+    render(<><ConversationMessage role="user">Hi</ConversationMessage><ConversationMessage role="agent">Hello</ConversationMessage></>)
+    for (const card of document.querySelectorAll('article')) {
+      expect(card.className.split(' ')).toEqual(expect.arrayContaining(['border-s-[3px]', `border-s-message-${card.dataset.role}-accent`]))
+      expect(card.className).not.toContain('html:not(.light)')
+    }
+  })
+
+  it('sets the time on the header baseline', () => {
+    render(<ConversationMessage role="agent" ts={sent} headerActions={<button type="button">Copy</button>}>Hello</ConversationMessage>)
+    const header = document.querySelector('article > p')!
+    expect(header.className.split(' ')).toContain('items-baseline')
+    expect(header.querySelector('time')).not.toBeNull()
+  })
+
+  it('gives the question context card the time of the question', () => {
+    render(<MemoryRouter><AskContext text="## Draft" ts={sent} /></MemoryRouter>)
+    expect(screen.getByRole('article', { name: 'Agent response' }).querySelector('time')).not.toBeNull()
+    cleanup()
+    render(<MemoryRouter><AskContext text="## Draft" /></MemoryRouter>)
+    expect(document.querySelector('time')).toBeNull()
+  })
+
+  it('fades a phone transcript line scrolled under the tab bar inside the top padding', () => {
+    const css = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'session-layout.css'), 'utf8')
+    const phone = css.slice(css.indexOf('@media (max-width: 767px)'))
+    expect(phone).toMatch(/\[data-slot='thread-transcript'\]:not\(:focus-visible\) \{\s*mask-image: linear-gradient\(to bottom, transparent, black 12px\);/)
   })
 })
 

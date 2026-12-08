@@ -167,11 +167,11 @@ export function AskCard({
   readOnly?: boolean | undefined
 }) {
   useDropAnswerDraft(run.id, ask.id, ask.resolved)
-  const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} /> : null
+  const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null
   if (ask.resolved) {
     return (
       <div className="flex flex-col gap-3">
-        {ask.context ? <AskContext text={ask.context} /> : null}
+        {ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null}
         <ConversationMessage role="user" data-slot="ask-card" data-resolved="true">
           <span className="text-soft-foreground">
             {ask.closed ? ASK_CLOSED_LABEL[ask.closed] : ask.answeredBy === 'parent' ? 'Answered by parent' : 'Answered'}
@@ -222,9 +222,9 @@ export function AskCard({
  * The draft, findings or evidence the agent sent with its question (hearsay-tools/cezarion#1458),
  * as an ordinary agent response. The thread owns scrolling, even for long context.
  */
-export function AskContext({ text }: { text: string }) {
+export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
   return (
-    <ConversationMessage role="agent">
+    <ConversationMessage role="agent" ts={ts}>
       <div
         data-slot="ask-context"
         role="region"

@@ -247,7 +247,7 @@ export function ThreadView({
     if (ask.placement === 'origin') {
       return (
         <div className="flex flex-col gap-3">
-          {ask.context ? <AskContext text={ask.context} /> : null}
+          {ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null}
           {!ask.resolved ? <AskOriginMarker onGoToQuestion={focusPinnedQuestion} /> : null}
         </div>
       )

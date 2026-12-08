@@ -981,8 +981,10 @@ describe('reduceThread — AskUser cards (#473)', () => {
   // long for the questions schema, and it keeps a question whose options are absent.
   it('builds the card with exactly its fields, and nothing undefined', () => {
     const find = (extra: object, seq = 2) => allItems([line(seq, 'ask.requested', { ...ASK, ...extra })]).find((i) => i.kind === 'ask')
-    expect(find({ context: '## Draft' })).toStrictEqual({ kind: 'ask', id: 'ask_1', questions: ASK.questions, context: '## Draft', resolved: false, askSeq: 2 })
-    expect(find({})).toStrictEqual({ kind: 'ask', id: 'ask_1', questions: ASK.questions, resolved: false, askSeq: 2 })
+    const { ts } = line(2, 'ask.requested')
+    expect(find({ context: '## Draft' })).toStrictEqual({ kind: 'ask', id: 'ask_1', questions: ASK.questions, context: '## Draft', resolved: false, askSeq: 2, ts })
+    expect(find({})).toStrictEqual({ kind: 'ask', id: 'ask_1', questions: ASK.questions, resolved: false, askSeq: 2, ts })
+    // An unreadable event time leaves no `ts` key (hearsay-tools/squawk#5122).
     expect(find({ stepId: 'task', ts: 'x' }, 7)).toStrictEqual({ kind: 'ask', id: 'ask_1', questions: ASK.questions, resolved: false, askSeq: 7 })
   })
 

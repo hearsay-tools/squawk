@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WorkerConversationGroup } from './conversation-card'
-import { ConversationViewerParent } from './conversation-navigation'
+import { ConversationNavigation, ConversationViewerParent } from './conversation-navigation'
 import { THREAD_CONVERSATION_PENDING_STATUSES, type ThreadConversationMessage } from './thread-state'
 
 // real-clock: the card formats the stamps it is given and never reads the clock.
@@ -12,12 +12,13 @@ const message = (extra: Partial<ThreadConversationMessage> = {}): ThreadConversa
   senderRunId: 'parent', recipientRunId: 'worker', messageKind: 'request', delivery: 'delivered',
   ...extra,
 })
-function show(messages: ThreadConversationMessage[], text = 'Check the parser', viewer: { runId: string; parentRunId?: string } = { runId: 'parent' }) {
-  return render(<MemoryRouter><ConversationViewerParent.Provider value={viewer.parentRunId}><WorkerConversationGroup runId={viewer.runId} taskTitles={{ worker: 'Worker', other: 'Other', parent: 'Parent' }} recipientBackends={{ worker: 'claude' }} block={{
+function show(messages: ThreadConversationMessage[], text = 'Check the parser', viewer: { runId: string; parentRunId?: string } = { runId: 'parent' }, loaded: readonly ThreadConversationMessage[] = []) {
+  const navigation = { targets: new Map(loaded.map((target, rowIndex) => [target.messageId, { message: target, rowKey: target.id, rowIndex }])), replies: new Map(), navigate: () => {} }
+  return render(<MemoryRouter><ConversationNavigation.Provider value={navigation}><ConversationViewerParent.Provider value={viewer.parentRunId}><WorkerConversationGroup runId={viewer.runId} taskTitles={{ worker: 'Worker', other: 'Other', parent: 'Parent' }} recipientBackends={{ worker: 'claude' }} block={{
     kind: 'worker-conversation', id: 'block', batches: [{
       id: 'batch', kind: messages[0]?.messageKind ?? 'request', text, senderRunId: messages[0]?.senderRunId ?? 'parent', messages,
     }],
-  }} /></ConversationViewerParent.Provider></MemoryRouter>)
+  }} /></ConversationViewerParent.Provider></ConversationNavigation.Provider></MemoryRouter>)
 }
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
 const toggle = () => slot('conversation-body-toggle')!
@@ -203,5 +204,47 @@ describe('the folded row (hearsay-tools/squawk#5093)', () => {
     expect(histories[0]).toMatch(/^delivered \d\d:\d\d · replied \d\d:\d\d, after 1m 00s$/)
     expect(histories[1]).toMatch(/^delivered \d\d:\d\d · waiting for a reply, deadline \d\d:\d\d$/)
     expect(slot('conversation-recipients')!.querySelectorAll('time')).toHaveLength(2)
+  })
+})
+
+describe('folded row cues (hearsay-tools/squawk#5122)', () => {
+  const cue = () => slot('conversation-fold-cue')
+  const sentRequest = message({ messageId: 'request-1', createdAt: at })
+
+  it('points a folded reply back to the time of its request, in words for a screen reader', () => {
+    show([message({ id: 'event-2', messageId: 'reply-1', messageKind: 'reply', requestId: 'request-1', senderRunId: 'worker', recipientRunId: 'parent' })], 'Done.', undefined, [sentRequest])
+    expect(cue()?.querySelector('[aria-hidden]')?.textContent).toMatch(/^↳ \d\d:\d\d$/)
+    expect(cue()?.querySelector('.sr-only')?.textContent).toMatch(/^answers the request from \d\d:\d\d$/)
+    unfold()
+    expect(cue()).toBeNull()
+  })
+
+  it('shows no reply cue when the request is not loaded', () => {
+    show([message({ messageKind: 'reply', requestId: 'request-1', senderRunId: 'worker', recipientRunId: 'parent' })])
+    expect(cue()).toBeNull()
+  })
+
+  it('shows the deadline of a pending request beside its status', () => {
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    show([message({ deadline: '2026-10-30T12:10:00.000Z', outcome: { status: 'pending' } })])
+    expect(slot('conversation-outcome')?.textContent).toBe('Pending')
+    expect(cue()?.textContent).toMatch(/^due \d\d:\d\ddeadline \d\d:\d\d$/)
+    cleanup()
+    // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
+    show([message({ outcome: { status: 'pending' } })])
+    expect(cue()).toBeNull()
+  })
+
+  it('gives a phone two lines of preview and a 44px row', () => {
+    show([message()])
+    expect(slot('conversation-row')?.className.split(' ')).toContain('max-md:min-h-tap')
+    expect(slot('conversation-first-line')?.firstElementChild?.className.split(' ')).toEqual(expect.arrayContaining(['max-md:line-clamp-2', 'max-md:[&_*]:whitespace-normal']))
+  })
+
+  it('draws the 3px accent rail in both themes', () => {
+    show([message()])
+    const classes = slot('worker-conversation-card')!.className.split(' ')
+    expect(classes).toEqual(expect.arrayContaining(['border-s-[3px]', 'border-s-message-outbound-accent']))
+    expect(classes.join(' ')).not.toContain('html:not(.light)')
   })
 })

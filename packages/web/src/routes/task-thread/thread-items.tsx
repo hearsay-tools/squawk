@@ -37,14 +37,14 @@ const MESSAGE_SURFACE = {
   user: {
     label: 'YOUR MESSAGE',
     speaker: 'Your message',
-    classes: 'border-message-user-border bg-message-user-bg [html:not(.light)_&]:border-s-[3px] [html:not(.light)_&]:border-s-message-user-accent',
+    classes: 'border-message-user-border bg-message-user-bg border-s-[3px] border-s-message-user-accent',
     accent: 'text-message-user-accent',
     body: 'max-md:text-[12px]',
   },
   agent: {
     label: 'AGENT RESPONSE',
     speaker: 'Agent response',
-    classes: 'border-message-agent-border bg-message-agent-bg [html:not(.light)_&]:border-s-[3px] [html:not(.light)_&]:border-s-message-agent-accent',
+    classes: 'border-message-agent-border bg-message-agent-bg border-s-[3px] border-s-message-agent-accent',
     accent: 'text-message-agent-accent',
     body: 'text-[15px] md:text-[14px]',
   },
@@ -74,7 +74,7 @@ export function ConversationMessage({ role, children, className, ts, headerActio
         className,
       )}
     >
-      <p className={cn('m-0 flex w-full min-w-0 items-start gap-2 text-xs leading-[1.2] font-semibold tracking-[0.6px] uppercase', surface.accent)}>
+      <p className={cn('m-0 flex w-full min-w-0 items-baseline gap-2 text-xs leading-[1.2] font-semibold tracking-[0.6px] uppercase', surface.accent)}>
         <span className="inline-flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 normal-case tracking-normal">
           <span className="inline-flex min-w-0 items-center gap-2 uppercase tracking-[0.6px]">
             <MessageSquareIcon aria-hidden="true" className="size-4 shrink-0" />{surface.label}
