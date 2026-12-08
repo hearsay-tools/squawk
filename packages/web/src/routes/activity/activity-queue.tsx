@@ -183,19 +183,19 @@ function DecisionRow({
       data-rung={task.rung}
       data-selected={selected ? 'true' : undefined}
       className={cn(
-        'relative grid min-w-0 grid-cols-1 items-center gap-3 rounded-xl border border-card-edge border-l-[3px] bg-card px-4 py-3 shadow-card transition-colors md:grid-cols-[minmax(0,1fr)_auto] md:gap-x-4',
+        'relative grid min-w-0 grid-cols-1 items-center gap-1.5 rounded-xl border border-card-edge border-l-[3px] bg-card px-3 py-2 shadow-card transition-colors md:grid-cols-[minmax(0,1fr)_auto] md:gap-3 md:gap-x-4 md:px-4 md:py-3',
         LEFT_ACCENT[record.kind],
         selected && 'border-accent-text bg-accent-strong/[0.06]',
         record.runId in motion.entering && 'activity-card-enter',
       )}
     >
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="flex min-w-0 flex-col gap-0.5 md:gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 md:gap-y-1">
           <span className={cn('inline-flex items-center gap-1.5 text-[12px] font-semibold', TONE_INK[record.tone])}>
             <RunShape run={task} role="root" />
             <span data-slot="activity-verb">{record.stateLabel}</span>
           </span>
-          <h3 className="min-w-0 text-[14px] font-semibold text-foreground md:truncate">
+          <h3 className="min-w-0 text-[14px] font-semibold text-foreground max-md:order-last max-md:basis-full md:truncate">
             <DecisionTitleLink href={href} title={task.title} global={global} />
           </h3>
           {global ? <ProjectBadge name={record.projectName} /> : null}
@@ -209,10 +209,10 @@ function DecisionRow({
             </span>
           ) : null}
         </div>
-        <p data-slot="activity-main" className={cn('break-words text-[13px] leading-relaxed', PREVIEW_TONE[record.kind])}>
+        <p data-slot="activity-main" className={cn('break-words text-[13px] leading-snug md:leading-relaxed', PREVIEW_TONE[record.kind])}>
           {record.blockingReason}
         </p>
-        {meta ? <p className="text-xs text-muted-foreground">{meta}</p> : null}
+        {meta ? <p data-slot="activity-decision-meta" className="text-xs text-muted-foreground max-md:hidden">{meta}</p> : null}
         <OpenPeerLinks runId={record.runId} projectId={record.projectId} requests={requests} waits={waits} index={index} global={global} className="mt-1" />
       </div>
       <div className="flex items-center gap-2 max-md:w-full">
@@ -279,7 +279,7 @@ export function ActivityQueue({
   )
 
   return (
-    <section data-slot="activity-attention" aria-label="Needs your decision" className="flex min-w-0 flex-col gap-2.5">
+    <section data-slot="activity-attention" aria-label="Needs your decision" className="flex min-w-0 flex-col gap-1.5 md:gap-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-[12px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
           Needs your decision

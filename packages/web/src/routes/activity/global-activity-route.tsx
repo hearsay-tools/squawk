@@ -75,7 +75,7 @@ export function GlobalActivityRoute() {
       density={density}
       headerSpacing="compact"
       rootProps={{ 'data-activity-paused': paused ? 'true' : undefined }}
-      bodyClassName="gap-3.5"
+      bodyClassName="gap-2 md:gap-3.5"
       header={activityHeaderProps({
         name: 'All projects',
         now: activity.data ? now : undefined,
