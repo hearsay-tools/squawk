@@ -183,7 +183,7 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
         </span>
       </DisclosureTrigger>
       {/* On a wide row the name is capped, so the first line of the text keeps room. */}
-      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 shrink items-center font-medium @max-[560px]:flex-1 @min-[560px]:max-w-[min(24%,16rem)]">
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 shrink items-center font-medium @max-[560px]:flex-1 @min-[560px]:max-w-[7rem]">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}

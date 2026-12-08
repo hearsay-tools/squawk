@@ -113,7 +113,7 @@ describe('the one-line row (hearsay-tools/squawk#5093)', () => {
 
   it('caps the name on a wide row so the first line keeps room, and keeps the full name on hover', () => {
     show([message()])
-    expect(slot('conversation-row')?.querySelector('[data-slot="conversation-counterpart-names"]')?.className).toContain('@min-[560px]:max-w-[min(24%,16rem)]')
+    expect(slot('conversation-row')?.querySelector('[data-slot="conversation-counterpart-names"]')?.className).toContain('@min-[560px]:max-w-[7rem]')
     expect(screen.getByRole('link', { name: 'Worker' }).getAttribute('title')).toBe('Worker')
   })
 
