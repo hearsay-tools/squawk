@@ -366,6 +366,37 @@ it.each(['light', 'dark'] as const)('puts Runner and Effort over a full-width Mo
   browser.screenshot(`${artifactsDir}/github-engine-row-phone-${theme}.png`, { viewport: true })
 }, 60_000)
 
+// A long runner · account label (one agent with a named login) took the whole top row, so Effort
+// showed only its chevron and the row ran past the card. The fixture's labels are short, so the
+// runner label is lengthened in place; both FieldLabel spans carry the width the grid reads.
+const LONG_RUNNER_LABEL = `(() => {
+  const label = 'Claude Code · claude-apptension-with-a-long-account-name';
+  const spans = document.querySelectorAll('[data-slot="runner-pill"] [aria-hidden="true"] > span');
+  spans.forEach((span) => { span.textContent = label; });
+  return spans.length;
+})()`
+const EFFORT_FACTS = `(() => {
+  const box = document.querySelector('[data-slot="engine-row-box"]')?.getBoundingClientRect();
+  const effort = document.querySelector('[data-slot="effort-pill"]');
+  const value = effort?.querySelector('[data-slot="picker-label"]');
+  if (!box || !effort || !value) return null;
+  const rect = effort.getBoundingClientRect();
+  return {
+    insideBox: rect.left >= box.left - 1 && rect.right <= box.right + 1,
+    valueShown: value.clientWidth > 0 && value.scrollWidth <= value.clientWidth + 1,
+  };
+})()`
+
+it.each(['light', 'dark'] as const)('keeps the Effort value whole beside a long runner label on a phone, %s', async (theme) => {
+  await openHandoffAt(REVIEW_PHONE, theme)
+  settledEngineRow(isCompactRow)
+  expect(browser.evaluate(LONG_RUNNER_LABEL)).toBe(2)
+  const facts = waitForSettledSample<{ insideBox: boolean; valueShown: boolean } | null>(browser, EFFORT_FACTS)
+  expect(facts).toEqual({ insideBox: true, valueShown: true })
+  expect(settledEngineRow(isCompactRow).panelOverflow).toBe(false)
+  browser.screenshot(`${artifactsDir}/github-engine-row-long-runner-${theme}.png`, { viewport: true })
+}, 60_000)
+
 // The phone case cannot tell the container query from the phone media query: both give the same
 // geometry. A desktop viewport whose handoff box is under 550px can: only the container query
 // (and the JS measure behind the DOM order) applies there. The detail is a full-width page
