@@ -126,12 +126,14 @@ describe('MobileTabBar', () => {
     expect(bar().querySelector('[data-slot="attention-dot"]')).toBeNull()
   })
 
-  it('keeps the counter below the bar’s top edge, clear of the icon (hearsay-tools/squawk#4882)', () => {
-    // The 6px clearance from the bar's top border resolves in mobile-tab-bar.e2e.ts.
-    renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 0, inMotion: 0, finishedUnread: 0 } })
-    const count = bar().querySelector('[data-slot="attention-count"]')!
-    expect(count.className).toContain('-top-[3px]')
-    expect(count.className).not.toContain('-top-[6px]')
+  it('keeps the counter below the bar’s top edge and right of the 21px icon, the dot centred under it (hearsay-tools/squawk#4882, hearsay-tools/squawk#5125)', () => {
+    renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 0, finishedUnread: 0 } })
+    const classes = (slot: string) => bar().querySelector(`[data-slot="${slot}"]`)!.className.split(' ')
+    // Starts at 22px, past the icon's 21px box, and grows rightward: a wide `9+` never covers the glyph.
+    expect(classes('attention-count')).toEqual(expect.arrayContaining(['-top-[4px]', 'left-[22px]', 'right-auto']))
+    expect(classes('attention-count').filter((name) => /^-?right-\[/.test(name))).toEqual([])
+    // 19px counter from 22px: the 11px dot at 26px is centred under it, from where the counter ends.
+    expect(classes('attention-dot')).toEqual(expect.arrayContaining(['top-[15px]', 'left-[26px]', 'right-auto', 'bottom-auto']))
   })
 
   it('renders no badge for an idle or unknown project', () => {

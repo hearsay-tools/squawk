@@ -140,6 +140,11 @@ describe('workerLine', () => {
     expect(workerLine(input, ctx)).toMatchObject(expected)
   })
 
+  it('says "Waiting", as the Workers roster does, for a worker parked on a timer (hearsay-tools/squawk#5125)', () => {
+    const timer = { kind: ACTIVITY_WAIT_KIND.timer, since: iso(-60_000), deadline: iso(300_000), detail: { wakeAt: iso(300_000), note: 'Recheck the suite' } }
+    expect(workerLine(worker({ status: RUN_STATUS.waiting, rung: 'monitoring', wait: timer }), ctx)).toMatchObject({ verb: 'Waiting', main: 'Recheck the suite', since: iso(-60_000) })
+  })
+
   it('never says "Asks parent" for a settled worker', () => {
     expect(workerLine(worker({ status: RUN_STATUS.done, rung: 'done' }), ctx, 'late question').verb).toBe('Done')
   })

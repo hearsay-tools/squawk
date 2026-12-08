@@ -156,6 +156,9 @@ function defined<K extends string, V>(key: K, value: V | undefined): { [P in K]?
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V }
 }
 
+/** A task parked on a timer: the word its task row uses. */
+const TIMER_VERB = 'Monitoring'
+
 function parked(run: ActivityRun, wait: ActivityWait, ctx: NowContext): NowBox | undefined {
   const tone = toneOf(run)
   switch (wait.kind) {
@@ -165,7 +168,7 @@ function parked(run: ActivityRun, wait: ActivityWait, ctx: NowContext): NowBox |
     case 'pr': return pullRequest(run, wait)
     case 'process': return { verb: 'Waiting for command', tone, icon: 'command', since: wait.since, main: wait.detail.note ?? `Process ${wait.detail.pid}`, detail: `Running ${counter(since(wait.since, ctx.now))} · deadline ${clockOf(wait.deadline)}` }
     case 'plugin': return { verb: 'Waiting', tone, icon: 'timer', since: wait.since, main: wait.detail.summary, ...defined('detail', deadlineDetail(wait.deadline)) }
-    case 'timer': return { verb: 'Monitoring', tone, icon: 'timer', since: wait.since, main: wait.detail.note ?? 'Timer', detail: `Wakes ${clockOf(wait.detail.wakeAt)} · in ${counter(-since(wait.detail.wakeAt, ctx.now))}` }
+    case 'timer': return { verb: TIMER_VERB, tone, icon: 'timer', since: wait.since, main: wait.detail.note ?? 'Timer', detail: `Wakes ${clockOf(wait.detail.wakeAt)} · in ${counter(-since(wait.detail.wakeAt, ctx.now))}` }
     case 'usage-limit': return paused(run, wait.detail.resumeAt, ctx)
     case 'human':
     case 'card': return undefined
@@ -231,6 +234,12 @@ function workerBox(worker: ActivityWorker, ctx: NowContext): NowBox {
     case 'review': return settledBox(worker, 'Waiting for the parent’s review')
     case 'failed':
     case 'cancelled': return settledBox(worker, worker.error ?? SETTLED_VERB[worker.status] ?? worker.status)
-    default: return liveNow({ ...worker, workers: [] }, ctx)
+    default: return workerVerb(liveNow({ ...worker, workers: [] }, ctx))
   }
+}
+
+/** A worker parked on a timer reads `Waiting`, as the task's Workers roster names it; only a
+ *  task's own card says `Monitoring` (hearsay-tools/squawk#5125). */
+function workerVerb(box: NowBox): NowBox {
+  return box.verb === TIMER_VERB ? { ...box, verb: 'Waiting' } : box
 }

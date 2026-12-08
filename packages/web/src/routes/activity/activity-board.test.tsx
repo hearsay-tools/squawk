@@ -207,6 +207,10 @@ describe('ActivityBoard', () => {
         expect.stringMatching(/^Porting upstream SSE.*Implementing worker spawnRequest.*Peer · open 4:10reply due in 5:50$/),
         expect.stringMatching(/^Draft top-5 report.*Coordinating friction digestRequest“Keep 5 cards or show 7\?”Worker → parent · open 2:10$/),
       ])
+      // Sentence case, as the task thread writes it, not a transformed `REQUEST` (hearsay-tools/squawk#5125).
+      const kind = entries[0]!.querySelector('[data-slot="activity-request-kind"]') as HTMLElement
+      expect(kind.textContent).toBe('Request')
+      expect(kind.className.split(' ')).not.toContain('uppercase')
     })
   })
 })
