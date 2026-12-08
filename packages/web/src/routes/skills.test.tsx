@@ -126,10 +126,10 @@ it('folds a group and keeps the count', async () => {
   expect(screen.getByRole('button', { name: /Your skills/ }).getAttribute('aria-expanded')).toBe('false')
 })
 
-it('wraps every runner button instead of scrolling, and keeps the count on its own line on a phone', async () => {
+it('puts the runners in a 3-column phone grid that wraps from sm up instead of scrolling, and keeps the count on its own line on a phone', async () => {
   mount('cache')
   const group = await screen.findByRole('group', { name: 'Runner' })
-  expect(group.className).toContain('flex-wrap')
+  expect(group.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'grid-cols-3', 'sm:flex', 'sm:flex-wrap']))
   expect(group.className).not.toContain('overflow-x-auto')
   const buttons = [...group.querySelectorAll('button')]
   expect(buttons.length).toBe(RUNNERS_RESPONSE.runners.length)
