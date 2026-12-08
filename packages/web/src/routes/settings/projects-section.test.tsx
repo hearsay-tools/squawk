@@ -667,6 +667,9 @@ describe('Global settings → Projects', () => {
     await waitFor(() => expect(rows()).toHaveLength(3))
     // The server refuses it too (it re-registers at every start); disabling explains it first.
     expect(removeButton('cezar')?.disabled).toBe(true)
+    // Disabled keeps more ink than the default half opacity, so it stays legible on dark cards.
+    expect(removeButton('cezar')?.className).toContain('disabled:opacity-70')
+    expect(removeButton('cezar')?.className).not.toContain('disabled:opacity-50')
     expect(removeButton('cezar')?.title).toContain('re-registers')
     // The reason is also on the card, so the disabled button does not read as a broken one.
     expect(row('cezar')?.querySelector('[data-slot="project-remove-boot"]')?.textContent).toContain('re-registers')
@@ -681,6 +684,8 @@ describe('Global settings → Projects', () => {
     const add = document.querySelector<HTMLButtonElement>('[data-action="project-add"]')!
     expect(add.textContent).toBe('Add project')
     expect(add.dataset.variant).toBe('primary')
+    // The cockpit CTA grammar: a leading + like New task and New automation (hearsay-tools/squawk#5124).
+    expect(add.firstElementChild?.tagName.toLowerCase()).toBe('svg')
     const head = add.closest('[data-slot="settings-field-head"]')!
     expect(head.querySelector('h2')?.textContent).toBe('Registered projects')
     // Before the list in document order: the button never waits below a tall project detail.
