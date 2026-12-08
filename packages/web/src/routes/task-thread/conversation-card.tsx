@@ -176,7 +176,7 @@ function foldCue(
  * (hearsay-tools/squawk#5142). It sits above the row's fold target, with the row's link box: 28px
  * with a mouse, 44px on a touch screen. On a phone its words sit at the top of that box, level with
  * the status, so the box leaves no empty space above the line; the box reaches down into the row's
- * bottom padding instead (hearsay-tools/squawk#5158).
+ * bottom padding instead (hearsay-tools/squawk#5158). Wider screens keep the box centred.
  */
 function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
   if (!cue) return null
@@ -192,7 +192,7 @@ function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() =
       data-slot="conversation-fold-cue"
       title={`Go to the request from ${cue.text.replace(/^Re: /, '')}`}
       onClick={onJump}
-      className={cn(conversationLinkClass, 'w-fit rounded-sm tabular-nums decoration-dotted underline-offset-2 hover:text-foreground max-md:items-start touch:-mb-1.5')}
+      className={cn(conversationLinkClass, 'w-fit rounded-sm tabular-nums decoration-dotted underline-offset-2 hover:text-foreground max-md:items-start max-md:-mb-1.5')}
     >
       {words}
     </button>
