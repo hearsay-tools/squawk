@@ -507,20 +507,11 @@ const WEB_WAITING_ASK = Object.freeze({
 export const WAITING_ASK_SEQ = 9;
 export const WEB_WAITING_ASK_SEQ = 2;
 
+const PARENT_TASK_WAIT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
 export function buildParentConversation(now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   const tPlus = (mins) => new Date(now + mins * 60_000).toISOString();
-  const workerRequest = {
-    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
-    kind: 'request',
-    senderRunId: RUN_IDS.parent,
-    recipientRunId: RUN_IDS.worker,
-    text: 'Write regression tests covering expired webhook timestamps (>5m) and invalid HMAC lengths.',
-    createdAt: tMinus(18),
-    deadline: tPlus(120),
-    requestHash: 'b'.repeat(64),
-    state: 'accepted',
-  };
   const peerRequest = {
     id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3',
     kind: 'request',
@@ -528,9 +519,20 @@ export function buildParentConversation(now) {
     senderRunId: RUN_IDS.parent,
     recipientRunId: RUN_IDS.review,
     text: 'Confirm whether the 5-second token grace window affects webhook replay nonce checks.',
-    createdAt: tMinus(14),
+    createdAt: tMinus(18),
     deadline: tPlus(90),
     requestHash: 'd'.repeat(64),
+    state: 'accepted',
+  };
+  const workerRequest = {
+    id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+    kind: 'request',
+    senderRunId: RUN_IDS.parent,
+    recipientRunId: RUN_IDS.worker,
+    text: 'Write regression tests covering expired webhook timestamps (>5m) and invalid HMAC lengths.',
+    createdAt: tMinus(14),
+    deadline: tPlus(120),
+    requestHash: 'b'.repeat(64),
     state: 'accepted',
   };
   const peerReply = {
@@ -562,14 +564,60 @@ export function buildParentConversation(now) {
     observedAt: tMinus(10),
   };
   return {
-    messages: [workerRequest, peerRequest, peerReply, workerProgress],
+    messages: [peerRequest, workerRequest, peerReply, workerProgress],
     outcomes: [peerOutcome],
   };
+}
+
+function settledConversationInput(message, consumedAt) {
+  const conversation = {
+    senderRunId: message.senderRunId,
+    recipientRunId: message.recipientRunId,
+    kind: message.kind,
+    ...(message.requestId ? { requestId: message.requestId } : {}),
+    ...(message.relationship ? { relationship: message.relationship } : {}),
+  };
+  return {
+    id: message.id,
+    source: 'agent',
+    parentRunId: message.senderRunId,
+    text: message.text,
+    createdAt: message.createdAt,
+    deliveredAt: message.createdAt,
+    consumedAt,
+    conversation,
+    ...(message.relationship === 'peer' ? { requestHash: message.requestHash } : {}),
+    ...(message.relationship === 'peer' && message.deadline ? { deadline: message.deadline } : {}),
+  };
+}
+
+function projectedConversationEvents(message, consumedAt) {
+  return [
+    {
+      type: 'conversation-message',
+      projectionId: `conversation-message:${message.id}:delivered`,
+      message,
+      delivery: 'delivered',
+      deliveredAt: message.createdAt,
+      ts: message.createdAt,
+    },
+    {
+      type: 'conversation-message',
+      projectionId: `conversation-message:${message.id}:consumed`,
+      message,
+      delivery: 'consumed',
+      deliveredAt: message.createdAt,
+      consumedAt,
+      ts: consumedAt,
+    },
+  ];
 }
 
 export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat, now }) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   const tPlus = (mins) => new Date(now + mins * 60_000).toISOString();
+  const parentConversation = buildParentConversation(now);
+  const [peerRequest, workerRequest, peerReply, workerProgress] = parentConversation.messages;
 
   const waiting = {
     id: RUN_IDS.waiting,
@@ -637,6 +685,7 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
       { id: 'implement', name: 'Implement', kind: 'agent', status: 'done', iterations: 1, tokensUsed: 78_400, costUsd: 0.73, startedAt: tMinus(97), finishedAt: tMinus(26), backend: 'claude' },
       { id: 'verify', name: 'Verify', kind: 'check', status: 'done', iterations: 1, tokensUsed: 0, startedAt: tMinus(25), finishedAt: tMinus(22) },
     ],
+    agentInputs: [settledConversationInput(peerRequest, tMinus(17))],
   };
 
   const parent = {
@@ -670,11 +719,15 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
           requestHash: 'a'.repeat(64),
         },
       ],
-      conversation: buildParentConversation(now),
+      conversation: parentConversation,
     },
+    agentInputs: [
+      settledConversationInput(peerReply, tMinus(10)),
+      settledConversationInput(workerProgress, tMinus(6)),
+    ],
     waits: [
       {
-        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        id: PARENT_TASK_WAIT_ID,
         kind: 'task',
         source: 'agent',
         via: 'cez-worker-wait',
@@ -727,6 +780,7 @@ export function buildApiRuns({ acmeApi, baseSha, reviewWorktree, reviewDiffStat,
         baselineSha: baseSha,
       },
     },
+    agentInputs: [settledConversationInput(workerRequest, tMinus(13))],
     waits: [
       {
         id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
@@ -869,25 +923,25 @@ export function buildWebWaitingTranscript(now) {
 export function buildParentTranscript(now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
   const { messages, outcomes } = buildParentConversation(now);
-  const [workerRequest, peerRequest, peerReply, workerProgress] = messages;
+  const [peerRequest, workerRequest, peerReply, workerProgress] = messages;
   const [peerOutcome] = outcomes;
   return [
     { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(29) },
     { type: 'text', stepId: 'task', text: 'Audited Stripe webhook HMAC checks and coordinated regression coverage across peer and worker tasks.', ts: tMinus(19) },
-    { type: 'conversation-message', message: peerRequest, delivery: 'consumed', deliveredAt: tMinus(18), consumedAt: tMinus(17), ts: tMinus(18) },
-    { type: 'conversation-message', message: workerRequest, delivery: 'consumed', deliveredAt: tMinus(14), consumedAt: tMinus(13), ts: tMinus(14) },
-    { type: 'conversation-message', message: peerReply, delivery: 'consumed', deliveredAt: tMinus(10), consumedAt: tMinus(10), ts: tMinus(10) },
-    { type: 'request-outcome', outcome: peerOutcome, ts: tMinus(10) },
-    { type: 'conversation-message', message: workerProgress, delivery: 'consumed', deliveredAt: tMinus(6), consumedAt: tMinus(6), ts: tMinus(6) },
+    ...projectedConversationEvents(peerRequest, tMinus(17)),
+    ...projectedConversationEvents(workerRequest, tMinus(13)),
+    ...projectedConversationEvents(peerReply, tMinus(10)),
+    { type: 'request-outcome', projectionId: `request-outcome:${peerOutcome.requestId}`, outcome: peerOutcome, ts: tMinus(10) },
+    ...projectedConversationEvents(workerProgress, tMinus(6)),
   ];
 }
 
-function seedTranscripts(apiDataDir, webDataDir, now) {
+export function buildReviewTranscript(now) {
   const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
-  writeTranscript(apiDataDir, RUN_IDS.waiting, buildWaitingTranscript(now));
-  writeTranscript(webDataDir, RUN_IDS.webWaiting, buildWebWaitingTranscript(now));
-
-  writeTranscript(apiDataDir, RUN_IDS.review, [
+  const { messages, outcomes } = buildParentConversation(now);
+  const [peerRequest, , peerReply] = messages;
+  const [peerOutcome] = outcomes;
+  return [
     { type: 'step-start', stepId: 'plan', name: 'Plan', kind: 'agent', iteration: 1, ts: tMinus(109) },
     { type: 'text', stepId: 'plan', text: 'Plan: persist `previousTokenHash` and `graceExpiresAtMs` (`now + 5_000`), accept the previous hash inside the window, and flag `replay_detected` outside it.', ts: tMinus(100) },
     { type: 'step-end', stepId: 'plan', status: 'done', ts: tMinus(98) },
@@ -900,9 +954,30 @@ function seedTranscripts(apiDataDir, webDataDir, now) {
     { type: 'tool-call', stepId: 'verify', id: 'toolu_rev_2', tool: 'Bash', input: { command: 'npm test && npm run typecheck', description: 'Verify tests and types' }, ts: tMinus(24) },
     { type: 'tool-result', stepId: 'verify', toolCallId: 'toolu_rev_2', result: 'Test Files  1 passed (1)\n     Tests  3 passed (3)\nTypecheck clean.', ts: tMinus(22) },
     { type: 'step-end', stepId: 'verify', status: 'done', ts: tMinus(22) },
-  ]);
+    ...projectedConversationEvents(peerRequest, tMinus(17)),
+    ...projectedConversationEvents(peerReply, tMinus(10)),
+    { type: 'request-outcome', projectionId: `request-outcome:${peerOutcome.requestId}`, outcome: peerOutcome, ts: tMinus(10) },
+  ];
+}
 
+export function buildWorkerTranscript(now) {
+  const tMinus = (mins) => new Date(now - mins * 60_000).toISOString();
+  const { messages } = buildParentConversation(now);
+  const [, workerRequest, , workerProgress] = messages;
+  return [
+    { type: 'step-start', stepId: 'task', name: 'Task', kind: 'agent', iteration: 1, ts: tMinus(19) },
+    ...projectedConversationEvents(workerRequest, tMinus(13)),
+    ...projectedConversationEvents(workerProgress, tMinus(6)),
+    { type: 'note', projectionId: `park-notice-sent:${PARENT_TASK_WAIT_ID}`, message: 'Parent notified of timer wait.', ts: tMinus(4) },
+  ];
+}
+
+function seedTranscripts(apiDataDir, webDataDir, now) {
+  writeTranscript(apiDataDir, RUN_IDS.waiting, buildWaitingTranscript(now));
+  writeTranscript(webDataDir, RUN_IDS.webWaiting, buildWebWaitingTranscript(now));
+  writeTranscript(apiDataDir, RUN_IDS.review, buildReviewTranscript(now));
   writeTranscript(apiDataDir, RUN_IDS.parent, buildParentTranscript(now));
+  writeTranscript(apiDataDir, RUN_IDS.worker, buildWorkerTranscript(now));
 }
 
 function publishSampleReports({ work, apiDataDir, cli, env }) {

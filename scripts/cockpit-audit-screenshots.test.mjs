@@ -10,9 +10,11 @@ import {
   buildApiRuns,
   buildParentConversation,
   buildParentTranscript,
+  buildReviewTranscript,
   buildWaitingTranscript,
   buildWebRuns,
   buildWebWaitingTranscript,
+  buildWorkerTranscript,
   createAuditRepos,
   createReviewWorktree,
   readWorktreeDiffStat,
@@ -220,16 +222,38 @@ test('seeded runs carry aligned askSeq events and valid root/worker delegation s
   assert.equal('workerIds' in parent.delegation, false);
 
   const parentConversation = buildParentConversation(now);
-  const parentTranscript = buildParentTranscript(now);
-  const conversationEvents = parentTranscript.filter((e) => e.type === 'conversation-message');
-  assert.equal(conversationEvents.length, parentConversation.messages.length);
-  assert.ok(conversationEvents.some((e) => e.message.senderRunId === RUN_IDS.parent && e.message.recipientRunId === RUN_IDS.worker && e.message.kind === 'request'));
-  assert.ok(conversationEvents.some((e) => e.message.senderRunId === RUN_IDS.worker && e.message.recipientRunId === RUN_IDS.parent && e.message.kind === 'progress'));
-  assert.ok(conversationEvents.some((e) => e.message.relationship === 'peer' && e.message.kind === 'request'));
-  assert.ok(conversationEvents.some((e) => e.message.relationship === 'peer' && e.message.kind === 'reply'));
-  assert.ok(parentTranscript.some((e) => e.type === 'request-outcome' && e.outcome.status === 'replied'));
+  const createdTimes = parentConversation.messages.map((m) => Date.parse(m.createdAt));
+  for (let i = 1; i < createdTimes.length; i++) {
+    assert.ok(createdTimes[i] > createdTimes[i - 1], 'parent conversation messages stay in chronological order');
+  }
 
+  const parentTranscript = buildParentTranscript(now);
+  const consumedParentEvents = parentTranscript.filter((e) => e.type === 'conversation-message' && e.delivery === 'consumed');
+  assert.equal(consumedParentEvents.length, parentConversation.messages.length);
+  assert.ok(consumedParentEvents.every((e) => e.projectionId === `conversation-message:${e.message.id}:consumed`));
+  assert.ok(consumedParentEvents.some((e) => e.message.senderRunId === RUN_IDS.parent && e.message.recipientRunId === RUN_IDS.worker && e.message.kind === 'request'));
+  assert.ok(consumedParentEvents.some((e) => e.message.senderRunId === RUN_IDS.worker && e.message.recipientRunId === RUN_IDS.parent && e.message.kind === 'progress'));
+  assert.ok(consumedParentEvents.some((e) => e.message.relationship === 'peer' && e.message.kind === 'request'));
+  assert.ok(consumedParentEvents.some((e) => e.message.relationship === 'peer' && e.message.kind === 'reply'));
+  assert.ok(parentTranscript.some((e) => e.type === 'request-outcome' && e.outcome.status === 'replied' && e.projectionId === `request-outcome:${e.outcome.requestId}`));
+
+  const review = apiRuns.find((r) => r.id === RUN_IDS.review);
   const worker = apiRuns.find((r) => r.id === RUN_IDS.worker);
+  assert.equal(review.agentInputs.length, 1);
+  assert.ok(review.agentInputs[0].consumedAt, 'review peer request input is marked consumed');
+  assert.equal(parent.agentInputs.length, 2);
+  assert.ok(parent.agentInputs.every((input) => input.consumedAt), 'parent inbound inputs are marked consumed');
+  assert.equal(worker.agentInputs.length, 1);
+  assert.ok(worker.agentInputs[0].consumedAt, 'worker request input is marked consumed');
+
+  const reviewTranscript = buildReviewTranscript(now);
+  const consumedReviewEvents = reviewTranscript.filter((e) => e.type === 'conversation-message' && e.delivery === 'consumed');
+  assert.equal(consumedReviewEvents.length, 2);
+  assert.ok(reviewTranscript.some((e) => e.type === 'request-outcome' && e.outcome.status === 'replied'));
+
+  const workerTranscript = buildWorkerTranscript(now);
+  assert.ok(workerTranscript.some((e) => e.projectionId === `park-notice-sent:${parent.waits[0].id}`), 'worker transcript marks park notice already sent');
+
   assert.equal(worker.delegation.role, 'worker');
   assert.equal(worker.delegation.workspace.kind, 'shared');
   assert.equal(worker.delegation.workspace.ownerRunId, RUN_IDS.worker);
