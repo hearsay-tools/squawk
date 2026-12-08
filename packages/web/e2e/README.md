@@ -140,18 +140,20 @@ follows a dismissal.
 | --- | --- |
 | A late mount shifts the layout under a click | Use the [hearsay-tools/cezarion#1255 probe](https://github.com/hearsay-tools/cezarion/issues/1255): gate the request that mounts the late piece, log `pointerdown`, `focusin` and `click` targets together with its mount time, and release the gate in each gap of the click sequence described below. Compare event targets with the intended target and its original centre. |
 
-agent-browser v0.36.0 reads the target's centre once, then sends separate CDP
-`mouseMoved`, `mousePressed` and `mouseReleased` events at that point. It checks for
-interception while resolving the centre, but does not hit-test again before the press. For the probe, hold `/api/v1/projects` while the health-gated Tools trigger
+The pinned agent-browser release (`agentBrowserVersion` in `.ai/scripts/test-env.inputs.json`;
+the binary a run uses is `browser.command` in `.ai/qa/test-env.json`) reads the target's
+centre once, then sends separate CDP `mouseMoved`, `mousePressed` and `mouseReleased` events
+at that point. It checks for interception while resolving the centre, but does not hit-test
+again before the press: on 0.43.0, an overlay mounted on the first `mousemove` receives the
+`mousedown`, `mouseup` and `click`, and `click` still reports success. When you bump the pin,
+check this again. For the probe, hold `/api/v1/projects` while the health-gated Tools trigger
 appears, record its centre, and mount the rail between the centre read and move,
 between move and press, and between press and release in separate trials. Split the
 sequence through `browser.withCdp` so the gate can be released at each boundary;
 observe the rail mount before sending the next event, rather than sleeping. A press
 can focus the theme toggle at the old centre while the intended trigger receives no
 click. Wait for the layout-changing mount before the real click; target existence
-alone cannot close this race. For coordinate probes through `tapAt`, round both
-coordinates to integers: agent-browser's `mouse move` rejects decimals with
-`Missing arguments for: mouse move`.
+alone cannot close this race.
 
 ## The rules the ratchet enforces
 
@@ -526,6 +528,55 @@ temporary root. A forgotten fixture stops on its own when its worktree, its `.ai
 temporary root is deleted, and so does a server whose `up` was interrupted during boot.
 Linux and macOS only.
 
+The shared test env is not a fixed address. A boot after a source edit, an input change or
+an idle exit starts a new server on a new port. A script that drives it reads `baseUrl` from
+`.ai/qa/test-env.json` again at the start of each run, and never keeps a port from an
+earlier run.
+
+**Screenshots in both themes.** The cockpit theme is the `cez-theme` key in `localStorage`
+(`dark` by default). `agent-browser set media light` changes nothing unless that key is
+`system`. Set the key and reload, as `.ai/browsers/agent-browser.md` says. In a spec, use
+`clickAppearanceControl(browser, 'theme', 'light')` from `appearance-control.ts`. A capture
+taken right after the class changes shows colours half-way through the transition, so wait
+first. For one element, `settleVisual(browser, target, { theme: 'light' })` waits for the
+`light` class and for running animations on the target, its descendants and its ancestors.
+For the whole page, `waitForVisibleTransitions(browser)` (`visual-ready.ts`) waits for every
+`CSSTransition` on a rendered element. It skips elements in a skipped `content-visibility:
+auto` subtree, where Chromium keeps a transition running until the element is shown again.
+
+**Seeded screenshots.** `node .ai/scripts/cockpit-audit-screenshots/capture.mjs` builds an
+isolated cockpit, seeds fixed multi-project state (repos with commits, runs, waits,
+automations, skills, workflows and HTML reports) and captures the fixed shot list in
+`manifest.mjs`. Each shot there has one theme and one viewport, and most are dark: a light
+or mobile capture exists only where the list names one. `--only <pattern>`, `--group`,
+`--theme` and `--viewport` select from that list and create no other variant; `--help`
+lists them. It exits after the capture. No command starts a seeded cockpit that stays up: for any other
+state, start `qa-fixture.mjs up` and build the state you need in it.
+
+## Selectors and DOM moves
+
+A spec selector such as `[data-slot="projects-section"] > button` breaks when the button
+moves out of its parent, and a grep for the button does not find it. Before you move an
+element, grep `packages/web/e2e` for its old parent's slot with a child combinator, for
+example `grep -rn 'data-slot="projects-section"\] >' packages/web/e2e`. In new specs, select
+the element by its own `data-action` or `data-slot`, not by its position under a parent.
+
+## Touch gestures and focus need a real browser
+
+Each CDP `Input.dispatchTouchEvent` round trip takes tens of milliseconds, so touch events
+sent 16 ms apart arrive much further apart and a fast fling reads as a slow drag. CDP sets
+the event's `timeStamp` from the `timestamp` it is sent with. A fling spec sends its own
+timed stream through `browser.withCdp`, as `phone-sheet-swipe.e2e.ts` does, and gesture code
+reads `event.timeStamp`, not `Date.now()`. Code that reads `Date.now()` measures the CDP
+delay instead of the gesture, so a timed stream does not control its velocity. Today
+`use-swipe-to-close.ts` reads `event.timeStamp`; `use-edge-swipe.ts` and
+`use-swipe-to-archive.ts` still read `Date.now()` (hearsay-tools/squawk#5117).
+
+Radix moves focus into a portal menu during React's commit, so React fires no `onFocus` for
+it, and a phone focuses a tapped button late or never. jsdom shows neither. Code that must
+see focus inside a portal uses native `document` listeners and `aria-controls` ownership
+(`components/composer/composer-rest.ts`), and a browser spec, not a jsdom test, proves it.
+
 ## Forcing a race with a delayed route
 
 To force a race that CI hits and your machine does not, delay the built route that the
@@ -613,6 +664,12 @@ server's environment. So `process.env.CEZ_E2E_DELAY_MS` and `process.env.CEZ_E2E
 are unset in the fixture server, the patch never waits, and the test passes without
 reproducing anything. Read the delay from a file instead. The same patch works for the
 shared env and for fixture servers, and the spec stays unchanged.
+
+The tab fixture's control listener (`createTabFixture(...).control`, served by
+`packages/web/scripts/tab-fixture-server.mjs`) refuses a request body longer than 16,384 UTF-16 code units (JavaScript string `length`;
+a character outside the Basic Multilingual Plane, such as an emoji, counts as two).
+It answers `413` with an empty body, so the caller sees only `Unexpected end of JSON input`.
+Send large updates in batches, as `finishRuns` in `task-list-virtualization.e2e.ts` does.
 
 1. Boot once so the build exists, as in step 1 above. Keep a copy of the built module, and
    print the absolute path of a directory for the delay file in this checkout's ignored
