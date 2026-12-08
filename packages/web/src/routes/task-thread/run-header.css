@@ -39,6 +39,10 @@
 [data-slot='run-tabs'][data-overflow-end] {
   mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
 }
+/* A phone fades a wider end, so a tab cut at the edge reads as "more to scroll" (hearsay-tools/squawk#5130). */
+@media (max-width: 767px) {
+  [data-slot='run-tabs'][data-overflow-end] { mask-image: linear-gradient(to right, black calc(100% - 56px), transparent); }
+}
 
 [data-slot='run-tabs'] { margin-block-start: calc(var(--spacing) * 3); }
 [data-slot='run-tabs'] > a[aria-current='page'] { font-weight: 600; }

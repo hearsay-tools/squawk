@@ -28,7 +28,7 @@ import {
 } from './ask-card-parts'
 import { ReadOnlyAsk } from './ask-card-read-only'
 import { Markdown } from './markdown'
-import { ConversationMessage } from './thread-items'
+import { ConversationMessage, useReplyCopy } from './thread-items'
 import type { AskClosedReason, ThreadAsk } from './thread-state'
 
 export type { FreeTextReplyRenderProps }
@@ -220,12 +220,16 @@ export function AskCard({
 
 /**
  * The draft, findings or evidence the agent sent with its question (hearsay-tools/cezarion#1458),
- * as an ordinary agent response. The thread owns scrolling, even for long context.
+ * as an ordinary agent response, with its time and the same copy actions. The thread owns
+ * scrolling, even for long context.
  */
 export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
+  const { markdownRef, actions, error } = useReplyCopy(text)
   return (
-    <ConversationMessage role="agent" ts={ts}>
+    <ConversationMessage role="agent" ts={ts} headerActions={actions}>
+      {error}
       <div
+        ref={markdownRef}
         data-slot="ask-context"
         role="region"
         aria-label="Context"

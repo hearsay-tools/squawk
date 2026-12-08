@@ -77,6 +77,26 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(card.querySelector('[data-slot="ask-context"]')).toBeNull()
   })
 
+  it('shows the context with its time and the same Copy actions as an agent response (hearsay-tools/squawk#5130)', () => {
+    render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={{ ...ask, context: 'Both limiters are wired.', ts: '2026-12-03T10:15:00.000Z' }} />))
+    const context = slot('question-view-context')!
+    expect(context.querySelector('time')).not.toBeNull()
+    expect(context.querySelector('button[aria-label="Copy reply"]')?.textContent).toBe('Copy')
+    expect(context.querySelector('button[aria-label="Copy reply as markdown"]')?.textContent).toBe('Copy markdown')
+  })
+
+  it('on a phone, labels the fold chevron beside the mode switch and keeps its spoken name (hearsay-tools/squawk#5130)', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    try {
+      render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={{ ...ask, context: longContext }} />))
+      expect(slot('ask-header')?.dataset.compact).toBe('true')
+      const fold = screen.getByRole('button', { name: /^Needs your answer/ })
+      expect(fold.querySelector('[data-slot="ask-fold-label"]')?.textContent).toBe('Fold')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('with no context shows the card alone, at the top', () => {
     render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={ask} />))
     const view = slot('question-view')!
