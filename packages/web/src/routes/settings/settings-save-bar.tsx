@@ -43,6 +43,8 @@ export interface SettingsDraft {
 }
 
 interface DraftState {
+  /** Typed fields registered on the page, dirty or not. */
+  fields: number
   dirty: number
   invalid: number
   busy: number
@@ -54,7 +56,7 @@ interface DraftFlags {
   busy: boolean
 }
 
-const CLEAN: DraftState = { dirty: 0, invalid: 0, busy: 0 }
+const CLEAN: DraftState = { fields: 0, dirty: 0, invalid: 0, busy: 0 }
 
 class DraftStore {
   private entries = new Map<string, DraftFlags & { draft: { current: SettingsDraft } }>()
@@ -94,9 +96,10 @@ class DraftStore {
       if (entry.invalid) invalid += 1
       if (entry.busy) busy += 1
     }
+    const fields = this.entries.size
     const { snapshot } = this
-    if (dirty === snapshot.dirty && invalid === snapshot.invalid && busy === snapshot.busy) return
-    this.snapshot = dirty === 0 && invalid === 0 && busy === 0 ? CLEAN : { dirty, invalid, busy }
+    if (fields === snapshot.fields && dirty === snapshot.dirty && invalid === snapshot.invalid && busy === snapshot.busy) return
+    this.snapshot = { fields, dirty, invalid, busy }
     for (const listener of this.listeners) listener()
   }
 }
@@ -133,6 +136,7 @@ export function SettingsDraftScope({ children }: { children: ReactNode }) {
   const [store] = useState(() => new DraftStore())
   return (
     <DraftStoreContext.Provider value={store}>
+      <SettingsSaveStatus store={store} />
       {children}
       <SettingsSaveBar store={store} />
     </DraftStoreContext.Provider>
@@ -141,6 +145,21 @@ export function SettingsDraftScope({ children }: { children: ReactNode }) {
 
 function fieldCount(n: number): string {
   return n === 1 ? '1 field' : `${n} fields`
+}
+
+/**
+ * The page's persistence cue above the fold (hearsay-tools/squawk#5138): a page with typed fields
+ * says whether its edits are saved before anything is typed, so "save" in a hint never points at
+ * a bar that is not there yet. Pages with only instant-save controls show nothing.
+ */
+function SettingsSaveStatus({ store }: { store: DraftStore }) {
+  const { fields, dirty } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  if (fields === 0) return null
+  return (
+    <p data-slot="settings-save-status" data-state={dirty > 0 ? 'dirty' : 'saved'} className="flex justify-end px-4 pbs-3 text-xs text-soft-foreground data-[state=dirty]:text-foreground md:px-6">
+      {dirty > 0 ? 'Unsaved changes' : 'All changes saved'}
+    </p>
+  )
 }
 
 function SettingsSaveBar({ store }: { store: DraftStore }) {

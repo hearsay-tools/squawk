@@ -607,6 +607,34 @@ describe('the global Agents section', () => {
     expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toBe('Folder not created yet. Start a task or sign in to create it, then use Recheck.')
   })
 
+  it('sums up readiness at the top and keeps an optional runner nobody signed in to off amber', async () => {
+    serve({ editable: true, profileCapableProviders: ['claude', 'codex'], selections: {}, profiles: DEFAULTS })
+    renderAccounts()
+    const summary = await waitFor(() => {
+      const el = document.querySelector('[data-slot="agents-readiness"]')
+      expect(el?.textContent).toBe(`1 connected·${RUNNERS_RESPONSE.runners.length - 1} not set up`)
+      return el!
+    })
+    // The strip leads the page, above the cards.
+    expect(summary.compareDocumentPosition(document.querySelector('[data-slot="agent-cards"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const dots = [...document.querySelectorAll('[data-slot="account-row"] [data-slot="status-dot"]')]
+    expect(dots.map((dot) => dot.getAttribute('data-tone'))).toEqual(['success', 'neutral'])
+  })
+
+  it('keeps amber for a connected account whose folder is missing, not for a signed-out one', async () => {
+    serve({ editable: true, profileCapableProviders: ['claude', 'codex'], selections: {}, profiles: [
+      profile({ id: 'default', isDefault: true, exists: false, looksValid: false }),
+      profile({ id: 'default', provider: 'codex', isDefault: true, exists: false, looksValid: false,
+        status: { provider: 'codex', status: 'disconnected' } }),
+    ] })
+    renderAccounts()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="account-missing"]')).toHaveLength(2))
+    const tones = [...document.querySelectorAll('[data-slot="account-missing"]')]
+      .map((label) => label.parentElement?.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'))
+    expect(tones).toEqual(['pending', 'neutral'])
+  })
+
   it('shows a secondary outline Connect on an uninitialized account that is not connected', async () => {
     serve({ editable: true, profileCapableProviders: ['claude', 'codex'], selections: {},
       profiles: [profile({ id: 'default', isDefault: true, exists: false, looksValid: false,

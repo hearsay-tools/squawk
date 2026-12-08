@@ -27,6 +27,7 @@ export interface WorktreeCommandsCopy {
   slot: string
   title: string
   hint: string
+  more: string
   empty: string
   label: string
   example: string
@@ -39,7 +40,8 @@ export const WORKTREE_COMMANDS_COPY: Record<'setup' | 'teardown', WorktreeComman
     issueKey: 'worktreeSetupIssue',
     slot: 'worktree-setup',
     title: 'Prepare new worktrees',
-    hint: 'Runs in order in every new task and worker worktree before the agent starts. The first failure stops setup.',
+    hint: 'Runs in every new task and worker worktree before the agent starts.',
+    more: 'Commands run in order. The first failure stops setup.',
     empty: 'No setup commands configured. No commands will run in new worktrees.',
     label: 'Worktree setup commands, one per line',
     example: 'npm ci',
@@ -50,7 +52,8 @@ export const WORKTREE_COMMANDS_COPY: Record<'setup' | 'teardown', WorktreeComman
     issueKey: 'worktreeTeardownIssue',
     slot: 'worktree-teardown',
     title: 'Stop worktree services before removal',
-    hint: 'Runs in order in a task’s own worktree before Squawk removes it (Delete, Remove worktree, worker destroy, or retention reclaim), before the task’s processes stop. The first failure stops teardown and does not block removal. Squawk logs the failure, and Delete shows it in a warning toast.',
+    hint: 'Runs in a task’s own worktree before Squawk removes it.',
+    more: 'Commands run in order on Delete, Remove worktree, worker destroy and retention reclaim, before the task’s processes stop. The first failure stops teardown but does not block removal. Squawk logs the failure, and Delete shows it in a warning toast.',
     empty: 'No teardown commands configured. No commands will run before worktree removal.',
     label: 'Worktree teardown commands, one per line',
     example: 'docker compose down',
@@ -150,6 +153,7 @@ export function WorktreeCommandsField({ config, copy }: { config: ConfigResponse
       wide
       title={copy.title}
       hint={copy.hint}
+      more={copy.more}
     >
       <RemoteSettingsNotice risk={`These commands run on the machine running Squawk`} />
       <WorktreeCommandsStatus

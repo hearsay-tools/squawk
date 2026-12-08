@@ -4,7 +4,8 @@ import { CpuIcon } from '@/components/design-icons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { ApiError } from '@/api/client'
+import { useQueries } from '@tanstack/react-query'
+import { ApiError, getAgentAccountStatus } from '@/api/client'
 
 import {
   useAgentProfiles,
@@ -17,6 +18,7 @@ import {
   useRunnerModelCatalogs,
   useUpdateAgentProfile,
   useWorkspaceConfig,
+  workspaceQueryKeys,
 } from '@/api/queries'
 import {
   agentAccountRouteId,
@@ -91,10 +93,11 @@ import { useWorkspaceConfigSave } from './use-workspace-config-save'
  *    says so out loud, because "Remove" next to a path reads as "delete my folder".
  */
 
-/** Same vocabulary the Providers card uses — one wording for "is this logged in?". */
+/** Same vocabulary the Providers card uses — one wording for "is this logged in?". A runner nobody
+ *  signed in to is optional, not a warning, so its dot is neutral (hearsay-tools/squawk#5138). */
 const STATUS_PRESENTATION = {
   connected: providerStatusPresentation('connected'),
-  disconnected: providerStatusPresentation('disconnected'),
+  disconnected: { ...providerStatusPresentation('disconnected'), tone: 'neutral' },
   'not-installed': providerStatusPresentation('not-installed'),
   unknown: providerStatusPresentation('unknown'),
 } as const satisfies Record<string, { label: string; tone: StatusDotTone }>
@@ -160,6 +163,7 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
       data-slot="accounts-section"
       className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:p-6 md:pb-6"
     >
+      <AgentsReadiness runners={runners} accounts={data.profiles} />
       <RemoteSettingsNotice risk="Agent accounts run each CLI with the configured host folder" />
       {data.editable ? null : (
         <p data-slot="accounts-hosted" className="text-[13px] text-muted-foreground">
@@ -239,6 +243,51 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+/** The page's readiness at a glance: how many agents have a connected account and how many are not
+ *  set up yet. An account the listing served without a status reads the same cached per-account
+ *  query its row asks, so the strip and the rows agree. */
+function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; accounts: readonly AgentProfile[] }) {
+  const missing = accounts.filter((account) => account.status === undefined)
+  const probes = useQueries({
+    queries: missing.map((account) => {
+      const routeId = agentAccountRouteId(account)
+      return {
+        queryKey: workspaceQueryKeys.agentAccountStatus(routeId),
+        queryFn: ({ signal }: { signal: AbortSignal }) => getAgentAccountStatus(routeId, { signal }),
+        staleTime: 60_000,
+        retry: false,
+      }
+    }),
+  })
+  const probed = new Map(missing.map((account, index) => [account.id, probes[index]?.data?.status?.status]))
+  let connected = 0
+  let checking = 0
+  for (const entry of runners.runners) {
+    const states = accounts
+      .filter((account) => account.provider === entry.id)
+      .map((account) => account.status?.status ?? probed.get(account.id))
+    if (states.includes('connected')) connected += 1
+    else if (states.includes(undefined)) checking += 1
+  }
+  const notSetUp = runners.runners.length - connected - checking
+  return (
+    <p data-slot="agents-readiness" role="status" className="settings-agent-summary text-[13px]">
+      <span className="settings-agent-summary-item inline-flex items-center gap-1.5">
+        <StatusDot tone={connected > 0 ? 'success' : 'neutral'} />
+        {connected} connected
+      </span>
+      <span aria-hidden="true" className="settings-agent-summary-sep">·</span>
+      <span className="settings-agent-summary-item">{notSetUp} not set up</span>
+      {checking > 0 ? (
+        <>
+          <span aria-hidden="true" className="settings-agent-summary-sep">·</span>
+          <span className="settings-agent-summary-item">{checking} checking</span>
+        </>
+      ) : null}
+    </p>
   )
 }
 
@@ -588,12 +637,14 @@ function AccountRow({ account, runners, editable, onRemove }: {
 
   // ONE readiness state per account. A folder that is missing or unrecognised is the state that
   // matters: a green "Connected" beside "Not initialized" contradicted itself, so the folder's label
-  // takes the line with an amber dot, and the sign-in state moves to the tooltip.
+  // takes the line, and the sign-in state moves to the tooltip. The dot is amber only for a connected
+  // account, where the folder is a real problem; for an optional runner nobody signed in to, it is
+  // the next setup step and stays neutral.
   // "Checking…" is a real, distinct state from any probe RESULT: the answer is not in yet.
   // Showing `unknown` here would claim a verification that never ran.
   const statusReadout = advisory ? (
     <span className="inline-flex items-center gap-1.5" title={presentation ? `Sign-in: ${presentation.label}` : undefined}>
-      <StatusDot tone="pending" />
+      <StatusDot tone={status?.status === 'connected' ? 'pending' : 'neutral'} />
       <span data-slot={advisory.slot} className="text-foreground">{advisory.label}</span>
     </span>
   ) : (
