@@ -249,7 +249,7 @@ describe('the phone pending question', () => {
       // The one-tap hint shows without wrapping buttons; the label and the paused line stay hidden.
       expect(open.rowsFit).toBe(true)
       expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-hint"]')?.checkVisibility() ?? false`)).toBe(true)
-      expect(browser.text(`${PINNED} [data-slot="ask-hint"]`)).toBe('Tap an option to send.')
+      expect(browser.text(`${PINNED} [data-slot="ask-hint"]`)).toBe('Choose an option to send.')
       expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="paused-hint"]')].some(el => el.checkVisibility())`)).toBe(false)
       expect(browser.evaluate(`[...document.querySelectorAll('${PINNED} [data-slot="ask-header"] span')].some(el => el.textContent === 'Needs your answer' && el.getBoundingClientRect().width > 1)`)).toBe(false)
       browser.screenshot(join(artifacts, `open-390-${theme}.png`), { viewport: true })

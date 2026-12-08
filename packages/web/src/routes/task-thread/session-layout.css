@@ -46,6 +46,25 @@
     mask-image: linear-gradient(to bottom, transparent, black 12px);
   }
 }
+/* Wider screens: once the transcript scrolls, a 16px fade softens the top edge, so a card scrolled
+ * under it never ends in a hard cut. The fade grows over the first 16px of scroll and is absent at
+ * rest; a browser without scroll-driven animations shows no fade. */
+@property --thread-top-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes thread-top-fade {
+  to { --thread-top-fade: 16px; }
+}
+@media (min-width: 768px) {
+  [data-route='task-thread'] [data-slot='thread-transcript']:not(:focus-visible) {
+    mask-image: linear-gradient(to bottom, transparent, black var(--thread-top-fade));
+    animation: thread-top-fade linear both;
+    animation-timeline: scroll(self);
+    animation-range: 0px 16px;
+  }
+}
 [data-route='task-thread'] [data-slot='thread-transcript']:focus-visible {
   outline: 2px solid var(--link-foreground);
   outline-offset: -2px;

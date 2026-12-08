@@ -174,7 +174,9 @@ function foldCue(
 /**
  * A reply's `Re: 12:38` is a button to the request it answers when that request is loaded
  * (hearsay-tools/squawk#5142). It sits above the row's fold target, with the row's link box: 28px
- * with a mouse, 44px on a touch screen.
+ * with a mouse, 44px on a touch screen. On a phone its words sit at the top of that box, level with
+ * the status, so the box leaves no empty space above the line; the box reaches down into the row's
+ * bottom padding instead (hearsay-tools/squawk#5158).
  */
 function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
   if (!cue) return null
@@ -190,7 +192,7 @@ function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() =
       data-slot="conversation-fold-cue"
       title={`Go to the request from ${cue.text.replace(/^Re: /, '')}`}
       onClick={onJump}
-      className={cn(conversationLinkClass, 'w-fit rounded-sm tabular-nums decoration-dotted underline-offset-2 hover:text-foreground')}
+      className={cn(conversationLinkClass, 'w-fit rounded-sm tabular-nums decoration-dotted underline-offset-2 hover:text-foreground max-md:items-start touch:-mb-1.5')}
     >
       {words}
     </button>
@@ -204,12 +206,13 @@ type FoldCueView = { text: string; label: string }
 /**
  * The folded row's status and cue, as one group that never wraps: `○ Pending · due 14:56`. The
  * group shrinks the first line of the text, so the cue never falls to a line of its own. On a
- * phone the group takes its own line under the text, so the text keeps the full width.
+ * phone the group takes its own line under the text, so the text keeps the full width, and its
+ * parts align at the top of that line.
  */
 function FoldStatus({ status, cue, onJump }: { status: ConversationStatusView | undefined; cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
   if (!status && !cue) return null
   return (
-    <span data-slot="conversation-fold-status" className="ms-auto flex shrink-0 items-center gap-1.5 px-1 text-xs whitespace-nowrap text-muted-foreground max-md:ms-0 max-md:basis-full max-md:px-0">
+    <span data-slot="conversation-fold-status" className="ms-auto flex shrink-0 items-center gap-1.5 px-1 text-xs whitespace-nowrap text-muted-foreground max-md:ms-0 max-md:basis-full max-md:items-start max-md:px-0">
       <ConversationStatus status={status} />
       {status && cue ? <span aria-hidden>·</span> : null}
       <FoldCue cue={cue} onJump={onJump} />

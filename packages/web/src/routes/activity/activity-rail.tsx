@@ -3,7 +3,7 @@ import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/ac
 
 import { cn } from '@/lib/utils'
 
-import { counter, since } from './activity-format'
+import { since, span } from './activity-format'
 import { feedAge, type FeedEntry, type FeedTone } from './activity-feed'
 import { ProjectBadge } from './activity-flow-parts'
 import { directionOf, recipientName, replyDueText, senderName, type RunEntry } from './activity-model'
@@ -17,13 +17,22 @@ import { TONE_FILL } from './activity-tone'
  * recent event exists. Zero-item placeholder boxes never render; the legend lives in the header.
  */
 
+/** One accent per direction, as the task thread draws the same message (`conversation-card.tsx`):
+ *  blue for a parent asking its worker, purple for a worker asking its parent, the peer accent
+ *  between root tasks. An unknown family direction keeps the inbound accent. */
+const REQUEST_TONE: Readonly<Record<string, string>> = {
+  'Parent → worker': 'text-message-outbound-accent',
+  'Worker → parent': 'text-message-inbound-accent',
+  Peer: 'text-message-peer-accent',
+}
+
 const PANEL = 'rounded-xl border border-card-edge bg-card px-3.5 py-3 shadow-card'
 const PANEL_TITLE = 'mb-2 flex gap-2 text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase'
 
 function RequestEntry({ request, index, now, project, motion }: { request: ActivityRequest; index: ReadonlyMap<string, RunEntry>; now: number; project?: string | undefined; motion?: 'enter' | 'fold' | undefined }) {
   const { kind, relation } = directionOf(request, index)
   const used = windowUsed(request, now)
-  const tone = request.relationship === 'peer' ? 'text-message-peer-accent' : 'text-message-inbound-accent'
+  const tone = REQUEST_TONE[relation] ?? 'text-message-inbound-accent'
   return (
     <li
       data-slot={motion === 'fold' ? 'activity-request-closing' : 'activity-request'}
@@ -40,7 +49,7 @@ function RequestEntry({ request, index, now, project, motion }: { request: Activ
       </div>
       <p className="my-1 line-clamp-3 text-[12px] text-muted-foreground">“{request.text}”</p>
       <div className="flex gap-1.5 text-xs text-muted-foreground tabular-nums">
-        <span>{relation} · open {counter(since(request.createdAt, now))}</span>
+        <span>{relation} · open {span(since(request.createdAt, now))}</span>
         {request.deadline ? <span className="ml-auto">{replyDueText(request.deadline, now)}</span> : null}
       </div>
       {used === undefined ? null : (
