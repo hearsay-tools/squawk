@@ -38,7 +38,7 @@ describe('Settings view sidebar (#622)', () => {
       browser.waitForFunction(`document.querySelector('[data-route="settings-global-appearance"]') !== null`)
       browser.goto(`${base}/settings/global/appearance`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="appearance"][aria-current="page"]') !== null`)
-      // A global page shows no project group, and links the workspace pages (#5163).
+      // A global page shows no project group, and links the workspace pages (hearsay-tools/squawk#5163).
       expect(browser.waitForValue(`JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
         workspace: [...document.querySelectorAll('${sidebar} [data-slot="settings-workspace-nav"] a')].map(a => a.getAttribute('href')) })`))
         .toBe(JSON.stringify({ groups: ['global'], workspace: ['/tasks', '/activity', '/tools'] }))
