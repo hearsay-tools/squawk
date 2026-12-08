@@ -86,6 +86,15 @@ describe('diffActivity', () => {
     expect(between({ tasks: [before] }, { tasks: [ci('c', [{ name: 'lint', bucket: 'pass' }], 8)] })).toEqual([])
   })
 
+  it('passes a check once when other checks of the same name are still pending', () => {
+    const check = (bucket: 'pass' | 'pending') => ({ name: 'build (24)', bucket })
+    const passed = (count: number) => Array.from({ length: count }, () => ({ kind: 'check-passed', projectId: 'cezarion', runId: 'c', pr: 7, name: 'build (24)' }))
+    const first = ci('c', [check('pass'), check('pending'), check('pending')])
+    expect(between({ tasks: [first] }, { tasks: [first] })).toEqual([])
+    expect(between({ tasks: [first] }, { tasks: [ci('c', [check('pass'), check('pass'), check('pending')])] })).toEqual(passed(1))
+    expect(between({ tasks: [first] }, { tasks: [ci('c', [check('pass'), check('pass'), check('pass')])] })).toEqual(passed(2))
+  })
+
   it('changes a chip count over every project of the snapshot', () => {
     const triggers = diffActivity(at(0, project({ tasks: [A] }), project({ projectId: 'shop', tasks: [] })), at(1_000, project({ tasks: [A] }), project({ projectId: 'shop', tasks: [B], inReview: 2 })))
     expect(triggers.filter((trigger) => trigger.kind === 'chip-changed')).toEqual([
