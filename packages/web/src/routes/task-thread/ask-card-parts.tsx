@@ -113,8 +113,8 @@ export function PendingAskHeader({
             Needs your answer
           </span>
           {/* With the heading hidden, a bare chevron would not say what it does
-              (hearsay-tools/squawk#5130). The spoken name stays the heading. */}
-          {onFold && showModeSwitch ? <span data-slot="ask-fold-label" aria-hidden className="text-xs text-muted-foreground">Fold</span> : null}
+              (hearsay-tools/squawk#5130). The label is in the spoken name too, for voice control. */}
+          {onFold && showModeSwitch ? <span data-slot="ask-fold-label" className="text-xs text-muted-foreground">Fold</span> : null}
           {stepped && mode === 'options' ? (
             <span
               data-slot="ask-step-indicator"

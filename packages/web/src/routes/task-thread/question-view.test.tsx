@@ -85,12 +85,12 @@ describe('QuestionView (hearsay-tools/squawk#4730)', () => {
     expect(context.querySelector('button[aria-label="Copy reply as markdown"]')?.textContent).toBe('Copy markdown')
   })
 
-  it('on a phone, labels the fold chevron beside the mode switch and keeps its spoken name (hearsay-tools/squawk#5130)', () => {
+  it('on a phone, labels the fold chevron beside the mode switch, and the spoken name holds the label (hearsay-tools/squawk#5130)', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     try {
       render(page(seedRunners(createQueryClient()), <QuestionView run={run} ask={{ ...ask, context: longContext }} />))
       expect(slot('ask-header')?.dataset.compact).toBe('true')
-      const fold = screen.getByRole('button', { name: /^Needs your answer/ })
+      const fold = screen.getByRole('button', { name: /^Needs your answer.*Fold$/ })
       expect(fold.querySelector('[data-slot="ask-fold-label"]')?.textContent).toBe('Fold')
     } finally {
       vi.unstubAllGlobals()
