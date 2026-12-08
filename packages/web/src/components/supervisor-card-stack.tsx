@@ -1,11 +1,12 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
 import {
+  applyQuestionFieldToDraft,
   barrierCounterLabel,
   cardFieldsOf,
   cardLinkPill,
@@ -14,11 +15,15 @@ import {
   groupOpenCards,
   hasMissingRequiredField,
   initialCardValues,
+  openQuestionAskRequestId,
+  questionDraftToValues,
   submitButtonLabel,
   submittingButtonLabel,
 } from '@/lib/supervisor-cards'
-import { cn, isHttpUrl } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
 import { Markdown } from '@/routes/task-thread/markdown'
+import { CardFieldControl } from './supervisor-card-fields'
 
 /**
  * Shared grouped Supervisor Card stack rendered above the task-thread composer and inside the
@@ -29,11 +34,20 @@ import { Markdown } from '@/routes/task-thread/markdown'
  *  (2) non-blocking `operator` cards,
  *  (3) non-blocking `supervisor` / `manual` compact checklist rows.
  */
+export interface QuestionCardFold {
+  folded: boolean
+  onFoldChange: (folded: boolean) => void
+}
+
 export interface SupervisorCardStackProps {
   run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>
   projectId?: string | undefined
   hostId?: string | undefined
   surface?: 'thread' | 'drawer'
+  /** Ask id backing the shared `useAnswerDraft` store for an open `question` card. */
+  questionAskId?: string | undefined
+  /** Fold state for an open `question` card in the thread dock (phone / beside Question view). */
+  questionFold?: QuestionCardFold | undefined
   /** Fired after the last open card settles cleanly without a resume refusal. */
   onAllResolved?: (() => void) | undefined
 }
@@ -48,10 +62,14 @@ export function SupervisorCardStack({
   projectId,
   hostId,
   surface = 'thread',
+  questionAskId,
+  questionFold,
   onAllResolved,
 }: SupervisorCardStackProps) {
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
+  const effectiveQuestionAskId = questionAskId ?? openQuestionAskRequestId(run.cards)
+  const questionDraft = useAnswerDraft(run.id, effectiveQuestionAskId)
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
@@ -68,10 +86,21 @@ export function SupervisorCardStack({
   const openCount = grouped.blocking.length + grouped.operator.length + grouped.supervisor.length
   if (openCount === 0 && notices.length === 0) return null
 
+  const isLinkedAskCard = (card: SupervisorCard): boolean =>
+    card.kind === 'question'
+    && effectiveQuestionAskId !== undefined
+    && card.payload.askRequestId === effectiveQuestionAskId
+
   const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> =>
-    formValues[card.id] ?? initialCardValues(fields)
+    isLinkedAskCard(card)
+      ? questionDraftToValues(fields, questionDraft.draft)
+      : (formValues[card.id] ?? initialCardValues(fields))
 
   const setFieldValue = (card: SupervisorCard, fields: readonly CardField[], fieldId: string, next: unknown) => {
+    if (isLinkedAskCard(card)) {
+      questionDraft.update((prev) => applyQuestionFieldToDraft(fields, fieldId, next, prev))
+      return
+    }
     setFormValues((prev) => ({
       ...prev,
       [card.id]: { ...(prev[card.id] ?? initialCardValues(fields)), [fieldId]: next },
@@ -103,6 +132,7 @@ export function SupervisorCardStack({
     const values = hasInteractive ? getValues(card, fields) : undefined
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
+      if (isLinkedAskCard(card)) questionDraft.clear()
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
         setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
@@ -135,6 +165,7 @@ export function SupervisorCardStack({
   const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => {
     const ui = run.cardUis?.[card.id]
     const fields = cardFieldsOf(card, ui)
+    const linkedAsk = isLinkedAskCard(card)
     return (
       <SupervisorCardItem
         key={card.id}
@@ -145,6 +176,8 @@ export function SupervisorCardStack({
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
         values={getValues(card, fields)}
+        fold={linkedAsk ? questionFold : undefined}
+        askId={linkedAsk ? effectiveQuestionAskId : undefined}
         onFieldChange={(nextFields, fieldId, value) => setFieldValue(card, nextFields, fieldId, value)}
         onSubmit={(nextFields) => void handleSubmit(card, nextFields)}
         onDismiss={() => void handleDismiss(card)}
@@ -159,7 +192,7 @@ export function SupervisorCardStack({
       aria-label="Action items"
       className={cn(
         'flex min-w-0 flex-col gap-2',
-        surface === 'thread' && 'max-h-[min(40dvh,16rem)] overflow-y-auto md:max-h-[min(56dvh,28rem)]',
+        surface === 'thread' && 'max-h-[min(42dvh,17rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
       )}
     >
       {notices.map((notice) => (
@@ -232,9 +265,82 @@ interface SupervisorCardItemProps {
   inFlight: 'submit' | 'dismiss' | undefined
   error: string | undefined
   values: Record<string, unknown>
+  fold?: QuestionCardFold | undefined
+  askId?: string | undefined
   onFieldChange: (fields: readonly CardField[], fieldId: string, value: unknown) => void
   onSubmit: (fields: readonly CardField[]) => void
   onDismiss: () => void
+}
+
+function CardVariantBadge({ variant }: { variant: 'blocking' | 'operator' | 'checklist' }) {
+  if (variant === 'blocking') {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
+        Required
+      </span>
+    )
+  }
+  if (variant === 'operator') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-accent-strong/35 bg-accent-strong/10 px-1.5 py-px text-xs font-semibold text-accent-text">
+        <SparklesIcon aria-hidden="true" className="size-3" />
+        Operator
+      </span>
+    )
+  }
+  return null
+}
+
+function CardLinkPill({ link }: { link: { href: string; label: string } | undefined }) {
+  if (!link) return null
+  return (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-slot="card-link-pill"
+      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-medium text-link-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover touch:min-h-tap"
+    >
+      <span className="truncate">{link.label}</span>
+      <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
+    </a>
+  )
+}
+
+function QuestionCardFoldedRow({
+  card,
+  askId,
+  onOpen,
+}: {
+  card: SupervisorCard
+  askId: string | undefined
+  onOpen: () => void
+}) {
+  return (
+    <article
+      data-slot="supervisor-card"
+      data-card-id={card.id}
+      data-card-kind={card.kind}
+      data-card-authority={card.authority}
+      data-card-blocking={String(card.blocking)}
+      data-card-phase={card.phase}
+      data-folded="true"
+      data-ask-id={askId}
+    >
+      <DisclosureButton
+        data-slot="ask-folded-row"
+        open={false}
+        onClick={onOpen}
+        className="min-h-tap w-full min-w-0 justify-between px-3 py-2 text-start text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover"
+      >
+        <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
+          Question
+        </span>
+        <span className="min-w-0 flex-1 truncate">{card.title}</span>
+        <span className="sr-only">Open the question</span>
+      </DisclosureButton>
+    </article>
+  )
 }
 
 function SupervisorCardItem({
@@ -245,10 +351,16 @@ function SupervisorCardItem({
   inFlight,
   error,
   values,
+  fold,
+  askId,
   onFieldChange,
   onSubmit,
   onDismiss,
 }: SupervisorCardItemProps) {
+  if (fold?.folded) {
+    return <QuestionCardFoldedRow card={card} askId={askId} onOpen={() => fold.onFoldChange(false)} />
+  }
+
   const link = cardLinkPill(card)
   const rawFields = cardFieldsOf(card, ui)
   const fields = link
@@ -285,6 +397,8 @@ function SupervisorCardItem({
       data-card-authority={card.authority}
       data-card-blocking={String(card.blocking)}
       data-card-phase={busy ? 'submitting' : card.phase}
+      data-folded={fold ? 'false' : undefined}
+      data-ask-id={askId}
       aria-busy={busy || undefined}
       className={cn(
         'flex min-w-0 flex-col gap-2 px-3 py-2.5',
@@ -296,31 +410,11 @@ function SupervisorCardItem({
           <CardLeadingGlyph variant={variant} busy={submitting} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {variant === 'blocking' ? (
-                <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
-                  Required
-                </span>
-              ) : variant === 'operator' ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-accent-strong/35 bg-accent-strong/10 px-1.5 py-px text-xs font-semibold text-accent-text">
-                  <SparklesIcon aria-hidden="true" className="size-3" />
-                  Operator
-                </span>
-              ) : null}
+              <CardVariantBadge variant={variant} />
               <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
                 {card.title}
               </h3>
-              {link ? (
-                <a
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-slot="card-link-pill"
-                  className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-medium text-link-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover touch:min-h-tap"
-                >
-                  <span className="truncate">{link.label}</span>
-                  <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
-                </a>
-              ) : null}
+              <CardLinkPill link={link} />
             </div>
             {card.context ? (
               <div data-slot="card-context" className="min-w-0 text-xs leading-relaxed break-words text-muted-foreground">
@@ -330,6 +424,18 @@ function SupervisorCardItem({
           </div>
         </div>
         {fields.length === 0 ? actions : null}
+        {fold ? (
+          <DisclosureButton
+            data-slot="ask-fold"
+            open
+            title="Fold the question"
+            aria-label="Fold question"
+            onClick={() => fold.onFoldChange(true)}
+            className="shrink-0 rounded-md px-1.5 py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover max-md:min-h-tap max-md:min-w-tap touch:min-h-tap touch:min-w-tap"
+          >
+            <span className="sr-only">Fold question</span>
+          </DisclosureButton>
+        ) : null}
       </div>
 
       {fields.length > 0 ? (
@@ -443,271 +549,5 @@ function CardActionButtons({
         <span>{submitLabel}</span>
       </Button>
     </div>
-  )
-}
-
-function CardFieldControl({
-  field,
-  value,
-  disabled,
-  onChange,
-}: {
-  field: CardField
-  value: unknown
-  disabled: boolean
-  onChange: (next: unknown) => void
-}) {
-  const inputId = useId()
-  if (field.type === 'display') {
-    const safeHref = field.href && isHttpUrl(field.href) ? field.href : undefined
-    return (
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <span className="font-medium text-muted-foreground">{field.label}:</span>
-        {safeHref ? (
-          <a
-            href={safeHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-link-foreground underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground pointer-hover:underline touch:min-h-tap"
-          >
-            <span className="break-all">{field.value}</span>
-            <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
-          </a>
-        ) : (
-          <span className="break-words text-foreground">{field.value}</span>
-        )}
-      </div>
-    )
-  }
-  if (field.type === 'text') {
-    const text = typeof value === 'string' ? value : ''
-    return (
-      <div className="flex flex-col gap-1">
-        <label htmlFor={inputId} className="text-xs font-medium text-foreground">
-          {field.label}
-          {field.required ? <span className="ms-1 text-semantic-amber" aria-hidden="true">*</span> : null}
-        </label>
-        {field.multiline ? (
-          <Textarea
-            id={inputId}
-            rows={2}
-            value={text}
-            placeholder={field.placeholder}
-            required={field.required}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.value)}
-            className="bg-background text-base md:text-[13px]"
-          />
-        ) : (
-          <input
-            id={inputId}
-            type="text"
-            value={text}
-            placeholder={field.placeholder}
-            required={field.required}
-            disabled={disabled}
-            onChange={(event) => onChange(event.target.value)}
-            className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 md:text-[13px] touch:min-h-tap"
-          />
-        )}
-      </div>
-    )
-  }
-  if (field.type === 'toggle') {
-    const checked = Boolean(value)
-    return (
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-md border border-border bg-background px-2.5 py-1.5 text-start text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap touch:min-h-tap"
-      >
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium text-foreground">{field.label}</span>
-          {field.description ? <span className="block text-muted-foreground">{field.description}</span> : null}
-        </span>
-        <span className={cn('inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors', checked ? 'bg-accent-strong' : 'bg-muted')}>
-          <span className={cn('size-4 rounded-full bg-card transition-transform', checked && 'translate-x-4')} />
-        </span>
-      </button>
-    )
-  }
-  if (field.type === 'single_select' || field.type === 'multi_select') {
-    return (
-      <CardSelectField
-        field={field}
-        value={value}
-        disabled={disabled}
-        inputId={inputId}
-        onChange={onChange}
-      />
-    )
-  }
-  return null
-}
-
-function updateMultiSelectCustom(
-  selected: readonly string[],
-  prevApplied: string,
-  prevAdded: boolean,
-  raw: string,
-): { next: string[]; applied: string; added: boolean } {
-  let base = selected
-  if (prevAdded && prevApplied.length > 0) {
-    const idx = selected.indexOf(prevApplied)
-    if (idx >= 0) base = [...selected.slice(0, idx), ...selected.slice(idx + 1)]
-  }
-  if (raw.length === 0) return { next: [...base], applied: '', added: false }
-  if (base.includes(raw)) return { next: [...base], applied: raw, added: false }
-  return { next: [...base, raw], applied: raw, added: true }
-}
-
-function sameSelectValue(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((item, index) => String(item) === String(b[index]))
-  }
-  return Object.is(a, b)
-}
-
-function initialCustomSelection(
-  fieldType: 'single_select' | 'multi_select',
-  value: unknown,
-  selected: readonly string[],
-  optionValues: ReadonlySet<string>,
-): string {
-  return fieldType === 'single_select'
-    ? (typeof value === 'string' && !optionValues.has(value) ? value : '')
-    : (selected.find((item) => !optionValues.has(item)) ?? '')
-}
-
-function CardSelectField({
-  field,
-  value,
-  disabled,
-  inputId,
-  onChange,
-}: {
-  field: Extract<CardField, { type: 'single_select' | 'multi_select' }>
-  value: unknown
-  disabled: boolean
-  inputId: string
-  onChange: (next: unknown) => void
-}) {
-  const selected = field.type === 'multi_select'
-    ? (Array.isArray(value) ? value.map(String) : [])
-    : (typeof value === 'string' ? [value] : [])
-  const optionValues = new Set(field.options.map((option) => option.value))
-  const initialCustom = initialCustomSelection(field.type, value, selected, optionValues)
-  const [lastSynced, setLastSynced] = useState<unknown>(value)
-  const [customDraft, setCustomDraft] = useState(initialCustom)
-  const [customApplied, setCustomApplied] = useState(initialCustom)
-  const [customAdded, setCustomAdded] = useState(initialCustom.length > 0)
-  if (!sameSelectValue(value, lastSynced)) {
-    setLastSynced(value)
-    setCustomDraft(initialCustom)
-    setCustomApplied(initialCustom)
-    setCustomAdded(initialCustom.length > 0)
-  }
-  const emit = (next: unknown) => {
-    setLastSynced(next)
-    onChange(next)
-  }
-  const extraCustoms = field.type === 'multi_select'
-    ? selected.filter((item) => !optionValues.has(item) && item !== customApplied)
-    : []
-
-  const toggleOption = (optionValue: string) => {
-    if (field.type === 'single_select') {
-      setCustomDraft('')
-      setCustomApplied('')
-      setCustomAdded(false)
-      emit(optionValue)
-      return
-    }
-    const removing = selected.includes(optionValue)
-    if (removing && optionValue === customApplied) {
-      setCustomDraft('')
-      setCustomApplied('')
-      setCustomAdded(false)
-    }
-    emit(removing ? selected.filter((item) => item !== optionValue) : [...selected, optionValue])
-  }
-
-  return (
-    <fieldset className="flex flex-col gap-1.5" disabled={disabled}>
-      <legend className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
-        {field.header && field.header.trim().toLowerCase() !== field.label.trim().toLowerCase() ? (
-          <span className="inline-flex items-center rounded-sm bg-muted px-1.5 py-px text-xs font-semibold text-muted-foreground">
-            {field.header}
-          </span>
-        ) : null}
-        <span>{field.label}</span>
-      </legend>
-      <div className="flex flex-wrap gap-1.5">
-        {field.options.map((option) => {
-          const active = selected.includes(option.value)
-          return (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={active}
-              title={option.description}
-              disabled={disabled}
-              onClick={() => toggleOption(option.value)}
-              className={cn(
-                'inline-flex min-h-8 flex-col items-start justify-center rounded-md border px-2.5 py-1 text-start text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap max-md:min-w-tap touch:min-h-tap',
-                active
-                  ? 'border-accent-strong bg-accent-strong/15 text-accent-text'
-                  : 'border-border bg-background text-foreground pointer-hover:bg-muted',
-              )}
-            >
-              <span>{option.label}</span>
-              {option.description ? (
-                <span className="text-xs font-normal text-muted-foreground">{option.description}</span>
-              ) : null}
-            </button>
-          )
-        })}
-        {extraCustoms.map((item) => (
-          <button
-            key={`custom:${item}`}
-            type="button"
-            aria-pressed
-            disabled={disabled}
-            onClick={() => emit(selected.filter((entry) => entry !== item))}
-            className="inline-flex min-h-8 items-center gap-1 rounded-md border border-accent-strong bg-accent-strong/15 px-2.5 py-1 text-xs font-medium text-accent-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 max-md:min-h-tap max-md:min-w-tap touch:min-h-tap"
-          >
-            <span>{item}</span>
-            <XIcon className="size-3" aria-hidden="true" />
-          </button>
-        ))}
-      </div>
-      {field.allowFreeText ? (
-        <input
-          id={inputId}
-          type="text"
-          value={customDraft}
-          placeholder="Custom value…"
-          disabled={disabled}
-          onChange={(event) => {
-            const raw = event.target.value
-            setCustomDraft(raw)
-            if (field.type === 'single_select') {
-              setCustomApplied(raw)
-              setCustomAdded(raw.length > 0)
-              emit(raw)
-            } else {
-              const updated = updateMultiSelectCustom(selected, customApplied, customAdded, raw)
-              setCustomApplied(updated.applied)
-              setCustomAdded(updated.added)
-              emit(updated.next)
-            }
-          }}
-          className="min-h-9 w-full rounded-md border border-border bg-background px-2.5 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground disabled:opacity-50 md:text-[13px] touch:min-h-tap"
-        />
-      ) : null}
-    </fieldset>
   )
 }

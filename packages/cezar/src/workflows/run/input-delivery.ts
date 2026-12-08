@@ -980,7 +980,8 @@ export class InputDelivery {
     // A human message starts a fresh completion cycle (hearsay-tools/cezarion#1301).
     startCompletionCycle(state);
     if (answeringAskSeq !== undefined) {
-      this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId });
+      const answer = prepared.blocks.filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text').map(b => b.text).join('\n').trim() || undefined;
+      this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId, answer });
       this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
     }
     inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);

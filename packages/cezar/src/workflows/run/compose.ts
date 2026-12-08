@@ -37,6 +37,7 @@ import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessi
 import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
+import { isLiveNativeAsk, settleLinkedAskForBarrier } from './question-card-bridge.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
@@ -271,6 +272,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     busySlots: () => modules.line.busySlots(),
   });
   modules.workerQuestions = new WorkerQuestions(context, {
+    get waitEngine() { return modules.waitEngine; },
     active: id => host.active.get(id), deliverConversationInput: id => host.deliverConversationInput(id),
     chargeAutomaticWake: id => modules.wakeAdmission.chargeAutomaticWake(id), countAutomaticWakes: id => modules.wakeAdmission.automaticWakes(id),
     hasQueuedAgentInputs: id => modules.inputDelivery.hasQueuedAgentInputs(id),
@@ -607,6 +609,21 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     createTask: (input, opts) => modules.runStart.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
+    answerPendingQuestion: (taskId, opts) => modules.inputDelivery.answerPendingQuestion(taskId, opts),
+    isLiveNativeAsk: (runId, askSeq) => isLiveNativeAsk(context.store, host.active, runId, askSeq),
+    settleLinkedAskForBarrier: (runId, askSeq, answerText, actor) =>
+      settleLinkedAskForBarrier(
+        {
+          store: context.store,
+          active: host.active,
+          closeAsk: (id, close) => modules.workerQuestions.closeAsk(id, close),
+          retireQuestionNotice: (id, seq) => modules.workerQuestions.retireQuestionNotice(id, seq),
+        },
+        runId,
+        askSeq,
+        answerText,
+        actor,
+      ),
   });
   modules.squawkToolsHost = { store: context.store,
     registerWait: (...args) => host.registerWait(...args), registerAsk: (...args) => modules.waitRegistry.registerAsk(...args),

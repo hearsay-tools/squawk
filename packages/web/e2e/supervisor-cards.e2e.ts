@@ -31,6 +31,7 @@ const ids = {
   opOnly: randomUUID(),
   manualDone: randomUUID(),
   activityCard: randomUUID(),
+  questionStack: randomUUID(),
 }
 const cardIds = {
   blk1: randomUUID(),
@@ -41,6 +42,9 @@ const cardIds = {
   doneAlways: randomUUID(),
   doneDismiss: randomUUID(),
   actCard: randomUUID(),
+  qCard: randomUUID(),
+  qManual: randomUUID(),
+  qStart: randomUUID(),
 }
 
 const mkCard = (id: string, runId: string, over: Partial<SupervisorCard>): SupervisorCard => ({
@@ -112,6 +116,38 @@ beforeAll(async () => {
       createdAt: ts(-100),
       cards: [mkCard(cardIds.actCard, ids.activityCard, { notify: 'while-open', title: 'Confirm billing alert routing' })],
     }),
+    mkRun(ids.questionStack, 'Cutover decision and checks', {
+      status: RUN_STATUS.waiting,
+      finishedAt: undefined,
+      createdAt: ts(-50),
+      cards: [
+        mkCard(cardIds.qCard, ids.questionStack, {
+          kind: 'question',
+          blocking: true,
+          notify: 'while-open',
+          title: 'Target · Suites · Notes',
+          context: 'Choose the **deployment target**, required test suites, and any cutover note.',
+          payload: {
+            questions: [
+              { id: 'env', header: 'Target', question: 'Which environment should receive this release?', options: [{ label: 'Staging', description: 'Safe soak' }, { label: 'Production', description: 'Live traffic' }] },
+              { id: 'suites', header: 'Suites', question: 'Which verification suites must run?', options: [{ label: 'Unit' }, { label: 'E2E' }, { label: 'Canary' }], multiSelect: true },
+              { id: 'notes', header: 'Notes', question: 'Any rollout notes for the operator?' },
+            ],
+          },
+        }),
+        mkCard(cardIds.qManual, ids.questionStack, {
+          blocking: true,
+          title: 'Confirm on-call engineer acknowledged',
+        }),
+        mkCard(cardIds.qStart, ids.questionStack, {
+          kind: 'start_task',
+          authority: 'operator',
+          notify: 'while-open',
+          title: 'Run post-cutover verification',
+          payload: { task: 'Verify production dashboards and alert rules after cutover', title: 'Post-cutover verification', workflow: 'quick-task', worktree: false },
+        }),
+      ],
+    }),
   ])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
@@ -148,10 +184,10 @@ describe('Supervisor Cards S1b', () => {
     })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
-    expect(order.ids).toEqual([ids.barrier, ids.review, ids.opOnly, ids.activityCard, ids.manualDone])
-    expect(order.urgentCount).toBe(5)
-    expect(order.tableBadges).toBe(4)
-    expect(order.sidebarBadges).toBe(4)
+    expect(order.ids).toEqual([ids.questionStack, ids.barrier, ids.review, ids.opOnly, ids.activityCard, ids.manualDone])
+    expect(order.urgentCount).toBe(6)
+    expect(order.tableBadges).toBe(5)
+    expect(order.sidebarBadges).toBe(5)
     expect(order.doneDotCount).toBeGreaterThanOrEqual(4)
 
     snap('tasks-desktop-dark', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'dark')
@@ -279,5 +315,66 @@ describe('Supervisor Cards S1b', () => {
 
     snap('provenance-desktop-dark', '[data-slot="run-header"]', 'dark')
     snap('provenance-desktop-light', '[data-slot="run-header"]', 'light')
+  })
+
+  it('renders combined question + action card stack with single/multi-select/free-text, zero duplicate chrome, 44px mobile targets, and resolves barrier', () => {
+    browser.setViewport(1280, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.questionStack}`)
+    const initial = waitForSettledSample(browser, `(() => {
+      const stack = document.querySelector('[data-slot="supervisor-card-stack"]');
+      if (!stack) return null;
+      const qCard = stack.querySelector('[data-card-id="${cardIds.qCard}"]');
+      if (!qCard) return null;
+      return {
+        barrier: stack.querySelector('[data-slot="card-barrier-header"]')?.textContent?.trim() ?? null,
+        duplicateAskCards: document.querySelectorAll('[data-slot="ask-card"]').length,
+        submitDisabled: Boolean(qCard.querySelector('[data-action="card-submit"]')?.hasAttribute('disabled')),
+        groups: [...stack.querySelectorAll('[data-slot^="card-group-"]')].map(n => n.getAttribute('data-slot')),
+      };
+    })()`) as { barrier: string | null; duplicateAskCards: number; submitDisabled: boolean; groups: string[] }
+    expect(initial.barrier).toBe('2 required items · task resumes when all 2 are done')
+    expect(initial.duplicateAskCards).toBe(0)
+    expect(initial.submitDisabled).toBe(true)
+    expect(initial.groups).toEqual(['card-group-blocking', 'card-group-operator'])
+
+    // Interact with single-select, multi-select, and open text fields inside the unified question card
+    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
+    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Staging')))?.getAttribute('aria-pressed') === 'true'`)
+    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Unit'))).click()`)
+    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Unit')))?.getAttribute('aria-pressed') === 'true'`)
+    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('E2E'))).click()`)
+    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('E2E')))?.getAttribute('aria-pressed') === 'true'`)
+    browser.fill(`[data-card-id="${cardIds.qCard}"] textarea`, 'Proceed once staging soak is green')
+
+    snap('question-stack-desktop-dark', '[data-slot="supervisor-card-stack"]', 'dark')
+    snap('question-stack-desktop-light', '[data-slot="supervisor-card-stack"]', 'light')
+
+    browser.setViewport(360, 640)
+    const mobileCheck = waitForSettledSample(browser, `(() => {
+      const card = document.querySelector('[data-card-id="${cardIds.qCard}"]');
+      if (!card) return null;
+      const controls = [...card.querySelectorAll('button, input, textarea')].map(el => {
+        const r = el.getBoundingClientRect();
+        return { tag: el.tagName, w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      return { overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth, controls };
+    })()`) as { overflow: boolean; controls: { tag: string; w: number; h: number }[] }
+    expect(mobileCheck.overflow).toBe(false)
+    expect(mobileCheck.controls.length).toBeGreaterThan(0)
+    for (const c of mobileCheck.controls) {
+      expect(c.h).toBeGreaterThanOrEqual(44)
+      expect(c.w).toBeGreaterThanOrEqual(44)
+    }
+
+    snap('question-stack-mobile-dark', '[data-slot="supervisor-card-stack"]', 'dark')
+    snap('question-stack-mobile-light', '[data-slot="supervisor-card-stack"]', 'light')
+
+    // Submit both blocking cards (question + manual) and verify blocking barrier clears cleanly
+    browser.setViewport(1280, 800)
+    browser.click(`[data-card-id="${cardIds.qCard}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.qCard}"]') === null`)
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${cardIds.qManual}"]') !== null`)).toBe(true)
+    browser.click(`[data-card-id="${cardIds.qManual}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
   })
 })

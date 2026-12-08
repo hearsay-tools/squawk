@@ -155,9 +155,12 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
       expect(tabs).toEqual(['Session', 'Overview', expect.stringMatching(/^Changes/), 'Commits', 'Files'])
       expect(browser.count(`[data-slot="run-tabs"] a[href$="/tasks/${runId}/preview"]`)).toBe(0)
 
-      // Answer the single-question ask card from the cockpit (one-tap option sends immediately).
-      browser.waitForFunction(`document.querySelector('[data-slot="ask-card"] [data-slot="ask-options"] button') !== null`)
-      browser.click('[data-slot="ask-card"] [data-slot="ask-options"] button')
+      // Answer the single-question ask card from the unified cockpit card stack.
+      const qCard = '[data-slot="supervisor-card"][data-card-kind="question"]'
+      browser.waitForFunction(`document.querySelector('${qCard} [data-field-id] button') !== null`)
+      browser.click(`${qCard} [data-field-id] button`)
+      browser.waitForFunction(`document.querySelector('${qCard} [data-action="card-submit"]')?.hasAttribute('disabled') === false`)
+      browser.click(`${qCard} [data-action="card-submit"]`)
 
       // Wait for the remote run to finish, then test offline resilience ON SESSION with unsent composer input.
       browser.waitForFunction(

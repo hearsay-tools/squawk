@@ -77,6 +77,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   const { registerBuiltInTools, sealBuiltInTools } = await import('./built-in-tools.ts');
   const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import('./built-in-wait-kinds.ts');
   const { registerBuiltInCardKinds } = await import('./core/manual-card.ts');
+  const { registerQuestionCardKind } = await import('./core/question-card.ts');
   const { registerStartTaskCardKind } = await import('./server/start-task-card.ts');
   const { registerMergePrCardKind } = await import('./server/merge-pr-card.ts');
   const { registerCoreCompletionObligations } = await import('./workflows/run/card-barrier.ts');
@@ -100,6 +101,7 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
   registerBuiltInTools();
   registerBuiltInWaitKinds();
   registerBuiltInCardKinds();
+  registerQuestionCardKind();
   registerStartTaskCardKind();
   registerMergePrCardKind();
   registerCoreCompletionObligations();

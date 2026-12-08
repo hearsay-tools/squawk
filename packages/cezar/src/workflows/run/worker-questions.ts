@@ -45,9 +45,12 @@ import {
   type AskCloseEvent,
 } from './pending-question-answer.ts';
 export { questionAnswerInputId };
+import { settleQuestionCardOnAskClose } from './question-card-bridge.ts';
 import type { RunMemory } from './run-memory.ts';
+import type { WaitEngine } from './wait-engine.ts';
 
 interface WorkerQuestionsHost {
+  waitEngine?: WaitEngine | undefined;
   active(id: string): ActiveRun | undefined;
   deliverConversationInput(id: string): void;
   chargeAutomaticWake(id: string): number;
@@ -661,10 +664,21 @@ export class WorkerQuestions {
   }
 
   /** Close the task's ask, record which input closed it, and retire every other queued answer
-   *  to it (`closeAsk`, hearsay-tools/squawk#4779). */
+   *  to it (`closeAsk`, hearsay-tools/squawk#4779). Also settles any linked `question` card. */
   closeAsk(taskId: string, close: AskCloseEvent): void {
+    const answerText = this.resolveClosedAskAnswerText(taskId, close);
     closeAsk(this.context.store, (id, input) => this.retireUnreadParentQuestion(id, input), taskId, close);
+    settleQuestionCardOnAskClose(this.context.store, this.host.waitEngine, taskId, close, answerText);
     this.retireClosedAskNotices(taskId, close.askSeq);
+  }
+
+  private resolveClosedAskAnswerText(taskId: string, close: AskCloseEvent): string | undefined {
+    if (close.type !== 'human-input-delivered') return undefined;
+    if (close.answer?.trim()) return close.answer;
+    if (close.source === 'parent' && close.closingInputId !== undefined) {
+      return this.context.store.getRun(taskId)?.agentInputs?.find((input) => input.id === close.closingInputId)?.text;
+    }
+    return undefined;
   }
 
   /** Retire the supervisor's unread notice of each ask the transcript records as closed, or of

@@ -13,6 +13,7 @@ import { StatusDot } from '@/components/status-dot'
 import type { deriveAttention } from '@/lib/attention'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { runStatusPresentation } from '@/lib/status-semantics'
+import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { runTitle } from '@/lib/task-groups'
 import { taskPrUrl } from '@/lib/tasks-table'
 import { Link } from '@/lib/project-router'
@@ -149,6 +150,20 @@ function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null
   }
 }
 
+function resolveQuestionStackBinding(
+  run: Pick<ApiRun, 'cards'>,
+  pinnedAsk: ThreadAsk | undefined,
+  cardFold: AskCardFold,
+) {
+  if (pinnedAsk !== undefined && hasOpenQuestionCard(run, pinnedAsk)) {
+    return {
+      legacyPinnedAsk: undefined,
+      stackQuestionProps: { questionAskId: pinnedAsk.id, questionFold: cardFold },
+    }
+  }
+  return { legacyPinnedAsk: pinnedAsk, stackQuestionProps: {} }
+}
+
 function resolveDecisionZoneView({
   pinnedAskId,
   run,
@@ -212,6 +227,8 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
 
+  const { legacyPinnedAsk, stackQuestionProps } = resolveQuestionStackBinding(run, pinnedAsk, cardFold)
+
   const {
     hasPendingAsk,
     isReviewGate,
@@ -220,7 +237,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
     composerHidden,
     optionDeliveryPending,
   } = resolveDecisionZoneView({
-    pinnedAskId: pinnedAsk?.id,
+    pinnedAskId: legacyPinnedAsk?.id,
     run,
     askMode,
     replyPending: reply.isPending,
@@ -280,12 +297,12 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           </>
         ) : null}
 
-        <SupervisorCardStack run={run} surface="thread" />
+        <SupervisorCardStack run={run} surface="thread" {...stackQuestionProps} />
 
-        {pinnedAsk !== undefined ? (
+        {legacyPinnedAsk !== undefined ? (
           <AskCard
-            key={pinnedAsk.id}
-            ask={{ ...pinnedAsk, placement: 'pinned' }}
+            key={legacyPinnedAsk.id}
+            ask={{ ...legacyPinnedAsk, placement: 'pinned' }}
             run={run}
             surface="decision-zone"
             hideReplyBody

@@ -6,6 +6,7 @@ import type { PastedContent } from '../pasted-content.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
+import { atContinue } from './launch-read-resolver.ts';
 import { pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
@@ -129,7 +130,7 @@ function isStaleAnswer(projectionIds: readonly string[], openAskSeq: number | un
 }
 
 export type AskCloseEvent =
-  | { type: 'human-input-delivered'; askSeq: number; source?: 'human' | 'parent' | 'cezar' | undefined; closingInputId?: string | undefined }
+  | { type: 'human-input-delivered'; askSeq: number; source?: 'human' | 'parent' | 'cezar' | undefined; closingInputId?: string | undefined; answer?: string | undefined }
   | { type: 'human-ask-closed'; askSeq: number; reason: 'finish' | 'superseded' | 'parent-stopped' | 'worker-stopped' | 'undeliverable' };
 
 /** The one on-close cleanup (hearsay-tools/squawk#4779): close the ask and record which input
@@ -142,10 +143,11 @@ export function closeAsk(
   taskId: string,
   close: AskCloseEvent,
 ): void {
+  const { answer: _passedAnswer, ...closeWithoutAnswer } = close.type === 'human-input-delivered' ? close : { ...close, answer: undefined };
   const answer = close.type === 'human-input-delivered' && close.source === 'parent' && close.closingInputId !== undefined
     ? store.getRun(taskId)?.agentInputs?.find(input => input.id === close.closingInputId)?.text
     : undefined;
-  store.eventLog.appendEvent(taskId, { ...askClosedEvent(close), ...(answer ? { answer } : {}) });
+  store.eventLog.appendEvent(taskId, { ...askClosedEvent(closeWithoutAnswer), ...(answer ? { answer } : {}) });
   retireStaleQueuedAnswers(store, retireInput, taskId);
 }
 
@@ -257,7 +259,7 @@ export function executeAnswerPendingQuestion(
   const validated = validatePendingAnswerTarget(context, host, taskId, opts.askSeq, opts.answerInputId);
   if (!validated.ok) return validated;
   const { run, pendingSeq } = validated;
-  if (opts.source === 'user') return deliverOperatorAnswer(host, taskId, pendingSeq, opts);
+  if (opts.source === 'user') return deliverOperatorAnswer(context.store, host, taskId, pendingSeq, opts);
   return deliverSupervisorAnswer(context, host, taskId, run, pendingSeq, opts);
 }
 
@@ -301,6 +303,7 @@ function acceptsPendingAnswer(context: RunModuleContext, host: PendingQuestionAn
 }
 
 function deliverOperatorAnswer(
+  store: RunStore,
   host: PendingQuestionAnswerHost,
   taskId: string,
   pendingSeq: number,
@@ -316,6 +319,8 @@ function deliverOperatorAnswer(
     ...(opts.images?.length ? { images: opts.images } : {}),
   }, false);
   if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
+  const continuationId = atContinue.checkpoint(store.getRun(taskId))?.id;
+  if (continuationId) recordQuestionAnswerBinding(store, taskId, continuationId, pendingSeq);
   host.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
   return { ok: true, askSeq: pendingSeq, state: 'queued' };
 }

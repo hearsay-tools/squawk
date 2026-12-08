@@ -32,6 +32,7 @@ import {
   type CardSubmitOptions,
   type CardTaskServices,
 } from '../../core/card-kind-registry.ts';
+import { questionCardAskSeq } from '../../core/question-card.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -45,6 +46,11 @@ import { toolSessionRefusal } from './squawk-tools.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
+import {
+  commitAndFinishAskQuestionCard,
+  reconcileSubmittingAskQuestionCard,
+  type AskCardBridgeCallbacks,
+} from './question-card-bridge.ts';
 import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
@@ -70,7 +76,7 @@ import {
 
 export { CardActionError, cardOutcomeNoticeId, supervisorCardNoticeId };
 
-export interface CardControllerHost {
+export interface CardControllerHost extends AskCardBridgeCallbacks {
   active: ReadonlyMap<string, ActiveRun>;
   waitEngine?: WaitEngine | undefined;
   forge?: CardForgeServices | undefined;
@@ -507,6 +513,24 @@ export class CardController {
         return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
+      if (questionCardAskSeq(submittingCard) !== undefined) {
+        return commitAndFinishAskQuestionCard(
+          {
+            store: this.context.store,
+            waitEngine: this.host.waitEngine,
+            answerPendingQuestion: this.host.answerPendingQuestion,
+            settleLinkedAskForBarrier: this.host.settleLinkedAskForBarrier,
+            isLiveNativeAsk: this.host.isLiveNativeAsk,
+          },
+          runId,
+          submittingCard,
+          result,
+          actor,
+          () => this.commitSubmitted(runId, cardId, submitToken, actor, result),
+          () => this.revertSubmitting(runId, cardId, submitToken),
+        );
+      }
+
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
       return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
     } finally {
@@ -526,7 +550,7 @@ export class CardController {
   ): Promise<SubmitCardResponse> {
     if (error instanceof CardSubmitRefusalError && !error.mutated) {
       this.revertSubmitting(runId, cardId, submitToken);
-      throw new CardActionError(409, error.code, error.message);
+      throw new CardActionError(error.status, error.code, error.message);
     }
     if (kindDef.reconcileSubmitting) {
       let reconciled: Awaited<ReturnType<NonNullable<AnyCardKindDefinition['reconcileSubmitting']>>>;
@@ -715,6 +739,13 @@ export class CardController {
   }
 
   private reconcileStaleSubmittingSync(runId: string): void {
+    const initial = this.context.store.getRun(runId);
+    if (!initial?.cards?.length) return;
+    for (const card of initial.cards) {
+      if (card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id) && questionCardAskSeq(card) !== undefined) {
+        reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, card);
+      }
+    }
     const run = this.context.store.getRun(runId);
     if (!run || !run.cards?.length) return;
     let changed = false;
@@ -736,6 +767,10 @@ export class CardController {
     }
     const kindDef = cardKind(current.kind);
     if (!kindDef?.reconcileSubmitting) {
+      if (questionCardAskSeq(current) !== undefined
+        && reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, current)) {
+        return;
+      }
       this.revertSubmitting(runId, current.id, current.submitToken);
       return;
     }

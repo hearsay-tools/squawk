@@ -8,6 +8,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { createQueryClient } from '@/api/query-client'
 import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
+import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { SupervisorCardStack } from './supervisor-card-stack'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -225,5 +226,107 @@ describe('SupervisorCardStack', () => {
     const link = await screen.findByRole('link', { name: 'Release coordinator' })
     expect(link.getAttribute('href')).toBe(`/tasks/${proposerId}`)
     expect(screen.getByText(/approved by operator/)).toBeTruthy()
+  })
+
+  it('renders question card with single-select, multi-select, and open text beside a blocking action card', async () => {
+    const qId = '00000000-0000-4000-8000-000000000061'
+    const mId = '00000000-0000-4000-8000-000000000062'
+    const qCard = card(qId, {
+      kind: 'question',
+      blocking: true,
+      notify: 'while-open',
+      title: 'Target · Suites · Notes',
+      context: 'Choose rollout preferences before cutover.',
+      payload: {
+        questions: [
+          { id: 'env', header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
+          { id: 'suites', header: 'Suites', question: 'Which suites?', options: [{ label: 'Unit' }, { label: 'E2E' }], multiSelect: true },
+          { id: 'notes', header: 'Notes', question: 'Rollout notes?' },
+        ],
+      },
+    })
+    const mCard = card(mId, { blocking: true, title: 'Confirm rollback window' })
+    fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...qCard, phase: CARD_SUBMITTED }, resumed: false }))
+    renderStack({ id: 'run-q', status: RUN_STATUS.waiting, cards: [qCard, mCard] })
+
+    expect(screen.getByText('2 required items · task resumes when all 2 are done')).toBeTruthy()
+    const submitBtn = screen.getByRole('button', { name: 'Answer: Target · Suites · Notes' }) as HTMLButtonElement
+    expect(submitBtn.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'E2E' }))
+    expect(submitBtn.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(/Rollout notes/), { target: { value: 'Watch error budget' } })
+    expect(submitBtn.disabled).toBe(false)
+
+    fireEvent.click(submitBtn)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      values: { q_0: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Watch error budget' },
+    })
+  })
+
+  it('persists question card answers in shared draft across remounts and supports folding', () => {
+    const qId = '00000000-0000-4000-8000-000000000063'
+    const qCard = card(qId, {
+      kind: 'question',
+      blocking: true,
+      notify: 'while-open',
+      title: 'Target',
+      payload: {
+        askRequestId: 'ask-draft-1',
+        questions: [
+          { header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] },
+          { header: 'Regions', question: 'Which regions?', options: [{ label: 'EU' }, { label: 'US' }], multiSelect: true },
+        ],
+      },
+    })
+    const queryClient = createQueryClient()
+    const onFoldChange = vi.fn()
+    const { rerender, unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <SupervisorCardStack
+          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
+          questionAskId="ask-draft-1"
+          questionFold={{ folded: false, onFoldChange }}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    const customInput = screen.getByLabelText('Custom value for Regions') as HTMLInputElement
+    fireEvent.change(customInput, { target: { value: 'New ' } })
+    expect(customInput.value).toBe('New ')
+    fireEvent.change(customInput, { target: { value: 'New York' } })
+    expect(customInput.value).toBe('New York')
+    fireEvent.click(screen.getByRole('button', { name: 'Fold question' }))
+    expect(onFoldChange).toHaveBeenCalledWith(true)
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <SupervisorCardStack
+          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
+          questionAskId="ask-draft-1"
+          questionFold={{ folded: true, onFoldChange }}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Target/ }))
+    expect(onFoldChange).toHaveBeenCalledWith(false)
+    unmount()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SupervisorCardStack
+          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
+          questionAskId="ask-draft-1"
+        />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
+    // Unrelated direct question card must not suppress a different pending ask's legacy fallback.
+    const unrelatedRun = { cards: [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })] }
+    expect(hasOpenQuestionCard(unrelatedRun, { id: 'ask-other', askSeq: 9 })).toBe(false)
+    expect(hasOpenQuestionCard({ cards: [qCard] }, { id: 'ask-draft-1', askSeq: 99 })).toBe(true)
   })
 })

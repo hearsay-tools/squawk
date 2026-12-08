@@ -35,6 +35,102 @@ export function groupOpenCards(cards: readonly SupervisorCard[] | undefined): Gr
   return grouped
 }
 
+/** True when `run` has an open/submitting `question` card matching `ask` (or any open `question` card when `ask` is omitted). */
+export function hasOpenQuestionCard(
+  run: { cards?: readonly SupervisorCard[] | undefined } | undefined,
+  ask?: { id?: string | undefined; askSeq?: number | undefined } | undefined,
+): boolean {
+  return (run?.cards ?? []).some((card) => {
+    if (card.kind !== 'question' || !isOpenCardPhase(card.phase)) return false
+    if (!ask) return true
+    if (ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq) return true
+    if (ask.id !== undefined && card.payload.askRequestId === ask.id) return true
+    return false
+  })
+}
+
+/** Return the `askRequestId` payload of the first open `question` card, if any. */
+export function openQuestionAskRequestId(cards: readonly SupervisorCard[] | undefined): string | undefined {
+  for (const card of cards ?? []) {
+    if (card.kind === 'question' && isOpenCardPhase(card.phase) && typeof card.payload.askRequestId === 'string') {
+      return card.payload.askRequestId
+    }
+  }
+  return undefined
+}
+
+export interface QuestionAnswerDraftLike {
+  selections: Readonly<Record<number, string[]>>
+  otherAnswers: Readonly<Record<number, string>>
+  additionalComment: string
+}
+
+/** Project a shared `AnswerDraft` onto `SupervisorCardStack` form values for a `question` card. */
+export function questionDraftToValues(
+  fields: readonly CardField[],
+  draft: QuestionAnswerDraftLike,
+): Record<string, unknown> {
+  const values: Record<string, unknown> = {}
+  fields.forEach((field, index) => {
+    if (field.type === 'text') {
+      values[field.id] = draft.otherAnswers[index] ?? ''
+    } else if (field.type === 'single_select') {
+      const other = draft.otherAnswers[index]
+      values[field.id] = other !== undefined && other !== '' ? other : (draft.selections[index]?.[0] ?? '')
+    } else if (field.type === 'multi_select') {
+      const base = draft.selections[index] ?? []
+      const other = draft.otherAnswers[index]
+      values[field.id] = other !== undefined && other !== '' ? [...base, other] : [...base]
+    }
+  })
+  if (draft.additionalComment.trim()) {
+    values.additionalComment = draft.additionalComment
+  }
+  return values
+}
+
+/** Apply one field update from `SupervisorCardStack` back into the shared `AnswerDraft`. */
+export function applyQuestionFieldToDraft<T extends QuestionAnswerDraftLike>(
+  fields: readonly CardField[],
+  fieldId: string,
+  next: unknown,
+  previous: T,
+): T {
+  const index = fields.findIndex((field) => field.id === fieldId)
+  if (index < 0) return previous
+  const field = fields[index]!
+  const selections = { ...previous.selections }
+  const otherAnswers = { ...previous.otherAnswers }
+  if (field.type === 'text') {
+    const text = typeof next === 'string' ? next : ''
+    if (text) otherAnswers[index] = text
+    else delete otherAnswers[index]
+  } else if (field.type === 'single_select') {
+    const str = typeof next === 'string' ? next : ''
+    const optionValues = new Set(field.options.map((opt) => opt.value))
+    if (str && optionValues.has(str)) {
+      selections[index] = [str]
+      delete otherAnswers[index]
+    } else if (str) {
+      delete selections[index]
+      otherAnswers[index] = str
+    } else {
+      delete selections[index]
+      delete otherAnswers[index]
+    }
+  } else if (field.type === 'multi_select') {
+    const list = Array.isArray(next) ? next.filter((entry): entry is string => typeof entry === 'string') : []
+    const optionValues = new Set(field.options.map((opt) => opt.value))
+    const chosen = list.filter((entry) => optionValues.has(entry))
+    const custom = list.filter((entry) => !optionValues.has(entry)).join(', ')
+    if (chosen.length > 0) selections[index] = chosen
+    else delete selections[index]
+    if (custom) otherAnswers[index] = custom
+    else delete otherAnswers[index]
+  }
+  return { ...previous, selections, otherAnswers }
+}
+
 /** True when submitting `card` can invoke `Continue` on a settled task (Decision D1). */
 export function cardWillContinueOnSubmit(
   card: Pick<SupervisorCard, 'notify'>,
@@ -98,19 +194,64 @@ export function cardLinkPill(card: Pick<SupervisorCard, 'payload'>): { href: str
   }
 }
 
-/** Declarative `CardField[]` from server-supplied `cardUis` descriptor, falling back to `payload.fields` (§5). */
+function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
+  if (!Array.isArray(payload.questions)) return []
+  const fields: CardField[] = []
+  payload.questions.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object') return
+    const q = entry as {
+      id?: unknown
+      header?: unknown
+      question?: unknown
+      options?: unknown
+      multiSelect?: unknown
+      allowFreeText?: unknown
+    }
+    if (typeof q.header !== 'string' || typeof q.question !== 'string') return
+    const id = `q_${index}`
+    const rawOptions = Array.isArray(q.options)
+      ? q.options
+        .filter((opt): opt is { label: string; description?: string } =>
+          Boolean(opt && typeof opt === 'object' && typeof (opt as { label?: unknown }).label === 'string'))
+        .map((opt) => ({
+          value: opt.label,
+          label: opt.label,
+          ...(typeof opt.description === 'string' ? { description: opt.description } : {}),
+        }))
+      : undefined
+    const candidate = !rawOptions || rawOptions.length === 0
+      ? { id, type: 'text', label: q.question, header: q.header, placeholder: 'Write your answer…', multiline: true, required: true }
+      : {
+          id,
+          type: q.multiSelect === true ? 'multi_select' : 'single_select',
+          label: q.question,
+          header: q.header,
+          options: rawOptions,
+          allowFreeText: q.allowFreeText !== false,
+          required: true,
+        }
+    const parsed = cardFieldSchema.safeParse(candidate)
+    if (parsed.success) fields.push(parsed.data)
+  })
+  return fields
+}
+
+/** Declarative `CardField[]` from server-supplied `cardUis` descriptor, falling back to `payload.fields` or `question` payload (§5). */
 export function cardFieldsOf(
-  card: Pick<SupervisorCard, 'payload'>,
+  card: Pick<SupervisorCard, 'payload'> & { kind?: string | undefined },
   ui?: CardUiDescriptor,
 ): CardField[] {
   const raw = ui ? ui.fields : card.payload.fields
-  if (!Array.isArray(raw)) return []
-  const fields: CardField[] = []
-  for (const entry of raw) {
-    const parsed = cardFieldSchema.safeParse(entry)
-    if (parsed.success) fields.push(parsed.data)
+  if (Array.isArray(raw)) {
+    const fields: CardField[] = []
+    for (const entry of raw) {
+      const parsed = cardFieldSchema.safeParse(entry)
+      if (parsed.success) fields.push(parsed.data)
+    }
+    return fields
   }
-  return fields
+  if (card.kind === 'question') return questionPayloadFields(card.payload)
+  return []
 }
 
 /** Seed initial form state from declarative `CardField[]` defaults. */
@@ -125,15 +266,25 @@ export function initialCardValues(fields: readonly CardField[]): Record<string, 
   return values
 }
 
-/** True when all required text fields contain non-empty input. */
+/** True when any required text or choice field is missing a non-empty value. */
 export function hasMissingRequiredField(
   fields: readonly CardField[],
   values: Readonly<Record<string, unknown>>,
 ): boolean {
   return fields.some((field) => {
-    if (field.type !== 'text' || !field.required) return false
-    const value = values[field.id]
-    return typeof value !== 'string' || value.trim().length === 0
+    if (field.type === 'text' && field.required) {
+      const value = values[field.id]
+      return typeof value !== 'string' || value.trim().length === 0
+    }
+    if (field.type === 'single_select' && field.required) {
+      const value = values[field.id]
+      return typeof value !== 'string' || value.trim().length === 0
+    }
+    if (field.type === 'multi_select' && field.required) {
+      const value = values[field.id]
+      return !Array.isArray(value) || value.every((entry) => typeof entry !== 'string' || entry.trim().length === 0)
+    }
+    return false
   })
 }
 

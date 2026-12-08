@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import type {
-  CardDeliveryPending,
-  SupervisorCard,
+import {
+  isOpenCardPhase,
+  type CardDeliveryPending,
+  type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { uuidFrom } from '../../core/uuid-from.ts';
+import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting } from '../../runs/task-rights.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -130,4 +132,8 @@ export function permanentUnavailableContinueRefusal(error: string | undefined, r
     return true;
   }
   return Boolean(error && /not found|record is invalid|being destroyed|history deletion is pending/i.test(error));
+}
+
+export function hasNonAskBlockingOpenCard(run: Pick<RunRecord, 'cards'> | undefined): boolean {
+  return (run?.cards ?? []).some((card) => isOpenCardPhase(card.phase) && card.blocking && !isAskLinkedQuestionCard(card));
 }
