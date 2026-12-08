@@ -116,6 +116,10 @@ const FIXTURE = [
     status: RUN_STATUS.done,
     createdAt: ago(3 * 3_600_000),
     finishedAt: ago(2 * 3_600_000),
+    // Read from the start, like `fix-failed`. An unread outcome outranks a read one, and two tests
+    // below open this task, which marks it read on the shared server. A fixed read state keeps the
+    // row order the same in any test order (--sequence.shuffle, hearsay-tools/squawk#5084).
+    seenAt: ago(2 * 3_600_000),
     tokensUsed: 12_000,
     diffStat: { adds: 9, dels: 2, files: 1 },
     archived: false,
@@ -129,6 +133,7 @@ const FIXTURE = [
     status: RUN_STATUS.failed,
     createdAt: ago(4 * 3_600_000),
     finishedAt: ago(3 * 3_600_000),
+    seenAt: ago(3 * 3_600_000),
     tokensUsed: 4_100,
     error: 'checks failed',
     archived: false,
@@ -443,11 +448,9 @@ describe('tasks table overview', () => {
     // is `statusWeight` then `createdAt` descending, so review precedes the outcomes, and inside
     // the review band the newest `createdAt` leads. A read like `rows[0]`
     // means something only because this line pins what row 0 is.
-    // An unread outcome leads a read one. The tests above open `fix-done`, which reads it, so the
-    // outcome order follows the read state this sample shows: run alone, both rows are unread.
-    const unread = Object.fromEntries(rows.map((r) => [r.id, r.unread]))
-    const outcomes = unread['fix-failed'] && !unread['fix-done'] ? ['fix-failed', 'fix-done'] : ['fix-done', 'fix-failed']
-    expect(rows.map((r) => r.id)).toEqual(['fix-var-a', 'fix-var-b', 'fix-review-pr', ...outcomes])
+    // Both outcomes are read in the fixture, so opening a task in another test changes nothing here.
+    expect(rows.map((r) => r.id)).toEqual(['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done', 'fix-failed'])
+    expect(rows.filter((r) => r.unread).map((r) => r.id)).toEqual([])
 
     // A spot check across the columns: tokens formatted, the PR chip numbered and pointed out —
     // and the Task cell shows the auto-summary, never the raw fixture title behind it.
