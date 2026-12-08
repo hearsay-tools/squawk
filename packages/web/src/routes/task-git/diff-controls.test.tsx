@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DiffViewMenu, DiffViewToggles, WrapToggle } from './diff-controls'
+import { DIFF_TOGGLE_PRESSED, DiffViewMenu, DiffViewToggles, WrapToggle } from './diff-controls'
 
 afterEach(cleanup)
 
@@ -13,6 +13,19 @@ describe('DiffViewToggles', () => {
     const wrap = screen.getByRole('button', { name: 'Wrap long lines' })
     expect(wrap.textContent).toBe('Wrap')
     expect(wrap.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('draws the active layout button and an active Wrap with one pressed look (hearsay-tools/squawk#5145)', () => {
+    render(<DiffViewToggles mode="unified" wrap onModeChange={vi.fn()} onWrapChange={vi.fn()} />)
+    const unified = screen.getByRole('button', { name: 'unified' })
+    const split = screen.getByRole('button', { name: 'split' })
+    const wrap = screen.getByRole('button', { name: 'Wrap long lines' })
+    for (const pressed of [unified, wrap]) {
+      for (const cls of DIFF_TOGGLE_PRESSED.split(' ')) expect(pressed.classList.contains(cls)).toBe(true)
+    }
+    expect(unified.classList.contains('inset-ring-accent-text/40')).toBe(true)
+    expect(wrap.classList.contains('border-accent-text/40')).toBe(true)
+    expect(split.classList.contains('text-accent-text')).toBe(false)
   })
 
   it('keeps the Files viewer wrap switch an icon', () => {

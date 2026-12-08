@@ -240,6 +240,7 @@ export function GithubItemDetail({
   afterHeading,
   headerAction,
   pageActions,
+  flushOnPhone = false,
   children,
 }: {
   item: GithubItem
@@ -266,6 +267,8 @@ export function GithubItemDetail({
   headerAction?: ReactNode
   /** The owning page's actions, on the Back to the list line; drawn only with a back link. */
   pageActions?: ReactNode
+  /** The pane sits straight on the page below `md`, so the page gutter is its only inset. */
+  flushOnPhone?: boolean
   children?: ReactNode
 }) {
   const changes = subNav?.changes ?? false
@@ -279,28 +282,35 @@ export function GithubItemDetail({
   const deletions = detail?.deletions ?? item.deletions
   const hasDiffStat = itemHasDiffStat(item.kind, additions, deletions)
   const commentCount = comments ?? item.comments
+  const meta = (
+    <GithubItemMeta
+      item={item}
+      kindWord={kindWord}
+      commentCount={commentCount}
+      hasDiffStat={hasDiffStat}
+      additions={additions}
+      deletions={deletions}
+    />
+  )
   return (
-    <article data-slot="gh-detail-inner" className="min-w-0 px-4 py-4 md:px-7 md:py-5">
+    <article data-slot="gh-detail-inner" className={cn('min-w-0 py-4 md:px-7 md:py-5', flushOnPhone ? 'max-md:px-0' : 'px-4')}>
       <GithubItemBackLink backLink={backLink} actions={pageActions} />
 
-      <div data-slot="gh-description-card" className={item.kind === 'pr' ? 'rounded-xl border border-border bg-card p-6' : undefined}>
+      {/* Below md the card frame goes: a phone has no width for a second inset around the code
+       *  and prose of a description. */}
+      <div data-slot="gh-description-card" className={item.kind === 'pr' ? 'md:rounded-xl md:border md:border-border md:bg-card md:p-6' : undefined}>
       {item.kind === 'pr' ? (
-        <GithubItemHeaderRow action={headerAction} className="mb-4">
-          <Heading className="min-w-0 text-[22px] leading-snug font-semibold tracking-tight">#{item.number} {item.title}</Heading>
-        </GithubItemHeaderRow>
-      ) : null}
-      <GithubItemHeaderRow action={item.kind === 'pr' ? undefined : headerAction}>
-        <GithubItemMeta
-          item={item}
-          kindWord={kindWord}
-          commentCount={commentCount}
-          hasDiffStat={hasDiffStat}
-          additions={additions}
-          deletions={deletions}
-        />
-      </GithubItemHeaderRow>
-
-      {item.kind !== 'pr' ? <Heading className="mt-2 text-[22px] leading-snug font-semibold tracking-tight">{item.title}</Heading> : null}
+        <>
+          <GithubItemHeaderRow action={headerAction} className="mb-4">
+            <Heading className="min-w-0 text-[22px] leading-snug font-semibold tracking-tight">#{item.number} {item.title}</Heading>
+          </GithubItemHeaderRow>
+          {meta}
+        </>
+      ) : (
+        <GithubIssueHeader heading={<Heading className="text-[22px] leading-snug font-semibold tracking-tight max-md:order-first md:mt-2">{item.title}</Heading>} action={headerAction}>
+          {meta}
+        </GithubIssueHeader>
+      )}
 
       {afterHeading}
 
@@ -315,6 +325,20 @@ export function GithubItemDetail({
       {item.kind === 'pr' ? <GithubMergeBox number={item.number} onRunAgent={onRunAgent} /> : null}
       {children}
     </article>
+  )
+}
+
+/**
+ * An issue's facts line with its action, then its title. On a desktop the action ends the facts
+ * line; below md the title leads, the facts follow and the action comes last, so a phone reads
+ * what the issue is before the button that hands it on.
+ */
+function GithubIssueHeader({ heading, action, children }: { heading: ReactNode; action: ReactNode; children: ReactNode }) {
+  return (
+    <div data-slot="gh-issue-header" className="flex flex-col gap-2 md:block">
+      <GithubItemHeaderRow action={action} className="max-md:contents">{children}</GithubItemHeaderRow>
+      {heading}
+    </div>
   )
 }
 

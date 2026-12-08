@@ -67,6 +67,8 @@ describe('ProjectActivityRoute', () => {
     expect(chip('Waiting outside')).toBe('1Waiting outside')
     expect(chip('Agents working')).toBe('2Agents workingon 1 line of work')
     expect(chip('Open requests')).toBe('1 open request')
+    // One project: its Open requests rows carry no project pill.
+    expect(document.querySelector('[data-slot="activity-request"] [data-slot="activity-project-badge"]')).toBeNull()
     expect(chip('Needs review')).toBe('3 need review')
     expect(screen.getByRole('link', { name: /3 need review/ }).getAttribute('href')).toBe('/p/cezarion/')
     expect(document.querySelector('[data-slot="activity-summary"]')?.getAttribute('aria-live')).toBe('polite')

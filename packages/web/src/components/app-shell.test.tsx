@@ -75,7 +75,12 @@ describe('AppShell', () => {
     expect(nav().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
     expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
-    expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')?.textContent).toBe(label)
+    const pill = nav().querySelector('[data-slot="view-tabs-overflow-active"]')
+    expect(pill?.textContent).toBe(label)
+    // Seated inside the strip's bottom padding, never across the divider (hearsay-tools/squawk#5143).
+    expect(pill?.className).toContain('bottom-[3px]')
+    expect(pill?.className).not.toContain('translate-y')
+    expect(nav().className).toContain('pb-[24px]')
   })
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(

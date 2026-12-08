@@ -375,6 +375,9 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
               type="button"
               variant="outline"
               data-slot="wb-save"
+              // Disabled reads as muted text at full opacity, not the shared half-opacity fade,
+              // which left the label too faint on the light theme's pale header.
+              className="disabled:text-muted-foreground disabled:opacity-100"
               disabled={save.isPending || saveCue !== undefined}
               aria-describedby={saveCue ? saveCueId : undefined}
               onClick={runSave}
