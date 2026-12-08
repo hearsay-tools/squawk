@@ -57,7 +57,8 @@ export function notLandedGroups(branches: readonly RepoBranchEntry[], prStateKno
   }
   const groups: Group[] = [
     { key: 'no-pr', title: 'No pull request', note: 'nobody sees this work until you act', rows: noPr },
-    { key: 'pr-unknown', title: 'PR status unknown', note: 'GitHub could not confirm whether a pull request exists', rows: prUnknown },
+    // No note: the page-level notice above the list already says why the status is unknown.
+    { key: 'pr-unknown', title: 'PR status unknown', rows: prUnknown },
     { key: 'pr-open', title: 'Pull request open', rows: prOpen },
     { key: 'deleted', title: 'Task deleted', note: 'this branch is the only copy of the work', rows: deleted },
   ]
@@ -355,10 +356,16 @@ function NotLandedTitleAndMeta({ entry, finishedAt }: {
             Worker of its parent task
           </Link>
         ) : null}
-        <BranchKeptReason entry={entry} />
+        <NotLandedKeptReason entry={entry} />
       </div>
     </>
   )
+}
+
+/** The row's kept reason. An incomplete PR history already sorts the row under `PR status
+ *  unknown`, and the notice above the list says why, so a `PR unknown` label would only repeat it. */
+function NotLandedKeptReason({ entry }: { entry: RepoBranchEntry }) {
+  return hasIncompleteHistory(entry) ? null : <BranchKeptReason entry={entry} />
 }
 
 /** A metadata separator: its own flex item, so the row's gap spaces it evenly on both sides. */

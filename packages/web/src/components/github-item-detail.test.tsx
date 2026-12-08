@@ -137,6 +137,18 @@ describe('GithubItemDetail outside the GitHub view', () => {
     }
   })
 
+  // hearsay-tools/squawk#5131: on a phone the facts take the full width and Hand to agent wraps
+  // below them; from `sm` up they share one line again.
+  it('gives the metadata the full width on a phone and the action its own line', () => {
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, { headerAction: <button type="button">Hand to agent</button> })
+    const row = document.querySelector('[data-slot="gh-header-row"]')!
+    const text = row.querySelector('[data-slot="gh-header-text"]')!
+    expect(text.querySelector('[data-slot="gh-meta"]')).toBeTruthy()
+    expect(text.className.split(/\s+/)).toEqual(expect.arrayContaining(['basis-full', 'sm:basis-0', 'sm:flex-1']))
+    expect(row.className.split(/\s+/)).toContain('flex-wrap')
+    expect(within(row.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Hand to agent' })).toBeTruthy()
+  })
+
   it('replaces the PR sub-nav with a Files changed link when subNav is null', () => {
     renderDetail(PR_42)
     expect(document.querySelector('nav[aria-label="Pull request detail"]')).toBeNull()

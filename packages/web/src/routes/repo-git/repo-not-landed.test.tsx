@@ -247,23 +247,28 @@ describe('not-landed branch decisions', () => {
     expect(screen.queryByRole('region', { name: 'No pull request' })).toBeNull()
     expect(screen.queryByText('nobody sees this work until you act')).toBeNull()
     const unknown = screen.getByRole('region', { name: 'PR status unknown' })
-    expect(unknown.textContent).toContain('GitHub could not confirm whether a pull request exists')
     expect(unknown.querySelector(`[data-branch="${BRANCH.name}"]`)).toBeTruthy()
-    // The note wraps under the title on a phone: its dot is MetaLine's clipped lead, never a text
-    // node that could end the first line (hearsay-tools/squawk#4915).
+    // hearsay-tools/squawk#5131: the page note says why; the group heading does not repeat it.
     const heading = unknown.querySelector('h2')!
     expect([...heading.querySelectorAll('[data-slot="meta-line-item"]')].map((item) => item.textContent)).toEqual([
       'PR status unknown1',
-      'GitHub could not confirm whether a pull request exists',
     ])
     expect(heading.textContent).not.toContain('·')
   })
 
-  it('keeps Retry and the row PR unknown label for incomplete PR history', () => {
+  // hearsay-tools/squawk#5131: the uncertainty is explained once, in the notice with Retry.
+  it('explains incomplete PR history once: the notice with Retry, not the group or the row', () => {
     showSection([{ ...BRANCH, keptReason: "Kept: GitHub did not return this branch's full pull request history" }])
     const unknown = screen.getByRole('region', { name: 'PR status unknown' })
-    expect(unknown.querySelector('[data-slot="branch-kept-reason"]')?.textContent).toBe('PR unknown')
+    expect(unknown.querySelector('[data-slot="branch-kept-reason"]')).toBeNull()
+    expect(unknown.textContent).not.toContain('GitHub')
+    expect(screen.getAllByText(/full pull request history/)).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+
+  it('still shows other kept reasons on a Not landed row', () => {
+    showSection([{ ...BRANCH, keptReason: 'Kept: has commits not on main' }])
+    expect(document.querySelector('[data-slot="branch-kept-reason"]')?.textContent).toBe('Kept: has commits not on main')
   })
 
   it.each(['done', 'failed', 'cancelled'] as const)('counts only retained %s tasks that have commits', (runStatus) => {

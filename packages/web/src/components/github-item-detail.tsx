@@ -318,12 +318,16 @@ export function GithubItemDetail({
   )
 }
 
-/** A header line with the pane's primary action at its right end; just the line without one. */
+/**
+ * A header line with the pane's primary action at its right end; just the line without one. On a
+ * phone the line takes the full width and the action wraps below it, so the facts do not squeeze
+ * into a narrow column beside the button.
+ */
 function GithubItemHeaderRow({ action, className, children }: { action: ReactNode; className?: string | undefined; children: ReactNode }) {
   if (!action) return className ? <div className={className}>{children}</div> : <>{children}</>
   return (
     <div data-slot="gh-header-row" className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', className)}>
-      <div className="min-w-0 flex-1">{children}</div>
+      <div data-slot="gh-header-text" className="min-w-0 basis-full sm:basis-0 sm:flex-1">{children}</div>
       <div data-slot="gh-header-action" className="flex shrink-0 items-center gap-2">{action}</div>
     </div>
   )

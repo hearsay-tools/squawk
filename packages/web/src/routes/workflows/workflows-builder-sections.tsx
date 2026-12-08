@@ -692,7 +692,10 @@ function StepCardHeading({
   )
 }
 
-/** Move up/down for narrow screens — the no-drag reorder path. */
+/**
+ * Move up/down for narrow screens — the no-drag reorder path. Icon buttons with full accessible
+ * names, so they share one row with Edit on a phone and keep the 44px touch target.
+ */
 function StepMoveButtons({
   index,
   inRow = false,
@@ -706,26 +709,26 @@ function StepMoveButtons({
   onMoveDown?: (() => void) | undefined
 }) {
   return (
-    <div className={cn('flex flex-wrap gap-2 @min-[900px]:hidden', !inRow && 'mt-3')}>
+    <div data-slot="wb-step-move" className={cn('flex gap-2 @min-[900px]:hidden', inRow ? 'ml-auto' : 'mt-3')}>
       <Button
         variant="outline"
-        size="sm"
+        size="icon-sm"
         aria-label={`Move step ${index + 1} up`}
+        title="Move up"
         disabled={!onMoveUp}
         onClick={onMoveUp}
       >
         <ArrowUpIcon aria-hidden="true" className="size-4" />
-        Move up
       </Button>
       <Button
         variant="outline"
-        size="sm"
+        size="icon-sm"
         aria-label={`Move step ${index + 1} down`}
+        title="Move down"
         disabled={!onMoveDown}
         onClick={onMoveDown}
       >
         <ArrowDownIcon aria-hidden="true" className="size-4" />
-        Move down
       </Button>
     </div>
   )
@@ -776,7 +779,8 @@ export function StepCardBody({
       className={cn(
         // `bg-card-2` + a slightly stronger border: a white-on-white card with a `#ebebeb`
         // border all but vanished on the light page (the workflows low-contrast finding).
-        'rounded-lg border border-border bg-background p-4',
+        // A tighter pad on a phone keeps the next step's heading above the fold.
+        'rounded-lg border border-border bg-background p-3 sm:p-4',
         overlay && 'shadow-md',
       )}
     >
@@ -807,7 +811,7 @@ export function StepCardBody({
       {textKind && onTextChange ? (
         <>
           <StepTextField kind={textKind} text={step[textKind] ?? ''} index={index} editing={editing} onTextChange={onTextChange} />
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div data-slot="wb-step-actions" className="mt-3 flex flex-wrap items-center gap-2">
             <StepEditToggle kind={textKind} index={index} editing={editing} onEditingChange={setEditing} />
             <StepMoveButtons index={index} inRow onMoveUp={onMoveUp} onMoveDown={onMoveDown} />
           </div>
