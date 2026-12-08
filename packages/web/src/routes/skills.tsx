@@ -130,10 +130,10 @@ function RunnerSwitch({ runner, onChange }: { runner: Runner; onChange: (runner:
   const runners = useRunners().data
   if (!runners) return null
   return (
-    <div role="group" aria-label="Runner" className="flex max-w-full flex-wrap gap-1 rounded-lg border border-border bg-muted/60 p-1">
+    <div role="group" aria-label="Runner" className="grid w-full grid-cols-3 gap-1 rounded-lg border border-border bg-muted/60 p-1 sm:flex sm:w-auto sm:max-w-full sm:flex-wrap">
       {runners.runners.map((entry) => (
         <button key={entry.id} type="button" aria-pressed={entry.id === runner} onClick={() => onChange(entry.id)}
-          className="h-8 min-w-0 rounded-md border border-transparent px-3 text-[13px] font-normal text-muted-foreground transition-colors focus-visible:outline-2 aria-pressed:border-border aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs pointer-hover:text-foreground max-md:h-tap max-md:min-w-tap">
+          className="h-8 min-w-0 rounded-md border border-transparent px-3 text-[13px] font-normal text-muted-foreground transition-colors focus-visible:outline-2 aria-pressed:border-border aria-pressed:bg-card aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-xs pointer-hover:text-foreground max-md:h-tap max-md:min-w-tap max-sm:px-2">
           {entry.displayName}
         </button>
       ))}

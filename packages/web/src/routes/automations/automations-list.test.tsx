@@ -157,6 +157,19 @@ it('opening the cancel confirm moves focus to Keep, and Keep returns it to Cance
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
 })
 
+it('keeps the tab divider under the tabs and the scheduler line below it on a phone (hearsay-tools/squawk#5123)', () => {
+  routed(() => undefined)
+  mount(response([once]), '', undefined, { value: false, onChange: vi.fn() })
+  const bar = document.querySelector('[data-slot="automations-tab-bar"]')
+  const tabs = screen.getByRole('group', { name: 'Filter automations' })
+  const status = document.querySelector('[data-slot="automation-scheduler"]')
+  expect(bar?.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'sm:flex', 'sm:border-b']))
+  expect(bar?.className.split(' ')).not.toContain('border-b')
+  expect(tabs.className.split(' ')).toEqual(expect.arrayContaining(['border-b', 'sm:border-b-0']))
+  expect(tabs.contains(status)).toBe(false)
+  expect(tabs.compareDocumentPosition(status as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 it('Archived filter shows only archived entries, counts them and links the run', () => {
   routed(() => undefined)
   const onChange = vi.fn()

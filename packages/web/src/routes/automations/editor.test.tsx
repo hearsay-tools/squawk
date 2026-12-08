@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { productCommand } from '@/lib/product-name'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -5,6 +7,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AutomationDefinition, Capabilities } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
+import { cssRules } from '@/test/css-rules'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { AutomationEditor } from './editor'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
@@ -201,6 +204,20 @@ it('saves a weekly schedule paused and shows five previewed runs', async () => {
     task: { prompt: 'Summarise the week', workflow: 'quick-task', autonomous: true },
   })
   expect(post?.body).not.toHaveProperty('events')
+})
+
+it('lays the five Repeat shapes out as two full phone rows, 3 + 2 (hearsay-tools/squawk#5123)', () => {
+  stubFetch(() => json(saved, 201))
+  mount()
+  const repeat = screen.getByRole('group', { name: 'Repeat' })
+  expect(repeat.getAttribute('data-slot')).toBe('schedule-repeat')
+  expect(within(repeat).getAllByRole('button').map((button) => button.textContent)).toEqual(['Every day', 'Weekdays', 'Weekly', 'Every N hours', 'Once'])
+  const phone = cssRules(readFileSync(resolve(import.meta.dirname, 'automations.css'), 'utf8'))
+    .filter((rule) => rule.at.includes('@media (width < 40rem)') && rule.selector.includes("[data-slot='schedule-repeat']"))
+  const declarations = (suffix: string) => phone.find((rule) => rule.selector.replace(/\s+/g, '').endsWith(suffix))?.declarations
+  expect(declarations("[data-slot='schedule-repeat']")).toMatchObject({ display: 'grid', 'grid-template-columns': 'repeat(6, minmax(0, 1fr))', width: '100%' })
+  expect(declarations('>*')).toEqual({ 'grid-column': 'span 2' })
+  expect(declarations('>:nth-child(n+4)')).toEqual({ 'grid-column': 'span 3' })
 })
 
 it('an out-of-range hour is marked invalid and blocks Save until it is fixed', async () => {

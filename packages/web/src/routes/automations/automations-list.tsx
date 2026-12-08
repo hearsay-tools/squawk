@@ -136,9 +136,11 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
         <div className="grid justify-items-start gap-3"><PageState text={error} /><Button variant="outline" onClick={() => void refresh()}>Retry</Button></div>
       ) : !data ? <PageState text="Loading automations…" /> : (
         <>
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-border">
+          {/* A phone stacks the scheduler line under the tab strip, so the tabs keep their own divider and
+              the active underline rests on it; from sm up both share one row over the shared divider. */}
+          <div data-slot="automations-tab-bar" className="mb-4 grid gap-2 sm:flex sm:items-end sm:justify-between sm:gap-3 sm:border-b sm:border-border">
             {onArchivedChange ? (
-              <div className="flex gap-6" role="group" aria-label="Filter automations">
+              <div className="flex gap-6 border-b border-border sm:border-b-0" role="group" aria-label="Filter automations">
                 <button
                   type="button"
                   data-slot="automations-tab"
@@ -168,8 +170,8 @@ export function AutomationsList({ data, error, refresh, archived = false, onArch
                   <TabCount count={archivedEntries.length} />
                 </button>
               </div>
-            ) : <span />}
-            <div className="pb-2.5">
+            ) : <span className="hidden sm:block" />}
+            <div className="sm:pb-2.5">
               <SchedulerStatus data={data} />
             </div>
           </div>
