@@ -13,6 +13,10 @@ import { cn } from '@/lib/utils'
 /** Tailwind's `md`, the same breakpoint the wrapper's `md:hidden` expresses in CSS. */
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 
+/** The Tasks badge's placement, from the icon's box. */
+const TAB_COUNT = '-top-[4px] right-auto left-[22px]'
+const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
+
 /**
  * The phone's view switcher (#621), mirroring the desktop view tabs: Tasks, Activity, GitHub (only
  * while the forge is available) and More, in the slot the shell reserves as grid row 4. It is
@@ -99,8 +103,10 @@ export function MobileTabBar({
               <span data-slot="mobile-tab-icon" className={iconClass(active)}>
                 <span className="relative flex">
                   <Icon aria-hidden="true" className="size-[21px]" />
-                  {/* 6px below the bar's top border, so the counter does not touch it. */}
-                  {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName="-top-[3px] -right-[12px]" dotClassName="-right-[5px] -bottom-[2px]" /> : null}
+                  {/* The counter starts 1px right of the 21px icon and grows rightward, so it never
+                      covers the glyph; the dot sits centred under it, ring to ring, so the pair reads
+                      as one badge (hearsay-tools/squawk#5125). */}
+                  {badge ? <AttentionBadge signal={signal} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName={TAB_COUNT} dotClassName={TAB_DOT} /> : null}
                 </span>
               </span>
               {item.label}

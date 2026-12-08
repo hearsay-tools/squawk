@@ -136,7 +136,8 @@ describe('mobile top bar', () => {
     const icon = button.querySelector('[data-slot="mobile-menu-icon"]') as HTMLElement
     expect(icon.querySelector('svg')).not.toBeNull()
     expect(icon.querySelector('[data-slot="attention-count"]')?.className).toContain('-right-[20px]')
-    expect(icon.querySelector('[data-slot="attention-dot"]')?.className).toContain('-right-[13px]')
+    expect(icon.querySelector('[data-slot="attention-dot"]')?.className).toContain('-right-[16px]')
+    expect(icon.querySelector('[data-slot="attention-dot"]')?.className).toContain('top-[13px]')
     expect(button.className.split(' ')).toContain('w-[44px]')
     expect(button.className).not.toContain('w-[64px]')
   })

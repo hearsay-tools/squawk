@@ -133,7 +133,7 @@ function ProjectMark({
             'flex size-full items-center justify-center rounded-[9px] border text-[12px] leading-none font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
             current
               ? 'border-soft-foreground bg-sidebar-row-selected text-foreground'
-              : 'border-transparent bg-muted text-muted-foreground hover:text-foreground',
+              : 'border-border bg-muted text-muted-foreground hover:text-foreground',
           )}
         >
           {projectInitials(project.name)}
@@ -208,7 +208,7 @@ function ExpandedProjectRow({
             // Fill `--sidebar` on the current row, as in the drawer: the collapsed rail's selected
             // fill would vanish into the row's.
             'relative flex size-9 shrink-0 items-center justify-center rounded-[9px] border text-[12px] leading-none font-semibold',
-            current ? 'border-soft-foreground bg-sidebar text-foreground' : 'border-transparent bg-muted text-muted-foreground',
+            current ? 'border-soft-foreground bg-sidebar text-foreground' : 'border-border bg-muted text-muted-foreground',
           )}
         >
           {projectInitials(project.name)}

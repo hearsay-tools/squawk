@@ -34,7 +34,7 @@ function RequestEntry({ request, index, now, motion }: { request: ActivityReques
         <span className="min-w-0 truncate">{senderName(index, request)}</span>
         <ArrowRightIcon aria-label="to" className="size-3 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{recipientName(index, request)}</span>
-        <span className={cn('ml-auto shrink-0 text-xs font-semibold tracking-[0.05em] uppercase', tone)}>{kind}</span>
+        <span data-slot="activity-request-kind" className={cn('ml-auto shrink-0 text-xs font-semibold', tone)}>{kind}</span>
       </div>
       <p className="my-1 line-clamp-3 text-[12px] text-muted-foreground">“{request.text}”</p>
       <div className="flex gap-1.5 text-xs text-muted-foreground tabular-nums">

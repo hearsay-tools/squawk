@@ -112,6 +112,8 @@ describe('ProjectRail layout', () => {
     renderRail()
     expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-current')).toBe('page')
     expect(within(mark('open_mercato')).getByRole('link').getAttribute('aria-current')).toBeNull()
+    // An inactive mark keeps a visible edge: its muted fill alone is pale on the light rail (hearsay-tools/squawk#5125).
+    expect(within(mark('open_mercato')).getByRole('link').className.split(' ')).toContain('border-border')
   })
 
   it('has no current project on a global route, and lights the global icon instead', () => {
