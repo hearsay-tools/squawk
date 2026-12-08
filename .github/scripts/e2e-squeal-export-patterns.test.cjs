@@ -59,15 +59,36 @@ function recordBinding(bindings, name, entry) {
   bindings.set(name, list);
 }
 
+const NAMED_BINDING_DECLS = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ClassDeclaration',
+  'ClassExpression',
+  'TSEnumDeclaration',
+]);
+
 function collectPatternNames(pattern, bindings) {
   if (!pattern) return;
   if (pattern.type === 'Identifier') recordBinding(bindings, pattern.name, null);
   else if (pattern.type === 'AssignmentPattern') collectPatternNames(pattern.left, bindings);
   else if (pattern.type === 'RestElement') collectPatternNames(pattern.argument, bindings);
+  else if (pattern.type === 'TSParameterProperty') collectPatternNames(pattern.parameter, bindings);
   else if (pattern.type === 'ObjectPattern') {
     for (const prop of pattern.properties) collectPatternNames(prop.type === 'RestElement' ? prop.argument : prop.value, bindings);
   } else if (pattern.type === 'ArrayPattern') {
     for (const el of pattern.elements) collectPatternNames(el, bindings);
+  }
+}
+
+function collectImportBindings(node, bindings, callNames, namespaces) {
+  const fromFixture = /(?:^|\/)vite-fixture(?:\.[cm]?[jt]s)?$/.test(node.source.value);
+  for (const spec of node.specifiers) {
+    recordBinding(bindings, spec.local.name, null);
+    if (!fromFixture) continue;
+    if (spec.type === 'ImportNamespaceSpecifier') namespaces.add(spec.local.name);
+    else if (spec.type === 'ImportSpecifier' && VITE_FIXTURE_CALLS.has(spec.imported.name ?? spec.imported.value)) {
+      callNames.add(spec.local.name);
+    }
   }
 }
 
@@ -77,24 +98,20 @@ function collectBindings(ast) {
   const namespaces = new Set();
   walkAst(ast, (node) => {
     if (node.type === 'ImportDeclaration') {
-      const fromFixture = /(?:^|\/)vite-fixture(?:\.[cm]?[jt]s)?$/.test(node.source.value);
-      for (const spec of node.specifiers) {
-        recordBinding(bindings, spec.local.name, null);
-        if (!fromFixture) continue;
-        if (spec.type === 'ImportNamespaceSpecifier') namespaces.add(spec.local.name);
-        else if (spec.type === 'ImportSpecifier' && VITE_FIXTURE_CALLS.has(spec.imported.name ?? spec.imported.value)) {
-          callNames.add(spec.local.name);
-        }
-      }
+      collectImportBindings(node, bindings, callNames, namespaces);
     } else if (node.type === 'VariableDeclaration') {
       for (const decl of node.declarations) {
         if (decl.id.type === 'Identifier') recordBinding(bindings, decl.id.name, node.kind === 'const' ? decl.init : null);
         else collectPatternNames(decl.id, bindings);
       }
-    } else if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
-      for (const param of node.params) collectPatternNames(param, bindings);
     } else if (node.type === 'CatchClause' && node.param) {
       collectPatternNames(node.param, bindings);
+    }
+    if (NAMED_BINDING_DECLS.has(node.type) && node.id?.type === 'Identifier') {
+      recordBinding(bindings, node.id.name, null);
+    }
+    if (Array.isArray(node.params)) {
+      for (const param of node.params) collectPatternNames(param, bindings);
     }
   });
   const constInits = new Map();
@@ -183,6 +200,8 @@ test('the guard flags all three patterns and passes their replacements', () => {
   assert.equal(exportProblems('a.e2e.ts', "let fixtureName = 'completion-controls'\nviteFixturePath({ name: fixtureName })").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "import { spawnViteFixture as start } from './vite-fixture'\nstart({ name: `x-${process.pid}`, html, tsx })").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "const f = { name: 'fixed', html, tsx }\nf.name = String(process.pid)\nspawnViteFixture(f)").length, 1);
+  assert.equal(exportProblems('a.e2e.ts', "const fixtureName = 'fixed'\nconst helper = { start(fixtureName: string) { spawnViteFixture({ name: fixtureName, html, tsx }) } }").length, 1);
+  assert.equal(exportProblems('a.e2e.ts', "const fixtureName = 'fixed'\nclass Helper { constructor(public fixtureName: string) { spawnViteFixture({ name: fixtureName, html, tsx }) } }").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ name: 'fixed', get name() { return String(process.pid) }, html, tsx })").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ name: 'fixed', [key]: String(process.pid), html, tsx })").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ name: 'fixed', ...override })").length, 1);
