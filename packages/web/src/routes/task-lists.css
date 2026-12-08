@@ -166,8 +166,10 @@
     padding-block: 10px 8px;
     row-gap: 3px;
   }
+  /* The 44px pin box overhangs the title row by the top padding above and by the row gap below,
+     so the meta line never covers its lower edge. */
   [data-density="card"] [data-task-row="true"] [data-slot="pin-toggle"] {
-    margin-block: -10px;
+    margin-block: -10px -3px;
     margin-inline: auto 0;
   }
   [data-slot="mobile-task-meta"] {
