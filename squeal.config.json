@@ -68,6 +68,7 @@
   },
   "inputs": {
     "packages/cezar/src/core/module-imports.testkit.test.ts": [
+      "squeal.config.json",
       "packages/*/package.json",
       "packages/cezar/src/**/*.{ts,tsx,mjs,js}",
       "packages/cezar/test/e2e/support/*.{ts,mjs,js}",
@@ -334,6 +335,9 @@
       "scripts/test-inputs.mjs",
       "package.json"
     ],
+    "scripts/test-env-inputs.test.mjs": ["squeal.config.json"],
+    ".github/scripts/ci-squeal-results.workflow.test.cjs": ["squeal.config.json"],
+    "packages/cezar/src/test-home-runners.test.ts": ["squeal.config.json"],
     "scripts/test-inputs.test.mjs": [
       "squeal.config.json",
       "packages/*/vitest.config.ts",
@@ -401,11 +405,13 @@
     {
       "project": "e2e",
       "tests": ["packages/web/e2e/*.e2e.ts"],
-      "paths": [
-        ".ai/qa/test-env.json",
-        ".ai/qa/cez-home/config/.migrating",
-        ".ai/qa/cez-home/config/install.json"
-      ]
+      "paths": [".ai/qa/test-env.json", ".ai/qa/cez-home/config/install.json"],
+      "createdByRun": true
+    },
+    {
+      "project": "e2e",
+      "tests": ["packages/web/e2e/*.e2e.ts"],
+      "paths": [".ai/qa/cez-home/config/.migrating"]
     }
   ],
   "daemon": {
