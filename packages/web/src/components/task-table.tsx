@@ -847,7 +847,7 @@ export function TaskTable({
           data-density="card"
           className="flex flex-col overflow-hidden"
         >
-          <TaskListItems itemSize={107} items={items} itemKey={(item) => item.key}>
+          <TaskListItems itemSize={91} items={items} itemKey={(item) => item.key}>
             {(item) => (
               <TaskTableCard
                 key={item.key}
