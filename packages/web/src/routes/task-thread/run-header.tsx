@@ -305,11 +305,60 @@ function MoreItemTabs({ runId, overflow, measuring, count, replace }: { runId: s
   )
 }
 
+const NO_REPORTS: ReportItemTab[] = []
+
+/** The linked items that fold into "+N", and the reports the `Reports · N` tab groups: none
+ *  below two reports, where a lone report stays a linked item. */
+function useHeaderItemTabs(run: ApiRun, repoBase: string | undefined, reportTabs: ItemTab[] | undefined): { itemTabs: ItemTab[]; reports: ReportItemTab[] } {
+  return useMemo(() => {
+    const reports = (reportTabs ?? []).filter((item): item is ReportItemTab => item.kind === 'report')
+    const grouped = reports.length >= 2
+    return { itemTabs: [...taskItemTabs(run, repoBase), ...(grouped ? [] : reports)], reports: grouped ? reports : NO_REPORTS }
+  }, [run, repoBase, reportTabs])
+}
+
+/** The published reports as one tab, `Reports · N`, from two reports on (hearsay-tools/squawk#5137):
+ *  a tab per report pushed the row past eight tabs and cut every title short. The menu lists each
+ *  report by its full title; the tab takes the underline while any report is open. */
+function ReportsTab({ runId, reports, active, replace }: { runId: string; reports: ReportItemTab[]; active: ReportTabRef | null; replace: boolean }) {
+  const open = active ? reports.find((report) => sameItemTab(report, active)) : undefined
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        data-slot="run-tabs-reports"
+        aria-label={open ? `Reports, ${reports.length}, showing ${open.title}` : `Reports, ${reports.length}`}
+        aria-current={open ? 'page' : undefined}
+        className={cn(
+          '-mb-px flex h-8 items-center rounded-t-md border-b-2 px-3 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-link-foreground max-md:min-h-tap max-md:px-2 max-md:text-[13.5px]',
+          open ? 'border-foreground font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground',
+        )}
+      >
+        <FileTextIcon aria-hidden="true" className="mr-1 size-3.5 shrink-0" />
+        Reports{' '}
+        <span data-slot="tab-count" className="ml-0.5 text-xs font-normal text-soft-foreground">· {reports.length}</span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-[min(28rem,calc(100vw-2rem))]">
+        {reports.map((report) => {
+          const current = report === open
+          return (
+            <DropdownMenuItem key={itemKey(report)} asChild className={cn('items-start', current && 'font-semibold')}>
+              <Link to={itemTabPath(runId, report)} replace={replace} aria-current={current ? 'page' : undefined}>
+                <FileTextIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                <span data-slot="report-menu-title" className="min-w-0 whitespace-normal">{report.title}</span>
+              </Link>
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 /** The Session | [Question] | Activity | Changes | Commits | Files | Preview tab row plus the
  *  linked item tabs (hearsay-tools/cezarion#692): the inline tabs and the "+N" overflow menu,
  *  with scroll-into-view for the active tab, which can sit past the right edge of the
  *  sideways-scrolling row. */
-function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, itemTabs, phoneBar, isDesktop, actions, sidePaneOn }: {
+function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem, itemTabs, reports, phoneBar, isDesktop, actions, sidePaneOn }: {
   run: ApiRun
   /** The side-pane switch at the row's end (hearsay-tools/squawk#4695): the only control there. */
   actions?: ReactNode
@@ -323,6 +372,8 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   activeItem: TaskItemTab | ReportTabRef | null
   /** The linked items in tab order: they fold into "+N" together. */
   itemTabs: ItemTab[]
+  /** Two or more reports: one `Reports · N` tab after the linked items, which never folds. */
+  reports: ReportItemTab[]
   phoneBar: boolean
   isDesktop: boolean
   /** The side-pane switch is on: its width can change with it. */
@@ -333,7 +384,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
   const tabRowRef = useRef<HTMLDivElement>(null)
   // From md the row stays on one line (hearsay-tools/squawk#4799): the linked items fold into
   // "+N" by the room the row has, up to the count rule; the parts before and after them never fold.
-  const layout = `${String(tab)}|${String(previewTab)}|${String(questionTab)}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}`
+  const layout = `${String(tab)}|${String(previewTab)}|${String(questionTab)}|${run.diffStat?.files ?? 0}|${actions ? String(sidePaneOn) : 'none'}|${reports.length}`
   const fit = useItemTabFit(tabRowRef, itemTabs, activeItem, layout, isDesktop)
   const { inline: inlineItemTabs, overflow: overflowItemTabs } = visibleItemTabs(itemTabs, activeItem, fit.max)
   // The row scrolls sideways below md, and on desktop when it does not fit even after the fold.
@@ -422,6 +473,7 @@ function RunTabs({ run, tab, sessionBeside, previewTab, questionTab, activeItem,
         </TabLink>
       ))}
       <MoreItemTabs runId={run.id} overflow={overflowItemTabs} measuring={fit.measuring} count={itemTabs.length} replace={phoneBar} />
+      {reports.length > 0 ? <ReportsTab runId={run.id} reports={reports} active={activeItem?.kind === 'report' ? activeItem : null} replace={phoneBar} /> : null}
       {actions ? (
         <span data-slot="run-tab-actions" className="ml-auto flex shrink-0 items-center gap-2.5 self-center">
           {actions}
@@ -500,8 +552,9 @@ export function RunHeader({
   // activity card's chips share the same registry entry.
   const { referenceProjectId, repoBase, requests: referenceRequests } = useRunReferenceRequests(run)
   // The linked own-repo issues and PRs, one tab each after Files (hearsay-tools/cezarion#692), then the reports
-  // (hearsay-tools/squawk#4744). They fold into "+N" together; the fixed tabs never move.
-  const itemTabs = useMemo<ItemTab[]>(() => [...taskItemTabs(run, repoBase), ...(reportTabs ?? [])], [run, repoBase, reportTabs])
+  // (hearsay-tools/squawk#4744). They fold into "+N" together; the fixed tabs never move. Two or more
+  // reports leave the fold for one `Reports · N` tab (hearsay-tools/squawk#5137).
+  const { itemTabs, reports } = useHeaderItemTabs(run, repoBase, reportTabs)
   const activeItem = typeof tab === 'object' ? tab : null
   const hostOffline = useHostOffline()
   const actionsKebab = (
@@ -583,6 +636,7 @@ export function RunHeader({
           questionTab={questionTab === true}
           activeItem={activeItem}
           itemTabs={itemTabs}
+          reports={reports}
           phoneBar={phoneBar}
           isDesktop={isDesktop}
           actions={barSlot || !sidePane ? null : <SidePaneSwitch on={sidePane.on} onChange={sidePane.onChange} />}

@@ -70,12 +70,12 @@ describe('AppShell', () => {
     ['/git/commits', 'Git'],
     ['/workflows', 'Workflows'],
     ['/reports', 'Reports'],
-  ])('marks the overflow page %s with its icon in the fixed More slot, adding no row (hearsay-tools/squawk#5009)', (entry, label) => {
+  ])('keeps the ellipsis on More for the overflow page %s and names it in the pill, adding no row (hearsay-tools/squawk#5137)', (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
     expect(nav().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
     const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
-    expect(more.querySelector('[data-slot="view-tabs-overflow-mark"]')).not.toBeNull()
-    expect(more.querySelector('svg.lucide-ellipsis')).toBeNull()
+    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
+    expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')?.textContent).toBe(label)
   })
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(
