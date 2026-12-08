@@ -47,8 +47,13 @@ it('shows duplicate ids with runner metadata and problems, without edit controls
   expect(document.querySelector('[data-slot="skill-body"]')).toBeNull()
   // Every row says it opens in place: a leading chevron, so a clamped description is no dead end.
   for (const row of rows) expect(row.querySelector('summary')?.firstElementChild?.getAttribute('data-slot')).toBe('disclosure-chevron')
-  // The chevron sits on the title's first line, not centred on the whole row (hearsay-tools/squawk#5132).
-  for (const row of rows) expect(row.querySelector('summary')?.className.split(' ')).toEqual(expect.arrayContaining(['items-start', '[&>[data-slot=disclosure-chevron]]:mt-[2px]']))
+  // On a phone the chevron sits on the title's first line, not centred on the whole row; from `sm`
+  // the grid centres the title, so the chevron stays centred with it (hearsay-tools/squawk#5132).
+  for (const row of rows) {
+    const classes = row.querySelector('summary')?.className.split(' ')
+    expect(classes).toEqual(expect.arrayContaining(['max-sm:items-start', 'max-sm:[&>[data-slot=disclosure-chevron]]:mt-[2px]']))
+    expect(classes).not.toContain('items-start')
+  }
   expect(requests.every((url) => !url.includes('/skills/') && !url.endsWith('/skills'))).toBe(true)
 })
 

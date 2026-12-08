@@ -98,10 +98,11 @@ function SkillRow({ skill, open, runner, account }: { skill: RunnerSkill; open: 
     <details data-slot="skill-row" data-skill={skill.id} data-skill-path={skill.path} name="skill-details" open={open || undefined}
       className="group/skill border-t border-border/60 open:bg-sidebar-row-selected">
       {/* Every row opens in place to the full description, its path and Start task. The
-          leading chevron says so, so a two-line clamp never reads as a dead end. It sits on the
-          title's first line, not centred on the whole row (hearsay-tools/squawk#5132): 2px centres
-          the 14px icon in the title's 18.5px line box. */}
-      <DisclosureSummary className="min-h-tap items-start py-2 pr-3.5 pl-9 [&>[data-slot=disclosure-chevron]]:mt-[2px] focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:bg-sidebar-row-hover">
+          leading chevron says so, so a two-line clamp never reads as a dead end. On a phone the
+          title and description stack, so the chevron sits on the title's first line, not centred
+          on the whole row (hearsay-tools/squawk#5132): 2px centres the 14px icon in the title's
+          18.5px line box. From `sm` the grid centres the title, and the chevron stays centred with it. */}
+      <DisclosureSummary className="min-h-tap max-sm:items-start py-2 pr-3.5 pl-9 max-sm:[&>[data-slot=disclosure-chevron]]:mt-[2px] focus-visible:outline-2 focus-visible:-outline-offset-2 pointer-hover:bg-sidebar-row-hover">
         <span className="grid min-w-0 flex-1 grid-cols-1 items-center gap-x-4 gap-y-0.5 sm:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
           <span className="truncate text-[13.5px] leading-snug font-semibold text-foreground" title={skill.name}>{shortSkillName(skill)}</span>
           {skill.description
