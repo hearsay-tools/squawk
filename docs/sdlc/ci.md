@@ -1324,8 +1324,8 @@ itself; do not kill the outer timeout to stop the reproduction.
 ## PR CI trigger
 
 `ci.yml` verifies PRs on `pull_request` (hearsay-tools/squawk#4789).
-`pr-readiness.yml`, `rerun-label-gates.yml` and
-`transcript-facts-responsiveness.yml` still run on `pull_request_target`, so a
+`pr-readiness.yml` and `rerun-label-gates.yml` still run on
+`pull_request_target`, so a
 GitHub Actions policy on that trigger stops them with `startup_failure`; see
 [Re-running a failed job](#re-running-a-failed-job).
 
