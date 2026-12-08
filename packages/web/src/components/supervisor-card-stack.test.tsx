@@ -262,7 +262,58 @@ describe('SupervisorCardStack', () => {
     fireEvent.click(submitBtn)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
-      values: { env: 'Staging', suites: ['Unit', 'E2E'], notes: 'Watch error budget' },
+      values: { q_0: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Watch error budget' },
     })
+  })
+
+  it('persists question card answers in shared draft across remounts and supports folding', () => {
+    const qId = '00000000-0000-4000-8000-000000000063'
+    const qCard = card(qId, {
+      kind: 'question',
+      blocking: true,
+      notify: 'while-open',
+      title: 'Target',
+      payload: {
+        askRequestId: 'ask-draft-1',
+        questions: [{ header: 'Target', question: 'Deploy target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+      },
+    })
+    const queryClient = createQueryClient()
+    const onFoldChange = vi.fn()
+    const { rerender, unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <SupervisorCardStack
+          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
+          questionAskId="ask-draft-1"
+          questionFold={{ folded: false, onFoldChange }}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Fold question' }))
+    expect(onFoldChange).toHaveBeenCalledWith(true)
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <SupervisorCardStack
+          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
+          questionAskId="ask-draft-1"
+          questionFold={{ folded: true, onFoldChange }}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Target/ }))
+    expect(onFoldChange).toHaveBeenCalledWith(false)
+    unmount()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SupervisorCardStack
+          run={{ id: 'run-draft', status: RUN_STATUS.waiting, cards: [qCard] }}
+          questionAskId="ask-draft-1"
+        />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
   })
 })

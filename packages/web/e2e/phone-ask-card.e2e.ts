@@ -73,7 +73,7 @@ function waitingRun(id: string, title: string, sessionId: string, wait: Record<s
   } satisfies Partial<RunRecord> & { id: string }
 }
 
-const PINNED = '[data-slot="ask-card"][data-pinned="true"]'
+const PINNED = ':is([data-slot="ask-card"][data-pinned="true"], [data-slot="supervisor-card"][data-card-kind="question"])'
 const MAIN = `document.querySelector('[data-slot="thread-transcript"]')`
 
 let browser: AgentBrowser
@@ -387,13 +387,11 @@ describe('the phone pending question', () => {
     }
   })
 
-  it('keeps one-row header and footer with Finish and Stop at 320 px, and touch-sized controls', async () => {
+  it('keeps unified live question controls touch-sized with room for transcript at 390 and 320 px', async () => {
     for (const width of [390, 320]) {
       const open = await openUnfolded(live, width, 640)
-      expect(open.headerRows, `header at ${width}px`).toBe(1)
-      expect(open.footerRows, `footer at ${width}px`).toBe(1)
-      expect(open.rowsFit, `rows fit at ${width}px`).toBe(true)
-      expect(browser.evaluate(`[...document.querySelectorAll('${PINNED} [data-slot="ask-footer"] button')].map(el => el.textContent.trim())`)).toEqual(['+ Add comment', 'Finish', 'Stop'])
+      expect(browser.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+      expect(browser.count(`${PINNED} [data-action="card-submit"]`)).toBe(1)
       expectTouchSized(open.controls)
       expectRoomForTranscript(open)
       browser.screenshot(join(artifacts, `open-${width}-live.png`), { viewport: true })
@@ -416,8 +414,8 @@ describe('the phone pending question', () => {
     { height: 844, compact: false },
     { height: 640, compact: true },
   ])('keeps the reply field and its Send button visible with a 280px soft keyboard at 390 × $height', async ({ height, compact }) => {
-    await openUnfolded(live, 390, height)
-    browser.click('[data-slot="ask-mode-reply"]')
+    openTask(live, 390, height)
+    sample((value) => value.folded === 'true')
     browser.fill('[data-slot="thread-composer-slot"]:not([hidden]) textarea', 'A reply with the keyboard open')
     browser.evaluate(`document.documentElement.style.setProperty('--kb', '280px')`)
     try {
@@ -434,13 +432,11 @@ describe('the phone pending question', () => {
       expect(state).toEqual({ compact, field: true, send: true })
     } finally {
       browser.evaluate(`document.documentElement.style.setProperty('--kb', '0px')`)
-      browser.click('[data-slot="ask-mode-options"]')
     }
   })
 
   it('starts a new question folded after the earlier one was tapped open', async () => {
     await openUnfolded(live, 390, 844)
-    browser.click('[data-slot="ask-mode-options"]')
     const earlier = browser.evaluate(`document.querySelector(${JSON.stringify(PINNED)}).dataset.askId`) as string
     const response = await fetch(`${baseUrl}/api/v1/runs/${live}/messages`, {
       method: 'POST',

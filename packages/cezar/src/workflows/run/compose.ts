@@ -37,7 +37,7 @@ import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessi
 import { decoratePreviewSession, registerPreviewServer, stopPreviewServer } from '../../preview/run-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
-import { settleLinkedAskForBarrier } from './question-card-bridge.ts';
+import { isLiveNativeAsk, settleLinkedAskForBarrier } from './question-card-bridge.ts';
 import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
@@ -610,6 +610,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
     answerPendingQuestion: (taskId, opts) => modules.inputDelivery.answerPendingQuestion(taskId, opts),
+    isLiveNativeAsk: (runId, askSeq) => isLiveNativeAsk(context.store, host.active, runId, askSeq),
     settleLinkedAskForBarrier: (runId, askSeq, answerText, actor) =>
       settleLinkedAskForBarrier(
         {

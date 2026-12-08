@@ -46,7 +46,10 @@ import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
 import type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult } from './pending-question-answer.ts';
-import { finishSubmittedAskQuestionCard } from './question-card-bridge.ts';
+import {
+  commitAndFinishAskQuestionCard,
+  reconcileSubmittingAskQuestionCard,
+} from './question-card-bridge.ts';
 import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
@@ -82,6 +85,7 @@ export interface CardControllerHost {
   continueRun(runId: string, opts: ContinueRunOptions, defer: boolean): ContinuationResult;
   answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
   settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;
+  isLiveNativeAsk?: ((runId: string, askSeq: number) => boolean) | undefined;
 }
 
 function runContextOf(run: RunRecord): CardRunContext {
@@ -512,6 +516,23 @@ export class CardController {
         return await this.recoverFailedExecution(runId, cardId, submitToken, submittingCard, kindDef, actor, error, opts);
       }
 
+      if (questionCardAskSeq(submittingCard) !== undefined) {
+        return commitAndFinishAskQuestionCard(
+          {
+            store: this.context.store,
+            waitEngine: this.host.waitEngine,
+            answerPendingQuestion: this.host.answerPendingQuestion,
+            settleLinkedAskForBarrier: this.host.settleLinkedAskForBarrier,
+            isLiveNativeAsk: this.host.isLiveNativeAsk,
+          },
+          runId,
+          submittingCard,
+          result,
+          actor,
+          () => this.commitSubmitted(runId, cardId, submitToken, actor, result),
+        );
+      }
+
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
       return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);
     } finally {
@@ -562,19 +583,6 @@ export class CardController {
     runStatus: RunRecord['status'],
     actor: TaskActor,
   ): SubmitCardResponse {
-    if (questionCardAskSeq(submittedCard) !== undefined) {
-      return finishSubmittedAskQuestionCard(
-        {
-          store: this.context.store,
-          waitEngine: this.host.waitEngine,
-          answerPendingQuestion: this.host.answerPendingQuestion,
-          settleLinkedAskForBarrier: this.host.settleLinkedAskForBarrier,
-        },
-        runId,
-        submittedCard,
-        actor,
-      );
-    }
     if (submittedCard.blocking) {
       const barrier = this.host.waitEngine
         ? settleSubmittedBlockingCard(this.context.store, this.host.waitEngine, runId, submittedCard)
@@ -733,6 +741,13 @@ export class CardController {
   }
 
   private reconcileStaleSubmittingSync(runId: string): void {
+    const initial = this.context.store.getRun(runId);
+    if (!initial?.cards?.length) return;
+    for (const card of initial.cards) {
+      if (card.phase === 'submitting' && !this.isSubmitActiveInProcess(runId, card.id) && questionCardAskSeq(card) !== undefined) {
+        reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, card);
+      }
+    }
     const run = this.context.store.getRun(runId);
     if (!run || !run.cards?.length) return;
     let changed = false;

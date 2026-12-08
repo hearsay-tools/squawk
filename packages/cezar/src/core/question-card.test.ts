@@ -86,7 +86,7 @@ describe('questionCardKind', () => {
     expect(cardUiDescriptorSchema.safeParse(blockingUi).success).toBe(true);
     expect(blockingUi.submitLabel).toBe('Answer');
     expect(blockingUi.fields).toMatchObject([
-      { id: 'env', type: 'single_select', header: 'Env', allowFreeText: true, required: true },
+      { id: 'q_0', type: 'single_select', header: 'Env', allowFreeText: true, required: true },
       { id: 'q_1', type: 'multi_select', header: 'Checks', allowFreeText: false, required: true },
       { id: 'q_2', type: 'text', header: 'Notes', multiline: true, required: true },
     ]);
@@ -101,8 +101,8 @@ describe('questionCardKind', () => {
   it('formats canonical <header>: <answer> lines and rejects missing or disallowed answers', async () => {
     const input = questionCardInputSchema.parse({
       questions: [
-        { id: 'env', header: 'Env', question: 'Target?', options: [{ label: 'Staging' }, { label: 'Prod' }], allowFreeText: false },
-        { header: 'Suites', question: 'Suites?', options: [{ label: 'Unit' }, { label: 'E2E' }], multiSelect: true },
+        { id: 'q_1', header: 'Env', question: 'Target?', options: [{ label: 'Staging' }, { label: 'Prod' }], allowFreeText: false },
+        { id: 'q_1', header: 'Suites', question: 'Suites?', options: [{ label: 'Unit' }, { label: 'E2E' }], multiSelect: true },
         { header: 'Owner', question: 'Who owns it?' },
       ],
       askSeq: 9,
@@ -111,24 +111,24 @@ describe('questionCardKind', () => {
       runId: 'run-1',
       card: baseCard({ payload: input }),
       input,
-      submit: { env: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Alice', additionalComment: 'Roll out at 10:00' },
+      submit: { q_0: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Alice', additionalComment: 'Roll out at 10:00' },
       actor: OPERATOR_ACTOR,
       submitToken: '00000000-0000-4000-8000-000000000102',
     });
     expect(result.outcomeSummary).toBe('Env: Staging\nSuites: Unit, E2E\nOwner: Alice\n\nAdditional comments:\nRoll out at 10:00');
     expect(result.outcomeData).toMatchObject({
-      answers: { env: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Alice' },
+      answers: { q_0: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Alice' },
       additionalComment: 'Roll out at 10:00',
       askSeq: 9,
     });
-    expect(formatQuestionCardAnswers(input.questions, { [questionFieldId(input.questions[0]!, 0)]: 'Prod', q_1: ['Unit'], q_2: 'Bob' }))
+    expect(formatQuestionCardAnswers(input.questions, { [questionFieldId(0)]: 'Prod', q_1: ['Unit'], q_2: 'Bob' }))
       .toBe('Env: Prod\nSuites: Unit\nOwner: Bob');
 
     await expect(questionCardKind.execute({
       runId: 'run-1',
       card: baseCard({ payload: input }),
       input,
-      submit: { env: 'Staging', q_1: ['Unit'] },
+      submit: { q_0: 'Staging', q_1: ['Unit'] },
       actor: OPERATOR_ACTOR,
       submitToken: '00000000-0000-4000-8000-000000000103',
     })).rejects.toMatchObject({ code: 'invalid_request', status: 400 } satisfies Partial<CardSubmitRefusalError>);
@@ -137,7 +137,7 @@ describe('questionCardKind', () => {
       runId: 'run-1',
       card: baseCard({ payload: input }),
       input,
-      submit: { env: 'Canary', q_1: ['Unit'], q_2: 'Alice' },
+      submit: { q_0: 'Canary', q_1: ['Unit'], q_2: 'Alice' },
       actor: OPERATOR_ACTOR,
       submitToken: '00000000-0000-4000-8000-000000000104',
     })).rejects.toMatchObject({ code: 'invalid_request', status: 400 } satisfies Partial<CardSubmitRefusalError>);

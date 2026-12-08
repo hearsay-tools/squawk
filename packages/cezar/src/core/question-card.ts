@@ -46,14 +46,14 @@ export const questionCardSubmitSchema = z.record(
 );
 export type QuestionCardSubmit = z.infer<typeof questionCardSubmitSchema>;
 
-/** Stable form field identifier for one question in a `question` card. */
-export function questionFieldId(question: Pick<AskQuestion, 'id'>, index: number): string {
-  return question.id ?? `q_${index}`;
+/** Collision-free positional form field identifier for one question in a `question` card. */
+export function questionFieldId(index: number): string {
+  return `q_${index}`;
 }
 
 /** Project one `AskQuestion` onto the shared declarative `CardField` union (§5). */
 export function questionToCardField(question: AskQuestion, index: number): CardField {
-  const id = questionFieldId(question, index);
+  const id = questionFieldId(index);
   if (!question.options) {
     return {
       id,
@@ -94,13 +94,16 @@ export function questionToCardField(question: AskQuestion, index: number): CardF
 
 function lookupRawAnswer(
   submit: QuestionCardSubmit,
+  questions: readonly AskQuestion[],
   question: AskQuestion,
   index: number,
 ): string | string[] | undefined {
-  const fieldId = questionFieldId(question, index);
+  const fieldId = questionFieldId(index);
   if (submit[fieldId] !== undefined) return submit[fieldId];
-  if (question.id && submit[question.id] !== undefined) return submit[question.id];
-  if (submit[question.header] !== undefined) return submit[question.header];
+  const uniqueId = question.id !== undefined && questions.filter((entry) => entry.id === question.id).length === 1;
+  if (uniqueId && submit[question.id!] !== undefined) return submit[question.id!];
+  const uniqueHeader = questions.filter((entry) => entry.header === question.header).length === 1;
+  if (uniqueHeader && submit[question.header] !== undefined) return submit[question.header];
   if (submit[String(index)] !== undefined) return submit[String(index)];
   return undefined;
 }
@@ -148,7 +151,7 @@ export function formatQuestionCardAnswers(
   additionalComment?: string,
 ): string {
   const lines = questions.map((question, index) => {
-    const key = questionFieldId(question, index);
+    const key = questionFieldId(index);
     const value = answers[key];
     const formatted = Array.isArray(value) ? value.join(', ') : (value ?? '');
     return `${question.header}: ${formatted}`;
@@ -183,8 +186,8 @@ export const questionCardKind: CardKindDefinition<QuestionCardInput, QuestionCar
   async execute(ctx: CardExecuteContext<QuestionCardInput, QuestionCardSubmit>) {
     const answers: Record<string, string | string[]> = {};
     for (const [index, question] of ctx.input.questions.entries()) {
-      const key = questionFieldId(question, index);
-      answers[key] = normalizeQuestionAnswer(question, lookupRawAnswer(ctx.submit, question, index));
+      const key = questionFieldId(index);
+      answers[key] = normalizeQuestionAnswer(question, lookupRawAnswer(ctx.submit, ctx.input.questions, question, index));
     }
     const rawComment = ctx.submit.additionalComment;
     const additionalComment = typeof rawComment === 'string' && rawComment.trim().length > 0

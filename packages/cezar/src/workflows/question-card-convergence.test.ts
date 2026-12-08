@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
+import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
+import { reconcileSubmittingAskQuestionCard } from './run/question-card-bridge.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { withUsage } from '../server/runs-routes-helpers.ts';
 import { stateOf } from './run-states.ts';
@@ -66,12 +68,12 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(projected.cardUis?.[qCard!.id]).toMatchObject({
       submitLabel: 'Answer',
       fields: [
-        { id: 'env', type: 'single_select', header: 'Env', required: true },
+        { id: 'q_0', type: 'single_select', header: 'Env', required: true },
         { id: 'q_1', type: 'text', header: 'Notes', required: true },
       ],
     });
 
-    const submitted = await manager.submitCard(run.id, qCard!.id, { env: 'Staging', q_1: 'Ship after smoke tests' }, OPERATOR_ACTOR);
+    const submitted = await manager.submitCard(run.id, qCard!.id, { q_0: 'Staging', q_1: 'Ship after smoke tests' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     expect(submitted.card.phase).toBe('submitted');
     expect(submitted.card.outcomeSummary).toBe('Env: Staging\nNotes: Ship after smoke tests');
@@ -167,5 +169,37 @@ describe('Supervisor Cards S4 question convergence', () => {
     const submitted = await manager.submitCard(run.id, created.card.id, { go: 'Yes' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     expect(submitted.card.outcomeSummary).toBe('Go: Yes');
+  });
+
+  it('exempts the opening-answer question card from blocking_card_pending and reconciles crashed submitting question cards', async () => {
+    const { run, release } = await heldParent();
+    await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).ask({
+      context: 'Pick rollout mode.',
+      questions: [{ header: 'Mode', question: 'Auto or manual?', options: [{ label: 'Auto' }, { label: 'Manual' }] }],
+    }, new AbortController().signal);
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+
+    const parked = store.getRun(run.id)!;
+    const qCard = parked.cards?.find((c) => c.kind === 'question' && c.phase === 'open');
+    const askSeq = store.transcriptFacts.transcriptFacts(run.id).pendingAsk!.seq;
+    expect(qCard).toBeDefined();
+
+    // B3: blocked without openingAnswerAskSeq, exempted when the opening continuation answers this ask
+    const baseCtx = { runId: run.id, run: parked, store, humanFinish: false, incomingRefused: false, sentRefused: false };
+    expect(blockingCardsCompletionObligation.evaluate(baseCtx)).toMatchObject({ code: 'blocking_card_pending' });
+    expect(blockingCardsCompletionObligation.evaluate({ ...baseCtx, openingAnswerAskSeq: askSeq })).toBeUndefined();
+
+    // D2: crashed submitting card with no persisted answer reverts cleanly (reconcile returns false)
+    const submitting = { ...qCard!, phase: 'submitting' as const, submitToken: '00000000-0000-4000-8000-000000000999' };
+    store.updateRun(run.id, { cards: [submitting] });
+    expect(reconcileSubmittingAskQuestionCard(store, undefined, run.id, submitting)).toBe(false);
+
+    // Once human continuation intent is persisted, reconcile finalizes card to submitted without retry refusal
+    store.updateRun(run.id, {
+      continuationMessage: { id: 'cont-1', text: 'Mode: Auto', origin: 'human', createdAt: parked.createdAt },
+    });
+    expect(reconcileSubmittingAskQuestionCard(store, undefined, run.id, submitting)).toBe(true);
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id)?.phase).toBe('submitted');
   });
 });

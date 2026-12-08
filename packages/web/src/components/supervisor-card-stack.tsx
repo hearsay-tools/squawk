@@ -3,8 +3,10 @@ import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, ShieldAlertIcon, 
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import { Button } from '@/components/ui/button'
+import { DisclosureButton } from '@/components/ui/disclosure'
 import { toast } from '@/components/ui/toaster'
 import {
+  applyQuestionFieldToDraft,
   barrierCounterLabel,
   cardFieldsOf,
   cardLinkPill,
@@ -13,10 +15,13 @@ import {
   groupOpenCards,
   hasMissingRequiredField,
   initialCardValues,
+  openQuestionAskRequestId,
+  questionDraftToValues,
   submitButtonLabel,
   submittingButtonLabel,
 } from '@/lib/supervisor-cards'
 import { cn } from '@/lib/utils'
+import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { CardFieldControl } from './supervisor-card-fields'
 
@@ -29,11 +34,20 @@ import { CardFieldControl } from './supervisor-card-fields'
  *  (2) non-blocking `operator` cards,
  *  (3) non-blocking `supervisor` / `manual` compact checklist rows.
  */
+export interface QuestionCardFold {
+  folded: boolean
+  onFoldChange: (folded: boolean) => void
+}
+
 export interface SupervisorCardStackProps {
   run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>
   projectId?: string | undefined
   hostId?: string | undefined
   surface?: 'thread' | 'drawer'
+  /** Ask id backing the shared `useAnswerDraft` store for an open `question` card. */
+  questionAskId?: string | undefined
+  /** Fold state for an open `question` card in the thread dock (phone / beside Question view). */
+  questionFold?: QuestionCardFold | undefined
   /** Fired after the last open card settles cleanly without a resume refusal. */
   onAllResolved?: (() => void) | undefined
 }
@@ -48,10 +62,14 @@ export function SupervisorCardStack({
   projectId,
   hostId,
   surface = 'thread',
+  questionAskId,
+  questionFold,
   onAllResolved,
 }: SupervisorCardStackProps) {
   const submitMutation = useSubmitRunCard(run.id, projectId, hostId)
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
+  const effectiveQuestionAskId = questionAskId ?? openQuestionAskRequestId(run.cards)
+  const questionDraft = useAnswerDraft(run.id, effectiveQuestionAskId)
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
@@ -68,10 +86,19 @@ export function SupervisorCardStack({
   const openCount = grouped.blocking.length + grouped.operator.length + grouped.supervisor.length
   if (openCount === 0 && notices.length === 0) return null
 
+  const usesSharedDraft = (card: SupervisorCard): boolean =>
+    card.kind === 'question' && effectiveQuestionAskId !== undefined
+
   const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> =>
-    formValues[card.id] ?? initialCardValues(fields)
+    usesSharedDraft(card)
+      ? questionDraftToValues(fields, questionDraft.draft)
+      : (formValues[card.id] ?? initialCardValues(fields))
 
   const setFieldValue = (card: SupervisorCard, fields: readonly CardField[], fieldId: string, next: unknown) => {
+    if (usesSharedDraft(card)) {
+      questionDraft.update((prev) => applyQuestionFieldToDraft(fields, fieldId, next, prev))
+      return
+    }
     setFormValues((prev) => ({
       ...prev,
       [card.id]: { ...(prev[card.id] ?? initialCardValues(fields)), [fieldId]: next },
@@ -103,6 +130,7 @@ export function SupervisorCardStack({
     const values = hasInteractive ? getValues(card, fields) : undefined
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
+      if (usesSharedDraft(card)) questionDraft.clear()
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
         setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
@@ -135,6 +163,7 @@ export function SupervisorCardStack({
   const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => {
     const ui = run.cardUis?.[card.id]
     const fields = cardFieldsOf(card, ui)
+    const isQuestion = card.kind === 'question'
     return (
       <SupervisorCardItem
         key={card.id}
@@ -145,6 +174,8 @@ export function SupervisorCardStack({
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
         values={getValues(card, fields)}
+        fold={isQuestion ? questionFold : undefined}
+        askId={isQuestion ? effectiveQuestionAskId : undefined}
         onFieldChange={(nextFields, fieldId, value) => setFieldValue(card, nextFields, fieldId, value)}
         onSubmit={(nextFields) => void handleSubmit(card, nextFields)}
         onDismiss={() => void handleDismiss(card)}
@@ -232,9 +263,82 @@ interface SupervisorCardItemProps {
   inFlight: 'submit' | 'dismiss' | undefined
   error: string | undefined
   values: Record<string, unknown>
+  fold?: QuestionCardFold | undefined
+  askId?: string | undefined
   onFieldChange: (fields: readonly CardField[], fieldId: string, value: unknown) => void
   onSubmit: (fields: readonly CardField[]) => void
   onDismiss: () => void
+}
+
+function CardVariantBadge({ variant }: { variant: 'blocking' | 'operator' | 'checklist' }) {
+  if (variant === 'blocking') {
+    return (
+      <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
+        Required
+      </span>
+    )
+  }
+  if (variant === 'operator') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-accent-strong/35 bg-accent-strong/10 px-1.5 py-px text-xs font-semibold text-accent-text">
+        <SparklesIcon aria-hidden="true" className="size-3" />
+        Operator
+      </span>
+    )
+  }
+  return null
+}
+
+function CardLinkPill({ link }: { link: { href: string; label: string } | undefined }) {
+  if (!link) return null
+  return (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-slot="card-link-pill"
+      className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-medium text-link-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover touch:min-h-tap"
+    >
+      <span className="truncate">{link.label}</span>
+      <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
+    </a>
+  )
+}
+
+function QuestionCardFoldedRow({
+  card,
+  askId,
+  onOpen,
+}: {
+  card: SupervisorCard
+  askId: string | undefined
+  onOpen: () => void
+}) {
+  return (
+    <article
+      data-slot="supervisor-card"
+      data-card-id={card.id}
+      data-card-kind={card.kind}
+      data-card-authority={card.authority}
+      data-card-blocking={String(card.blocking)}
+      data-card-phase={card.phase}
+      data-folded="true"
+      data-ask-id={askId}
+    >
+      <DisclosureButton
+        data-slot="ask-folded-row"
+        open={false}
+        onClick={onOpen}
+        className="min-h-tap w-full min-w-0 justify-between px-3 py-2 text-start text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover"
+      >
+        <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
+          Question
+        </span>
+        <span className="min-w-0 flex-1 truncate">{card.title}</span>
+        <span className="sr-only">Open the question</span>
+      </DisclosureButton>
+    </article>
+  )
 }
 
 function SupervisorCardItem({
@@ -245,10 +349,16 @@ function SupervisorCardItem({
   inFlight,
   error,
   values,
+  fold,
+  askId,
   onFieldChange,
   onSubmit,
   onDismiss,
 }: SupervisorCardItemProps) {
+  if (fold?.folded) {
+    return <QuestionCardFoldedRow card={card} askId={askId} onOpen={() => fold.onFoldChange(false)} />
+  }
+
   const link = cardLinkPill(card)
   const rawFields = cardFieldsOf(card, ui)
   const fields = link
@@ -285,6 +395,8 @@ function SupervisorCardItem({
       data-card-authority={card.authority}
       data-card-blocking={String(card.blocking)}
       data-card-phase={busy ? 'submitting' : card.phase}
+      data-folded={fold ? 'false' : undefined}
+      data-ask-id={askId}
       aria-busy={busy || undefined}
       className={cn(
         'flex min-w-0 flex-col gap-2 px-3 py-2.5',
@@ -296,31 +408,11 @@ function SupervisorCardItem({
           <CardLeadingGlyph variant={variant} busy={submitting} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {variant === 'blocking' ? (
-                <span className="inline-flex shrink-0 items-center rounded-sm bg-inbox-count px-1.5 py-px text-xs font-semibold text-inbox-count-foreground">
-                  Required
-                </span>
-              ) : variant === 'operator' ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-accent-strong/35 bg-accent-strong/10 px-1.5 py-px text-xs font-semibold text-accent-text">
-                  <SparklesIcon aria-hidden="true" className="size-3" />
-                  Operator
-                </span>
-              ) : null}
+              <CardVariantBadge variant={variant} />
               <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
                 {card.title}
               </h3>
-              {link ? (
-                <a
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-slot="card-link-pill"
-                  className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-medium text-link-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover touch:min-h-tap"
-                >
-                  <span className="truncate">{link.label}</span>
-                  <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
-                </a>
-              ) : null}
+              <CardLinkPill link={link} />
             </div>
             {card.context ? (
               <div data-slot="card-context" className="min-w-0 text-xs leading-relaxed break-words text-muted-foreground">
@@ -330,6 +422,18 @@ function SupervisorCardItem({
           </div>
         </div>
         {fields.length === 0 ? actions : null}
+        {fold ? (
+          <DisclosureButton
+            data-slot="ask-fold"
+            open
+            title="Fold the question"
+            aria-label="Fold question"
+            onClick={() => fold.onFoldChange(true)}
+            className="shrink-0 rounded-md px-1.5 py-1 text-muted-foreground focus-visible:outline-2 focus-visible:outline-link-foreground pointer-hover:bg-sidebar-row-hover max-md:min-h-tap max-md:min-w-tap touch:min-h-tap touch:min-w-tap"
+          >
+            <span className="sr-only">Fold question</span>
+          </DisclosureButton>
+        ) : null}
       </div>
 
       {fields.length > 0 ? (

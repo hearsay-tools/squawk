@@ -40,6 +40,88 @@ export function hasOpenQuestionCard(run: { cards?: readonly SupervisorCard[] | u
   return (run?.cards ?? []).some((card) => card.kind === 'question' && isOpenCardPhase(card.phase))
 }
 
+/** Return the `askRequestId` payload of the first open `question` card, if any. */
+export function openQuestionAskRequestId(cards: readonly SupervisorCard[] | undefined): string | undefined {
+  for (const card of cards ?? []) {
+    if (card.kind === 'question' && isOpenCardPhase(card.phase) && typeof card.payload.askRequestId === 'string') {
+      return card.payload.askRequestId
+    }
+  }
+  return undefined
+}
+
+export interface QuestionAnswerDraftLike {
+  selections: Readonly<Record<number, string[]>>
+  otherAnswers: Readonly<Record<number, string>>
+  additionalComment: string
+}
+
+/** Project a shared `AnswerDraft` onto `SupervisorCardStack` form values for a `question` card. */
+export function questionDraftToValues(
+  fields: readonly CardField[],
+  draft: QuestionAnswerDraftLike,
+): Record<string, unknown> {
+  const values: Record<string, unknown> = {}
+  fields.forEach((field, index) => {
+    if (field.type === 'text') {
+      values[field.id] = draft.otherAnswers[index] ?? ''
+    } else if (field.type === 'single_select') {
+      const other = draft.otherAnswers[index]
+      values[field.id] = other !== undefined && other !== '' ? other : (draft.selections[index]?.[0] ?? '')
+    } else if (field.type === 'multi_select') {
+      const base = draft.selections[index] ?? []
+      const other = draft.otherAnswers[index]?.trim()
+      values[field.id] = other ? [...base, other] : [...base]
+    }
+  })
+  if (draft.additionalComment.trim()) {
+    values.additionalComment = draft.additionalComment
+  }
+  return values
+}
+
+/** Apply one field update from `SupervisorCardStack` back into the shared `AnswerDraft`. */
+export function applyQuestionFieldToDraft<T extends QuestionAnswerDraftLike>(
+  fields: readonly CardField[],
+  fieldId: string,
+  next: unknown,
+  previous: T,
+): T {
+  const index = fields.findIndex((field) => field.id === fieldId)
+  if (index < 0) return previous
+  const field = fields[index]!
+  const selections = { ...previous.selections }
+  const otherAnswers = { ...previous.otherAnswers }
+  if (field.type === 'text') {
+    const text = typeof next === 'string' ? next : ''
+    if (text) otherAnswers[index] = text
+    else delete otherAnswers[index]
+  } else if (field.type === 'single_select') {
+    const str = typeof next === 'string' ? next : ''
+    const optionValues = new Set(field.options.map((opt) => opt.value))
+    if (str && optionValues.has(str)) {
+      selections[index] = [str]
+      delete otherAnswers[index]
+    } else if (str) {
+      delete selections[index]
+      otherAnswers[index] = str
+    } else {
+      delete selections[index]
+      delete otherAnswers[index]
+    }
+  } else if (field.type === 'multi_select') {
+    const list = Array.isArray(next) ? next.filter((entry): entry is string => typeof entry === 'string') : []
+    const optionValues = new Set(field.options.map((opt) => opt.value))
+    const chosen = list.filter((entry) => optionValues.has(entry))
+    const custom = list.filter((entry) => !optionValues.has(entry)).join(', ')
+    if (chosen.length > 0) selections[index] = chosen
+    else delete selections[index]
+    if (custom) otherAnswers[index] = custom
+    else delete otherAnswers[index]
+  }
+  return { ...previous, selections, otherAnswers }
+}
+
 /** True when submitting `card` can invoke `Continue` on a settled task (Decision D1). */
 export function cardWillContinueOnSubmit(
   card: Pick<SupervisorCard, 'notify'>,
@@ -117,7 +199,7 @@ function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
       allowFreeText?: unknown
     }
     if (typeof q.header !== 'string' || typeof q.question !== 'string') return
-    const id = typeof q.id === 'string' && q.id.length > 0 ? q.id : `q_${index}`
+    const id = `q_${index}`
     const rawOptions = Array.isArray(q.options)
       ? q.options
         .filter((opt): opt is { label: string; description?: string } =>

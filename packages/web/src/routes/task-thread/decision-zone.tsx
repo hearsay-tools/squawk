@@ -150,6 +150,20 @@ function askCardFold(fold: PendingAskFold, dockRef: RefObject<HTMLElement | null
   }
 }
 
+function resolveQuestionStackBinding(
+  run: Pick<ApiRun, 'cards'>,
+  pinnedAsk: ThreadAsk | undefined,
+  cardFold: AskCardFold,
+) {
+  if (pinnedAsk !== undefined && hasOpenQuestionCard(run)) {
+    return {
+      legacyPinnedAsk: undefined,
+      stackQuestionProps: { questionAskId: pinnedAsk.id, questionFold: cardFold },
+    }
+  }
+  return { legacyPinnedAsk: pinnedAsk, stackQuestionProps: {} }
+}
+
 function resolveDecisionZoneView({
   pinnedAskId,
   run,
@@ -213,8 +227,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
   const cardActions = askCardActions(run, canStop, stopAction, finishAction)
   const leaveQuestion = useLeaveQuestionTab(run.id)
 
-  const questionHandledByCardStack = pinnedAsk !== undefined && hasOpenQuestionCard(run)
-  const legacyPinnedAsk = questionHandledByCardStack ? undefined : pinnedAsk
+  const { legacyPinnedAsk, stackQuestionProps } = resolveQuestionStackBinding(run, pinnedAsk, cardFold)
 
   const {
     hasPendingAsk,
@@ -284,7 +297,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           </>
         ) : null}
 
-        <SupervisorCardStack run={run} surface="thread" />
+        <SupervisorCardStack run={run} surface="thread" {...stackQuestionProps} />
 
         {legacyPinnedAsk !== undefined ? (
           <AskCard

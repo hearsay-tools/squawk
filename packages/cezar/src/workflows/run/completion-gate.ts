@@ -58,7 +58,11 @@ function evaluateObligationsForRun(
   run: RunRecord,
   humanFinish: boolean,
 ) {
-  const boundary = host.active.get(runId)?.boundary;
+  const active = host.active.get(runId);
+  const boundary = active?.boundary;
+  const openingAnswerAskSeq = active?.liveSession.session?.open && !active.liveSession.cancelled
+    ? active.inputState.openingAnswerAskSeq
+    : undefined;
   return evaluateCompletionObligations({
     runId,
     run,
@@ -66,6 +70,7 @@ function evaluateObligationsForRun(
     humanFinish,
     incomingRefused: !!boundary?.incomingRequestRefused,
     sentRefused: !!boundary?.sentRequestRefused,
+    ...(openingAnswerAskSeq !== undefined ? { openingAnswerAskSeq } : {}),
   });
 }
 

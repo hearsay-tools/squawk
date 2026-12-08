@@ -10,11 +10,13 @@ import {
   type SubmitCardResponse,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import { cardKindsSealed, hasCardKind } from '../../core/card-kind-registry.ts';
+import { cardKindsSealed, hasCardKind, type CardExecutionResult } from '../../core/card-kind-registry.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
-import type { RunStore } from '../../runs/store.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
+import { openWaits } from '../waits.ts';
+import { WAIT_KINDS } from './wait-kinds.ts';
 import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
@@ -32,10 +34,12 @@ import {
 export { hasNonAskBlockingOpenCard, isAskLinkedQuestionCard, questionCardAskSeq };
 import { isQuestionPending } from './human-waits.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import type {
-  AnswerPendingQuestionOptions,
-  AnswerPendingQuestionResult,
-  AskCloseEvent,
+import {
+  boundAskSeqOfInput,
+  isAskClosed,
+  type AnswerPendingQuestionOptions,
+  type AnswerPendingQuestionResult,
+  type AskCloseEvent,
 } from './pending-question-answer.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -138,8 +142,9 @@ export function settleQuestionCardOnAskClose(
 ): void {
   const run = store.getRun(runId);
   if (!run?.cards?.length || store.claims.writeRefusal(runId)) return;
-  const target = run.cards.find(
-    (card) => isOpenCardPhase(card.phase) && questionCardAskSeq(card) === close.askSeq,
+  const target = run.cards.find((card) =>
+    (close.type === 'human-input-delivered' ? card.phase === 'open' : isOpenCardPhase(card.phase))
+    && questionCardAskSeq(card) === close.askSeq,
   );
   if (!target) return;
 
@@ -207,23 +212,41 @@ export interface AskCardSubmitDeps {
   readonly waitEngine?: WaitEngine | undefined;
   answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
   settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;
+  isLiveNativeAsk?: ((runId: string, askSeq: number) => boolean) | undefined;
 }
 
-function formattedAnswerOf(card: SupervisorCard): string {
-  const full = card.outcomeData?.formattedAnswer;
+/** True when `askSeq` is an active runner-native ask (`via: 'native-ask'`) on an open live session
+ *  whose RPC must receive the answer through `sendMessage` before `sendAgentMessage` can run. */
+export function isLiveNativeAsk(
+  store: RunStore,
+  active: ReadonlyMap<string, ActiveRun>,
+  runId: string,
+  askSeq: number,
+): boolean {
+  if (!active.get(runId)?.liveSession.session?.open) return false;
+  const run = store.getRun(runId);
+  return WAIT_KINDS.human.select(openWaits(run ?? {}))
+    .some((wait) => wait.askSeq === askSeq && wait.via === 'native-ask');
+}
+
+function formattedAnswerOfResult(result: CardExecutionResult): string {
+  const full = result.outcomeData?.formattedAnswer;
   if (typeof full === 'string' && full.trim().length > 0) return full;
-  return card.outcomeSummary?.trim() || 'Answered';
+  return result.outcomeSummary?.trim() || 'Answered';
 }
 
-function finishBarrierAskCard(
+function commitBarrierAskCard(
   deps: AskCardSubmitDeps,
   runId: string,
-  submittedCard: SupervisorCard,
   askSeq: number,
   answerText: string,
   actor: TaskActor,
+  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
 ): SubmitCardResponse {
+  // Persist ask closure before committing the card `submitted` so a crash cannot leave
+  // `pendingAsk` open behind an already-submitted card.
   deps.settleLinkedAskForBarrier?.(runId, askSeq, answerText, actor);
+  const { card: submittedCard } = commitSubmitted();
   const settled = deps.waitEngine
     ? settleSubmittedBlockingCard(deps.store, deps.waitEngine, runId, submittedCard)
     : { barrierResolved: false };
@@ -236,23 +259,28 @@ function finishBarrierAskCard(
   };
 }
 
-function finishStandaloneAskCard(
+function commitDirectAskCard(
   deps: AskCardSubmitDeps,
   runId: string,
-  submittedCard: SupervisorCard,
   askSeq: number,
   answerText: string,
   actor: TaskActor,
+  settleBarrierAfter: boolean,
+  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
 ): SubmitCardResponse {
-  if (!deps.answerPendingQuestion) {
-    return { submitted: true, card: submittedCard, resumed: false };
-  }
-  const delivery = deps.answerPendingQuestion(runId, {
+  // Deliver or persist answer-delivery intent while the card is still `submitting`, so a crash
+  // before delivery reverts the card to `open` instead of refusing retry with `card_already_submitted`.
+  const delivery = deps.answerPendingQuestion?.(runId, {
     text: answerText,
     source: isTaskActor(actor) ? 'parent' : 'user',
     askSeq,
   });
+  const { card: submittedCard } = commitSubmitted();
+  if (settleBarrierAfter && deps.waitEngine) {
+    settleSubmittedBlockingCard(deps.store, deps.waitEngine, runId, submittedCard);
+  }
   const latest = deps.store.getRun(runId)?.cards?.find((entry) => entry.id === submittedCard.id) ?? submittedCard;
+  if (!delivery) return { submitted: true, card: latest, resumed: false };
   if (delivery.ok) return { submitted: true, card: latest, resumed: true };
   if (delivery.code === 'stale_question') return { submitted: true, card: latest, resumed: false };
   return {
@@ -263,31 +291,81 @@ function finishStandaloneAskCard(
   };
 }
 
-/** Finish submitting an ask-linked `question` card: either deliver directly through the shared
- *  `answerPendingQuestion` seam (standalone ask), or settle the linked ask and fold its answer
- *  into the shared `kind: 'card'` barrier wait (multi-card barrier). */
-export function finishSubmittedAskQuestionCard(
+/** Commit and finish an ask-linked `question` card: persists/delivers the answer BEFORE closing
+ *  the card, routes live native asks through the runner's native answer seam, and folds
+ *  non-native multi-card asks into the shared `kind: 'card'` barrier wait. */
+export function commitAndFinishAskQuestionCard(
   deps: AskCardSubmitDeps,
   runId: string,
-  submittedCard: SupervisorCard,
+  submittingCard: SupervisorCard,
+  result: CardExecutionResult,
   actor: TaskActor,
+  commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
 ): SubmitCardResponse {
-  const askSeq = questionCardAskSeq(submittedCard)!;
+  const askSeq = questionCardAskSeq(submittingCard)!;
   const run = deps.store.getRun(runId);
   const barrier = openCardBarrierWait(run);
   const otherOpenBlocking = (run?.cards ?? []).some(
-    (card) => card.id !== submittedCard.id && card.blocking && isOpenCardPhase(card.phase),
+    (card) => card.id !== submittingCard.id && card.blocking && isOpenCardPhase(card.phase),
   );
-  const hasOtherBarrierOutcomes = Boolean(barrier?.outcomes?.some((entry) => entry.cardId !== submittedCard.id));
-  const answerText = formattedAnswerOf(submittedCard);
+  const hasOtherBarrierOutcomes = Boolean(barrier?.outcomes?.some((entry) => entry.cardId !== submittingCard.id));
+  const answerText = formattedAnswerOfResult(result);
+  const liveNative = deps.isLiveNativeAsk?.(runId, askSeq) ?? false;
+  const inMultiBarrier = Boolean(barrier && (otherOpenBlocking || hasOtherBarrierOutcomes));
 
-  if (barrier && (otherOpenBlocking || hasOtherBarrierOutcomes)) {
-    return finishBarrierAskCard(deps, runId, submittedCard, askSeq, answerText, actor);
+  if (inMultiBarrier && !liveNative) {
+    return commitBarrierAskCard(deps, runId, askSeq, answerText, actor, commitSubmitted);
   }
-  if (barrier && deps.waitEngine && barrier.cardIds.includes(submittedCard.id)) {
-    detachBlockingCardFromBarrier(deps.store, deps.waitEngine, runId, submittedCard.id);
+  if (!inMultiBarrier && barrier && deps.waitEngine && barrier.cardIds.includes(submittingCard.id)) {
+    detachBlockingCardFromBarrier(deps.store, deps.waitEngine, runId, submittingCard.id);
   }
-  return finishStandaloneAskCard(deps, runId, submittedCard, askSeq, answerText, actor);
+  const settleBarrierAfter = Boolean(liveNative && barrier?.cardIds.includes(submittingCard.id));
+  return commitDirectAskCard(deps, runId, askSeq, answerText, actor, settleBarrierAfter, commitSubmitted);
+}
+
+/** Reconcile a crashed `submitting` ask-linked `question` card: returns `true` if answer delivery
+ *  intent was already persisted (finalizing the card to `submitted`), or `false` to revert to `open`. */
+export function reconcileSubmittingAskQuestionCard(
+  store: RunStore,
+  waitEngine: WaitEngine | undefined,
+  runId: string,
+  card: SupervisorCard,
+): boolean {
+  const askSeq = questionCardAskSeq(card);
+  const run = store.getRun(runId);
+  if (askSeq === undefined || !run?.cards?.length || card.phase !== 'submitting') return false;
+  const facts = store.transcriptFacts.transcriptFacts(runId);
+  const deliveredOrQueued = isAskClosed(facts.projectionIds, askSeq)
+    || run.continuationMessage?.origin === 'human'
+    || (run.agentInputs ?? []).some((input) => boundAskSeqOfInput(store, runId, input) === askSeq);
+  if (!deliveredOrQueued) return false;
+
+  const now = new Date().toISOString();
+  const submitted: SupervisorCard = supervisorCardSchema.parse({
+    ...stripSubmitScratch(card),
+    phase: 'submitted',
+    resolvedAt: now,
+    resolvedBy: 'operator',
+    outcomeSummary: 'Answered',
+    outcomeData: { askSeq },
+    updatedAt: now,
+  });
+  const nextCards = pruneClosedCards(
+    run.cards.map((entry) => (entry.id === card.id ? submitted : entry)),
+    barrierReferencedCardIds(run),
+  );
+  store.updateRun(runId, { cards: nextCards });
+  store.eventLog.appendEvent(runId, {
+    type: 'card.submitted',
+    cardId: submitted.id,
+    kind: submitted.kind,
+    resolvedBy: 'operator',
+    outcomeSummary: submitted.outcomeSummary,
+  });
+  if (waitEngine && openCardBarrierWait(store.getRun(runId))?.cardIds.includes(submitted.id)) {
+    settleSubmittedBlockingCard(store, waitEngine, runId, submitted);
+  }
+  return true;
 }
 
 /** Settle a linked `ask.requested` / `HumanWaitEntry` when its `question` card closes inside a
