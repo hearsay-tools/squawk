@@ -221,7 +221,9 @@ export function AskCard({
 /**
  * The draft, findings or evidence the agent sent with its question (hearsay-tools/cezarion#1458),
  * as an ordinary agent response, with its time and the same copy actions. The thread owns
- * scrolling, even for long context.
+ * scrolling, even for long context. It takes the agent response body size (hearsay-tools/squawk#5142),
+ * except on a phone's Question tab, where it stands alone above the card and stays compact, so
+ * context, options and footer fit one 390 × 844 screen.
  */
 export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
   const { markdownRef, actions, error } = useReplyCopy(text)
@@ -233,7 +235,7 @@ export function AskContext({ text, ts }: { text: string; ts?: string | undefined
         data-slot="ask-context"
         role="region"
         aria-label="Context"
-        className="break-words text-sm text-foreground"
+        className="break-words text-foreground max-md:in-data-[slot=question-view-context]:text-sm"
       >
         <Markdown breaks>{text}</Markdown>
       </div>

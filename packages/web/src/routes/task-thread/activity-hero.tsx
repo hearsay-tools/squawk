@@ -72,6 +72,7 @@ export function ActivityHero({ run, activity, className }: { run: ApiRun; activi
         </div>
         <ActivityWaits
           run={run}
+          heading={activity.statusText}
           lead={failedStep ? (
             <p data-slot="activity-step-error" className="flex min-w-0 items-start gap-2 [overflow-wrap:anywhere]">
               <CircleXIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-danger" />

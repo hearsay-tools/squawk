@@ -27,9 +27,10 @@ const NEUTRAL = new Set<WaitRow['outcome']>([undefined, 'cancelled', 'head_chang
  * fold behind one button. The last settled result is a line of its own under "Last result", so it
  * never reads as part of an open wait. The list is one polite live region, so a screen reader hears
  * a line that changes, as it does in the popover. `children` (the failed step, a worker's own wait note) share
- * the box.
+ * the box. An open wait whose words are the card's heading (`heading`) shows only its deadline, so
+ * the card does not say "Waiting for 1 worker" twice (hearsay-tools/squawk#5142).
  */
-export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: ReactNode; children?: ReactNode }) {
+export function ActivityWaits({ run, heading, lead, children }: { run: ApiRun; heading?: string | undefined; lead?: ReactNode; children?: ReactNode }) {
   const rows = waitRows(run)
   const [all, setAll] = useState(false)
   const open = rows?.open ?? []
@@ -43,7 +44,7 @@ export function ActivityWaits({ run, lead, children }: { run: ApiRun; lead?: Rea
         <div data-slot="open-waits" role="status" aria-live="polite" className="flex min-w-0 flex-col gap-2">
           {open.length > 0 ? (
             <WaitGroup label="Waiting on" count={open.length}>
-              {shown.map(row => <WaitLine key={row.id} row={row} />)}
+              {shown.map(row => <WaitLine key={row.id} row={row} echo={row.label === heading} />)}
               {open.length > WAIT_FOLD ? (
                 <li>
                   <button
@@ -81,7 +82,7 @@ function WaitGroup({ label, count, children }: { label: string; count?: number; 
   )
 }
 
-function WaitLine({ row, settled = false }: { row: WaitRow; settled?: boolean }) {
+function WaitLine({ row, settled = false, echo = false }: { row: WaitRow; settled?: boolean; echo?: boolean }) {
   const Icon = !settled || NEUTRAL.has(row.outcome) ? KIND_ICON[row.kind] : GOOD.has(row.outcome) ? CircleCheckIcon : CircleXIcon
   const ink = !settled || NEUTRAL.has(row.outcome) ? 'text-soft-foreground' : GOOD.has(row.outcome) ? 'text-success' : 'text-danger'
   return (
@@ -89,13 +90,23 @@ function WaitLine({ row, settled = false }: { row: WaitRow; settled?: boolean })
       <span className="flex min-w-0 flex-[1_1_16rem] items-baseline gap-2">
         <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', ink)} />
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          <span className="font-medium text-foreground">{row.label}</span>
+          {echo ? <EchoedLabel row={row} /> : <span className="font-medium text-foreground">{row.label}</span>}
           {row.pr ? <>{' '}<PrLink pr={row.pr} /></> : null}
           {row.note ? <span> — {row.note}</span> : null}
         </span>
       </span>
       <WaitTime row={row} settled={settled} />
     </li>
+  )
+}
+
+/** The words of a wait the heading already says: read aloud, not drawn. The line keeps its deadline. */
+function EchoedLabel({ row }: { row: WaitRow }) {
+  return (
+    <>
+      <span className="sr-only">{row.label}</span>
+      {row.at ? <span data-slot="activity-wait-echo" aria-hidden className="font-medium text-foreground">Deadline</span> : null}
+    </>
   )
 }
 
