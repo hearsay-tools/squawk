@@ -208,6 +208,25 @@ describe('cockpit app shell', () => {
     expect(browser.count(`${nav} a[aria-current="page"]`)).toBe(1)
   })
 
+  it('keeps the task list and footer reachable beside the view rows on a short window (hearsay-tools/squawk#5162)', () => {
+    browser.setViewport(1024, 400)
+    try {
+      browser.goto(baseUrl + scoped('/'))
+      const facts = waitForSettledSample(browser, `(() => {
+        const nav = document.querySelector('[data-slot="sidebar"] [data-slot="view-tabs"]')
+        const list = document.querySelector('[data-slot="sidebar"] [data-slot="project-task-navigation"]')
+        const footer = document.querySelector('[data-slot="sidebar"] [data-slot="sidebar-footer"]')
+        if (!nav || !list || !footer || window.__cezIdle !== true) return null
+        return { list: list.getBoundingClientRect().height > 0,
+          footerInView: footer.getBoundingClientRect().bottom <= window.innerHeight,
+          navScrolls: nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto' }
+      })()`)
+      expect(facts).toEqual({ list: true, footerInView: true, navScrolls: true })
+    } finally {
+      browser.setViewport(DESKTOP.width, DESKTOP.height)
+    }
+  })
+
   it('keeps the themed project name readable and geometry-stable at the minimum sidebar width', () => {
     browser.goto(baseUrl + scoped('/'))
     setTheme('light')

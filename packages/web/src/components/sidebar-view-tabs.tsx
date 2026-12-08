@@ -31,7 +31,8 @@ function moveViewFocus(event: KeyboardEvent<HTMLElement>) {
 /**
  * The project views as compact labeled rows (hearsay-tools/squawk#5162), the same shape as the
  * Workspace list on a global route. Every available view keeps its own visible row, so no view
- * hides behind an overflow menu. Arrow keys, Home and End move focus between the rows.
+ * hides behind an overflow menu. Arrow keys, Home and End move focus between the rows. On a short
+ * window the list takes at most 40% of the column and scrolls, so the task list and footer stay.
  */
 export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate }: {
   items: NavItem[]
@@ -39,7 +40,7 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
   needsYou?: boolean | undefined
   onNavigate?: (() => void) | undefined
 }) {
-  return <nav aria-label="Main" data-slot="view-tabs" onKeyDown={moveViewFocus} className="flex shrink-0 flex-col gap-px border-b border-border px-3 py-2">
+  return <nav aria-label="Main" data-slot="view-tabs" onKeyDown={moveViewFocus} className="flex max-h-[40%] min-h-0 flex-col gap-px overflow-y-auto overscroll-contain border-b border-border px-3 py-2">
     {items.map(item => {
       const active = item.to === activeTo
       const Icon = item.icon
