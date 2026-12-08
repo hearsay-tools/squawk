@@ -50,6 +50,8 @@ export interface ForgeRunFailure {
   id: number;
   workflow: string;
   conclusion: 'startup_failure' | 'failure';
+  /** The run's web page. A startup_failure's cause is only in its Annotations there: no forge API returns it. */
+  url?: string;
 }
 
 /** The workflow runs of one head: whether any still runs, and each workflow whose newest run failed. */

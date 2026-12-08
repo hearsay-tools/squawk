@@ -104,6 +104,21 @@ it('a workflow whose newest run created no job ends as startup_failure, not pass
   expect(result.diagnostic).toContain('Workflow "CI" run 43906943124 ended in startup_failure and created no job');
 });
 
+it('a startup_failure diagnostic sends the agent to the run page annotations for an Actions policy', async () => {
+  // hearsay-tools/squawk#5075: no API returns the cause; the run page named an Actions policy.
+  const github = new Github();
+  github.runs = {active: false, failures: [{id: 47032114964, workflow: 'CI', conclusion: 'startup_failure', url: 'https://github.com/org/repo/actions/runs/47032114964'}]};
+  const {diagnostic} = await start(github).result;
+  expect(diagnostic).toContain('No GitHub API returns the cause: read the Annotations on https://github.com/org/repo/actions/runs/47032114964. A message about an Actions policy needs a repository or organization admin to change Actions settings; a re-run or a close and reopen does not help. Otherwise inspect the workflow file and its trigger.');
+  expect(Buffer.byteLength(diagnostic ?? '')).toBeLessThanOrEqual(4096);
+  const long = new Github();
+  long.runs = {active: false, failures: [{id: 1, workflow: 'W'.repeat(400), conclusion: 'startup_failure', url: `https://github.com/${'o'.repeat(900)}/actions/runs/1`}]};
+  expect(Buffer.byteLength((await start(long).result).diagnostic ?? '')).toBeLessThanOrEqual(4096);
+  const bare = new Github();
+  bare.runs = {active: false, failures: [{id: 9, workflow: 'CI', conclusion: 'startup_failure'}]};
+  expect((await start(bare).result).diagnostic).toContain('read the Annotations on the run page. A message about an Actions policy');
+});
+
 it('a startup_failure on a head with no checks is reported, not left to no_checks', async () => {
   const github = new Github();
   github.runs = {active: false, failures: [{id: 9, workflow: 'CI', conclusion: 'startup_failure'}]};

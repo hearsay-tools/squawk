@@ -148,6 +148,12 @@ export type GithubRunFailure = ForgeRunFailure;
 /** The workflow runs of one head: whether any still runs, and each workflow whose newest run failed. */
 export type GithubWorkflowRuns = ForgeWorkflowRuns;
 
+/** Each failed run with its web page, on the PR's host. */
+function withRunUrls(runs: GithubWorkflowRuns, pr: CiPrIdentity): GithubWorkflowRuns {
+  const origin = new URL(pr.prUrl).origin;
+  return { ...runs, failures: runs.failures.map(run => ({ ...run, url: `${origin}/${pr.repository}/actions/runs/${run.id}` })) };
+}
+
 export function parseWorkflowRuns(text: string): GithubWorkflowRuns {
   // Compact tuples keep 1000 ordinary runs below the output cap while retaining
   // independent head matching. --jq emits one JSON line per page; --slurp cannot be combined with --jq.
@@ -320,7 +326,7 @@ export class GithubCiClient implements PrWaitPort {
   async workflowRuns(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubWorkflowRuns> {
     const result = await this.query(activeWorkflowRunsArgs(pr), signal);
     if (result.code !== 0) throw commandError(result);
-    return parseWorkflowRuns(result.stdout);
+    return withRunUrls(parseWorkflowRuns(result.stdout), pr);
   }
   /** The check names the PR's base branch requires; none in a dry run. */
   async requiredContexts(pr: CiPrIdentity, signal: AbortSignal): Promise<string[]> {

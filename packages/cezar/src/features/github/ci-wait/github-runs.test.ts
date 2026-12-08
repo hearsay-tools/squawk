@@ -66,11 +66,11 @@ it('observes a complete 1000-run Actions history within the existing output cap'
 const failed = (id: number, workflow_id: number, conclusion: string | null, name = 'CI', event = 'pull_request') => ({...run(id),workflow_id,conclusion,name,event});
 it('judges a push run and a pull_request run of one workflow apart',async()=>{
  const pages=[{total_count:2,workflow_runs:[failed(10,7,'failure','CI','push'),failed(20,7,'success')]}];
- expect(await client(pages).workflowRuns(identity,signal())).toEqual({active:false,failures:[{id:10,workflow:'CI',conclusion:'failure'}]});
+ expect(await client(pages).workflowRuns(identity,signal())).toEqual({active:false,failures:[{id:10,workflow:'CI',conclusion:'failure',url:'https://github.com/org/repo/actions/runs/10'}]});
 });
-it('reports each workflow whose newest run on the head created no job or failed',async()=>{
+it('reports each workflow whose newest run on the head created no job or failed, with its run page',async()=>{
  const pages=[{total_count:4,workflow_runs:[failed(1,7,'startup_failure'),failed(2,8,'failure','Lint'),failed(3,9,'cancelled','Review signal'),failed(4,10,'success','Docs')]}];
- expect(await client(pages).workflowRuns(identity,signal())).toEqual({active:false,failures:[{id:1,workflow:'CI',conclusion:'startup_failure'},{id:2,workflow:'Lint',conclusion:'failure'}]});
+ expect(await client(pages).workflowRuns(identity,signal())).toEqual({active:false,failures:[{id:1,workflow:'CI',conclusion:'startup_failure',url:'https://github.com/org/repo/actions/runs/1'},{id:2,workflow:'Lint',conclusion:'failure',url:'https://github.com/org/repo/actions/runs/2'}]});
 });
 it('judges a workflow by its newest run on the head only',async()=>{
  // hearsay-tools/squawk#3738: CI ended startup_failure, and a later run of the same workflow passed.
