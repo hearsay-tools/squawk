@@ -945,8 +945,10 @@ describe('the Git view Not landed section', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-slot="branch-history-notice"]')).toHaveLength(1))
     const notice = document.querySelector('[data-slot="branch-history-notice"]')!
     expect(notice.textContent).toContain('2 branches')
-    expect(screen.getAllByText('PR unknown')).toHaveLength(2)
-    for (const chip of screen.getAllByText('PR unknown')) {
+    // Not landed sorts these rows under `PR status unknown`, so the notice is their only
+    // explanation there (hearsay-tools/squawk#5131); Branches keeps the row chip.
+    expect(screen.queryAllByText('PR unknown')).toHaveLength(route === '/git/branches' ? 2 : 0)
+    for (const chip of screen.queryAllByText('PR unknown')) {
       expect(chip.closest('[title]')?.getAttribute('title')).toBe(reason)
     }
     expect(screen.getByText('Kept: work is still needed')).toBeTruthy()
