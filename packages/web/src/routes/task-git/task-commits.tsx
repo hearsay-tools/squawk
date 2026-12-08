@@ -162,6 +162,7 @@ function CommitsWorkspace({
           sha={selectedSha}
           slot="task-commit-preview"
           heading="h3"
+          flushOnPhone
           diffRef={diffRef}
           revealOnArrival={named}
           loadFileText={(path) => fileTextOf(() => getRunCommitFile(run.id, selectedSha, path))}

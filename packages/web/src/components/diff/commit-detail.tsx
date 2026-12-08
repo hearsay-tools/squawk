@@ -28,6 +28,7 @@ export function CommitDetail({
   diffRef,
   loadFileText,
   revealOnArrival = false,
+  flushOnPhone = false,
   className,
 }: {
   commit: UseQueryResult<RepoCommitPayload, Error>
@@ -40,6 +41,9 @@ export function CommitDetail({
   /** The URL named this commit: reveal the first selection once too, as a new one, so a deep
    *  link below a stacked list shows its diff. */
   revealOnArrival?: boolean
+  /** The pane sits straight in the page gutter below md: it drops its frame and side insets
+   *  there, so code lines get the width the Changes tab gives them. */
+  flushOnPhone?: boolean
   className?: string
 }) {
   const desktop = useIsDesktop()
@@ -59,7 +63,11 @@ export function CommitDetail({
       aria-label="Selected commit"
       // `overflow-clip`, not `overflow-hidden`: clipping without a scroll container, so the diff's
       // sticky file headers stick to the view's scroller.
-      className={cn('min-w-0 flex-1 scroll-mt-4 overflow-clip rounded-xl border border-border bg-card', className)}
+      className={cn(
+        'min-w-0 flex-1 scroll-mt-4 overflow-clip rounded-xl border border-border bg-card',
+        flushOnPhone && 'max-md:rounded-none max-md:border-0 max-md:bg-transparent',
+        className,
+      )}
     >
       {commit.isPending ? (
         <p data-slot="commit-loading" className="px-4 py-8 text-center text-xs text-muted-foreground">Loading commit diff…</p>
@@ -73,7 +81,7 @@ export function CommitDetail({
         />
       ) : (
         <>
-          <div data-slot="commit-meta" className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border px-4 py-3">
+          <div data-slot="commit-meta" className={cn('flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border px-4 py-3', flushOnPhone && 'max-md:px-0')}>
             <div className="min-w-0 flex-1">
               <Heading className="break-words text-sm leading-snug font-semibold text-foreground">{commit.data.subject}</Heading>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -100,7 +108,7 @@ export function CommitDetail({
               subtitle="This commit carries no diff of its own — a merge commit's changes live on the commits it merged."
             />
           ) : (
-            <div className="p-4 [--diff-sticky-top:var(--run-header-h,0px)]">
+            <div data-slot="commit-diff-body" className={cn('p-4 [--diff-sticky-top:var(--run-header-h,0px)]', flushOnPhone && 'max-md:px-0')}>
               <Diff
                 // A new commit starts with its own expansions and collapses.
                 key={sha}

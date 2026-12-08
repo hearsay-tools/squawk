@@ -98,6 +98,14 @@ export function DiffViewMenu({
 
 const PREVIEW_ON_TITLE = 'Unavailable while Markdown preview is on'
 
+/** The one pressed look every diff toggle shares, so the active layout button and an active
+ *  Wrap beside it read as the same kind of state: a muted fill, accent text and an accent edge.
+ *  Outline buttons draw the edge with their border; the layout group's borderless buttons draw
+ *  it inside. */
+export const DIFF_TOGGLE_PRESSED = 'bg-muted text-accent-text'
+const PRESSED_OUTLINE = cn('border-accent-text/40', DIFF_TOGGLE_PRESSED)
+const PRESSED_INSET = cn('inset-ring inset-ring-accent-text/40', DIFF_TOGGLE_PRESSED)
+
 /** The hint beside the Markdown preview switch while it is on: it says why the layout and wrap
  *  toggles are disabled. Callers render it only while `preview` is true. */
 export function MarkdownPreviewHint() {
@@ -130,7 +138,7 @@ export function WrapToggle({ wrap, onWrapChange, className = 'rounded-lg', disab
       disabled={disabled}
       className={cn(
         className,
-        wrap ? 'border-accent-text/40 bg-muted text-accent-text' : 'text-muted-foreground hover:text-foreground',
+        wrap ? PRESSED_OUTLINE : 'text-muted-foreground hover:text-foreground',
       )}
       onClick={() => onWrapChange(!wrap)}
     >
@@ -167,7 +175,7 @@ export function MarkdownPreviewToggle({
       title={label}
       className={cn(
         'gap-1.5 rounded-lg px-0 text-xs font-medium sm:px-3',
-        preview ? 'border-accent-text/40 bg-muted text-accent-text' : 'text-muted-foreground hover:text-foreground',
+        preview ? PRESSED_OUTLINE : 'text-muted-foreground hover:text-foreground',
       )}
       onClick={() => onPreviewChange(!preview)}
     >
@@ -199,9 +207,7 @@ function ModeButton({
       onClick={() => onModeChange(value)}
       className={cn(
         'inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-xs font-medium capitalize transition-colors outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50',
-        active
-          ? 'bg-muted text-foreground'
-          : 'text-muted-foreground pointer-hover:text-foreground',
+        active ? PRESSED_INSET : 'text-muted-foreground pointer-hover:text-foreground',
       )}
     >
       {value === 'unified' ? (
