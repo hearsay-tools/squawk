@@ -1,6 +1,6 @@
 import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { makeTimerWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { WAIT_KIND, makeTimerWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -108,23 +108,26 @@ const workerRun = (index: number, extra: Partial<ApiRun>): ApiRun => ({
 // the working violet, as Live Activity paints it; only a worker whose run asks for a person is amber.
 it('colours a worker parked on a timer violet, and keeps amber for a worker that needs a person', async () => {
   setup(
-    [worker(0, STATUS.waiting), worker(1, STATUS.waiting)],
+    [worker(0, STATUS.waiting), worker(1, STATUS.waiting), worker(2, STATUS.waiting)],
     undefined,
-    [workerRun(0, { waits: [makeTimerWait()] }), workerRun(1, {})],
+    // Worker 1's turn ended on a person; worker 2 asked its parent a question, which the run
+    // list carries as a shown human wait.
+    [workerRun(0, { waits: [makeTimerWait()] }), workerRun(1, {}), workerRun(2, { waitingOn: { kind: WAIT_KIND.human, shown: true } } as Partial<ApiRun>)],
   )
-  const bar = await screen.findByRole('img', { name: 'Workers by status: 1 Needs you, 1 Waiting' })
+  const bar = await screen.findByRole('img', { name: 'Workers by status: 2 Needs you, 1 Waiting' })
   expect([...bar.children].map(segment => [segment.getAttribute('data-status'), segment.className])).toEqual([
     ['needs-you', expect.stringContaining('bg-pending-strong')],
     ['waiting', expect.stringContaining('bg-status-running')],
   ])
   const dot = (name: string) => filters().getByRole('button', { name }).querySelector('[data-slot="status-dot"]')
   expect(dot('1 Waiting')?.outerHTML).not.toMatch(/pending|amber/)
-  expect(dot('1 Needs you')?.outerHTML).toMatch(/pending|amber/)
+  expect(dot('2 Needs you')?.outerHTML).toMatch(/pending|amber/)
   const statusWord = (index: number, text: string) => within(screen.getByRole('link', { name: `Worker task ${idOf(index)}` })).getByText(text)
   expect(statusWord(0, 'Waiting').className).toContain('text-semantic-violet')
   expect(statusWord(1, 'Needs you').className).toContain('text-semantic-amber')
-  // The server status stays `waiting` on both rows; only the presentation splits.
-  expect(items().map(item => item.getAttribute('data-status'))).toEqual(['waiting', 'waiting'])
+  expect(statusWord(2, 'Needs you').className).toContain('text-semantic-amber')
+  // The server status stays `waiting` on every row; only the presentation splits.
+  expect(items().map(item => item.getAttribute('data-status'))).toEqual(['waiting', 'waiting', 'waiting'])
   fireEvent.click(filters().getByRole('button', { name: '1 Waiting' }))
   expect(items()).toHaveLength(1)
   expect(screen.getByRole('link', { name: `Worker task ${idOf(0)}` })).toBeTruthy()
