@@ -272,10 +272,15 @@ if (args.includes('--version') || args.includes('-v')) {
 `;
 }
 
-/** Write executable mock `gh` and `claude` scripts into `<work>/bin` and return their paths. */
+/**
+ * Write executable mock `gh` and `claude` scripts into `<work>/bin` and return their paths. The
+ * scripts are extensionless CommonJS, so `bin/package.json` makes `bin` a CommonJS package: an
+ * enclosing `"type": "module"` package must not decide their format (hearsay-tools/squawk#5078).
+ */
 export function writeMockBins(work) {
   const binDir = join(work, 'bin');
   mkdirSync(binDir, { recursive: true });
+  writeFileSync(join(binDir, 'package.json'), '{ "type": "commonjs" }\n', 'utf8');
   const ghPath = join(binDir, 'gh');
   const claudePath = join(binDir, 'claude');
   writeFileSync(ghPath, buildMockGhSource(), 'utf8');

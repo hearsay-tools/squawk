@@ -265,6 +265,27 @@ This also covers a file Squeal re-runs only because the change edited
 a document it reads, for example `AGENT_PROTOCOL.md` prose, which re-runs
 `packages/cezar/src/core/harness-parity.test.ts`.
 
+#### Temp directories in tasks
+
+<a id="task-temp-directories"></a>
+
+In a Squawk task, `TMPDIR` is `<checkout>/.ai/squawk/t/<task-id8>`. That directory is inside the
+checkout's gitignored `.ai/squawk/` tree, so a tool that looks upward from it can reach the
+checkout ([`HSQ_AGENT_TMPDIR`](../configuration.md)). Squawk gives `.ai/squawk/t/` an empty Git
+repository and a `package.json` with no `type` (hearsay-tools/squawk#5078). These stop three
+lookups there:
+
+- Git finds `.ai/squawk/t/` as the repository, not the checkout.
+- oxlint does not apply the checkout's `.gitignore` when it lists files.
+- Node runs an extensionless or `.js` file as CommonJS, not by the root `"type": "module"`.
+
+The boundary does not stop a search for a configuration file, which walks up to `/`: Vitest,
+`.oxlintrc.json`, `tsconfig.json` and ESLint find the checkout's files. A fixture that runs one
+of these tools in a temp directory passes its own configuration, or creates the directory under
+`/tmp`. A fixture that needs a fixed module format writes its own `package.json`, as
+`writeMockBins` in `.ai/scripts/cockpit-audit-screenshots/mock-bins.mjs` does. Squeal's remote
+runs and CI use a temp directory outside the checkout, so they do not show these failures.
+
 ### Clone comparison
 
 `node .github/scripts/check-clones.cjs --base origin/main --head HEAD` scans

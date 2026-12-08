@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { checkpointFallbackRemoval, fallbackIdentity, readFallbackRemovals, type FallbackRemoval } from './agent-tmpdir-removal.ts';
 import { workerEvidenceRunIds } from './worker-execution.ts';
 import { dataReadDirs } from '../project-paths.ts';
+import { gitSync } from '../git-command.ts';
 import type { Dirent } from 'node:fs';
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -103,6 +104,37 @@ function writeRunMarker(dir: string, runId: string): void {
     }
   } finally {
     unlinkSync(pending);
+  }
+}
+
+/** The entries `writeScratchBoundary` keeps in the scratch root. Neither is a run's directory. */
+const BOUNDARY_GIT = '.git';
+const BOUNDARY_PACKAGE = 'package.json';
+
+/** A short-root entry that may be a run's scratch directory: never a boundary entry. */
+function shortScratchName(name: string): boolean {
+  return safeRunId(name) && name !== BOUNDARY_GIT;
+}
+
+/**
+ * Give the scratch root a boundary of its own (hearsay-tools/squawk#5078). The root sits inside
+ * the user's checkout, so tools that look upward from TMPDIR found the checkout instead: Git its
+ * repository, oxlint and ripgrep its `.gitignore`, Node its root `package.json` `"type"`. An empty
+ * repository and a `package.json` with no `type` (CommonJS) stop those lookups here. Upward
+ * config-file searches (Vitest, oxlint, tsconfig, ESLint) do not stop at either. Best effort: a
+ * host without git, or a root that refuses the write, still gets its run.
+ */
+function writeScratchBoundary(root: string): void {
+  try {
+    writeFileSync(join(root, BOUNDARY_PACKAGE), '{ "private": true }\n', { encoding: 'utf8', flag: 'wx' });
+  } catch {
+    // Present already, or not writable: the run does not depend on it.
+  }
+  if (existsSync(join(root, BOUNDARY_GIT))) return;
+  try {
+    gitSync(['init', '--quiet', root], { stdio: 'ignore', timeout: 10_000 });
+  } catch {
+    // No git on this host, or the init failed: the run does not depend on it.
   }
 }
 
@@ -583,6 +615,7 @@ export function agentTmpEnv(
     if (repoLocal) {
       adoptLegacyTmpDir(dataDir, runId, dir);
       mkdirSync(dir, { recursive: true });
+      writeScratchBoundary(dirname(dir));
       writeRunMarker(dir, runId);
     } else {
       // In the shared OS root the directory carries its ownership marker, so a
@@ -727,7 +760,7 @@ function directoryNames(dir: string): string[] {
  *  `keep`, so every loop keeps all its directories. A gate that throws keeps the run too. */
 function keepRefusedScratch(dataDir: string, keep: Set<string>): void {
   const shortRoot = join(dataDir, SHORT_TMP_ROOT);
-  const markers = directoryNames(shortRoot).filter(safeRunId).map((name) => readRunMarker(join(shortRoot, name)));
+  const markers = directoryNames(shortRoot).filter(shortScratchName).map((name) => readRunMarker(join(shortRoot, name)));
   let legacy: string[] = [];
   try { legacy = legacyRunsBeside(dataDir); } catch { /* an unreadable list names no run to ask about */ }
   for (const id of new Set([...directoryNames(agentTmpRoot(dataDir)), ...markers, ...legacy])) {
@@ -798,7 +831,7 @@ export function sweepAgentTmpDirs(dataDir: string, keepRunIds: Iterable<string>,
       shortEntries = [];
     }
     for (const name of shortEntries) {
-      if (!safeRunId(name)) continue;
+      if (!shortScratchName(name)) continue;
       const owner = readRunMarker(join(shortRoot, name));
       if (owner === undefined) continue; // unreadable marker: unknown ownership is never ours to remove.
       // A marker that is a proper prefix of a kept run's id is that run's, cut short.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -144,6 +144,19 @@ test('writeMockBins produces working gh and claude stubs', (t) => {
   assert.equal(skillsReply.response.subtype, 'success');
   assert.equal(skillsReply.response.request_id, 'skills');
   assert.ok(skillsReply.response.response.skills.some((s) => s.name === 'api-contract-review' && s.source === 'project'));
+});
+
+test('writeMockBins stubs run under an ES module package root (hearsay-tools/squawk#5078)', (t) => {
+  const root = scratch(t, 'cez-audit-bins-esm-');
+  writeFileSync(join(root, 'package.json'), '{"type":"module"}\n');
+  const { ghPath, claudePath } = writeMockBins(join(root, 'work'));
+  assert.match(execFileSync(claudePath, ['--version'], { encoding: 'utf8' }), /Claude Code/);
+  const skillsReply = JSON.parse(execFileSync(claudePath, ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json'], {
+    input: `${JSON.stringify({ type: 'control_request', request_id: 'skills', request: { subtype: 'get_skills_dialog' } })}\n`,
+    encoding: 'utf8',
+  }).trim());
+  assert.equal(skillsReply.response.request_id, 'skills');
+  assert.equal(execFileSync(ghPath, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' }).trim(), MOCK_REPO);
 });
 
 test('createAuditRepos builds acme-api with branches, worktree commits, and uncommitted changes', (t) => {
