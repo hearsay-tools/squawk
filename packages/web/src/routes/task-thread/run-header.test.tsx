@@ -1134,34 +1134,45 @@ describe('linked issue and PR tabs (#692)', () => {
       </QueryClientProvider>,
     )
 
-    it('adds one tab per report after the linked PRs and issues, in the given order (newest first), labelled with the report title', () => {
+    it('keeps a lone report as one tab after the linked PRs and issues, labelled with the report title', () => {
       stubFetch()
-      renderWithReports(run('done', { prNumber: 801 }), [report(A, 'Release findings'), report(B, 'Older findings')])
-      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Report Release findings', 'Report Older findings'])
-      const newest = within(tabRow()).getByRole('link', { name: 'Report Release findings' })
-      expect(newest.getAttribute('href')).toBe(`/tasks/r1/report/${A}`)
-      expect(newest.querySelector('[data-slot="report-tab-title"]')?.getAttribute('title')).toBe('Release findings')
-      expect(newest.getAttribute('aria-current')).toBeNull()
+      renderWithReports(run('done', { prNumber: 801 }), [report(A, 'Release findings')])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Report Release findings'])
+      const only = within(tabRow()).getByRole('link', { name: 'Report Release findings' })
+      expect(only.getAttribute('href')).toBe(`/tasks/r1/report/${A}`)
+      expect(only.querySelector('[data-slot="report-tab-title"]')?.getAttribute('title')).toBe('Release findings')
+      expect(only.getAttribute('aria-current')).toBeNull()
+      expect(within(tabRow()).queryByRole('button', { name: /^Reports/ })).toBeNull()
     })
 
-    it('folds report tabs into +N with the linked items; the fixed tabs never move', async () => {
+    it('groups two or more reports under one Reports · N tab whose menu lists every full title, newest first (hearsay-tools/squawk#5137)', async () => {
       stubFetch()
-      renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, 'Newest'), report(B, 'Middle'), report(C, 'Oldest')])
-      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692', 'Report Newest'])
-      const more = within(tabRow()).getByRole('button', { name: '2 more linked items' })
-      fireEvent.pointerDown(more)
+      const long = 'Rate Limiter P99 Latency Regression Under Burst Load'
+      renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, long), report(B, 'Refresh Token Grace Window Review')])
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Issue #692'])
+      expect(within(tabRow()).queryByRole('button', { name: /more linked items/ })).toBeNull()
+      const reports = within(tabRow()).getByRole('button', { name: 'Reports, 2' })
+      expect(reports.textContent?.replace(/\s+/g, ' ').trim()).toBe('Reports · 2')
+      expect(reports.getAttribute('aria-current')).toBeNull()
+      fireEvent.pointerDown(reports)
       const menu = await screen.findByRole('menu')
-      expect(within(menu).getAllByRole('menuitem').map(item => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Report Middle', 'Report Oldest'])
-      expect(within(menu).getByRole('menuitem', { name: 'Report Oldest' }).getAttribute('href')).toBe(`/tasks/r1/report/${C}`)
+      const items = within(menu).getAllByRole('menuitem')
+      expect(items.map(item => item.textContent)).toEqual([long, 'Refresh Token Grace Window Review'])
+      expect(items.map(item => item.getAttribute('href'))).toEqual([`/tasks/r1/report/${A}`, `/tasks/r1/report/${B}`])
     })
 
-    it('marks the open report current and brings it inline from the +N menu', () => {
+    it('marks Reports · N current while any report is open, and that report current in its menu', async () => {
       stubFetch()
       renderWithReports(run('done', { prNumber: 801, issueNumber: 692 }), [report(A, 'Newest'), report(B, 'Middle'), report(C, 'Oldest')], { kind: 'report', id: C })
-      const oldest = within(tabRow()).getByRole('link', { name: 'Report Oldest' })
-      expect(oldest.getAttribute('aria-current')).toBe('page')
-      expect(within(tabRow()).queryByRole('link', { name: 'Report Newest' })).toBeNull()
+      const reports = within(tabRow()).getByRole('button', { name: 'Reports, 3, showing Oldest' })
+      expect(reports.getAttribute('aria-current')).toBe('page')
+      expect(reports.className).toContain('border-foreground')
       expect(within(tabRow()).getByRole('link', { name: 'Session' }).getAttribute('aria-current')).toBeNull()
+      expect(within(tabRow()).getByRole('link', { name: 'Pull request #801' })).toBeTruthy()
+      fireEvent.pointerDown(reports)
+      const menu = await screen.findByRole('menu')
+      expect(within(menu).getByRole('menuitem', { name: 'Oldest' }).getAttribute('aria-current')).toBe('page')
+      expect(within(menu).getByRole('menuitem', { name: 'Newest' }).getAttribute('aria-current')).toBeNull()
     })
 
     it('a task without reports shows no report tab', () => {
@@ -1207,6 +1218,13 @@ describe('linked issue and PR tabs (#692)', () => {
         view.rerender(header({ kind: 'report', id: A }, [report(A, 'Late')]))
         expect(scrolled.at(-1)).toBe(link('Report Late'))
         expect(names()).toEqual(['Session', 'Files', 'Report Late'])
+      })
+
+      it('an active report whose Reports · N tab mounts late still scrolls it into view (hearsay-tools/squawk#5137)', () => {
+        stubFetch()
+        const view = render(header({ kind: 'report', id: A }, []))
+        view.rerender(header({ kind: 'report', id: A }, [report(A, 'Late'), report(B, 'Later')]))
+        expect(scrolled.at(-1)).toBe(within(tabRow()).getByRole('button', { name: 'Reports, 2, showing Late' }))
       })
     })
   })
