@@ -15,6 +15,12 @@ describe('directionOf', () => {
     expect(directionOf(told, index).relation).toBe('Parent → worker')
   })
 
+  it('names family and peer requests Request, as Task Thread does (hearsay-tools/squawk#5108)', () => {
+    expect(directionOf(request({ relationship: 'family', senderRunId: 'w', recipientRunId: 'parent' }), index).kind).toBe('Request')
+    expect(directionOf(request({ relationship: 'family', senderRunId: 'parent', recipientRunId: 'w' }), index).kind).toBe('Request')
+    expect(directionOf(request({ relationship: 'peer', senderRunId: 'parent', recipientRunId: 'w' }), index).kind).toBe('Request')
+  })
+
   it('reads the direction from the sender when it is on the view', () => {
     expect(directionOf(request({ relationship: 'family', senderRunId: 'w', recipientRunId: 'parent' }), index).relation).toBe('Worker → parent')
     expect(directionOf(request({ relationship: 'family', senderRunId: 'parent', recipientRunId: 'w' }), index).relation).toBe('Parent → worker')

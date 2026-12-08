@@ -25,6 +25,26 @@ function renderPanel(value: ActivityProject) {
 const tabbable = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('a[href], button')).filter((el) => el.getAttribute('tabindex') !== '-1')
 
 describe('ProjectPanel', () => {
+  it('renders an unloaded project as one compact row on mobile and keeps the wrapping desktop header (hearsay-tools/squawk#5108)', () => {
+    const { container } = renderPanel(project({ projectId: 'acme-web', name: 'acme-web', loaded: false, tasks: [] }))
+    const panel = container.querySelector<HTMLElement>('[data-slot="activity-panel"][data-notice="true"]')!
+    expect(panel.textContent).toBe('acme-webNot loaded in this cockpitOpen project →')
+    // Mobile: tight padding, one row; the notice wraps inside the row, the name keeps its room and the link never wraps.
+    expect(panel.className).toContain('max-md:py-1')
+    const header = panel.querySelector('header')!
+    expect(header.className.split(' ')).toEqual(expect.arrayContaining(['flex-wrap', 'max-md:flex-nowrap']))
+    expect(panel.querySelector('[data-slot="activity-panel-detail"]')?.className).toContain('max-md:line-clamp-2')
+    expect(panel.querySelector('h2')?.className).toContain('max-md:shrink-0')
+    expect(within(panel).getByRole('link', { name: 'Open project →' }).className).toContain('max-md:whitespace-nowrap')
+    // Desktop: the panel keeps its padding.
+    expect(panel.className.split(' ')).toEqual(expect.arrayContaining(['px-4', 'pt-3.5', 'pb-4']))
+  })
+
+  it('keeps the work panel header wrapping on mobile', () => {
+    const { container } = renderPanel(project({ tasks: [run({ runId: 'a', title: 'A' })] }))
+    expect(container.querySelector('header')?.className).not.toContain('max-md:flex-nowrap')
+  })
+
   it('keeps one compact pill per card with many cards: one line each, every pill a link in tab order', () => {
     const tasks = Array.from({ length: 40 }, (_, i) => run({
       runId: `t${i}`,

@@ -128,10 +128,11 @@ export function sentPeerRequests(cardId: string, requests: readonly ActivityRequ
   return requests.filter((request) => request.relationship === 'peer' && request.senderRunId === cardId)
 }
 
-/** The rail's words for a request's direction. */
-export function directionOf(request: ActivityRequest, index: ReadonlyMap<string, RunEntry>): { kind: 'Request' | 'Question'; relation: string } {
-  if (request.relationship === 'peer') return { kind: 'Request', relation: 'Peer' }
-  return { kind: 'Question', relation: FAMILY_RELATION[familyAsker(request, index)] }
+/** The rail's words for a request's direction. Every open request is a `Request`, as Task
+ *  Thread names it; the relation line tells peer from family. */
+export function directionOf(request: ActivityRequest, index: ReadonlyMap<string, RunEntry>): { kind: 'Request'; relation: string } {
+  const relation = request.relationship === 'peer' ? 'Peer' : FAMILY_RELATION[familyAsker(request, index)]
+  return { kind: 'Request', relation }
 }
 
 const FAMILY_RELATION = { worker: 'Worker → parent', parent: 'Parent → worker', unknown: 'Family' } as const
