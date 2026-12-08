@@ -12,7 +12,7 @@ import { waitForSettledSample } from './visual-ready'
 // Real production forms and CSS with a local API double. The parent integration tests cover
 // coordinator/CI behavior; these tests pin the browser's exact requests and available actions.
 const webRoot = resolve(import.meta.dirname, '..')
-const fixtureName = `completion-${process.pid}`
+const fixtureName = 'completion-controls'
 const artifacts = resolve(webRoot, '../../.ai/qa/artifacts_e2e/completion-controls')
 let browser: AgentBrowser
 let server: ChildProcess

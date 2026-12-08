@@ -18,7 +18,7 @@ import { waitForSettledSample } from './visual-ready'
 // The real component and the real stylesheet render against a local API double; the banner needs a
 // run with an archive blocker or a pending completion action, which no mock scenario produces.
 const webRoot = resolve(import.meta.dirname, '..')
-const fixtureName = `completion-strip-${process.pid}`
+const fixtureName = 'completion-strip'
 const artifacts = resolve(webRoot, '../../.ai/qa/artifacts_e2e/completion-strip')
 let browser: AgentBrowser
 let server: ChildProcess

@@ -450,10 +450,13 @@ checkout lacks, so Squeal leaves the spec out of the shared results
 
 A spec that renders one component through Vite starts the page with
 `spawnViteFixture({ name, html, tsx })` from `vite-fixture.ts`, opens
-`viteFixturePath({ name })` and stops it with `stopViteFixture`. The files stay in a temp
-folder; nothing is written under `packages/web/`. `.github/scripts/e2e-squeal-export-patterns.test.cjs`
-keeps both patterns out, and the merge-group `squeal-export` job names any browser spec the
-export still leaves out.
+`viteFixturePath({ name })` and stops it with `stopViteFixture`. Give each
+fixture a fixed `name` per spec (never `process.pid` or another per-run
+value): a changing virtual path stops Squeal from recording results
+(hearsay-tools/squawk#5100). The files stay in a temp folder; nothing is
+written under `packages/web/`. `.github/scripts/e2e-squeal-export-patterns.test.cjs`
+keeps those patterns out, and the merge-group `squeal-export` job names any
+browser spec the export still leaves out.
 
 A cold boot deletes the previous descriptor before it starts anything. If the boot then fails,
 specs report that no env exists and point at `.ai/qa/test-env-app.log`. Before this change they

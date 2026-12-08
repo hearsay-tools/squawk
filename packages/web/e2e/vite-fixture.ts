@@ -10,7 +10,7 @@ const fixtureDirs = new WeakMap<ChildProcess, string>()
 
 /** A page the Vite fixture serves: its HTML and the `fixture.tsx` module the HTML loads. */
 export type ViteFixture = {
-  /** Unique per run, e.g. with the pid: it names the URL folder `/.e2e-fixtures/<name>/`. */
+  /** Fixed per spec (never from `process.pid` or another per-run value): it names the URL folder `/.e2e-fixtures/<name>/`, and a name that changes per run stops Squeal from recording results. */
   name: string
   html: string
   /** Imports the cockpit through `../../src/...`, as from `packages/web/.e2e-fixtures/<name>/`. */
