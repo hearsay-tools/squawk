@@ -1,5 +1,6 @@
 import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
@@ -13,6 +14,7 @@ import {
   DesktopActivityHeaderControl,
   MobileActivityHeaderControl,
   TaskHeaderActivity,
+  statusCountsWorkers,
 } from './run-activity-header'
 import { SessionHeaderContext, useSessionHeaderSlots } from './session-header'
 import { reduceThread } from './thread-state'
@@ -335,5 +337,66 @@ describe('run-activity-header (hearsay-tools/squawk#4374)', () => {
     rerender(wrap(<Harness run={doneRun} interactive={false} mobile />))
     expect(document.querySelector('[data-slot="mobile-status-room"] [data-slot="run-activity-trigger-mobile"]')).toBeNull()
     expect(document.querySelector('[data-slot="mobile-status-room"] [data-slot="run-activity-chip-mobile"]')).not.toBeNull()
+  })
+})
+
+describe('the workers fact beside the status (hearsay-tools/squawk#5107)', () => {
+  const workerA = '10000000-0000-4000-8000-00000000000a'
+  const workerB = '10000000-0000-4000-8000-00000000000b'
+  const receipt = (workerId: string) => ({ requestId: workerId, workerId, requestHash: 'b'.repeat(64) })
+  const root = (workerIds: string[]): Partial<ApiRun> => ({ delegation: { role: 'root', permissions: [], receipts: workerIds.map(receipt) } })
+  // A root parked on Squawk's completion wait for one worker: its status reads "Waiting for 1 worker".
+  const waitingOnOne: Partial<ApiRun> = {
+    ...root([workerA]),
+    status: RUN_STATUS.waiting,
+    waits: [{
+      kind: WAIT_KIND.task, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.cezar, via: WAIT_VIA.completion, registeredAt: FIXED_TIME,
+      phase: WAIT_PHASE.open, turnId: 'turn-1', mode: 'all', for: ['settled'], relation: 'supervised', ids: [workerA], revisions: [], outcomes: [],
+    }],
+  }
+  const props = (overrides: Partial<ApiRun>) => {
+    const thread = reduceThread([])
+    return { run: makeRun(overrides), thread, currentThread: thread, currentComplete: true, open: false, onOpenChange: vi.fn() }
+  }
+
+  it('names a worker count only in a status that counts workers', () => {
+    expect(statusCountsWorkers('Waiting for 1 worker')).toBe(true)
+    expect(statusCountsWorkers('Waiting for 12 workers')).toBe(true)
+    expect(statusCountsWorkers('Waiting for worker replies')).toBe(false)
+    expect(statusCountsWorkers('Waiting for parent reply')).toBe(false)
+    expect(statusCountsWorkers('Running')).toBe(false)
+  })
+
+  it('leaves the workers fact out on desktop when the status already says "Waiting for 1 worker"', () => {
+    render(wrap(<DesktopActivityHeaderControl {...props(waitingOnOne)} />))
+    const trigger = screen.getByRole('button', { name: /^Session activity: Waiting for 1 worker/ })
+    expect(trigger.querySelector('[data-slot="run-activity-status-label"]')?.textContent).toBe('Waiting for 1 worker')
+    expect(trigger.querySelector('[data-slot="activity-workers-badge"]')).toBeNull()
+    expect(trigger.textContent?.match(/1 worker/g)).toHaveLength(1)
+  })
+
+  it('leaves the workers fact out on the phone line when the status already counts the workers', () => {
+    render(wrap(<MobileActivityHeaderControl {...props(waitingOnOne)} />))
+    const trigger = screen.getByRole('button', { name: /^Session activity: Waiting for 1 worker/ })
+    expect(trigger.querySelector('[data-slot="activity-workers-badge"]')).toBeNull()
+    expect(trigger.textContent).not.toMatch(/\dw\b/)
+  })
+
+  it('keeps the workers fact when the status does not count them, spelled out on desktop', () => {
+    render(wrap(<DesktopActivityHeaderControl {...props(root([workerA, workerB]))} />))
+    const trigger = screen.getByRole('button', { name: /^Session activity: Running/ })
+    expect(trigger.querySelector('[data-slot="activity-workers-badge"]')?.textContent).toBe('2 workers')
+  })
+
+  it('writes the phone count as the branch glyph and the number, never the "1w" shorthand that reads as a week', () => {
+    render(wrap(<MobileActivityHeaderControl {...props(root([workerA]))} />))
+    const trigger = screen.getByRole('button', { name: /^Session activity: Running/ })
+    const badge = trigger.querySelector('[data-slot="activity-workers-badge"]')
+    expect(badge?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    // The visible text is the bare count; the accessible text adds the noun.
+    expect(badge?.textContent).toBe('1 worker')
+    expect(badge?.querySelector('.sr-only')?.textContent).toBe(' worker')
+    expect(trigger.textContent).not.toMatch(/\dw\b/)
+    expect(trigger.getAttribute('aria-label')).toContain('1 worker')
   })
 })

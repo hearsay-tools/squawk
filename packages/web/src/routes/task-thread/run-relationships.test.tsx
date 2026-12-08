@@ -11,6 +11,8 @@ import {
   RUN_STATUS,
 } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
 import {
+  makeHumanWait,
+  makeTimerWait,
   makeWorkerWait,
   WAIT_KIND,
   WAIT_PHASE,
@@ -18,7 +20,7 @@ import {
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
-import { WorkerActivitySection, WorkerWaitDetails, hasWorkerWaitDetails, useWorkersVerdict } from './run-relationships'
+import { WorkerActivitySection, WorkerWaitDetails, hasWorkerWaitDetails, shownWorkerStatus, useWorkersVerdict, workerStatusLabel, workerStatusTone } from './run-relationships'
 
 const parentId = '10000000-0000-4000-8000-000000000001'
 const workerId = '10000000-0000-4000-8000-000000000002'
@@ -567,4 +569,28 @@ it.each([
     const { container } = render(<WorkerWaitDetails run={run} />)
     expect(container.textContent).toBe(visible ? `Worker update queued for the parent. Deadline: ${clockOf(at)} (in 10m)` : '')
   } finally { vi.useRealTimers() }
+})
+
+// hearsay-tools/squawk#5107: a waiting worker is amber only when its own run asks for a person.
+it('splits a waiting worker by what it waits on, and leaves every other status as the server sent it', () => {
+  const asking: ApiRun = { ...child, status: RUN_STATUS.waiting }
+  const onTimer: ApiRun = { ...child, status: RUN_STATUS.waiting, waits: [makeTimerWait()] }
+  // A worker's ask goes to its parent as a shown question (`askSeq`): it waits on a person.
+  const askingParent: ApiRun = { ...child, status: RUN_STATUS.waiting, waits: [makeHumanWait({ askSeq: 7 })] }
+  // The run list carries the same question as the summary's `waitingOn`.
+  const askingParentSummary = { ...child, status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.human, shown: true as const } }
+  // A message request to the parent is a reply wait, as Live Activity draws it: violet.
+  const requestToParent: ApiRun = { ...child, status: RUN_STATUS.waiting, waits: [{
+    kind: WAIT_KIND.request, id: '10000000-0000-4000-8000-000000000003', source: WAIT_SOURCE.agent, via: WAIT_VIA['cez-worker-wait'], registeredAt: at,
+    deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 600, requestIds: [parentId], requestOutcomes: [],
+  }] }
+  expect(shownWorkerStatus('waiting', asking)).toBe('needs-you')
+  expect(shownWorkerStatus('waiting', askingParent)).toBe('needs-you')
+  expect(shownWorkerStatus('waiting', askingParentSummary)).toBe('needs-you')
+  expect(shownWorkerStatus('waiting', requestToParent)).toBe('waiting')
+  expect(shownWorkerStatus('waiting', onTimer)).toBe('waiting')
+  expect(shownWorkerStatus('waiting', undefined)).toBe('waiting')
+  expect(shownWorkerStatus('running', asking)).toBe('running')
+  expect([workerStatusLabel('needs-you'), workerStatusTone('needs-you')]).toEqual(['Needs you', 'text-semantic-amber'])
+  expect([workerStatusLabel('waiting'), workerStatusTone('waiting')]).toEqual(['Waiting', 'text-semantic-violet'])
 })

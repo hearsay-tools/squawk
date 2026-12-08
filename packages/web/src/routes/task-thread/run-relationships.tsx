@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowUpRightIcon, CircleCheckIcon, CircleDotIcon, CircleIcon, CircleSlashIcon, CircleXIcon, GitBranchIcon, Trash2Icon } from '@/components/design-icons'
 import { EyeIcon, LoaderCircleIcon } from 'lucide-react'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { workerWaitLabel, workersWaitingLabel } from '@/lib/attention'
+import { deriveAttention, rungNeedsYou, workerWaitLabel, workersWaitingLabel, type AttentionInput } from '@/lib/attention'
 import { canonicalRungLabel, rawRunStatusLabel } from '@/lib/status-semantics'
 import { completionWaitView, requestsToPeers, workerWaitView } from '@open-mercato/cezar-api-client/contract/waits'
 import { isLiveStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
@@ -137,6 +137,7 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
   const wait = completionWaitView(run) ?? workerWaitView(run)
   const dependencyLabel = wait ? workerDependencyLabel(run, wait) : undefined
   const titleOf = (id: string) => titleOfRun(id) ?? `worker ${id.slice(0, 8)}`
+  const shownStatus = useShownWorkerStatus()
   return (
     <ActivityRow
       slot="workers"
@@ -155,7 +156,8 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
           <ul className="grid max-h-64 min-w-0 gap-0.5 overflow-y-auto">
             {ids.map(id => {
               const worker = workers.get(id)
-              const status = worker ? workerStatusLabel(worker.status) : query.isSuccess ? 'Record unavailable or deleted' : 'Status unavailable'
+              const shown = worker ? shownStatus(worker) : undefined
+              const status = shown ? workerStatusLabel(shown) : query.isSuccess ? 'Record unavailable or deleted' : 'Status unavailable'
               // A supervised task opens inside Activity; a sub-worker, and a receipt the answer does
               // not list, keep their link to their own page (hearsay-tools/squawk#4713).
               const inPlace = worker !== undefined && supervisedBy(worker, run.id)
@@ -167,12 +169,12 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
                     onClick={inPlace ? onOpenTask : undefined}
                     className="group flex min-h-tap min-w-0 items-center gap-2.5 rounded-md px-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <WorkerGlyph status={worker?.status} />
+                    <WorkerGlyph status={shown} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
                       {worker?.supervisorRunId && worker.supervisorRunId !== run.id ? <span data-slot="worker-supervisor" className="block truncate text-xs text-muted-foreground">Started by {titleOf(worker.supervisorRunId)}</span> : null}
                     </span>
-                    <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(worker?.status))}>{status}</span>
+                    <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(shown))}>{status}</span>
                     {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
                   </Link>
                   {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} /> : null}
@@ -232,14 +234,36 @@ function workerMeta({
   return [linked, ...parts].join(' · ')
 }
 
+/**
+ * A worker's status as the cockpit shows it. `waiting` splits by what the worker waits on: a
+ * worker whose own run asks for a person (a question, a permission) is `needs-you`, in the amber
+ * of every Needs you; a worker parked on a timer, a check or its parent's reply stays `waiting`,
+ * in the working violet Live Activity paints it with (hearsay-tools/squawk#5107). The server's
+ * status enum is unchanged.
+ */
+export type ShownWorkerStatus = WorkerInspection['status'] | 'needs-you'
+
+/** `run` is the worker's own run, when the run list or its detail holds it. Without it, a waiting
+ *  worker stays `waiting`: amber is only for attention the record shows. */
+export function shownWorkerStatus(status: WorkerInspection['status'], run: AttentionInput | undefined): ShownWorkerStatus {
+  return status === 'waiting' && run !== undefined && rungNeedsYou(deriveAttention(run).rung) ? 'needs-you' : status
+}
+
+/** `shownWorkerStatus` over the run list, which holds the family's worker runs. */
+export function useShownWorkerStatus(): (worker: WorkerInspection) => ShownWorkerStatus {
+  const runs = useRuns()
+  return worker => shownWorkerStatus(worker.status, runs.data?.find(candidate => candidate.id === worker.workerId))
+}
+
 /** The worker row's glyph — shape first, color second, matching the canonical status model. */
-export function WorkerGlyph({ status }: { status?: WorkerInspection['status'] | undefined }) {
+export function WorkerGlyph({ status }: { status?: ShownWorkerStatus | undefined }) {
   const base = 'size-[15px] shrink-0'
   if (status === 'done') return <CircleCheckIcon aria-hidden className={cn(base, 'text-semantic-green')} />
   if (status === 'failed') return <CircleXIcon aria-hidden className={cn(base, 'text-semantic-red')} />
   if (status === 'cancelled') return <CircleSlashIcon aria-hidden className={cn(base, 'text-soft-foreground')} />
   if (status === 'review') return <EyeIcon aria-hidden className={cn(base, 'text-semantic-info')} />
-  if (status === 'waiting') return <CircleDotIcon aria-hidden className={cn(base, 'text-semantic-amber')} />
+  if (status === 'needs-you') return <CircleDotIcon aria-hidden className={cn(base, 'text-semantic-amber')} />
+  if (status === 'waiting') return <CircleDotIcon aria-hidden className={cn(base, 'text-semantic-violet')} />
   if (status === 'running') {
     return (
       <LoaderCircleIcon
@@ -252,15 +276,16 @@ export function WorkerGlyph({ status }: { status?: WorkerInspection['status'] | 
   return <CircleIcon aria-hidden className={cn(base, 'text-soft-foreground')} />
 }
 
-export function workerStatusLabel(status: WorkerInspection['status']): string {
-  return rawRunStatusLabel(status)
+export function workerStatusLabel(status: ShownWorkerStatus): string {
+  return status === 'needs-you' ? 'Needs you' : rawRunStatusLabel(status)
 }
 
-export function workerStatusTone(status?: WorkerInspection['status']): string {
+export function workerStatusTone(status?: ShownWorkerStatus): string {
   if (status === 'done') return 'text-semantic-green'
   if (status === 'failed') return 'text-semantic-red'
   if (status === 'review') return 'text-semantic-info'
-  if (status === 'waiting') return 'text-semantic-amber'
+  if (status === 'needs-you') return 'text-semantic-amber'
+  if (status === 'waiting') return 'text-semantic-violet'
   return 'text-muted-foreground'
 }
 
