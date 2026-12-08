@@ -30,15 +30,15 @@ interface PanelHeaderProps {
   detail: string
   to: string
   label: string
-  /** One row on mobile: the detail truncates instead of pushing the link to a second line. */
+  /** One row on mobile: the detail wraps inside the row instead of pushing the link to a second line. */
   compact?: boolean
 }
 
 function PanelHeader({ project, headingId, detail, to, label, compact = false }: PanelHeaderProps) {
   return (
     <header className={cn('flex flex-wrap items-center gap-x-3 gap-y-1', compact && 'max-md:flex-nowrap max-md:gap-x-2')}>
-      <h2 id={headingId} className="min-w-0 truncate text-[14px] font-semibold">{project.name}</h2>
-      <span data-slot="activity-panel-detail" className={cn('text-[12px] text-muted-foreground', compact && 'max-md:min-w-0 max-md:truncate')}>{detail}</span>
+      <h2 id={headingId} className={cn('min-w-0 truncate text-[14px] font-semibold', compact && 'max-md:max-w-[40%] max-md:shrink-0')}>{project.name}</h2>
+      <span data-slot="activity-panel-detail" className={cn('text-[12px] text-muted-foreground', compact && 'max-md:line-clamp-2 max-md:min-w-0 max-md:leading-tight')}>{detail}</span>
       <Link to={to} className={cn(HEADER_LINK, compact && 'max-md:shrink-0 max-md:whitespace-nowrap')}>{label}</Link>
     </header>
   )

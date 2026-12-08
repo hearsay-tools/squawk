@@ -29,11 +29,12 @@ describe('ProjectPanel', () => {
     const { container } = renderPanel(project({ projectId: 'acme-web', name: 'acme-web', loaded: false, tasks: [] }))
     const panel = container.querySelector<HTMLElement>('[data-slot="activity-panel"][data-notice="true"]')!
     expect(panel.textContent).toBe('acme-webNot loaded in this cockpitOpen project →')
-    // Mobile: tight padding, one row, the notice truncates and the link never wraps.
+    // Mobile: tight padding, one row; the notice wraps inside the row, the name keeps its room and the link never wraps.
     expect(panel.className).toContain('max-md:py-1')
     const header = panel.querySelector('header')!
     expect(header.className.split(' ')).toEqual(expect.arrayContaining(['flex-wrap', 'max-md:flex-nowrap']))
-    expect(panel.querySelector('[data-slot="activity-panel-detail"]')?.className).toContain('max-md:truncate')
+    expect(panel.querySelector('[data-slot="activity-panel-detail"]')?.className).toContain('max-md:line-clamp-2')
+    expect(panel.querySelector('h2')?.className).toContain('max-md:shrink-0')
     expect(within(panel).getByRole('link', { name: 'Open project →' }).className).toContain('max-md:whitespace-nowrap')
     // Desktop: the panel keeps its padding.
     expect(panel.className.split(' ')).toEqual(expect.arrayContaining(['px-4', 'pt-3.5', 'pb-4']))
