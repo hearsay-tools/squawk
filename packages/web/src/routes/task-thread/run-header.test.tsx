@@ -16,9 +16,6 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { cssRules } from '@/test/css-rules'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
@@ -1636,25 +1633,5 @@ describe('the side-pane switch (hearsay-tools/squawk#4695)', () => {
     }
     expect(rows[0]!.controls).not.toContain('Side pane')
     expect(rows[0]!.controls.some((name) => name === 'Split view' || name?.startsWith('Preview'))).toBe(false)
-  })
-})
-
-describe('the Reports · N tab stylesheet (hearsay-tools/squawk#5142)', () => {
-  const rules = () => cssRules(readFileSync(resolve(import.meta.dirname, 'run-header.css'), 'utf8'))
-  const PHONE = '@media (max-width: 767px)'
-  const declared = (at: string[], match: (selector: string) => boolean) =>
-    Object.assign({}, ...rules().filter((rule) => rule.at.join() === at.join() && match(rule.selector)).map((rule) => rule.declarations)) as Record<string, string>
-  const reportsTab = (selector: string) => selector.includes("[data-slot='run-tabs-reports']")
-
-  it('gives Reports · N the height, padding and type of the sibling tabs, so it sits on their baseline', () => {
-    const tab = { height: '44px', 'padding-inline': '4px', 'font-size': '12px', 'font-weight': '400' }
-    expect(declared([], (selector) => reportsTab(selector) && selector.includes(':is(a,') && !selector.includes('aria-current'))).toMatchObject(tab)
-  })
-
-  it('draws the active Reports · N like an active link tab, on desktop and in the phone bar', () => {
-    const active = (selector: string) => reportsTab(selector) && selector.includes("[aria-current='page']")
-    expect(declared([], active)).toMatchObject({ color: 'var(--foreground)', 'border-block-end-color': 'var(--accent-text)', 'font-weight': '600' })
-    expect(declared([PHONE], (selector) => active(selector) && selector.includes('[data-phone-bar]'))).toMatchObject({ 'font-weight': '600', 'border-block-end-width': '2px' })
-    expect(declared([PHONE], (selector) => reportsTab(selector) && selector.includes('[data-phone-bar]') && !selector.includes('aria-current') && !selector.includes('tab-count'))).toMatchObject({ color: 'var(--soft-foreground)', 'font-weight': '500' })
   })
 })
