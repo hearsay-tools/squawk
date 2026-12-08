@@ -55,13 +55,15 @@ const footer = () => document.querySelector('[data-slot="sidebar-footer"]') as H
 const allNavLinks = (root = sidebar()) => Array.from(root.querySelectorAll<HTMLAnchorElement>('nav a'))
 
 describe('AppShell', () => {
-  it('keeps optional views in an overflow menu and marks the current overflow view', async () => {
-    renderShell('/automations', { })
-    const more = within(nav()).getByRole('button', { name: 'More views: Automations' })
-    expect(more.getAttribute('data-active')).toBe('true')
-    fireEvent.keyDown(more, { key: 'Enter' })
-    expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('aria-current')).toBe('page')
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Workflows' }))
+  it('lists every available view as a labeled row and marks the current one, with no More menu (hearsay-tools/squawk#5162)', () => {
+    renderShell('/automations', { automationsAvailable: true })
+    expect(allNavLinks(nav()).map(a => a.textContent)).toEqual([
+      'Tasks', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
+    ])
+    expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav()).queryByRole('button')).toBeNull()
+    expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
+    fireEvent.click(within(nav()).getByRole('link', { name: 'Workflows' }))
     expect(screen.getByTestId('location').textContent).toBe('/workflows')
   })
 
@@ -70,18 +72,14 @@ describe('AppShell', () => {
     ['/git/commits', 'Git'],
     ['/workflows', 'Workflows'],
     ['/reports', 'Reports'],
-  ])('keeps the ellipsis on More for the overflow page %s and names it in the pill, adding no row (hearsay-tools/squawk#5137)', (entry, label) => {
+  ])('lights the %s row itself, never a detached pill', (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
-    expect(nav().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
-    const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
-    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
-    const pill = nav().querySelector('[data-slot="view-tabs-overflow-active"]')
-    expect(pill?.textContent).toBe(label)
-    // Seated inside the strip's bottom padding, never across the divider (hearsay-tools/squawk#5143).
-    expect(pill?.className).toContain('bottom-[3px]')
-    expect(pill?.className).not.toContain('translate-y')
-    expect(nav().className).toContain('pb-[24px]')
+    const current = nav().querySelectorAll('[aria-current="page"]')
+    expect(Array.from(current).map(el => el.textContent)).toEqual([label])
+    expect(current[0]?.className).toContain('bg-sidebar-row-selected')
+    expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
   })
+
 
   it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(
     'shows no single-project shortcuts strip on the global route %s (hearsay-tools/squawk#4947)',
@@ -93,60 +91,39 @@ describe('AppShell', () => {
     },
   )
 
-  it('keeps Git in More and lights the More button on a Git route', async () => {
+  it('links Git to /git and lights it on a Git route', () => {
     renderShell('/git/commits', { })
-    expect(within(nav()).queryByRole('link', { name: 'Git' })).toBeNull()
-    const more = within(nav()).getByRole('button', { name: 'More views: Git' })
-    expect(more.getAttribute('data-active')).toBe('true')
-    fireEvent.keyDown(more, { key: 'Enter' })
-    const git = await screen.findByRole('menuitem', { name: 'Git' })
+    const git = within(nav()).getByRole('link', { name: 'Git' })
     expect(git.getAttribute('aria-current')).toBe('page')
     expect(git.getAttribute('href')).toBe('/git')
   })
 
-  it('moves Workflows into More when six views would crowd the overflow button', async () => {
-    renderShell('/workflows', { })
-    expect(allNavLinks().map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'GitHub', 'Skills', 'Settings'])
-    const more = within(nav()).getByRole('button', { name: 'More views: Workflows' })
-    expect(more.getAttribute('data-active')).toBe('true')
-    fireEvent.keyDown(more, { key: 'Enter' })
-    expect((await screen.findByRole('menuitem', { name: 'Workflows' })).getAttribute('aria-current')).toBe('page')
-  })
-
-  it.each([false, true])('keeps Reports beside Workflows in More with automations=%s', async automationsAvailable => {
+  it.each([false, true])('lists Reports after Workflows with automations=%s', automationsAvailable => {
     renderShell('/reports', { automationsAvailable })
-    const more = within(nav()).getByRole('button', { name: 'More views: Reports' })
-    expect(more.getAttribute('data-active')).toBe('true')
-    expect(allNavLinks().map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'GitHub', 'Skills', 'Settings'])
-    fireEvent.keyDown(more, { key: 'Enter' })
-    await screen.findByRole('menuitem', { name: 'Reports' })
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
-      'Git', ...(automationsAvailable ? ['Automations'] : []), 'Workflows', 'Reports',
+    expect(allNavLinks(nav()).map(a => a.getAttribute('aria-label'))).toEqual([
+      'Tasks', 'Activity', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
-    expect(screen.getByRole('menuitem', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav()).getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
   })
 
-  it('drops Reports from More and clears the /reports active state when reportsAvailable is false', async () => {
+  it('drops the Reports row and clears the /reports active state when reportsAvailable is false', () => {
     renderShell('/reports', { automationsAvailable: false, reportsAvailable: false })
-    const more = within(nav()).getByRole('button', { name: 'More views' })
-    expect(more.getAttribute('data-active')).toBeNull()
+    expect(within(nav()).queryByRole('link', { name: 'Reports' })).toBeNull()
+    expect(nav().querySelector('[aria-current="page"]')).toBeNull()
     expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
-    fireEvent.keyDown(more, { key: 'Enter' })
-    await screen.findByRole('menuitem', { name: 'Workflows' })
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Git', 'Workflows'])
   })
 
-  it('keeps Reports overflow without optional views and keeps version in footer', () => {
+  it('keeps the Reports row without optional views and keeps version in footer', () => {
     renderShell('/', { automationsAvailable: false, forgeAvailable: false, version: '1.2.3' })
-    expect(within(nav()).queryByRole('button', { name: 'More views' })).not.toBeNull()
+    expect(within(nav()).getByRole('link', { name: 'Reports' })).not.toBeNull()
     expect(within(nav()).queryByRole('link', { name: 'GitHub' })).toBeNull()
     expect(footer().querySelector('[data-slot="version-chip"]')?.textContent).toBe('v1.2.3')
   })
 
-  // A schedule needs no GitHub remote (#766): the opt-in alone makes Automations an optional view.
-  it('offers overflow for Automations alone, with no forge', () => {
+  // A schedule needs no GitHub remote (#766): the opt-in alone makes Automations a view.
+  it('lists Automations alone, with no forge', () => {
     renderShell('/', { automationsAvailable: true, forgeAvailable: false })
-    expect(within(nav()).getByRole('button', { name: 'More views' })).not.toBeNull()
+    expect(within(nav()).getByRole('link', { name: 'Automations' })).not.toBeNull()
     expect(within(nav()).queryByRole('link', { name: 'GitHub' })).toBeNull()
   })
 
@@ -309,27 +286,25 @@ describe('AppShell', () => {
     expect(scrollArrivalKey('/tasks/run-1/commits/abc123', false)).toBe('/tasks/run-1/commits/abc123')
   })
 
-  it('renders primary views as named router links', () => {
-    // Reports always supplies More; Workflows shares it to keep five primary tabs.
+  it('renders every view as a named router link', () => {
     renderShell('/', { automationsAvailable: false })
-    const links = allNavLinks()
-    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'GitHub', 'Skills', 'Settings'])
-    expect(links.map(a => a.getAttribute('href'))).toEqual(['/', '/activity', '/github', '/skills', '/settings'])
+    const links = allNavLinks(nav())
+    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['/', '/activity', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
   })
 
   // R6 Step 1.1: no forge, no GitHub tab — the nav item disappears entirely (spec's
-  // degradation table), it does not render disabled, and Git promotes into the freed slot.
-  it('drops the GitHub item when the forge is unavailable and promotes Git into the freed slot', () => {
-    renderShell('/', { forgeAvailable: false })
-    const hrefs = allNavLinks().map((a) => a.getAttribute('href'))
+  // degradation table); it does not render disabled.
+  it('drops the GitHub item when the forge is unavailable', () => {
+    renderShell('/', { forgeAvailable: false, automationsAvailable: false })
+    const hrefs = allNavLinks(nav()).map((a) => a.getAttribute('href'))
     expect(hrefs).not.toContain('/github')
-    expect(hrefs).toEqual(['/', '/activity', '/skills', '/settings', '/git'])
+    expect(hrefs).toEqual(['/', '/activity', '/git', '/skills', '/workflows', '/reports', '/settings'])
   })
 
-  it('shows Automations in overflow once the capability is on', async () => {
+  it('shows the Automations row once the capability is on', () => {
     renderShell('/', { automationsAvailable: true })
-    fireEvent.keyDown(within(nav()).getByRole('button', { name: 'More views' }), { key: 'Enter' })
-    expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('href')).toBe('/automations')
+    expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/automations')
   })
 
   describe('active nav state follows the current route', () => {
@@ -347,7 +322,7 @@ describe('AppShell', () => {
         const current = within(nav()).getAllByRole('link', { current: 'page' })
         // Exactly one — two lit rows is as wrong as none.
         expect(current).toHaveLength(1)
-        // The active tab keeps its icon-only slot; its name is the accessible name.
+        // The active row's label is its accessible name.
         expect(current[0]?.getAttribute('aria-label')).toBe(active)
       })
     }
