@@ -544,9 +544,11 @@ through the transition.
 
 **Seeded screenshots.** `node .ai/scripts/cockpit-audit-screenshots/capture.mjs` builds an
 isolated cockpit, seeds fixed multi-project state (repos with commits, runs, waits,
-automations, skills, workflows and HTML reports) and captures each shot in desktop dark,
-desktop light and mobile. Select shots with `--only <pattern>`, `--group`, `--theme` and
-`--viewport`; `--help` lists them. It exits after the capture. No command starts a seeded cockpit that stays up: for any other
+automations, skills, workflows and HTML reports) and captures the fixed shot list in
+`manifest.mjs`. Each shot there has one theme and one viewport, and most are dark: a light
+or mobile capture exists only where the list names one. `--only <pattern>`, `--group`,
+`--theme` and `--viewport` select from that list and create no other variant; `--help`
+lists them. It exits after the capture. No command starts a seeded cockpit that stays up: for any other
 state, start `qa-fixture.mjs up` and build the state you need in it.
 
 ## Selectors and DOM moves
