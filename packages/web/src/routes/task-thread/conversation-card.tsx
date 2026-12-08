@@ -270,7 +270,7 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
           The link keeps its 44px touch target. Its top edge moves up into the empty lower part of
           the heading's 44px box, under the heading words, so the two boxes leave no gap between
           the lines; the preview below keeps clear of the link (hearsay-tools/squawk#5142). */}
-      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5 touch:[&_a]:mt-[-12px]">
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5 max-md:[&_a]:mt-[-12px]">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}

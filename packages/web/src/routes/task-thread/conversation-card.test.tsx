@@ -260,10 +260,10 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
     expect(slot('conversation-fold-status')!.className.split(' ')).toEqual(expect.arrayContaining(['max-md:basis-full', 'max-md:ms-0']))
   })
 
-  it('pulls the 44px counterpart link up under the heading on a touch screen, never over the preview', () => {
+  it('pulls the 44px counterpart link up under the heading on a phone, never over the preview', () => {
     show([message()])
     const names = slot('conversation-counterpart-names')!.className.split(' ')
-    expect(names).toContain('touch:[&_a]:mt-[-12px]')
+    expect(names).toContain('max-md:[&_a]:mt-[-12px]')
     expect(names.some(name => /\b(my|mb)-/.test(name))).toBe(false)
   })
 
