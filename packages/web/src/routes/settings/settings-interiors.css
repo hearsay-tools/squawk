@@ -236,9 +236,13 @@
 /* The rename note wraps onto its own line under every button, Recheck included. */
 .settings-account-management > span { order: 1; flex-basis: 100%; text-align: end; font-size: 12px; color: var(--muted-foreground); }
 .settings-account-management [data-slot=account-rename-input] { min-width: 0; max-width: 100%; }
+/* A phone (hearsay-tools/squawk#5164): a 12px panel, a 10px 12px head and 6px 8px account rows,
+   and every account action starts at the left edge, so Add account, Connect and Recheck line up. */
 @media (max-width: 767px) {
-  .settings-agent-head { padding: 12px; }
-  .settings-account-line, .settings-agent-note, .settings-agent-card > section[aria-label="CLI installation"] { margin-inline: 12px; }
+  .settings-panel:has(> [data-slot=accounts-section]) { padding: 12px; }
+  .settings-agent-head { padding: 10px 12px; }
+  .settings-account-line, .settings-agent-note, .settings-agent-card > section[aria-label="CLI installation"] { margin-inline: 12px; padding-block: 6px 8px; }
+  .settings-account-row-actions { flex-basis: 100%; justify-content: flex-start; }
   .settings-panel .settings-agent-card .settings-account-actions button:not([data-button-size]):not([data-slot=account-rename-input]) { min-height: 44px; }
 }
 

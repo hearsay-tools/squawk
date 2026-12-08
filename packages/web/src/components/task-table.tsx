@@ -133,9 +133,11 @@ const PREVIEW_BADGE: Record<RunStatePreview['kind'], { label: string; tone: stri
 export function TaskStatePreview({
   preview,
   multiline = false,
+  className,
 }: {
   preview: RunStatePreview | undefined
   multiline?: boolean
+  className?: string | undefined
 }) {
   if (!preview) return null
   const badge = PREVIEW_BADGE[preview.kind]
@@ -148,6 +150,7 @@ export function TaskStatePreview({
       className={cn(
         'mt-1 min-w-0 break-words text-xs leading-[1.35] text-muted-foreground',
         multiline ? 'line-clamp-3' : 'line-clamp-2',
+        className,
       )}
     >
       <span className={cn('mr-1.5 text-xs font-semibold', badge.tone)}>{badge.label}</span>
@@ -342,12 +345,13 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   )
 }
 
-function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = false, trailing }: {
+function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = false, trailing, className }: {
   model: TaskRowModel
   showProject: boolean
   showAutomationOnMeta: boolean
   singleLine?: boolean
   trailing?: React.ReactNode
+  className?: string | undefined
 }) {
   const { status, scheduled, queuePosition, runnerModel, tags } = model
   const scrollAccess = singleLine ? {
@@ -361,7 +365,7 @@ function RowMetaLine({ model, showProject, showAutomationOnMeta, singleLine = fa
     },
   } : undefined
   return (
-    <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap')}>
+    <div data-slot="task-meta-line" {...scrollAccess} className={cn('mt-1 flex min-w-0 items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground', singleLine ? 'flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]' : 'flex-wrap', className)}>
       <Pill
         dot={status.tone}
         shape={status.shape}
@@ -755,14 +759,15 @@ export const TaskTableCard = React.memo(function TaskTableCard({
         model={model}
         showProject={showProject}
         showAutomationOnMeta
+        className="mt-0"
         trailing={
           !model.runnerModel ? (
             <span data-slot="mobile-task-workflow" className="min-w-0 truncate">{model.workflow}</span>
           ) : null
         }
       />
-      <TaskStatePreview preview={model.statePreview} multiline />
-      <div data-slot="mobile-task-meta" className="-my-1 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
+      <TaskStatePreview preview={model.statePreview} multiline className="mt-0" />
+      <div data-slot="mobile-task-meta" className="-my-1 flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground touch:-my-2">
         <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
           {model.references.length > 0 ? <ReferenceCellContent model={model} scoped={scoped} /> : null}
           {model.references.length > 0 && (model.queuePosition !== null || model.diffStat) ? (

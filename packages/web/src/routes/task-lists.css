@@ -163,11 +163,11 @@
   [data-density="card"] [data-task-row="true"] {
     position: relative;
     overflow-wrap: anywhere;
-    padding-block: 10px 8px;
-    row-gap: 5px;
+    padding-block: 8px 6px;
+    row-gap: 3px;
   }
   [data-density="card"] [data-task-row="true"] [data-slot="pin-toggle"] {
-    margin-block: -10px -6px;
+    margin-block: -10px;
     margin-inline: auto 0;
   }
   [data-slot="mobile-task-meta"] {

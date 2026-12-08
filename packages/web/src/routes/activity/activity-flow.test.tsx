@@ -196,16 +196,26 @@ describe('Activity sections', () => {
     expect(within(slot('activity-pulse-bars')).getByRole('img').getAttribute('aria-label')).toBe('0 tool calls by all agents in the last 30 s')
   })
 
-  it('collapses an empty bar chart to its caption on a narrow screen and keeps it on a wide one', () => {
+  it('hides an empty bar row on a narrow screen and keeps the chart on a wide one', () => {
     render(<MemoryRouter><ActivityPulse flow={buildFlow([project()])} openRequests={0} inReview={1} tasksTo="/" /></MemoryRouter>)
-    const bars = within(slot('activity-pulse-bars')).getByRole('img')
-    expect(bars.classList.contains('max-md:h-0')).toBe(true)
-    expect(bars.classList.contains('h-9')).toBe(true)
+    expect(slot('activity-pulse-bars').classList.contains('max-md:hidden')).toBe(true)
+    expect(within(slot('activity-pulse-bars')).getByRole('img').classList.contains('h-9')).toBe(true)
   })
 
-  it('keeps the bar chart on a narrow screen while agents call tools', () => {
+  it('keeps the bar row on a narrow screen while agents call tools', () => {
     renderView()
-    expect(within(slot('activity-pulse-bars')).getByRole('img').classList.contains('max-md:h-0')).toBe(false)
+    expect(slot('activity-pulse-bars').classList.contains('max-md:hidden')).toBe(false)
+  })
+
+  // Rule: hearsay-tools/squawk#5164 — on a phone a decision card puts its title under one state line,
+  // drops the runner line and tightens its padding; md and up keep the wide card.
+  it('compacts a decision card on a phone and keeps the wide card from md up', () => {
+    renderView()
+    const card = slot('activity-decision')
+    expect(card.className).toMatch(/(^| )py-2( |$)/)
+    expect(card.className).toContain('md:py-3')
+    expect(card.querySelector('h3')?.className).toContain('max-md:order-last')
+    expect(card.querySelector('[data-slot="activity-decision-meta"]')?.className).toContain('max-md:hidden')
   })
 
   it('separates the bar row from the counts with a top border, not a column divider, below md', () => {
