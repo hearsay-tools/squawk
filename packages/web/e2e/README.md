@@ -666,7 +666,8 @@ reproducing anything. Read the delay from a file instead. The same patch works f
 shared env and for fixture servers, and the spec stays unchanged.
 
 The tab fixture's control listener (`createTabFixture(...).control`, served by
-`packages/web/scripts/tab-fixture-server.mjs`) refuses a request body over 16,384 characters.
+`packages/web/scripts/tab-fixture-server.mjs`) refuses a request body longer than 16,384 UTF-16 code units (JavaScript string `length`;
+a character outside the Basic Multilingual Plane, such as an emoji, counts as two).
 It answers `413` with an empty body, so the caller sees only `Unexpected end of JSON input`.
 Send large updates in batches, as `finishRuns` in `task-list-virtualization.e2e.ts` does.
 
