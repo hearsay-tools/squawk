@@ -23,6 +23,7 @@ import {
   CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, supervisedBy, useRelatedRunTitle,
   useShownWorkerStatus, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
 } from './run-relationships'
+import { waitRows } from './run-waits'
 
 type WorkerStatus = WorkerInspection['status']
 
@@ -63,7 +64,7 @@ function bulkCleanable(entry: RosterEntry): entry is RosterEntry & { worker: Wor
 /**
  * The **Workers** section of the Activity tab: the family as a roster. Status pills filter the list,
  * and a proportion bar under them shows the statuses at a glance; a rule sets both apart from the
- * wait note above, so the bar does not read as the deadline's progress; workers in progress come before
+ * wait note above (only when the Overview's status card does not list that wait), so the bar does not read as the deadline's progress; workers in progress come before
  * finished ones, which fold after `FINISHED_FOLD`. The page scrolls the list (ADR 0034).
  *
  * The header popover keeps `WorkerActivitySection`; both read the same relationships answer.
@@ -85,7 +86,10 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
   const finished = shown.filter(entry => entry.worker === undefined || FINISHED.has(entry.worker.status))
   const inProgress = shown.filter(entry => !finished.includes(entry))
   const visibleFinished = showAll ? finished : finished.slice(0, FINISHED_FOLD)
-  const wait = completionWaitView(run) ?? workerWaitView(run)
+  // The Overview's status card lists an open worker wait with its deadline already, so the roster
+  // does not say it again (hearsay-tools/squawk#5130).
+  const heroListsWorkerWait = waitRows(run)?.open.some(row => row.slot === 'worker-wait-status') === true
+  const wait = heroListsWorkerWait ? undefined : completionWaitView(run) ?? workerWaitView(run)
   const capacity = query.data?.capacity
   return (
     <ActivityRow

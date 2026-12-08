@@ -1,5 +1,5 @@
 import { AnchorIcon, BrainIcon, FileTextIcon, FolderInputIcon, GlobeIcon, LoaderCircleIcon, MessageSquareIcon, SquarePenIcon, SquareTerminalIcon } from 'lucide-react'
-import { BotIcon, CopyIcon, ListTodoIcon, PaperclipIcon, SearchIcon, Trash2Icon, WrenchIcon } from '@/components/design-icons'
+import { BotIcon, CheckIcon, CopyIcon, ListTodoIcon, PaperclipIcon, SearchIcon, Trash2Icon, WrenchIcon } from '@/components/design-icons'
 import { memo, useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
@@ -291,7 +291,7 @@ export const UserBubble = memo(function UserBubble({
 })
 
 const REPLY_ACTION_CLASS =
-  'inline-flex h-tap min-w-tap items-center justify-center gap-1 rounded-sm px-2 text-xs font-medium text-soft-foreground hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
+  'inline-flex h-tap min-w-tap items-center justify-center gap-1 rounded-sm px-2 max-md:-my-3 text-xs font-medium text-soft-foreground hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
 
 const STREAMDOWN_CHROME = [
   '[data-streamdown="code-block-actions"]',
@@ -338,10 +338,12 @@ async function writeReplyClipboard(kind: 'html' | 'markdown', source: string, ro
 }
 
 /**
- * An assistant message item, as markdown. `breaks` keeps the agent's single newlines visible
- * (#730): replies are chat prose, and CommonMark's newline-as-space flattened them into one line.
+ * The `Copy` and `Copy markdown` header actions of an agent response, with the error line they
+ * may show. `markdownRef` marks the rendered markdown that `Copy` reads as HTML. On a phone the
+ * actions show their icons on the label's line, and the 44px targets reach into the card's
+ * padding, so they add no row (hearsay-tools/squawk#5130); the names stay for a screen reader.
  */
-export const AssistantMessage = memo(function AssistantMessage({ text, ts, messageKey }: { text: string; ts?: string | undefined; messageKey?: string | undefined }) {
+export function useReplyCopy(text: string) {
   const markdownRef = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState<'html' | 'markdown' | null>(null)
   const [copyError, setCopyError] = useState<string | null>(null)
@@ -363,35 +365,41 @@ export const AssistantMessage = memo(function AssistantMessage({ text, ts, messa
     }
   }
 
+  const actions = (
+    <span data-slot="bubble-actions" className="flex items-center gap-0.5">
+      <button
+        type="button"
+        aria-label="Copy reply"
+        onClick={() => void copy('html')}
+        className={REPLY_ACTION_CLASS}
+      >
+        {copied === 'html' ? <CheckIcon className="size-3.5" aria-hidden="true" /> : <CopyIcon className="size-3.5" aria-hidden="true" />}
+        <span aria-live="polite" className="max-md:sr-only">{copied === 'html' ? 'Copied' : 'Copy'}</span>
+      </button>
+      <button
+        type="button"
+        aria-label="Copy reply as markdown"
+        onClick={() => void copy('markdown')}
+        className={REPLY_ACTION_CLASS}
+      >
+        {copied === 'markdown' ? <CheckIcon className="size-3.5" aria-hidden="true" /> : <FileTextIcon className="size-3.5" aria-hidden="true" />}
+        <span aria-live="polite" className="max-md:sr-only">{copied === 'markdown' ? 'Copied' : 'Copy markdown'}</span>
+      </button>
+    </span>
+  )
+  const error = copyError ? <p role="alert" className="mb-1 text-xs text-danger">{copyError}</p> : null
+  return { markdownRef, actions, error }
+}
+
+/**
+ * An assistant message item, as markdown. `breaks` keeps the agent's single newlines visible
+ * (#730): replies are chat prose, and CommonMark's newline-as-space flattened them into one line.
+ */
+export const AssistantMessage = memo(function AssistantMessage({ text, ts, messageKey }: { text: string; ts?: string | undefined; messageKey?: string | undefined }) {
+  const { markdownRef, actions, error } = useReplyCopy(text)
   return (
-    <ConversationMessage
-      role="agent"
-      ts={ts}
-      data-slot="assistant-message"
-      headerActions={(
-        <span data-slot="bubble-actions" className="flex items-center gap-0.5">
-          <button
-            type="button"
-            aria-label="Copy reply"
-            onClick={() => void copy('html')}
-            className={REPLY_ACTION_CLASS}
-          >
-            <CopyIcon className="size-3.5" aria-hidden="true" />
-            <span aria-live="polite">{copied === 'html' ? 'Copied' : 'Copy'}</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Copy reply as markdown"
-            onClick={() => void copy('markdown')}
-            className={REPLY_ACTION_CLASS}
-          >
-            <FileTextIcon className="size-3.5" aria-hidden="true" />
-            <span aria-live="polite">{copied === 'markdown' ? 'Copied' : 'Copy markdown'}</span>
-          </button>
-        </span>
-      )}
-    >
-      {copyError ? <p role="alert" className="mb-1 text-xs text-danger">{copyError}</p> : null}
+    <ConversationMessage role="agent" ts={ts} data-slot="assistant-message" headerActions={actions}>
+      {error}
       <div ref={markdownRef}>
         <Markdown breaks>{text}</Markdown>
       </div>

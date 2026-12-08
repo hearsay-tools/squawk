@@ -1,6 +1,6 @@
 import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { WAIT_KIND, makeTimerWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { WAIT_KIND, makeTimerWait, makeWorkerWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { useState } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -50,6 +50,7 @@ function setup(
   initial: WorkerInspection[],
   destroyResponse: (workerId: string) => Response | Promise<Response> = workerId => json({ workerId, state: 'complete', remaining: [] }),
   summaries: ApiRun[] = [],
+  runOver: Partial<ApiRun> = {},
 ) {
   const destroyed: string[] = []
   // The family the next relationships answer lists; a test changes it to move a worker on.
@@ -70,7 +71,7 @@ function setup(
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId="sample">
         <MemoryRouter initialEntries={[`/p/sample/tasks/${parentId}/overview`]}>
-          <Roster run={rootOf(initial)} />
+          <Roster run={{ ...rootOf(initial), ...runOver }} />
         </MemoryRouter>
       </ProjectScopeProvider>
     </QueryClientProvider>,
@@ -83,6 +84,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const items = () => [...document.querySelectorAll('[data-slot="worker-item"]')]
 const groupLabels = () => [...document.querySelectorAll('[data-slot="worker-group"] h4')].map(head => head.textContent)
 const filters = () => within(screen.getByRole('group', { name: 'Filter workers by status' }))
+
+it('leaves the worker wait to the Overview status card that lists it, instead of saying it twice (hearsay-tools/squawk#5130)', async () => {
+  const waiting = worker(0, STATUS.running)
+  setup([waiting], undefined, [], { status: RUN_STATUS.waiting, waits: [makeWorkerWait({ ids: [waiting.workerId] })] })
+  await waitFor(() => expect(items()).toHaveLength(1))
+  const group = screen.getByRole('group', { name: 'Task relationships' })
+  expect(group.textContent).not.toContain('Deadline:')
+  expect(group.textContent).not.toContain('Waiting for')
+})
 
 it('shows the family as a proportion bar, with workers in progress before finished ones', async () => {
   // The receipts list newest first, so the done worker would lead; the groups put what still moves on top.

@@ -61,11 +61,14 @@ function useFooterBlockSize(viewRef: RefObject<HTMLElement | null>) {
 export function QuestionViewLayout({
   runId,
   context,
+  contextTs,
   card,
   cardRef,
 }: {
   runId: string
   context: string | undefined
+  /** When the question, and so its context, was sent. */
+  contextTs?: string | undefined
   card: ReactNode
   cardRef?: RefObject<HTMLDivElement | null> | undefined
 }) {
@@ -80,7 +83,7 @@ export function QuestionViewLayout({
         >
           <div className={MEASURE}>
             <TaskFileScope runId={runId}>
-              <AskContext text={context} />
+              <AskContext text={context} ts={contextTs} />
             </TaskFileScope>
           </div>
         </div>
@@ -153,6 +156,7 @@ export function QuestionView({ run, ask, card, ...cardProps }: QuestionViewProps
     <QuestionViewLayout
       runId={run.id}
       context={ask.context}
+      contextTs={ask.ts}
       cardRef={cardRef}
       card={card ?? <QuestionViewCard run={run} ask={ask} cardRef={cardRef} {...cardProps} />}
     />

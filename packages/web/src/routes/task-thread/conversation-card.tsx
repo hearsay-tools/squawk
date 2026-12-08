@@ -16,6 +16,7 @@ import {
   conversationStatusView,
   counterpartTitle,
   isPeerMessage,
+  type ConversationStatusView,
   type RecipientBackendMap,
   type TaskTitleMap,
 } from './conversation-presentation'
@@ -34,8 +35,10 @@ import { useThreadCardCache } from './thread-open-cards'
  * short row.
  * - Folded, the first line says the kind and direction, the other task and the send time. The
  *   second line holds the first line of the text and a status only when it is news, at every
- *   width, so the text keeps room beside a long task name (hearsay-tools/squawk#5106). A message
- *   that was not delivered keeps a third line with the reason.
+ *   width, so the text keeps room beside a long task name (hearsay-tools/squawk#5106). The status
+ *   and its cue (`Re: 12:38`, `due 14:56`) stay one group. On a phone the other task's name takes
+ *   a line of its own (hearsay-tools/squawk#5130). A message that was not delivered keeps a line
+ *   with the reason.
  * - Unfolded (`conversation-card-body.tsx`), it adds the full text, the history line, the link to
  *   its request or reply, and the technical details.
  * - The colour says who: one accent per direction for the family, one for a peer, as a 3px rail
@@ -159,7 +162,7 @@ function foldCue(
 ): { text: string; label: string } | undefined {
   if (message.messageKind === 'reply') {
     const asked = clockLabel(answersRequestSentAt)
-    return asked === undefined ? undefined : { text: `↳ ${asked}`, label: `answers the request from ${asked}` }
+    return asked === undefined ? undefined : { text: `Re: ${asked}`, label: `answers the request from ${asked}` }
   }
   if (message.outcome?.status !== 'pending') return undefined
   const due = clockLabel(message.deadline)
@@ -169,9 +172,24 @@ function foldCue(
 function FoldCue({ cue }: { cue: { text: string; label: string } | undefined }) {
   if (!cue) return null
   return (
-    <span data-slot="conversation-fold-cue" title={cue.label} className="order-last shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+    <span data-slot="conversation-fold-cue" title={cue.label} className="tabular-nums">
       <span aria-hidden>{cue.text}</span>
       <span className="sr-only">{cue.label}</span>
+    </span>
+  )
+}
+
+/**
+ * The folded row's status and cue, as one group that never wraps: `○ Pending · due 14:56`. The
+ * group shrinks the first line of the text, so the cue never falls to a line of its own.
+ */
+function FoldStatus({ status, cue }: { status: ConversationStatusView | undefined; cue: { text: string; label: string } | undefined }) {
+  if (!status && !cue) return null
+  return (
+    <span data-slot="conversation-fold-status" className="ms-auto flex shrink-0 items-center gap-1.5 px-1 text-xs whitespace-nowrap text-muted-foreground">
+      <ConversationStatus status={status} />
+      {status && cue ? <span aria-hidden>·</span> : null}
+      <FoldCue cue={cue} />
     </span>
   )
 }
@@ -217,30 +235,28 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
           <span data-slot="conversation-relation" className="text-soft-foreground">{words.relation}</span>
         </span>
       </DisclosureTrigger>
-      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium">
+      {/* A phone gives the other task's name a line of its own, under the heading and send time. */}
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 flex-1 shrink items-center font-medium max-md:order-1 max-md:basis-full max-md:pl-5">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}
           </Counterpart>
         ))}
       </span>
-      {/* Markdown's block root resets white-space, so every descendant is forced inline: one line on a
-          wide screen, two on a phone. */}
-      <div
-        data-slot="conversation-first-line"
-        className={cn(
-          'order-last flex min-w-0 flex-1 basis-[calc(100%-130px)] gap-1.5 pl-5 text-muted-foreground',
-          open && 'hidden',
-        )}
-      >
-        {firstLine !== '' ? (
-          <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap max-md:line-clamp-2 max-md:whitespace-normal max-md:[overflow-wrap:anywhere] max-md:[&_*]:whitespace-normal"><Markdown inline>{firstLine}</Markdown></div>
-        ) : null}
+      {/* Unfolded, the status sits on the first line, beside the send time. */}
+      {open ? <ConversationStatus status={status} className="px-1" /> : null}
+      <SentTime at={first?.createdAt ?? first?.recordedAt} className="ms-auto" />
+      {/* Folded, the second line holds the first line of the text and the status group. Markdown's
+          block root resets white-space, so every descendant is forced inline: one line on a wide
+          screen, two on a phone. */}
+      <div data-slot="conversation-second-line" className={cn('order-last flex min-w-0 basis-full items-center gap-1.5 pl-5', open && 'hidden')}>
+        <div data-slot="conversation-first-line" className="flex min-w-0 flex-1 text-muted-foreground">
+          {firstLine !== '' ? (
+            <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap max-md:line-clamp-2 max-md:whitespace-normal max-md:[overflow-wrap:anywhere] max-md:[&_*]:whitespace-normal"><Markdown inline>{firstLine}</Markdown></div>
+          ) : null}
+        </div>
+        {open ? null : <FoldStatus status={status} cue={cue} />}
       </div>
-      {/* Folded, the status sits on the second line, beside the first line of the text. */}
-      <ConversationStatus status={status} className={cn('px-1', !open && 'order-last')} />
-      {open ? null : <FoldCue cue={cue} />}
-      <SentTime at={first?.createdAt ?? first?.recordedAt} />
     </div>
   )
 }

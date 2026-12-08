@@ -112,6 +112,9 @@ export function PendingAskHeader({
           <span className={showModeSwitch ? 'sr-only' : 'text-xs font-semibold text-link-foreground'}>
             Needs your answer
           </span>
+          {/* With the heading hidden, a bare chevron would not say what it does
+              (hearsay-tools/squawk#5130). The label is in the spoken name too, for voice control. */}
+          {onFold && showModeSwitch ? <span data-slot="ask-fold-label" className="text-xs text-muted-foreground">Fold</span> : null}
           {stepped && mode === 'options' ? (
             <span
               data-slot="ask-step-indicator"

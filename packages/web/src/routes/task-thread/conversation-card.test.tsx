@@ -117,12 +117,14 @@ describe('the folded row (hearsay-tools/squawk#5093)', () => {
     const row = slot('conversation-row')!
     const firstLine = slot('conversation-first-line')!
     expect(row.className.split(' ')).toContain('flex-wrap')
-    expect(firstLine.className.split(' ')).toEqual(expect.arrayContaining(['order-last', 'basis-[calc(100%-130px)]']))
-    expect(row.querySelector('[data-slot="conversation-counterpart-names"]')?.className.split(' ')).toContain('flex-1')
+    expect(slot('conversation-second-line')?.className.split(' ')).toEqual(expect.arrayContaining(['order-last', 'basis-full']))
+    expect(firstLine.className.split(' ')).toContain('flex-1')
+    // A phone gives the other task's name the full width of a line of its own (hearsay-tools/squawk#5130).
+    expect(row.querySelector('[data-slot="conversation-counterpart-names"]')?.className.split(' ')).toEqual(expect.arrayContaining(['flex-1', 'max-md:order-1', 'max-md:basis-full']))
     expect(row.className + firstLine.className).not.toContain('@max-[560px]')
     expect(screen.getByRole('link', { name: 'Worker' }).getAttribute('title')).toBe('Worker')
     unfold()
-    expect(slot('conversation-first-line')?.className.split(' ')).toContain('hidden')
+    expect(slot('conversation-second-line')?.className.split(' ')).toContain('hidden')
   })
 
   it('shows no first line for a message without text', () => {
@@ -213,7 +215,7 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
 
   it('points a folded reply back to the time of its request, in words for a screen reader', () => {
     show([message({ id: 'event-2', messageId: 'reply-1', messageKind: 'reply', requestId: 'request-1', senderRunId: 'worker', recipientRunId: 'parent' })], 'Done.', undefined, [sentRequest])
-    expect(cue()?.querySelector('[aria-hidden]')?.textContent).toMatch(/^↳ \d\d:\d\d$/)
+    expect(cue()?.querySelector('[aria-hidden]')?.textContent).toMatch(/^Re: \d\d:\d\d$/)
     expect(cue()?.querySelector('.sr-only')?.textContent).toMatch(/^answers the request from \d\d:\d\d$/)
     unfold()
     expect(cue()).toBeNull()
@@ -229,6 +231,12 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
     show([message({ deadline: '2026-10-30T12:10:00.000Z', outcome: { status: 'pending' } })])
     expect(slot('conversation-outcome')?.textContent).toBe('Pending')
     expect(cue()?.textContent).toMatch(/^due \d\d:\d\ddeadline \d\d:\d\d$/)
+    // One group that never wraps: `○ Pending · due 14:56` (hearsay-tools/squawk#5130).
+    const group = slot('conversation-fold-status')!
+    expect(group.className.split(' ')).toEqual(expect.arrayContaining(['shrink-0', 'whitespace-nowrap']))
+    expect(group.contains(slot('conversation-outcome'))).toBe(true)
+    expect(group.contains(cue())).toBe(true)
+    expect(group.textContent).toMatch(/^Pending·due \d\d:\d\d/)
     cleanup()
     // oxlint-disable-next-line cez/test-enum-literal -- a request's reply outcome, not a run or wait status
     show([message({ outcome: { status: 'pending' } })])
