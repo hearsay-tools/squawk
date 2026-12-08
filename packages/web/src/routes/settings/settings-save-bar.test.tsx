@@ -51,10 +51,19 @@ const discardButton = () => document.querySelector<HTMLButtonElement>('[data-act
 const saveStatus = () => document.querySelector<HTMLElement>('[data-slot="settings-save-status"]')
 
 describe('Settings save bar', () => {
+  it('rules the status off from the first field in its own row, which the panel reset leaves alone', () => {
+    render(<section className="settings-panel"><SettingsDraftScope><Field name="a" initial="x" /></SettingsDraftScope></section>)
+    const row = saveStatus()!.parentElement!
+    // The panel zeroes padding and margin on direct `[data-slot]` children; the row has none.
+    expect(row.parentElement?.className).toBe('settings-panel')
+    expect(row.hasAttribute('data-slot')).toBe(false)
+    for (const token of ['border-b', 'pbe-2.5', '[.settings-panel_&]:mbe-6']) expect(row.classList).toContain(token)
+  })
+
   it('says above the fold that a pristine page with typed fields is saved, and when it is not', () => {
     render(<SettingsDraftScope><Field name="a" initial="x" /></SettingsDraftScope>)
     expect(saveStatus()?.textContent).toBe('All changes saved')
-    expect(saveStatus()?.nextElementSibling?.textContent).toContain('a')
+    expect(saveStatus()?.parentElement?.nextElementSibling?.textContent).toContain('a')
     fireEvent.change(screen.getByLabelText('a'), { target: { value: 'y' } })
     expect(saveStatus()?.dataset.state).toBe('dirty')
     expect(saveStatus()?.textContent).toBe('Unsaved changes')

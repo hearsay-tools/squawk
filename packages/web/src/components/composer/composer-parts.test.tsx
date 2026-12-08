@@ -253,3 +253,17 @@ describe('composer draft accessibility', () => {
     expect(textarea.value).toBe('')
   })
 })
+
+describe('composer skill cue', () => {
+  it('names the / shortcut once in the New task editor: the placeholder, no second hint line', () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}'))))
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Composer onSubmit={vi.fn()} placeholder="Describe a task — / for skills…" executionOptions={<span>Options</span>} />
+      </QueryClientProvider>,
+    )
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).placeholder).toContain('/ for skills')
+    expect(document.querySelector('[data-slot="composer-skill-hint"]')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Type \/ for/)
+  })
+})

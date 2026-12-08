@@ -161,9 +161,9 @@ function AgentsForm({
       configuredModel ??
       RUNNER_DEFAULT_LABEL
     return (
-      // Below `md` the row stacks: name, the full-width select, then the setup note. From `md` up the
-      // name sits in a narrow column left of the select, which fills the field's control column like
-      // the Default runner picker above it, and the note sits under the select.
+      // The row stacks at every width: name, the full-width select, then the setup note. So the select
+      // starts at the control column's left edge, under the Default runner picker above it
+      // (hearsay-tools/squawk#5159).
       <div key={runner.id} data-slot="agents-model-row" className={MODEL_ROW_CLASS}>
         <h3 className="text-sm text-foreground">{runner.displayName}</h3>
         {config.modelsLocked ? (
@@ -241,7 +241,7 @@ function AgentsForm({
         more={config.modelsLocked ? undefined : 'Runner default lets the runner decide per task.'}
         saved={config.modelsLocked ? undefined : modelCue.saved}
       >
-        <div data-slot="agents-model-rows" className="flex flex-col gap-5 md:gap-2.5">
+        <div data-slot="agents-model-rows" className="flex flex-col gap-5 md:gap-4">
           {modelRows.map(renderModel)}
           {notSetUp.length > 0 ? <RunnersNotSetUp entries={notSetUp} /> : null}
         </div>
@@ -462,9 +462,8 @@ function runnerSetupState(
   return provider !== undefined && provider.status !== 'not-installed' ? 'not-connected' : 'not-installed'
 }
 
-/** The row grid every model row shares: a narrow name column and the select in the rest. */
-const MODEL_ROW_CLASS =
-  'flex flex-col gap-2 md:grid md:grid-cols-[8rem_minmax(0,1fr)] md:items-center md:gap-x-4 md:gap-y-1'
+/** The stack every model row shares: the name, then the select at the control column's left edge. */
+const MODEL_ROW_CLASS = 'flex flex-col gap-2 md:gap-1.5'
 
 const SETUP_LINK_CLASS =
   'inline-flex items-center whitespace-nowrap font-medium text-link-foreground pointer-coarse:min-h-[44px] hover:underline focus-visible:outline-2 focus-visible:outline-ring'
@@ -482,13 +481,13 @@ function RunnerSetupNote({ runner, providerStatus }: {
   if (state === null) return null
   if (state === 'disabled') {
     return (
-      <p data-slot="agents-model-setup" data-runner={runner} className="text-xs text-muted-foreground md:col-start-2">
+      <p data-slot="agents-model-setup" data-runner={runner} className="text-xs text-muted-foreground">
         Disabled. Enable it in Provider connections below.
       </p>
     )
   }
   return (
-    <p data-slot="agents-model-setup" data-runner={runner} className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground max-md:pointer-coarse:-mt-2 md:col-start-2">
+    <p data-slot="agents-model-setup" data-runner={runner} className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground max-md:pointer-coarse:-mt-2">
       {state === 'not-installed' ? 'Not installed.' : 'Not connected.'}{' '}
       {/* One line; a 44 px target for a touch pointer at any width, compact under a mouse. */}
       <GlobalLink to={agentCardPath(runner)} data-slot="agents-model-setup-link" className={SETUP_LINK_CLASS}>
@@ -508,7 +507,7 @@ function RunnersNotSetUp({ entries }: { entries: { runner: RunnerEntry; state: R
   const [onlyOne] = needSetup
   const setupPath = needSetup.length === 1 && onlyOne ? agentCardPath(onlyOne.runner.id) : GLOBAL_AGENTS_PATH
   return (
-    <div data-slot="agents-model-unavailable" className={cn(MODEL_ROW_CLASS, 'md:items-start')}>
+    <div data-slot="agents-model-unavailable" className={MODEL_ROW_CLASS}>
       <h3 className="text-sm text-muted-foreground">Not set up</h3>
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
         <ul className="flex flex-wrap gap-x-3 gap-y-1">

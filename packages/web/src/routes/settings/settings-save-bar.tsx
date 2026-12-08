@@ -151,16 +151,25 @@ function fieldCount(n: number): string {
  * The page's persistence cue above the fold (hearsay-tools/squawk#5138): a page with typed fields
  * says whether its edits are saved before anything is typed, so "save" in a hint never points at
  * a bar that is not there yet. Pages with only instant-save controls show nothing.
+ *
+ * The status sits in its own row, ruled off from the first control (hearsay-tools/squawk#5159). The
+ * row carries no `data-slot`: the Settings panel zeroes the padding and margin of every direct
+ * `[data-slot]` child, which left the status flush against the first label.
  */
 function SettingsSaveStatus({ store }: { store: DraftStore }) {
   const { fields, dirty } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   if (fields === 0) return null
   return (
-    <p data-slot="settings-save-status" data-state={dirty > 0 ? 'dirty' : 'saved'} className="flex justify-end px-4 pbs-3 text-xs text-soft-foreground data-[state=dirty]:text-foreground md:px-6">
-      {dirty > 0 ? 'Unsaved changes' : 'All changes saved'}
-    </p>
+    <div className={SAVE_STATUS_ROW_CLASS}>
+      <p data-slot="settings-save-status" data-state={dirty > 0 ? 'dirty' : 'saved'} className="text-xs text-soft-foreground data-[state=dirty]:text-foreground">
+        {dirty > 0 ? 'Unsaved changes' : 'All changes saved'}
+      </p>
+    </div>
   )
 }
+
+/** The status row: right-aligned, a hairline under it, and the panel's own gap before the first field. */
+const SAVE_STATUS_ROW_CLASS = 'flex justify-end border-b border-border/60 pbe-2.5 [.settings-panel_&]:mbe-6'
 
 function SettingsSaveBar({ store }: { store: DraftStore }) {
   const { dirty, invalid, busy } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
