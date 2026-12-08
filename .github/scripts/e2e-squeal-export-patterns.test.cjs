@@ -118,24 +118,19 @@ function isFixedStringNode(node, constInits, seen = new Set()) {
   return false;
 }
 
-function isNameProperty(prop) {
-  if (prop.type !== 'ObjectProperty' || prop.computed) return false;
-  return (prop.key.type === 'Identifier' && prop.key.name === 'name')
-    || (prop.key.type === 'StringLiteral' && prop.key.value === 'name');
+function isNameKey(key) {
+  return (key.type === 'Identifier' && key.name === 'name')
+    || (key.type === 'StringLiteral' && key.value === 'name');
 }
 
-function hasFixedFixtureName(node, constInits, seen = new Set()) {
+function hasFixedFixtureName(node, constInits) {
   const value = unwrap(node);
-  if (!value) return false;
-  if (value.type === 'Identifier' && !seen.has(value.name) && constInits.has(value.name)) {
-    seen.add(value.name);
-    return hasFixedFixtureName(constInits.get(value.name), constInits, seen);
-  }
-  if (value.type !== 'ObjectExpression') return false;
+  if (value?.type !== 'ObjectExpression') return false;
   let nameProp = null;
   for (const prop of value.properties) {
-    if (prop.type === 'SpreadElement') nameProp = null;
-    else if (isNameProperty(prop)) nameProp = prop;
+    if (prop.type === 'SpreadElement' || prop.computed) nameProp = null;
+    else if (prop.type === 'ObjectMethod' && isNameKey(prop.key)) nameProp = null;
+    else if (prop.type === 'ObjectProperty' && isNameKey(prop.key)) nameProp = prop;
   }
   return Boolean(nameProp) && isFixedStringNode(nameProp.value, constInits);
 }
@@ -156,12 +151,14 @@ function viteFixtureNameProblems(rel, text) {
   const { constInits, callNames, namespaces } = collectBindings(ast);
   let bad = false;
   walkAst(ast, (node) => {
-    if (node.type === 'CallExpression' && isViteFixtureCall(node.callee, callNames, namespaces)) {
-      if (!hasFixedFixtureName(node.arguments[0], constInits)) bad = true;
+    if ((node.type === 'CallExpression' || node.type === 'OptionalCallExpression')
+      && isViteFixtureCall(node.callee, callNames, namespaces)
+      && !hasFixedFixtureName(node.arguments[0], constInits)) {
+      bad = true;
     }
   });
   return bad
-    ? ['passes a non-fixed Vite fixture name: use a fixed string literal (or const) per spec so Squeal records results']
+    ? ['passes a non-fixed Vite fixture name: pass { name: ... } with a fixed string literal (or const) per spec so Squeal records results']
     : [];
 }
 
@@ -185,9 +182,13 @@ test('the guard flags all three patterns and passes their replacements', () => {
   assert.equal(exportProblems('a.e2e.ts', 'spawnViteFixture({ name: `ci-${Date.now()}`, html, tsx })').length, 1);
   assert.equal(exportProblems('a.e2e.ts', "let fixtureName = 'completion-controls'\nviteFixturePath({ name: fixtureName })").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "import { spawnViteFixture as start } from './vite-fixture'\nstart({ name: `x-${process.pid}`, html, tsx })").length, 1);
+  assert.equal(exportProblems('a.e2e.ts', "const f = { name: 'fixed', html, tsx }\nf.name = String(process.pid)\nspawnViteFixture(f)").length, 1);
+  assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ name: 'fixed', get name() { return String(process.pid) }, html, tsx })").length, 1);
+  assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ name: 'fixed', [key]: String(process.pid), html, tsx })").length, 1);
+  assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ name: 'fixed', ...override })").length, 1);
   assert.equal(exportProblems('a.e2e.ts', "const fixtureName = 'completion-controls'\nspawnViteFixture({ name: fixtureName, html, tsx })\nviteFixturePath({ name: fixtureName })").length, 0);
   assert.equal(exportProblems('a.e2e.ts', "const name = `completion-strip`\nspawnViteFixture({ name, html, tsx })").length, 0);
-  assert.equal(exportProblems('a.e2e.ts', "const fixture = { name: 'run-header-ci-wait', html, tsx }\nspawnViteFixture(fixture)").length, 0);
+  assert.equal(exportProblems('a.e2e.ts', "spawnViteFixture({ ...base, name: 'run-header-ci-wait' })").length, 0);
   assert.equal(exportProblems('a.e2e.ts', 'const dataDir = projectPaths(servedRoot()).write').length, 1);
   assert.equal(exportProblems('a.e2e.ts', 'const root = servedRoot()\nconst file = readProjectPath(root, "config.json")').length, 1);
   assert.equal(exportProblems('a.e2e.ts', 'const dataDir = servedDataDir()').length, 0);
