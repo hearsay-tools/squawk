@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 
 import { counter, since } from './activity-format'
 import { feedAge, type FeedEntry, type FeedTone } from './activity-feed'
+import { ProjectBadge } from './activity-flow-parts'
 import { directionOf, recipientName, replyDueText, senderName, type RunEntry } from './activity-model'
 import { windowUsed } from './activity-lines'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
@@ -19,7 +20,7 @@ import { TONE_FILL } from './activity-tone'
 const PANEL = 'rounded-xl border border-card-edge bg-card px-3.5 py-3 shadow-card'
 const PANEL_TITLE = 'mb-2 flex gap-2 text-xs font-semibold tracking-[0.06em] text-muted-foreground uppercase'
 
-function RequestEntry({ request, index, now, motion }: { request: ActivityRequest; index: ReadonlyMap<string, RunEntry>; now: number; motion?: 'enter' | 'fold' | undefined }) {
+function RequestEntry({ request, index, now, project, motion }: { request: ActivityRequest; index: ReadonlyMap<string, RunEntry>; now: number; project?: string | undefined; motion?: 'enter' | 'fold' | undefined }) {
   const { kind, relation } = directionOf(request, index)
   const used = windowUsed(request, now)
   const tone = request.relationship === 'peer' ? 'text-message-peer-accent' : 'text-message-inbound-accent'
@@ -34,6 +35,7 @@ function RequestEntry({ request, index, now, motion }: { request: ActivityReques
         <span className="min-w-0 truncate">{senderName(index, request)}</span>
         <ArrowRightIcon aria-label="to" className="size-3 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{recipientName(index, request)}</span>
+        {project ? <ProjectBadge name={project} /> : null}
         <span data-slot="activity-request-kind" className={cn('ml-auto shrink-0 text-xs font-semibold', tone)}>{kind}</span>
       </div>
       <p className="my-1 line-clamp-3 text-[12px] text-muted-foreground">“{request.text}”</p>
@@ -79,9 +81,11 @@ interface RailProps {
   feed?: readonly FeedEntry[] | undefined
   motion?: MotionState
   columnGap?: number | undefined
+  /** The global view's project name for each request id: every row shows its project's pill. */
+  projectNames?: ReadonlyMap<string, string> | undefined
 }
 
-export function ActivityRail({ requests, closing = [], index, now, feed = [], motion = EMPTY_MOTION, columnGap }: RailProps) {
+export function ActivityRail({ requests, closing = [], index, now, feed = [], motion = EMPTY_MOTION, columnGap, projectNames }: RailProps) {
   const showRequests = requests.length > 0 || closing.length > 0
   const showFeed = feed.length > 0
   if (!showRequests && !showFeed) return null
@@ -100,8 +104,8 @@ export function ActivityRail({ requests, closing = [], index, now, feed = [], mo
         <section data-slot="activity-open-requests" className={PANEL}>
           <h2 className={PANEL_TITLE}>Open requests <b className="text-foreground">{requests.length}</b></h2>
           <ul>
-            {requests.map((request) => <RequestEntry key={request.requestId} request={request} index={index} now={now} motion={request.requestId in motion.opening ? 'enter' : undefined} />)}
-            {closing.map((request) => <RequestEntry key={request.requestId} request={request} index={index} now={now} motion="fold" />)}
+            {requests.map((request) => <RequestEntry key={request.requestId} request={request} index={index} now={now} project={projectNames?.get(request.requestId)} motion={request.requestId in motion.opening ? 'enter' : undefined} />)}
+            {closing.map((request) => <RequestEntry key={request.requestId} request={request} index={index} now={now} project={projectNames?.get(request.requestId)} motion="fold" />)}
           </ul>
         </section>
       ) : null}
