@@ -1275,7 +1275,7 @@ describe('the calmer row (#617)', () => {
     expect(rows).toMatch(/\[data-slot=status-dot\]\[data-tone=info\]\]:animate-none/)
   })
 
-  it('marks an unread row with the neutral bar and a hidden name, never a second dot', () => {
+  it('marks an unread row with a named dot after its title, never a left bar or a second status dot', () => {
     renderList({
       runs: [
         run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
@@ -1286,8 +1286,10 @@ describe('the calmer row (#617)', () => {
     const marker = (id: string) => row(id)?.querySelector('[data-slot="unread-marker"]') as HTMLElement
     for (const id of ['d', 'f']) {
       expect(marker(id).getAttribute('aria-label')).toBe('unread')
-      expect(marker(id).className).toBe('sr-only')
+      expect(marker(id).className).not.toContain('sr-only')
+      expect(marker(id).previousElementSibling?.getAttribute('data-slot')).toBe('task-row-title')
       expect(row(id)!.className).toContain(UNREAD_ROW_CLASS)
+      expect(row(id)!.getAttribute('data-active')).toBeNull()
       expect(row(id)!.querySelectorAll('[data-slot="status-dot"]')).toHaveLength(1)
     }
   })
