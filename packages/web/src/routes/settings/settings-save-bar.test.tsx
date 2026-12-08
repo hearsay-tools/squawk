@@ -48,7 +48,23 @@ const bar = () => document.querySelector('[data-slot="settings-save-bar"]')
 const saveButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-save"]')!
 const discardButton = () => document.querySelector<HTMLButtonElement>('[data-action="settings-discard"]')!
 
+const saveStatus = () => document.querySelector<HTMLElement>('[data-slot="settings-save-status"]')
+
 describe('Settings save bar', () => {
+  it('says above the fold that a pristine page with typed fields is saved, and when it is not', () => {
+    render(<SettingsDraftScope><Field name="a" initial="x" /></SettingsDraftScope>)
+    expect(saveStatus()?.textContent).toBe('All changes saved')
+    expect(saveStatus()?.nextElementSibling?.textContent).toContain('a')
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: 'y' } })
+    expect(saveStatus()?.dataset.state).toBe('dirty')
+    expect(saveStatus()?.textContent).toBe('Unsaved changes')
+  })
+
+  it('shows no persistence cue on a page without typed fields', () => {
+    render(<SettingsDraftScope><p>instant toggles only</p></SettingsDraftScope>)
+    expect(saveStatus()).toBeNull()
+  })
+
   it('stays hidden until a field holds an edit, and hides again when the edit is undone', () => {
     render(<SettingsDraftScope><Field name="a" initial="x" /></SettingsDraftScope>)
     expect(bar()).toBeNull()

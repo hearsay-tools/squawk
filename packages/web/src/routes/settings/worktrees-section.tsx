@@ -90,7 +90,8 @@ function WorktreesForm({ config }: { config: ConfigResponse }) {
     >
       <SettingsField
         title="Keep N finished worktrees"
-        hint="Older finished worktrees are removed to free disk; their branch stays, so the work is recoverable. 0 keeps all. Running and in-review tasks are never removed."
+        hint="Older finished worktrees are removed to free disk. 0 keeps all."
+        more="The branch of a removed worktree stays, so the work is recoverable. Running and in-review tasks are never removed."
       >
         <div data-reports-dirty="" className="flex items-center gap-2">
           <input

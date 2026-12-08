@@ -391,7 +391,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
   const configPuts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config')
   const EMPTY = 'No teardown commands configured. No commands will run before worktree removal.'
   const HINT =
-    'Runs in order in a task’s own worktree before Squawk removes it (Delete, Remove worktree, worker destroy, or retention reclaim), before the task’s processes stop. The first failure stops teardown and does not block removal. Squawk logs the failure, and Delete shows it in a warning toast.'
+    'Runs in a task’s own worktree before Squawk removes it.'
   const LOCAL = { localHandoff: true }
 
   it('an empty configuration says no commands run before worktree removal', async () => {
@@ -402,6 +402,12 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
     expect(screen.getByText(EMPTY)).toBeTruthy()
     expect(screen.getByText('Stop worktree services before removal')).toBeTruthy()
     expect(screen.getByText(HINT)).toBeTruthy()
+    // The long story folds under Learn more after the one-line hint (hearsay-tools/squawk#5138).
+    const more = screen.getByText(HINT).nextElementSibling as HTMLDetailsElement
+    expect(more.dataset.slot).toBe('settings-learn-more')
+    expect(more.open).toBe(false)
+    expect(more.querySelector('summary')?.textContent).toBe('Learn more')
+    expect(more.textContent).toContain('The first failure stops teardown but does not block removal.')
     expect(saveDisabled()).toBe(true)
   })
 

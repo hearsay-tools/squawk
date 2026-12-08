@@ -1,5 +1,6 @@
 import { Children, type ReactNode } from 'react'
 
+import { DisclosureSummary } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 import { SavedCue } from './save-cue'
 
@@ -33,10 +34,12 @@ export const SETTINGS_TOGGLE_BODY_CLASS = 'col-span-2 md:col-span-1 md:col-start
  * on the left, controls on the right. A `wide` field — a list, a table, a multi-line editor —
  * keeps its controls under the title at full width. Below `md` every field stacks. A `toggle`
  * (a switch) goes to the row's right edge; `children` then holds only what the switch governs.
+ * The hint is one sentence; anything longer goes in `more`, folded under `Learn more`.
  */
 export function SettingsField({
   title,
   hint,
+  more,
   saved,
   wide = false,
   reportsDirty = false,
@@ -49,6 +52,9 @@ export function SettingsField({
 }: {
   title: string
   hint: string
+  /** Secondary guidance, folded under a `Learn more` disclosure after the one-line hint, so the
+   *  row's controls stay high on the page (hearsay-tools/squawk#5138). */
+  more?: ReactNode
   /** Instant-save fields pass their `useSavedCue().saved`, shown after the hint. */
   saved?: boolean | undefined
   /** Keep the controls under the title at full width instead of in the right column. */
@@ -76,6 +82,7 @@ export function SettingsField({
         {hint}
         {saved === undefined ? null : <> <SavedCue saved={saved} /></>}
       </p>
+      {more === undefined ? null : <LearnMore>{more}</LearnMore>}
     </div>
   )
   return (
@@ -101,5 +108,15 @@ export function SettingsField({
         <div className={cn('settings-field-control flex min-w-0 flex-col gap-2', toggle !== undefined && SETTINGS_TOGGLE_BODY_CLASS)}>{children}</div>
       )}
     </section>
+  )
+}
+
+/** Secondary guidance under a one-line hint: folded by default, so a page leads with its controls. */
+export function LearnMore({ children }: { children: ReactNode }) {
+  return (
+    <details data-slot="settings-learn-more" className="mbs-1 text-[13px] text-muted-foreground">
+      <DisclosureSummary className="inline-flex text-xs font-medium hover:text-foreground">Learn more</DisclosureSummary>
+      <div className="mbs-1 ps-5.5">{children}</div>
+    </details>
   )
 }

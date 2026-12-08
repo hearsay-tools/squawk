@@ -128,10 +128,10 @@ function ProjectsPane({
         configKey="browseRoot"
         value={config.browseRoot}
         title="Default browse folder"
-        hint="Where “Open local folder…” starts. The picker cannot navigate above this folder."
+        hint="Where “Open local folder…” starts."
         placeholder="~/"
         slot="browse"
-        footer="Only affects folder browsing; GitHub checkouts use the separate checkout folder."
+        more="The picker cannot navigate above this folder. Choose an existing folder; Save checks that it is writable. Only affects folder browsing: GitHub checkouts use the checkout folder."
       />
       <WorkspaceRootField
         configKey="projectsDir"
@@ -140,7 +140,7 @@ function ProjectsPane({
         hint="Where “Clone from GitHub” puts new projects: <folder>/<project name>."
         placeholder="~/squawk/projects"
         slot="checkout"
-        footer="Only affects new checkouts; projects already registered keep their location."
+        more="The folder is created if needed; Save checks that it is writable. Only affects new checkouts: projects already registered keep their location."
         refreshProjects
       />
       <RegistryList registry={registry} workspaceMax={config.resources.maxParallel} />
@@ -156,7 +156,7 @@ function WorkspaceRootField({
   hint,
   placeholder,
   slot,
-  footer,
+  more,
   refreshProjects = false,
 }: {
   configKey: 'browseRoot' | 'projectsDir'
@@ -165,7 +165,8 @@ function WorkspaceRootField({
   hint: string
   placeholder: string
   slot: 'browse' | 'checkout'
-  footer: string
+  /** Secondary guidance, folded under `Learn more`. */
+  more: string
   refreshProjects?: boolean
 }) {
   const queryClient = useQueryClient()
@@ -204,11 +205,8 @@ function WorkspaceRootField({
   return (
     <SettingsField
       title={title}
-      hint={`${hint} ${
-        configKey === 'browseRoot'
-          ? 'Choose an existing folder. Save checks that it is writable.'
-          : 'The folder is created if needed. Save checks that it is writable.'
-      }`}
+      hint={hint}
+      more={more}
     >
       <div className="flex items-center gap-2">
         <input
@@ -235,11 +233,7 @@ function WorkspaceRootField({
         <p data-slot={`projects-${slot}-root-error`} role="alert" className="text-xs text-danger">
           {serverError} — setting unchanged
         </p>
-      ) : (
-        <p className="text-xs text-soft-foreground">
-          {footer}
-        </p>
-      )}
+      ) : null}
     </SettingsField>
   )
 }
@@ -270,7 +264,8 @@ function RegistryList({
     <SettingsField
       wide
       title="Registered projects"
-      hint="Connected repositories. Removing a project only unregisters it — no files on disk are deleted."
+      hint="Connected repositories."
+      more="Removing a project only unregisters it. No files on disk are deleted."
       // The section's primary action sits in its title bar, not after the list: below a tall
       // project detail it fell under the fold at 1440x900 (hearsay-tools/squawk#4936).
       action={<Button data-action="project-add" variant="primary" onClick={() => setAdding(true)}><PlusIcon aria-hidden="true" className="size-4" />Add project</Button>}

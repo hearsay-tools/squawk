@@ -52,6 +52,11 @@ let requests: Array<{ method: string; url: string; body?: unknown }> = []
 /** Every `…/status` GET — the listing must never carry auth, so each row asks for its own. */
 let statusReads: string[] = []
 
+/** The `…/status` answer: per account when the test names one, else one answer for all. */
+function statusAnswer(url: string, options: { status?: unknown; statusFor?: (url: string) => unknown }): unknown {
+  return options.statusFor?.(url) ?? options.status ?? { provider: 'claude', status: 'connected' }
+}
+
 function serve(
   response: Omit<AgentProfilesResponse, 'projectSelections'> & Partial<Pick<AgentProfilesResponse, 'projectSelections'>>,
   options: {
@@ -60,6 +65,8 @@ function serve(
     createStatus?: number
     createError?: string
     status?: unknown | undefined
+    /** A per-account answer, by the status URL; wins over `status`. */
+    statusFor?: (url: string) => unknown
   } = {},
 ) {
   requests = []
@@ -105,7 +112,7 @@ function serve(
       }
       if (url.includes('/agent-profiles/') && url.includes('/status') && method === 'GET') {
         statusReads.push(url)
-        return json({ status: options.status ?? { provider: 'claude', status: 'connected' } })
+        return json({ status: statusAnswer(url, options) })
       }
       if (url.startsWith('/api/v1/fs/browse') && method === 'GET') {
         return json({
@@ -605,6 +612,48 @@ describe('the global Agents section', () => {
     // Signed in but no folder: Connect would only report "already connected", so none is offered.
     expect(row.querySelector('[data-action="account-connect"]')).toBeNull()
     expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toBe('Folder not created yet. Start a task or sign in to create it, then use Recheck.')
+  })
+
+  it('sums up readiness at the top and keeps an optional runner nobody signed in to off amber', async () => {
+    serve({ editable: true, profileCapableProviders: ['claude', 'codex'], selections: {}, profiles: DEFAULTS })
+    renderAccounts()
+    const summary = await waitFor(() => {
+      const el = document.querySelector('[data-slot="agents-readiness"]')
+      expect(el?.textContent).toBe(`1 connected·${RUNNERS_RESPONSE.runners.length - 1} not set up`)
+      return el!
+    })
+    // The strip leads the page, above the cards.
+    expect(summary.compareDocumentPosition(document.querySelector('[data-slot="agent-cards"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    const dots = [...document.querySelectorAll('[data-slot="account-row"] [data-slot="status-dot"]')]
+    expect(dots.map((dot) => dot.getAttribute('data-tone'))).toEqual(['success', 'neutral'])
+  })
+
+  it('counts each uncached discovered account under its own provider', async () => {
+    // Both discovered accounts have the id `default`: the strip must key their probes by provider.
+    serve(
+      { editable: true, profileCapableProviders: ['claude', 'codex'], selections: {},
+        profiles: DEFAULTS.map(({ status: _status, ...account }) => account) },
+      { statusFor: (url) => url.includes('codex')
+        ? { provider: 'codex', status: 'disconnected' }
+        : { provider: 'claude', status: 'connected' } },
+    )
+    renderAccounts()
+    await waitFor(() => expect(document.querySelector('[data-slot="agents-readiness"]')?.textContent)
+      .toBe(`1 connected·${RUNNERS_RESPONSE.runners.length - 1} not set up`))
+  })
+
+  it('keeps amber for a connected account whose folder is missing, not for a signed-out one', async () => {
+    serve({ editable: true, profileCapableProviders: ['claude', 'codex'], selections: {}, profiles: [
+      profile({ id: 'default', isDefault: true, exists: false, looksValid: false }),
+      profile({ id: 'default', provider: 'codex', isDefault: true, exists: false, looksValid: false,
+        status: { provider: 'codex', status: 'disconnected' } }),
+    ] })
+    renderAccounts()
+    await waitFor(() => expect(document.querySelectorAll('[data-slot="account-missing"]')).toHaveLength(2))
+    const tones = [...document.querySelectorAll('[data-slot="account-missing"]')]
+      .map((label) => label.parentElement?.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'))
+    expect(tones).toEqual(['pending', 'neutral'])
   })
 
   it('shows a secondary outline Connect on an uninitialized account that is not connected', async () => {

@@ -47,6 +47,7 @@ import {
   SETTINGS_TOGGLE_GRID_CLASS,
   SETTINGS_TOGGLE_HEAD_CLASS,
   SettingsField,
+  LearnMore,
 } from './settings-field'
 import { cn } from '@/lib/utils'
 
@@ -235,8 +236,9 @@ function AgentsForm({
         hint={
           config.modelsLocked
             ? 'Models are locked to the defaults configured in the native coding-agent settings.'
-            : 'The model preselected in the composer for each runner. Runner default lets the runner decide per task.'
+            : 'The model preselected in the composer for each runner.'
         }
+        more={config.modelsLocked ? undefined : 'Runner default lets the runner decide per task.'}
         saved={config.modelsLocked ? undefined : modelCue.saved}
       >
         <div data-slot="agents-model-rows" className="flex flex-col gap-5 md:gap-2.5">
@@ -266,7 +268,8 @@ function AgentsForm({
         <h2 className="text-sm font-semibold text-foreground">Task runs</h2>
         <OptionRow
           title="Live title updates"
-          hint="Refresh a task's short title through the namer model as the run progresses. A manual rename always wins and stops updates for that task."
+          hint="Refresh a task's short title as the run progresses."
+          more="The namer model writes the title. A manual rename always wins and stops updates for that task."
           saved={liveTitleCue.saved}
           toggle={
             <label className="flex w-fit items-center gap-3">
@@ -288,7 +291,8 @@ function AgentsForm({
         />
         <OptionRow
           title="Review changes before finishing"
-          hint="When on, a task with changes pauses so you can Accept, Send back, or open a Draft PR. Autonomous tasks always skip this and finish on their own. Default: off — tasks finish without asking."
+          hint="A task with changes pauses so you can Accept, Send back, or open a Draft PR."
+          more="Autonomous tasks always skip this and finish on their own. Default: off — tasks finish without asking."
           saved={reviewGateCue.saved}
           toggle={
             <label className="flex w-fit items-center gap-3">
@@ -310,7 +314,8 @@ function AgentsForm({
         />
         <OptionRow
           title="Base branch"
-          hint="New task worktrees branch from this and draft PRs target it. Also settable from the Git view."
+          hint="New task worktrees branch from this and draft PRs target it."
+          more="You can also set it from the Git view."
           saved={baseBranchCue.saved}
         >
           {repo.data?.info ? (
@@ -428,10 +433,10 @@ function DefaultAgentField({
         </p>
       ) : null}
       {hasAccounts ? (
-        <p className="max-w-md text-[13px] text-muted-foreground">
+        <LearnMore>
           The account is personal and never committed. Tasks already started under another account can’t be resumed here — their sessions live in
           that account’s folder.
-        </p>
+        </LearnMore>
       ) : null}
     </SettingsField>
   )
@@ -524,9 +529,11 @@ function RunnersNotSetUp({ entries }: { entries: { runner: RunnerEntry; state: R
   )
 }
 
-function OptionRow({ title, hint, saved, toggle, children }: {
+function OptionRow({ title, hint, more, saved, toggle, children }: {
   title: string
   hint: string
+  /** Secondary guidance, folded under `Learn more`. */
+  more?: string
   saved: boolean
   /** The row's switch, at the row's right edge like every Settings switch. */
   toggle?: ReactNode
@@ -539,6 +546,7 @@ function OptionRow({ title, hint, saved, toggle, children }: {
         <p className="text-[13px] text-muted-foreground">
           {hint} <SavedCue saved={saved} />
         </p>
+        {more === undefined ? null : <LearnMore>{more}</LearnMore>}
       </div>
       {toggle === undefined ? (
         // A flex cell, so a fit-width select keeps its own width instead of filling the column.
