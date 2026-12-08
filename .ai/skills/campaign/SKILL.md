@@ -164,6 +164,11 @@ If a worker settles before producing the required evidence, collect its latest
 result and record the gap. Resume it for repair or assign a replacement with
 the preserved work; a partial result does not advance to landing.
 
+When two review rounds in a row each find a new case of one state or lifecycle
+mechanism, hold the next round for a state model and a class fix, as
+[Class-fix escalation](references/feature-delivery.md#class-fix-escalation)
+says, for both work types.
+
 Answer technical questions within the approved scope. Route product decisions
 to the owner. A scope change invalidates the affected plan, reviews and
 dependent dispatch conditions; pause affected items, update the plan and

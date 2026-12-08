@@ -25,8 +25,21 @@ For each slice, record:
   entry. CI judges a pull request with main's copy of the gate, so each
   exception lands in its own pull request before the slice.
 
-Put the case tables AGENTS.md requires in the approved plan. Preserve zero
-config: a default-off replacement does not preserve an existing working path.
+Put the [case tables](../../../specs/TEMPLATE.md#case-tables) that
+[CODE_REVIEW.md § Changing working behavior](../../../../CODE_REVIEW.md#changing-working-behavior)
+requires in the approved plan.
+
+A slice that adds or changes a process or proof lifecycle is **design-first**:
+for example a detached process, an orphan reprobe, a keeper or lease release,
+or crash or restart recovery. Before dispatch, its approved plan carries the
+state model that [Class-fix escalation](#class-fix-escalation) defines and
+the applicable case tables. The brief carries the state model in full, and
+its `Deliver` and `Preserve` lines name the case tables. Give the slice to
+the most capable model that discovery lists, a Claude Opus model when one is
+available, from its first dispatch.
+
+Preserve zero config: a default-off replacement does not preserve an existing
+working path.
 Use the relevant ADRs and area rules for compatibility, recovery and API shape.
 
 Done when every criterion has an evidence path, every prerequisite has a
@@ -82,7 +95,15 @@ destroy <id> and run the round again. Run worker destroy <id> before every next 
 may have one outstanding worker.
 A finding scored 5 or more: fix it, commit, and run one round on the fix only.
 Findings scored 4 or lower do not block; list them in the PR body
-(.ai/skills/auto-merge/SKILL.md § Arm it only after the review). When the
+(.ai/skills/auto-merge/SKILL.md § Arm it only after the review).
+Class-fix escalation: when two rounds in a row, of any review source, each
+find a new case of one state or lifecycle mechanism, stop patching cases.
+Before the next round, write a state model (every state, including unknown,
+absent and terminal) and one class fix, and send both to the coordinator. A
+finding that the last class fix covers but an input missed is widening, not a
+new case; after a single-case patch, there is no widening. Record each round's
+mechanism and case in your handoff. campaign/references/feature-delivery.md
+§ Class-fix escalation has the detail. When the
 spawn is refused or after two failed rounds, run the same prompt in a native
 subagent of your runner and say so in the PR body. docs/workers.md § Run a
 review round from a worker has the commands and the detail. git rev-parse
@@ -149,3 +170,35 @@ Done when every criterion and preserved guarantee is accounted for at the
 current head, required findings are resolved, and cross-issue checks have an
 assigned owner and phase exit. A deferred check may hold phase acceptance;
 it cannot stand in for a required pre-merge check.
+
+## Class-fix escalation
+
+Both workers and the coordinator apply this rule, on every review source:
+the pre-PR review round, the coordinator's review and PR review threads. The
+cleanup brief applies it too.
+
+- A **mechanism** is one state or lifecycle question, such as when a list
+  loads, who owns a reprobe, or when an ask is stale.
+- A **new case** is a finding that the last fix's rule does not cover: a
+  state, transition or owner that the fix did not name.
+- **Widening** is a finding that the last **class fix** covers, reached by an
+  input or a path that the fix missed. Fix it inside that class fix. It is not
+  a new case. After a single-case patch there is nothing to widen: every
+  further case of the mechanism is a new case.
+
+When two review rounds in a row each find a new case of the same mechanism,
+stop patching single cases. Before the next round, the worker writes a
+**state model** of the mechanism: every state, including unknown, absent and
+terminal; each transition and who or what fires it; and the behavior at
+shipped defaults. Then it makes one class fix that covers the model, commits
+it, and sends the model and the commit SHA to the coordinator. The coordinator
+checks the model against the findings before the next round starts. The count
+of rounds with a new case restarts at the class fix. The worker records each
+round's mechanism and new case in its handoff, so a replacement worker keeps
+the count.
+
+A new case after the class fix shows that the model is wrong. The worker sends
+it to the coordinator as a design question under step 4 of the
+[campaign skill](../SKILL.md#4-review-and-resolve), not as another patch.
+This rule does not change the auto-merge review-round limit for never-list
+paths.

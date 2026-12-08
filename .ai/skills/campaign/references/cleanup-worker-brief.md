@@ -90,6 +90,15 @@ Before the PR, in this order:
    A finding scored 5 or more: fix it, commit, and run one round on the fix
    only. Findings scored 4 or lower do not block; list them in the PR body
    (.ai/skills/auto-merge/SKILL.md § Arm it only after the review).
+   Class-fix escalation: when two rounds in a row, of any review source,
+   each find a new case of one state or lifecycle mechanism, stop patching
+   cases. Before the next round, write a state model (every state, including
+   unknown, absent and terminal) and one class fix, and send both to the
+   coordinator. A finding that the last class fix covers but an input missed
+   is widening, not a new case; after a single-case patch, there is no
+   widening. Record each round's mechanism and case in your handoff.
+   campaign/references/feature-delivery.md § Class-fix escalation has the
+   detail.
    When the spawn is refused (workers off for the task, the limit, a runner
    that is not available) or after two failed rounds: run the same prompt in a
    native subagent of your runner, and say in the PR body that the round ran
