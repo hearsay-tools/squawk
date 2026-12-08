@@ -12,6 +12,8 @@ import {
 } from '@open-mercato/cezar-contract/cards';
 import { cardKindsSealed, hasCardKind, type CardExecutionResult } from '../../core/card-kind-registry.ts';
 import {
+  isAskLinkedQuestionCard,
+  questionCardAskSeq,
   questionCardInputSchema,
   questionCardSubmitSchema,
   resolveQuestionCardOutcome,
@@ -31,9 +33,7 @@ import {
 } from './card-barrier.ts';
 import {
   hasNonAskBlockingOpenCard,
-  isAskLinkedQuestionCard,
   noSessionContinueRefusal,
-  questionCardAskSeq,
   stripSubmitScratch,
 } from './card-helpers.ts';
 export { hasNonAskBlockingOpenCard, isAskLinkedQuestionCard, questionCardAskSeq };

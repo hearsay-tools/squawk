@@ -8,6 +8,7 @@ import {
   CARD_OUTCOME_SUMMARY_MAX,
   type CardField,
   type CardUiDescriptor,
+  type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import {
   CardSubmitRefusalError,
@@ -45,6 +46,18 @@ export const questionCardSubmitSchema = z.record(
   questionAnswerValueSchema,
 );
 export type QuestionCardSubmit = z.infer<typeof questionCardSubmitSchema>;
+
+/** Return the positive `askSeq` stored on an ask-linked `question` card, if any. */
+export function questionCardAskSeq(card: Pick<SupervisorCard, 'kind' | 'payload'>): number | undefined {
+  if (card.kind !== 'question') return undefined;
+  const raw = card.payload?.askSeq;
+  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
+}
+
+/** True when `card` is a `question` card linked to a structured `ask.requested` sequence. */
+export function isAskLinkedQuestionCard(card: Pick<SupervisorCard, 'kind' | 'payload'>): boolean {
+  return questionCardAskSeq(card) !== undefined;
+}
 
 /** Collision-free positional form field identifier for one question in a `question` card. */
 export function questionFieldId(index: number): string {

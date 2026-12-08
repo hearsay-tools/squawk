@@ -5,6 +5,7 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { uuidFrom } from '../../core/uuid-from.ts';
+import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting } from '../../runs/task-rights.ts';
 import { atContinue } from './launch-read-resolver.ts';
@@ -131,16 +132,6 @@ export function permanentUnavailableContinueRefusal(error: string | undefined, r
     return true;
   }
   return Boolean(error && /not found|record is invalid|being destroyed|history deletion is pending/i.test(error));
-}
-
-export function questionCardAskSeq(card: Pick<SupervisorCard, 'kind' | 'payload'>): number | undefined {
-  if (card.kind !== 'question') return undefined;
-  const raw = card.payload?.askSeq;
-  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
-}
-
-export function isAskLinkedQuestionCard(card: Pick<SupervisorCard, 'kind' | 'payload'>): boolean {
-  return questionCardAskSeq(card) !== undefined;
 }
 
 export function hasNonAskBlockingOpenCard(run: Pick<RunRecord, 'cards'> | undefined): boolean {

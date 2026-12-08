@@ -14,7 +14,7 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
-import { isAskLinkedQuestionCard, questionCardAskSeq } from './card-helpers.ts';
+import { isAskLinkedQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 
 export { formatCardBarrierResultText };
 

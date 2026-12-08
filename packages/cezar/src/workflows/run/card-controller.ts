@@ -32,6 +32,7 @@ import {
   type CardSubmitOptions,
   type CardTaskServices,
 } from '../../core/card-kind-registry.ts';
+import { questionCardAskSeq } from '../../core/question-card.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -68,7 +69,6 @@ import {
   cardOutcomeNoticeId,
   deliveryIntentFor,
   isPlainRecord,
-  questionCardAskSeq,
   stripDeliveryPending,
   stripSubmitScratch,
   supervisorCardNoticeId,
