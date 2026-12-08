@@ -1,4 +1,4 @@
-import type { AgentInput, TaskWaitEntry, TaskWaitOutcome } from '@open-mercato/cezar-contract';
+import type { TaskWaitEntry, TaskWaitOutcome } from '@open-mercato/cezar-contract';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { workerOutcome } from '../../runs/delegation-state.ts';
 import type { RunLookup, WorkerResults } from '../../runs/ports.ts';
@@ -28,6 +28,15 @@ export interface TaskWaitReconcileContext {
   store: TaskWaitReconcileStore;
   isActive: (runId: string) => boolean;
   now: string;
+  /** True when the active session already owns delivery of `inputId` (e.g. Turn 1 `openingWake` or in-flight `agentInputFlight`). */
+  isInputOwned?: ((inputId: string) => boolean) | undefined;
+}
+
+export interface PeerMessageMatchOptions {
+  /** True when the active session already owns delivery of `inputId`. */
+  isInputOwned?: ((inputId: string) => boolean) | undefined;
+  /** Peer message IDs already present (and ineligible) when a live hold started; any newer peer message matches even if steered mid-turn. */
+  knownPeerMessageIds?: ReadonlySet<string> | undefined;
 }
 
 export interface TaskWaitReconcileResult {
@@ -43,12 +52,35 @@ export function taskRevisionOf(run: RunRecord | undefined): number {
   return run.executionRevision ?? 0;
 }
 
-function peerMessageFrom(waiter: RunRecord, senderId: string): AgentInput | undefined {
-  return waiter.agentInputs?.find((input) =>
-    !input.deliveredAt
-    && !hasLiveInboxClaim(input)
-    && input.conversation?.relationship === 'peer'
-    && input.conversation.senderRunId === senderId);
+/**
+ * Single rule deciding which peer message from `senderId` satisfies a peer wait's `message` condition.
+ * Excludes messages already delivered, consumed, claimed via inbox, or owned by the waiter's active
+ * delivery (`openingWake`, `agentInputFlight`, `openingAgentInputId`, `continuationMessage.agentInputId`).
+ * During an active `holdTaskWait`, a brand-new peer message accepted after hold start (not in
+ * `knownPeerMessageIds`) still matches even if mid-turn steering already claimed it into delivery.
+ */
+export function matchingPeerMessageId(
+  waiter: RunRecord | undefined,
+  senderId: string,
+  nowMs: number,
+  options?: PeerMessageMatchOptions,
+): string | undefined {
+  return waiter?.agentInputs?.find((input) => {
+    if (
+      input.source !== 'agent'
+      || input.conversation?.relationship !== 'peer'
+      || input.conversation.senderRunId !== senderId
+    ) {
+      return false;
+    }
+    if (options?.knownPeerMessageIds !== undefined && !options.knownPeerMessageIds.has(input.id)) {
+      return true;
+    }
+    return !input.deliveredAt
+      && !input.consumedAt
+      && !hasLiveInboxClaim(input, nowMs)
+      && !options?.isInputOwned?.(input.id);
+  })?.id;
 }
 
 /** True when `waiter` is currently executing a turn and every supervised target is destroyed. */
@@ -176,8 +208,10 @@ function evaluateTargets(
     const unreadable = ctx.store.isUnreadable(taskId)
       || (target === undefined && entry.relation === 'supervised' && !retained && hasCompletedDeletionReceipt(waiter, taskId, ctx.store));
     const executionEnded = target ? isTaskExecutionEnded(target, ctx.store, ctx.isActive) : false;
-    const peerMessage = entry.relation === 'peer' && entry.for.includes('message') ? peerMessageFrom(waiter, taskId) : undefined;
-    const match = matchTaskWait({ run: target, unreadable, executionEnded, peerMessageId: peerMessage?.id }, entry.for);
+    const peerMessageId = entry.relation === 'peer' && entry.for.includes('message')
+      ? matchingPeerMessageId(waiter, taskId, Date.parse(ctx.now), { isInputOwned: ctx.isInputOwned })
+      : undefined;
+    const match = matchTaskWait({ run: target, unreadable, executionEnded, peerMessageId }, entry.for);
     matchById.set(taskId, match);
     const candidate = retained && wantsSettledOrAttention
       ? retained.outcome

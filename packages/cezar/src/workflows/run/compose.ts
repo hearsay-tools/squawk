@@ -294,7 +294,9 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     reconcileWorkerWaits: id => host.reconcileWorkerWaits(id),
   });
   modules.waitEngine = new WaitEngine(context, {
-    active: id => host.active.get(id), isActive: id => host.isActive(id), canProceedWithRun: (id, run) => host.canProceedWithRun(id, run), ciSupervisor: () => host.ciSupervisor,
+    active: id => host.active.get(id), isActive: id => host.isActive(id),
+    providerOwnsInboxInput: (id, inputId) => modules.inboxClaims.providerOwnsInboxInput(id, inputId),
+    canProceedWithRun: (id, run) => host.canProceedWithRun(id, run), ciSupervisor: () => host.ciSupervisor,
     reconcileWorkerWaits: family => host.reconcileWorkerWaits(family),
     noticeParkedWorkers: id => modules.workerQuestions.noticeParkedWorkers(id),
     withdrawSquawkHumanWaits: id => modules.humanWaits.withdrawSquawkHumanWaits(id),

@@ -235,6 +235,7 @@ function resolvePeerTaskNow(context: WaitWatchContext): boolean {
     store: context.store,
     isActive: (id) => context.host.isActive(id),
     now: new Date().toISOString(),
+    isInputOwned: (inputId) => context.host.providerOwnsInboxInput?.(context.runId, inputId) ?? false,
   });
   if (reason) {
     context.resolve(undefined, { ...next, result: { reason } });

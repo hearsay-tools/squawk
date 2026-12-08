@@ -7,12 +7,17 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { makeWorkerWait, WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../core/created-runners.testkit.ts';
 import type { ProcessWaitResult } from '@open-mercato/cezar-contract';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
+import { observationClock } from '../core/observation-clock.testkit.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
 import { ProcessWaitSupervisor } from '../process-wait/supervisor.ts';
 import { hasPendingAsk } from '../runs/run-store.testkit.ts';
+import { waitTaskActorRuns } from '../server/task-actor-runs.ts';
 import { InputDelivery } from './run/input-delivery.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
@@ -85,6 +90,7 @@ function sendPeerProgress(targetRunId: string, senderRunId: string, text: string
 describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { timeout: 45_000 }, () => {
   useWaitsWakeFixture();
   afterEach(() => {
+    delete process.env.CEZ_MOCK_RELEASE_FILE;
     for (const proc of children.splice(0)) if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
   });
 
@@ -347,5 +353,97 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     expect(manager.continueRun(p.id, { waitWake: true }, true)).toEqual({ ok: true });
     await until(() => (store.getRun(p.id)?.waitDeliveryFailures ?? 0) === 1 && !manager.isActive(p.id));
     expect(startSession).not.toHaveBeenCalled();
+  });
+
+  // hearsay-tools/squawk#5012: a peer wait registered during Turn 1 of a sessionless wake must not
+  // re-match the peer message that opened the turn, whether registered via POST /runs/wait or directly.
+  it('keeps a peer wait open on Turn 1 of a sessionless wake instead of re-matching the opening message', async () => {
+    nativeWire('claude');
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(peer.id)?.status === RUN_STATUS.waiting);
+
+    session().end();
+    await until(() => !manager.isActive(run.id));
+
+    const release = join(root, `opening-peer-release-${randomUUID()}`);
+    process.env.CEZ_MOCK_RELEASE_FILE = release;
+    const holdPrompt = HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!;
+    const promptsBefore = ciNativeMessages('claude', root).length;
+    const turnsBefore = turnEnds(run.id);
+
+    const firstMessageId = sendPeerProgress(run.id, peer.id, holdPrompt);
+    await until(() => manager.isActive(run.id) && ciNativeMessages('claude', root).length > promptsBefore);
+    expect(turnEnds(run.id)).toBe(turnsBefore);
+    // The opening peer message is carried on Turn 1; its deliveredAt receipt commits at turn-end.
+    expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === firstMessageId)?.deliveredAt).toBeUndefined();
+
+    // 1. POST /runs/wait (`task_wait`) must not immediately resolve on the opening message; it must park.
+    const credentials = new CredentialRegistry();
+    const caller = credentials.authenticate(credentials.issue('project', run.id, randomUUID()))!;
+    const waitRes = await waitTaskActorRuns(
+      { id: 'project', store, manager } as never,
+      caller,
+      { ids: [peer.id], mode: 'one', for: ['message', 'settled'], timeoutSeconds: 600, holdSeconds: 1 },
+      true,
+      undefined,
+      true,
+    );
+    credentials.close();
+    expect(waitRes.status).toBe(200);
+    if (waitRes.status !== 200) throw new Error('expected 200 from waitTaskActorRuns');
+    expect(waitRes.body).toMatchObject({ done: false, parked: true });
+    const parkedWaitId = waitRes.body.waitId!;
+    expect(waitById(run.id, parkedWaitId)?.phase).toBe(WAIT_PHASE.open);
+
+    // Direct parked peer-wait registration (`hsq message wait --peer` path) also stays open on Turn 1.
+    const directPeerWait = manager.registerPeerWait(run.id, { peerIds: [peer.id], timeoutSeconds: 600 }, 'cez-message-wait');
+    expect(waitById(run.id, directPeerWait.id)?.phase).toBe(WAIT_PHASE.open);
+
+    // 2. Releasing Turn 1 commits deliveredAt on the opening message while keeping the parked peer wait open.
+    writeFileSync(release, '');
+    await until(() =>
+      turnEnds(run.id) > turnsBefore
+      && !!store.getRun(run.id)?.agentInputs?.find(input => input.id === firstMessageId)?.deliveredAt
+      && store.getRun(run.id)?.status === RUN_STATUS.waiting,
+    );
+    expect(waitById(run.id, parkedWaitId)?.phase).toBe(WAIT_PHASE.open);
+
+    // 3. Only a new message from the peer resolves the parked wait.
+    delete process.env.CEZ_MOCK_RELEASE_FILE;
+    const secondMessageId = sendPeerProgress(run.id, peer.id, 'second peer update');
+    await until(() => settled(run.id, parkedWaitId)?.phase === WAIT_PHASE.delivered);
+    expect(settled(run.id, parkedWaitId)).toMatchObject({
+      result: { reason: 'outcome' },
+      outcomes: [expect.objectContaining({ taskId: peer.id, reason: 'message', messageId: secondMessageId })],
+    });
+  });
+
+  // hearsay-tools/squawk#5012: an empty peer-wait deadline on an idle-closed run leaves the wake budget unchanged,
+  // including at MAX_AUTO_CONTINUES, without cancelling the wait at cap.
+  it('leaves the automatic-wake budget unchanged when a sessionless empty peer-wait deadline fires at cap', async () => {
+    nativeWire('claude');
+    const clock = observationClock(delay => delay !== undefined && delay > 590_000 && delay <= 600_000);
+    const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    store.commitDelegation([{ id: run.id, delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] } }]);
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    const peer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    const anchorPeer = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
+    await until(() => store.getRun(peer.id)?.status === RUN_STATUS.waiting && store.getRun(anchorPeer.id)?.status === RUN_STATUS.waiting);
+
+    const peerWait = manager.registerTaskWait(run.id, { ids: [peer.id], timeoutSeconds: 600 }, 'task_wait');
+    const anchor = manager.registerTaskWait(run.id, { ids: [anchorPeer.id], timeoutSeconds: 720 }, 'task_wait');
+    session().end();
+    await until(() => !manager.isActive(run.id));
+
+    store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES });
+    clock.fire(0);
+    await until(() => settled(run.id, peerWait.id)?.phase === WAIT_PHASE.delivered && store.getRun(run.id)?.status === RUN_STATUS.waiting);
+
+    expect(settled(run.id, peerWait.id)).toMatchObject({ result: { reason: 'timeout' } });
+    expect(store.getRun(run.id)?.automaticWakes).toBe(MAX_AUTO_CONTINUES);
+    expect(waitById(run.id, anchor.id)?.phase).toBe(WAIT_PHASE.open);
+    expect(store.eventLog.readEvents(run.id).filter(event => event.type === 'note' && String(event.message).includes('cap reached'))).toEqual([]);
   });
 });

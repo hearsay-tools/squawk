@@ -58,7 +58,7 @@ export type ProjectRunManager = Pick<RunManager,
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dismissCard' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
-  | 'previewHost' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
+  | 'previewHost' | 'providerOwnsInboxInput' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
   | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'

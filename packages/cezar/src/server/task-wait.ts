@@ -1,10 +1,10 @@
 import type { TaskWaitHttpEntry, TaskWaitHttpRequest, TaskWaitHttpResponse } from '@open-mercato/cezar-contract';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
-import { hasLiveInboxClaim } from '../core/agent-input-queue.ts';
 import type { RunLifecycleSource, RunReads } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { isTaskExecutionEnded, type TaskExecutionEndedStore } from '../workflows/run/task-execution-ended.ts';
 import { combineTaskWaitMode, matchTaskWait, type TaskWaitMatchResult } from '../workflows/run/task-wait-match.ts';
+import { matchingPeerMessageId, type PeerMessageMatchOptions } from '../workflows/run/task-wait-reconcile.ts';
 
 /** Cold recheck interval when at least one requested task is owned by another Squawk process. */
 export const FOREIGN_RECHECK_MS = 5_000;
@@ -63,15 +63,16 @@ function toHttpEntry(id: string, run: RunRecord | undefined, match: TaskWaitMatc
   };
 }
 
-function undeliveredPeerMessageId(actor: RunRecord | undefined, senderId: string, now: number): string | undefined {
-  return actor?.agentInputs?.find(input =>
-    input.source === 'agent'
-    && input.conversation?.relationship === 'peer'
-    && input.conversation.senderRunId === senderId
-    && !input.deliveredAt
-    && !input.consumedAt
-    && !hasLiveInboxClaim(input, now),
-  )?.id;
+function snapshotPeerMessageIds(actor: RunRecord | undefined, idSet: ReadonlySet<string>): Set<string> {
+  return new Set(
+    (actor?.agentInputs ?? [])
+      .filter((input) =>
+        input.source === 'agent'
+        && input.conversation?.relationship === 'peer'
+        && idSet.has(input.conversation.senderRunId),
+      )
+      .map((input) => input.id),
+  );
 }
 
 export function evaluateTaskWaitSnapshot(
@@ -80,6 +81,7 @@ export function evaluateTaskWaitSnapshot(
   request: TaskWaitHttpRequest,
   actorRunId?: string,
   now = Date.now(),
+  peerOptions?: PeerMessageMatchOptions,
 ): { matched: boolean; runs: TaskWaitHttpEntry[] } {
   const actor = actorRunId && request.for.includes('message') ? store.getRun(actorRunId) : undefined;
   const results: TaskWaitMatchResult[] = [];
@@ -89,7 +91,7 @@ export function evaluateTaskWaitSnapshot(
     const run = store.getRun(id);
     const unreadable = store.isUnreadable(id);
     const executionEnded = run ? isTaskExecutionEnded(run, store, isActive) : false;
-    const peerMessageId = actor ? undeliveredPeerMessageId(actor, id, now) : undefined;
+    const peerMessageId = actor ? matchingPeerMessageId(actor, id, now, peerOptions) : undefined;
     const match = matchTaskWait({ run, unreadable, executionEnded, peerMessageId }, request.for);
     results.push(match);
     runs.push(toHttpEntry(id, run, match));
@@ -125,16 +127,18 @@ export function holdTaskWait(
   isActive: (runId: string) => boolean,
   request: TaskWaitHttpRequest,
   signal?: AbortSignal,
-  options?: { actorRunId?: string | undefined },
+  options?: { actorRunId?: string | undefined; isInputOwned?: ((inputId: string) => boolean) | undefined },
 ): Promise<HoldTaskWaitResult> {
   const actorRunId = options?.actorRunId;
-  const initial = evaluateTaskWaitSnapshot(store, isActive, request, actorRunId);
+  const isInputOwned = options?.isInputOwned;
+  const initial = evaluateTaskWaitSnapshot(store, isActive, request, actorRunId, Date.now(), { isInputOwned });
   if (initial.matched) return Promise.resolve(buildResponse(request, initial.runs, true, false));
   if (signal?.aborted) return Promise.resolve(buildResponse(request, initial.runs, false, false));
 
   const idSet = new Set(request.ids);
   const wantsAttention = request.for.includes('attention');
   const wantsMessage = Boolean(actorRunId) && request.for.includes('message');
+  const knownPeerMessageIds = wantsMessage ? snapshotPeerMessageIds(store.getRun(actorRunId!), idSet) : undefined;
   const holdMs = Math.min(request.timeoutSeconds, request.holdSeconds) * 1_000;
   const isFinalTimeout = holdMs >= request.timeoutSeconds * 1_000;
   const hasForeign = request.ids.some((id) => store.claims.runOwnership(id) === 'foreign');
@@ -161,7 +165,7 @@ export function holdTaskWait(
 
     const safeEvaluate = (): { matched: boolean; runs: TaskWaitHttpEntry[] } | undefined => {
       try {
-        return evaluateTaskWaitSnapshot(store, isActive, request, actorRunId);
+        return evaluateTaskWaitSnapshot(store, isActive, request, actorRunId, Date.now(), { isInputOwned, knownPeerMessageIds });
       } catch (error) {
         finish({ ok: false, error: error instanceof Error ? error.message : 'task wait evaluation failed' });
         return undefined;
