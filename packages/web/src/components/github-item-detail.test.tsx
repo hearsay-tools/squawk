@@ -149,6 +149,32 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(within(row.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Hand to agent' })).toBeTruthy()
   })
 
+  // hearsay-tools/squawk#5145: below md the issue title leads, then the facts, then Hand to agent;
+  // from md up the action ends the facts line and the title follows it.
+  it('puts the issue title above Hand to agent on a phone', () => {
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, { headerAction: <button type="button">Hand to agent</button> })
+    const header = document.querySelector('[data-slot="gh-issue-header"]')!
+    expect(header.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'md:block']))
+    const row = header.querySelector('[data-slot="gh-header-row"]')!
+    expect(row.className.split(/\s+/)).toContain('max-md:contents')
+    const title = header.querySelector('h2')!
+    expect(title.textContent).toBe(PR_42.title)
+    expect(title.className.split(/\s+/)).toContain('max-md:order-first')
+  })
+
+  it('drops the side insets and the PR card frame below md only on a flush pane', () => {
+    renderDetail(PR_42, undefined, { flushOnPhone: true })
+    const article = document.querySelector('[data-slot="gh-detail-inner"]')!
+    expect(article.className.split(/\s+/)).toEqual(expect.arrayContaining(['max-md:px-0', 'md:px-7']))
+    expect(article.className.split(/\s+/)).not.toContain('px-4')
+    const card = document.querySelector('[data-slot="gh-description-card"]')!
+    expect(card.className.split(/\s+/)).toEqual(expect.arrayContaining(['md:rounded-xl', 'md:border', 'md:p-6']))
+    expect(card.className.split(/\s+/)).not.toContain('border')
+    cleanup()
+    renderDetail(PR_42)
+    expect(document.querySelector('[data-slot="gh-detail-inner"]')!.className.split(/\s+/)).toContain('px-4')
+  })
+
   it('replaces the PR sub-nav with a Files changed link when subNav is null', () => {
     renderDetail(PR_42)
     expect(document.querySelector('nav[aria-label="Pull request detail"]')).toBeNull()

@@ -52,6 +52,17 @@ it('shows a schedule row with its label and next run and runs it by hand', async
   expect(screen.queryByRole('button', { name: 'Test filter' })).toBeNull()
 })
 
+it('sets the card actions on a phone in a two-column grid whose odd last button takes the whole line (hearsay-tools/squawk#5145)', () => {
+  routed(() => undefined)
+  mount(response([schedule]))
+  const actions = document.querySelector<HTMLElement>('[data-slot="automation-actions"]')!
+  expect(actions.classList.contains('max-sm:grid')).toBe(true)
+  expect(actions.classList.contains('max-sm:grid-cols-2')).toBe(true)
+  expect(actions.classList.contains('max-sm:[&>:last-child:nth-child(odd)]:col-span-2')).toBe(true)
+  // Four actions: two full rows, no Execution log alone on a line.
+  expect([...actions.children].map((el) => el.textContent)).toEqual(['Pause', 'Run now', 'Edit', 'Execution log'])
+})
+
 it('reports a refused run under the card without losing the row', async () => {
   routed((path) => (path.endsWith('/run') ? json({ error: 'Another cezar process holds the lease.' }, 409) : undefined))
   mount(response([schedule]))

@@ -475,7 +475,7 @@ function GithubTabs({ view, isDesktop, gh, onSaveView }: {
 }
 
 /** The search box and the label narrow, on one line at every width: two controls cannot
- *  overflow a phone. Clear filters joins them only while a narrow is on. */
+ *  overflow a phone. Clear filters joins them only while a narrow is on, at every width. */
 function GithubFilterToolbar({ view, filters, labelOptions, labelColors }: {
   view: GithubView
   filters: GithubListFilters
@@ -511,7 +511,7 @@ function GithubFilterToolbar({ view, filters, labelOptions, labelColors }: {
         type="button"
         disabled={!filters.narrowing}
         data-slot="gh-clear-filters"
-        className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-40 max-md:px-0 max-md:disabled:hidden"
+        className="inline-flex min-h-tap min-w-tap shrink-0 items-center justify-center rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:hidden max-md:px-0"
         onClick={filters.clearFilters}
       >
         <XIcon size={16} aria-hidden="true" className="size-4 md:hidden" />
@@ -771,11 +771,13 @@ function GithubDetailPane({ view, selected, selectedNumber, exact, repo, rows, l
   return (
     <section
       data-slot="gh-detail"
-      className="flex w-full min-w-0 flex-col rounded-lg border border-card-edge bg-card shadow-card"
+      // Below md the detail is the page itself, as every other phone page: no card frame, and the
+      // page gutter is its only side inset.
+      className="flex w-full min-w-0 flex-col md:rounded-lg md:border md:border-card-edge md:bg-card md:shadow-card"
     >
       {/* Every state of the page keeps its way back; the item's own detail renders it itself. */}
       {selected ? null : (
-        <div className="px-4 pt-4 md:px-7 md:pt-5">
+        <div className="pt-4 md:px-7 md:pt-5">
           <GithubItemBackLink backLink={{ to: listPath }} actions={pageActions} />
         </div>
       )}
@@ -829,6 +831,7 @@ function GithubSelectedDetail({ item, repo, rows, listPath, changes, handToAgent
     <GithubItemDetail
       item={item}
       heading="h1"
+      flushOnPhone
       comments={rows.commentsOf(item)}
       afterHeading={item.kind === 'issue' ? (
         <IssueLinkedTasks key={item.url} number={item.number} repo={repo} />

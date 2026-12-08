@@ -317,7 +317,9 @@ function CardActions({ automation, busy, confirmingCancel, cancelRef, onToggle, 
   return (
     // One button grammar: compact bordered buttons whose left edge lines up with the card's text.
     // The state change leads. Enable stays a neutral outline button: teal marks selection, not actions.
-    <div data-slot="automation-actions" className="flex flex-wrap items-center gap-2">
+    // A phone sets them in a two-column grid, so no button is stranded alone on a line: with an odd
+    // count the last one, the log, takes the whole last line.
+    <div data-slot="automation-actions" className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2">
       <Button
         variant="outline"
         size="sm"
