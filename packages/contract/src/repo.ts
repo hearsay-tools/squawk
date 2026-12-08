@@ -330,7 +330,8 @@ export type WorktreeEntry = z.infer<typeof worktreeEntrySchema>;
 
 /** A commit hash as the commit routes take it: 4 to 40 hex digits, so it can never read as an
  *  option or a revision expression. */
-export const COMMIT_SHA_PATTERN = /^[0-9a-f]{4,40}$/i;
+/** A commit hash or an abbreviation of one: 4 to 40 hex digits for SHA-1, up to 64 for SHA-256. */
+export const COMMIT_SHA_PATTERN = /^[0-9a-f]{4,64}$/i;
 export const commitShaParamsSchema = z.object({ sha: z.string().regex(COMMIT_SHA_PATTERN) });
 /** A run's commit: an unknown run id stays the run checkout's 404, not a shape refusal. */
 export const runCommitShaParamsSchema = commitShaParamsSchema.extend({ id: z.string().min(1) });

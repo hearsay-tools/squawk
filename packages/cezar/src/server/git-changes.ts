@@ -406,7 +406,7 @@ export async function collectCommitChanges(
   sha: string,
   patchCap = PATCH_CAP,
 ): Promise<CommitChangesResult> {
-  if (!/^[0-9a-f]{4,40}$/i.test(sha)) return { ok: false, error: `not a commit hash: ${sha}` };
+  if (!COMMIT_SHA_PATTERN.test(sha)) return { ok: false, error: `not a commit hash: ${sha}` };
 
   const meta = await git(dir, ['show', '-s', '--format=%H%x1f%s%x1f%an%x1f%cr%x1f%cI', `${sha}^{commit}`]);
   if (!meta.ok) return { ok: false, error: gitReason(meta, `unknown commit: ${sha}`) };

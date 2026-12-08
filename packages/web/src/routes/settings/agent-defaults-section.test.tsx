@@ -316,6 +316,10 @@ describe('the agent defaults form', () => {
 
     fireEvent.click(trigger)
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    // Many accounts must not push the last choices off screen: the menu fits the viewport and scrolls.
+    const menu = document.querySelector('.settings-agent-picker-menu')!
+    expect(menu.className).toContain('max-h-(--radix-popover-content-available-height)')
+    expect(menu.className).toContain('overflow-y-auto')
     expect(runnerRadio('Codex').getAttribute('aria-checked')).toBe('true')
   })
 

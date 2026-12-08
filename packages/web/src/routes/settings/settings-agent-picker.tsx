@@ -27,7 +27,7 @@ export function SettingsAgentPicker(props: ComponentProps<typeof DefaultAgentPic
         <span data-slot="settings-agent-picker-value" className="min-w-0 flex-1 truncate text-left">{selected?.label ?? fallback ?? props.runner}</span>
         <ChevronDownIcon aria-hidden="true" data-slot="settings-agent-picker-caret" className="size-4 shrink-0 text-muted-foreground opacity-50" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="settings-agent-picker-menu w-(--radix-popover-trigger-width) p-0">
+      <PopoverContent align="start" className="settings-agent-picker-menu max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) overflow-y-auto p-0">
         <DefaultAgentPicker {...props} rows={rows} onPick={(...args) => {
           props.onPick(...args)
           setOpen(false)
