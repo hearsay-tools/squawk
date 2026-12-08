@@ -130,7 +130,11 @@ function normalizeQuestionAnswer(
 
   if (question.options && question.multiSelect) {
     const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
-    const cleaned = [...new Set(list.map((item) => item.trim()).filter(Boolean))];
+    const cleaned = [...new Set(
+      list
+        .map((item) => (optionLabels?.has(item) ? item : item.trim()))
+        .filter((item) => item.length > 0),
+    )];
     if (cleaned.length === 0) {
       throw new CardSubmitRefusalError('invalid_request', `Answer is required for "${question.header}".`, { status: 400 });
     }
@@ -144,9 +148,9 @@ function normalizeQuestionAnswer(
   }
 
   const text = typeof raw === 'string'
-    ? raw.trim()
+    ? (optionLabels?.has(raw) ? raw : raw.trim())
     : Array.isArray(raw)
-      ? raw.map((item) => item.trim()).filter(Boolean).join(', ')
+      ? raw.map((item) => (optionLabels?.has(item) ? item : item.trim())).filter(Boolean).join(', ')
       : '';
   if (!text) {
     throw new CardSubmitRefusalError('invalid_request', `Answer is required for "${question.header}".`, { status: 400 });

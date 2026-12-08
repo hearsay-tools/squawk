@@ -141,5 +141,22 @@ describe('questionCardKind', () => {
       actor: OPERATOR_ACTOR,
       submitToken: '00000000-0000-4000-8000-000000000104',
     })).rejects.toMatchObject({ code: 'invalid_request', status: 400 } satisfies Partial<CardSubmitRefusalError>);
+
+    // Preserve exact whitespace-bearing option labels when allowFreeText is false.
+    const wsInput = questionCardInputSchema.parse({
+      questions: [
+        { header: 'Mode', question: 'Pick?', options: [{ label: ' Fast ' }, { label: 'Safe' }], allowFreeText: false },
+        { header: 'Tags', question: 'Tags?', options: [{ label: ' alpha ' }, { label: 'beta' }], multiSelect: true, allowFreeText: false },
+      ],
+    });
+    const wsResult = await questionCardKind.execute({
+      runId: 'run-1',
+      card: baseCard({ payload: wsInput }),
+      input: wsInput,
+      submit: { q_0: ' Fast ', q_1: [' alpha ', 'beta'] },
+      actor: OPERATOR_ACTOR,
+      submitToken: '00000000-0000-4000-8000-000000000105',
+    });
+    expect(wsResult.outcomeData?.answers).toEqual({ q_0: ' Fast ', q_1: [' alpha ', 'beta'] });
   });
 });

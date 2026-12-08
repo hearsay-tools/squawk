@@ -155,7 +155,7 @@ function resolveQuestionStackBinding(
   pinnedAsk: ThreadAsk | undefined,
   cardFold: AskCardFold,
 ) {
-  if (pinnedAsk !== undefined && hasOpenQuestionCard(run)) {
+  if (pinnedAsk !== undefined && hasOpenQuestionCard(run, pinnedAsk)) {
     return {
       legacyPinnedAsk: undefined,
       stackQuestionProps: { questionAskId: pinnedAsk.id, questionFold: cardFold },

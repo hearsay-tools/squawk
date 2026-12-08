@@ -527,6 +527,7 @@ export class CardController {
           result,
           actor,
           () => this.commitSubmitted(runId, cardId, submitToken, actor, result),
+          () => this.revertSubmitting(runId, cardId, submitToken),
         );
       }
 

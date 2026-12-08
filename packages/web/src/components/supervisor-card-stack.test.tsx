@@ -8,6 +8,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { createQueryClient } from '@/api/query-client'
 import { ProposedByLink } from '@/routes/task-thread/parent-task-link'
 import { jsonResponse } from '@/test/fetch-routes'
+import { hasOpenQuestionCard } from '@/lib/supervisor-cards'
 import { SupervisorCardStack } from './supervisor-card-stack'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -315,5 +316,9 @@ describe('SupervisorCardStack', () => {
       </QueryClientProvider>,
     )
     expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
+    // Unrelated direct question card must not suppress a different pending ask's legacy fallback.
+    const unrelatedRun = { cards: [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })] }
+    expect(hasOpenQuestionCard(unrelatedRun, { id: 'ask-other', askSeq: 9 })).toBe(false)
+    expect(hasOpenQuestionCard({ cards: [qCard] }, { id: 'ask-draft-1', askSeq: 99 })).toBe(true)
   })
 })

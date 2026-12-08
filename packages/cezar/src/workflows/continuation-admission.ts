@@ -330,8 +330,8 @@ export class ContinuationChecks {
 
   private questionRefusal(run: RunRecord, pending: boolean): ContinuationRefusal | undefined {
     return this.waitingProcessRefusal(run) || workerRefusal(run) || this.rootFinishRefusal(run) ||
-      this.blockingCardRefusal(run) ||
-      answerRefusal(run, this.opts, this.defer, this.conversation, pending);
+      answerRefusal(run, this.opts, this.defer, this.conversation, pending) ||
+      this.blockingCardRefusal(run);
   }
 
   private blockingCardRefusal(run: RunRecord): ContinuationRefusal | undefined {

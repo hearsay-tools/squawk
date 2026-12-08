@@ -35,9 +35,18 @@ export function groupOpenCards(cards: readonly SupervisorCard[] | undefined): Gr
   return grouped
 }
 
-/** True when a run has an open/submitting `question` card rendered in `SupervisorCardStack`. */
-export function hasOpenQuestionCard(run: { cards?: readonly SupervisorCard[] | undefined } | undefined): boolean {
-  return (run?.cards ?? []).some((card) => card.kind === 'question' && isOpenCardPhase(card.phase))
+/** True when `run` has an open/submitting `question` card matching `ask` (or any open `question` card when `ask` is omitted). */
+export function hasOpenQuestionCard(
+  run: { cards?: readonly SupervisorCard[] | undefined } | undefined,
+  ask?: { id?: string | undefined; askSeq?: number | undefined } | undefined,
+): boolean {
+  return (run?.cards ?? []).some((card) => {
+    if (card.kind !== 'question' || !isOpenCardPhase(card.phase)) return false
+    if (!ask) return true
+    if (ask.askSeq !== undefined && card.payload.askSeq === ask.askSeq) return true
+    if (ask.id !== undefined && card.payload.askRequestId === ask.id) return true
+    return false
+  })
 }
 
 /** Return the `askRequestId` payload of the first open `question` card, if any. */

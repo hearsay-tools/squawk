@@ -6,9 +6,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { CARD_BARRIER_OUTCOMES_MAX } from '@open-mercato/cezar-contract/waits';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
+import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { withUsage } from '../server/runs-routes-helpers.ts';
 import { stateOf } from './run-states.ts';
@@ -181,13 +183,15 @@ describe('Supervisor Cards S4 question convergence', () => {
 
     const parked = store.getRun(run.id)!;
     const qCard = parked.cards?.find((c) => c.kind === 'question' && c.phase === 'open');
-    const askSeq = store.transcriptFacts.transcriptFacts(run.id).pendingAsk!.seq;
     expect(qCard).toBeDefined();
 
-    // B3: blocked without openingAnswerAskSeq, exempted when the opening continuation answers this ask
+    // Ask-linked question cards defer to squawk_ask's human_question_pending gate (never double-block
+    // workflows or answering continuations), while non-ask blocking cards still trigger blocking_card_pending.
     const baseCtx = { runId: run.id, run: parked, store, humanFinish: false, incomingRefused: false, sentRefused: false };
-    expect(blockingCardsCompletionObligation.evaluate(baseCtx)).toMatchObject({ code: 'blocking_card_pending' });
-    expect(blockingCardsCompletionObligation.evaluate({ ...baseCtx, openingAnswerAskSeq: askSeq })).toBeUndefined();
+    expect(blockingCardsCompletionObligation.evaluate(baseCtx)).toBeUndefined();
+    const directCard = { ...qCard!, id: '00000000-0000-4000-8000-000000000998', payload: { questions: [{ header: 'Mode', question: 'Auto or manual?' }] } };
+    expect(blockingCardsCompletionObligation.evaluate({ ...baseCtx, run: { ...parked, cards: [directCard] } }))
+      .toMatchObject({ code: 'blocking_card_pending' });
 
     // D2 + D3: startup reconcileRunCards reverts crashed submitting card with no persisted answer,
     // and finalizes it with reconstructed formatted outcome once answer delivery intent is persisted.
@@ -197,16 +201,73 @@ describe('Supervisor Cards S4 question convergence', () => {
       submitToken: '00000000-0000-4000-8000-000000000999',
       submittedValues: { q_0: 'Auto' },
     };
-    store.updateRun(run.id, { cards: [submitting] });
+    const askSeq = store.transcriptFacts.transcriptFacts(run.id).pendingAsk!.seq;
+    // Unrelated human continuation (not bound to this askSeq) must revert card to open so retry works.
+    store.updateRun(run.id, {
+      cards: [submitting],
+      continuationMessage: { id: 'older-turn-cont', text: 'Earlier prompt', origin: 'human', createdAt: parked.createdAt },
+    });
     await manager.recover(run.id);
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id)?.phase).toBe('open');
 
+    // Bound human continuation for this askSeq finalizes card with reconstructed outcome.
     store.updateRun(run.id, {
       cards: [submitting],
       continuationMessage: { id: 'cont-1', text: 'Mode: Auto', origin: 'human', createdAt: parked.createdAt },
     });
+    recordQuestionAnswerBinding(store, run.id, 'cont-1', askSeq);
     await manager.recover(run.id);
     const recovered = store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id);
     expect(recovered).toMatchObject({ phase: 'submitted', outcomeSummary: 'Mode: Auto' });
+  });
+
+  it('keeps question card open on refused delivery for retry and skips card creation when barrier is at outcome cap', async () => {
+    const { run, release } = await heldParent();
+    await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).ask({
+      context: 'Retry test.',
+      questions: [{ header: 'Env', question: 'Which env?', options: [{ label: 'Staging' }, { label: 'Prod' }] }],
+    }, new AbortController().signal);
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    const qCard = store.getRun(run.id)!.cards!.find((c) => c.kind === 'question' && c.phase === 'open')!;
+
+    // Transient delivery refusal (stopping run) reverts card to open instead of committing submitted.
+    store.updateRun(run.id, { stopping: true });
+    await expect(manager.submitCard(run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR))
+      .rejects.toMatchObject({ status: 409, code: 'incompatible_state' });
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard.id)?.phase).toBe('open');
+
+    // Clearing stopping allows clean retry.
+    store.updateRun(run.id, { stopping: false });
+    const retried = await manager.submitCard(run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR);
+    expect(retried).toMatchObject({ submitted: true, resumed: true, card: { phase: 'submitted' } });
+
+    // Barrier already at CARD_BARRIER_OUTCOMES_MAX (32) skips question card creation cleanly.
+    const { run: capped, release: releaseCapped } = await heldParent();
+    const manualRes = await manager.handleCardAction(
+      capped.id,
+      { action: 'set', kind: 'manual', title: 'Last slot', blocking: true, notify: 'while-open' },
+      toolGenerationOf(capped.id),
+    );
+    if (!manualRes.ok) throw new Error(manualRes.message);
+    const openBarrier = store.getRun(capped.id)!.waits!.find(
+      (w): w is Extract<typeof w, { kind: 'card' }> => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open,
+    )!;
+    const filledOutcomes = Array.from({ length: CARD_BARRIER_OUTCOMES_MAX - 1 }, (_, i) => ({
+      cardId: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+      kind: 'manual',
+      title: `Done ${i}`,
+      resolvedBy: 'operator' as const,
+      outcomeSummary: 'Done',
+      resolvedAt: capped.createdAt,
+    }));
+    store.commitWait(capped.id, { ...openBarrier, outcomes: filledOutcomes });
+    await manager.squawkToolHandlers(capped.id, toolGenerationOf(capped.id)).ask({
+      context: 'Capped barrier fallback.',
+      questions: [{ header: 'Pick', question: 'A or B?', options: [{ label: 'A' }, { label: 'B' }] }],
+    }, new AbortController().signal);
+    releaseCapped();
+    await until(() => store.getRun(capped.id)?.status === RUN_STATUS.waiting);
+    expect(store.getRun(capped.id)?.cards?.some((c) => c.kind === 'question')).toBe(false);
   });
 });

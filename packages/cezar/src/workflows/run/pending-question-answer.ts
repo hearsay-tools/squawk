@@ -6,6 +6,7 @@ import type { PastedContent } from '../pasted-content.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { supervisorIdOf } from '../../runs/task-rights.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
+import { atContinue } from './launch-read-resolver.ts';
 import { pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
@@ -258,7 +259,7 @@ export function executeAnswerPendingQuestion(
   const validated = validatePendingAnswerTarget(context, host, taskId, opts.askSeq, opts.answerInputId);
   if (!validated.ok) return validated;
   const { run, pendingSeq } = validated;
-  if (opts.source === 'user') return deliverOperatorAnswer(host, taskId, pendingSeq, opts);
+  if (opts.source === 'user') return deliverOperatorAnswer(context.store, host, taskId, pendingSeq, opts);
   return deliverSupervisorAnswer(context, host, taskId, run, pendingSeq, opts);
 }
 
@@ -302,6 +303,7 @@ function acceptsPendingAnswer(context: RunModuleContext, host: PendingQuestionAn
 }
 
 function deliverOperatorAnswer(
+  store: RunStore,
   host: PendingQuestionAnswerHost,
   taskId: string,
   pendingSeq: number,
@@ -317,6 +319,8 @@ function deliverOperatorAnswer(
     ...(opts.images?.length ? { images: opts.images } : {}),
   }, false);
   if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
+  const continuationId = atContinue.checkpoint(store.getRun(taskId))?.id;
+  if (continuationId) recordQuestionAnswerBinding(store, taskId, continuationId, pendingSeq);
   host.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
   return { ok: true, askSeq: pendingSeq, state: 'queued' };
 }

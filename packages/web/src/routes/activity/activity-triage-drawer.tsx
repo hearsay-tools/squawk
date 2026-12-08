@@ -185,7 +185,13 @@ function AskDrawerBody({
   run: ApiRun
   onResolved: () => void
 }) {
-  const unifiedQuestionCard = hasOpenQuestionCard(run)
+  const openHumanWait = (run.waits ?? []).find(
+    (wait): wait is Extract<typeof wait, { kind: 'human' }> =>
+      wait.kind === 'human' && wait.phase === 'open' && wait.source !== 'cezar',
+  )
+  const unifiedQuestionCard = openHumanWait
+    ? (openHumanWait.askSeq !== undefined && hasOpenQuestionCard(run, { askSeq: openHumanWait.askSeq }))
+    : hasOpenQuestionCard(run)
   // Always read fresh history context when opening a legacy question: answering Q1 and opening Q2
   // on the same task within 5 minutes must never reuse Q1's cached options.
   const contextQuery = useQuery({

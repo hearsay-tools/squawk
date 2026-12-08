@@ -32,14 +32,17 @@ import {
   settleSubmittedBlockingCard,
 } from './card-barrier.ts';
 import {
+  CardActionError,
   hasNonAskBlockingOpenCard,
   noSessionContinueRefusal,
   stripSubmitScratch,
 } from './card-helpers.ts';
 export { hasNonAskBlockingOpenCard, isAskLinkedQuestionCard, questionCardAskSeq };
+import { atContinue } from './launch-read-resolver.ts';
 import { isQuestionPending } from './human-waits.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import {
+  boundAskSeqOfId,
   boundAskSeqOfInput,
   isAskClosed,
   type AnswerPendingQuestionOptions,
@@ -66,6 +69,28 @@ export function questionCardIdForAsk(runId: string, askSeq: number): string {
 export function questionCardTitle(questions: readonly AskQuestion[]): string {
   if (questions.length === 1) return questions[0]!.header.slice(0, CARD_TITLE_MAX);
   return questions.map((question) => question.header).join(' · ').slice(0, CARD_TITLE_MAX);
+}
+
+function supersedeOlderAskCards(
+  cards: readonly SupervisorCard[] | undefined,
+  askSeq: number,
+  now: string,
+): { cards: SupervisorCard[]; supersededIds: string[] } {
+  const supersededIds: string[] = [];
+  const next = (cards ?? []).map((entry): SupervisorCard => {
+    if (!isOpenCardPhase(entry.phase) || !isAskLinkedQuestionCard(entry) || questionCardAskSeq(entry) === askSeq) {
+      return entry;
+    }
+    supersededIds.push(entry.id);
+    return supervisorCardSchema.parse({
+      ...stripSubmitScratch(entry),
+      phase: 'cleared',
+      resolvedAt: now,
+      resolvedBy: 'auto-clear',
+      updatedAt: now,
+    });
+  });
+  return { cards: next, supersededIds };
 }
 
 /** Create and track a `question` card for a newly surfaced structured ask, joining any open
@@ -113,15 +138,25 @@ export function syncQuestionCardForAsk(
   });
 
   // Join the shared `kind: 'card'` barrier if another blocking card is already open.
+  // If attachment is refused (e.g. barrier at CARD_BARRIER_OUTCOMES_MAX), skip creating the
+  // card so the legacy ask fallback remains intact without risking an oversized barrier wait.
   if (openCardBarrierWait(run)) {
     const attached = attachBlockingCardToBarrier(store, waitEngine, runId, undefined, card.id);
-    if (attached.ok) card = { ...card, waitId: attached.waitId };
+    if (!attached.ok) return undefined;
+    card = { ...card, waitId: attached.waitId };
   }
 
   const latest = store.getRun(runId) ?? run;
-  const nextCards = pruneClosedCards([...(latest.cards ?? []), card], barrierReferencedCardIds(latest));
+  const { cards: baseCards, supersededIds } = supersedeOlderAskCards(latest.cards, askSeq, now);
+  const nextCards = pruneClosedCards([...baseCards, card], barrierReferencedCardIds(latest));
   try {
     store.updateRun(runId, { cards: nextCards });
+    for (const staleId of supersededIds) {
+      store.eventLog.appendEvent(runId, { type: 'card.cleared', cardId: staleId, kind: 'question', resolvedBy: 'auto-clear' });
+      if (openCardBarrierWait(store.getRun(runId))?.cardIds.includes(staleId)) {
+        detachBlockingCardFromBarrier(store, waitEngine, runId, staleId);
+      }
+    }
     store.eventLog.appendEvent(runId, {
       type: 'card.created',
       cardId: card.id,
@@ -275,6 +310,7 @@ function commitDirectAskCard(
   actor: TaskActor,
   settleBarrierAfter: boolean,
   commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
+  revertSubmitting: () => void,
 ): SubmitCardResponse {
   // Deliver or persist answer-delivery intent while the card is still `submitting`, so a crash
   // before delivery reverts the card to `open` instead of refusing retry with `card_already_submitted`.
@@ -283,6 +319,10 @@ function commitDirectAskCard(
     source: isTaskActor(actor) ? 'parent' : 'user',
     askSeq,
   });
+  if (delivery && !delivery.ok && delivery.code !== 'stale_question' && !noSessionContinueRefusal(delivery.error)) {
+    revertSubmitting();
+    throw new CardActionError(409, 'incompatible_state', delivery.error);
+  }
   const { card: submittedCard } = commitSubmitted();
   if (settleBarrierAfter && deps.waitEngine) {
     settleSubmittedBlockingCard(deps.store, deps.waitEngine, runId, submittedCard);
@@ -295,7 +335,7 @@ function commitDirectAskCard(
     submitted: true,
     card: latest,
     resumed: false,
-    resumeRefusal: noSessionContinueRefusal(delivery.error) ? 'no_session' : 'unavailable',
+    resumeRefusal: 'no_session',
   };
 }
 
@@ -309,6 +349,7 @@ export function commitAndFinishAskQuestionCard(
   result: CardExecutionResult,
   actor: TaskActor,
   commitSubmitted: () => { card: SupervisorCard; runStatus: RunRecord['status'] },
+  revertSubmitting: () => void,
 ): SubmitCardResponse {
   const askSeq = questionCardAskSeq(submittingCard)!;
   const run = deps.store.getRun(runId);
@@ -328,7 +369,7 @@ export function commitAndFinishAskQuestionCard(
     detachBlockingCardFromBarrier(deps.store, deps.waitEngine, runId, submittingCard.id);
   }
   const settleBarrierAfter = Boolean(liveNative && barrier?.cardIds.includes(submittingCard.id));
-  return commitDirectAskCard(deps, runId, askSeq, answerText, actor, settleBarrierAfter, commitSubmitted);
+  return commitDirectAskCard(deps, runId, askSeq, answerText, actor, settleBarrierAfter, commitSubmitted, revertSubmitting);
 }
 
 function recoveredQuestionOutcome(
@@ -359,8 +400,11 @@ export function reconcileSubmittingAskQuestionCard(
   const run = store.getRun(runId);
   if (askSeq === undefined || !run?.cards?.length || card.phase !== 'submitting') return false;
   const facts = store.transcriptFacts.transcriptFacts(runId);
+  const checkpoint = atContinue.checkpoint(run);
+  const continuationBound = checkpoint?.origin === 'human'
+    && boundAskSeqOfId(facts.projectionIds, checkpoint.id) === askSeq;
   const deliveredOrQueued = isAskClosed(facts.projectionIds, askSeq)
-    || run.continuationMessage?.origin === 'human'
+    || continuationBound
     || (run.agentInputs ?? []).some((input) => boundAskSeqOfInput(store, runId, input) === askSeq);
   if (!deliveredOrQueued) return false;
 

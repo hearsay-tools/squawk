@@ -14,7 +14,7 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
-import { isAskLinkedQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
+import { isAskLinkedQuestionCard } from '../../core/question-card.ts';
 
 export { formatCardBarrierResultText };
 
@@ -273,21 +273,16 @@ export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
 }
 
 /** Core completion obligation refusing both `squawk_done` (`blocking_card_pending`) and Operator
- *  Finish (`bypassOnHumanFinish: false`) while any blocking card is open (§2). Exempts an
- *  ask-linked `question` card on human Finish (Finish's own question-close rule owns it) and
- *  during the answering turn whose opening continuation answers that ask (closed on turn-end ack). */
+ *  Finish (`bypassOnHumanFinish: false`) while any non-ask blocking card is open (§2). Ask-linked
+ *  `question` cards defer to `squawk_ask`'s own `human_question_pending` and Finish gates. */
 export const blockingCardsCompletionObligation: CompletionObligationDefinition = {
   id: 'core:blocking-cards',
   bypassOnHumanFinish: false,
-  evaluate({ run, humanFinish, openingAnswerAskSeq }) {
+  evaluate({ run }) {
     if (!hasBlockingOpenCard(run)) return undefined;
-    const blocking = (run.cards ?? []).filter((card) => {
-      if (!card.blocking || !isOpenCardPhase(card.phase)) return false;
-      const askSeq = questionCardAskSeq(card);
-      if (askSeq === undefined) return true;
-      if (humanFinish) return false;
-      return openingAnswerAskSeq === undefined || askSeq !== openingAnswerAskSeq;
-    });
+    const blocking = (run.cards ?? []).filter(
+      (card) => card.blocking && isOpenCardPhase(card.phase) && !isAskLinkedQuestionCard(card),
+    );
     const count = blocking.length;
     if (count === 0) return undefined;
     const noun = count === 1 ? '1 required supervisor card is' : `${count} required supervisor cards are`;

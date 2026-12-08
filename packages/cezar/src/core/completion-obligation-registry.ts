@@ -15,8 +15,6 @@ export interface CompletionObligationContext {
   readonly humanFinish: boolean;
   readonly incomingRefused: boolean;
   readonly sentRefused: boolean;
-  /** `askSeq` answered by the active turn's opening continuation (still open until turn-end ack). */
-  readonly openingAnswerAskSeq?: number | undefined;
 }
 
 export interface CompletionObligationBlocker {
