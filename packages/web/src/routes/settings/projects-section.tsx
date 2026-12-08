@@ -1,6 +1,6 @@
 import { OptionSelect } from '@/components/option-select'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FoldersIcon, XIcon } from '@/components/design-icons'
+import { FoldersIcon, PlusIcon, XIcon } from '@/components/design-icons'
 
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -273,7 +273,7 @@ function RegistryList({
       hint="Connected repositories. Removing a project only unregisters it — no files on disk are deleted."
       // The section's primary action sits in its title bar, not after the list: below a tall
       // project detail it fell under the fold at 1440x900 (hearsay-tools/squawk#4936).
-      action={<Button data-action="project-add" onClick={() => setAdding(true)}>Add project</Button>}
+      action={<Button data-action="project-add" variant="primary" onClick={() => setAdding(true)}><PlusIcon aria-hidden="true" className="size-4" />Add project</Button>}
     >
       <SettingsListDetail
         slot="project-list"
@@ -395,7 +395,8 @@ function ProjectDetail({
           // A bordered button in the danger ink, the same treatment as the General page's Remove:
           // a ghost read as a disabled label (hearsay-tools/squawk#4936).
           variant="outline"
-          className="text-danger"
+          // Disabled keeps more of the danger ink than the default half opacity, so it stays legible on dark cards.
+          className="text-danger disabled:opacity-70"
           data-action="project-remove"
           // Names the gesture precisely for a screen reader, where the row context that makes a
           // bare "Remove" safe-sounding isn't read out with it — but LEADS with the button's own

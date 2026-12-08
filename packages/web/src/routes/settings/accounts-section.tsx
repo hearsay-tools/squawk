@@ -555,7 +555,7 @@ function folderAdvisory(account: AgentProfile, runners: RunnersResponse, status:
       label: 'Not initialized',
       guidance: editable
         ? status.status === 'connected'
-          ? 'Folder not created yet. Use Recheck to refresh.'
+          ? 'Folder not created yet. Start a task or sign in to create it, then use Recheck.'
           : 'Folder not created yet. Connect will make it.'
         : 'Folder not created on the host yet.',
     }

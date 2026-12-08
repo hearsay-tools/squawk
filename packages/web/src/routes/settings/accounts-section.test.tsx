@@ -604,7 +604,7 @@ describe('the global Agents section', () => {
     expect(row.querySelector('[data-slot="account-folder-guidance"]')).not.toBeNull()
     // Signed in but no folder: Connect would only report "already connected", so none is offered.
     expect(row.querySelector('[data-action="account-connect"]')).toBeNull()
-    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toContain('Use Recheck')
+    expect(row.querySelector('[data-slot="account-folder-guidance"]')?.textContent).toBe('Folder not created yet. Start a task or sign in to create it, then use Recheck.')
   })
 
   it('shows a secondary outline Connect on an uninitialized account that is not connected', async () => {

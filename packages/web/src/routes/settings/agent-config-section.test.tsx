@@ -364,10 +364,12 @@ describe('AgentConfigSection', () => {
     expect(document.querySelector('[data-slot="agent-config-scope"]')?.textContent).toBe('User scope')
   })
 
-  it('says the page edits project, local and user-wide files', async () => {
+  // hearsay-tools/squawk#5124: the page subtitle already says what the section edits.
+  it('does not repeat the page subtitle inside the section', async () => {
     serve({ editable: true, files: [fileOf({ id: 'claude.project.settings', label: '.claude/settings.json' })], userMcp: null })
     renderSection()
-    expect(await screen.findByText('Edit project, local, and user-wide config files for each coding agent.')).toBeTruthy()
+    await screen.findByLabelText('.claude/settings.json contents')
+    expect(screen.queryByText(/config files for each coding agent/)).toBeNull()
   })
 
   it('names Claude’s state file from the home folder, as ~/, with the whole command in one code span', async () => {
