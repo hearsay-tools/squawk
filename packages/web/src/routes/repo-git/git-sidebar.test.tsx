@@ -616,6 +616,24 @@ describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
     expect(row.className).not.toMatch(/(^|\s)(p[xt]-|pt-|px-)/)
   })
 
+  it('the commits page counts branches without the full classification (hearsay-tools/cezarion#2029)', async () => {
+    const sent = stub()
+    renderRoute('/git')
+    await waitFor(() => expect(q('[data-git-section="not-landed"] [data-slot="git-section-count"]')?.textContent).toBe('3'))
+    await waitFor(() => expect(q('[data-slot="repo-commits"]')).not.toBeNull())
+    expect(sent.some((request) => request.path.endsWith('/repo/branches'))).toBe(false)
+  })
+
+  it('a failed load offers Try again, and it reloads the repository', async () => {
+    let fail = true
+    stub({ 'GET /api/v1/repo': () => (fail ? json({ error: 'boom' }, 409) : json(REPO)) })
+    renderRoute('/git')
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    fail = false
+    fireEvent.click(retry)
+    await waitFor(() => expect(q('[data-slot="repo-commits"]')).not.toBeNull())
+  })
+
   it('desktop /git is Recently on main without the phone chrome', async () => {
     setDesktop(true)
     stub()

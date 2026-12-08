@@ -6,6 +6,7 @@ import { useParams } from 'react-router'
 import { useRepo, useRepoBranches, useRepoCommit } from '@/api/queries'
 import type { RepoBranchEntry, RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { Button } from '@/components/ui/button'
 import { SHA_DISPLAY_LENGTH } from '@/components/data-primitives'
 import { PageShell, pageShellDensity, type PageShellTemplate } from '@/components/page-shell'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -47,6 +48,9 @@ function gitSectionTemplate(section: GitSection): PageShellTemplate {
 export function RepoGitRoute({ section }: { section: GitSection }) {
   const repo = useRepo()
   const { sha } = useParams<{ sha: string }>()
+  // A phone has no Refresh beside this error (the header carrying it never renders), so the
+  // error state offers the retry itself.
+  const isDesktop = useIsDesktop()
   const template = gitSectionTemplate(section)
   // The bare `/git` is the phone's Git home: a Back to Git there would point at itself.
   const back = section !== 'main' || sha !== undefined ? <RepoBackLink /> : undefined
@@ -60,6 +64,11 @@ export function RepoGitRoute({ section }: { section: GitSection }) {
           tone="danger"
           title="Could not load the repository"
           subtitle={repo.error.message}
+          actions={isDesktop ? undefined : (
+            <Button variant="outline" data-action="repo-retry" disabled={repo.isFetching} onClick={() => void repo.refetch()}>
+              Try again
+            </Button>
+          )}
         />
       </PageShell>
     )
@@ -82,7 +91,9 @@ export function RepoGitRoute({ section }: { section: GitSection }) {
 
 function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo; section: GitSection }) {
   const template = gitSectionTemplate(section)
-  const branches = useRepoBranches()
+  // The full classification costs a diff per unlanded branch: only the two sections that list
+  // branches read it. The pills count from `/repo/branches/counts`.
+  const branches = useRepoBranches(section === 'branches' || section === 'not-landed')
   const commitPage = useCommitPage(section)
   const isDesktop = useIsDesktop()
   // A phone's list sections open under the checkout block and the section pills; the uncommitted
