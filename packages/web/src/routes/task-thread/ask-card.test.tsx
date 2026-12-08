@@ -1048,7 +1048,9 @@ describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
   it('takes the agent response body size, like the agent responses around it', () => {
     render(<MemoryRouter><AskContext text="The draft" /></MemoryRouter>)
     const context = screen.getByRole('region', { name: 'Context' })
-    expect(context.className).not.toMatch(/\btext-(sm|xs|base)\b/)
+    expect(context.className.split(' ').filter(name => /^text-(sm|xs|base)$/.test(name))).toEqual([])
+    // Only a phone's Question tab keeps it compact.
+    expect(context.className.split(' ')).toContain('max-md:in-data-[slot=question-view-context]:text-sm')
     expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
   })
 })

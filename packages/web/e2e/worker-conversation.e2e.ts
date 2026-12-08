@@ -271,8 +271,9 @@ describe('chronological worker conversation', () => {
       const rows = measureRows(3)
       expect(rows.some(row => row.overflow)).toBe(false)
       const targets = rows.flatMap(row => row.targets)
-      // Three fold buttons and the two task links of the follow-up and the reply.
-      expect(targets).toHaveLength(5)
+      // Three fold buttons, the two task links of the follow-up and the reply, and the reply's `Re:`
+      // jump to its request (hearsay-tools/squawk#5142).
+      expect(targets).toHaveLength(6)
       expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
       // Every kind starts folded: the request, the follow-up and the reply.
       const closed = browser.waitForValue<string[]>(`[...document.querySelectorAll('[data-slot="conversation-body-toggle"]')].map(el => el.getAttribute('aria-expanded'))`, value => value.length === 3)

@@ -4,7 +4,7 @@ import { useContext, useId, useState } from 'react'
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
-import { ConversationCardBody, ConversationStatus, CounterpartLink, SentTime } from './conversation-card-body'
+import { ConversationCardBody, ConversationStatus, CounterpartLink, SentTime, conversationLinkClass } from './conversation-card-body'
 import {
   conversationBatchStatusView,
   conversationCounterpartRole,
@@ -173,8 +173,8 @@ function foldCue(
 
 /**
  * A reply's `Re: 12:38` is a button to the request it answers when that request is loaded
- * (hearsay-tools/squawk#5142). It sits above the row's fold target; on a touch screen the button
- * floor (`styles/accessibility.css`) gives it a 44px box of its own.
+ * (hearsay-tools/squawk#5142). It sits above the row's fold target, with the row's link box: 28px
+ * with a mouse, 44px on a touch screen.
  */
 function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() => void) | undefined }) {
   if (!cue) return null
@@ -190,7 +190,7 @@ function FoldCue({ cue, onJump }: { cue: FoldCueView | undefined; onJump?: (() =
       data-slot="conversation-fold-cue"
       title={`Go to the request from ${cue.text.replace(/^Re: /, '')}`}
       onClick={onJump}
-      className="relative z-10 rounded-sm tabular-nums underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      className={cn(conversationLinkClass, 'w-fit rounded-sm tabular-nums decoration-dotted underline-offset-2 hover:text-foreground')}
     >
       {words}
     </button>

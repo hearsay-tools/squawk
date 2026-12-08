@@ -105,8 +105,9 @@ describe('peer messages in the thread', () => {
       const rows = Array.from({ length: 4 }, (_, index) => waitForSettledSample<MessageRowSample>(browser, messageRowExpression(peerCard, index)))
       expect(rows.some(row => row.overflow)).toBe(false)
       const targets = rows.flatMap(row => row.targets)
-      // One fold button per row, and a link to each peer the run list names.
-      expect(targets).toHaveLength(7)
+      // One fold button per row, a link to each peer the run list names, and the reply's `Re:` jump
+      // to its request (hearsay-tools/squawk#5142).
+      expect(targets).toHaveLength(8)
       expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
       // With a mouse on a wide screen a folded row is two short lines (hearsay-tools/squawk#5106): the
       // 28 px heading line, the line of text, and the card's border. A third line would pass 80 px.

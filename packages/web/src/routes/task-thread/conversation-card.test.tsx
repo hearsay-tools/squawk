@@ -272,7 +272,7 @@ describe('folded row cues (hearsay-tools/squawk#5122)', () => {
     show([message({ id: 'event-2', messageId: 'reply-1', messageKind: 'reply', requestId: 'request-1', senderRunId: 'worker', recipientRunId: 'parent' })], 'Done.', undefined, [sentRequest], navigate)
     const jump = cue()!
     expect(jump.tagName).toBe('BUTTON')
-    expect(jump.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'z-10']))
+    expect(jump.className.split(' ')).toEqual(expect.arrayContaining(['relative', 'z-10', 'min-h-[28px]', 'touch:min-h-tap']))
     // No pseudo-element hit area: it would reach over the preview above it.
     expect(jump.className).not.toMatch(/before:/)
     expect(jump.getAttribute('title')).toMatch(/^Go to the request from \d\d:\d\d$/)
