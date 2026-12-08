@@ -33,9 +33,10 @@ A slice that adds or changes a process or proof lifecycle is **design-first**:
 for example a detached process, an orphan reprobe, a keeper or lease release,
 or crash or restart recovery. Before dispatch, its approved plan carries the
 state model that [Class-fix escalation](#class-fix-escalation) defines and
-the applicable case tables. The brief's `Deliver` and `Preserve` lines name
-them. Give the slice to the most capable model that discovery lists, a Claude
-Opus model when one is available, from its first dispatch.
+the applicable case tables. The brief carries the state model in full, and
+its `Deliver` and `Preserve` lines name the case tables. Give the slice to
+the most capable model that discovery lists, a Claude Opus model when one is
+available, from its first dispatch.
 
 Preserve zero config: a default-off replacement does not preserve an existing
 working path.
@@ -99,9 +100,10 @@ Class-fix escalation: when two rounds in a row, of any review source, each
 find a new case of one state or lifecycle mechanism, stop patching cases.
 Before the next round, write a state model (every state, including unknown,
 absent and terminal) and one class fix, and send both to the coordinator. A
-finding that the last fix's rule covers but an input missed is widening, not a
-new case. campaign/references/feature-delivery.md § Class-fix escalation has
-the detail. When the
+finding that the last class fix covers but an input missed is widening, not a
+new case; after a single-case patch, there is no widening. Record each round's
+mechanism and case in your handoff. campaign/references/feature-delivery.md
+§ Class-fix escalation has the detail. When the
 spawn is refused or after two failed rounds, run the same prompt in a native
 subagent of your runner and say so in the PR body. docs/workers.md § Run a
 review round from a worker has the commands and the detail. git rev-parse
@@ -179,9 +181,10 @@ cleanup brief applies it too.
   loads, who owns a reprobe, or when an ask is stale.
 - A **new case** is a finding that the last fix's rule does not cover: a
   state, transition or owner that the fix did not name.
-- **Widening** is a finding that the last fix's rule covers, reached by an
-  input or a path that the fix missed. Fix it inside that rule. It is not a
-  new case.
+- **Widening** is a finding that the last **class fix** covers, reached by an
+  input or a path that the fix missed. Fix it inside that class fix. It is not
+  a new case. After a single-case patch there is nothing to widen: every
+  further case of the mechanism is a new case.
 
 When two review rounds in a row each find a new case of the same mechanism,
 stop patching single cases. Before the next round, the worker writes a
@@ -190,7 +193,9 @@ terminal; each transition and who or what fires it; and the behavior at
 shipped defaults. Then it makes one class fix that covers the model, commits
 it, and sends the model and the commit SHA to the coordinator. The coordinator
 checks the model against the findings before the next round starts. The count
-of rounds with a new case restarts at the class fix.
+of rounds with a new case restarts at the class fix. The worker records each
+round's mechanism and new case in its handoff, so a replacement worker keeps
+the count.
 
 A new case after the class fix shows that the model is wrong. The worker sends
 it to the coordinator as a design question under step 4 of the

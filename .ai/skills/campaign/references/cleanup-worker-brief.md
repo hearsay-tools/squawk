@@ -94,9 +94,11 @@ Before the PR, in this order:
    each find a new case of one state or lifecycle mechanism, stop patching
    cases. Before the next round, write a state model (every state, including
    unknown, absent and terminal) and one class fix, and send both to the
-   coordinator. A finding that the last fix's rule covers but an input missed
-   is widening, not a new case. campaign/references/feature-delivery.md
-   § Class-fix escalation has the detail.
+   coordinator. A finding that the last class fix covers but an input missed
+   is widening, not a new case; after a single-case patch, there is no
+   widening. Record each round's mechanism and case in your handoff.
+   campaign/references/feature-delivery.md § Class-fix escalation has the
+   detail.
    When the spawn is refused (workers off for the task, the limit, a runner
    that is not available) or after two failed rounds: run the same prompt in a
    native subagent of your runner, and say in the PR body that the round ran
