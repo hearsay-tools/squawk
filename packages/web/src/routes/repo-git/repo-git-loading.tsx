@@ -12,10 +12,10 @@ import { RepoBackLink } from './repo-back-link'
 /** The repo view's loading surface — also the route's `Suspense` fallback (routes.tsx), so it
  *  lives outside the lazy chunk it stands in for, same reason as git-tab-loading.tsx. */
 export function RepoGitLoading() {
-  // Every repository URL offers the phone's way back to the Git screen, except the bare
-  // `/git` index itself (a phone shows the Git screen there, so the link would point home).
-  const { pathname, search } = useLocation()
-  const back = stripProjectPrefix(pathname) !== '/git' || new URLSearchParams(search).get('view') === 'repo'
+  // The pages of their own (the uncommitted files, a commit) offer the phone's way back to Git.
+  // The list sections draw the section pills instead once the repository answers.
+  const { pathname } = useLocation()
+  const back = /^\/git\/(?:changes|commits\/[^/]+)\/?$/.test(stripProjectPrefix(pathname))
   return (
     <SplitPage route="repo-git" density="sparse" flushPadding>
       {back ? <RepoBackLink flush /> : null}

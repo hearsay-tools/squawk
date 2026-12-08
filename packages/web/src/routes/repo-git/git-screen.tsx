@@ -1,69 +1,52 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
-import { queryKeys, useRepo } from '@/api/queries'
+import type { RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
+import { queryKeys } from '@/api/queries'
 import { RefreshCwIcon } from '@/components/design-icons'
-import { PageShellActionButton, TablePage } from '@/components/page-shell'
+import { PageShellActionButton } from '@/components/page-shell'
 import { cn } from '@/lib/utils'
 
 import { GitCheckoutBlock } from './git-checkout-block'
-import { GitSectionList } from './git-section-list'
+import { GitSectionList, type GitListSection } from './git-section-list'
 import { useGitSectionCounts } from './use-git-section-counts'
 
 /**
- * The phone's Git entry (issue 06 §3, #622): the checkout block and the sections as their own
- * screen, 48px rows with chevrons — the GitHub filter screen's pattern. A section pushes its
- * screen (`/git?view=repo`, `/git/cleanup`, `/git/branches`), each with a "Back to Git" link here.
+ * The phone's Git controls above the open section (issue 06 §3, hearsay-tools/squawk#5169): the
+ * checkout block, then the sections as a pill strip with the open one lit. The section's own
+ * content follows on the same screen, so `/git` opens on Recently on main rather than on a menu.
  * Rendered by the routed view, so `queryScope()` is already the project on screen.
  */
-export function GitScreen() {
+export function GitPhoneSections({ repo, info, section }: { repo: RepoResponse; info: RepoInfo; section: GitListSection }) {
   const scope = queryScope()
-  const repo = useRepo()
+  const counts = useGitSectionCounts(scope, repo, 'pills')
+  return (
+    <div data-slot="git-phone-sections" className="mb-3 flex min-w-0 flex-col gap-[10px] md:hidden">
+      <GitCheckoutBlock key={scope} scope={scope} repo={repo} info={info} variant="screen" />
+      <GitSectionList branch={info.branch} counts={counts} variant="pills" active={section} />
+    </div>
+  )
+}
+
+/** The phone header's Refresh: reloads the repository and the worktrees the sections count. */
+export function GitRefreshButton() {
   const queryClient = useQueryClient()
   const refreshing = useIsFetching({ queryKey: queryKeys.repo }) > 0
-  const data = repo.data?.info ? repo.data : null
-  const counts = useGitSectionCounts(scope, data, 'screen')
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.repo })
     void queryClient.invalidateQueries({ queryKey: queryKeys.worktrees })
   }
   return (
-    <TablePage
-      route="repo-git"
-      density={data?.info ? 'full' : 'empty'}
-      headerSpacing="compact"
-      header={{
-        title: 'Git',
-        secondaryActions: (
-          <PageShellActionButton
-            type="button"
-            variant="ghost"
-            data-slot="git-screen-refresh"
-            aria-label="Refresh the repository"
-            title="Refresh the repository"
-            disabled={refreshing}
-            onClick={refresh}
-          >
-            <RefreshCwIcon size={17} aria-hidden="true" className={cn('size-[17px]', refreshing && 'motion-safe:animate-spin')} />
-          </PageShellActionButton>
-        ),
-      }}
+    <PageShellActionButton
+      type="button"
+      variant="ghost"
+      data-slot="git-refresh"
+      aria-label="Refresh the repository"
+      title="Refresh the repository"
+      disabled={refreshing}
+      onClick={refresh}
     >
-      <div data-slot="git-screen">
-        {data?.info ? (
-          <div className="mb-[16px]">
-            <GitCheckoutBlock key={scope} scope={scope} repo={data} info={data.info} variant="screen" />
-          </div>
-        ) : repo.isPending ? (
-          <p data-slot="git-screen-loading" role="status" className="mb-[16px] px-[10px] text-[13px] text-soft-foreground">Loading the checkout…</p>
-        ) : repo.isError ? (
-          <p data-slot="git-screen-error" role="alert" className="mb-[16px] px-[10px] text-[13px] text-danger">Could not load the repository: {repo.error.message}</p>
-        ) : (
-          <p data-slot="git-screen-not-git" className="mb-[16px] px-[10px] text-[13px] text-soft-foreground">Not a git repository.</p>
-        )}
-        {/* Same rule as the sidebar: the sections wait for the checkout so they never shift under a tap. */}
-        {repo.isPending ? null : <GitSectionList branch={data?.info?.branch ?? null} counts={counts} variant="screen" />}
-      </div>
-    </TablePage>
+      <RefreshCwIcon size={17} aria-hidden="true" className={cn('size-[17px]', refreshing && 'motion-safe:animate-spin')} />
+    </PageShellActionButton>
   )
 }

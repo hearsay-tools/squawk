@@ -47,10 +47,11 @@ export function useProjectRepo(scope: string) {
 
 /** The classified branch list (`GET /repo/branches`, issue 08): Not landed, Cleanup's branch card
  *  and All branches' class labels. Invalidated by run events and every repo refresh. */
-export function useRepoBranches() {
+export function useRepoBranches(enabled = true) {
   return useQuery({
     queryKey: queryKeys.repoBranches,
     queryFn: ({ signal }) => getRepoBranches({ signal }),
+    enabled,
   })
 }
 

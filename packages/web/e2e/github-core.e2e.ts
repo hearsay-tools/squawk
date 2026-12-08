@@ -223,7 +223,6 @@ describe('the GitHub tab against the live dry-run server', () => {
 
     browser.setViewport(IPHONE.width, IPHONE.height)
     try {
-      // Bare /github is the filter index on a phone (#622); ask for the list itself.
       await openGitHub('/github?filter=all')
       browser.waitForFunction(`document.querySelector('[data-slot="gh-row"]') !== null`)
       expect(browser.count('[data-slot="gh-detail"]')).toBe(0)
@@ -233,10 +232,11 @@ describe('the GitHub tab against the live dry-run server', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="gh-detail-inner"]') !== null`)
       expect(browser.count('[data-slot="gh-list"]')).toBe(0)
       expect(waitForSettledSample(browser, `document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true)
-      // A phone's bare /github is the filter index, so the detail's way back names the list itself (#622).
+      // An unfiltered detail goes back to the bare list: a phone's /github is the list too
+      // (hearsay-tools/squawk#5169).
       expect(
         browser.evaluate(`document.querySelector('[data-slot="gh-back"]').getAttribute('href')`),
-      ).toBe(`${scoped('/github')}?filter=all`)
+      ).toBe(scoped('/github'))
       browser.screenshot(`${artifactsDir}/github-iphone.png`)
       browser.click('[data-slot="gh-back"]')
       browser.waitForFunction(`document.querySelector('[data-slot="gh-row"][data-number="${first.number}"]') !== null`)

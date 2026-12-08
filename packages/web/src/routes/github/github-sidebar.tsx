@@ -28,7 +28,7 @@ export function GithubSidebar({ scope }: { scope: string }) {
   return (
     <div data-slot="github-sidebar" role="region" aria-label="GitHub" // The board's body is 12px all round (the shared class says 8px horizontally).
     className={SIDEBAR_LIST_BODY_CLASS}>
-      <GithubFilterList model={model} variant="sidebar" activeId={active} onNavigate={onNavigate} keep={{ view, narrows: githubListNarrows(params) }} />
+      <GithubFilterList model={model} activeId={active} onNavigate={onNavigate} keep={{ view, narrows: githubListNarrows(params) }} />
     </div>
   )
 }

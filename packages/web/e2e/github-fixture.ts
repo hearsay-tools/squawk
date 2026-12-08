@@ -100,9 +100,7 @@ export async function createGitHubFixture(sessionId: string) {
     }
   }
 
-  /** `path` may carry a query (`/github?filter=all`): the surface wait reads the pathname only.
-   *  Below md a BARE `/github` is the filter index, so phone specs that want the list ask for an
-   *  explicit filter (#622). */
+  /** `path` may carry a query (`/github?filter=all`): the surface wait reads the pathname only. */
   async function openGitHub(path: string, target: AgentBrowser = browser): Promise<void> {
     const pathname = path.split('?')[0]!
     if (pathname === '/github') await rememberGithubView('issues')
@@ -110,8 +108,8 @@ export async function createGitHubFixture(sessionId: string) {
     waitForGitHubSurface(scoped(pathname), target)
   }
 
-  /** Click a sub-tab, then wait until the server stores the choice that click persists. Desktop
-   *  only: a phone list has no tabs and changes list on the filter screen (`openGitHubFilter`).
+  /** Click a sub-tab, then wait until the server stores the choice that click persists. A phone
+   *  list has the same tabs above its filter pills (hearsay-tools/squawk#5169).
    *
    *  The tab click PUTs `githubView` from the page (`saveGithubView`, routes/github/github.tsx)
    *  and nobody awaits it. A later `rememberGithubView` from the spec could then land BEFORE
@@ -134,22 +132,7 @@ export async function createGitHubFixture(sessionId: string) {
     )
   }
 
-  /** Change list as a phone user does, without a reload: from a list, Back to filters; then the
-   *  filter screen's row. The last rows sit below the fold at 360x640, so the row is scrolled in. */
-  function openGitHubFilter(filter: 'all' | 'all-prs', target: AgentBrowser = browser): void {
-    const row = `[data-slot="github-filter-screen"] [data-gh-filter="${filter}"]`
-    try {
-      const on = target.waitForValue<'screen' | 'list' | null>(`document.querySelector('[data-slot="github-filter-screen"]') ? 'screen' : document.querySelector('[data-slot="gh-back-filters"]') ? 'list' : null`)
-      if (on === 'list') target.click('[data-slot="gh-back-filters"]')
-      target.waitForFunction(`document.querySelector(${JSON.stringify(row)}) !== null`)
-      clickInView(target, row)
-    } catch (cause) {
-      throw githubNavFailure(target, cause)
-    }
-    waitForGitHubSurface(scoped(filter === 'all' ? '/github' : '/github/prs'), target)
-  }
-
-  return { browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab, openGitHubFilter }
+  return { browser, baseUrl, forgeAvailable, api, scoped, rememberGithubView, waitForGitHubSurface, openGitHub, clickGitHubTab }
 }
 
 export type GitHubFixture = Awaited<ReturnType<typeof createGitHubFixture>>

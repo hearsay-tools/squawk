@@ -495,15 +495,15 @@ function projectScopeRoute() {
           }
         />
       </Route>
-      {/* The Git view (issue 06 §3): each section is a URL — /git (Recently on main; a phone's
-          Git screen unless ?view=repo), /git/commits (+ /:sha, one commit inside Recently on
+      {/* The Git view (issue 06 §3): each section is a URL — /git (Recently on main),
+          /git/commits (+ /:sha, one commit inside Recently on
           main), /git/not-landed (issue 08), /git/cleanup, /git/branches, and /git/changes (the main tree's uncommitted
           files, from the checkout block). */}
       <Route
         path="git"
         element={
           <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="main" index />
+            <RepoGitRoute section="main" />
           </Suspense>
         }
       />

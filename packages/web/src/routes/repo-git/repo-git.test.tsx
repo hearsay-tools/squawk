@@ -10,7 +10,7 @@ import { queryKeys, useHealth } from '@/api/queries'
 import type { ChangesPayload, HealthResponse, RepoBranchEntry, RepoBranchesResponse, RepoCommitPayload, RepoResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 
-import { GIT_PHONE_MAIN_PATH } from './git-sections'
+import { GIT_SECTION_PATH } from './git-sections'
 import { RepoGitRoute } from './repo-git'
 
 afterEach(() => {
@@ -163,7 +163,7 @@ function renderAt(entry: string) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
-          <Route path="/git" element={<RepoGitRoute section="main" index />} />
+          <Route path="/git" element={<RepoGitRoute section="main" />} />
           <Route path="/git/commits" element={<RepoGitRoute section="main" />} />
           <Route path="/git/commits/:sha" element={<RepoGitRoute section="main" />} />
           <Route path="/git/not-landed" element={<RepoGitRoute section="not-landed" />} />
@@ -486,7 +486,7 @@ describe('the Git view Recently on main section', () => {
     expect(document.querySelector('[data-slot="commit-row"]')).toBeNull()
     // Its ± stat ends the metadata line, not the back link's row.
     expect(document.querySelector('[data-slot="commit-back"]')?.parentElement?.querySelector('[data-slot="commit-stat"]')).toBeNull()
-    expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe(GIT_PHONE_MAIN_PATH)
+    expect(document.querySelector('[data-slot="commit-back"]')?.getAttribute('href')).toBe(GIT_SECTION_PATH.main)
   })
 
   it('expands a commit diff\'s unchanged lines from the file as that commit holds it', async () => {

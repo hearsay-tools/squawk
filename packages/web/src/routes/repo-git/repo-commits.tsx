@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { ShaChip } from '../task-git/commit-list'
 
 import { PullConfirmDialog } from './git-checkout-block'
-import { checkoutTracking, GIT_PHONE_MAIN_PATH, gitAge, gitAgeTitle, groupCommitsByDay } from './git-sections'
+import { checkoutTracking, GIT_SECTION_PATH, gitAge, gitAgeTitle, groupCommitsByDay } from './git-sections'
 import { useGitCheckout } from './use-git-checkout'
 
 /**
@@ -186,7 +186,7 @@ function CommitDiffView({ sha }: { sha: string }) {
     <CommitDiffPanel
       commit={useRepoCommit(sha)}
       sha={sha}
-      backTo={GIT_PHONE_MAIN_PATH}
+      backTo={GIT_SECTION_PATH.main}
       backLabel="All recent commits"
       slot="repo-commit"
       loadFileText={(path) => fileTextOf(() => getRepoCommitFile(sha, path))}

@@ -1,16 +1,17 @@
 import './repo-git.css'
 import { GitBranchIcon, TriangleAlertIcon } from '@/components/design-icons'
 
-import { useParams, useSearchParams } from 'react-router'
+import { useParams } from 'react-router'
 
 import { useRepo, useRepoBranches, useRepoCommit } from '@/api/queries'
-import type { RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
+import type { RepoBranchEntry, RepoInfo, RepoResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
+import { Button } from '@/components/ui/button'
 import { SHA_DISPLAY_LENGTH } from '@/components/data-primitives'
 import { PageShell, pageShellDensity, type PageShellTemplate } from '@/components/page-shell'
 import { useIsDesktop } from '@/lib/use-desktop'
 
-import { GitScreen } from './git-screen'
+import { GitPhoneSections, GitRefreshButton } from './git-screen'
 import { gitSectionLabel } from './git-section-list'
 import { fetchedAgo, type GitSection } from './git-sections'
 import { NewBranchAction } from './new-branch-dialog'
@@ -25,8 +26,10 @@ import { WorktreesPanel } from './worktrees-panel'
 
 /**
  * `/git…` — the Git view (issue 06 §3, #622): is the base my agents start from right, and what
- * came back into it? The sections live in the sidebar (desktop) or the phone's Git screen; the
- * main area shows the open one under a header with a title and a meta line, and no tabs:
+ * came back into it? The sections live in the sidebar on desktop; a phone draws the checkout
+ * block and a pill strip of them above the open section (hearsay-tools/squawk#5169), so `/git`
+ * opens on its commits. The main area shows the open section under a header with a title and a
+ * meta line:
  *
  * - Recently on main (`/git`, and `/git/commits[/:sha]`): the log grouped by day, with the
  *   selected commit beside it on desktop; a phone opens a commit on its own page, titled by it.
@@ -42,30 +45,30 @@ function gitSectionTemplate(section: GitSection): PageShellTemplate {
   return section === 'main' || section === 'changes' ? 'Split' : 'Table'
 }
 
-export function RepoGitRoute({ section, index = false }: {
-  section: GitSection
-  /** The bare `/git` route: a phone shows the Git screen there unless `?view=repo`. */
-  index?: boolean
-}) {
+export function RepoGitRoute({ section }: { section: GitSection }) {
   const repo = useRepo()
+  const { sha } = useParams<{ sha: string }>()
+  // A phone has no Refresh beside this error (the header carrying it never renders), so the
+  // error state offers the retry itself.
   const isDesktop = useIsDesktop()
-  const [params] = useSearchParams()
   const template = gitSectionTemplate(section)
+  // The bare `/git` is the phone's Git home: a Back to Git there would point at itself.
+  const back = section !== 'main' || sha !== undefined ? <RepoBackLink /> : undefined
 
-  // A phone's bare /git is the Git screen; Recently on main is `?view=repo`. Every other section
-  // and deep link keeps its URL, and desktop never shows the screen.
-  if (index && !isDesktop && params.get('view') !== 'repo') {
-    return <GitScreen />
-  }
   if (repo.isPending) return <RepoGitLoading />
   if (repo.isError) {
     return (
-      <PageShell template={template} route="repo-git" density="empty" beforeHeader={<RepoBackLink />}>
+      <PageShell template={template} route="repo-git" density="empty" beforeHeader={back}>
         <CenteredState
           icon={<TriangleAlertIcon size={16} />}
           tone="danger"
           title="Could not load the repository"
           subtitle={repo.error.message}
+          actions={isDesktop ? undefined : (
+            <Button variant="outline" data-action="repo-retry" disabled={repo.isFetching} onClick={() => void repo.refetch()}>
+              Try again
+            </Button>
+          )}
         />
       </PageShell>
     )
@@ -73,7 +76,7 @@ export function RepoGitRoute({ section, index = false }: {
   const info = repo.data.info
   if (!info) {
     return (
-      <PageShell template={template} route="repo-git" density="empty" beforeHeader={<RepoBackLink />}>
+      <PageShell template={template} route="repo-git" density="empty" beforeHeader={back}>
         <CenteredState
           icon={<GitBranchIcon size={16} />}
           tone="neutral"
@@ -88,18 +91,15 @@ export function RepoGitRoute({ section, index = false }: {
 
 function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo; section: GitSection }) {
   const template = gitSectionTemplate(section)
-  const branches = useRepoBranches()
+  // The full classification costs a diff per unlanded branch: only the two sections that list
+  // branches read it. The pills count from `/repo/branches/counts`.
+  const branches = useRepoBranches(section === 'branches' || section === 'not-landed')
   const commitPage = useCommitPage(section)
-  const sectionCount = section === 'main'
-    ? repo.log.length
-    : section === 'changes'
-      ? repo.status.length
-      : section === 'branches'
-        ? allBranchNames(repo, branches.data?.branches).length
-        : section === 'not-landed'
-          ? (branches.data?.branches.filter((b) => b.class === 'not-landed' || b.class === 'orphan').length ?? 0)
-          : 4
-  const density = section === 'not-landed' && branches.isPending ? 'full' : pageShellDensity(sectionCount)
+  const isDesktop = useIsDesktop()
+  // A phone's list sections open under the checkout block and the section pills; the uncommitted
+  // files and a commit page are pages of their own, with Back to Git.
+  const phoneSection = !isDesktop && section !== 'changes' && !commitPage ? section : null
+  const density = section === 'not-landed' && branches.isPending ? 'full' : pageShellDensity(gitSectionCount(repo, section, branches.data?.branches))
 
   return (
     <PageShell
@@ -107,31 +107,46 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
       route="repo-git"
       density={density}
       rootProps={{ 'data-git-section': section }}
-      beforeHeader={<RepoBackLink />}
+      beforeHeader={phoneSection ? <GitPhoneSections repo={repo} info={info} section={phoneSection} /> : <RepoBackLink />}
       header={{
         title: commitPage?.title ?? gitSectionLabel(section, info.branch),
         headerSlot: 'repo-header',
         subtitle: commitPage ? <>Commit {commitPage.shortSha} on {info.branch}</> : <SectionMeta repo={repo} info={info} section={section} />,
         subtitleSlot: 'repo-meta',
+        ...(phoneSection ? { secondaryActions: <GitRefreshButton /> } : {}),
         ...(section === 'branches' ? { primaryAction: <NewBranchAction from={info.branch} /> } : {}),
       }}
     >
-      {section === 'main' ? (
-        <RepoCommitsSection repo={repo} info={info} />
-      ) : section === 'not-landed' ? (
-        <RepoNotLandedSection />
-      ) : section === 'cleanup' ? (
+      <GitSectionBody repo={repo} info={info} section={section} />
+    </PageShell>
+  )
+}
+
+/** How many rows the open section holds, for the shell's density. */
+function gitSectionCount(repo: RepoResponse, section: GitSection, branches: readonly RepoBranchEntry[] | undefined): number {
+  switch (section) {
+    case 'main': return repo.log.length
+    case 'changes': return repo.status.length
+    case 'branches': return allBranchNames(repo, branches).length
+    case 'not-landed': return branches?.filter((b) => b.class === 'not-landed' || b.class === 'orphan').length ?? 0
+    case 'cleanup': return 4
+  }
+}
+
+function GitSectionBody({ repo, info, section }: { repo: RepoResponse; info: RepoInfo; section: GitSection }) {
+  switch (section) {
+    case 'main': return <RepoCommitsSection repo={repo} info={info} />
+    case 'not-landed': return <RepoNotLandedSection />
+    case 'cleanup':
+      return (
         <div data-slot="repo-cleanup" className="flex flex-col gap-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-0">
           <WorktreesPanel />
           <CleanupBranchesCard base={repo.baseBranch ?? info.branch} />
         </div>
-      ) : section === 'branches' ? (
-        <RepoBranchesSection repo={repo} info={info} />
-      ) : (
-        <RepoChangesSection />
-      )}
-    </PageShell>
-  )
+      )
+    case 'branches': return <RepoBranchesSection repo={repo} info={info} />
+    case 'changes': return <RepoChangesSection />
+  }
 }
 
 /** A phone's commit page is titled by its commit (the subject, or the short sha until it loads).
