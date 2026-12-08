@@ -51,7 +51,7 @@ it('shows duplicate ids with runner metadata and problems, without edit controls
   // the grid centres the title, so the chevron stays centred with it (hearsay-tools/squawk#5132).
   for (const row of rows) {
     const classes = row.querySelector('summary')?.className.split(' ')
-    expect(classes).toEqual(expect.arrayContaining(['max-sm:items-start', 'max-sm:[&>[data-slot=disclosure-chevron]]:mt-[2px]']))
+    expect(classes).toEqual(expect.arrayContaining(['max-sm:items-start', 'max-sm:[&>[data-slot=disclosure-chevron]]:mt-[calc((13.5px*1.375_-_var(--spacing)*3.5)/2)]']))
     expect(classes).not.toContain('items-start')
   }
   expect(requests.every((url) => !url.includes('/skills/') && !url.endsWith('/skills'))).toBe(true)
