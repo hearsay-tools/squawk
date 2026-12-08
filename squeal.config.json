@@ -292,6 +292,9 @@
     ".github/scripts/cockpit-test-sequencer.test.cjs": [
       "packages/web/e2e/**"
     ],
+    ".github/scripts/e2e-squeal-export-patterns.test.cjs": [
+      "packages/web/e2e/**"
+    ],
     ".github/scripts/e2e-fetch.test.cjs": [
       "packages/web/e2e/fetch-setup.mjs"
     ],

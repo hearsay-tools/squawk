@@ -17,7 +17,7 @@ import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from
 const webRoot = resolve(import.meta.dirname, '..')
 // The fixture loads under the Vite root to share its config and `../../src` imports, but its
 // files stay in a temp folder (vite-fixture.ts, hearsay-tools/squawk#4768).
-const fixtureName = `ci-header-${process.pid}`
+const fixtureName = 'run-header-ci-wait'
 const artifacts = resolve(webRoot, '../../.ai/qa/artifacts_e2e/run-header-ci-wait')
 const repository = `${'long-owner-'.repeat(3)}/${'long-repository-'.repeat(5)}`
 type CiWait = Extract<NonNullable<ApiRun['waits']>[number], { kind: 'pr' }>

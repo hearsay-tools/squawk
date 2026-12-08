@@ -993,9 +993,10 @@ D29).
   spec that read a repository path the clean export checkout lacks or holds with other
   content, and prints only the first few names. The step exits 0 and has
   `continue-on-error`, so the job stays green and the publish still runs
-  (hearsay-tools/squawk#4768). `.github/scripts/e2e-squeal-export-patterns.test.cjs`
-  keeps the two known causes out of `packages/web/e2e`: a Vite fixture folder under
-  `packages/web/` and a served data folder derived from the clone's `.git`.
+  (hearsay-tools/squawk#4768, hearsay-tools/squawk#5100). `.github/scripts/e2e-squeal-export-patterns.test.cjs`
+  keeps the three known causes out of `packages/web/e2e`: a Vite fixture folder under
+  `packages/web/`, a per-run Vite fixture name, and a served data folder derived from
+  the clone's `.git`.
 - The `Publish Squeal shared results` job (`squeal-publish`) is the only job with
   `contents: write`, and it runs no repository code: no install, build or package script. It
   runs only when the export job succeeded and its `results` output is `true`. It
