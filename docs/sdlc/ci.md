@@ -1092,10 +1092,10 @@ The script makes read-only `gh` calls from your host, so it works while Actions 
 | A run on an older head failed | The run's `headSha` differs from `gh pr view <number> --json headRefOid` | That run does not decide this PR. Diagnose the live head |
 | A flaky job failed | The failing job's log | `gh run rerun <run-id> --failed` (Re-run failed jobs) |
 | A needed job ended `abandoned` | A gate job's error names a job that `was never created (abandoned)`, or a completed run has no `Review preflight` or `Unit, build, E2E, and package` job | A full rerun, without `--failed`: `gh run rerun <run-id>`. If that attempt fails the same way, push a new head |
-| `startup_failure` with 0 jobs on `pull_request` | `gh run list --event pull_request --limit 20`: other PRs' runs created within an hour of the failed run also ended `startup_failure`. The cause is GitHub-side; do not change the PR. If no other PR failed, the cause is this PR or a repository setting | GitHub cannot re-run it. Wait until another PR's run starts, then `gh pr close <number> && gh pr reopen <number>` |
+| `startup_failure` with 0 jobs | No GitHub API returns the cause: the run has no job and no check run, and `gh run view` says only "workflow file issue". Read the Annotations on the run page: `curl -sL https://github.com/hearsay-tools/squawk/actions/runs/<run-id> \| sed -n '/aria-label="Annotations"/,/Show more/p' \| sed 's/<[^>]*>//g'`. `node .github/scripts/ci-recovery.cjs --pr <number>` quotes it for CI. Other PRs failing at the same time show only that the cause is shared, not that it is a GitHub outage | An Actions policy message (for example "GitHub restricts `pull_request_target`" or a `pull_request_target` brownout): only a repository or organization admin can allow the trigger in the Actions policy. Ask the owner. Do not close and reopen, push or wait: every run fails the same way. Any other annotation: fix what it names; otherwise `gh pr close <number> && gh pr reopen <number>` once |
 | A job queued for more than 15 minutes; the run may be marked failed and "cannot be retried" | `gh api repos/hearsay-tools/squawk/actions/runs/<run-id>/attempts/<n>/jobs`: a job still `queued` 15 minutes after its `created_at`. A job normally starts within seconds | `gh pr close <number> && gh pr reopen <number>`: the reopened event starts a fresh native run on the same head. Push a new head only if that run also stays queued. Do not push an empty commit |
 
-Other PRs' runs confirm a GitHub-side incident, not githubstatus.com: on 2026-11-09 the status page showed no incident for the two hours of PR startup failures. A diagnostic dispatch is not a recovery: it does not produce the native required check.
+A diagnostic dispatch is not a recovery: it does not produce the native required check.
 
 ### Board sync and the review signal
 
@@ -1321,18 +1321,13 @@ from the timeout's group handling. Increase the limit only for a known longer
 focused test, and keep it finite. Traps cannot run after SIGKILL of the shell
 itself; do not kill the outer timeout to stop the reproduction.
 
-## Single-trigger migration (#371)
+## PR CI trigger
 
-The introducing PR removes `pull_request` from its own workflow while the
-already-installed `pull_request_target` definition on `main` provides its CI.
-The archive publisher becomes active after landing on the default branch; old
-CI attempts without prepared archives cannot publish through it. Live evidence
-for the introducing PR demonstrates event routing, not execution of its new
-target workflow definition. Local regression tests cover both supported base
-names, push/manual routing, classification, cancellation and snapshot
-eligibility. There was no remote `develop` at migration time; live validation
-there is deferred. Create any future `develop` from a revision containing the
-target workflow before opening PRs against it.
+`ci.yml` verifies PRs on `pull_request` (hearsay-tools/squawk#4789).
+`pr-readiness.yml` and `rerun-label-gates.yml` still run on
+`pull_request_target`, so a
+GitHub Actions policy on that trigger stops them with `startup_failure`; see
+[Re-running a failed job](#re-running-a-failed-job).
 
 ## Merge queue and exact-commit reuse
 

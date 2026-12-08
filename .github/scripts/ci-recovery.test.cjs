@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {parseArgs, diagnose, recoveryNotice, main, ghRequest} = require('./ci-recovery.cjs');
+const {parseArgs, diagnose, recoveryNotice, main, ghRequest, readPage, ANNOTATION_LIMIT} = require('./ci-recovery.cjs');
 
 const repo = 'hearsay-tools/squawk';
 const now = Date.parse('2026-11-11T21:10:00Z');
@@ -34,7 +34,16 @@ function fake({runs = [], jobs = [], peers = [], recent = [], annotations = {}, 
 }
 
 const run = (fields = {}) => ({id: 43093501386, run_attempt: 1, event: 'pull_request', status: 'completed', conclusion: 'failure', created_at: '2026-11-11T20:07:18Z', ...fields});
-const diagnosed = fixture => diagnose({repo, pr: 7}, {request: fake(fixture).request, now});
+const offline = () => { throw new Error('curl: (6) Could not resolve host'); };
+const diagnosed = ({page = offline, ...fixture}) => diagnose({repo, pr: 7}, {request: fake(fixture).request, page, now});
+// The markup GitHub's run page used for a startup_failure annotation on 2026-12-07.
+const runPage = (...messages) => `<div role="region" aria-label="Annotations">${messages.map(message =>
+  `<annotation-message class="d-flex"><div class="ml-1"><a href="/w"><strong>Error</strong></a><div class="color-fg-muted">
+  <div data-target="annotation-message.annotationContainer" class="text-small text-mono annotation--contracted">
+    <div>${message}</div>
+  </div><button type="button">Show more</button></div></div></annotation-message>`).join('')}</div>`;
+const RESTRICTED = 'GitHub restricts `pull_request_target` on public repositories by default. To allow the event trigger, configure an Actions policy. Learn more: <a href="https://gh.io/x" class="link-gray">https://gh.io/x</a>';
+const BROWNOUT = 'Workflows are being blocked due to a scheduled brownout of the default `pull_request_target` protection for affected public repositories. If you need these workflows to run, ask an administrator to explicitly allow `pull_request_target` in an applicable Actions event policy.';
 
 test('parseArgs requires a PR number and defaults the repository', () => {
   assert.deepEqual(parseArgs(['--pr', '7']), {pr: 7, repo});
@@ -81,15 +90,48 @@ test('a run queued past the bound with no jobs is stuck as a whole', () => {
   assert.deepEqual(diagnosis.jobs, [{name: 'The whole run', minutes: 20}]);
 });
 
-test('startup_failure on other PRs is GitHub-side; on this PR alone it is not', () => {
+test('a startup_failure whose run page names an Actions policy asks for an admin, not a retry', () => {
+  const failed = run({conclusion: 'startup_failure', html_url: 'https://github.com/hearsay-tools/squawk/actions/runs/43093501386'});
+  for (const message of [RESTRICTED, BROWNOUT]) {
+    const pages = [];
+    const diagnosis = diagnosed({runs: [failed], peers: [{head_sha: 'other', status: 'completed', conclusion: 'startup_failure'}], page: url => { pages.push(url); return runPage(message); }});
+    assert.deepEqual(pages, ['https://github.com/hearsay-tools/squawk/actions/runs/43093501386']);
+    assert.equal(diagnosis.kind, 'startup-policy');
+    const notice = recoveryNotice(diagnosis);
+    assert.match(notice, /^Run 43093501386 ended startup_failure with 0 jobs\. Its annotation on https:\/\/github\.com\/hearsay-tools\/squawk\/actions\/runs\/43093501386: "/);
+    assert.match(notice, /A repository or organization admin must change the Actions policy; ask the owner\. Do not close and reopen the PR/);
+    assert.doesNotMatch(notice, /GitHub-side|gh pr close|<a /);
+  }
+  assert.match(recoveryNotice(diagnosed({runs: [failed], page: () => runPage(RESTRICTED)})), /configure an Actions policy\. Learn more: https:\/\/gh\.io\/x"/);
+});
+
+test('a startup_failure with another annotation quotes it, bounded, and keeps one close and reopen', () => {
+  const failed = run({conclusion: 'startup_failure'});
+  const diagnosis = diagnosed({runs: [failed], page: () => runPage('Invalid workflow file: .github/workflows/ci.yml#L12 &quot;jobs&quot; is required', 'x'.repeat(600))});
+  assert.equal(diagnosis.kind, 'startup-failure');
+  assert.equal(diagnosis.text.length, ANNOTATION_LIMIT);
+  const notice = recoveryNotice(diagnosis);
+  assert.match(notice, /Its annotation on https:\/\/github\.com\/hearsay-tools\/squawk\/actions\/runs\/43093501386: "Invalid workflow file: \.github\/workflows\/ci\.yml#L12 "jobs" is required \| x+…"/);
+  assert.match(notice, /Recovery: act on the annotation\. A workflow file error needs a fix pushed\. Otherwise close and reopen this PR once: gh pr close 7/);
+});
+
+test('a startup_failure whose page cannot be read sends the agent to the page, and peers never prove an outage', () => {
   const failed = run({conclusion: 'startup_failure', head_sha: head});
   const peer = (conclusion, sha = 'other') => ({head_sha: sha, status: 'completed', conclusion});
-  const github = diagnosed({runs: [failed], peers: [peer('startup_failure'), peer('success'), peer('startup_failure', head)]});
-  assert.deepEqual(github.peers, {failed: 1, total: 2});
-  assert.match(recoveryNotice(github), /1 of 2 other PR runs within 1 h of it also ended startup_failure: the cause is GitHub-side\. Do not change the PR\./);
-  assert.match(recoveryNotice(github), /gh pr close 7 --repo hearsay-tools\/squawk && gh pr reopen 7/);
-  assert.match(recoveryNotice(diagnosed({runs: [failed], peers: [peer('success')]})), /None of 1 other PR runs within 1 h of it ended startup_failure: the cause is in this PR or a repository setting/);
-  assert.match(recoveryNotice(diagnosed({runs: [failed], peers: []})), /No other PR ran within 1 h of it, so the cause is unknown/);
+  const shared = diagnosed({runs: [failed], peers: [peer('startup_failure'), peer('success'), peer('startup_failure', head)]});
+  assert.deepEqual(shared.peers, {failed: 1, total: 2});
+  const notice = recoveryNotice(shared);
+  assert.match(notice, /Its annotation could not be read \(curl: \(6\) Could not resolve host\)\. 1 of 2 other PR runs within 1 h of it also ended startup_failure: the cause is shared by every PR, such as an Actions policy or a GitHub incident/);
+  assert.match(notice, /Recovery: read the Annotations on https:\/\/github\.com\/hearsay-tools\/squawk\/actions\/runs\/43093501386 first\. An Actions policy message needs an admin/);
+  assert.doesNotMatch(notice, /GitHub-side|Do not change the PR/);
+  assert.match(recoveryNotice(diagnosed({runs: [failed], peers: [peer('success')], page: () => '<html></html>'})), /could not be read \(the page shows no annotation\)\. None of 1 other PR runs within 1 h of it ended startup_failure: the cause is in this PR or a repository setting/);
+  assert.match(recoveryNotice(diagnosed({runs: [failed], peers: []})), /No other PR ran within 1 h of it\./);
+});
+
+test('readPage fetches the run page with a bounded curl', () => {
+  const calls = [];
+  assert.equal(readPage('https://github.com/o/r/actions/runs/1', (file, args) => { calls.push([file, ...args]); return 'html'; }), 'html');
+  assert.deepEqual(calls, [['curl', '-sSfL', '--max-time', '20', 'https://github.com/o/r/actions/runs/1']]);
 });
 
 test('the peer query covers the hour around the failed run for both PR CI events, however late the diagnosis runs', () => {
@@ -97,7 +139,7 @@ test('the peer query covers the hour around the failed run for both PR CI events
     const peers = `/repos/${repo}/actions/runs?event=${event}&created=2026-11-11T19:07:18Z..2026-11-11T21:07:18Z&per_page=100`;
     for (const at of [now, now + 7 * 24 * 60 * 60 * 1000]) {
       const {request, calls} = fake({runs: [run({event, conclusion: 'startup_failure'})]});
-      const diagnosis = diagnose({repo, pr: 7}, {request, now: at});
+      const diagnosis = diagnose({repo, pr: 7}, {request, page: offline, now: at});
       assert.ok(calls.includes(peers), calls.join('\n'));
       assert.equal(diagnosis.runId, 43093501386);
     }

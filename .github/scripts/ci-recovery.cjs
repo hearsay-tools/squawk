@@ -16,6 +16,12 @@ const ABANDONED = /was never created \(abandoned\)/;
 const STALE_INPUT = /\bPR changed\b|pull request changed (after|during)|PR head or base changed|PR merge input moved/;
 const GATES = new Set(['Review preflight', 'Unit, build, E2E, and package']);
 const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
+// No GitHub API returns the cause of a startup_failure: the run has no job and no check run.
+// Only the run's web page shows it, in its Annotations.
+const ANNOTATION = /annotationContainer"[^>]*>\s*<div>([\s\S]*?)<\/div>/g;
+const ANNOTATION_LIMIT = 500;
+const POLICY = /\bActions (?:event )?policy\b/i;
+const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'"};
 
 function parseArgs(argv) {
   const {values} = nodeParseArgs({args: argv, options: {pr: {type: 'string'}, repo: {type: 'string'}, help: {type: 'boolean'}}});
@@ -86,6 +92,24 @@ function staleInput(run, jobs, annotationsOf, logOf) {
   return {message, others: found.filter(entry => !entry.message).map(entry => entry.job.name)};
 }
 
+function pageAnnotation(html) {
+  const notes = [...html.matchAll(ANNOTATION)].map(([, inner]) => inner.replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, name) => ENTITIES[name]).replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!notes.length) return undefined;
+  const text = notes.join(' | ');
+  return text.length > ANNOTATION_LIMIT ? `${text.slice(0, ANNOTATION_LIMIT - 1)}…` : text;
+}
+
+// The annotation on a startup-failed run's page, or why it could not be read.
+function runAnnotation(url, page) {
+  try {
+    const text = pageAnnotation(page(url));
+    return text ? {text, policy: POLICY.test(text)} : {unread: 'the page shows no annotation'};
+  } catch (error) {
+    return {unread: String(error.message ?? error).split('\n')[0]};
+  }
+}
+
 function memoize(read) {
   const cache = new Map();
   return job => {
@@ -94,7 +118,7 @@ function memoize(read) {
   };
 }
 
-function diagnose(options, {request, now = Date.now()}) {
+function diagnose(options, {request, page = readPage, now = Date.now()}) {
   const pr = request(`/repos/${options.repo}/pulls/${options.pr}`);
   const runs = [...PR_CI_EVENTS].flatMap(event =>
     (request(`/repos/${options.repo}/actions/workflows/ci.yml/runs?event=${event}&head_sha=${pr.head.sha}&per_page=20`).workflow_runs ?? [])
@@ -104,9 +128,12 @@ function diagnose(options, {request, now = Date.now()}) {
   if (!run) return {...base, kind: 'no-run', delivery: delivery(options, pr, request, now)};
   const at = {...base, runId: run.id, attempt: run.run_attempt};
   if (run.conclusion === 'startup_failure') {
+    const url = run.html_url ?? `https://github.com/${options.repo}/actions/runs/${run.id}`;
+    const annotation = runAnnotation(url, page);
+    if (annotation.policy) return {...at, kind: 'startup-policy', url, annotation: annotation.text};
     const stamp = offset => new Date(Date.parse(run.created_at) + offset).toISOString().replace(/\.\d+Z$/, 'Z');
     const peers = request(`/repos/${options.repo}/actions/runs?event=${run.event}&created=${stamp(-PEER_WINDOW_MS)}..${stamp(PEER_WINDOW_MS)}&per_page=100`).workflow_runs;
-    return {...at, kind: 'startup-failure', peers: peerStartup(peers, pr.head.sha)};
+    return {...at, kind: 'startup-failure', url, ...annotation, peers: peerStartup(peers, pr.head.sha)};
   }
   const jobs = request(`/repos/${options.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`).jobs;
   const stuck = stuckJobs(run, jobs, now);
@@ -147,19 +174,25 @@ const NOTICES = {
   queued: d => [`Run ${d.runId} attempt ${d.attempt}: ${d.jobs.map(job => `${job.name} (queued ${job.minutes} min)`).join(', ')}. A job normally starts within seconds; the bound is ${minutes(QUEUED_BOUND_MS)} min. GitHub cannot retry a run that ends with queued jobs.`,
     `Recovery: close and reopen the PR for a fresh native run on the same head: ${reopen(d)}. Push a new head only if the new run also stays queued. Do not push an empty commit.`],
   'startup-failure': startupNotice,
+  'startup-policy': d => [`Run ${d.runId} ended startup_failure with 0 jobs. Its annotation on ${d.url}: "${d.annotation}"`,
+    'A GitHub Actions policy blocks the run\'s trigger. A repository or organization admin must change the Actions policy; ask the owner. Do not close and reopen the PR, push or wait for other PRs: every run fails the same way until the policy changes.'],
   other: d => d.conclusion === 'success' ? [`Run ${d.runId} attempt ${d.attempt} succeeded. Nothing to recover.`] : [`Run ${d.runId} attempt ${d.attempt} is ${d.conclusion ?? d.status}: no abandoned, stale-input, startup-failed or stuck-queued job.`,
     d.status === 'completed' ? `Recovery: read the failing job's log. A flaky failure uses Re-run failed jobs: gh run rerun ${d.runId} --failed --repo ${d.repo}` : 'Wait for the run to complete.'],
 };
 
-function startupFailureCause({failed, total}) {
-  if (failed > 0) return `${failed} of ${total} other PR runs within ${minutes(PEER_WINDOW_MS) / 60} h of it also ended startup_failure: the cause is GitHub-side. Do not change the PR. Wait until another PR's run starts, then close and reopen this PR`;
-  if (total > 0) return `None of ${total} other PR runs within ${minutes(PEER_WINDOW_MS) / 60} h of it ended startup_failure: the cause is in this PR or a repository setting. Compare with the last PR run that started, then close and reopen this PR`;
-  return `No other PR ran within ${minutes(PEER_WINDOW_MS) / 60} h of it, so the cause is unknown. Close and reopen this PR once`;
+function startupPeers({failed, total}) {
+  const window = `within ${minutes(PEER_WINDOW_MS) / 60} h of it`;
+  if (failed > 0) return `${failed} of ${total} other PR runs ${window} also ended startup_failure: the cause is shared by every PR, such as an Actions policy or a GitHub incident, not this PR's change.`;
+  if (total > 0) return `None of ${total} other PR runs ${window} ended startup_failure: the cause is in this PR or a repository setting.`;
+  return `No other PR ran ${window}.`;
 }
 
 function startupNotice(d) {
-  return [`Run ${d.runId} ended startup_failure with 0 jobs. GitHub cannot re-run it.`,
-    `${startupFailureCause(d.peers)}: ${reopen(d)}`];
+  const cause = d.text
+    ? [`Its annotation on ${d.url}: "${d.text}"`, `Recovery: act on the annotation. A workflow file error needs a fix pushed. Otherwise close and reopen this PR once: ${reopen(d)}`]
+    : [`Its annotation could not be read (${d.unread}). ${startupPeers(d.peers)}`,
+      `Recovery: read the Annotations on ${d.url} first. An Actions policy message needs an admin to change the Actions policy, and a retry fails the same way. Otherwise close and reopen this PR once: ${reopen(d)}`];
+  return [`Run ${d.runId} ended startup_failure with 0 jobs. GitHub cannot re-run it.`, ...cause];
 }
 
 const recoveryNotice = diagnosis => NOTICES[diagnosis.kind](diagnosis).join('\n');
@@ -179,11 +212,16 @@ function ghRequest(endpoint, exec = execFileSync) {
   }
 }
 
-function main(argv, {request = ghRequest, out = console.log, err = console.error} = {}) {
+// The run page is public on a public repository; a private one needs a browser session.
+function readPage(url, exec = execFileSync) {
+  return exec('curl', ['-sSfL', '--max-time', '20', url], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe']});
+}
+
+function main(argv, {request = ghRequest, page = readPage, out = console.log, err = console.error} = {}) {
   try {
     const options = parseArgs(argv);
     if (options.help) { out('Usage: node .github/scripts/ci-recovery.cjs --pr <number> [--repo OWNER/REPO]'); return 0; }
-    out(recoveryNotice(diagnose(options, {request})));
+    out(recoveryNotice(diagnose(options, {request, page})));
     return 0;
   } catch (error) {
     err(`ci-recovery: ${error.message}`);
@@ -191,5 +229,5 @@ function main(argv, {request = ghRequest, out = console.log, err = console.error
   }
 }
 
-module.exports = {QUEUED_BOUND_MS, PEER_WINDOW_MS, DELIVERY_BOUND_MS, ghRequest, parseArgs, diagnose, recoveryNotice, main};
+module.exports = {QUEUED_BOUND_MS, PEER_WINDOW_MS, DELIVERY_BOUND_MS, ANNOTATION_LIMIT, ghRequest, readPage, parseArgs, diagnose, recoveryNotice, main};
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

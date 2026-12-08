@@ -63,13 +63,21 @@ function settledOutcome(checks: ForgeCheck[]): 'failed' | 'cancelled' | 'passed'
   if (checks.some(c => c.bucket === 'pass')) return 'passed';
   return 'skipped';
 }
+/**
+ * What to do about a startup_failure (hearsay-tools/squawk#5075). No forge API returns its cause;
+ * the run page's Annotations do.
+ */
+function startupCause(url: string | undefined): string {
+  const page = url ? `No GitHub API returns the cause: read the Annotations on ${clean(url, 512)}. ` : 'No GitHub API returns the cause: read the Annotations on the run page. ';
+  return `${page}A message about an Actions policy needs a repository or organization admin to change Actions settings; a re-run or a close and reopen does not help. Otherwise inspect the workflow file and its trigger.`;
+}
 /** The outcome the workflow runs of the head force on settled checks, with its diagnostic. */
 function runsOutcome(runs: ForgeWorkflowRuns): { outcome: 'startup_failure' | 'failed'; diagnostic: string } | undefined {
   const failure = runs.failures.find(run => run.conclusion === 'startup_failure') ?? runs.failures[0];
   if (!failure) return undefined;
   const workflow = `Workflow "${clean(failure.workflow, 256)}" run ${failure.id}`;
   return failure.conclusion === 'startup_failure'
-    ? { outcome: 'startup_failure', diagnostic: `${workflow} ended in startup_failure and created no job, so its checks never appeared. Inspect the workflow file and its trigger.` }
+    ? { outcome: 'startup_failure', diagnostic: `${workflow} ended in startup_failure and created no job, so its checks never appeared. ${startupCause(failure.url)}` }
     : { outcome: 'failed', diagnostic: `${workflow} concluded failure on this head.` };
 }
 /**
