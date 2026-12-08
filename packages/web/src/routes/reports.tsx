@@ -326,8 +326,11 @@ function ReportPreviewPane({
               </Pill>
             ) : null}
           </div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {report.taskTitle} · <RelativeTime iso={report.createdAt} prefix="Published " ago />
+          {/* The task title gives way, never the time: `Published 26s ago` stays whole (hearsay-tools/squawk#5159). */}
+          <p data-slot="report-preview-meta" className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate" title={report.taskTitle}>{report.taskTitle}</span>
+            <span aria-hidden="true" className="shrink-0">·</span>
+            <RelativeTime className="shrink-0 whitespace-nowrap" iso={report.createdAt} prefix="Published " ago />
           </p>
         </div>
         <Button variant="outline" size="sm" asChild className="shrink-0 py-1.5">

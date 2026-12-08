@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 import { PlayIcon } from 'lucide-react'
 
-import { ArrowUpIcon, CheckIcon, MicIcon, PaperclipIcon, SquareIcon, TerminalIcon, XIcon } from '@/components/design-icons'
+import { ArrowUpIcon, CheckIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { Command, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
@@ -399,15 +399,6 @@ export function ComposerDictationBar({
   )
 }
 
-export function ComposerSkillHint() {
-  return (
-    <p data-slot="composer-skill-hint" className="flex items-center gap-2 px-5 pbs-3 pbe-2 text-xs text-muted-foreground">
-      <TerminalIcon aria-hidden="true" className="size-[15px] shrink-0" />
-      Type / for a skill or workflow
-    </p>
-  )
-}
-
 /** The paperclip + its hidden multi-file input (legacy `#msg-attach`). */
 export function ComposerAttachButton({
   disabled,
@@ -535,7 +526,6 @@ export function ComposerEditor({
           onSelect={onSelect}
           onPaste={onPaste}
         />
-        {executionOptions ? <ComposerSkillHint /> : null}
         {sessionControls && recording ? <div data-slot="session-controls" inert={composerInert(mode.readOnly)}>{sessionControls}</div> : null}
         {recording ? (
           <ComposerRecordingFooter recording={recording} mode={mode} onCancel={onCancelDictation} onInsert={onInsertTranscript} onInsertAndSend={onInsertAndSend} stopControl={stopControl} />

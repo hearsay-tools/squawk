@@ -211,6 +211,16 @@ describe('Reports shelf', () => {
       expect(document.querySelector('[data-slot="reports-preview-pane"]')).not.toBeNull()
       expect(document.querySelector('[data-slot="reports-preview-open"]')).not.toBeNull()
       expect(document.querySelector('[data-slot="report-open-cue"]')).toBeNull()
+      // The task title truncates; the publish time never shrinks (hearsay-tools/squawk#5159).
+      const meta = document.querySelector<HTMLElement>('[data-slot="report-preview-meta"]')!
+      for (const token of ['flex', 'min-w-0', 'items-center']) expect(meta.classList).toContain(token)
+      expect(meta.classList).not.toContain('truncate')
+      const [title, , time] = [...meta.children] as HTMLElement[]
+      expect(title!.textContent).toBe('Audit task')
+      expect(title!.classList).toContain('truncate')
+      expect(time!.tagName).toBe('TIME')
+      expect(time!.textContent).toMatch(/ ago$|just now$/)
+      expect(time!.classList).toContain('shrink-0')
     } finally {
       rectSpy.mockRestore()
       vi.unstubAllGlobals()

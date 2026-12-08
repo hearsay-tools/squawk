@@ -1069,3 +1069,23 @@ describe('Task runs row alignment', () => {
     }
   })
 })
+
+// hearsay-tools/squawk#5159: each Default model select starts at the control column's left edge,
+// under the Default runner picker, so no row puts a name column in front of it at any width.
+describe('Default model row alignment', () => {
+  it('stacks the runner name over its select instead of a side name column', async () => {
+    serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
+    renderAt('/settings/agent-defaults')
+    const rows = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-slot="agents-model-row"]')]
+      expect(found.length).toBeGreaterThan(0)
+      return found
+    })
+    for (const row of rows) {
+      expect(row.classList).toContain('flex-col')
+      expect([...row.classList].some((token) => token.includes('grid'))).toBe(false)
+      expect(row.firstElementChild?.tagName).toBe('H3')
+      expect(row.querySelector('[data-slot="agents-model"]')).not.toBeNull()
+    }
+  })
+})
