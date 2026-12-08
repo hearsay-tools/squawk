@@ -56,12 +56,23 @@ function diffWorkers(projectId: string, before: ActivityRun, after: ActivityRun,
   }
 }
 
-/** Checks of one PR that moved from `pending` to `pass`. */
+/** How many checks of each name sit in one bucket. */
+function countByName(checks: readonly { name: string; bucket: string }[] | undefined, bucket: string): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const check of checks ?? []) if (check.bucket === bucket) counts.set(check.name, (counts.get(check.name) ?? 0) + 1)
+  return counts
+}
+
+/** Checks of one PR that moved from `pending` to `pass`. Checks carry only a name, and one PR can
+ *  run several checks of one name, so the diff counts per name: a check that passed earlier does
+ *  not pass again while a check of the same name is still pending. */
 function diffChecks(projectId: string, before: ActivityRun, after: ActivityRun, emit: Emit) {
   if (before.wait?.kind !== 'pr' || after.wait?.kind !== 'pr' || before.wait.detail.number !== after.wait.detail.number) return
-  const pending = new Set((before.wait.detail.checks ?? []).filter((check) => check.bucket === 'pending').map((check) => check.name))
-  for (const check of after.wait.detail.checks ?? []) {
-    if (check.bucket === 'pass' && pending.has(check.name)) emit({ kind: 'check-passed', projectId, runId: after.runId, pr: after.wait.detail.number, name: check.name })
+  const pending = countByName(before.wait.detail.checks, 'pending')
+  const passedBefore = countByName(before.wait.detail.checks, 'pass')
+  for (const [name, passed] of countByName(after.wait.detail.checks, 'pass')) {
+    const moved = Math.min(pending.get(name) ?? 0, passed - (passedBefore.get(name) ?? 0))
+    for (let i = 0; i < moved; i++) emit({ kind: 'check-passed', projectId, runId: after.runId, pr: after.wait.detail.number, name })
   }
 }
 
