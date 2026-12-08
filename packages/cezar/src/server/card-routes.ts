@@ -11,6 +11,8 @@ import {
   OPERATOR_ACTOR,
 } from '../core/task-actor-policy.ts';
 import { CardActionError } from '../workflows/run/card-controller.ts';
+import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 import { taskFailure, UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
 import type { ProjectApiEnv, ProviderStatusBundle } from './server-types.ts';
 import { jsonZodValidator } from './validators.ts';
@@ -51,6 +53,7 @@ function authorizeCardRoute(
 
 export interface CardRouteDeps {
   providerActionError?: ProviderStatusBundle['providerActionError'] | undefined;
+  projectForge?: ProjectForgeResolver | undefined;
 }
 
 export async function handleCardSubmit(c: Context<ProjectApiEnv>, body: SubmitCardRequest, deps?: CardRouteDeps) {
@@ -62,7 +65,11 @@ export async function handleCardSubmit(c: Context<ProjectApiEnv>, body: SubmitCa
     const checkProviders = providerActionError
       ? (required: readonly string[]) => providerActionError(required, { repoRoot: project.root })
       : undefined;
-    const result = await project.manager.submitCard(id, cardId, body.values, actor, checkProviders ? { checkProviders } : undefined);
+    const forge = deps?.projectForge
+      ? createCoreCardForgeServices(project.root, deps.projectForge)
+      : undefined;
+    const opts = checkProviders || forge ? { ...(checkProviders ? { checkProviders } : {}), ...(forge ? { forge } : {}) } : undefined;
+    const result = await project.manager.submitCard(id, cardId, body.values, actor, opts);
     return c.json(result, 200);
   } catch (error) {
     return cardActionFailure(c, error);

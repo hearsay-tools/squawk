@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { projectWriteRefused } from '../project-fence.ts';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
-import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
+import { hasCardArchiveBlocker, hasOpenCard } from '@open-mercato/cezar-contract/cards';
 import { CARD_WAIT_KIND } from '@open-mercato/cezar-contract/waits';
 import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { ArchivedRunsResponse, RunSummary } from '@open-mercato/cezar-contract';
@@ -515,6 +515,43 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (!run.archived && !this.deleted.has(id) && (hasCardArchiveBlocker(run) || hasOpenCardWait(run))) ids.add(id);
     }
     return [...ids];
+  }
+
+  private overlayHeldOpenCardCandidates(
+    byId: Map<string, { id: string; seq: number }>,
+    afterSeq: number,
+    windowEnd: number,
+  ): void {
+    for (const [id, run] of this.held) {
+      if (run.archived || this.deleted.has(id) || !hasOpenCard(run)) continue;
+      const seq = this.base.get(id)?.seq;
+      if (seq !== undefined) {
+        if (seq > afterSeq && seq <= windowEnd) byId.set(id, { id, seq });
+      } else if (afterSeq === 0) {
+        byId.set(id, { id, seq: 0 });
+      }
+    }
+  }
+
+  /** Bounded keyset page of unarchived runs (roots & workers, live & settled) with open cards,
+   *  overlaying held in-memory runs inside the scanned SQL window so newly-opened cards are
+   *  visible before SQLite flush without jumping the sweep cursor past unscanned rows. */
+  listOpenCardAutoClearCandidates(afterSeq = 0, limit = 64): { items: Array<{ id: string; seq: number }>; nextCursor: number } {
+    const bounded = Math.max(1, Math.min(64, limit));
+    const fetchLimit = Math.min(256, bounded + this.held.size + this.deleted.size + this.unreadable.size);
+    const rows = this.db?.listOpenCardAutoClearCandidates(afterSeq, fetchLimit) ?? [];
+    const reachedSqlEnd = rows.length < fetchLimit;
+    const windowEnd = reachedSqlEnd ? Number.POSITIVE_INFINITY : rows.at(-1)!.seq;
+    const byId = new Map<string, { id: string; seq: number }>();
+    for (const row of rows) {
+      if (this.deleted.has(row.id) || this.unreadable.has(row.id) || this.held.has(row.id)) continue;
+      byId.set(row.id, row);
+    }
+    this.overlayHeldOpenCardCandidates(byId, afterSeq, windowEnd);
+    const sorted = [...byId.values()].sort((a, b) => a.seq - b.seq);
+    const items = sorted.slice(0, bounded);
+    const nextCursor = sorted.length > bounded ? items.at(-1)!.seq : reachedSqlEnd ? 0 : rows.at(-1)!.seq;
+    return { items, nextCursor };
   }
 
   /** Indexed family enumeration, including members not yet flushed to SQLite. */

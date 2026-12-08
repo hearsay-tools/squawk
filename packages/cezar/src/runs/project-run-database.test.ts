@@ -91,6 +91,7 @@ describe('project database projection', () => {
       expect(readIds(db.listKeysWhere('1'))).toEqual(ids);
       expect(readIds(db.listArchiveOnMergeCandidates(-Number.MAX_SAFE_INTEGER, 64))).toEqual(roots);
       expect(readIds(db.listCompletionCandidates(-Number.MAX_SAFE_INTEGER, 64))).toEqual(ids);
+      expect(readIds(db.listOpenCardAutoClearCandidates(-Number.MAX_SAFE_INTEGER, 64))).toEqual([]);
       expect(db.archiveFamilyHasPullRequests(rootId)).toBe(true);
       expect(db.familyOf(workerId)).toBe(rootId);
       expect(db.familyHasLive(rootId)).toBe(false);

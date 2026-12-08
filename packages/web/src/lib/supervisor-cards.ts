@@ -57,7 +57,8 @@ export function submitButtonLabel(
   ui?: CardUiDescriptor,
 ): string {
   const base = ui?.submitLabel?.trim() || KIND_SUBMIT_LABEL[card.kind] || 'Submit'
-  return cardWillContinueOnSubmit(card, runStatus) ? `${base} & continue` : base
+  if (!cardWillContinueOnSubmit(card, runStatus)) return base
+  return /\s&\scontinue$/i.test(base) ? base : `${base} & continue`
 }
 
 /** In-flight label shown while a card submission is running. */

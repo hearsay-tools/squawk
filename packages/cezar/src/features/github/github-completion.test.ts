@@ -116,6 +116,14 @@ describe('strict completion merge preflight through gh', () => {
     expect(await driver.mergePR!(42, { method: 'squash', expectedHeadSha: sha, overrideRules: true })).toMatchObject({ merged: true });
   });
 
+  it('honors requirePassingChecks: false for failing optional checks while preserving required protections', async () => {
+    pr.mergeStateStatus = 'UNSTABLE';
+    pr.statusCheckRollup = [{ name: 'optional', conclusion: 'FAILURE' }];
+    expect(await driver.mergePR!(42, { method: 'squash', expectedHeadSha: sha, requirePassingChecks: false })).toMatchObject({ merged: true });
+    pr.reviewDecision = 'REVIEW_REQUIRED';
+    expect(await driver.mergePR!(42, { method: 'squash', expectedHeadSha: sha, requirePassingChecks: false })).toMatchObject({ merged: false, code: 'blocked' });
+  });
+
   it('cancels when intent changes while fresh policy is fetching', async () => {
     let proceed = true;
     onCall = args => { if (args[1]?.includes('/rules/branches/')) proceed = false; };

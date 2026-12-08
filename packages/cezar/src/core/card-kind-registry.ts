@@ -6,10 +6,13 @@ import {
   validateCardPolicy,
   type CardAuthority,
   type CardNotify,
+  type CardPullRequestIdentity,
   type CardUiDescriptor,
+  type SquawkActionErrorCode,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
-import type { RunRecord } from '@open-mercato/cezar-contract';
+import type { ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
+import type { ForgeDefinition, ForgeProjectClient, ForgeRemote } from './forge-registry.ts';
 import { createKeyedRegistry } from './registry.ts';
 import type { TaskActor } from './task-actor-policy.ts';
 
@@ -33,13 +36,55 @@ export interface CardStartTaskResult {
   readonly created: boolean;
 }
 
+export interface CardProjectForge {
+  readonly forge: ForgeDefinition;
+  readonly remote: ForgeRemote;
+  readonly client: ForgeProjectClient;
+}
+
+export interface CardForgeServices {
+  resolveProjectForge(): Promise<CardProjectForge | null>;
+  getBranchHead(branch: string): Promise<string | undefined>;
+  lookupMergedPullRequests(
+    identities: readonly ArchivePullRequestIdentity[],
+    signal: AbortSignal,
+  ): Promise<MergedPullRequest[]>;
+}
+
 export interface CardSubmitOptions {
   readonly checkProviders?: ((required: readonly string[]) => Promise<string | null>) | undefined;
+  readonly forge?: CardForgeServices | undefined;
 }
 
 export interface CardTaskServices {
   createTask(input: CardStartTaskInput): Promise<CardStartTaskResult>;
   findRunByClientRequestId(clientRequestId: string): Pick<RunRecord, 'id' | 'title' | 'workflow'> | undefined;
+  readonly forge?: CardForgeServices | undefined;
+}
+
+export type CardRunContext = Pick<RunRecord, 'id' | 'branch' | 'pullRequestUrl' | 'pullRequests' | 'worktreePath'>;
+
+export interface CardCreateContext {
+  readonly run: CardRunContext;
+  readonly services?: CardTaskServices | undefined;
+}
+
+export type CardCreateCheck =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: SquawkActionErrorCode; readonly message: string };
+
+/** Typed refusal thrown by a card kind handler; `mutated: false` skips crash reconciliation and reverts cleanly to `open`. */
+export class CardSubmitRefusalError extends Error {
+  readonly mutated: boolean;
+  constructor(
+    readonly code: string,
+    message: string,
+    options?: { readonly mutated?: boolean | undefined },
+  ) {
+    super(message);
+    this.name = 'CardSubmitRefusalError';
+    this.mutated = options?.mutated ?? false;
+  }
 }
 
 export interface CardReconcileContext {
@@ -48,8 +93,8 @@ export interface CardReconcileContext {
 }
 
 export interface CardUiContext {
-  readonly run: Pick<RunRecord, 'id' | 'status' | 'archived'>;
-  readonly card: Pick<SupervisorCard, 'id' | 'kind' | 'authority' | 'blocking' | 'notify' | 'phase' | 'title' | 'context'>;
+  readonly run: Pick<RunRecord, 'id' | 'status' | 'archived' | 'branch'>;
+  readonly card: Pick<SupervisorCard, 'id' | 'kind' | 'authority' | 'blocking' | 'notify' | 'phase' | 'title' | 'context' | 'pr'>;
 }
 
 export interface CardExecuteContext<
@@ -57,6 +102,7 @@ export interface CardExecuteContext<
   TSubmit extends Record<string, unknown> = Record<string, unknown>,
 > {
   readonly runId: string;
+  readonly run?: CardRunContext | undefined;
   readonly card: SupervisorCard;
   readonly input: TInput;
   readonly submit: TSubmit;
@@ -64,6 +110,8 @@ export interface CardExecuteContext<
   readonly submitToken: string;
   readonly effectiveTarget?: Record<string, unknown> | undefined;
   readonly services?: CardTaskServices | undefined;
+  /** True while this submission still holds its persisted `submitting` claim and `submitToken`. */
+  readonly canProceed?: (() => boolean) | undefined;
 }
 
 export interface CardExecutionResult {
@@ -90,7 +138,13 @@ export interface CardKindDefinition<
   readonly submitSchema: z.ZodType<TSubmit>;
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
-  resolveEffectiveTarget?(input: TInput, submit: TSubmit): Record<string, unknown> | undefined;
+  checkCreate?(input: TInput, ctx: CardCreateContext): Promise<CardCreateCheck> | CardCreateCheck;
+  extractPr?(input: TInput, ctx: CardCreateContext): Promise<CardPullRequestIdentity | undefined> | CardPullRequestIdentity | undefined;
+  resolveEffectiveTarget?(
+    input: TInput,
+    submit: TSubmit,
+    ctx?: CardCreateContext,
+  ): Promise<Record<string, unknown> | undefined> | Record<string, unknown> | undefined;
   reconcileSubmitting?(card: SupervisorCard, ctx?: CardReconcileContext): Promise<CardReconcileOutcome>;
 }
 

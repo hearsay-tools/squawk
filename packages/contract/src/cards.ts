@@ -124,6 +124,7 @@ export const supervisorCardSchema = z.object({
   submitStartedAt: z.string().optional(),
   submittedValues: z.record(z.string(), z.unknown()).optional(),
   effectiveTarget: z.record(z.string(), z.unknown()).optional(),
+  pr: cardPullRequestIdentitySchema.optional(),
   deliveryPending: cardDeliveryPendingSchema.optional(),
 });
 export type SupervisorCard = z.infer<typeof supervisorCardSchema>;
@@ -266,16 +267,29 @@ export function isOpenCardPhase(phase: CardPhase): phase is CardOpenPhase {
   return phase === 'open' || phase === 'submitting';
 }
 
-function cardPullRequestFromRecord(source: Record<string, unknown> | undefined): CardPullRequestIdentity | undefined {
+function normalizeCardPr(pr: CardPullRequestIdentity): CardPullRequestIdentity {
+  const host = pr.host?.toLowerCase();
+  const owner = pr.owner.toLowerCase();
+  const repo = pr.repo.toLowerCase();
+  return !host || host === DEFAULT_PULL_REQUEST_HOST
+    ? { owner, repo, number: pr.number }
+    : { host, owner, repo, number: pr.number };
+}
+
+export function cardPullRequestFromRecord(source: Record<string, unknown> | undefined): CardPullRequestIdentity | undefined {
   if (!source) return undefined;
   const direct = cardPullRequestIdentitySchema.safeParse(source.pr);
-  if (direct.success) return direct.data;
-  if (typeof source.url === 'string') {
-    const parts = pullRequestUrlParts(source.url);
+  if (direct.success) return normalizeCardPr(direct.data);
+  for (const candidate of [source.prUrl, source.url]) {
+    if (typeof candidate !== 'string' || !candidate) continue;
+    const parts = pullRequestUrlParts(candidate);
     if (parts) {
-      return parts.host === DEFAULT_PULL_REQUEST_HOST
-        ? { owner: parts.owner, repo: parts.repo, number: parts.number }
-        : { host: parts.host, owner: parts.owner, repo: parts.repo, number: parts.number };
+      return normalizeCardPr({
+        host: parts.host,
+        owner: parts.owner,
+        repo: parts.repo,
+        number: parts.number,
+      });
     }
   }
   return undefined;
@@ -286,7 +300,9 @@ export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSum
   if (!isOpenCardPhase(card.phase)) {
     throw new Error(`Cannot project closed card ${card.id} (phase: ${card.phase}) as open summary`);
   }
-  const pr = cardPullRequestFromRecord(card.effectiveTarget) ?? cardPullRequestFromRecord(card.payload);
+  const pr = cardPullRequestFromRecord(card.effectiveTarget)
+    ?? (card.pr ? normalizeCardPr(card.pr) : undefined)
+    ?? cardPullRequestFromRecord(card.payload);
   return {
     id: card.id,
     kind: card.kind,
@@ -333,10 +349,10 @@ export function hasBlockingOpenCard(run: Pick<CardPresenceInput, 'openCards' | '
     || (run.cards !== undefined && run.cards.some((card) => isOpenCardPhase(card.phase) && card.blocking));
 }
 
-/** True when a run record or summary holds a submitted card with undelivered wake intent. */
+/** True when a run record or summary holds a submitted or auto-cleared card with undelivered wake intent. */
 export function hasPendingCardDelivery(run: Pick<CardPresenceInput, 'hasPendingCardDelivery' | 'cards'>): boolean {
   return run.hasPendingCardDelivery === true
-    || (run.cards !== undefined && run.cards.some((card) => card.phase === 'submitted' && card.deliveryPending !== undefined));
+    || (run.cards !== undefined && run.cards.some((card) => (card.phase === 'submitted' || card.phase === 'cleared') && card.deliveryPending !== undefined));
 }
 
 /** True when a run blocks automatic archive/retention sweeps (§6). */

@@ -1,7 +1,7 @@
 import { ProjectRunConnection } from './project-run-connection.ts';
 import { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
-import { MIGRATIONS } from './run-database-migrations.ts';
 export { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
+import { closeLeavingFiles, lazyStatements, migrateRunDatabase, readSchemaVersion, rollback } from './run-database-lifecycle.ts';
 import { validateChanges, toRunClaim, toRunRow, toRunBindings, writeMetadata, readOnlyTarget } from './run-database-row.ts';
 import { reportRows, type IndexedArtifact } from './report-rows.ts';
 import { automationRuns } from './automation-runs.ts';
@@ -13,7 +13,7 @@ import { guardedJsonSql } from './guarded-json-sql.ts';
 import { readPeerSummaryPage, toSummaryRow, type PeerSummaryPageQuery } from './run-database-peer-page.ts';
 import { accessSync, closeSync, constants, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 
 /**
  * Synchronous SQLite storage for opaque run JSON, summaries and query columns. All writes use
@@ -426,7 +426,7 @@ export class RunDatabase {
       db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
       db.exec('PRAGMA journal_mode = WAL');
       db.exec('PRAGMA synchronous = NORMAL');
-      migrate(db, supported);
+      migrateRunDatabase(db, supported, (found, limit) => new RunDatabaseUnsupportedSchemaError(found, limit));
       return new RunDatabase(db, path);
     } catch (error) {
       const typed = toRunDatabaseError(error, path);
@@ -649,6 +649,15 @@ export class RunDatabase {
       WHERE archived = 0 AND status = 'done' AND seq > ?
         AND ${guardedJsonSql("json_extract(data, '$.completionAction.phase') IN ('pending', 'blocked')", 0, ['data'])}
       ORDER BY seq LIMIT ?`).all(afterSeq, Math.max(1, Math.min(64, limit))))
+      .map(row => ({ id: row.id as string, seq: row.seq as number }));
+  }
+
+  /** Bounded keyset walk over unarchived runs (roots & workers, live & settled) with open cards. */
+  listOpenCardAutoClearCandidates(afterSeq: number, limit: number): Array<{ id: string; seq: number }> {
+    return this.run(() => this.db.prepare(`SELECT id, seq FROM runs
+      WHERE archived = 0 AND seq > ?
+        AND ${guardedJsonSql("CASE WHEN json_type(summary, '$.openCards') = 'array' THEN json_array_length(summary, '$.openCards') ELSE 0 END > 0", 0)}
+      ORDER BY seq LIMIT ?`).all(afterSeq, Math.max(1, Math.min(256, limit))))
       .map(row => ({ id: row.id as string, seq: row.seq as number }));
   }
 
@@ -910,89 +919,4 @@ export class RunDatabase {
       throw typed;
     }
   }
-}
-
-/** Connections to a damaged database that could not be closed safely (`closeLeavingFiles`). */
-const leftOpen: DatabaseSync[] = [];
-
-/**
- * Close `db` without letting SQLite touch the files of a damaged database. The last connection to
- * close checkpoints the WAL into the database file and then deletes `-wal` and `-shm`: over a
- * malformed page that rewrites the damaged file and removes what may be the only intact copy of
- * the latest commits. A read-only connection opened first keeps a shared lock on the file, so the
- * closing one is not the last and does neither; the read-only one cannot write, so its own close
- * does neither either. Any failure on the way still closes `db` the same guarded way or not at all.
- */
-function closeLeavingFiles(db: DatabaseSync, path: string): void {
-  if (!db.isOpen) return;
-  let guard: DatabaseSync | undefined;
-  try {
-    guard = new DatabaseSync(path, { readOnly: true });
-    // A read takes the shared lock; a WAL database keeps it for as long as the connection is open.
-    guard.prepare('PRAGMA user_version').get();
-  } catch {
-    // Without a guard, leaving the connection open is the only close that changes nothing. Held
-    // here so garbage collection cannot close it either; the process lets it go when it exits.
-    guard?.close();
-    leftOpen.push(db);
-    return;
-  }
-  try {
-    db.close();
-  } finally {
-    guard.close();
-  }
-}
-
-function readSchemaVersion(db: DatabaseSync): number {
-  return db.prepare('PRAGMA user_version').get()!.user_version as number;
-}
-
-/**
- * Bring `db` to `RUN_DATABASE_SCHEMA_VERSION`, or refuse a newer one. A current database is only
- * read, never written. The version is re-read inside the write transaction, so two processes
- * opening a fresh file at once cannot both run the same migration.
- */
-function migrate(db: DatabaseSync, supported: number): void {
-  const found = readSchemaVersion(db);
-  if (found > supported) throw new RunDatabaseUnsupportedSchemaError(found, supported);
-  if (found === RUN_DATABASE_SCHEMA_VERSION) return;
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    let version = readSchemaVersion(db);
-    if (version > supported) throw new RunDatabaseUnsupportedSchemaError(version, supported);
-    for (; version < RUN_DATABASE_SCHEMA_VERSION; version++) db.exec(MIGRATIONS[version]!);
-    db.exec(`PRAGMA user_version = ${RUN_DATABASE_SCHEMA_VERSION}`);
-    db.exec('COMMIT');
-  } catch (error) {
-    rollback(db);
-    throw error;
-  }
-}
-
-/** Undo an open transaction, if there is one. Never throws: the caller is already handling the
- *  error that got it here, and a failed rollback must not replace that error with its own. SQLite
- *  rolls back by itself on FULL, IOERR and BUSY, which is why "no transaction" is not a failure. */
-function rollback(db: DatabaseSync): void {
-  try {
-    if (db.isTransaction) db.exec('ROLLBACK');
-  } catch {
-    // The connection is closed or broken; whatever the transaction held is gone with it.
-  }
-}
-
-/** Prepare only statements this connection uses; retain each until the connection closes. */
-function lazyStatements<T extends Record<string, string>>(db: DatabaseSync, sql: T): { readonly [K in keyof T]: StatementSync } {
-  const statements = {} as { readonly [K in keyof T]: StatementSync };
-  for (const key of Object.keys(sql) as (keyof T)[]) {
-    Object.defineProperty(statements, key, {
-      configurable: true,
-      get() {
-        const statement = db.prepare(sql[key]!);
-        Object.defineProperty(statements, key, { value: statement });
-        return statement;
-      },
-    });
-  }
-  return statements;
 }

@@ -127,6 +127,7 @@ export interface RunModules {
 }
 
 export interface FacadeHost {
+  cardForge?: import('../../core/card-kind-registry.ts').CardForgeServices | undefined;
   unreadInputGraceMs(): number;
   noWaitNudgeReplyMs(): number | undefined;
   /** Test seams for the subagent wait's grace and deadline (hearsay-tools/cezarion#2431). */
@@ -602,6 +603,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   modules.cardController = new CardController(context, modules.memory, {
     active: host.active,
     waitEngine: modules.waitEngine,
+    forge: host.cardForge,
     createTask: (input, opts) => modules.runStart.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),

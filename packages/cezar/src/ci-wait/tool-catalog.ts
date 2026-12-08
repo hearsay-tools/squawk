@@ -83,12 +83,12 @@ export const doneToolDefinition = {
 /** Flat object schema for Anthropic API compatibility; server validates the discriminated union. */
 export const actionToolDefinition = {
   name: 'squawk_action',
-  description: `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. "manual"), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached.`,
+  description: `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. "manual", "start_task", "merge_pr"), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached.`,
   inputSchema: {
     type: 'object' as const,
     properties: {
       action: { type: 'string', enum: ['set', 'clear'], description: '"set" creates or updates a card by key; "clear" closes an open card.' },
-      kind: { type: 'string', minLength: 1, maxLength: CARD_KIND_MAX, description: 'Registered card kind (e.g. "manual"). Required for action "set".' },
+      kind: { type: 'string', minLength: 1, maxLength: CARD_KIND_MAX, description: 'Registered card kind (e.g. "manual", "start_task", "merge_pr"). Required for action "set".' },
       title: { type: 'string', minLength: 1, maxLength: CARD_TITLE_MAX, description: 'Short card title. Required for action "set".' },
       key: { type: 'string', minLength: 1, maxLength: CARD_KEY_MAX, description: 'Optional per-run deduplication key for "set", or target key for "clear".' },
       context: { type: 'string', maxLength: CARD_CONTEXT_MAX, description: 'Optional Markdown context shown with the card.' },

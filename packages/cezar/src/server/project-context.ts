@@ -2,6 +2,7 @@ import { noticeLegacyProject, projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { projectRepositoryDiscovery, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
@@ -57,7 +58,7 @@ export type ProjectRunManager = Pick<RunManager,
   | 'claimForPublish' | 'claimWorkerCleanup' | 'claimWorktreeReclaim' | 'cockpitAddress' | 'continueRun'
   | 'createRunner' | 'deferMessage' | 'deliverConversationInput' | 'dismissCard' | 'dispose' | 'editQueuedMessage' | 'editTask'
   | 'enqueueMessage' | 'enqueueOwnedRun' | 'finish' | 'finishBlockedReason' | 'isActive' | 'pauseWorkerCleanup'
-  | 'previewHost' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
+  | 'previewHost' | 'reconcileAutoClearedCards' | 'reconcileTaskWaits' | 'reconcileWorkerWaits' | 'recover' | 'recoverWorkerCleanup' | 'registerPeerWait'
   | 'registerRequestWait' | 'registerTaskWait' | 'registerWorkerWait' | 'releaseInbox' | 'removeQueuedMessage' | 'requestWorkerStop'
   | 'reserveInboxInputs' | 'respondPermission' | 'retirePendingQuestionNotice' | 'runnerSkills'
   | 'selectDelegationExecutionSettings' | 'sendMessage' | 'setCockpitAddress' | 'setFamilyReconcileParticipant'
@@ -554,6 +555,7 @@ export class ProjectContexts {
       home: this.deps.home,
       createRunner: this.deps.createRunner,
       semaphore: this.semaphore, preview: this.deps.preview, squawkPort: this.deps.squawkPort, toolActivity: this.deps.toolActivity,
+      cardForge: createCoreCardForgeServices(project.root, this.deps.projectForge ?? resolveProjectForge),
       sweepBranches: (keep) => this.sweep(store, { root: project.root, store, manager, home: this.deps.home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
     });
     this.buildingManagers.set(projectId, manager);

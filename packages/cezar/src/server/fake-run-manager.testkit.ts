@@ -80,6 +80,7 @@ export class FakeRunManager implements ProjectRunManager {
   }
   submitCard(): ReturnType<RunManager['submitCard']> { notFaked('submitCard'); }
   dismissCard(): ReturnType<RunManager['dismissCard']> { notFaked('dismissCard'); }
+  reconcileAutoClearedCards(): void {}
 
   // --- Accepting runs -----------------------------------------------------------------------------
 

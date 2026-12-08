@@ -131,7 +131,7 @@ function archiveMemberPendingBlocker(
   if (run.waits?.some((wait) => isUserAnsweredWait(wait) && wait.phase === 'open') || run.hasPendingPermission) {
     return 'Task needs an answer or permission. Open it to respond, or archive manually.';
   }
-  if (hasPendingCardDelivery(run) || openCardsOf(run).some((card) => !card.pr)) {
+  if (hasPendingCardDelivery(run) || openCardsOf(run).some((card) => card.blocking || card.phase === 'submitting' || !card.pr)) {
     return 'Task has an open action card or pending delivery. Open it to respond, or archive manually.';
   }
   if (run.delegation?.role === 'invalid') return 'Worker ownership is invalid. Inspect the task or archive manually.';

@@ -161,33 +161,33 @@ describe('CardController, registry, and durability', () => {
     expect(reg.cardKind('plugin_check')?.authority).toBe('operator');
   });
 
-  it('handles squawk_action set/clear, 5-card cap, key dedup, policy validation, and clear', () => {
+  it('handles squawk_action set/clear, 5-card cap, key dedup, policy validation, and clear', async () => {
     const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
 
-    expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Bad 1', blocking: true, notify: 'never' }, gen)).toMatchObject({ ok: false, code: 'invalid_card_policy' });
-    expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Bad 2', blocking: true, notify: 'always' }, gen)).toMatchObject({ ok: false, code: 'invalid_card_policy' });
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Bad 1', blocking: true, notify: 'never' }, gen)).toMatchObject({ ok: false, code: 'invalid_card_policy' });
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Bad 2', blocking: true, notify: 'always' }, gen)).toMatchObject({ ok: false, code: 'invalid_card_policy' });
 
-    const blocking = controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'blk', title: 'Blocking gate', blocking: true, notify: 'while-open' }, gen);
+    const blocking = await controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'blk', title: 'Blocking gate', blocking: true, notify: 'while-open' }, gen);
     expect(blocking).toMatchObject({ ok: true, card: { blocking: true, waitId: expect.any(String) } });
     expect(openCardBarrierWait(store.getRun(run.id))?.cardIds).toEqual([blocking.ok ? blocking.card.id : '']);
-    expect(controller.handleAction(run.id, { action: 'clear', key: 'blk' }, gen)).toMatchObject({ ok: true, action: 'clear' });
+    expect(await controller.handleAction(run.id, { action: 'clear', key: 'blk' }, gen)).toMatchObject({ ok: true, action: 'clear' });
     expect(openCardBarrierWait(store.getRun(run.id))).toBeUndefined();
 
-    const created = controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k1', title: 'First' }, gen);
+    const created = await controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k1', title: 'First' }, gen);
     expect(created.ok).toBe(true);
-    const updated = controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k1', title: 'Updated' }, gen);
+    const updated = await controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k1', title: 'Updated' }, gen);
     expect(updated).toMatchObject({ ok: true, updated: true });
     const openAfterUpdate = (store.getRun(run.id)?.cards ?? []).filter((c) => c.phase === CARD_OPEN);
     expect(openAfterUpdate).toHaveLength(1);
     expect(openAfterUpdate[0]?.title).toBe('Updated');
 
     for (let i = 2; i <= CARD_OPEN_LIMIT; i++) {
-      expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Item ${i}` }, gen).ok).toBe(true);
+      expect((await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Item ${i}` }, gen)).ok).toBe(true);
     }
-    expect(controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Item 6' }, gen)).toMatchObject({ ok: false, code: 'cards_full' });
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Item 6' }, gen)).toMatchObject({ ok: false, code: 'cards_full' });
 
-    const cleared = controller.handleAction(run.id, { action: 'clear', key: 'k1' }, gen);
+    const cleared = await controller.handleAction(run.id, { action: 'clear', key: 'k1' }, gen);
     expect(cleared).toMatchObject({ ok: true, action: 'clear' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.key === 'k1')).toMatchObject({ phase: 'cleared', resolvedBy: 'agent' });
   });
@@ -201,7 +201,7 @@ describe('CardController, registry, and durability', () => {
     store.updateRun(worker.id, { supervisorRunId: parent.id, delegation: { role: 'worker', parentRunId: parent.id, permissions: [], workspace: { ownerRunId: worker.id, resourceId: UUID(7), kind: 'owned-isolated', path: dir, branch: 'b', baselineSha: 'a'.repeat(40) } } });
     const gen = activateRun(worker);
 
-    const ans = controller.handleAction(worker.id, { action: 'set', kind: 'manual', title: 'Merge check' }, gen);
+    const ans = await controller.handleAction(worker.id, { action: 'set', kind: 'manual', title: 'Merge check' }, gen);
     expect(ans.ok).toBe(true);
     const cardId = ans.ok ? ans.card.id : '';
     const noticeId = supervisorCardNoticeId(worker.id, cardId);
@@ -210,7 +210,7 @@ describe('CardController, registry, and durability', () => {
 
     // Settled parent gets no notice; restarting with an open worker card replays its missing notice once parent is live
     setRunStatus(store, parent.id, RUN_STATUS.done);
-    const ans2 = controller.handleAction(worker.id, { action: 'set', kind: 'manual', title: 'Second' }, gen);
+    const ans2 = await controller.handleAction(worker.id, { action: 'set', kind: 'manual', title: 'Second' }, gen);
     expect(ans2.ok).toBe(true);
     const secondId = ans2.ok ? ans2.card.id : '';
     expect(store.getRun(parent.id)?.agentInputs).toHaveLength(2);
@@ -258,16 +258,16 @@ describe('CardController, registry, and durability', () => {
   it('handles notify policies: never, while-open, always on done/review/failed/cancelled and 409 race', async () => {
     const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
-    const mk = (notify: SupervisorCard['notify'], title: string, useGen = gen) => {
-      const r = controller.handleAction(run.id, { action: 'set', kind: 'manual', title, notify }, useGen);
+    const mk = async (notify: SupervisorCard['notify'], title: string, useGen = gen) => {
+      const r = await controller.handleAction(run.id, { action: 'set', kind: 'manual', title, notify }, useGen);
       if (!r.ok) throw new Error(r.message);
       return r.card.id;
     };
-    const idNever = mk('never', 'Never');
-    const idWhileOpen = mk('while-open', 'WhileOpen');
-    const idAlwaysDone = mk('always', 'AlwaysDone');
-    const idAlwaysNoSession = mk('always', 'NoSession');
-    const idAlwaysRace = mk('always', 'Race');
+    const idNever = await mk('never', 'Never');
+    const idWhileOpen = await mk('while-open', 'WhileOpen');
+    const idAlwaysDone = await mk('always', 'AlwaysDone');
+    const idAlwaysNoSession = await mk('always', 'NoSession');
+    const idAlwaysRace = await mk('always', 'Race');
 
     const priorInput = { id: UUID(601), source: 'lifecycle' as const, parentRunId: run.id, text: 'prior', createdAt: '2026-12-06T10:00:00.000Z' };
     store.commitAgentInputs(run.id, [priorInput]);
@@ -309,7 +309,7 @@ describe('CardController, registry, and durability', () => {
     // Transient Continue refusal during branch/worktree maintenance retains deliveryPending and retries on real MaintenanceClaims release
     setRunStatus(store, run.id, RUN_STATUS.running);
     const genTransient = activateRun(run, 'gen-t');
-    const idTransient = mk('always', 'Transient', genTransient);
+    const idTransient = await mk('always', 'Transient', genTransient);
     active.delete(run.id);
     setRunStatus(store, run.id, RUN_STATUS.done);
     const claims: MaintenanceClaims = new MaintenanceClaims(
@@ -341,7 +341,7 @@ describe('CardController, registry, and durability', () => {
     // Cancelled never auto-resumes
     setRunStatus(store, run.id, RUN_STATUS.running);
     const gen2 = activateRun(run, 'gen-2');
-    const idCancelled = mk('always', 'Cancelled', gen2);
+    const idCancelled = await mk('always', 'Cancelled', gen2);
     active.delete(run.id);
     setRunStatus(store, run.id, RUN_STATUS.cancelled);
     continueMock.mockClear();
@@ -354,7 +354,7 @@ describe('CardController, registry, and durability', () => {
   it('retains deliveryPending when inbox is full and reconciles once inbox drains', async () => {
     const run = store.createRun({ title: 'full', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
-    const created = controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Full inbox', notify: 'while-open' }, gen);
+    const created = await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Full inbox', notify: 'while-open' }, gen);
     if (!created.ok) throw new Error(created.message);
 
     const fullInputs = Array.from({ length: INBOX_LIMIT }, (_, i) => ({
@@ -435,14 +435,14 @@ describe('CardController, registry, and durability', () => {
   it('enforces multi-card blocking barrier ordering, eviction exemption, and Stop cleanup', async () => {
     const run = store.createRun({ title: 'barrier', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
-    const setCard = (req: { title: string; blocking?: boolean; notify?: SupervisorCard['notify'] }) => {
-      const res = controller.handleAction(run.id, { action: 'set', kind: 'manual', ...req }, gen);
+    const setCard = async (req: { title: string; blocking?: boolean; notify?: SupervisorCard['notify'] }) => {
+      const res = await controller.handleAction(run.id, { action: 'set', kind: 'manual', ...req }, gen);
       if (!res.ok) throw new Error(res.message);
       return res.card;
     };
-    const b1 = setCard({ title: 'Gate A', blocking: true, notify: 'while-open' });
-    const b2 = setCard({ title: 'Gate B', blocking: true, notify: 'while-open' });
-    const nb = setCard({ title: 'Optional check', blocking: false, notify: 'never' });
+    const b1 = await setCard({ title: 'Gate A', blocking: true, notify: 'while-open' });
+    const b2 = await setCard({ title: 'Gate B', blocking: true, notify: 'while-open' });
+    const nb = await setCard({ title: 'Optional check', blocking: false, notify: 'never' });
 
     expect(b1.waitId).toBe(b2.waitId);
     expect(openCardBarrierWait(store.getRun(run.id))?.cardIds).toEqual([b1.id, b2.id]);
@@ -456,7 +456,7 @@ describe('CardController, registry, and durability', () => {
 
     // 18 closed non-blocking cards never evict barrier-referenced submitted card b2
     for (let i = 0; i < 18; i++) {
-      const c = setCard({ title: `Filler ${i}`, notify: 'never' });
+      const c = await setCard({ title: `Filler ${i}`, notify: 'never' });
       await controller.submitCard(run.id, c.id, {}, OPERATOR_ACTOR);
     }
     expect(store.getRun(run.id)?.cards?.some((c) => c.id === b2.id)).toBe(true);
@@ -471,7 +471,7 @@ describe('CardController, registry, and durability', () => {
     expect(text.indexOf('Gate B')).toBeLessThan(text.indexOf('Gate A'));
 
     // Operator Stop clears open blocking cards (resolvedBy: 'stop') while keeping non-blocking cards intact
-    const b3 = setCard({ title: 'Gate C', blocking: true, notify: 'while-open' });
+    const b3 = await setCard({ title: 'Gate C', blocking: true, notify: 'while-open' });
     clearBlockingCardsOnStop(store, run.id);
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === b3.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === nb.id)).toMatchObject({ phase: CARD_OPEN });
@@ -557,10 +557,10 @@ describe('CardController, registry, and durability', () => {
     const run = store.createRun({ title: 'barrier-edge', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
     setRunStatus(store, run.id, RUN_STATUS.waiting);
-    const keep = controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Hold', blocking: true, notify: 'while-open' }, gen);
+    const keep = await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: 'Hold', blocking: true, notify: 'while-open' }, gen);
     if (!keep.ok) throw new Error(keep.message);
     for (let i = 1; i <= 5; i++) {
-      const extra = controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Extra ${i}`, blocking: true, notify: 'while-open' }, gen);
+      const extra = await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Extra ${i}`, blocking: true, notify: 'while-open' }, gen);
       if (!extra.ok) throw new Error(extra.message);
       await controller.submitCard(run.id, extra.card.id, { note: `ok-${i}` }, OPERATOR_ACTOR);
     }
@@ -594,10 +594,10 @@ describe('CardController, registry, and durability', () => {
     // persist leaves the barrier intact, and a crash after persist reconciles the orphaned barrier cleanly.
     const dRun = store.createRun({ title: 'downgrade-crash', workflow: 'quick-task', task: 't', steps: [] });
     const dGen = activateRun(dRun);
-    const createdBlk = controller.handleAction(dRun.id, { action: 'set', key: 'gate', kind: 'manual', title: 'Gate', blocking: true, notify: 'while-open' }, dGen);
+    const createdBlk = await controller.handleAction(dRun.id, { action: 'set', key: 'gate', kind: 'manual', title: 'Gate', blocking: true, notify: 'while-open' }, dGen);
     if (!createdBlk.ok) throw new Error(createdBlk.message);
     const failPersist = vi.spyOn(store, 'updateRun').mockImplementationOnce(() => { throw new Error('disk write failed'); });
-    expect(() => controller.handleAction(dRun.id, { action: 'set', key: 'gate', kind: 'manual', title: 'Gate', blocking: false, notify: 'never' }, dGen)).toThrow('disk write failed');
+    await expect(controller.handleAction(dRun.id, { action: 'set', key: 'gate', kind: 'manual', title: 'Gate', blocking: false, notify: 'never' }, dGen)).rejects.toThrow('disk write failed');
     failPersist.mockRestore();
     expect(openCardBarrierWait(store.getRun(dRun.id))?.cardIds).toEqual([createdBlk.card.id]);
     const downgraded: SupervisorCard = { ...createdBlk.card, blocking: false, notify: 'never' };

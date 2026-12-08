@@ -2,6 +2,7 @@ import { projectPaths } from '../project-paths.ts';
 import { prepareHomeLifecycle } from '../home/entry.ts';
 import { defined } from '../core/defined.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
+import { CardAutoClearCoordinator } from './card-auto-clear.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
 import { resolveArchiveOnMerge } from '../archive-on-merge-setting.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts } from './workspace-projects.ts';
@@ -86,6 +87,13 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     forge: project => projectForge(project.root),
     head: (project, branch) => getBranchHead(project.root, branch),
   });
+  const cardAutoClear = new CardAutoClearCoordinator({
+    projects: archiveDeps.projects,
+    withStore: (project, work) => archiveDeps.withStore(project, (store, _active, valid) => work(store, valid)),
+    activeManager: (project) => (deps.repoRoot !== undefined && deps.manager && project.root === deps.repoRoot
+      ? deps.manager
+      : sharedContexts.peek(project.id)?.manager),
+  });
   // Injected contexts (tests) skip `prepareManager`.
   sharedContexts.onContextBuilt(addressManager);
   const app = createApp({
@@ -130,7 +138,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
       const all = deps.repoRoot === undefined || projects.some((project) => project.root === deps.repoRoot)
         ? projects : [{ id: bootProjectId ?? 'default', root: deps.repoRoot, status: 'ok' as const }, ...projects];
       await prepareProjects(all, { ownership: deps.ownership, homes: [deps.home], stopped: lifecycle.stopped }); // before any touch below
-      if (!lifecycle.stopped()) { archiveOnMerge.start(); completionActions.start(); }
+      if (!lifecycle.stopped()) { archiveOnMerge.start(); completionActions.start(); cardAutoClear.start(); }
       // #781: every registered project's preview leftovers, not only the boot project's.
       void sweepRegisteredPreviewLeftovers(all, deps.previewHost).catch(() => 0);
       // #667: build every other project's context now, so the first click on one does not pay
@@ -157,7 +165,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);
-    archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
+    archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
     socketHub.close();
     previewSockets.close();
     void deps.previewHost?.close().catch(() => undefined);
@@ -165,7 +173,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // The one `upgrade` listener: the subscription bus and the preview's sockets (hearsay-tools/cezarion#781).
   attachUpgradeRouter(server, [socketHubRoute(socketHub, (req) => verifyWsUpgrade(req, deps.bindHost)), ...previewSockets.routes]);
   const shutdownForRestart = async (): Promise<void> => {
-    lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); appLifecycle?.onServerStop();
+    lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
     deps.store?.persistence.flush();
     socketHub.close();
