@@ -87,20 +87,24 @@ function ReportFrame({ html, title, fragment, className, libraries }: {
           strong the frame is per theme and how far a paper page is dimmed. */}
       <div data-slot="html-report-viewport" className="flex min-h-0 flex-1 flex-col gap-2 bg-report-well p-2 md:p-4">
         {dark ? <SurfaceSwitch surface={surface} onChoose={choose} /> : null}
-        <iframe
-          data-slot="html-report-frame"
-          data-surface={surface}
-          title={title}
-          sandbox={REPORT_SANDBOX}
-          allow={REPORT_ALLOW}
-          srcDoc={srcdoc}
-          referrerPolicy="no-referrer"
-          onLoad={openAtFragment}
-          className={cn(
-            'block min-h-0 w-full flex-1 rounded-md border border-report-frame-edge shadow-sm ring-4 ring-report-frame-ring',
-            surface === 'dark' ? 'bg-report-canvas' : 'bg-report-paper [filter:var(--report-paper-filter)]',
-          )}
-        />
+        {/* A paper page is dimmed by an overlay, never a `filter` on the frame, so its text stays sharp. */}
+        <div data-slot="html-report-page" className="relative flex min-h-0 flex-1 flex-col">
+          <iframe
+            data-slot="html-report-frame"
+            data-surface={surface}
+            title={title}
+            sandbox={REPORT_SANDBOX}
+            allow={REPORT_ALLOW}
+            srcDoc={srcdoc}
+            referrerPolicy="no-referrer"
+            onLoad={openAtFragment}
+            className={cn(
+              'block min-h-0 w-full flex-1 rounded-md border border-report-frame-edge shadow-sm ring-4 ring-report-frame-ring',
+              surface === 'dark' ? 'bg-report-canvas' : 'bg-report-paper',
+            )}
+          />
+          {dark && surface === 'paper' ? <div aria-hidden="true" data-slot="html-report-dim" className="pointer-events-none absolute inset-0 rounded-md bg-report-paper-dim" /> : null}
+        </div>
       </div>
     </div>
   )
