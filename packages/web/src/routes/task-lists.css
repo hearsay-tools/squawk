@@ -163,7 +163,7 @@
   [data-density="card"] [data-task-row="true"] {
     position: relative;
     overflow-wrap: anywhere;
-    padding-block: 8px 6px;
+    padding-block: 10px 8px;
     row-gap: 3px;
   }
   [data-density="card"] [data-task-row="true"] [data-slot="pin-toggle"] {
