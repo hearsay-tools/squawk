@@ -283,8 +283,10 @@ export function QuickListBuckets({
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
               a row's hover and the open task take the neutral fills' steps in that amber
               (`--sidebar-row-*-pending`). On the tint the meta line steps up one ink, as it does
-              on the selected fill, to keep 4.5:1. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && 'bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending')}>
+              on the selected fill, to keep 4.5:1. In the dark theme the open task's dot holds still:
+              a pulsing dot fades to half strength, and over the dark amber fill a half-strength
+              Needs review blue reads as amber. The light fill keeps the blue, so light still pulses. */}
+          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
@@ -296,6 +298,9 @@ export function QuickListBuckets({
     </div>
   )
 }
+
+/** The dark theme's open Needs you row keeps its dot at full strength (see the rows block). */
+const NEEDS_YOU_OPEN_DOT_STILL = '[:root:not(.light)_&_[data-slot=task-row][data-active]_[data-slot=status-dot]]:animate-none'
 
 /**
  * A cut section's count, `3 of 24`: the sidebar shows 3 of the section's 24 tasks. It opens the
