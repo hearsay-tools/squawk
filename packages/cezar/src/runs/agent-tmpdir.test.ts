@@ -11,9 +11,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { createServer } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,6 +33,7 @@ import {
   resolveAgentTmpDir,
   sweepAgentTmpDirs,
 } from './agent-tmpdir.ts';
+import { gitSync } from '../git-command.ts';
 import { seedRuns } from './run-store.testkit.ts';
 import { sealTestRunSlots } from './removal-slots.testkit.ts';
 
@@ -329,6 +331,61 @@ describe('reaping the per-run temp directories (#785)', () => {
 
   it('is a no-op before any run has minted a directory', () => {
     expect(sweepAgentTmpDirs(dataDir, [])).toEqual([]);
+  });
+
+  it('never sweeps the scratch root boundary (hearsay-tools/squawk#5078)', () => {
+    agentTmpEnv(dataDir, 'live', {});
+    agentTmpEnv(dataDir, 'orphan-1', {});
+    expect(sweepAgentTmpDirs(dataDir, ['live'])).toEqual(['orphan-1']);
+    expect(existsSync(join(dataDir, 't', '.git', 'HEAD'))).toBe(true);
+    expect(existsSync(join(dataDir, 't', 'package.json'))).toBe(true);
+  });
+});
+
+/**
+ * hearsay-tools/squawk#5078: the repo-local scratch sits inside the user's checkout, so tools
+ * that look upward from TMPDIR found the checkout's Git repository, its `.gitignore` and its
+ * root `package.json` `"type"`. The scratch root carries its own boundary for each.
+ */
+describe('scratch root boundary (hearsay-tools/squawk#5078)', () => {
+  let dataDir: string;
+
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(realpathSync(tmpdir()), 'cez-boundary-'));
+    // The checkout this scratch sits in: an ES module package root.
+    writeFileSync(join(dataDir, 'package.json'), '{"type":"module"}\n');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('makes the scratch root the Git top level for every run below it', () => {
+    const dir = agentTmpEnv(dataDir, 'run-a', {}).TMPDIR as string;
+    expect(gitSync(['rev-parse', '--show-toplevel'], { cwd: dir }).trim()).toBe(join(dataDir, 't'));
+  });
+
+  it('runs an extensionless CommonJS script as CommonJS under an ES module package root', () => {
+    const dir = agentTmpEnv(dataDir, 'run-b', {}).TMPDIR as string;
+    const script = join(dir, 'bin-stub');
+    writeFileSync(script, "const { sep } = require('node:path');\nprocess.stdout.write(sep);\n");
+    expect(execFileSync(process.execPath, [script], { encoding: 'utf8' })).toBe(sep);
+  });
+
+  it('keeps an existing boundary as it is on the next run', () => {
+    agentTmpEnv(dataDir, 'run-c', {});
+    writeFileSync(join(dataDir, 't', 'package.json'), '{"private":true,"name":"kept"}\n');
+    agentTmpEnv(dataDir, 'run-d', {});
+    expect(readFileSync(join(dataDir, 't', 'package.json'), 'utf8')).toContain('"kept"');
+  });
+
+  it('still starts the run when git is missing', () => {
+    vi.stubEnv('PATH', join(dataDir, 'no-such-bin'));
+    const dir = agentTmpEnv(dataDir, 'run-e', {}).TMPDIR as string;
+    expect(existsSync(dir)).toBe(true);
+    expect(existsSync(join(dataDir, 't', 'package.json'))).toBe(true);
+    expect(existsSync(join(dataDir, 't', '.git'))).toBe(false);
   });
 });
 
