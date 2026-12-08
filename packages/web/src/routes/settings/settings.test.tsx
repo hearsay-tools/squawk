@@ -9,6 +9,7 @@ import { AppearanceProvider } from '@/components/appearance-provider'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AppRoutes } from '@/routes'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { runnerRow } from '@/test/settings-agent-picker.testkit'
 
 /**
  * The Settings shell + Appearance section (R6 Step 1.3): registry rendering,
@@ -402,7 +403,7 @@ describe('the settings split writes the right store', () => {
   it('agent defaults → the project-scoped /api/v1/config, never the workspace routes', async () => {
     await renderAt('/settings/agent-defaults')
     const runner = await waitFor(() => {
-      const el = document.querySelector<HTMLButtonElement>('[data-slot="agents-runner"] [data-value="codex"]')
+      const el = runnerRow('[data-value="codex"]')
       expect(el).not.toBeNull()
       return el!
     })

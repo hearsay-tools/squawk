@@ -15,6 +15,7 @@ import {
   FILE_CONTENT_CAP,
   assemblePayload,
   collectChanges,
+  collectCommitChanges,
   collectRunCommits,
   commitAll,
   createOrSwitchBranch,
@@ -1471,5 +1472,24 @@ describe('gitReason', () => {
   it("keeps git's first stderr line, else the fallback, for any other failure", () => {
     expect(gitReason({ ok: false, stdout: '', stderr: 'fatal: bad object\nmore', overflow: false }, 'x')).toBe('fatal: bad object');
     expect(gitReason({ ok: false, stdout: '', stderr: '', overflow: false }, 'git diff failed')).toBe('git diff failed');
+  });
+});
+
+describe('collectCommitChanges in a SHA-256 repository (hearsay-tools/squawk#5109)', () => {
+  it('reads a commit by its full 64-digit hash, the form the repo log now sends', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cez-sha256-'));
+    try {
+      g(dir, 'init', '-q', '--object-format=sha256', '-b', 'main');
+      writeFileSync(join(dir, 'a.txt'), 'a\n');
+      g(dir, 'add', '-A');
+      g(dir, '-c', 'user.name=Cezar Tests', '-c', 'user.email=tests@example.invalid', 'commit', '-q', '-m', 'first');
+      const sha = g(dir, 'rev-parse', 'HEAD').trim();
+      expect(sha).toMatch(/^[0-9a-f]{64}$/);
+
+      const result = await collectCommitChanges(dir, sha);
+      expect(result).toMatchObject({ ok: true, commit: { sha, subject: 'first' } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

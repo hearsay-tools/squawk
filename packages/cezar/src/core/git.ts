@@ -1,5 +1,6 @@
 import { readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { COMMIT_SHA_PATTERN } from '@open-mercato/cezar-contract/repo';
 import { isSafeGitRef } from '../git-refs.ts';
 import { runGit } from '../git-command.ts';
 import { configFilesFromListing, configFilesKey, readGitDirStamp, type GitDirStamp } from './git-dir-stamp.ts';
@@ -210,7 +211,7 @@ export async function getBranches(root: string): Promise<string[]> {
 
 /** One commit — message + stat + patch — for the Repo view's expandable rows. */
 export async function getCommit(root: string, sha: string, cap = 200_000): Promise<string> {
-  if (!/^[0-9a-f]{4,40}$/i.test(sha)) return '(not a commit hash)';
+  if (!COMMIT_SHA_PATTERN.test(sha)) return '(not a commit hash)';
   const out = await git(root, ['show', '--stat', '--patch', '--no-color', sha]);
   if (out.length > cap) return `${out.slice(0, cap)}\n… (diff truncated)`;
   return out;
@@ -224,7 +225,7 @@ export async function getLogWithParents(root: string, count = 20): Promise<LogEn
   const out = await git(root, [
     'log',
     `-${count}`,
-    '--pretty=format:%h%x1f%s%x1f%an%x1f%cr%x1f%cI%x1f%P',
+    '--pretty=format:%H%x1f%s%x1f%an%x1f%cr%x1f%cI%x1f%P',
   ]);
   return out
     .split('\n')

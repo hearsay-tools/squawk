@@ -68,7 +68,7 @@ export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: R
           <h2 className="text-xs font-medium text-muted-foreground">{day.label}</h2>
           <ul className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
             {day.commits.map((commit) => (
-              <CommitRow key={commit.hash} commit={commit} selected={desktop && commit.hash === (sha ?? log[0]?.hash)} stacked={desktop} />
+              <CommitRow key={commit.hash} commit={commit} selected={desktop && sameCommit(commit.hash, sha ?? log[0]?.hash)} stacked={desktop} />
             ))}
           </ul>
         </section>
@@ -82,6 +82,12 @@ export function RepoCommitsSection({ repo, info }: { repo: RepoResponse; info: R
       <RepoCommitDetail sha={selectedSha} />
     </CodeWorkbench>
   )
+}
+
+/** A log row's full hash against the URL's sha, which may be abbreviated (a short sha someone
+ *  copied, or a link from before the log sent full hashes): a prefix names the same commit. */
+function sameCommit(hash: string, sha: string | undefined): boolean {
+  return sha !== undefined && sha.length > 0 && hash.toLowerCase().startsWith(sha.toLowerCase())
 }
 
 /** One log row. Beside a commit pane (`stacked`), the source moves under the meta line: the

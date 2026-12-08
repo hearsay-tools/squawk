@@ -100,7 +100,9 @@ describe('the repo view against the live dry-run server', () => {
     expect(browser.count('[data-slot="commit-row"]')).toBe(repo.log.length)
     const first = repo.log[0]!
     const firstRow = browser.text(`[data-slot="commit-row"][data-sha="${first.hash}"]`)
-    expect(firstRow).toContain(first.hash)
+    // The log sends the full hash; the row's chip shows the shared 8-character short sha.
+    expect(first.hash).toMatch(/^[0-9a-f]{40}$/)
+    expect(firstRow).toContain(first.hash.slice(0, 8))
     expect(firstRow).toContain(first.subject)
   })
 

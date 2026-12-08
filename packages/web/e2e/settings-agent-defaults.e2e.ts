@@ -85,12 +85,16 @@ beforeEach(() => {
 describe('settings → agents against the live dry-run server', () => {
   it('default runner: click writes config.json and GET /api/v1/config reads it back', async () => {
     gotoAgents()
-    browser.click('.settings-agent-picker summary')
+    browser.click('[data-slot="settings-agent-picker-trigger"]')
     waitForSettingsControl(browser, '[data-slot="agents-runner"] [data-value="codex"]')
     browser.click('[data-slot="agents-runner"] [data-value="codex"]')
     await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.defaultRunner === 'codex', 'defaultRunner codex')
-    browser.waitForFunction(`document.querySelector('[data-slot="agents-runner"] [data-value="codex"]')?.getAttribute('aria-checked') === 'true'`)
+    // A pick closes the dropdown; its trigger names the saved runner, and reopening shows it checked.
+    browser.waitForFunction(`document.querySelector('[data-slot="settings-agent-picker-value"]')?.textContent === 'Codex'`)
+    browser.click('[data-slot="settings-agent-picker-trigger"]')
+    waitForSettingsControl(browser, '[data-slot="agents-runner"] [data-value="codex"]')
     expect(browser.count('[data-slot="agents-runner"] [data-value="codex"][aria-checked="true"]')).toBe(1)
+    browser.click('[data-slot="settings-agent-picker-trigger"]')
   })
 
   it('per-runner model preset: select writes the runner key, others untouched', async () => {
@@ -132,7 +136,7 @@ describe('settings → agents against the live dry-run server', () => {
     })
     expect(saved.ok).toBe(true)
     gotoAgents()
-    expect(browser.count('[data-slot="agents-runner"] [data-value="codex"][aria-checked="true"]')).toBe(1)
+    browser.waitForFunction(`document.querySelector('[data-slot="settings-agent-picker-value"]')?.textContent === 'Codex'`)
     waitForSettingsControl(browser, '[data-slot="agents-model"][data-runner="claude"]', { enabled: false })
     expect(
       String(browser.evaluate(`document.querySelector('[data-slot="agents-model"][data-runner="claude"]').getAttribute('data-value')`)),
@@ -144,7 +148,7 @@ describe('settings → agents against the live dry-run server', () => {
     browser.screenshot(`${artifactsDir}/settings-agent-defaults.png`)
 
     // Neutralize for the suites that follow (afterAll restores the file itself too).
-    browser.click('.settings-agent-picker summary')
+    browser.click('[data-slot="settings-agent-picker-trigger"]')
     waitForSettingsControl(browser, '[data-slot="agents-runner"] [data-value="claude"]')
     browser.click('[data-slot="agents-runner"] [data-value="claude"]')
     await waitForConfig<ConfigAnswer>(baseUrl, (c) => c.defaultRunner === 'claude', 'defaultRunner claude')
