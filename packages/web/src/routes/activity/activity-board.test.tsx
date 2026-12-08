@@ -205,7 +205,7 @@ describe('ActivityBoard', () => {
       const entries = Array.from(document.querySelectorAll('[data-slot="activity-request"]')) as HTMLElement[]
       expect(entries.map((entry) => entry.textContent)).toEqual([
         expect.stringMatching(/^Porting upstream SSE.*Implementing worker spawnRequest.*Peer · open 4:10reply due in 5:50$/),
-        expect.stringMatching(/^Draft top-5 report.*Coordinating friction digestQuestion“Keep 5 cards or show 7\?”Worker → parent · open 2:10$/),
+        expect.stringMatching(/^Draft top-5 report.*Coordinating friction digestRequest“Keep 5 cards or show 7\?”Worker → parent · open 2:10$/),
       ])
     })
   })

@@ -24,22 +24,34 @@ const projectPath = (projectId: string) => `/p/${encodeURIComponent(projectId)}/
 const PANEL = 'rounded-xl border border-card-edge bg-card shadow-card px-4 pt-3.5 pb-4'
 const HEADER_LINK = 'ml-auto inline-flex items-center text-[12px] text-accent-text hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap'
 
-function PanelHeader({ project, headingId, detail, to, label }: { project: ActivityProject; headingId: string; detail: string; to: string; label: string }) {
+interface PanelHeaderProps {
+  project: ActivityProject
+  headingId: string
+  detail: string
+  to: string
+  label: string
+  /** One row on mobile: the detail truncates instead of pushing the link to a second line. */
+  compact?: boolean
+}
+
+function PanelHeader({ project, headingId, detail, to, label, compact = false }: PanelHeaderProps) {
   return (
-    <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <header className={cn('flex flex-wrap items-center gap-x-3 gap-y-1', compact && 'max-md:flex-nowrap max-md:gap-x-2')}>
       <h2 id={headingId} className="min-w-0 truncate text-[14px] font-semibold">{project.name}</h2>
-      <span data-slot="activity-panel-detail" className="text-[12px] text-muted-foreground">{detail}</span>
-      <Link to={to} className={HEADER_LINK}>{label}</Link>
+      <span data-slot="activity-panel-detail" className={cn('text-[12px] text-muted-foreground', compact && 'max-md:min-w-0 max-md:truncate')}>{detail}</span>
+      <Link to={to} className={cn(HEADER_LINK, compact && 'max-md:shrink-0 max-md:whitespace-nowrap')}>{label}</Link>
     </header>
   )
 }
 
-/** A project whose lists cannot be trusted: its notice and a link that opens the project. */
+/** A project whose lists cannot be trusted: its notice and a link that opens the project. On mobile
+ *  it is a one-row bar, so the first decision card below it stays clear of the tab bar
+ *  (hearsay-tools/squawk#5108). */
 function NoticePanel({ project, notice }: { project: ActivityProject; notice: string }) {
   const headingId = React.useId()
   return (
-    <section aria-labelledby={headingId} data-slot="activity-panel" data-project={project.projectId} data-notice="true" className={PANEL}>
-      <PanelHeader project={project} headingId={headingId} detail={notice} to={projectPath(project.projectId)} label="Open project →" />
+    <section aria-labelledby={headingId} data-slot="activity-panel" data-project={project.projectId} data-notice="true" className={cn(PANEL, 'max-md:px-3 max-md:py-1')}>
+      <PanelHeader project={project} headingId={headingId} detail={notice} to={projectPath(project.projectId)} label="Open project →" compact />
     </section>
   )
 }
