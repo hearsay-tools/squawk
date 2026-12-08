@@ -246,9 +246,27 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
   )
 }
 
-/** The page's readiness at a glance: how many agents have a connected account and how many are not
- *  set up yet. An account the listing served without a status reads the same cached per-account
- *  query its row asks, so the strip and the rows agree. */
+type Readiness = 'ready' | 'setup' | 'off'
+
+/** One account's readiness, as its row shows it: signed in with a usable folder is ready; signed in
+ *  with a folder advisory (`Not initialized`, `Unrecognized folder`) still needs setup. `undefined`
+ *  while its status is not in yet. */
+function accountReadiness(account: AgentProfile, runners: RunnersResponse, status: AgentProfile['status']): Readiness | undefined {
+  if (!status) return undefined
+  if (status.status !== 'connected') return 'off'
+  return folderAdvisory(account, runners, status, false) ? 'setup' : 'ready'
+}
+
+/** A runner's readiness: its best account decides, and any account still checking holds back `off`. */
+function runnerReadiness(states: readonly (Readiness | undefined)[]): Readiness | 'checking' {
+  if (states.includes('ready')) return 'ready'
+  if (states.includes('setup')) return 'setup'
+  return states.includes(undefined) ? 'checking' : 'off'
+}
+
+/** The page's readiness at a glance: how many agents are ready, how many are signed in but need
+ *  setup, and how many are not set up yet. An account the listing served without a status reads the
+ *  same cached per-account query its row asks, so the strip and the rows agree. */
 function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; accounts: readonly AgentProfile[] }) {
   const missing = accounts.filter((account) => account.status === undefined)
   const probes = useQueries({
@@ -263,31 +281,30 @@ function AgentsReadiness({ runners, accounts }: { runners: RunnersResponse; acco
     }),
   })
   // Keyed by route id: every discovered account is `default`, so the id alone would mix providers.
-  const probed = new Map(missing.map((account, index) => [agentAccountRouteId(account), probes[index]?.data?.status?.status]))
-  let connected = 0
-  let checking = 0
+  const probed = new Map(missing.map((account, index) => [agentAccountRouteId(account), probes[index]?.data?.status]))
+  const counts = { ready: 0, setup: 0, off: 0, checking: 0 }
   for (const entry of runners.runners) {
     const states = accounts
       .filter((account) => account.provider === entry.id)
-      .map((account) => account.status?.status ?? probed.get(agentAccountRouteId(account)))
-    if (states.includes('connected')) connected += 1
-    else if (states.includes(undefined)) checking += 1
+      .map((account) => accountReadiness(account, runners, account.status ?? probed.get(agentAccountRouteId(account))))
+    counts[runnerReadiness(states)] += 1
   }
-  const notSetUp = runners.runners.length - connected - checking
+  const items: ReactNode[] = [
+    counts.ready > 0 || counts.setup === 0
+      ? <><StatusDot tone={counts.ready > 0 ? 'success' : 'neutral'} />{counts.ready} ready</>
+      : null,
+    counts.setup > 0 ? <>{counts.ready === 0 ? <StatusDot tone="pending" /> : null}{counts.setup} needs setup</> : null,
+    `${counts.off} not set up`,
+    counts.checking > 0 ? `${counts.checking} checking` : null,
+  ]
   return (
     <p data-slot="agents-readiness" role="status" className="settings-agent-summary text-[13px]">
-      <span className="settings-agent-summary-item inline-flex items-center gap-1.5">
-        <StatusDot tone={connected > 0 ? 'success' : 'neutral'} />
-        {connected} connected
-      </span>
-      <span aria-hidden="true" className="settings-agent-summary-sep">·</span>
-      <span className="settings-agent-summary-item">{notSetUp} not set up</span>
-      {checking > 0 ? (
-        <>
-          <span aria-hidden="true" className="settings-agent-summary-sep">·</span>
-          <span className="settings-agent-summary-item">{checking} checking</span>
-        </>
-      ) : null}
+      {items.filter((item) => item !== null).map((item, index) => (
+        <span key={index} className="settings-agent-summary-item">
+          {index > 0 ? <span aria-hidden="true" className="settings-agent-summary-sep">·</span> : null}
+          <span className="inline-flex items-center gap-1.5">{item}</span>
+        </span>
+      ))}
     </p>
   )
 }
@@ -675,8 +692,8 @@ function AccountRow({ account, runners, editable, onRemove }: {
     <>
       <span className="settings-account-label">{account.label}</span>
       {account.isDefault ? (
-        <Badge variant="outline" data-slot="account-discovered" className="shrink-0 text-xs font-normal text-muted-foreground">
-          discovered
+        <Badge variant="outline" data-slot="account-discovered" className="shrink-0 text-xs font-medium text-foreground">
+          Discovered
         </Badge>
       ) : null}
     </>

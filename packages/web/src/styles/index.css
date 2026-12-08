@@ -246,11 +246,12 @@
   /* The HTML report viewport: a well darker than the page, and a lighter edge and ring around the
    * report, so a report reads as a framed page and not as a bright block (hearsay-tools/squawk#4667).
    * A light paper page is dimmed, so it never shows as a pure white slab in the dark cockpit
-   * (hearsay-tools/squawk#4837). */
+   * (hearsay-tools/squawk#4837). A translucent overlay dims it, not a CSS `filter` on the frame:
+   * Chromium blurs a filtered frame's text (hearsay-tools/squawk#5144). */
   --report-well: oklch(0.175 0.004 260);
   --report-frame-edge: var(--control-border);
   --report-frame-ring: var(--surface-muted);
-  --report-paper-filter: brightness(0.86);
+  --report-paper-dim: oklch(0 0 0 / 0.14);
 }
 
 /* ---------- tokens: light ---------- */
@@ -261,7 +262,7 @@
   --report-well: color-mix(in oklch, var(--surface-muted) 40%, transparent);
   --report-frame-edge: var(--border-subtle);
   --report-frame-ring: transparent;
-  --report-paper-filter: none;
+  --report-paper-dim: transparent;
 
   /* Light-theme surface step and elevation: cool slate canvas (`--surface-base`) under crisp
    * white raised cards (`--surface-raised`) with explicit card border (`--border-card`) and
@@ -320,9 +321,9 @@
   --message-inbound-bg: oklch(0.96914273 0.01605913 293.755758);
   --message-inbound-border: oklch(0.87235115 0.07096328 296.583128);
   --message-inbound-accent: oklch(0.49901048 0.18982318 295.993991);
-  --message-peer-bg: oklch(0.97000000 0.01800000 150.000000);
-  --message-peer-border: oklch(0.86000000 0.07000000 150.000000);
-  --message-peer-accent: oklch(0.45000000 0.12000000 150.000000);
+  --message-peer-bg: oklch(0.97000000 0.02200000 140.000000);
+  --message-peer-border: oklch(0.86000000 0.08500000 140.000000);
+  --message-peer-accent: oklch(0.45000000 0.13500000 140.000000);
 
   --control-border: var(--text-muted);
 
@@ -429,10 +430,11 @@
 
 @theme inline {
   /* An HTML report renders on a white paper page, dimmed in the Dark theme by
-     `--report-paper-filter`, or on the browser's dark page (`Canvas` under the dark colour scheme)
+     `--report-paper-dim`, or on the browser's dark page (`Canvas` under the dark colour scheme)
      that `DARK_FALLBACK` in `lib/html-report.ts` gives it (hearsay-tools/squawk#4837). */
   --color-report-paper: #fff;
   --color-report-canvas: Canvas;
+  --color-report-paper-dim: var(--report-paper-dim);
   --color-report-well: var(--report-well);
   --color-report-frame-edge: var(--report-frame-edge);
   --color-report-frame-ring: var(--report-frame-ring);

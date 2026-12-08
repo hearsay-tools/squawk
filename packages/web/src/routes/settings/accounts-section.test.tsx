@@ -619,7 +619,7 @@ describe('the global Agents section', () => {
     renderAccounts()
     const summary = await waitFor(() => {
       const el = document.querySelector('[data-slot="agents-readiness"]')
-      expect(el?.textContent).toBe(`1 connected·${RUNNERS_RESPONSE.runners.length - 1} not set up`)
+      expect(el?.textContent).toBe(`1 ready·${RUNNERS_RESPONSE.runners.length - 1} not set up`)
       return el!
     })
     // The strip leads the page, above the cards.
@@ -640,7 +640,7 @@ describe('the global Agents section', () => {
     )
     renderAccounts()
     await waitFor(() => expect(document.querySelector('[data-slot="agents-readiness"]')?.textContent)
-      .toBe(`1 connected·${RUNNERS_RESPONSE.runners.length - 1} not set up`))
+      .toBe(`1 ready·${RUNNERS_RESPONSE.runners.length - 1} not set up`))
   })
 
   it('keeps amber for a connected account whose folder is missing, not for a signed-out one', async () => {
@@ -654,6 +654,10 @@ describe('the global Agents section', () => {
     const tones = [...document.querySelectorAll('[data-slot="account-missing"]')]
       .map((label) => label.parentElement?.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'))
     expect(tones).toEqual(['pending', 'neutral'])
+    // The strip matches the rows: a signed-in account with no folder needs setup, it is not ready.
+    const summary = document.querySelector('[data-slot="agents-readiness"]')!
+    expect(summary.textContent).toBe(`1 needs setup·${RUNNERS_RESPONSE.runners.length - 1} not set up`)
+    expect(summary.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe('pending')
   })
 
   it('shows a secondary outline Connect on an uninitialized account that is not connected', async () => {
