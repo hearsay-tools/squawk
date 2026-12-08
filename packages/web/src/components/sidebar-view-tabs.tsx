@@ -111,12 +111,13 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
   // promotes overflow views inline as the sidebar widens or density tightens; More hides once all
   // views fit. More always wears the ellipsis (hearsay-tools/squawk#5137): while an overflow page
   // is open, its slot takes the selected fill, its name says both ("More views: Git"), and a small
-  // pill on the strip's bottom border names the page. The pill is out of flow, so the strip keeps
-  // one height on every route and the list below it never moves (hearsay-tools/squawk#5009).
+  // pill under the tabs names the page. The strip's bottom padding holds the pill on every route
+  // and the pill is out of flow, so the strip keeps one height and the list below it never moves
+  // (hearsay-tools/squawk#5009); the pill clears the divider and the content under it.
   const activeOverflow = overflow.find(item => item.to === activeTo)
   const overflowActive = activeOverflow !== undefined
   const moreLabel = activeOverflow ? `More views: ${activeOverflow.label}` : 'More views'
-  return <TooltipProvider><nav ref={nav} aria-label="Main" data-slot="view-tabs" onKeyDown={moveFocus} className="relative shrink-0 border-b border-border px-3 pt-2.5 pb-2">
+  return <TooltipProvider><nav ref={nav} aria-label="Main" data-slot="view-tabs" onKeyDown={moveFocus} className="relative shrink-0 border-b border-border px-3 pt-2.5 pb-[24px]">
   <div data-slot="view-tabs-row" className="flex items-center gap-[8px] max-md:gap-1 max-md:overflow-x-auto">
     {inline.map(item => {
       const active = item.to === activeTo
@@ -145,11 +146,12 @@ export function SidebarViewTabs({ items, activeTo, needsYou = false, onNavigate 
   </nav></TooltipProvider>
 }
 
-/** The open overflow page's name, centred on the strip's bottom border at its right end, under
- *  More. Decorative: More's accessible name already says it. */
+/** The open overflow page's name, inside the strip at its right end under More: 3px above the
+ *  divider and 3px below the tabs, in the strip's 24px bottom padding. Decorative: More's
+ *  accessible name already says it. */
 function ActiveOverflowPill({ item }: { item: NavItem }) {
   return <span data-slot="view-tabs-overflow-active" aria-hidden="true"
-    className="pointer-events-none absolute right-3 bottom-0 z-10 translate-y-1/2 rounded-full border border-border bg-sidebar-row-selected px-1.5 text-xs leading-4 font-medium whitespace-nowrap text-foreground">
+    className="pointer-events-none absolute right-3 bottom-[3px] rounded-full border border-border bg-sidebar-row-selected px-1.5 text-xs leading-4 font-medium whitespace-nowrap text-foreground">
     {item.label}
   </span>
 }

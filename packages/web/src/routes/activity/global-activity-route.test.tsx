@@ -200,6 +200,9 @@ describe('GlobalActivityRoute', () => {
     // Two running tasks and two live workers, in one card each.
     expect(chip('Agents working')).toBe('4Agents workingon 2 lines of work')
     expect(chip('Open requests')).toBe('2 open requests')
+    // Every Open requests row carries its project's pill, as the rows above it do (hearsay-tools/squawk#5143).
+    const requestPills = Array.from(document.querySelectorAll('[data-slot="activity-request"]'), (entry) => entry.querySelector('[data-slot="activity-project-badge"]')?.textContent)
+    expect(requestPills.sort()).toEqual(['alpha', 'gamma'])
     expect(chip('Needs review')).toBe('3 need review')
     expect(screen.getByRole('link', { name: /3 need review/ }).getAttribute('href')).toBe('/tasks')
     expect(selectedValue(SCOPE)).toBe('')
@@ -211,6 +214,8 @@ describe('GlobalActivityRoute', () => {
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
     expect(row('a2').getAttribute('data-slot')).toBe('activity-decision')
     expect(row('a2').querySelector('[data-slot="activity-project-badge"]')?.textContent).toBe('alpha')
+    // The decision card names its wait, apart from task age (hearsay-tools/squawk#5143).
+    expect(row('a2').querySelector('[data-slot="activity-age"]')?.textContent).toMatch(/^waiting \d/)
     expect(row('a2').querySelector('[data-slot="activity-main"]')?.textContent).toBe('Retry the shard?')
     expect(within(row('a2')).getByRole('button', { name: 'Answer' })).toBeTruthy()
     expect(row('a1').querySelector('[data-slot="activity-heartbeat"]')).not.toBeNull()

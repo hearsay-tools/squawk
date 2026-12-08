@@ -476,6 +476,9 @@ describe('TaskQuickList', () => {
     expect(active[0]?.getAttribute('href')).toBe('/tasks/open')
     expect(row('open')?.getAttribute('data-active')).toBe('true')
     expect(row('other')?.getAttribute('data-active')).toBeNull()
+    // The open row wears a teal start bar and a hairline frame, not only the fill (hearsay-tools/squawk#5143).
+    expect(row('open')?.className).toContain('shadow-[inset_2px_0_0_var(--accent-text),inset_0_0_0_1px_var(--border)]')
+    expect(row('other')?.className).not.toContain('inset_2px_0_0')
   })
 
   describe('status dots', () => {

@@ -301,6 +301,7 @@ export function QuickListBuckets({
 }
 
 /** The dark theme's open Needs you row keeps a blue dot at full strength (see the rows block). */
+const ACTIVE_ROW_CLASS = 'bg-sidebar-row-selected shadow-[inset_2px_0_0_var(--accent-text),inset_0_0_0_1px_var(--border)] hover:bg-sidebar-row-selected'
 const NEEDS_YOU_OPEN_DOT_STILL = '[:root:not(.light)_&_[data-slot=task-row][data-active]_[data-slot=status-dot][data-tone=info]]:animate-none'
 
 /**
@@ -517,9 +518,10 @@ function RunRow({
           // The finger moves the row 1:1; only the snap back or out animates, and only for users who
           // have not asked for reduced motion (then it is an instant snap).
           swipeable && swipe.phase !== 'dragging' && 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out',
-          // Neutral, not teal (#617): the selected fill is a surface step, and it holds under the
-          // pointer so hovering the open task does not make it look unselected.
-          isActive && 'bg-sidebar-row-selected hover:bg-sidebar-row-selected',
+          // The selected fill is a neutral surface step (#617) and holds under the pointer. A 2px
+          // teal bar and a hairline inset frame mark the open task in every group and theme, so an
+          // open Working or Finished row reads as clearly as an open Needs you row.
+          isActive && ACTIVE_ROW_CLASS,
           unread && UNREAD_ROW_CLASS,
         )}
       >

@@ -50,6 +50,15 @@ function foldingRequests(projects: readonly ActivityProject[], motion: MotionSta
   return projects.flatMap((project) => ghostsOf(project, motion).folding)
 }
 
+/** Each open or folding request's project name: the global view's rail pills. */
+function requestProjectNames(projects: readonly ActivityProject[], motion: MotionState): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const project of projects) {
+    for (const request of [...project.requests, ...ghostsOf(project, motion).folding]) names.set(request.requestId, project.name)
+  }
+  return names
+}
+
 interface SelectedTriageRef {
   token: number
   projectId: string
@@ -155,6 +164,7 @@ export function ActivitySupervisionView({
 
   const openRequests = React.useMemo(() => projects.flatMap((project) => project.requests), [projects])
   const folding = React.useMemo(() => foldingRequests(projects, motion), [projects, motion])
+  const projectNames = React.useMemo(() => (global ? requestProjectNames(projects, motion) : undefined), [global, projects, motion])
 
   // Track the live Attention item while open, and flag if it leaves Attention externally so the
   // drawer never keeps stale interactive controls mounted for a resolved or cancelled task.
@@ -239,6 +249,7 @@ export function ActivitySupervisionView({
         now={now}
         feed={feed}
         motion={motion}
+        projectNames={projectNames}
       />
       <ActivityTriageDrawer
         record={activeDecision}

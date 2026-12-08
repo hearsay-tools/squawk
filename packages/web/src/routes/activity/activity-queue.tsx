@@ -205,7 +205,7 @@ function DecisionRow({
               title={fullTimeOf(record.ageSince)}
               className="text-[12px] text-muted-foreground tabular-nums"
             >
-              {span(since(record.ageSince, now))}
+              waiting {span(since(record.ageSince, now))}
             </span>
           ) : null}
         </div>
