@@ -15,14 +15,22 @@ function scopesAt(entry: string, projectId: string | null): (string | null)[] {
   return [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
 }
 
-it('leads with the global group on a global settings page (hearsay-tools/squawk#4934)', () => {
-  expect(scopesAt('/settings/global/appearance', 'shop')).toEqual(['global', 'project'])
+function workspaceLinks(): (string | null)[] {
+  return [...document.querySelectorAll('[data-slot="settings-workspace-nav"] a')].map((link) => link.getAttribute('href'))
+}
+
+it('hides the project group on a global settings page and links the workspace pages (hearsay-tools/squawk#5163)', () => {
+  expect(scopesAt('/settings/global/appearance', 'shop')).toEqual(['global'])
+  expect(document.body.textContent).not.toContain('This project')
+  expect(workspaceLinks()).toEqual(['/tasks', '/activity', '/tools'])
 })
 
-it('keeps "This project" first on a project settings page', () => {
+it('keeps "This project" first on a project settings page, with no workspace group', () => {
   expect(scopesAt('/p/shop/settings/worktrees', 'shop')).toEqual(['project', 'global'])
+  expect(workspaceLinks()).toEqual([])
 })
 
 it('shows only the global group without a project', () => {
   expect(scopesAt('/settings/global/appearance', null)).toEqual(['global'])
+  expect(workspaceLinks()).toEqual(['/tasks', '/activity', '/tools'])
 })

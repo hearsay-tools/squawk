@@ -1117,19 +1117,14 @@ it.each(['/tools', '/tools/'])('lights Tools, and only Tools, in the workspace n
   expect(workspace.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
 })
 
-it.each(['/p/shop/settings/agent-defaults', '/settings/global/appearance'])('shows scoped Settings groups instead of tasks at %s', async (entry) => {
-  serve({
-    '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
-    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop' }] },
-  })
-  renderShell(entry)
-  const project = entry.startsWith('/p/shop') ? 'shop' : 'cezar'
-  const group = await screen.findByRole('navigation', { name: `This project · ${project === 'shop' ? 'Shop' : 'cezar'}` })
-  expect(within(group).getByRole('link', { name: 'Agent defaults' }).getAttribute('href')).toBe(`/p/${project}/settings/agent-defaults`)
-  // The project group leads with General, the project index.
-  expect(within(group).getByRole('link', { name: 'General' }).getAttribute('href')).toBe(`/p/${project}/settings`)
-  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'Sidebar', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
-  const global = screen.getByRole('navigation', { name: 'Global · every project' })
+const SETTINGS_PROJECTS = {
+  '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
+  '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop' }] },
+}
+
+/** Checks the global settings group and the selected row, which every settings page shares. */
+async function expectGlobalSettingsGroup(entry: string) {
+  const global = await screen.findByRole('navigation', { name: 'Global · every project' })
   expect(within(global).getByRole('link', { name: 'Appearance' }).getAttribute('href')).toBe('/settings/global/appearance')
   expect(within(global).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('/settings/global/agents')
   expect([...global.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Appearance', 'Preferences', 'Resources', 'Agents', 'Projects'])
@@ -1137,12 +1132,32 @@ it.each(['/p/shop/settings/agent-defaults', '/settings/global/appearance'])('sho
   expect(within(global).queryByRole('link', { name: 'Keyboard' })).toBeNull()
   // The global area has no index page, so its group has no General row.
   expect(within(global).queryByRole('link', { name: 'General' })).toBeNull()
-  // A global page leads with the global group; a project page keeps "This project" first (hearsay-tools/squawk#4934).
-  const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
-  expect(order).toEqual(entry.startsWith('/settings/global') ? ['global', 'project'] : ['project', 'global'])
   const selected = document.querySelector('[data-slot="settings-sidebar"] [aria-current="page"]')
   expect(selected?.getAttribute('href')).toBe(entry)
   expect(document.querySelector('[data-slot="task-quick-list"]')).toBeNull()
+}
+
+it('shows the project and global Settings groups instead of tasks on a project settings page', async () => {
+  serve(SETTINGS_PROJECTS)
+  renderShell('/p/shop/settings/agent-defaults')
+  const group = await screen.findByRole('navigation', { name: 'This project · Shop' })
+  expect(within(group).getByRole('link', { name: 'Agent defaults' }).getAttribute('href')).toBe('/p/shop/settings/agent-defaults')
+  // The project group leads with General, the project index.
+  expect(within(group).getByRole('link', { name: 'General' }).getAttribute('href')).toBe('/p/shop/settings')
+  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'Sidebar', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
+  await expectGlobalSettingsGroup('/p/shop/settings/agent-defaults')
+  // A project page keeps "This project" first (hearsay-tools/squawk#4934).
+  const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
+  expect(order).toEqual(['project', 'global'])
+})
+
+it('shows the global Settings group and the workspace pages, and no project group, on a global settings page (hearsay-tools/squawk#5163)', async () => {
+  serve(SETTINGS_PROJECTS)
+  renderShell('/settings/global/appearance')
+  await expectGlobalSettingsGroup('/settings/global/appearance')
+  expect(screen.queryByRole('navigation', { name: /^This project/ })).toBeNull()
+  const workspace = screen.getByRole('navigation', { name: 'Workspace' })
+  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['All tasks', '/tasks'], ['All activity', '/activity'], ['Tools', '/tools']])
 })
 
 describe('GitHub view sidebar list (#622)', () => {
