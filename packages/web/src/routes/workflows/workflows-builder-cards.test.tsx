@@ -1,5 +1,5 @@
 import type { RunnerSkill as Skill } from '@open-mercato/cezar-api-client/contract/runner-skills'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -57,6 +57,19 @@ describe('workflow step summaries', () => {
     expect((screen.getByRole('button', { name: 'Move step 2 up' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Move step 2 down' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: 'Step 2 actions: s' })).toBeNull()
+  })
+
+  // hearsay-tools/squawk#5131: Edit and both moves share one row on a phone; the moves are icon
+  // buttons with full accessible names, sized by `icon-sm` (44px under `touch:`).
+  it('puts Edit and the icon move buttons on one action row', () => {
+    render(<StepCardBody step={{ id: 's', prompt: 'Plan it' }} index={0} skills={[]} onTextChange={vi.fn()} onMoveDown={vi.fn()} />)
+    const row = document.querySelector('[data-slot="wb-step-actions"]') as HTMLElement
+    expect(row.querySelector('[data-slot="wb-step-edit"]')?.textContent).toBe('Edit prompt')
+    for (const name of ['Move step 1 up', 'Move step 1 down']) {
+      const button = within(row).getByRole('button', { name })
+      expect(button.textContent).toBe('')
+      expect(button.className).toContain('touch:size-tap')
+    }
   })
 })
 
