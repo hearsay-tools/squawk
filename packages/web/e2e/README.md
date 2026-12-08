@@ -568,7 +568,9 @@ sent 16 ms apart arrive much further apart and a fast fling reads as a slow drag
 the event's `timeStamp` from the `timestamp` it is sent with. A fling spec sends its own
 timed stream through `browser.withCdp`, as `phone-sheet-swipe.e2e.ts` does, and gesture code
 reads `event.timeStamp`, not `Date.now()`. Code that reads `Date.now()` measures the CDP
-delay instead of the gesture.
+delay instead of the gesture, so a timed stream does not control its velocity. Today
+`use-swipe-to-close.ts` reads `event.timeStamp`; `use-edge-swipe.ts` and
+`use-swipe-to-archive.ts` still read `Date.now()` (hearsay-tools/squawk#5117).
 
 Radix moves focus into a portal menu during React's commit, so React fires no `onFocus` for
 it, and a phone focuses a tapped button late or never. jsdom shows neither. Code that must
