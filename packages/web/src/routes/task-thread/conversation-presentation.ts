@@ -120,7 +120,7 @@ export function conversationDeliveryLabel(delivery: ThreadConversationMessage['d
  *  `instruction` wins. Otherwise the text follows the message's state and, for a queued one, the
  *  recipient's backend, since it decides whether delivery waits for a turn to end. */
 export function conversationDeliveryExplanation(
-  message: Pick<ThreadConversationMessage, 'instruction' | 'delivery' | 'state' | 'relationship'>,
+  message: Pick<ThreadConversationMessage, 'instruction' | 'delivery' | 'state' | 'relationship' | 'outcome'>,
   recipientBackend: Runner | undefined,
 ): string | undefined {
   if (message.instruction !== undefined) return message.instruction
@@ -136,7 +136,9 @@ export function conversationDeliveryExplanation(
       : `Not delivered. The recipient needs a new instruction to resume. A parent can resume its owned worker with ${productCommand()} worker resume; workers cannot resume parents.`
   }
   if (message.state === 'destroyed') return 'Not delivered. This worker was destroyed.'
-  return message.delivery === 'not-delivered' ? 'Not delivered. The recipient did not receive this message.' : undefined
+  // The generic reason backs the row's "Not delivered" status. A recorded outcome is the status
+  // instead, so the reason would contradict it.
+  return message.delivery === 'not-delivered' && message.outcome === undefined ? 'Not delivered. The recipient did not receive this message.' : undefined
 }
 
 /** Who the other task is to the viewer: a peer root task, the viewer's own parent, or one of its workers. */
