@@ -1,6 +1,6 @@
 import './settings-interiors.css'
 import { ChevronRightIcon } from '@/components/design-icons'
-import { DisclosureSummary } from '@/components/ui/disclosure'
+import { ChevronsUpDownIcon } from 'lucide-react'
 
 import { Link as RouterLink, NavLink as RouterNavLink } from 'react-router'
 import { FormPage, type PageShellHeaderProps } from '@/components/page-shell'
@@ -90,7 +90,7 @@ function useSettingsHeaderProps({
   }
 }
 
-/** Mobile sections use the reference's single disclosure, with ordinary scoped links. */
+/** Mobile sections use one section switcher, with ordinary scoped links. */
 function SectionPills({ scope, activeId }: {
   scope: SettingsScope
   activeId: SettingsSection['id'] | null
@@ -99,9 +99,11 @@ function SectionPills({ scope, activeId }: {
   const sections = visibleSettingsSections(scope)
   return (
     <details key={`${scope}-${activeId}`} className="settings-section-picker md:hidden">
-      <DisclosureSummary>
-        {sections.find((section) => section.id === activeId)?.title ?? 'General'}
-      </DisclosureSummary>
+      {/* A section switcher, not a fold: the label first, then an up-down chevron at the edge. */}
+      <summary>
+        <span className="min-w-0 flex-1 truncate">{sections.find((section) => section.id === activeId)?.title ?? 'General'}</span>
+        <ChevronsUpDownIcon aria-hidden="true" data-slot="settings-section-picker-icon" className="size-4 shrink-0 text-muted-foreground" />
+      </summary>
       <nav aria-label="Settings sections" data-slot="settings-nav-mobile" data-scope={scope}>
         {scope === 'project' ? <NavLink to="/settings" end data-slot="settings-nav-index">General</NavLink> : null}
         {sections.map((section) => (

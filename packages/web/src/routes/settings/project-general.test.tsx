@@ -173,7 +173,7 @@ describe('the General page', () => {
     expect(text).toContain('feature/x')
     // Source is stated in the reader's words, not the wire's enum.
     expect(text).toContain('cloned from GitHub')
-    expect(facts.querySelector('[data-slot="project-general-status"]')?.textContent).toContain('ok')
+    expect(facts.querySelector('[data-slot="project-general-status"]')?.textContent).toContain('Ready')
     // The folder itself, in full.
     expect(general()?.querySelector('[data-slot="project-location-path"]')?.textContent).toBe(ROOT)
   })

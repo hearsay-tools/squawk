@@ -74,7 +74,7 @@ const MAX_PARALLEL_MAX = 16
  *  degraded mode), so it reads as a note rather than a fault; only `missing` is a problem.
  *  Exported because the project's own General page states the same status about itself. */
 export const STATUS_LABEL: Record<ProjectListEntry['status'], string> = {
-  ok: 'ok',
+  ok: 'Ready',
   'not-git': 'no git repo',
   missing: 'folder not found',
 }

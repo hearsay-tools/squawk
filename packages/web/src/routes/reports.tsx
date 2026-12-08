@@ -261,7 +261,7 @@ function ReportsShelf() {
                           </Link>
                         </div>
                         {/* The time has its own line, so the source task's title gets the row's width (hearsay-tools/squawk#4837). */}
-                        <RelativeTime className="reports-time block text-xs leading-4 text-muted-foreground" iso={report.createdAt} prefix="Published · " />
+                        <RelativeTime className="reports-time block text-xs leading-4 text-muted-foreground" iso={report.createdAt} prefix="Published " ago />
                       </div>
                     </li>
                   )
@@ -327,7 +327,7 @@ function ReportPreviewPane({
             ) : null}
           </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {report.taskTitle} · <RelativeTime iso={report.createdAt} prefix="Published · " />
+            {report.taskTitle} · <RelativeTime iso={report.createdAt} prefix="Published " ago />
           </p>
         </div>
         <Button variant="outline" size="sm" asChild className="shrink-0 py-1.5">
