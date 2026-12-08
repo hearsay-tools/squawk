@@ -966,8 +966,8 @@ describe('parent/worker conversation transcript', () => {
     kind, text: body, createdAt: '2026-09-08T12:00:00.000Z', requestHash: 'a'.repeat(64), state: 'accepted' })
 
   it.each([
-    ['request', 'Request to Worker', 'Pending'],
-    ['reply', 'Reply to Worker', undefined],
+    ['request', 'Request to worker Worker', 'Pending'],
+    ['reply', 'Reply to worker Worker', undefined],
   ])('starts a standalone %s folded to one row with its summary visible', (kind, heading, outcome) => {
     const entries = reduceThread(asRunEvents([{ type: 'conversation-message', message: message(kind), delivery: 'delivered' }]))
       .turns.flatMap(turn => turn.items).filter(entry => entry.kind === 'conversation')
@@ -1021,8 +1021,8 @@ describe('parent/worker conversation transcript', () => {
   })
 
   it.each([
-    ['progress', 'Progress to Task'],
-    ['follow-up', 'Follow-up to Task'],
+    ['progress', 'Progress to worker Task'],
+    ['follow-up', 'Follow-up to worker Task'],
   ])('starts a %s folded to its first line and unfolds to the full text', (kind, heading) => {
     const entries = reduceThread(asRunEvents([{ type: 'conversation-message', message: message(kind), delivery: 'delivered' }]))
       .turns.flatMap(turn => turn.items)
@@ -1057,7 +1057,7 @@ describe('parent/worker conversation transcript', () => {
     expect(screen.getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe(`/p/acme/tasks/${recipientRunId}`);
     expect(conversationSlot(card, 'text')).toBeNull();
     expect(conversationSlot(card, 'first-line')?.textContent).toContain('Please inspect the parser');
-    const toggle = screen.getByRole('button', { name: 'Request to Alpha' });
+    const toggle = screen.getByRole('button', { name: 'Request to worker Alpha' });
     expect(toggle).toBe(foldToggle(card));
     fireEvent.click(toggle);
     expect(conversationSlot(card, 'text')?.textContent).toContain('Please inspect the parser');
@@ -1102,7 +1102,7 @@ describe('parent/worker conversation transcript', () => {
     expect(screen.getByRole('button', { name: 'Request to 2 workers' })).toBe(foldToggle(sent!))
     expect(within(sent!).queryByRole('link')).toBeNull()
     expect(conversationSlot(sent!, 'outcome')?.textContent).toBe('1 of 2 replied')
-    expect(screen.getByRole('button', { name: 'Reply from Alpha' })).toBe(foldToggle(received!))
+    expect(screen.getByRole('button', { name: 'Reply from worker Alpha' })).toBe(foldToggle(received!))
     expect(within(received!).getByRole('link', { name: 'Alpha' })).toBeTruthy()
     for (const card of conversationCards()) fireEvent.click(foldToggle(card))
     const recipients = within(conversationSlot(sent!, 'recipients')!)

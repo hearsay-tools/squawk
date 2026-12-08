@@ -154,7 +154,7 @@ describe('peer conversation cards (hearsay-tools/cezarion#1992)', () => {
     ], { [self]: 'Coordinator', [peer]: 'Schema task', [worker]: 'Worker' })
     const [workerCard, peerCard] = cards()
     expect(workerCard!.getAttribute('data-relationship')).toBe('family')
-    expect(within(workerCard!).getByRole('button', { name: 'Request to Worker' })).toBe(foldToggle(workerCard!))
+    expect(within(workerCard!).getByRole('button', { name: 'Request to worker Worker' })).toBe(foldToggle(workerCard!))
     expect(peerCard!.getAttribute('data-relationship')).toBe('peer')
     expect(within(peerCard!).getByRole('button', { name: 'Request to peer Schema task' })).toBe(foldToggle(peerCard!))
   })

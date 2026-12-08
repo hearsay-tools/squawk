@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WorkerConversationGroup } from './conversation-card'
-import type { ThreadConversationMessage } from './thread-state'
+import { ConversationViewerParent } from './conversation-navigation'
+import { THREAD_CONVERSATION_PENDING_STATUSES, type ThreadConversationMessage } from './thread-state'
 
 // real-clock: the card formats the stamps it is given and never reads the clock.
 const at = '2026-10-30T12:00:00.000Z'
@@ -11,12 +12,12 @@ const message = (extra: Partial<ThreadConversationMessage> = {}): ThreadConversa
   senderRunId: 'parent', recipientRunId: 'worker', messageKind: 'request', delivery: 'delivered',
   ...extra,
 })
-function show(messages: ThreadConversationMessage[], text = 'Check the parser') {
-  return render(<MemoryRouter><WorkerConversationGroup runId="parent" taskTitles={{ worker: 'Worker', other: 'Other' }} recipientBackends={{ worker: 'claude' }} block={{
+function show(messages: ThreadConversationMessage[], text = 'Check the parser', viewer: { runId: string; parentRunId?: string } = { runId: 'parent' }) {
+  return render(<MemoryRouter><ConversationViewerParent.Provider value={viewer.parentRunId}><WorkerConversationGroup runId={viewer.runId} taskTitles={{ worker: 'Worker', other: 'Other', parent: 'Parent' }} recipientBackends={{ worker: 'claude' }} block={{
     kind: 'worker-conversation', id: 'block', batches: [{
       id: 'batch', kind: messages[0]?.messageKind ?? 'request', text, senderRunId: messages[0]?.senderRunId ?? 'parent', messages,
     }],
-  }} /></MemoryRouter>)
+  }} /></ConversationViewerParent.Provider></MemoryRouter>)
 }
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
 const toggle = () => slot('conversation-body-toggle')!
@@ -81,10 +82,10 @@ it('renders an empty batch without inventing a recipient or timestamp', () => {
 
 describe('the one-line row (hearsay-tools/squawk#5093)', () => {
   it.each([
-    ['request', 'parent', 'worker', 'Request to Worker'],
-    ['reply', 'worker', 'parent', 'Reply from Worker'],
-    ['progress', 'worker', 'parent', 'Progress from Worker'],
-    ['follow-up', 'parent', 'worker', 'Follow-up to Worker'],
+    ['request', 'parent', 'worker', 'Request to worker Worker'],
+    ['reply', 'worker', 'parent', 'Reply from worker Worker'],
+    ['progress', 'worker', 'parent', 'Progress from worker Worker'],
+    ['follow-up', 'parent', 'worker', 'Follow-up to worker Worker'],
   ] as const)('folds a %s message to its first line and unfolds to the full text', (messageKind, senderRunId, recipientRunId, name) => {
     show([message({ messageKind, senderRunId, recipientRunId })], '\nLane A **done**.\n\nThirteen files changed.')
     expect(screen.getByRole('button', { name })).toBe(toggle())
@@ -100,6 +101,20 @@ describe('the one-line row (hearsay-tools/squawk#5093)', () => {
     show([message({ relationship: 'peer' })])
     expect(screen.getByRole('button', { name: 'Request to peer Worker' })).toBeTruthy()
     expect(slot('worker-conversation-card')?.dataset.relationship).toBe('peer')
+  })
+
+  it.each([
+    ['progress', 'worker', 'parent', 'Progress to parent Parent'],
+    ['reply', 'parent', 'worker', 'Reply from parent Parent'],
+  ] as const)('names the parent on a worker\'s own thread: %s', (messageKind, senderRunId, recipientRunId, name) => {
+    show([message({ messageKind, senderRunId, recipientRunId })], 'Lane A done.', { runId: 'worker', parentRunId: 'parent' })
+    expect(screen.getByRole('button', { name })).toBe(toggle())
+  })
+
+  it('caps the name on a wide row so the first line keeps room, and keeps the full name on hover', () => {
+    show([message()])
+    expect(slot('conversation-row')?.querySelector('[data-slot="conversation-counterpart-names"]')?.className).toContain('@min-[560px]:max-w-[min(24%,16rem)]')
+    expect(screen.getByRole('link', { name: 'Worker' }).getAttribute('title')).toBe('Worker')
   })
 
   it('shows no first line for a message without text', () => {
@@ -131,6 +146,19 @@ describe('the one-line row (hearsay-tools/squawk#5093)', () => {
     expect(slot('conversation-outcome')?.textContent).toBe('Not delivered')
     expect(slot('conversation-body')?.textContent).toBe('')
     expect(slot('conversation-delivery-explanation')?.textContent).toBe('Not delivered. This worker was destroyed.')
+  })
+
+  it('keeps a reason on a folded row that was not delivered without a recorded cause', () => {
+    show([message({ delivery: 'not-delivered', state: 'accepted' })])
+    expect(slot('conversation-outcome')?.textContent).toBe('Not delivered')
+    expect(slot('conversation-delivery-explanation')?.textContent).toBe('Not delivered. The recipient did not receive this message.')
+  })
+
+  it('draws a pending request as a steady amber ring, so its contrast never dims', () => {
+    const [pending] = THREAD_CONVERSATION_PENDING_STATUSES
+    show([message({ outcome: { status: pending } })])
+    const dot = slot('conversation-outcome')?.querySelector<HTMLElement>('[data-slot="status-dot"]')
+    expect([dot?.dataset.tone, dot?.dataset.shape, dot?.dataset.pulse]).toEqual(['pending', 'ring', undefined])
   })
 
   it('moves the queued explanation into the unfolded message', () => {

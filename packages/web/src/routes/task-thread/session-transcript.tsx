@@ -40,7 +40,7 @@ import { useHealth } from '@/api/queries'
 import type { RunHistoryState } from '@/api/run-history'
 import { pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { conversationDeliveryLabel, type RecipientBackendMap, type TaskTitleMap } from './conversation-presentation'
-import { ConversationNavigation, type ConversationTarget } from './conversation-navigation'
+import { ConversationNavigation, ConversationViewerParent, type ConversationTarget } from './conversation-navigation'
 
 export interface TranscriptUserMessage {
   text: string
@@ -99,6 +99,8 @@ export interface SessionTranscriptProps {
   renderMode?: 'flat' | 'virtual'
   taskTitles?: TaskTitleMap | undefined
   recipientBackends?: RecipientBackendMap | undefined
+  /** The viewing task's parent, so a family message row can say "parent" or "worker". */
+  parentRunId?: string | undefined
 }
 
 function overlayAgentInputDelivery(input: AgentInput): 'queued' | 'delivered' | 'consumed' {
@@ -379,6 +381,7 @@ export function SessionTranscript({
   renderMode,
   taskTitles,
   recipientBackends,
+  parentRunId,
 }: SessionTranscriptProps) {
   const rowModels = useMemo(() => buildTranscriptRows(sections, runId), [sections, runId])
   const internalScroll = useThreadScroll(`${runId}:${viewId}`, { surface: mode })
@@ -423,6 +426,7 @@ export function SessionTranscript({
     <TaskFileScope runId={runId}>
     <ThreadCardCache runId={runId}>
       <ConversationNavigation.Provider value={navigation}>
+      <ConversationViewerParent.Provider value={parentRunId}>
       {mode === 'panel' ? (
         <div
           data-slot="transcript-viewport"
@@ -443,6 +447,7 @@ export function SessionTranscript({
       ) : (
         transcript
       )}
+      </ConversationViewerParent.Provider>
       </ConversationNavigation.Provider>
     </ThreadCardCache>
     </TaskFileScope>

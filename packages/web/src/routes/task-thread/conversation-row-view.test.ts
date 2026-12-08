@@ -1,12 +1,15 @@
+import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { describe, expect, it } from 'vitest'
 
 import {
   conversationBatchStatusView,
+  conversationCounterpartRole,
   conversationFirstLine,
   conversationHeading,
   conversationHistory,
   conversationRecipientCount,
   conversationStatusView,
+  viewerParentRunId,
 } from './conversation-presentation'
 import { clockLabel } from './thread-time'
 import type { ThreadConversationMessage } from './thread-state'
@@ -21,12 +24,33 @@ const deadline = '2026-12-07T15:57:00.000Z'
 
 describe('the folded row heading (hearsay-tools/squawk#5093)', () => {
   it.each([
-    ['request', 'outbound', false, 'Request', 'to'],
-    ['reply', 'inbound', false, 'Reply', 'from'],
-    ['progress', 'inbound', true, 'Progress', 'from peer'],
-    ['follow-up', 'outbound', true, 'Follow-up', 'to peer'],
-  ] as const)('names a %s %s message', (kind, direction, peer, kindWord, relation) => {
-    expect(conversationHeading(kind, direction, peer)).toEqual({ kind: kindWord, relation })
+    ['request', 'outbound', 'worker', 'Request', 'to worker'],
+    ['reply', 'inbound', 'worker', 'Reply', 'from worker'],
+    ['progress', 'outbound', 'parent', 'Progress', 'to parent'],
+    ['reply', 'inbound', 'parent', 'Reply', 'from parent'],
+    ['progress', 'inbound', 'peer', 'Progress', 'from peer'],
+    ['follow-up', 'outbound', 'peer', 'Follow-up', 'to peer'],
+    ['request', 'outbound', undefined, 'Request', 'to'],
+  ] as const)('names a %s %s message to a %s', (kind, direction, role, kindWord, relation) => {
+    expect(conversationHeading(kind, direction, role)).toEqual({ kind: kindWord, relation })
+  })
+
+  it.each([
+    [true, 'parent-run', 'peer'],
+    [false, 'parent-run', 'parent'],
+    [false, 'worker-run', 'worker'],
+  ] as const)('names the counterpart role of a message (peer %s, counterpart %s)', (peer, counterpart, role) => {
+    expect(conversationCounterpartRole(peer, counterpart, 'parent-run')).toBe(role)
+  })
+
+  it('names every family counterpart a worker when the viewer has no parent', () => {
+    expect(conversationCounterpartRole(false, 'worker-run', undefined)).toBe('worker')
+  })
+
+  it('reads the viewer\'s parent only from a worker\'s delegation', () => {
+    expect(viewerParentRunId({ delegation: { role: 'worker', parentRunId: 'parent-run' } as ApiRun['delegation'] })).toBe('parent-run')
+    expect(viewerParentRunId({ delegation: { role: 'root' } as ApiRun['delegation'] })).toBeUndefined()
+    expect(viewerParentRunId({})).toBeUndefined()
   })
 
   it('counts several recipients by their relationship', () => {
@@ -50,7 +74,7 @@ describe('the first line of a message', () => {
 
 describe('the folded row status', () => {
   it.each([
-    ['pending', 'Pending', 'pending', 'ring', true],
+    ['pending', 'Pending', 'pending', 'ring', false],
     ['replied', 'Replied', 'success', 'filled', false],
     ['replied-late', 'Replied late', 'pending', 'filled', false],
     ['cancelled', 'Cancelled', 'neutral', 'filled', false],
@@ -81,7 +105,7 @@ describe('the status of a request to several recipients', () => {
   const batch = (...statuses: (Outcome['status'] | undefined)[]) => statuses.map(status => (status ? { outcome: outcome(status) } : {}))
 
   it('waits while one recipient is pending', () => {
-    expect(conversationBatchStatusView(batch('replied', 'replied-late', 'pending'))).toEqual({ label: '2 of 3 replied', tone: 'pending', shape: 'ring', pulse: true })
+    expect(conversationBatchStatusView(batch('replied', 'replied-late', 'pending'))).toEqual({ label: '2 of 3 replied', tone: 'pending', shape: 'ring', pulse: false })
   })
 
   it('is green when every recipient replied', () => {

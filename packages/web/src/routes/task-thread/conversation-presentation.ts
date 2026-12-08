@@ -135,16 +135,31 @@ export function conversationDeliveryExplanation(
       ? 'Not delivered. The recipient is not running. Only its human can continue it.'
       : `Not delivered. The recipient needs a new instruction to resume. A parent can resume its owned worker with ${productCommand()} worker resume; workers cannot resume parents.`
   }
-  return message.state === 'destroyed' ? 'Not delivered. This worker was destroyed.' : undefined
+  if (message.state === 'destroyed') return 'Not delivered. This worker was destroyed.'
+  return message.delivery === 'not-delivered' ? 'Not delivered. The recipient did not receive this message.' : undefined
 }
 
-/** The folded row's heading words: the kind, then the direction and, for a peer, the relationship. */
+/** Who the other task is to the viewer: a peer root task, the viewer's own parent, or one of its workers. */
+export type ConversationCounterpartRole = 'peer' | 'parent' | 'worker'
+
+/** The viewer's parent task, when the viewer is a worker. */
+export function viewerParentRunId(run: Pick<ApiRun, 'delegation'>): string | undefined {
+  return run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined
+}
+
+export function conversationCounterpartRole(peer: boolean, counterpartRunId: string | undefined, viewerParentRunId: string | undefined): ConversationCounterpartRole {
+  if (peer) return 'peer'
+  return counterpartRunId !== undefined && counterpartRunId === viewerParentRunId ? 'parent' : 'worker'
+}
+
+/** The folded row's heading words: the kind, then the direction and the other task's role. A row to
+ *  several recipients has no role here: its recipient count names them ("2 workers"). */
 export function conversationHeading(
   kind: ThreadConversationMessage['messageKind'],
   direction: 'outbound' | 'inbound',
-  peer: boolean,
+  role: ConversationCounterpartRole | undefined,
 ): { kind: string; relation: string } {
-  return { kind: conversationKindLabel(kind), relation: `${direction === 'outbound' ? 'to' : 'from'}${peer ? ' peer' : ''}` }
+  return { kind: conversationKindLabel(kind), relation: `${direction === 'outbound' ? 'to' : 'from'}${role ? ` ${role}` : ''}` }
 }
 
 /** How a row names several recipients of one request: a count, not a list of names. */
@@ -166,6 +181,10 @@ export interface ConversationStatusView {
 }
 
 const filled = (label: string, tone: StatusDotTone): ConversationStatusView => ({ label, tone, shape: 'filled', pulse: false })
+
+/** A request still waiting for its reply: the amber ring. It does not pulse: a request can wait
+ *  for hours, and a pulse dims the thin ring to half its contrast for half of that time. */
+const waiting = (label: string): ConversationStatusView => ({ label, tone: 'pending', shape: 'ring', pulse: false })
 
 type OutcomeStatus = NonNullable<ThreadConversationMessage['outcome']>['status']
 
@@ -195,7 +214,7 @@ export function conversationStatusView(
   if (message.outcome) {
     const { status } = message.outcome
     const label = conversationOutcomeLabel(status)
-    return status === 'pending' ? { label, tone: 'pending', shape: 'ring', pulse: true } : filled(label, OUTCOME_TONE[status])
+    return status === 'pending' ? waiting(label) : filled(label, OUTCOME_TONE[status])
   }
   if (message.delivery === 'not-delivered') return filled(conversationDeliveryLabel('not-delivered'), 'danger')
   if (message.delivery === 'queued') return { label: conversationDeliveryLabel('queued'), tone: 'neutral', shape: 'ring', pulse: false }
@@ -216,7 +235,7 @@ export function conversationBatchStatusView(
   if (statuses.every(status => status === undefined)) return undefined
   const replied = statuses.filter(isReplied).length
   const label = `${replied} of ${statuses.length} replied`
-  if (statuses.includes('pending')) return { label, tone: 'pending', shape: 'ring', pulse: true }
+  if (statuses.includes('pending')) return waiting(label)
   return filled(label, replied === statuses.length ? 'success' : 'danger')
 }
 

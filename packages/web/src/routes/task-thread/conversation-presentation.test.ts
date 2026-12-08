@@ -129,6 +129,10 @@ describe('conversation delivery explanations (hearsay-tools/cezarion#1992)', () 
     expect(conversationDeliveryExplanation({ delivery: 'delivered', state: 'accepted' }, undefined)).toBeUndefined()
   })
 
+  it.each([['accepted'], ['late'], [undefined]] as const)('gives every undelivered message a reason (state %s)', state => {
+    expect(conversationDeliveryExplanation({ delivery: 'not-delivered', state }, undefined)).toBe('Not delivered. The recipient did not receive this message.')
+  })
+
   it('names a counterpart: a worker falls back to "Task", a peer the run list lacks stays "peer task"', () => {
     expect(counterpartTitle('alpha', false, { alpha: 'Alpha' })).toBe('Alpha')
     expect(counterpartTitle('missing', false, {})).toBe('Task')

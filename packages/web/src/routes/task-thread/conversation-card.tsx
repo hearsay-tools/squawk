@@ -1,5 +1,5 @@
 import { ArrowDownLeftIcon, ArrowUpRightIcon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { ConversationCardBody, ConversationStatus, CounterpartLink, SentTime } from './conversation-card-body'
 import {
   conversationBatchStatusView,
+  conversationCounterpartRole,
   conversationDeliveryExplanation,
   conversationDirection,
   conversationFirstLine,
@@ -18,6 +19,7 @@ import {
   type RecipientBackendMap,
   type TaskTitleMap,
 } from './conversation-presentation'
+import { ConversationViewerParent } from './conversation-navigation'
 import { Counterpart } from './counterpart-task'
 import { Markdown } from './markdown'
 import type { WorkerConversationBatch, WorkerConversationBlock } from './thread-groups'
@@ -34,7 +36,7 @@ import { useThreadCardCache } from './thread-open-cards'
  * - Unfolded (`conversation-card-body.tsx`), it adds the full text, the history line, the link to
  *   its request or reply, and the technical details.
  * - The colour says who: one accent per direction for the family, one for a peer. A rail in the
- *   dark theme, a tint in the light one.
+ *   dark theme, a tint in the light one. The heading words say it too: "peer", "worker" or "parent".
  */
 
 const CONVERSATION_SURFACE = {
@@ -109,7 +111,9 @@ function WorkerConversationBatchCard({
   const peer = isPeerMessage(first)
   const surface = CONVERSATION_SURFACE[peer ? 'peer' : direction]
   const counterpartIds = [...new Set(batch.messages.map((message) => (direction === 'outbound' ? message.recipientRunId : message.senderRunId)))]
-  const words = conversationHeading(batch.kind, direction, peer)
+  const viewerParent = useContext(ConversationViewerParent)
+  const role = counterpartIds.length > 1 ? undefined : conversationCounterpartRole(peer, counterpartIds[0], viewerParent)
+  const words = conversationHeading(batch.kind, direction, role)
   const explanations = deliveryExplanations(batch, recipientBackends)
   return (
     <article
@@ -178,7 +182,8 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
           <span data-slot="conversation-relation" className="text-soft-foreground">{words.relation}</span>
         </span>
       </DisclosureTrigger>
-      <span id={namesId} className="flex min-w-12 shrink items-center font-medium @max-[560px]:flex-1">
+      {/* On a wide row the name is capped, so the first line of the text keeps room. */}
+      <span id={namesId} data-slot="conversation-counterpart-names" className="flex min-w-12 shrink items-center font-medium @max-[560px]:flex-1 @min-[560px]:max-w-[min(24%,16rem)]">
         {counterpartIds.length > 1 ? conversationRecipientCount(counterpartIds.length, peer) : counterpartIds.map((id) => (
           <Counterpart key={id} id={id} peer={peer} taskTitles={taskTitles}>
             {view => <CounterpartLink view={view} to={`/tasks/${id}`} />}

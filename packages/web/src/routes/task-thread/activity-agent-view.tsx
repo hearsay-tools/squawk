@@ -7,6 +7,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 
 import { ActivityBackRow } from './activity-back-row'
 import { AskCard } from './ask-card'
+import { viewerParentRunId } from './conversation-presentation'
 import { PermissionCard } from './permission-card'
 import { hasLiveSession } from './run-actions'
 import { findSubagent, subagentEntries, type SubagentSummary } from './subagent-dock'
@@ -93,6 +94,7 @@ export function ActivityAgentView({ run, agent, entries }: { run: ApiRun; agent:
       />
       <SessionTranscript
         runId={run.id}
+        parentRunId={viewerParentRunId(run)}
         viewId={`agent:${agent.id}`}
         sections={sections}
         mode="panel"
