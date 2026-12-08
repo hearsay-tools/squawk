@@ -45,10 +45,10 @@ import { toolSessionRefusal } from './squawk-tools.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
-import type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult } from './pending-question-answer.ts';
 import {
   commitAndFinishAskQuestionCard,
   reconcileSubmittingAskQuestionCard,
+  type AskCardBridgeCallbacks,
 } from './question-card-bridge.ts';
 import {
   attachBlockingCardToBarrier,
@@ -76,16 +76,13 @@ import {
 
 export { CardActionError, cardOutcomeNoticeId, supervisorCardNoticeId };
 
-export interface CardControllerHost {
+export interface CardControllerHost extends AskCardBridgeCallbacks {
   active: ReadonlyMap<string, ActiveRun>;
   waitEngine?: WaitEngine | undefined;
   forge?: CardForgeServices | undefined;
   createTask?: ((input: CardStartTaskInput, opts?: CardSubmitOptions) => Promise<CardStartTaskResult>) | undefined;
   deliverConversationInput(runId: string): void;
   continueRun(runId: string, opts: ContinueRunOptions, defer: boolean): ContinuationResult;
-  answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
-  settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;
-  isLiveNativeAsk?: ((runId: string, askSeq: number) => boolean) | undefined;
 }
 
 function runContextOf(run: RunRecord): CardRunContext {
@@ -769,6 +766,10 @@ export class CardController {
     }
     const kindDef = cardKind(current.kind);
     if (!kindDef?.reconcileSubmitting) {
+      if (questionCardAskSeq(current) !== undefined
+        && reconcileSubmittingAskQuestionCard(this.context.store, this.host.waitEngine, runId, current)) {
+        return;
+      }
       this.revertSubmitting(runId, current.id, current.submitToken);
       return;
     }

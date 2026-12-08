@@ -9,7 +9,6 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
-import { reconcileSubmittingAskQuestionCard } from './run/question-card-bridge.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { withUsage } from '../server/runs-routes-helpers.ts';
 import { stateOf } from './run-states.ts';
@@ -190,16 +189,24 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(blockingCardsCompletionObligation.evaluate(baseCtx)).toMatchObject({ code: 'blocking_card_pending' });
     expect(blockingCardsCompletionObligation.evaluate({ ...baseCtx, openingAnswerAskSeq: askSeq })).toBeUndefined();
 
-    // D2: crashed submitting card with no persisted answer reverts cleanly (reconcile returns false)
-    const submitting = { ...qCard!, phase: 'submitting' as const, submitToken: '00000000-0000-4000-8000-000000000999' };
+    // D2 + D3: startup reconcileRunCards reverts crashed submitting card with no persisted answer,
+    // and finalizes it with reconstructed formatted outcome once answer delivery intent is persisted.
+    const submitting = {
+      ...qCard!,
+      phase: 'submitting' as const,
+      submitToken: '00000000-0000-4000-8000-000000000999',
+      submittedValues: { q_0: 'Auto' },
+    };
     store.updateRun(run.id, { cards: [submitting] });
-    expect(reconcileSubmittingAskQuestionCard(store, undefined, run.id, submitting)).toBe(false);
+    await manager.recover(run.id);
+    expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id)?.phase).toBe('open');
 
-    // Once human continuation intent is persisted, reconcile finalizes card to submitted without retry refusal
     store.updateRun(run.id, {
+      cards: [submitting],
       continuationMessage: { id: 'cont-1', text: 'Mode: Auto', origin: 'human', createdAt: parked.createdAt },
     });
-    expect(reconcileSubmittingAskQuestionCard(store, undefined, run.id, submitting)).toBe(true);
-    expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id)?.phase).toBe('submitted');
+    await manager.recover(run.id);
+    const recovered = store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id);
+    expect(recovered).toMatchObject({ phase: 'submitted', outcomeSummary: 'Mode: Auto' });
   });
 });

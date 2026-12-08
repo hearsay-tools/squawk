@@ -72,7 +72,11 @@ const ASK_CLOSED_LABEL: Record<AskClosedReason, string> = {
 
 /** Format one answered question the way the agent reads it back. */
 function formatAnswer(question: UiAskQuestion, labels: string[], otherAnswer?: string): string {
-  return `${question.header}: ${otherAnswer?.trim() || labels.join(', ')}`
+  const custom = otherAnswer?.trim()
+  if (question.multiSelect && labels.length > 0 && custom) {
+    return `${question.header}: ${[...labels, custom].join(', ')}`
+  }
+  return `${question.header}: ${custom || labels.join(', ')}`
 }
 
 /** Format all structured answers plus an optional trailing comment block. */

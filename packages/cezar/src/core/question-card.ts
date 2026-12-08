@@ -166,6 +166,32 @@ function submitLabelFor(ctx: CardUiContext): string {
     : 'Answer';
 }
 
+/** Validate and format a `question` card submission synchronously (shared by execute and crash recovery). */
+export function resolveQuestionCardOutcome(
+  input: QuestionCardInput,
+  submit: QuestionCardSubmit,
+): { outcomeSummary: string; outcomeData: Record<string, unknown> } {
+  const answers: Record<string, string | string[]> = {};
+  for (const [index, question] of input.questions.entries()) {
+    const key = questionFieldId(index);
+    answers[key] = normalizeQuestionAnswer(question, lookupRawAnswer(submit, input.questions, question, index));
+  }
+  const rawComment = submit.additionalComment;
+  const additionalComment = typeof rawComment === 'string' && rawComment.trim().length > 0
+    ? rawComment.trim()
+    : undefined;
+  const formatted = formatQuestionCardAnswers(input.questions, answers, additionalComment);
+  return {
+    outcomeSummary: formatted.slice(0, CARD_OUTCOME_SUMMARY_MAX),
+    outcomeData: {
+      answers,
+      ...(formatted.length > CARD_OUTCOME_SUMMARY_MAX ? { formattedAnswer: formatted } : {}),
+      ...(additionalComment !== undefined ? { additionalComment } : {}),
+      ...(input.askSeq !== undefined ? { askSeq: input.askSeq } : {}),
+    },
+  };
+}
+
 export const questionCardKind: CardKindDefinition<QuestionCardInput, QuestionCardSubmit> = {
   kind: 'question',
   authority: 'supervisor',
@@ -184,25 +210,7 @@ export const questionCardKind: CardKindDefinition<QuestionCardInput, QuestionCar
     };
   },
   async execute(ctx: CardExecuteContext<QuestionCardInput, QuestionCardSubmit>) {
-    const answers: Record<string, string | string[]> = {};
-    for (const [index, question] of ctx.input.questions.entries()) {
-      const key = questionFieldId(index);
-      answers[key] = normalizeQuestionAnswer(question, lookupRawAnswer(ctx.submit, ctx.input.questions, question, index));
-    }
-    const rawComment = ctx.submit.additionalComment;
-    const additionalComment = typeof rawComment === 'string' && rawComment.trim().length > 0
-      ? rawComment.trim()
-      : undefined;
-    const formatted = formatQuestionCardAnswers(ctx.input.questions, answers, additionalComment);
-    return {
-      outcomeSummary: formatted.slice(0, CARD_OUTCOME_SUMMARY_MAX),
-      outcomeData: {
-        answers,
-        ...(formatted.length > CARD_OUTCOME_SUMMARY_MAX ? { formattedAnswer: formatted } : {}),
-        ...(additionalComment !== undefined ? { additionalComment } : {}),
-        ...(ctx.input.askSeq !== undefined ? { askSeq: ctx.input.askSeq } : {}),
-      },
-    };
+    return resolveQuestionCardOutcome(ctx.input, ctx.submit);
   },
 };
 

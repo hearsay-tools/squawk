@@ -11,6 +11,11 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { cardKindsSealed, hasCardKind, type CardExecutionResult } from '../../core/card-kind-registry.ts';
+import {
+  questionCardInputSchema,
+  questionCardSubmitSchema,
+  resolveQuestionCardOutcome,
+} from '../../core/question-card.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -207,12 +212,15 @@ export function settleQuestionCardOnAskClose(
   }
 }
 
-export interface AskCardSubmitDeps {
-  readonly store: RunStore;
-  readonly waitEngine?: WaitEngine | undefined;
+export interface AskCardBridgeCallbacks {
   answerPendingQuestion?: ((taskId: string, opts: AnswerPendingQuestionOptions) => AnswerPendingQuestionResult) | undefined;
   settleLinkedAskForBarrier?: ((runId: string, askSeq: number, answerText: string, actor: TaskActor) => void) | undefined;
   isLiveNativeAsk?: ((runId: string, askSeq: number) => boolean) | undefined;
+}
+
+export interface AskCardSubmitDeps extends AskCardBridgeCallbacks {
+  readonly store: RunStore;
+  readonly waitEngine?: WaitEngine | undefined;
 }
 
 /** True when `askSeq` is an active runner-native ask (`via: 'native-ask'`) on an open live session
@@ -323,6 +331,22 @@ export function commitAndFinishAskQuestionCard(
   return commitDirectAskCard(deps, runId, askSeq, answerText, actor, settleBarrierAfter, commitSubmitted);
 }
 
+function recoveredQuestionOutcome(
+  card: SupervisorCard,
+  askSeq: number,
+): { outcomeSummary: string; outcomeData: Record<string, unknown> } {
+  const input = questionCardInputSchema.safeParse(card.payload);
+  const submit = questionCardSubmitSchema.safeParse(card.submittedValues);
+  if (input.success && submit.success) {
+    try {
+      return resolveQuestionCardOutcome(input.data, submit.data);
+    } catch {
+      // Fall back to generic summary if persisted scratch values were partial.
+    }
+  }
+  return { outcomeSummary: 'Answered', outcomeData: { askSeq } };
+}
+
 /** Reconcile a crashed `submitting` ask-linked `question` card: returns `true` if answer delivery
  *  intent was already persisted (finalizing the card to `submitted`), or `false` to revert to `open`. */
 export function reconcileSubmittingAskQuestionCard(
@@ -341,13 +365,14 @@ export function reconcileSubmittingAskQuestionCard(
   if (!deliveredOrQueued) return false;
 
   const now = new Date().toISOString();
+  const recovered = recoveredQuestionOutcome(card, askSeq);
   const submitted: SupervisorCard = supervisorCardSchema.parse({
     ...stripSubmitScratch(card),
     phase: 'submitted',
     resolvedAt: now,
     resolvedBy: 'operator',
-    outcomeSummary: 'Answered',
-    outcomeData: { askSeq },
+    outcomeSummary: recovered.outcomeSummary,
+    outcomeData: recovered.outcomeData,
     updatedAt: now,
   });
   const nextCards = pruneClosedCards(

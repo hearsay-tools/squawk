@@ -86,16 +86,18 @@ export function SupervisorCardStack({
   const openCount = grouped.blocking.length + grouped.operator.length + grouped.supervisor.length
   if (openCount === 0 && notices.length === 0) return null
 
-  const usesSharedDraft = (card: SupervisorCard): boolean =>
-    card.kind === 'question' && effectiveQuestionAskId !== undefined
+  const isLinkedAskCard = (card: SupervisorCard): boolean =>
+    card.kind === 'question'
+    && effectiveQuestionAskId !== undefined
+    && card.payload.askRequestId === effectiveQuestionAskId
 
   const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> =>
-    usesSharedDraft(card)
+    isLinkedAskCard(card)
       ? questionDraftToValues(fields, questionDraft.draft)
       : (formValues[card.id] ?? initialCardValues(fields))
 
   const setFieldValue = (card: SupervisorCard, fields: readonly CardField[], fieldId: string, next: unknown) => {
-    if (usesSharedDraft(card)) {
+    if (isLinkedAskCard(card)) {
       questionDraft.update((prev) => applyQuestionFieldToDraft(fields, fieldId, next, prev))
       return
     }
@@ -130,7 +132,7 @@ export function SupervisorCardStack({
     const values = hasInteractive ? getValues(card, fields) : undefined
     try {
       const response = await submitMutation.mutateAsync({ cardId: card.id, values })
-      if (usesSharedDraft(card)) questionDraft.clear()
+      if (isLinkedAskCard(card)) questionDraft.clear()
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
         setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
@@ -163,7 +165,7 @@ export function SupervisorCardStack({
   const renderCard = (card: SupervisorCard, variant: 'blocking' | 'operator' | 'checklist') => {
     const ui = run.cardUis?.[card.id]
     const fields = cardFieldsOf(card, ui)
-    const isQuestion = card.kind === 'question'
+    const linkedAsk = isLinkedAskCard(card)
     return (
       <SupervisorCardItem
         key={card.id}
@@ -174,8 +176,8 @@ export function SupervisorCardStack({
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
         values={getValues(card, fields)}
-        fold={isQuestion ? questionFold : undefined}
-        askId={isQuestion ? effectiveQuestionAskId : undefined}
+        fold={linkedAsk ? questionFold : undefined}
+        askId={linkedAsk ? effectiveQuestionAskId : undefined}
         onFieldChange={(nextFields, fieldId, value) => setFieldValue(card, nextFields, fieldId, value)}
         onSubmit={(nextFields) => void handleSubmit(card, nextFields)}
         onDismiss={() => void handleDismiss(card)}
