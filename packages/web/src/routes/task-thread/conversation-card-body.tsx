@@ -29,9 +29,10 @@ export const conversationLinkClass =
 
 /** The counterpart's name, a link to its thread when that thread can be opened. */
 export function CounterpartLink({ view, to }: { view: CounterpartView; to: string }) {
-  if (!view.linkable) return <span data-slot="conversation-counterpart" className="min-w-0 truncate">{view.title}</span>
+  // A row can cut a long name, so the full name stays on hover.
+  if (!view.linkable) return <span data-slot="conversation-counterpart" className="min-w-0 truncate" title={view.title}>{view.title}</span>
   // The padding keeps the underline inside the box that cuts a long name.
-  return <Link className={conversationLinkClass} to={to}><span className="truncate py-1">{view.title}</span></Link>
+  return <Link className={conversationLinkClass} to={to} title={view.title}><span className="truncate py-1">{view.title}</span></Link>
 }
 
 /** A status on a row: the dot carries the colour, the word stays neutral. */

@@ -136,7 +136,7 @@ describe('worker message body replay and live updates', () => {
   const delivered = { ...queued, delivery: 'delivered' }
   const answered = { type: 'request-outcome', outcome: { requestId: request.id, status: 'replied', replyId: reply.id, observedAt: reply.createdAt } }
   const response = { type: 'conversation-message', message: reply, delivery: 'delivered' }
-  const transcript = (events: object[], runId = parent) => <MemoryRouter><SessionTranscript runId={runId} viewId="main"
+  const transcript = (events: object[], runId = parent) => <MemoryRouter><SessionTranscript runId={runId} parentRunId={runId === worker ? parent : undefined} viewId="main"
     sections={[{ id: 'turn', entries: reduceThread(asRunEvents(events)).turns.flatMap(turn => turn.items) }]}
     mode="document" taskTitles={{ [parent]: 'Parent', [worker]: 'Worker' }} /></MemoryRouter>
 
@@ -146,8 +146,8 @@ describe('worker message body replay and live updates', () => {
   const fullText = (card: Element) => slot(card, 'text')?.textContent
 
   it.each([
-    [parent, 'Request to Worker', 'Reply from Worker', 'View reply from Worker'],
-    [worker, 'Request from Parent', 'Reply to Parent', 'View reply to Parent'],
+    [parent, 'Request to worker Worker', 'Reply from worker Worker', 'View reply from Worker'],
+    [worker, 'Request from parent Parent', 'Reply to parent Parent', 'View reply to Parent'],
   ])('collapses replayed request and reply bodies in the %s transcript', (runId, requestHeading, replyHeading, connector) => {
     render(transcript([queued, delivered, answered, response, queued, response], runId))
     expect(cards()).toHaveLength(2)
@@ -177,7 +177,7 @@ describe('worker message body replay and live updates', () => {
   it('preserves the open body through delivery, outcome, and batch updates', () => {
     const view = render(transcript([queued]))
     expect(screen.getByText('Pending')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Request to Worker' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Request to worker Worker' }))
     const second = { type: 'conversation-message', message: { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }, delivery: 'queued' }
     view.rerender(transcript([queued, delivered, second, answered, response]))
     expect(cards()).toHaveLength(2)

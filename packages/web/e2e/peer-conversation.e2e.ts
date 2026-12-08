@@ -108,8 +108,9 @@ describe('peer messages in the thread', () => {
       // One fold button per row, and a link to each peer the run list names.
       expect(targets).toHaveLength(7)
       expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
-      // With a mouse on a wide screen a folded row is one line: 28 px and the card's border.
-      if (variant.viewport.width >= 768) expect(Math.max(...rows.map(row => row.height))).toBeLessThanOrEqual(30)
+      // With a mouse on a wide screen a folded row is two short lines (hearsay-tools/squawk#5106): the
+      // 28 px heading line, the line of text, and the card's border. A third line would pass 80 px.
+      if (variant.viewport.width >= 768) expect(Math.max(...rows.map(row => row.height))).toBeLessThanOrEqual(70)
       browser.screenshot(join(artifacts, `${variant.id}-peer-cards.png`), { viewport: true })
     })
   }

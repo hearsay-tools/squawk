@@ -57,7 +57,7 @@ import {
   pendingThreadAsk,
   type TranscriptMessageActions,
 } from './session-transcript'
-import type { RecipientBackendMap, TaskTitleMap } from './conversation-presentation'
+import { viewerParentRunId, type RecipientBackendMap, type TaskTitleMap } from './conversation-presentation'
 import { useThreadTaskMetadata } from './thread-task-metadata'
 import {
   threadFooter,
@@ -425,6 +425,7 @@ function ThreadTranscript({
       ) : null}
       <SessionTranscript
         runId={run.id}
+        parentRunId={viewerParentRunId(run)}
         viewId="main"
         sections={sections}
         mode="document"

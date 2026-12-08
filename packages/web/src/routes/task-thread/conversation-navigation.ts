@@ -14,3 +14,6 @@ export const ConversationNavigation = createContext<{
   replies: ReadonlyMap<string, readonly ConversationTarget[]>
   navigate: (target: ConversationTarget) => void
 }>({ targets: new Map(), replies: new Map(), navigate: () => {} })
+
+/** The parent of the task whose thread shows the rows: a family row with that task says "parent", any other says "worker". */
+export const ConversationViewerParent = createContext<string | undefined>(undefined)

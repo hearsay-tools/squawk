@@ -12,6 +12,7 @@ import { runTitle } from '@/lib/task-groups'
 import { useTaskThreads } from './activity-tab'
 import { ActivityBackRow } from './activity-back-row'
 import { AskCard, AskContext } from './ask-card'
+import { viewerParentRunId } from './conversation-presentation'
 import { PermissionCard } from './permission-card'
 import { PreviewPaneContext } from './preview/preview-state'
 import { findSupervisedTask, listsWorkers, shownWorkerStatus, useRelatedRunTitle, WorkerGlyph, workerStatusLabel } from './run-relationships'
@@ -119,6 +120,7 @@ function TaskTranscript({ run, history, thread, currentThread }: {
     <PreviewPaneContext.Provider value={null}>
     <SessionTranscript
       runId={run.id}
+      parentRunId={viewerParentRunId(run)}
       viewId="supervised"
       sections={sections}
       mode="panel"
