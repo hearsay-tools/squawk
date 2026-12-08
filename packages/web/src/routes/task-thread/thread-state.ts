@@ -111,6 +111,8 @@ export interface ThreadAsk {
   questions: UiAskQuestion[]
   /** Markdown the agent sent with the question (hearsay-tools/cezarion#1458); absent on older asks. */
   context?: string
+  /** When the agent asked; omitted when the event time is unreadable. */
+  ts?: string | undefined
   resolved: boolean
   answer?: string
   /** The `ask.requested` event seq a routing/fallback event names (#505). */

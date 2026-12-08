@@ -19,10 +19,12 @@ import {
   type RecipientBackendMap,
   type TaskTitleMap,
 } from './conversation-presentation'
-import { ConversationViewerParent } from './conversation-navigation'
+import { ConversationNavigation, ConversationViewerParent } from './conversation-navigation'
 import { Counterpart } from './counterpart-task'
 import { Markdown } from './markdown'
+import { clockLabel } from './thread-time'
 import type { WorkerConversationBatch, WorkerConversationBlock } from './thread-groups'
+import type { ThreadConversationMessage } from './thread-state'
 import { useThreadCardCache } from './thread-open-cards'
 
 /**
@@ -36,23 +38,23 @@ import { useThreadCardCache } from './thread-open-cards'
  *   that was not delivered keeps a third line with the reason.
  * - Unfolded (`conversation-card-body.tsx`), it adds the full text, the history line, the link to
  *   its request or reply, and the technical details.
- * - The colour says who: one accent per direction for the family, one for a peer. A rail in the
- *   dark theme, a tint in the light one. The heading words say it too: "peer", "worker" or "parent".
+ * - The colour says who: one accent per direction for the family, one for a peer, as a 3px rail
+ *   and a tint in both themes. The heading words say it too: "peer", "worker" or "parent".
  */
 
 const CONVERSATION_SURFACE = {
   outbound: {
-    classes: 'border-message-outbound-border bg-message-outbound-bg [html:not(.light)_&]:border-s-[3px] [html:not(.light)_&]:border-s-message-outbound-accent',
+    classes: 'border-message-outbound-border bg-message-outbound-bg border-s-[3px] border-s-message-outbound-accent',
     accent: 'text-message-outbound-accent',
   },
   inbound: {
-    classes: 'border-message-inbound-border bg-message-inbound-bg [html:not(.light)_&]:border-s-[3px] [html:not(.light)_&]:border-s-message-inbound-accent',
+    classes: 'border-message-inbound-border bg-message-inbound-bg border-s-[3px] border-s-message-inbound-accent',
     accent: 'text-message-inbound-accent',
   },
   // A message between two root tasks. One surface for both directions: the heading and
   // `data-direction` still say who sent it, and the word "peer" says it is not a worker.
   peer: {
-    classes: 'border-message-peer-border bg-message-peer-bg [html:not(.light)_&]:border-s-[3px] [html:not(.light)_&]:border-s-message-peer-accent',
+    classes: 'border-message-peer-border bg-message-peer-bg border-s-[3px] border-s-message-peer-accent',
     accent: 'text-message-peer-accent',
   },
 } as const
@@ -147,6 +149,34 @@ function WorkerConversationBatchCard({
 }
 
 /**
+ * The folded row's cue for one message: the time of the request a reply answers, or the deadline
+ * of a request still waiting. `text` is drawn; `label` is read aloud and shown on hover. Nothing
+ * when that time is unknown or unreadable.
+ */
+function foldCue(
+  message: Pick<ThreadConversationMessage, 'messageKind' | 'outcome' | 'deadline'>,
+  answersRequestSentAt: string | undefined,
+): { text: string; label: string } | undefined {
+  if (message.messageKind === 'reply') {
+    const asked = clockLabel(answersRequestSentAt)
+    return asked === undefined ? undefined : { text: `↳ ${asked}`, label: `answers the request from ${asked}` }
+  }
+  if (message.outcome?.status !== 'pending') return undefined
+  const due = clockLabel(message.deadline)
+  return due === undefined ? undefined : { text: `due ${due}`, label: `deadline ${due}` }
+}
+
+function FoldCue({ cue }: { cue: { text: string; label: string } | undefined }) {
+  if (!cue) return null
+  return (
+    <span data-slot="conversation-fold-cue" title={cue.label} className="order-last shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+      <span aria-hidden>{cue.text}</span>
+      <span className="sr-only">{cue.label}</span>
+    </span>
+  )
+}
+
+/**
  * The folded row. The fold trigger holds the direction icon and the heading words, and its
  * `::after` stretches over the whole row, so the row is one target. The link to the other task
  * sits above that target, and the rendered first line stays outside the button. The row, not the
@@ -167,9 +197,13 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
   const first = batch.messages[0]
   const DirectionIcon = outbound ? ArrowUpRightIcon : ArrowDownLeftIcon
   const firstLine = conversationFirstLine(batch.text)
-  const status = batch.messages.length === 1 && first ? conversationStatusView(first) : conversationBatchStatusView(batch.messages)
+  const sole = batch.messages.length === 1 ? first : undefined
+  const status = sole ? conversationStatusView(sole) : conversationBatchStatusView(batch.messages)
+  const { targets } = useContext(ConversationNavigation)
+  const request = sole?.requestId ? targets.get(sole.requestId)?.message : undefined
+  const cue = sole ? foldCue(sole, request?.createdAt ?? request?.recordedAt) : undefined
   return (
-    <div data-slot="conversation-row" className="relative flex min-h-[28px] w-full min-w-0 flex-wrap items-center gap-1.5 gap-y-0 rounded-md px-2.5 pb-1.5 text-[13px] has-[[data-slot=conversation-body-toggle]:hover]:bg-foreground/5 touch:min-h-tap">
+    <div data-slot="conversation-row" className="relative flex min-h-[28px] w-full min-w-0 flex-wrap items-center gap-1.5 gap-y-0 rounded-md px-2.5 pb-1.5 text-[13px] has-[[data-slot=conversation-body-toggle]:hover]:bg-foreground/5 max-md:min-h-tap touch:min-h-tap">
       <DisclosureTrigger
         data-slot="conversation-body-toggle"
         aria-labelledby={`${wordsId} ${namesId}`}
@@ -190,7 +224,8 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
           </Counterpart>
         ))}
       </span>
-      {/* Markdown's block root resets white-space, so every descendant is forced inline to keep one line. */}
+      {/* Markdown's block root resets white-space, so every descendant is forced inline: one line on a
+          wide screen, two on a phone. */}
       <div
         data-slot="conversation-first-line"
         className={cn(
@@ -199,11 +234,12 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
         )}
       >
         {firstLine !== '' ? (
-          <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap"><Markdown inline>{firstLine}</Markdown></div>
+          <div className="min-w-0 truncate [&_*]:inline [&_*]:whitespace-nowrap max-md:line-clamp-2 max-md:whitespace-normal max-md:[overflow-wrap:anywhere] max-md:[&_*]:whitespace-normal"><Markdown inline>{firstLine}</Markdown></div>
         ) : null}
       </div>
       {/* Folded, the status sits on the second line, beside the first line of the text. */}
       <ConversationStatus status={status} className={cn('px-1', !open && 'order-last')} />
+      {open ? null : <FoldCue cue={cue} />}
       <SentTime at={first?.createdAt ?? first?.recordedAt} />
     </div>
   )

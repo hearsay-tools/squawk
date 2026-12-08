@@ -539,7 +539,8 @@ function reduceAskRequested(fold: FoldState, event: RunEvent): void {
   const card = ask && askCardOf(ask)
   if (!card) return
   // The contract's `AskQuestion` and the protocol's `UiAskQuestion` differ only in `| undefined` on optional keys.
-  const entry: ThreadAsk = { kind: 'ask', ...card, questions: card.questions as UiAskQuestion[], resolved: false }
+  const ts = stamp(event.ts)
+  const entry: ThreadAsk = { kind: 'ask', ...card, questions: card.questions as UiAskQuestion[], resolved: false, ...(ts === undefined ? {} : { ts }) }
   pushMeta(fold, entry)
   fold.pendingAsk = entry
 }
