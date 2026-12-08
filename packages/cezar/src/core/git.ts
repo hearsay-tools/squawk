@@ -224,7 +224,7 @@ export async function getLogWithParents(root: string, count = 20): Promise<LogEn
   const out = await git(root, [
     'log',
     `-${count}`,
-    '--pretty=format:%h%x1f%s%x1f%an%x1f%cr%x1f%cI%x1f%P',
+    '--pretty=format:%H%x1f%s%x1f%an%x1f%cr%x1f%cI%x1f%P',
   ]);
   return out
     .split('\n')

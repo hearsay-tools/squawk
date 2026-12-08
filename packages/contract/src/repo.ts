@@ -282,6 +282,8 @@ export const repoCommitPayloadSchema = z.object({
   author: z.string(),
   /** Relative time ("3 hours ago") — same `%cr` format as the /api/v1/repo log. */
   when: z.string(),
+  /** Committer date, strict ISO 8601 (`%cI`), as on a log row, so both show one age. */
+  at: z.string(),
   files: z.array(changedFileSchema),
   stat: diffStatSchema,
 });

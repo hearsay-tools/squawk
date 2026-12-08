@@ -145,6 +145,10 @@ describe('the repo branches API', () => {
     const body = (await (await apiRequest(app, '/api/v1/repo')).json()) as Extract<RepoResponse, { info: object }>;
     expect(body.log[0]).toMatchObject({ subject: 'dated', at: '2026-09-29T23:50:00+02:00' });
     expect(Date.parse(body.log[0]!.at)).toBe(Date.parse('2026-09-29T21:50:00Z'));
+    // The full hash, as the commit route answers it: the cockpit cuts both to one length (hearsay-tools/squawk#5109).
+    expect(body.log[0]!.hash).toBe((await git(repoRoot, 'rev-parse', 'HEAD')).trim());
+    const commit = (await (await apiRequest(app, `/api/v1/repo/commit/${body.log[0]!.hash}?structured=1`)).json()) as { sha: string; at: string };
+    expect(commit).toMatchObject({ sha: body.log[0]!.hash, at: body.log[0]!.at });
   });
 
   it('GET /repo/branches classifies, counts, and serves the cached answer while nothing changed', async () => {

@@ -11,7 +11,7 @@ import { DiffStat, Sha } from '@/components/data-primitives'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { scrollRootOf } from '@/lib/scroll-root'
 import { cn } from '@/lib/utils'
-import { gitAge } from '@/routes/repo-git/git-sections'
+import { gitAge, gitAgeTitle } from '@/routes/repo-git/git-sections'
 import { DiffViewMenu, DiffViewToggles } from '@/routes/task-git/diff-controls'
 
 /**
@@ -79,7 +79,7 @@ export function CommitDetail({
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                 <span>{commit.data.author}</span>
                 <span aria-hidden="true">·</span>
-                <span title={commit.data.when}>{gitAge(commit.data.when)}</span>
+                <span data-slot="commit-age" title={gitAgeTitle(commit.data.when, commit.data.at)}>{gitAge(commit.data.when, commit.data.at)}</span>
                 <span aria-hidden="true">·</span>
                 <Sha sha={commit.data.sha} variant="inline" />
                 <span aria-hidden="true">·</span>
