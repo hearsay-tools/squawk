@@ -135,6 +135,18 @@ function needsSub(needs: number, behind: number): string | undefined {
   return behind > 0 ? `${behind} ${plural(behind, 'task waits', 'tasks wait')} behind` : undefined
 }
 
+/**
+ * What the working cell counts. With an agent running a turn it counts the agents, on how many
+ * lines of work. With none, a drawn line of work below (its tasks parked on workers, timers or
+ * reviews) makes it count the lines, so a large 0 never sits above a drawn card. With neither it
+ * reads 0 and says nothing runs.
+ */
+function workingCell(agents: number, lines: number): { count: number; label: string; sub: string | undefined } {
+  if (agents > 0) return { count: agents, label: plural(agents, 'Agent working', 'Agents working'), sub: lines > 0 ? `on ${lines} ${plural(lines, 'line', 'lines')} of work` : undefined }
+  if (lines > 0) return { count: lines, label: plural(lines, 'Active line', 'Active lines'), sub: '0 running turns' }
+  return { count: 0, label: 'Agents working', sub: 'Nothing running' }
+}
+
 export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {}, readable = 'all', unread = NO_UNREAD }: ActivityPulseProps) {
   const needs = flow.attention.length
   // A task that waits for two decisions is behind both rows and counts once.
@@ -147,7 +159,7 @@ export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {
       </div>
     )
   }
-  const lines = flow.cards.length
+  const working = workingCell(flow.agents, flow.cards.length)
   return (
     <div data-slot="activity-summary" role="group" aria-live="polite" aria-label="Summary" className="overflow-hidden rounded-xl border border-card-edge bg-card shadow-card">
       <ul className="grid grid-cols-3 divide-x divide-border md:grid-cols-[auto_auto_auto_minmax(12rem,1fr)]">
@@ -172,11 +184,11 @@ export function ActivityPulse({ flow, openRequests, inReview, tasksTo, bumps = {
         <Cell
           chip="Agents working"
           icon={<span className={cn('inline-flex size-[12px] items-center justify-center', flow.agents > 0 && 'activity-pulse')} data-tone="running"><StatusDot tone={flow.agents > 0 ? 'running' : 'neutral'} shape={flow.agents > 0 ? 'filled' : 'ring'} aria-hidden="true" /></span>}
-          count={flow.agents}
-          label={plural(flow.agents, 'Agent working', 'Agents working')}
-          sub={lines > 0 ? `on ${lines} ${plural(lines, 'line', 'lines')} of work` : undefined}
+          count={working.count}
+          label={working.label}
+          sub={working.sub}
           bump={bumps.activeWorkers?.key ?? bumps.working?.key}
-          quiet={flow.agents === 0}
+          quiet={working.count === 0}
           className="max-md:border-e-0"
         />
         <PulseBars rate={flow.rate} />

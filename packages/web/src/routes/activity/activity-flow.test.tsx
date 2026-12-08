@@ -75,9 +75,26 @@ describe('Activity sections', () => {
   it('never shows 0 above a drawn line of work when no agent runs a turn', () => {
     // The parent waits for a worker that waits for review: one line, no agent working.
     renderView([waiting('lead', 'Lead the review', { workers: [worker({ runId: 'rev', title: 'Review me', status: RUN_STATUS.review, rung: 'needs-review' })] })])
-    expect(chip('Agents working')).toBe('0Agents workingon 1 line of work')
+    // The band counts the line it draws below, and says no turn runs on it.
+    expect(chip('Agents working')).toBe('1Active line0 running turns')
+    expect(document.querySelector('[data-chip="Agents working"] strong')?.classList.contains('text-muted-foreground')).toBe(false)
     expect(document.querySelectorAll('[data-slot="activity-flow-card"]')).toHaveLength(1)
     expect(slot('activity-working-count').textContent).toBe('1')
+  })
+
+  it('counts every active line when no agent runs a turn', () => {
+    renderView([
+      waiting('lead', 'Lead the review', { workers: [worker({ runId: 'rev', title: 'Review me', status: RUN_STATUS.review, rung: 'needs-review' })] }),
+      waiting('wave', 'Wave', { workers: [worker({ runId: 'rev2', title: 'Review too', status: RUN_STATUS.review, rung: 'needs-review' })] }),
+    ])
+    expect(chip('Agents working')).toBe('2Active lines0 running turns')
+    expect(slot('activity-working-count').textContent).toBe('2')
+  })
+
+  it('reads 0 and nothing running when no line of work is drawn', () => {
+    renderView([waiting('notes', 'Release notes', { wait: peers('wave') })])
+    expect(chip('Agents working')).toBe('0Agents workingNothing running')
+    expect(document.querySelector('[data-chip="Agents working"] strong')?.classList.contains('text-muted-foreground')).toBe(true)
   })
 
   it('lists the tasks that wait behind a question and behind an outside wait, each with what it waits for', () => {
