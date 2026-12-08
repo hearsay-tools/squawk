@@ -36,31 +36,19 @@ const scoped = (projectId: string, path: string) => `/p/${projectId}${path}`
 /** Only the boot project has a forge; its seeded siblings are bare repos. */
 const hasForge = (projectId: string) => projectId === bootProject && forgeAvailable
 
-/** Prioritized view order: primary views first, then overflow candidates in NAV_ITEMS order. */
-function orderedNavHrefs(projectId: string): string[] {
+/** Every view is one labeled row in NAV_ITEMS order (hearsay-tools/squawk#5162). */
+function expectedNavHrefs(projectId: string): string[] {
   return [
     scoped(projectId, '/'),
     scoped(projectId, '/activity'),
-    ...(hasForge(projectId) ? [scoped(projectId, '/github')] : []),
-    scoped(projectId, '/skills'),
-    scoped(projectId, '/settings'),
     scoped(projectId, '/git'),
+    ...(hasForge(projectId) ? [scoped(projectId, '/github')] : []),
     ...(automationsAvailable ? [scoped(projectId, '/automations')] : []),
+    scoped(projectId, '/skills'),
     scoped(projectId, '/workflows'),
     scoped(projectId, '/reports'),
+    scoped(projectId, '/settings'),
   ]
-}
-
-/** At the default 264px sidebar width (6 slots), overflow holds the views past the first 5 when >6 exist. */
-function expectedOverflowHrefs(projectId: string): string[] {
-  const ordered = orderedNavHrefs(projectId)
-  return ordered.length <= 6 ? [] : ordered.slice(5)
-}
-
-/** The main-row tab links every group renders at the default 264px sidebar width. */
-function expectedNavHrefs(projectId: string): string[] {
-  const ordered = orderedNavHrefs(projectId)
-  return ordered.length <= 6 ? ordered : ordered.slice(0, 5)
 }
 
 /** A real (if empty) git repo, so the registry probe answers `ok` rather than `not-git` and the
@@ -130,27 +118,11 @@ function assertProject(projectId: string, path: string): void {
   const expected = expectedNavHrefs(projectId)
   expect(browser.waitForValue(`Array.from(document.querySelectorAll('${nav} a')).map(a => new URL(a.href).pathname)`,
     value => JSON.stringify(value) === JSON.stringify(expected))).toEqual(expected)
-  // The More views scope to the same project: every path the main row does not carry is in the menu.
-  const overflow = expectedOverflowHrefs(projectId)
-  // A view in More (Git) lights the More button, and no link in the main row.
-  const inMore = overflow.includes(scoped(projectId, path))
-  const lit = inMore ? [] : [scoped(projectId, path)]
+  // The current view's own row is lit, and no More menu stands in for it.
+  const lit = [scoped(projectId, path)]
   expect(browser.waitForValue(`Array.from(document.querySelectorAll('${nav} a[aria-current="page"]')).map(a => new URL(a.href).pathname)`,
     value => JSON.stringify(value) === JSON.stringify(lit))).toEqual(lit)
-  if (inMore) {
-    expect(browser.waitForValue(`document.querySelector('${nav} [aria-label^="More views"]')?.getAttribute('data-active') ?? null`,
-      value => value === 'true')).toBe('true')
-  }
-  // Health can settle after the primary links, which are unchanged by optional views on a bare repo.
-  expect(browser.waitForValue(`document.querySelectorAll('${nav} [aria-label^="More views"]').length`,
-    value => value === (overflow.length ? 1 : 0))).toBe(overflow.length ? 1 : 0)
-  if (overflow.length) {
-    browser.click(`${nav} [aria-label^="More views"]`)
-    expect(browser.waitForValue(`Array.from(document.querySelectorAll('[role="menu"] a[role="menuitem"]')).map(a => new URL(a.href).pathname)`,
-      value => JSON.stringify(value) === JSON.stringify(overflow))).toEqual(overflow)
-    browser.press('Escape')
-    browser.waitForFunction(`document.querySelector('[role="menu"]') === null`)
-  }
+  expect(browser.count(`${nav} button`)).toBe(0)
   expect(browser.count('[data-slot="sidebar"] [data-slot="project-header"]')).toBe(1)
   // Git carries its own worktree list instead of the task list (#622); every other view keeps the task list.
   expect(browser.count('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBe(path === '/git' ? 0 : 1)
@@ -174,7 +146,7 @@ describe('the project sidebar', () => {
     browser.click(mark(ALPHA.id))
     assertProject(ALPHA.id, '/')
     expect(browser.waitForValue(`document.querySelector('${header} [data-slot="project-header-name"]')?.textContent`, value => value === ALPHA.name)).toBe(ALPHA.name)
-    // Without GitHub on the bare sibling repo, Git promotes into the fifth inline slot.
+    // The bare sibling repo has no GitHub row.
     browser.click(`${nav} a[href="${scoped(ALPHA.id, '/git')}"]`)
     assertProject(ALPHA.id, '/git')
     expect(browser.waitForValue(`document.querySelectorAll('${nav} a[aria-label="GitHub"]').length`, value => value === 0)).toBe(0)

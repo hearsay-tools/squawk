@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -36,108 +36,33 @@ const sidebar = () => document.querySelector('[data-slot="sidebar"]') as HTMLEle
 const nav = () => within(sidebar()).getByRole('navigation', { name: 'Main' })
 
 describe('sidebar nav selection (#619)', () => {
-  it('marks the active tab with the selected fill and keeps every tab an icon-only slot (hearsay-tools/squawk#4884)', () => {
+  it('marks the active row with the selected fill and gives every row a visible label (hearsay-tools/squawk#5162)', () => {
     renderShell('/p/acme/activity')
     const activity = within(nav()).getByRole('link', { name: 'Activity' })
     expect(activity.getAttribute('aria-current')).toBe('page')
     expect(activity.className).toContain('bg-sidebar-row-selected')
-    // No visible label grows the active tab, so its siblings keep their places.
-    expect(activity.textContent).toBe('')
+    expect(activity.textContent).toBe('Activity')
     const skills = within(nav()).getByRole('link', { name: 'Skills' })
-    expect(skills.textContent).toBe('')
+    expect(skills.textContent).toBe('Skills')
+    expect(skills.className).not.toContain('bg-sidebar-row-selected')
   })
 
-  it.each(['/p/acme/', '/p/acme/activity', '/p/acme/github', '/p/acme/skills', '/p/acme/settings', '/p/acme/git'])(
-    'gives every primary tab the same fixed slot on %s (hearsay-tools/squawk#4884)',
-    (entry) => {
-      renderShell(entry)
-      const tabs = within(nav()).getAllByRole('link')
-      expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Tasks', 'Activity', 'GitHub', 'Skills', 'Settings'])
-      for (const tab of tabs) {
-        expect(tab.className.split(' ')).toContain('w-7')
-        expect(tab.textContent).toBe('')
-      }
-    },
-  )
-
   it.each([
+    ['/p/acme/', 'Tasks'],
     ['/p/acme/git', 'Git'],
     ['/p/acme/automations', 'Automations'],
     ['/p/acme/workflows/feature-delivery', 'Workflows'],
     ['/p/acme/reports', 'Reports'],
-  ])('keeps the ellipsis in the fixed More slot on %s and names the page in a pill under it (hearsay-tools/squawk#5137)', async (entry, label) => {
+    ['/p/acme/settings', 'Settings'],
+  ])('lists every view as a compact labeled row on %s, with no More menu or pill (hearsay-tools/squawk#5162)', (entry, label) => {
     renderShell(entry, { automationsAvailable: true })
-    const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
-    expect(more.getAttribute('aria-current')).toBe('page')
-    expect(more.className).toContain('bg-sidebar-row-selected')
-    // The same 28px slot as every other tab, with the same glyph on every route: no label widens it.
-    expect(more.className.split(' ')).toContain('w-7')
-    expect(more.textContent).toBe('')
-    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
-    expect(more.querySelectorAll('svg')).toHaveLength(1)
-    // The pill names the page out of flow, on the strip's bottom border.
-    const pill = nav().querySelector('[data-slot="view-tabs-overflow-active"]')!
-    expect(pill.textContent).toBe(label)
-    expect(pill.getAttribute('aria-hidden')).toBe('true')
-    expect(pill.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'pointer-events-none']))
-    // The tooltip names the menu and the page, on keyboard focus too.
-    fireEvent.focus(more)
-    expect((await screen.findByRole('tooltip')).textContent).toBe(`More views: ${label}`)
-  })
-
-  it.each(['/p/acme/', '/p/acme/activity', '/p/acme/git', '/p/acme/automations', '/p/acme/workflows', '/p/acme/reports'])(
-    'keeps the strip one row of fixed 30px slots on %s, so the list below never moves (hearsay-tools/squawk#5009)',
-    (entry) => {
-      renderShell(entry, { automationsAvailable: true })
-      // The strip holds exactly one row: no name row joins it on an overflow page; the name pill is out of flow.
-      const inFlow = Array.from(nav().children).filter((child) => !child.className.split(' ').includes('absolute'))
-      expect(inFlow.map((child) => child.getAttribute('data-slot'))).toEqual(['view-tabs-row'])
-      expect(sidebar().querySelector('[data-slot="view-tabs-current"]')).toBeNull()
-      const slots = nav().querySelectorAll('[data-view-tab]')
-      expect(slots).toHaveLength(6)
-      for (const slot of slots) {
-        expect(slot.className.split(' ')).toEqual(expect.arrayContaining(['h-[30px]', 'w-7']))
-      }
-    },
-  )
-
-  it('names every sidebar view tab in a tooltip on keyboard focus (hearsay-tools/squawk#5009)', async () => {
-    renderShell('/p/acme/', { automationsAvailable: true })
-    for (const slot of Array.from(nav().querySelectorAll<HTMLElement>('[data-view-tab]'))) {
-      const name = slot.getAttribute('aria-label')!
-      expect(name).not.toBe('')
-      fireEvent.focus(slot)
-      expect((await screen.findByRole('tooltip')).textContent).toBe(name)
-      fireEvent.blur(slot)
-      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    const rows = within(nav()).getAllByRole('link')
+    expect(rows.map((row) => row.textContent)).toEqual(['Tasks', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    for (const row of rows) {
+      expect(row.className.split(' ')).toEqual(expect.arrayContaining(['h-7', 'max-md:min-h-tap', 'text-[13px]']))
     }
-  })
-
-  it.each([
-    ['/p/acme/git', 'Git'],
-    ['/p/acme/automations', 'Automations'],
-    ['/p/acme/workflows', 'Workflows'],
-    ['/p/acme/reports', 'Reports'],
-  ])('keeps every other overflow view one click away on %s (hearsay-tools/squawk#4914)', async (entry, label) => {
-    renderShell(entry, { automationsAvailable: true })
-    const more = within(nav()).getByRole('button', { name: `More views: ${label}` })
-    expect(more.getAttribute('aria-haspopup')).toBe('menu')
-    fireEvent.keyDown(more, { key: 'Enter' })
-    const others = ['Git', 'Automations', 'Workflows', 'Reports'].filter(name => name !== label)
-    for (const name of others) {
-      const item = await screen.findByRole('menuitem', { name })
-      expect(item.getAttribute('aria-current')).toBeNull()
-    }
-    expect(screen.getByRole('menuitem', { name: label }).getAttribute('aria-current')).toBe('page')
-  })
-
-  it('keeps the plain More slot when no overflow page is active', () => {
-    renderShell('/p/acme/skills', { automationsAvailable: true })
-    const more = within(nav()).getByRole('button', { name: 'More views' })
-    expect(more.getAttribute('aria-current')).toBeNull()
-    expect(more.className.split(' ')).toContain('w-7')
-    expect(more.textContent).toBe('')
-    expect(more.querySelector('svg.lucide-ellipsis')).not.toBeNull()
+    expect(within(nav()).getAllByRole('link', { current: 'page' }).map((row) => row.textContent)).toEqual([label])
+    expect(within(nav()).queryByRole('button')).toBeNull()
     expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
   })
 
@@ -170,12 +95,20 @@ describe('sidebar nav selection (#619)', () => {
     const tasks = within(nav()).getByRole('link', { name: 'Tasks' })
     const activity = within(nav()).getByRole('link', { name: 'Activity' })
     tasks.focus()
-    fireEvent.keyDown(tasks, { key: 'ArrowRight' })
+    fireEvent.keyDown(tasks, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(activity)
     fireEvent.keyDown(activity, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'GitHub' }))
-    fireEvent.keyDown(document.activeElement!, { key: 'End' })
-    expect(document.activeElement).toBe(within(nav()).getByRole('button', { name: 'More views' }))
+    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Git' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(activity)
+    fireEvent.keyDown(activity, { key: 'End' })
+    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Settings' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(tasks)
+    fireEvent.keyDown(tasks, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(within(nav()).getByRole('link', { name: 'Settings' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+    expect(document.activeElement).toBe(tasks)
     expect(activity.getAttribute('aria-current')).toBe('page')
   })
 

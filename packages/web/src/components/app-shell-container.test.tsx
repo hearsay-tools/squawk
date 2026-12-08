@@ -151,6 +151,7 @@ const versionChip = () => document.querySelector('[data-slot="version-chip"]')
 // The desktop column only: below `md` the mobile tab bar renders the same view names (jsdom has no
 // media queries, so both trees are in the DOM), and these cases are about the sidebar's gating.
 const inSidebar = () => within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
+const mainNav = () => within(screen.getByRole('navigation', { name: 'Main' }))
 
 describe('repoChipOf', () => {
   it.each([
@@ -217,8 +218,7 @@ describe('sidebar wiring', () => {
     renderShell()
 
     await waitFor(() => expect(versionChip()).not.toBeNull())
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
-    expect(await screen.findByRole('menuitem', { name: 'Automations' })).toBeTruthy()
+    expect(await mainNav().findByRole('link', { name: 'Automations' })).toBeTruthy()
   })
 
   it('hides Reports from the view tabs and titles /reports as Not found when capabilities.reports is absent', async () => {
@@ -233,19 +233,17 @@ describe('sidebar wiring', () => {
     await waitFor(() => expect(versionChip()).not.toBeNull())
     await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Not found'))
     expect(document.title).toBe('cezar · Squawk')
-    // Without forge, automations or reports, all six remaining views fit inline with no More button.
+    // Without forge, automations or reports, the six remaining views are rows and Reports is gone.
     expect(inSidebar().getByRole('link', { name: 'Workflows' })).toBeTruthy()
     expect(inSidebar().queryByRole('link', { name: 'Reports' })).toBeNull()
-    expect(inSidebar().queryByRole('button', { name: /^More views/ })).toBeNull()
   })
 
-  it('keeps Reports in More views and as the page title while health is loading', async () => {
+  it('keeps the Reports row and the page title while health is loading', () => {
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
     renderShell('/p/cezar/reports')
 
     expect(document.title).toBe('Reports · Squawk')
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More views: Reports' }), { key: 'Enter' })
-    expect(await screen.findByRole('menuitem', { name: 'Reports' })).toBeTruthy()
+    expect(mainNav().getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('shows no chips at all while health has not answered', () => {
@@ -255,7 +253,7 @@ describe('sidebar wiring', () => {
 
     expect(repoChip()?.textContent).toMatch(/Loading project|Project unavailable/)
     expect(versionChip()).toBeNull()
-    expect(inSidebar().queryByRole('button', { name: 'More views' })).not.toBeNull()
+    expect(mainNav().queryByRole('link', { name: 'Reports' })).not.toBeNull()
     // …and the app itself is up. The chips being empty is not a loading screen.
     expect(screen.getByText('route content')).toBeTruthy()
     expect(document.querySelector('[data-slot="sidebar"]')).not.toBeNull()
@@ -306,7 +304,7 @@ describe('sidebar wiring', () => {
     expect(repoChip()?.textContent).toBe('cezar')
   })
 
-  it('scopes overflow views to the only project', async () => {
+  it('scopes optional views to the only project', async () => {
     serve({
       '/api/v1/health': {
         ...HEALTH,
@@ -318,11 +316,10 @@ describe('sidebar wiring', () => {
     renderShell('/p/cezar/')
     await waitFor(() => expect(repoChip()?.textContent).toBe('cezar'))
     expect(screen.queryByRole('navigation', { name: 'Workspace' })).toBeNull()
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
-    expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
+    expect((await mainNav().findByRole('link', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
   })
 
-  it('scopes overflow views to the current project in a workspace', async () => {
+  it('scopes optional views to the current project in a workspace', async () => {
     serve({
       '/api/v1/health': {
         ...HEALTH,
@@ -342,11 +339,10 @@ describe('sidebar wiring', () => {
     renderShell('/p/cezar/')
     await waitFor(() => expect(repoChip()?.textContent).toBe('cezar'))
     expect(screen.queryByRole('navigation', { name: 'Workspace' })).toBeNull()
-    fireEvent.keyDown(screen.getByRole('button', { name: 'More views' }), { key: 'Enter' })
-    expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
+    expect((await mainNav().findByRole('link', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
   })
 
-  it('keeps confirmed overflow capabilities while a new project health cache is pending', async () => {
+  it('keeps confirmed optional-view capabilities while a new project health cache is pending', async () => {
     const health = { ...HEALTH, capabilities: { ...HEALTH.capabilities, automations: true } }
     serve({
       '/api/v1/health': health,
@@ -372,7 +368,7 @@ describe('sidebar wiring', () => {
       </QueryClientProvider>
     )
     const { rerender } = render(tree(null))
-    await waitFor(() => expect(inSidebar().getByRole('button', { name: 'More views' })).toBeTruthy())
+    await waitFor(() => expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations'))
 
     // Health is workspace-level on the wire, but the query key follows the provider's scope.
     // Hold its next response so a subsequent shell render observes the empty sibling cache.
@@ -385,9 +381,7 @@ describe('sidebar wiring', () => {
     rerender(tree('shop'))
     await waitFor(() => expect(client.getQueryState(['shop', 'health'])?.fetchStatus).toBe('fetching'))
     expect(client.getQueryData(['shop', 'health'])).toBeUndefined()
-    expect(inSidebar().getByRole('button', { name: 'More views' })).toBeTruthy()
-    fireEvent.keyDown(inSidebar().getByRole('button', { name: 'More views' }), { key: 'Enter' })
-    expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('href')).toBe('/p/shop/automations')
+    expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations')
 
     // A new authoritative response still wins, including explicit capability removal.
     await act(async () => {
@@ -395,9 +389,7 @@ describe('sidebar wiring', () => {
         ...health.capabilities, automations: false,
       } })))
     })
-    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Automations' })).toBeNull())
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
-    await waitFor(() => expect(inSidebar().getByRole('button', { name: 'More views' })).toBeTruthy())
+    await waitFor(() => expect(mainNav().queryByRole('link', { name: 'Automations' })).toBeNull())
   })
 
   it('keeps the origin filter beside the current project tasks', async () => {

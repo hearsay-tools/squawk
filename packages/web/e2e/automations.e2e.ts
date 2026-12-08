@@ -38,8 +38,7 @@ describe('automations on the shared environment', () => {
   it('advertises automations by default in the sidebar and API', async ({ skip }) => {
     skip(!automationsAvailable, 'the shared environment explicitly disabled automations')
     browser.goto(`${baseUrl}/p/${bootProject}/`)
-    browser.click('[data-slot="sidebar"] button[aria-label^="More views"]')
-    const automationLink = `[role="menu"] a[href="/p/${bootProject}/automations"]`
+    const automationLink = `[data-slot="view-tabs"] a[href="/p/${bootProject}/automations"]`
     browser.waitForFunction(`document.querySelector('${automationLink}') !== null`)
     browser.click(automationLink)
     browser.waitForFunction(`location.pathname === '/p/${bootProject}/automations'`)

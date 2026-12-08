@@ -95,7 +95,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('reports')
   expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('webhooks')
 
-  // Desktop sidebar, view tabs, More views menu, command palette, and quick list.
+  // Desktop sidebar, view rows, command palette, and quick list.
   browser.setViewport(1440, 900)
   browser.goto(`${base}/p/${project}/`)
   browser.waitForFunction(
@@ -107,9 +107,9 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
 
-  // With forge, automations and reports all absent, all six remaining views fit inline (no More button).
+  // With forge, automations and reports all absent, the six remaining views are each a labeled row.
   expect(browser.count('[data-slot="view-tabs"] a[href$="/workflows"]')).toBe(1)
-  expect(browser.count('[data-slot="sidebar"] button[aria-label^="More views"]')).toBe(0)
+  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(6)
 
   browser.click('[data-slot="command-palette-hint"]')
   browser.waitForFunction(`document.querySelector('[role="dialog"] [data-nav-to="/workflows"]') !== null`)

@@ -122,18 +122,6 @@
       "count": 1
     },
     {
-      "file": "smoke.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.press('ArrowDown')",
-      "count": 1
-    },
-    {
-      "file": "smoke.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.press('Escape')",
-      "count": 1
-    },
-    {
       "file": "task-list-virtualization.e2e.ts",
       "rule": "one-shot-input",
       "site": "browser.fill(`${row} input[aria-label=\"Task title\"]`, 'Pinned rename draft')",
