@@ -655,6 +655,10 @@ export class RunManager {
     return this.#modules.inboxClaims.canClaimInboxInput(runId, id);
   }
 
+  providerOwnsInboxInput(runId: string, id: string): boolean {
+    return this.#modules.inboxClaims.providerOwnsInboxInput(runId, id);
+  }
+
   reserveInboxInputs(runId: string, generation: string, ids: readonly string[]): { receiptId: string; expiresAt: string; inputIds: string[] } | undefined {
     return this.#modules.inboxClaims.reserveInboxInputs(runId, generation, ids);
   }

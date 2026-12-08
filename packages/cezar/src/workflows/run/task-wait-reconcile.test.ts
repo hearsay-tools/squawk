@@ -195,6 +195,73 @@ describe('reconcileTaskWait', () => {
     expect(allRes.entry.outcomes).toHaveLength(2);
   });
 
+  it('skips provider-owned, consumed, or live-claimed peer messages while matching newer undelivered messages', () => {
+    const p2Running = rootRun(P2, { status: RUN_STATUS.running });
+    const ownedId = '40000000-0000-4000-8000-000000000010';
+    const claimedId = '40000000-0000-4000-8000-000000000011';
+    const freshId = '40000000-0000-4000-8000-000000000012';
+    const waiter = rootRun(ROOT_ID, {
+      agentInputs: [
+        {
+          id: ownedId,
+          parentRunId: ROOT_ID,
+          // oxlint-disable-next-line cez/test-enum-literal -- AgentInput source, not WaitSource
+          source: 'agent',
+          text: 'opening wake message',
+          createdAt: NOW,
+          conversation: { senderRunId: P2, recipientRunId: ROOT_ID, kind: 'progress', relationship: 'peer' },
+        },
+        {
+          id: claimedId,
+          parentRunId: ROOT_ID,
+          // oxlint-disable-next-line cez/test-enum-literal -- AgentInput source, not WaitSource
+          source: 'agent',
+          text: 'claimed via inbox',
+          createdAt: NOW,
+          inboxClaim: { receiptId: 'r-1', generation: 'g-1', expiresAt: DEADLINE },
+          conversation: { senderRunId: P2, recipientRunId: ROOT_ID, kind: 'progress', relationship: 'peer' },
+        },
+      ],
+    });
+    const store = makeStore({ runs: { [ROOT_ID]: waiter, [P2]: p2Running } });
+    const wait = makePeerWait({ ids: [P2], mode: 'one', deadline: DEADLINE, revisions: [{ taskId: P2, revision: 0 }] });
+
+    // Both inputs are ineligible (provider-owned or live-claimed) -> wait stays open.
+    const open = reconcileTaskWait(waiter, wait, { store, isActive: () => true, now: NOW, isInputOwned: (id) => id === ownedId });
+    expect(open.reason).toBeUndefined();
+    expect(open.entry.outcomes).toEqual([]);
+
+    // Once the inbox claim expires (past DEADLINE when wait deadline is later), the claimed message becomes eligible.
+    const laterWait = makePeerWait({ ids: [P2], mode: 'one', deadline: '2026-12-03T10:30:00.000Z', revisions: [{ taskId: P2, revision: 0 }] });
+    const afterExpiry = reconcileTaskWait(waiter, laterWait, { store, isActive: () => true, now: '2026-12-03T10:15:00.000Z', isInputOwned: (id) => id === ownedId });
+    expect(afterExpiry.reason).toBe('outcome');
+    expect(afterExpiry.entry.outcomes).toEqual([expect.objectContaining({ taskId: P2, reason: 'message', messageId: claimedId })]);
+
+    // A new undelivered, unowned peer message resolves immediately even while the earlier message is provider-owned.
+    const waiterWithFresh = rootRun(ROOT_ID, {
+      agentInputs: [
+        ...waiter.agentInputs!,
+        {
+          id: freshId,
+          parentRunId: ROOT_ID,
+          // oxlint-disable-next-line cez/test-enum-literal -- AgentInput source, not WaitSource
+          source: 'agent',
+          text: 'new message',
+          createdAt: NOW,
+          conversation: { senderRunId: P2, recipientRunId: ROOT_ID, kind: 'progress', relationship: 'peer' },
+        },
+      ],
+    });
+    const withFresh = reconcileTaskWait(waiterWithFresh, wait, {
+      store: makeStore({ runs: { [ROOT_ID]: waiterWithFresh, [P2]: p2Running } }),
+      isActive: () => true,
+      now: NOW,
+      isInputOwned: (id) => id === ownedId,
+    });
+    expect(withFresh.reason).toBe('outcome');
+    expect(withFresh.entry.outcomes).toEqual([expect.objectContaining({ taskId: P2, reason: 'message', messageId: freshId })]);
+  });
+
   it('resolves timeout at deadline while keeping already-observed partial outcomes', () => {
     const parent = rootRun();
     const w1 = workerRun(W1, RUN_STATUS.done, 0);

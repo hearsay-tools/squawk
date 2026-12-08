@@ -570,6 +570,7 @@ export async function waitTaskActorRuns(
     }
   }
   const isActive = (id: string) => project.manager.isActive(id);
+  const isInputOwned = (inputId: string) => project.manager.providerOwnsInboxInput(caller.runId, inputId);
   const effectiveRequest = { ...body, for: scope.for };
   const existing = identicalTaskWait(actorRun?.waits ?? [], {
     ids: body.ids,
@@ -578,7 +579,7 @@ export async function waitTaskActorRuns(
     relation: scope.relation,
   });
   if (existing && hasTaskDeadline(existing)) {
-    const snapshot = evaluateTaskWaitSnapshot(project.store, isActive, effectiveRequest, caller.runId);
+    const snapshot = evaluateTaskWaitSnapshot(project.store, isActive, effectiveRequest, caller.runId, Date.now(), { isInputOwned });
     if (snapshot.matched) {
       project.manager.reconcileTaskWaits(caller.runId, scope.relation);
       return { status: 200, body: { done: true, timedOut: false, for: scope.for, mode: body.mode, runs: snapshot.runs } };
@@ -586,7 +587,7 @@ export async function waitTaskActorRuns(
     return parkTaskActorWait(project, caller.runId, actorRun, body, scope, snapshot.runs);
   }
   const startTurnId = project.manager.activeWaitTurnId(caller.runId, true);
-  const held = await holdTaskWait(project.store, isActive, effectiveRequest, signal, { actorRunId: caller.runId });
+  const held = await holdTaskWait(project.store, isActive, effectiveRequest, signal, { actorRunId: caller.runId, isInputOwned });
   if (!held.ok) return { status: 503, body: { error: held.error } };
   if (held.response.done || signal?.aborted) {
     return { status: 200, body: held.response };

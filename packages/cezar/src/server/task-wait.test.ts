@@ -515,6 +515,90 @@ describe('holdTaskWait (unit)', () => {
     });
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('ignores provider-owned peer messages at hold start while resolving on newly arrived mid-turn steered messages', async () => {
+    const openingMsgId = '40000000-0000-4000-8000-000000000021';
+    const steeredMsgId = '40000000-0000-4000-8000-000000000022';
+    const actor = makeRunRecord({
+      id: 'actor-1',
+      status: RUN_STATUS.running,
+      agentInputs: [{
+        id: openingMsgId,
+        parentRunId: 'actor-1',
+        // oxlint-disable-next-line cez/test-enum-literal -- AgentInput source, not WaitSource
+        source: 'agent',
+        text: 'opening wake peer update',
+        createdAt: NOW,
+        conversation: { senderRunId: 'peer-1', recipientRunId: 'actor-1', kind: 'progress', relationship: 'peer' },
+      }],
+    });
+    const peer = makeRunRecord({ id: 'peer-1', status: RUN_STATUS.running });
+    const fake = makeFakeStore({ runs: { 'actor-1': actor, 'peer-1': peer } });
+    const owned = new Set([openingMsgId]);
+
+    const pending = holdTaskWait(
+      fake.store,
+      () => true,
+      { ids: ['peer-1'], mode: 'one', for: ['message', 'settled'], timeoutSeconds: 60, holdSeconds: 25 },
+      undefined,
+      { actorRunId: 'actor-1', isInputOwned: (id) => owned.has(id) },
+    );
+    // The provider-owned opening message must not match immediately; the hold subscribes and stays open.
+    expect(fake.counts().active).toBe(1);
+
+    // A brand-new peer message arrives during the hold and is steered mid-turn (deliveredAt set immediately).
+    const before = snapshotRun(actor);
+    const updatedActor = makeRunRecord({
+      ...actor,
+      agentInputs: [
+        ...actor.agentInputs!,
+        {
+          id: steeredMsgId,
+          parentRunId: 'actor-1',
+          // oxlint-disable-next-line cez/test-enum-literal -- AgentInput source, not WaitSource
+          source: 'agent',
+          text: 'new mid-turn steered message',
+          createdAt: NOW,
+          deliveredAt: NOW,
+          conversation: { senderRunId: 'peer-1', recipientRunId: 'actor-1', kind: 'progress', relationship: 'peer' },
+        },
+      ],
+    });
+    fake.runs.set('actor-1', updatedActor);
+    publishRunWrite(fake.lifecycle, updatedActor, before);
+
+    const result = await pending;
+    expect(result).toEqual({
+      ok: true,
+      response: {
+        done: true,
+        timedOut: false,
+        for: ['message', 'settled'],
+        mode: 'one',
+        runs: [{
+          id: 'peer-1',
+          status: RUN_STATUS.running,
+          attention: 'running',
+          attentionLabel: 'running',
+          matched: true,
+          reason: 'message',
+        }],
+      },
+    });
+
+    // A subsequent hold started after steeredMsgId was delivered must not re-match either message.
+    const secondPending = holdTaskWait(
+      fake.store,
+      () => true,
+      { ids: ['peer-1'], mode: 'one', for: ['message', 'settled'], timeoutSeconds: 5, holdSeconds: 5 },
+      undefined,
+      { actorRunId: 'actor-1', isInputOwned: (id) => owned.has(id) },
+    );
+    expect(fake.counts().active).toBe(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const secondResult = await secondPending;
+    expect(secondResult).toMatchObject({ ok: true, response: { done: false, timedOut: true } });
+  });
 });
 
 describe('POST /api/v1/p/:projectId/runs/wait (HTTP route)', () => {
