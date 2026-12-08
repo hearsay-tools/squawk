@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { ChevronDownIcon } from '@/components/design-icons'
+import { ChevronDownIcon, GitBranchIcon } from '@/components/design-icons'
 
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { useHostOffline } from '@/api/host-connection'
@@ -122,16 +122,36 @@ function ActivityPopover({
   )
 }
 
+/** A status that already counts the workers ("Waiting for 1 worker") leaves the workers fact out:
+ *  the same count twice reads as two facts (hearsay-tools/squawk#5107). */
+export function statusCountsWorkers(status: string): boolean {
+  return /\b\d+ workers?\b/i.test(status)
+}
+
+/** The workers fact. The phone line writes it as the Workers section's branch glyph and the
+ *  count: a bare `1w` beside a duration reads as "1 week" (hearsay-tools/squawk#5107). */
+function workersFact(count: number, short: boolean): ReactNode {
+  const words = `${count} ${count === 1 ? 'worker' : 'workers'}`
+  if (!short) return <span data-slot="activity-workers-badge">{words}</span>
+  return (
+    <span data-slot="activity-workers-badge" className="inline-flex items-center gap-0.5 tabular-nums">
+      <GitBranchIcon aria-hidden="true" className="size-3 shrink-0" />
+      {count}
+      <span className="sr-only"> {count === 1 ? 'worker' : 'workers'}</span>
+    </span>
+  )
+}
+
 /** The trigger's facts after the status. The summary drops whole facts when the title needs the
  *  width: the step first, then the cost, the subagents and the workers. The phone status line
- *  writes the counts short (`5w`, `1/2`), as its row did before (hearsay-tools/squawk#4581); the
- *  trigger's name spells them out. */
-function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, short = false): SummaryItem[] {
-  const workers = short ? `${facts.workerCount}w` : `${facts.workerCount} ${facts.workerCount === 1 ? 'worker' : 'workers'}`
+ *  writes the counts short (a branch glyph and the worker count, `1/2`), as its row did before
+ *  (hearsay-tools/squawk#4581); the trigger's name spells them out. */
+function triggerFacts(facts: ReturnType<typeof useHeaderActivityFacts>, status: string, short = false): SummaryItem[] {
   const agents = `${facts.agentCounts.done}/${facts.agentCounts.total}${short ? '' : ' agents'}`
+  const showWorkers = facts.workerCount > 0 && !statusCountsWorkers(status)
   return [
     ...(facts.shownStepName ? [{ id: 'step', priority: 0, content: <span data-slot="run-activity-step" className={cn('truncate', short ? 'max-w-[96px]' : 'max-w-[140px]')}>{facts.shownStepName}</span> }] : []),
-    ...(facts.workerCount > 0 ? [{ id: 'workers', priority: 3, content: <span data-slot="activity-workers-badge">{workers}</span> }] : []),
+    ...(showWorkers ? [{ id: 'workers', priority: 3, content: workersFact(facts.workerCount, short) }] : []),
     ...(facts.agentCounts.total > 0 ? [{ id: 'subagents', priority: 2, content: <span data-slot="activity-subagents-badge">{agents}</span> }] : []),
     ...(facts.cost ? [{ id: 'cost', priority: 1, content: <span data-slot="run-activity-cost" className="font-mono text-xs">{facts.cost}</span> }] : []),
   ]
@@ -167,7 +187,7 @@ export function DesktopActivityHeaderControl(props: ThreadActivityProps) {
           show. The negative margin returns the gap; the summary puts it back before its first
           shown fact (`lead`). */}
       <span className="-ms-2 grid min-w-0 grid-cols-[minmax(0,max-content)]">
-        <ActivitySummary items={triggerFacts(facts)} lead={8} room="[data-slot='run-status-slot']" />
+        <ActivitySummary items={triggerFacts(facts, facts.statusText)} lead={8} room="[data-slot='run-status-slot']" />
       </span>
     </>
   )
@@ -249,7 +269,7 @@ export function MobileActivityHeaderControl(props: ThreadActivityProps) {
       {/* As on desktop: the one grid track has a zero minimum, so the facts never widen the
           line; the summary puts the gap back before its first shown fact (`lead`). */}
       <span className="-ms-1.5 grid min-w-0 shrink-[1000] grid-cols-[minmax(0,max-content)]">
-        <ActivitySummary items={triggerFacts(facts, true)} lead={6} room={MOBILE_STATUS_ROOM} className="h-[18px] gap-1.5 text-xs" />
+        <ActivitySummary items={triggerFacts(facts, facts.line.label, true)} lead={6} room={MOBILE_STATUS_ROOM} className="h-[18px] gap-1.5 text-xs" />
       </span>
     </>
   )
