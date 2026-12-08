@@ -39,6 +39,9 @@
 /* Six runners wrap 4 + 2 on a phone; a 3 + 3 grid keeps the rows even, like the Skills runner tabs. */
 @media (max-width: 639px) {
   .settings-panel [data-slot="agent-config-agents"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  /* A narrow cell stacks the "Not installed" badge under the runner name instead of overflowing it. */
+  .settings-panel [data-slot="agent-config-agent"] { min-width: 0; flex-wrap: wrap; row-gap: 4px; padding-inline: 4px; text-align: center; }
+  .settings-panel [data-slot="agent-config-agent"] [data-slot="badge"] { white-space: normal; flex-shrink: 1; }
 }
 
 /* PageShell owns gutter, header geometry and width: every settings page is a Form page, so every
