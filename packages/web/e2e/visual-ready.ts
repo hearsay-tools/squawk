@@ -15,7 +15,10 @@ export function visualSampleExpression(selector: string, { theme, width, idle = 
     if (${idle} && window.__cezIdle !== true) return null;
     const elements = [target, ...target.querySelectorAll('*')];
     for (let el = target.parentElement; el; el = el.parentElement) elements.push(el);
-    if (elements.some(el => el.getAnimations().some(a => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity))) return null;
+    // Only time-driven animations can still be moving. A scroll-driven one (the transcript's top
+    // fade) reports running for as long as its scroll timeline exists, and stands still while
+    // nothing scrolls (hearsay-tools/squawk#5158).
+    if (elements.some(el => el.getAnimations().some(a => a.playState === 'running' && a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity))) return null;
     // Infinite spinners are valid loading state. Their transformed ink moves, while the
     // enclosing layout box and all surrounding content must still remain stable.
     const movingInk = el => {
