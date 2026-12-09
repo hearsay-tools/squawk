@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
  *
  *  - On a list screen, pull down at the top of `<main>` to resync live data (not a page reload).
  *  - On a list screen, swipe right from the left edge to open the nav drawer.
- *  - On a pushed screen, swipe right from the left edge to go back. Only in standalone display
+ *  - On a pushed screen (no pull to refresh there; its bar has Refresh), swipe right from the left edge to go back. Only in standalone display
  *    mode: in a browser tab the same swipe is the browser's own back.
  *
  * The indicators sit in `<main>`'s grid row, over it, and take no pointer input. Under

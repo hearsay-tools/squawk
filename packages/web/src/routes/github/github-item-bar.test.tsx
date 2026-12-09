@@ -1,0 +1,109 @@
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { RunRecord } from '@open-mercato/cezar-api-client'
+
+import { resetToasts } from '@/components/ui/toaster'
+
+import { detail, jsonResponse, renderAt, stubFetch } from './github.testkit'
+import { ListViewportResizeObserver } from './github-geometry.testkit'
+
+const RUN: RunRecord = {
+  id: 'run-9', title: 'run-9', task: 'run-9', workflow: 'quick-task', status: RUN_STATUS.running,
+  createdAt: new Date(Date.UTC(2026, 9, 1)).toISOString(), tokensUsed: 0, archived: false, steps: [], issueNumber: 142,
+}
+
+let slot: HTMLElement
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn()
+})
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ListViewportResizeObserver)
+  localStorage.clear()
+})
+
+afterEach(() => {
+  act(() => resetToasts())
+  cleanup()
+  slot?.remove()
+  vi.unstubAllGlobals()
+})
+
+/** A phone viewport with the shell's pushed-screen slot in the document. */
+function phoneBar(): HTMLElement {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
+  slot = document.createElement('div')
+  document.body.append(slot)
+  return slot
+}
+
+describe('a GitHub item on a phone inside the shell', () => {
+  it('puts the title, the hand-off and Refresh in the top bar and draws no Back line', async () => {
+    stubFetch({})
+    renderAt('/github/issues/142', phoneBar())
+    await waitFor(() => expect(detail()).not.toBeNull())
+    const title = slot.querySelector('[data-slot="mobile-item-title"]')!
+    expect(title.textContent).toBe('#142 Login form drops session on refresh')
+    expect(title.querySelectorAll('h1, h2')).toHaveLength(0)
+    const parts = [...slot.children].map((part) => part.getAttribute('data-action') ?? part.getAttribute('data-slot'))
+    expect(parts).toEqual(['mobile-item-title', 'gh-header-handoff', 'gh-refresh'])
+    expect(document.querySelector('[data-slot="gh-back"]')).toBeNull()
+    expect(document.querySelector('[data-slot="gh-back-row"]')).toBeNull()
+    expect(document.querySelector('[data-slot="gh-header-action"]')).toBeNull()
+    // The page keeps its own heading and facts line.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Login form drops session on refresh')
+  })
+
+  it('shows the item’s task in the bar as Open task, with its state in the name', async () => {
+    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([RUN]) })
+    renderAt('/github/issues/142', phoneBar())
+    const link = await waitFor(() => {
+      const found = slot.querySelector<HTMLAnchorElement>('[data-action="gh-header-view-task"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(link.textContent).toBe('Open task')
+    expect(link.getAttribute('aria-label')).toMatch(/ · Open task$/)
+    expect(link.getAttribute('href')).toBe('/tasks/run-9')
+    expect(link.querySelector('[data-slot="status-dot"]')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('draws no Back line of its own while the item is not shown; the bar has Back', async () => {
+    stubFetch({})
+    renderAt('/github/issues/99999', phoneBar())
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-detail"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="gh-back"]')).toBeNull()
+  })
+
+  it('keeps the bar when the PR Changes tab opens', async () => {
+    stubFetch({})
+    renderAt('/github/prs/137', phoneBar())
+    await waitFor(() => expect(detail()).not.toBeNull())
+    fireEvent.click(screen.getByRole('link', { name: 'Changes' }))
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-pr-changes"]')).not.toBeNull())
+    expect(slot.querySelector('[data-slot="mobile-item-title"]')?.textContent).toBe('#137 Stream tokens over SSE')
+  })
+})
+
+describe('a GitHub item on a desktop', () => {
+  it('keeps its Back line while the item is not shown', async () => {
+    stubFetch({})
+    renderAt('/github/issues/99999')
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-detail"]')).not.toBeNull())
+    expect(document.querySelector('[data-slot="gh-detail"] [data-slot="gh-back"]')).not.toBeNull()
+  })
+
+  it('names the item’s task, with its state, on the Back line', async () => {
+    stubFetch({ 'GET /api/v1/run-summaries': () => jsonResponse([RUN]) })
+    renderAt('/github/issues/142')
+    const link = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="gh-back-row"] [data-action="gh-header-view-task"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(link.textContent).toMatch(/ · Open task$/)
+    expect(link.getAttribute('aria-label')).toBeNull()
+  })
+})

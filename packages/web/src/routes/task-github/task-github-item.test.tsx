@@ -197,7 +197,7 @@ describe('TaskGithubItemRoute', () => {
     }))
     renderAt('/p/other/tasks/r1/issue/7')
     const prompt = await screen.findByRole('textbox', { name: 'Custom prompt' }, { timeout: 10_000 })
-    expect(screen.queryByRole('link', { name: /View task/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Open queued task/ })).toBeNull()
     fireEvent.change(prompt, { target: { value: 'Keep this draft across surfaces' } })
     fireEvent.click(screen.getByRole('button', { name: 'Choose a workflow' }))
     fireEvent.click(await screen.findByRole('option', { name: 'quick-task' }))
@@ -242,17 +242,19 @@ describe('TaskGithubItemRoute', () => {
     await waitFor(() => expect(sent).toHaveLength(1))
     await waitFor(() => expect((start as HTMLButtonElement).disabled).toBe(false))
     expect((prompt as HTMLTextAreaElement).value).toBe('Ship this fix')
-    expect(screen.queryByRole('link', { name: /View task/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Open queued task/ })).toBeNull()
     fail = false
     fireEvent.click(start)
-    const link = await screen.findByRole('link', { name: /View task/ })
-    expect(link.getAttribute('href')).toBe('/p/other/tasks/new-run')
+    await screen.findAllByRole('link', { name: /Open queued task/ })
+    expect(document.querySelector('[data-slot="gh-view-run"]')?.getAttribute('href')).toBe('/p/other/tasks/new-run')
+    // The task tab has no list to return to; the GitHub page does.
+    expect(within(document.querySelector('[data-slot="gh-handoff-actions"]') as HTMLElement).queryAllByRole('link', { name: 'Back to the list' })).toHaveLength(surface === 'github' ? 1 : 0)
     expect(sent).toEqual([
       { path: '/api/v1/p/other/runs', body: githubRunBody(issue, null, [], 'Ship this fix', { runner: 'claude' }) },
       { path: '/api/v1/p/other/runs', body: githubRunBody(issue, null, [], 'Ship this fix', { runner: 'claude' }) },
     ])
     fireEvent.click(screen.getByRole('button', { name: surface === 'task' ? 'Open GitHub issue' : 'Open task issue' }))
-    await waitFor(() => expect(screen.getByRole('link', { name: /View task/ }).getAttribute('href')).toBe('/p/other/tasks/new-run'))
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-view-run"]')?.getAttribute('href')).toBe('/p/other/tasks/new-run'))
   })
 
   it('shows the detail skeleton under the header while the item loads', async () => {

@@ -120,13 +120,28 @@ export function activeNavItem(pathname: string): NavItem | null {
 /**
  * Is `pathname` a mobile PUSHED screen — one opened from a list, that owns its own top bar (back,
  * title, state) and facet tabs instead of the list chrome? A task (`/tasks/:id` and its
- * `/changes` `/commits` `/files` sub-tabs).
+ * `/changes` `/commits` `/files` sub-tabs), or one GitHub issue or pull request
+ * (`/github/issues/:n`, `/github/prs/:n` and its `/changes`).
  *
  * The `/tasks` INDEX is not one: that is the all-projects overview, a list like any other. A
  * `/p/:projectId` prefix is stripped first, so the scoped and flat spellings answer alike.
  */
 export function isPushedRoute(pathname: string): boolean {
-  return /^\/tasks\/[^/]+(?:\/|$)/.test(stripProjectPrefix(pathname))
+  return pushedRouteList(pathname) !== null
+}
+
+/**
+ * The list a pushed screen was opened from, as a flat path: where its Back goes when the app has
+ * no history to step back through (a deep link, a reload). Null when `pathname` is not a pushed
+ * screen. `search` is the URL's query (`?filter=…`), which a GitHub list takes over.
+ */
+export function pushedRouteList(pathname: string, search = ''): string | null {
+  const flat = stripProjectPrefix(pathname)
+  if (/^\/tasks\/[^/]+(?:\/|$)/.test(flat)) return '/'
+  const item = /^\/github\/(issues|prs)\/\d+(?:\/|$)/.exec(flat)
+  // An item URL carries its list's filter and narrows as its own query, so the list keeps them.
+  if (item) return `${item[1] === 'prs' ? '/github/prs' : '/github'}${search}`
+  return null
 }
 
 /** The tab bar's fixed slots: the views that stay one tap away. Everything else lives in More. */

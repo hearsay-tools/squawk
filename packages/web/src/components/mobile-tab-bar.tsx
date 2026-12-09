@@ -20,7 +20,7 @@ const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
 /**
  * The phone's view switcher (#621), mirroring the desktop view tabs: Tasks, Activity, GitHub (only
  * while the forge is available) and More, in the slot the shell reserves as grid row 4. It is
- * for LIST screens; the shell does not render it on a pushed screen (an opened task) or while
+ * for LIST screens; the shell does not render it on a pushed screen (an opened task, a GitHub issue or pull request) or while
  * the keyboard is up. Nothing floats over the page: New task is in each task list's header.
  *
  * `items` is `visibleNavItems(...)`, so the forge gate is decided once, for every surface. The

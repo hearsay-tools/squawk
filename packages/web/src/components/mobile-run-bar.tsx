@@ -5,9 +5,10 @@ import { createPortal } from 'react-dom'
  * How a routed run publishes its phone top-bar content (title, state line, run actions) into the
  * shell's `MobileTopBar` without the shell knowing anything about runs.
  *
- * The shell renders an empty slot element while a pushed task route is open and publishes it here;
- * `RunHeader` — which already holds the run, the attention state and the action machinery —
- * portals its content into it. A portal, rather than lifting run state up into the shell or
+ * The shell renders an empty slot element while a pushed route (a task, or a GitHub item) is open
+ * and publishes it here; `RunHeader` — which already holds the run, the attention state and the
+ * action machinery — portals its content into it, and a GitHub item's page portals its title,
+ * hand-off and Refresh (`GithubItemBar`). A portal, rather than lifting run state up into the shell or
  * re-querying it there, because it keeps ONE `ActionsKebab` instance owning its dialogs and
  * mutations (React context and state follow the portal's React parent, not its DOM parent), and
  * because the slot's mere presence is the "there is a mobile bar to fill" signal: no shell, no
@@ -15,7 +16,7 @@ import { createPortal } from 'react-dom'
  */
 export const MobileRunBarSlotContext = React.createContext<HTMLElement | null>(null)
 
-/** The shell's top-bar slot, or null outside a pushed task route (and outside the shell). */
+/** The shell's top-bar slot, or null outside a pushed route (and outside the shell). */
 export function useMobileRunBarSlot(): HTMLElement | null {
   return React.useContext(MobileRunBarSlotContext)
 }
