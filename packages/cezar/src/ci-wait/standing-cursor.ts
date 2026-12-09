@@ -283,12 +283,16 @@ function isThreadAnsweredOrAcknowledged(
   prev: PrWatchCursor['threads'][number] | undefined,
   ackSet: ReadonlySet<string>,
 ): boolean {
-  // Agent explicitly resolved this thread and acknowledged its thread ID in `seen`.
-  if (thread.isResolved && ackSet.has(thread.id)) return true;
-  // Agent replied after any mid-turn comment on this thread (making its acknowledged reply ID the latest comment).
-  if (thread.latestCommentId && ackSet.has(thread.latestCommentId)) {
+  const latestAcked = thread.latestCommentId !== undefined && ackSet.has(thread.latestCommentId);
+  const noNewComment = prev !== undefined && prev.commentCount === thread.commentCount && prev.latestCommentId === thread.latestCommentId;
+  // Agent explicitly resolved this thread and acknowledged its thread ID in `seen`: suppress only pure
+  // self-resolution (or self-reply + resolution), never a later human reply on the resolved thread or a reopen.
+  if (thread.isResolved && ackSet.has(thread.id) && (noNewComment || latestAcked)) return true;
+  // Agent replied after any mid-turn comment on this thread (making its acknowledged reply ID the latest comment),
+  // as long as the thread's resolution state did not flip externally (a self-resolution was handled above).
+  if (latestAcked) {
     const resolutionChanged = prev !== undefined && prev.isResolved !== thread.isResolved;
-    if (!resolutionChanged || ackSet.has(thread.id)) return true;
+    if (!resolutionChanged) return true;
   }
   return false;
 }

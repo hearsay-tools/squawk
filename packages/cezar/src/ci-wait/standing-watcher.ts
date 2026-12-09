@@ -138,10 +138,10 @@ function pickFailureTrigger(
 }
 
 function evaluateEarlyFailures(
-  rows: ForgeCheck[],
+  checksMode: 'required' | 'all',
   scoped: ForgeCheck[],
   queued: QueuedCheckClock,
-  flags: { wantsFailed: boolean; wantsSettled: boolean; alreadySettled: boolean; prevFailedFp?: string | undefined },
+  flags: CheckFlags,
 ): { handled: boolean; fired?: FiredCheck } {
   const stuckDiag = queued.diagnostic();
   if (stuckDiag && (flags.wantsFailed || flags.wantsSettled)) {
@@ -149,7 +149,8 @@ function evaluateEarlyFailures(
     const fired = pickFailureTrigger('stuck', fp, stuckDiag, flags);
     return { handled: true, ...(fired ? { fired } : {}) };
   }
-  const failedRows = deciding(scoped).filter(c => c.bucket === 'fail');
+  const pool = checksMode === 'all' ? scoped : deciding(scoped);
+  const failedRows = pool.filter(c => c.bucket === 'fail');
   if (failedRows.length > 0 && (flags.wantsFailed || flags.wantsSettled)) {
     const fp = failedChecksFingerprint(failedRows.map(c => c.name));
     const fired = pickFailureTrigger('failed', fp, undefined, flags);
@@ -175,9 +176,10 @@ function evaluateSettledRows(
   }
   const outcome = settledOutcome(scoped);
   if (required.holds() && (outcome === 'passed' || outcome === 'skipped')) return { pending: true };
-  if (outcome === 'cancelled' && flags.wantsFailed) {
-    const fp = failedChecksFingerprint(deciding(scoped).filter(c => c.bucket === 'cancel').map(c => c.name));
-    if (fp !== flags.prevFailedFp) return { pending: false, fired: { trigger: 'check_failed', outcome: 'cancelled', failedFp: fp, settledOutcome: 'cancelled' } };
+  if ((outcome === 'failed' || outcome === 'cancelled') && flags.wantsFailed) {
+    const bucket = outcome === 'failed' ? 'fail' : 'cancel';
+    const fp = failedChecksFingerprint(scoped.filter(c => c.bucket === bucket).map(c => c.name));
+    if (fp !== flags.prevFailedFp) return { pending: false, fired: { trigger: 'check_failed', outcome, failedFp: fp, settledOutcome: outcome } };
   }
   const recoveredToGreen = (outcome === 'passed' || outcome === 'skipped') && flags.prevSettledOutcome !== outcome;
   if (flags.wantsSettled && (!flags.alreadySettled || recoveredToGreen)) {
@@ -258,7 +260,7 @@ async function evaluateChecksTick(input: {
   queued.observe(scoped);
 
   const flags = buildCheckFlags(wakeOn, inMergeQueue, cursor, identity.headSha);
-  const early = evaluateEarlyFailures(rows, scoped, queued, flags);
+  const early = evaluateEarlyFailures(checksMode, scoped, queued, flags);
   if (early.handled) return { rows, summary, pending: false, ...(early.fired ? { fired: early.fired } : {}) };
   if (scoped.some(c => c.bucket === 'pending')) return { rows, summary, pending: true, ...(flags.alreadySettled ? { clearSettled: true } : {}) };
 

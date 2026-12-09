@@ -226,19 +226,22 @@ describe('Standing PR Watch cursor, seen ack, and answered-thread check (D7)', (
     });
     expect(diffFeedbackAgainstCursor(diff1.advancedCursor, outdatedFp.fingerprint).hasUnseen).toBe(false);
 
-    // External/owner thread resolution wakes feedback; self-resolution with thread ID in seen advances silently; reopen wakes.
-    const resolvedFp = makeFeedback(makeLifecycle(), {
-      reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }],
-    });
+    // External/owner resolution wakes; self-resolution via seen(T1) advances silently; post-resolve reply or reopen still wakes (B1).
+    const resolvedFp = makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }] });
     const externalResolved = diffFeedbackAgainstCursor(diff1.advancedCursor, resolvedFp.fingerprint);
     expect(externalResolved.hasUnseen).toBe(true);
     expect(externalResolved.newFeedback.reviewThreads[0]).toMatchObject({ id: 'T1', isResolved: true });
     const selfResolvedCursor = mergeSeenAck(diff1.advancedCursor, `${cursor1},T1`);
-    expect(diffFeedbackAgainstCursor(selfResolvedCursor, resolvedFp.fingerprint).hasUnseen).toBe(false);
-    const reopenedFp = makeFeedback(makeLifecycle(), {
-      reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }],
-    });
+    const selfResolvedDiff = diffFeedbackAgainstCursor(selfResolvedCursor, resolvedFp.fingerprint);
+    expect(selfResolvedDiff.hasUnseen).toBe(false);
+    const postResolveReply = makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 2, latestCommentId: 'C_after' }] });
+    expect(diffFeedbackAgainstCursor(selfResolvedDiff.advancedCursor, postResolveReply.fingerprint).hasUnseen).toBe(true);
+    const reopenedFp = makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 1, latestCommentId: 'C1' }] });
     expect(diffFeedbackAgainstCursor(externalResolved.advancedCursor, reopenedFp.fingerprint).hasUnseen).toBe(true);
+    expect(diffFeedbackAgainstCursor(selfResolvedDiff.advancedCursor, reopenedFp.fingerprint).hasUnseen).toBe(true);
+    const selfReplyResolve = diffFeedbackAgainstCursor(mergeSeenAck(diff1.advancedCursor, `${cursor1},R_self,T1`), makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: true, isOutdated: false, commentCount: 2, latestCommentId: 'R_self' }] }).fingerprint);
+    expect(selfReplyResolve.hasUnseen).toBe(false);
+    expect(diffFeedbackAgainstCursor(selfReplyResolve.advancedCursor, makeFeedback(makeLifecycle(), { reviewThreads: [{ id: 'T1', isResolved: false, isOutdated: false, commentCount: 2, latestCommentId: 'R_self' }] }).fingerprint).hasUnseen).toBe(true);
 
     // Delete+add preserves commentCount=1 but changes latestCommentId -> wakes.
     const replaceFp = makeFeedback(makeLifecycle(), {
@@ -319,6 +322,16 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     await vi.advanceTimersByTimeAsync(STANDING_POLL_FAST_MS);
     const failed = await promise;
     expect(failed.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
+
+    // B2: checks:'all' with check_failed fires on failing optional check even when required check passes.
+    const fakeOpt = makeFakePort();
+    fakeOpt.setLifecycle(() => makeLifecycle());
+    fakeOpt.setChecks(() => [
+      { name: 'req', state: 'SUCCESS', bucket: 'pass', link: '', required: true },
+      { name: 'opt', state: 'FAILURE', bucket: 'fail', link: '', required: false },
+    ]);
+    const optOut = await track(new CiWatcherSupervisor({ port: fakeOpt.port })).watchStanding(makeStandingWait(['check_failed'], { checks: 'all' }), signal());
+    expect(optOut.result).toMatchObject({ outcome: 'failed', watchTrigger: 'check_failed' });
 
     // Preserves ForgeRunFailure.url on startup_failure.
     const fake2 = makeFakePort();
@@ -407,34 +420,44 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     fake.setChecks(() => [{ name: 'build', state: 'SUCCESS', bucket: 'pass', link: '', required: true }]);
     const supervisor = track(new CiWatcherSupervisor({ port: fake.port }));
 
-    // Open 16 standing watches simultaneously (4x CI_WATCHER_LIMIT = 4).
+    // Open 16 standing watches simultaneously (4x CI_WATCHER_LIMIT = 4); slot 15 arms conflict so we can verify D1 handoff at cap.
+    let conflictOn15 = false;
+    fake.setFeedback(() => {
+      if (rateLimitedOnce) { rateLimitedOnce = false; throw new ForgeRateLimitedError('rate limit', Date.now() + 90_000); }
+      return makeFeedback(makeLifecycle({ mergeable: conflictOn15 ? 'CONFLICTING' : 'MERGEABLE' }));
+    });
     const activeWaits = Array.from({ length: STANDING_WATCH_LIMIT }, (_, i) =>
-      makeStandingWait(['feedback'], { prNumber: 100 + i, prUrl: `https://github.com/org/repo/pull/${100 + i}` }));
+      makeStandingWait(i === STANDING_WATCH_LIMIT - 1 ? ['feedback', 'conflict'] : ['feedback'], { prNumber: 100 + i, prUrl: `https://github.com/org/repo/pull/${100 + i}` }));
     const promises = activeWaits.map(w => supervisor.watchStanding(w, signal()));
     await vi.advanceTimersByTimeAsync(1);
     expect(supervisor.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
     expect(fake.watchChecksCalls).toBe(0);
 
-    // A one-shot checks wait STILL runs immediately because standing watches hold zero watcher permits!
-    const oneShot = await supervisor.watch({
-      ...IDENTITY, id: crypto.randomUUID(), generation: 'g', turnId: 't', timeoutSeconds: 1800,
-      until: 'checks', wakeOnConflict: true, checks: 'required', registeredAt: new Date(BASE_TIME).toISOString(),
-      deadline: new Date(BASE_TIME + 1_800_000).toISOString(), phase: 'parked',
-    }, signal());
+    // One-shot checks wait STILL runs immediately because standing watches hold zero watcher permits.
+    const oneShot = await supervisor.watch({ ...IDENTITY, id: crypto.randomUUID(), generation: 'g', turnId: 't', timeoutSeconds: 1800, until: 'checks', wakeOnConflict: true, checks: 'required', registeredAt: new Date(BASE_TIME).toISOString(), deadline: new Date(BASE_TIME + 1_800_000).toISOString(), phase: 'parked' }, signal());
     expect(oneShot.outcome).toBe('passed');
 
-    // 17th standing watch refuses with capacity; updating an existing watchId is still permitted!
+    // 17th standing watch refuses with capacity; updating an existing watchId is permitted; D1 handoff holds slot across successor arm.
     await expect(supervisor.resolveStanding('https://github.com/org/repo/pull/999', ['feedback'], signal())).rejects.toMatchObject({ code: 'capacity' });
     expect(supervisor.canRegisterStandingWatch(activeWaits[0]!.watchId)).toBe(true);
     expect(supervisor.canRegisterStandingWatch()).toBe(false);
-
-    // Feedback-only adaptive cadence is 180 s (not 30 s) after rate-limit backoff completes.
     const before = fake.feedbackReads;
     await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS - 1_000);
-    expect(fake.feedbackReads).toBeLessThanOrEqual(before + 1); // only the rate-limited retry ran
-
+    expect(fake.feedbackReads).toBeLessThanOrEqual(before + 1);
+    let handoffSlotHeld = false;
+    let successorPromise: Promise<unknown> | undefined;
+    const w15 = activeWaits[STANDING_WATCH_LIMIT - 1]!;
+    void promises[STANDING_WATCH_LIMIT - 1]!.then(out => {
+      handoffSlotHeld = !supervisor.canRegisterStandingWatch();
+      const succ = buildStandingSuccessor(w15, out.result, out.nextState, Date.now());
+      if (succ) successorPromise = supervisor.watchStanding(succ, signal());
+    });
+    conflictOn15 = true;
+    await vi.advanceTimersByTimeAsync(STANDING_POLL_FEEDBACK_MS);
+    expect(handoffSlotHeld).toBe(true);
+    expect(supervisor.activeStandingWatchCount()).toBe(STANDING_WATCH_LIMIT);
     for (const c of controllers.splice(0)) c.abort();
-    await Promise.all(promises);
+    await Promise.all([...promises, ...(successorPromise ? [successorPromise] : [])]);
     expect(supervisor.activeStandingWatchCount()).toBe(0);
   });
 

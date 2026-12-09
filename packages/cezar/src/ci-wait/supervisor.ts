@@ -212,7 +212,6 @@ export class CiWatcherSupervisor {
       return this.standingErrorOutcome(wait, failureDiagnostic(error));
     }
     this.standingWatches.set(watchId, wait.id);
-    let keepSlotForSuccessor = false;
     const task = runStandingWatch({
       wait,
       port,
@@ -225,21 +224,23 @@ export class CiWatcherSupervisor {
       worktreeDir: hostContext.worktreeDir,
       runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
-    }).then(outcome => {
-      keepSlotForSuccessor = !outcome.nextState.terminal && !callerSignal.aborted && !this.lifetime.signal.aborted;
-      return outcome;
-    }).finally(() => {
-      if (this.standingCurrent.get(wait.id)?.promise === task) {
-        this.standingCurrent.delete(wait.id);
-        this.progress.remove(wait.id);
-        const releaseSlot = () => {
-          if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
-        };
-        // Hold the watchId slot across the synchronous successor arm microtask so a 17th watch cannot steal it.
-        if (keepSlotForSuccessor) queueMicrotask(releaseSlot);
-        else releaseSlot();
-      }
     });
+    const cleanup = (keepSlot: boolean) => {
+      if (this.standingCurrent.get(wait.id)?.promise !== task) return;
+      this.standingCurrent.delete(wait.id);
+      this.progress.remove(wait.id);
+      const releaseSlot = () => {
+        if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
+      };
+      // Attached directly to `task` (not via `.finally` before returning `task`), so `queueMicrotask`
+      // runs AFTER the caller's `task.then(settle)` synchronously arms the successor onto `watchId`.
+      if (keepSlot) queueMicrotask(releaseSlot);
+      else releaseSlot();
+    };
+    void task.then(
+      outcome => cleanup(!outcome.nextState.terminal && !callerSignal.aborted && !this.lifetime.signal.aborted),
+      () => cleanup(false),
+    );
     this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });
     return task;
   }

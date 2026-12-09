@@ -55,7 +55,7 @@ export function isQueueMergedEvent(request: ForgeMergeRequest): boolean {
 /**
  * Wake accounting for PR waits (spec §5, Decision D6):
  * - One-shot PR waits: free (0 wakes).
- * - Terminal outcomes (`merged`, `closed`, `deadline`, `error`, `wake_cap`, `cancelled`): free (0 wakes).
+ * - Terminal outcomes (`merged`, `closed`, `deadline`, `error`, `wake_cap`): free (0 wakes).
  * - Standing watch trigger delivery: first delivery of each trigger kind per `headSha` is free (0 wakes);
  *   every repeat delivery of the same trigger on the same `headSha` charges 1 wake against the 40-wake budget.
  */
