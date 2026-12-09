@@ -143,8 +143,12 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(created.watchExpiresAt).toBeDefined();
     expect(hasPrWait(store.getRun(run.id)!)).toBe(false); // SC3: holdsConversationInput === false
 
+    // Seed settled check state on the stored watch cursor so B3 verifies scope change (`required` -> `all`) clears it.
+    store.commitWait(run.id, { ...created, seenCursor: { reviews: [], threads: [], commentIds: [], checksHeadSha: created.headSha, checksSettledOutcome: 'passed' } });
+    expect(prEntries(run.id)[0]?.seenCursor?.checksSettledOutcome).toBe('passed');
+
     // Overlapping concurrent upserts with distinct wake_on/seen/timeout serialize cleanly through the IPC path (A1+B1+D1+G1).
-    const token = encodeWatchCursor({ reviews: [], threads: [], commentIds: ['IC_1'], checksHeadSha: created.headSha, checksSettledOutcome: 'passed' });
+    const token = encodeWatchCursor({ reviews: [], threads: [], commentIds: ['IC_1'] });
     const parsed2a = squawkWaitRequestSchema.parse({
       kind: WAIT_KIND.pr, pr: pr.replace('acme/repo', 'ACME/REPO'),
       watch: { wake_on: ['feedback'], checks: 'required', seen: token }, timeout_seconds: 2400,

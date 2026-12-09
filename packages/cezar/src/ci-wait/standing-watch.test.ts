@@ -643,17 +643,26 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     for (const c of controllers.splice(0)) c.abort();
     await Promise.all([pConflict2, pCheck2, pOld2, pGrace]);
 
-    // Round 5 B1 + D1: keepsSlot is false once checks already settled on headSha; prWaitPortOf preserves ForgeRateLimitedError.until.
+    // Round 5 B1 + D1: keepsSlot is false once checks already settled on headSha; prWaitPortOf preserves ForgeRateLimitedError.until end-to-end.
     const pendingSummary = { state: 'OPEN' as const, isDraft: false, headSha: HEAD_1, baseRefName: 'main', reviewDecision: 'NONE' as const, unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: false, autoMergeEnabled: false, observedAt: new Date(BASE_TIME).toISOString(), checks: { passed: 1, failed: 0, pending: 1, skipped: 0, cancelled: 0, total: 2 } };
     const keepsSlot = PR_WAIT_ROW.keepsSlot as (wait: PrWaitEntry) => boolean;
     expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary }))).toBe(true);
     expect(keepsSlot(makeStandingWait(['checks_settled'], { lastObservationSummary: pendingSummary, seenCursor: { reviews: [], threads: [], commentIds: [], checksHeadSha: HEAD_1, checksSettledOutcome: 'passed' } }))).toBe(false);
+    let wrappedCalls = 0;
     const wrappedPort = prWaitPortOf({
       id: 'fake', label: 'Fake', matchRemote: () => false, parsePullRequestUrl: () => null, pullRequestUrl: () => '',
       mergedPullRequests: async () => [], open: () => { throw new Error('unused'); },
       readPullRequest: async () => { throw new Error('unused'); },
-      readFeedback: async () => { throw new ForgeRateLimitedError('rate limited', BASE_TIME + 90_000); },
+      readFeedback: async () => {
+        if (++wrappedCalls === 1) throw new ForgeRateLimitedError('rate limited', Date.now() + 90_000);
+        return makeFeedback(makeLifecycle({ state: 'MERGED' }));
+      },
     });
-    await expect(wrappedPort.readFeedback!(IDENTITY, signal())).rejects.toMatchObject({ code: 'command_failed', transient: true, retryAfterMs: BASE_TIME + 90_000 });
+    const wrappedPromise = track(new CiWatcherSupervisor({ port: wrappedPort })).watchStanding(makeStandingWait(['feedback']), signal());
+    await vi.advanceTimersByTimeAsync(89_000);
+    expect(wrappedCalls).toBe(1); // backed off across forgeFailure for full 90 s until
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect((await wrappedPromise).result.outcome).toBe('merged');
+    expect(wrappedCalls).toBe(2);
   });
 });
