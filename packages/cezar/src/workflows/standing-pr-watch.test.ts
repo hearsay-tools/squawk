@@ -143,15 +143,23 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(created.watchExpiresAt).toBeDefined();
     expect(hasPrWait(store.getRun(run.id)!)).toBe(false); // SC3: holdsConversationInput === false
 
-    // Overlapping upserts with distinct wake_on/seen/timeout serialize cleanly through the IPC path (A1+B1+D1+G1).
+    // Overlapping concurrent upserts with distinct wake_on/seen/timeout serialize cleanly through the IPC path (A1+B1+D1+G1).
     const token = encodeWatchCursor({ reviews: [], threads: [], commentIds: ['IC_1'] });
-    const parsed2 = squawkWaitRequestSchema.parse({
+    const parsed2a = squawkWaitRequestSchema.parse({
+      kind: WAIT_KIND.pr, pr: pr.replace('acme/repo', 'ACME/REPO'),
+      watch: { wake_on: ['feedback'], checks: 'required', seen: token }, timeout_seconds: 2400,
+    });
+    const parsed2b = squawkWaitRequestSchema.parse({
       kind: WAIT_KIND.pr, pr: pr.replace('acme/repo', 'ACME/REPO'),
       watch: { wake_on: ['feedback', 'merge_blocked'], checks: 'all', seen: `${token},IC_self` }, timeout_seconds: 3600,
     });
-    const ipc2 = await ipcHandler(parsed2, WAIT_VIA.squawk_wait, new AbortController().signal);
-    expect(ipc2.answer).toMatchObject({ ok: true, wait_id: created.id });
-    const updated = ('wait' in ipc2 ? ipc2.wait : undefined) as PrWaitEntry;
+    const [ipc2a, ipc2b] = await Promise.all([
+      ipcHandler(parsed2a, WAIT_VIA.squawk_wait, new AbortController().signal),
+      ipcHandler(parsed2b, WAIT_VIA.squawk_wait, new AbortController().signal),
+    ]);
+    expect(ipc2a.answer).toMatchObject({ ok: true, wait_id: created.id });
+    expect(ipc2b.answer).toMatchObject({ ok: true, wait_id: created.id });
+    const updated = ('wait' in ipc2b ? ipc2b.wait : undefined) as PrWaitEntry;
     await Promise.resolve();
     expect(updated.id).toBe(created.id);
     expect(updated.watchId).toBe(created.watchId);

@@ -58,7 +58,7 @@ const pluginWaitRequestSchema = z.object({
 const waitRequestInputSchema = z.union([builtInSquawkWaitRequestSchema, pluginWaitRequestSchema]);
 
 const standingPrWaitRequestSchema = ciWaitRequestSchema
-  .omit({ until: true, wake_on_conflict: true })
+  .omit({ until: true, wake_on_conflict: true, checks: true })
   .extend({ kind: z.literal('pr'), ...registrationFields, watch: ciWaitRequestSchema.shape.watch.unwrap() })
   .strict();
 

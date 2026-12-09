@@ -80,7 +80,7 @@
         "seen": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 16384
+          "maxLength": 12288
         }
       },
       "required": [

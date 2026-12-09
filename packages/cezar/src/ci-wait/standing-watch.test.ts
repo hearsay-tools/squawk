@@ -142,7 +142,15 @@ function makeFakePort(): FakePortControls {
       resolve: async () => IDENTITY,
       readPullRequest: async () => makeLifecycle(),
       readLifecycle: async () => { ctrl.lifecycleReads++; return await lifecycleFn(); },
-      readFeedback: async () => { ctrl.feedbackReads++; return await feedbackFn(); },
+      readFeedback: async (_pr, _signal, options) => {
+        ctrl.feedbackReads++;
+        const obs = await feedbackFn();
+        if (options?.previous?.digest === obs.fingerprint.digest) {
+          const { delta: _omitted, ...noDelta } = obs;
+          return { ...noDelta, changed: false };
+        }
+        return obs;
+      },
       readChecks: async pr => {
         ctrl.checksReads++;
         const checks = await checksFn();
@@ -288,7 +296,7 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     const out = await promise;
     expect(out.result.outcome).toBe('feedback');
     expect(out.result.watchTrigger).toBe('feedback');
-    expect(out.result.watchSnapshot?.newFeedback?.comments.map(c => c.id)).toEqual(['C1', 'C2']);
+    expect(out.result.watchSnapshot?.newFeedback?.comments).toEqual([{ id: 'C1', author: 'reviewer' }, { id: 'C2', author: 'reviewer' }]);
     expect(out.result.watchSnapshot?.cursor).toMatch(/^v1z?:/);
     expect(FEEDBACK_COALESCE_QUIET_MS).toBe(60_000);
     expect(FEEDBACK_COALESCE_MAX_MS).toBe(120_000);
@@ -449,6 +457,12 @@ describe('Standing PR Watch triggers, coalescing, head adoption, and safety boun
     // First feedback on new HEAD_2 -> 0 wakes!
     const newHead = { ...succ1, phase: WAIT_PHASE.resolved, result: { outcome: 'feedback' as const, watchTrigger: 'feedback' as const, headSha: HEAD_2, observedAt: new Date(BASE_TIME + 1000).toISOString(), checks: [], totalChecks: 0, truncated: false } };
     expect(standingChargesWake(newHead)).toBe(false);
+
+    // B1: cancelled CI check continues watch chain and charges repeat wakes on the same head.
+    const cancelRes = { ...base, phase: WAIT_PHASE.resolved, result: { outcome: 'cancelled' as const, watchTrigger: 'check_failed' as const, headSha: HEAD_1, observedAt: new Date(BASE_TIME).toISOString(), checks: [], totalChecks: 0, truncated: false } };
+    const cancelSucc = buildStandingSuccessor(cancelRes, cancelRes.result, { headSha: HEAD_1, seenCursor: base.seenCursor, lastObservedAt: new Date(BASE_TIME).toISOString(), terminal: false }, BASE_TIME);
+    expect(cancelSucc).toMatchObject({ watchId: base.watchId, watchWakeCount: 1, phase: WAIT_PHASE.open });
+    expect(standingChargesWake({ ...cancelSucc!, phase: WAIT_PHASE.resolved, result: cancelRes.result })).toBe(true);
 
     // Terminal merged/closed -> 0 wakes and NO successor!
     const mergedRes = { ...succ1, phase: WAIT_PHASE.resolved, result: { outcome: 'merged' as const, headSha: HEAD_1, observedAt: new Date(BASE_TIME + 1000).toISOString(), checks: [], totalChecks: 0, truncated: false } };

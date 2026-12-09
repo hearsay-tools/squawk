@@ -64,7 +64,7 @@ export function standingChargesWake(wait: PrWaitEntry): boolean {
   const result = wait.result;
   if (!result) return false;
   const outcome = result.outcome;
-  if (outcome === 'merged' || outcome === 'closed' || outcome === 'deadline' || outcome === 'error' || outcome === 'wake_cap' || outcome === 'cancelled') {
+  if (outcome === 'merged' || outcome === 'closed' || outcome === 'deadline' || outcome === 'error' || outcome === 'wake_cap') {
     return false;
   }
   const trigger = result.watchTrigger ?? result.watchSnapshot?.trigger;
@@ -326,7 +326,7 @@ export function withRecordedTrigger(
 }
 
 const TERMINAL_STANDING_OUTCOMES: ReadonlySet<CiWaitResult['outcome']> = new Set([
-  'merged', 'closed', 'wake_cap', 'error', 'cancelled',
+  'merged', 'closed', 'wake_cap', 'error',
 ]);
 
 function successorOptionals(

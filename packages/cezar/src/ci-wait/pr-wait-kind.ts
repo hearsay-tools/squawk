@@ -70,7 +70,7 @@ export function prWaitEntry(identity: CiPrIdentity, parsed: PrRequest, via: Wait
       ...base,
       until: standingWatchUntil(wakeOn),
       wakeOnConflict: wakeOn.includes('conflict') || wakeOn.includes('merge_blocked'),
-      checks: parsed.watch.checks ?? parsed.checks,
+      checks: parsed.watch.checks ?? 'required',
       deadline: new Date(deadlineMs).toISOString(),
       watchId: randomUUID(),
       wakeOn,
@@ -100,7 +100,7 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
     const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = nextCursor;
     nextCursor = { ...rest, firedTriggersHeadSha: newHead, firedTriggers: [] };
   }
-  const { callerHead: _oldCallerHead, ...base } = existing;
+  const { callerHead: _oldCallerHead, blockerFingerprint: _oldFp, blockerFirstSeenAt: _oldFirst, ...base } = existing;
   return {
     ...base,
     generation,
@@ -109,11 +109,15 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
     deadline: new Date(deadlineMs).toISOString(),
     until: standingWatchUntil(wakeOn),
     wakeOnConflict: wakeOn.includes('conflict') || wakeOn.includes('merge_blocked'),
-    checks: watch.checks ?? existing.checks ?? parsed.checks,
+    checks: watch.checks ?? existing.checks ?? 'required',
     wakeOn,
     ...(headChanged
       ? { headSha: newHead, callerHead: true as const, registeredAt: new Date(now).toISOString() }
-      : existing.callerHead ? { callerHead: true as const } : {}),
+      : {
+          ...(existing.callerHead ? { callerHead: true as const } : {}),
+          ...(existing.blockerFingerprint !== undefined ? { blockerFingerprint: existing.blockerFingerprint } : {}),
+          ...(existing.blockerFirstSeenAt !== undefined ? { blockerFirstSeenAt: existing.blockerFirstSeenAt } : {}),
+        }),
     ...(nextCursor ? { seenCursor: nextCursor } : {}),
   };
 }

@@ -77,8 +77,11 @@ export interface HeadAdoptionCheckInput {
 export async function canAdoptRemoteHead(input: HeadAdoptionCheckInput): Promise<boolean> {
   if (input.isCrossRepository === true) return false;
   if (!input.runBranch || !input.prHeadRefName || input.prHeadRefName !== input.runBranch) return false;
-  if (wasBranchPushed(input.repository, input.prNumber, input.now)) return true;
-  if (!input.worktreeDir) return false;
-  const check = input.isAncestor ?? isGitAncestor;
-  return check(input.worktreeDir, input.remoteHeadSha, input.signal);
+  // When a local task worktree exists, always prove commit ancestry so an unrelated remote push
+  // within the TTL window is never silently adopted; fall back to `branchPushed` only without a worktree.
+  if (input.worktreeDir) {
+    const check = input.isAncestor ?? isGitAncestor;
+    return check(input.worktreeDir, input.remoteHeadSha, input.signal);
+  }
+  return wasBranchPushed(input.repository, input.prNumber, input.now);
 }

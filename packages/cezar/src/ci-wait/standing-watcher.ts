@@ -13,6 +13,7 @@ import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import {
   PrWaitError,
   type ForgeCheck,
+  type ForgePrFeedbackDelta,
   type ForgePrFeedbackFingerprint,
   type ForgePrLifecycle,
 } from '../core/forge-pr-wait.ts';
@@ -148,7 +149,7 @@ function evaluateEarlyFailures(
     const fired = pickFailureTrigger('stuck', fp, stuckDiag, flags);
     return { handled: true, ...(fired ? { fired } : {}) };
   }
-  const failedRows = deciding(rows).filter(c => c.bucket === 'fail');
+  const failedRows = deciding(scoped).filter(c => c.bucket === 'fail');
   if (failedRows.length > 0 && (flags.wantsFailed || flags.wantsSettled)) {
     const fp = failedChecksFingerprint(failedRows.map(c => c.name));
     const fired = pickFailureTrigger('failed', fp, undefined, flags);
@@ -281,6 +282,7 @@ interface WatchState {
   pendingFeedbackFirstAt: number | undefined;
   pendingFeedbackLatestAt: number | undefined;
   pendingFeedbackDigest: string | undefined;
+  pendingFeedbackDelta: ForgePrFeedbackDelta | undefined;
   latestFeedbackDiff: FeedbackDiffResult | undefined;
   retry: number;
   settleAttempt: number;
@@ -367,6 +369,18 @@ function finalizeTrigger(
   });
 }
 
+function mergeBurstDelta(prev: ForgePrFeedbackDelta | undefined, incoming: ForgePrFeedbackDelta | undefined): ForgePrFeedbackDelta | undefined {
+  if (!incoming) return prev;
+  if (!prev) return incoming;
+  const reviews = new Map(prev.reviews.map(r => [r.id, r]));
+  for (const r of incoming.reviews) reviews.set(r.id, r);
+  const threads = new Map(prev.reviewThreads.map(t => [t.id, t]));
+  for (const t of incoming.reviewThreads) threads.set(t.id, t);
+  const comments = new Map(prev.comments.map(c => [c.id, c]));
+  for (const c of incoming.comments) comments.set(c.id, c);
+  return { reviews: [...reviews.values()], reviewThreads: [...threads.values()], comments: [...comments.values()] };
+}
+
 async function readLifecycleOrFeedback(ctx: WatchCtx, identity: CiPrIdentity): Promise<{
   lifecycle: ForgePrLifecycle;
   fingerprint?: ForgePrFeedbackFingerprint;
@@ -377,10 +391,12 @@ async function readLifecycleOrFeedback(ctx: WatchCtx, identity: CiPrIdentity): P
     const obs = await port.readFeedback(identity, ctx.signal, ctx.state.lastFingerprint ? { previous: ctx.state.lastFingerprint } : undefined);
     ctx.signal.throwIfAborted();
     ctx.state.lastFingerprint = obs.fingerprint;
-    const rawDiff = diffFeedbackAgainstCursor(ctx.state.cursor, obs.fingerprint, obs.delta);
+    ctx.state.pendingFeedbackDelta = mergeBurstDelta(ctx.state.pendingFeedbackDelta, obs.delta);
+    const rawDiff = diffFeedbackAgainstCursor(ctx.state.cursor, obs.fingerprint, ctx.state.pendingFeedbackDelta);
     // Fresh watch registered without `seen`: seed baseline cursor from the first observation so existing PR history does not wake.
     if (ctx.state.needsFeedbackBaseline) {
       ctx.state.needsFeedbackBaseline = false;
+      ctx.state.pendingFeedbackDelta = undefined;
       ctx.state.cursor = { ...rawDiff.advancedCursor, baseRefName: obs.lifecycle.baseRefName };
       return {
         lifecycle: obs.lifecycle,
@@ -441,6 +457,8 @@ async function checkRemoteHead(
     return { awaitingHead: false };
   }
   if (ctx.wantsHeadChanged) {
+    state.blockerFingerprint = undefined;
+    state.blockerFirstSeenAt = undefined;
     const nextCursor = mergeFeedbackIntoCursor(state.cursor, feedbackDiff?.advancedCursor, lifecycle.baseRefName);
     return {
       awaitingHead: false,
@@ -487,13 +505,18 @@ function resetHeadState(ctx: WatchCtx, remoteHead: string, baseRefName: string, 
   state.queued = new QueuedCheckClock();
   state.required = new RequiredChecks();
   state.discoveryDeadlineMs = Math.min(ctx.watchExpiresMs, tickNow + CI_DISCOVERY_MS);
+  state.blockerFingerprint = undefined;
+  state.blockerFirstSeenAt = undefined;
   const { checksHeadSha: _ch, checksSettledOutcome: _cs, failedChecksFingerprint: _ff, conflictHeadSha: _cf, ...rest } = state.cursor ?? { reviews: [], threads: [], commentIds: [] };
   state.cursor = { ...rest, baseRefName, firedTriggersHeadSha: remoteHead, firedTriggers: [] };
   const summary = makeSummary();
   state.lastSummary = summary;
   state.lastPersistedKey = idleProgressKey(state, summary);
   state.lastPersistedAtMs = tickNow;
-  ctx.options.onPersistProgress?.({ headSha: remoteHead, seenCursor: state.cursor, lastObservedAt: observedAt, lastObservationSummary: summary });
+  ctx.options.onPersistProgress?.({
+    headSha: remoteHead, seenCursor: state.cursor, blockerFingerprint: null, blockerFirstSeenAt: null,
+    lastObservedAt: observedAt, lastObservationSummary: summary,
+  });
 }
 
 function updateFeedbackCoalesce(
@@ -520,6 +543,7 @@ function updateFeedbackCoalesce(
   state.pendingFeedbackFirstAt = undefined;
   state.pendingFeedbackLatestAt = undefined;
   state.pendingFeedbackDigest = undefined;
+  state.pendingFeedbackDelta = undefined;
   state.latestFeedbackDiff = undefined;
   if (feedbackDiff.advancedCursor.digest !== state.cursor?.digest) {
     state.cursor = mergeFeedbackIntoCursor(state.cursor, feedbackDiff.advancedCursor, lifecycle.baseRefName);
@@ -773,6 +797,7 @@ function initContext(options: StandingWatchOptions): WatchCtx {
       pendingFeedbackFirstAt: undefined,
       pendingFeedbackLatestAt: undefined,
       pendingFeedbackDigest: undefined,
+      pendingFeedbackDelta: undefined,
       latestFeedbackDiff: undefined,
       retry: 0,
       settleAttempt: 0,

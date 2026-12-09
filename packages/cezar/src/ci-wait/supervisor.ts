@@ -212,6 +212,7 @@ export class CiWatcherSupervisor {
       return this.standingErrorOutcome(wait, failureDiagnostic(error));
     }
     this.standingWatches.set(watchId, wait.id);
+    let keepSlotForSuccessor = false;
     const task = runStandingWatch({
       wait,
       port,
@@ -224,11 +225,19 @@ export class CiWatcherSupervisor {
       worktreeDir: hostContext.worktreeDir,
       runBranch: hostContext.runBranch,
       ...(hostContext.onPersistProgress ? { onPersistProgress: hostContext.onPersistProgress } : {}),
+    }).then(outcome => {
+      keepSlotForSuccessor = !outcome.nextState.terminal && !callerSignal.aborted && !this.lifetime.signal.aborted;
+      return outcome;
     }).finally(() => {
       if (this.standingCurrent.get(wait.id)?.promise === task) {
         this.standingCurrent.delete(wait.id);
         this.progress.remove(wait.id);
-        if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
+        const releaseSlot = () => {
+          if (this.standingWatches.get(watchId) === wait.id) this.standingWatches.delete(watchId);
+        };
+        // Hold the watchId slot across the synchronous successor arm microtask so a 17th watch cannot steal it.
+        if (keepSlotForSuccessor) queueMicrotask(releaseSlot);
+        else releaseSlot();
       }
     });
     this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });
