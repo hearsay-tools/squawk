@@ -7,7 +7,7 @@ import type { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { cn } from '@/lib/utils'
 
 /** One button of the action group: an 18px by 20px target that takes its own fill under the
- *  pointer. Narrow on purpose: every pixel here comes out of the meta line's references. */
+ *  pointer. Narrow on purpose: every pixel here comes out of the title. */
 const ROW_ACTION_CLASS = 'h-5 w-[18px] rounded-[5px] hover:bg-muted'
 
 /** An action the row does not carry yet (pin an unpinned task, archive) is quiet until the
@@ -18,10 +18,11 @@ const ROW_ACTION_QUIET_CLASS =
 
 /**
  * The action group of a sidebar task row where a pointer can hover: the pin, then the archive
- * button, side by side at the end of the meta line. That line has room to spare on almost every
- * row, so the title keeps the whole row width (the width-priority rule in `task-quick-list.tsx`).
+ * button, side by side at the end of the title's first line. There it is at one offset from the
+ * row's top in every row, whatever the title's length, so a person who archives several rows one
+ * after another does not move the pointer (the row layout in `task-quick-list.tsx`).
  *
- * The group is 20px tall on a 16px line and takes the difference from negative margins, so it
+ * The group is 20px tall on a 19px line and takes the difference from a negative margin, so it
  * never sets the row's height. Under the pointer it gains a surface, which is paint only: no
  * geometry changes on hover (#617).
  */
@@ -42,7 +43,7 @@ export function RunRowActions({
   return (
     <span
       data-slot="task-row-actions"
-      className="-my-[2px] -mr-1 flex shrink-0 items-center rounded-[6px] group-hover/task-row:bg-card group-hover/task-row:shadow-xs group-hover/task-row:ring-1 group-hover/task-row:ring-border group-has-[:focus-visible]/task-row:bg-card group-has-[:focus-visible]/task-row:ring-1 group-has-[:focus-visible]/task-row:ring-border"
+      className="-mr-1 -mb-px flex shrink-0 items-center rounded-[6px] group-hover/task-row:bg-card group-hover/task-row:shadow-xs group-hover/task-row:ring-1 group-hover/task-row:ring-border group-has-[:focus-visible]/task-row:bg-card group-has-[:focus-visible]/task-row:ring-1 group-has-[:focus-visible]/task-row:ring-border"
     >
       {onTogglePin ? (
         <PinToggle
@@ -76,9 +77,10 @@ export function RunRowActions({
 
 /**
  * The trailing slot of a sidebar task row on a device that cannot hover, and in the mobile
- * shell: the pin as a 44px target. The slot is 44px wide and stretches to
- * the row's height, so the target stays inside its own row. There is no archive button: these
- * rows swipe (#780 §7).
+ * shell: the pin as a 44px target. The slot is 44px wide and spans the row's height, padding
+ * included, and the target sits at its top: inside its own row (no row is shorter than 44px), and
+ * at one offset from the row's top whatever the title's length. There is no archive button: these rows
+ * swipe (#780 §7).
  */
 export function RunRowTouchSlot({
   run,
@@ -88,12 +90,12 @@ export function RunRowTouchSlot({
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
 }) {
   return (
-    <span data-slot="task-row-trailing" className="relative flex w-tap shrink-0 items-center justify-center self-stretch">
+    <span data-slot="task-row-trailing" className="relative -my-1.5 w-tap shrink-0 self-stretch">
       {onTogglePin ? (
         <PinToggle
           pinned={Boolean(run.pinned)}
           onToggle={(pinned) => onTogglePin(run, pinned)}
-          className="absolute top-1/2 left-1/2 min-h-tap min-w-tap -translate-x-1/2 -translate-y-1/2"
+          className="absolute top-0 left-1/2 min-h-tap min-w-tap -translate-x-1/2"
         />
       ) : null}
     </span>
