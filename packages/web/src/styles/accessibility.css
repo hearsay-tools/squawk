@@ -1,4 +1,29 @@
-/* Shared interaction guarantees. Unlayered and imported after route styles deliberately. */
+/* Shared interaction guarantees. Unlayered and imported after route styles deliberately.
+ *
+ * Accessibility rules (from the Accessibility line of .ai/specs/2026-07-14-cockpit-ui-redesign.md):
+ * - Contrast. Text has at least 4.5:1 contrast against its surface, in both themes. Small text on
+ *   card-2 follows the `cez/card-2-contrast` lint rule. A hover, selected, translucent or overlay
+ *   surface needs a rendered sample (`contrastSampleExpression` in packages/web/e2e/contrast.ts).
+ * - Focus. Keyboard focus shows a ring: a solid outline at least 2px wide, or a box-shadow ring,
+ *   with at least 3:1 contrast against its surface. In forced-colors mode the outline stays solid,
+ *   so the system draws it in its Highlight colour.
+ * - Reduced motion. With `prefers-reduced-motion: reduce`, nothing slides, zooms, pulses or moves
+ *   through a transition. Gate movement with Tailwind's `motion-safe:` or `motion-reduce:`.
+ *
+ * Touch and phone rules (from the iOS checklist of the same spec):
+ * - Every control a finger can reach on a touch device has a hit area of at least 44×44 CSS px.
+ *   Write it with the `tap` spacing key (`min-h-tap`, `size-tap`, ...; `--spacing-tap` in
+ *   index.css) or in fixed px, never in spacing units such as `min-h-11`: density changes those.
+ *   The one exception is the diff gutter note button below.
+ * - Editable text is at least 16px, so iOS does not zoom on focus.
+ * - Chrome clears the safe-area insets.
+ * - A phone page never pans sideways unless its content needs it.
+ * Button heights follow the size contract in components/ui/button.tsx ("Button sizes").
+ *
+ * Guard each rule at the cheapest layer that can see it: a unit test for a compiled class, a lint
+ * rule for a class that must never appear, a browser spec (packages/web/e2e/touch-targets.e2e.ts,
+ * contrast.ts) for layout, hit areas and rendered colour. Check each size with its lower bound
+ * (>= 44 for a hit area, >= 16 for editable text). */
 :where(button, a, input, select, textarea, summary, [tabindex], [role='button']):focus-visible {
   outline: 2px solid var(--link-foreground);
   outline-offset: 2px;
@@ -93,7 +118,7 @@
     min-inline-size: 44px !important;
     min-block-size: 44px !important;
   }
-  /* The one exception (hearsay-tools/squawk#4666, Touch and phone rules):
+  /* The one exception to the Touch and phone rules at the top of this file (hearsay-tools/squawk#4666):
      a diff line-number note button is 44px wide and as tall as its code row, at least 24px. */
   button[data-slot='diff-gutter'] {
     min-inline-size: 44px !important;

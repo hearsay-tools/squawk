@@ -247,7 +247,7 @@ describe('assistant reply copy in header (#927)', () => {
     ).toContain('Copied')
   })
 
-  // Rule: Accessibility rules (contrast, focus).
+  // Rule: Accessibility rules (contrast, focus; styles/accessibility.css).
   it('keeps header copy controls keyboard-reachable and AA readable in light and dark', () => {
     try {
       for (const theme of ['light', 'dark'] as const) {

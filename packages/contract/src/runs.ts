@@ -207,6 +207,8 @@ export const doneAcceptedSchema = z.object({ session: z.string(), at: z.string()
   settledWaits: z.array(z.string()).max(32), lastInput: z.string().optional(), summary: z.string().optional(), freeTurn: z.literal(true).optional() });
 export type DoneAccepted = z.infer<typeof doneAcceptedSchema>;
 
+/** A stored run. A new field is optional or has a default, so a row an older version wrote still
+ *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
 export const runRecordSchema = z.object({
   id: z.string(),
   title: z.string(),

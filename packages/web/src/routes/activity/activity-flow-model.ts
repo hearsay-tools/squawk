@@ -4,10 +4,28 @@ import { isAttentionTask, partitionActivity, type DecisionRecord } from './activ
 import { isLiveStatus } from './now-box'
 
 /**
- * The Activity page ordered by who holds the work (docs/areas/web-ui.md, "Activity view"):
- * the user (the Attention queue), something outside (CI, a merge, a timer, a command, a limit),
- * or an agent. A task that waits for another task is a stop on the line above the agent it
- * waits for. Pure: one snapshot gives one flow.
+ * The Activity page ordered by who holds the work: the user (the Attention queue), something
+ * outside (CI, a merge, a timer, a command, a limit), or an agent. A task that waits for another
+ * task is a stop on the line above the agent it waits for. Pure: one snapshot gives one flow.
+ *
+ * Activity view rules. The files in `routes/activity/` cite them as "Activity view rules":
+ * - Three sections, in this order: `Needs your decision`, `Waiting outside`, `Agents at work`.
+ *   `buildFlow` places each root task once.
+ * - A task that only waits for another task, with no agent down that line, is no section row:
+ *   it lists under the row that holds it ("N tasks wait behind this").
+ * - Connector lines are `aria-hidden`. Each row and tile states the same facts as text
+ *   ("Waiting for a reply from <task>"). Tests and screen readers read that text.
+ * - With `prefers-reduced-motion: reduce`, nothing pulses, breathes, sweeps, marches or slides.
+ *   Ages still tick.
+ * - Motion comes from the difference between two snapshots. The first snapshot after a mount, or
+ *   after a service restart, draws at once.
+ * - A hidden tab pauses every animation and releases the topic; on return the view reconciles
+ *   from a fresh snapshot.
+ * - Animate only `transform` and `opacity`. The one exception is the connectors' marching dashes
+ *   (`stroke-dashoffset` in CSS, no JavaScript loop). Nothing measures geometry.
+ * - The summary band and new Attention items use polite live regions. A new item never takes
+ *   focus, moves the drawer selection or jumps the scroll. Cards and the Just now feed are not
+ *   live regions.
  */
 
 /** A root task under Agents at work, drawn in full: its row, its worker tiles, the tasks it waits

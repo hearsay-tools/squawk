@@ -646,7 +646,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(locationJs, (value) => value === url)).toBe(url)
   }, 90_000)
 
-  // Rule: Accessibility rules (focus).
+  // Rule: Accessibility rules (focus; styles/accessibility.css).
   it('is keyboard operable: Tab reaches a pill with a visible focus ring and Enter opens its filter', () => {
     openList('/github/prs')
     expect(browser.waitForValue(countsJs(PILLS), sameJson(PR_COUNTS))).toEqual(PR_COUNTS)
@@ -677,7 +677,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['has-task']))).toEqual(['has-task'])
   }, 90_000)
 
-  // Rule: Accessibility rules (reduced motion).
+  // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
   it('runs no animation or transition on the filter pills under reduced motion', () => {
     const calm = session('reduced', PHONE)
     route(calm)

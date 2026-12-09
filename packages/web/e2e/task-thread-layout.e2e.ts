@@ -462,7 +462,7 @@ function expectUsableSessionControls(facts: SessionLayout, width: number, height
   const { runner, model, effort, attach, dictation, continue: submit } = facts.controls
   expect(Math.min(attach.top, dictation.top, submit.top)).toBeGreaterThanOrEqual(Math.max(runner.bottom, model.bottom, effort.bottom) - 1)
   // Composer controls share the default Button height: 36px from 48rem up, 44px below
-  // (Button sizes).
+  // (Button sizes in components/ui/button.tsx).
   const minTarget = width < 768 ? 44 : 36
   for (const [name, rect] of Object.entries(facts.controls)) {
     expect(rect.width, `${name} width`).toBeGreaterThanOrEqual(minTarget)
@@ -500,7 +500,7 @@ function expectUsableHeaderArchive(facts: SessionLayout, width: number): void {
   expect(archive, 'desktop header carries Archive').not.toBeNull()
   if (!archive) return
   expect(archive.text).toContain('Archive task')
-  // The desktop header's default Button: 36px (Button sizes).
+  // The desktop header's default Button: 36px (Button sizes in components/ui/button.tsx).
   expect(archive.width).toBeGreaterThanOrEqual(36)
   expect(archive.height).toBeGreaterThanOrEqual(36)
   expect(archive.left).toBeGreaterThanOrEqual(-1)

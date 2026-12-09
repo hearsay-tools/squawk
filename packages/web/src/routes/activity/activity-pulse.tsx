@@ -10,7 +10,7 @@ import type { Readability } from './activity-model'
 import type { MotionState } from './activity-motion'
 
 /**
- * The summary band of the Activity page (docs/areas/web-ui.md, "Activity view"): one count for
+ * The summary band of the Activity page (Activity view rules, `activity-flow-model.ts`): one count for
  * each section, in the page's order, and one bar chart of the tool calls of every agent in the
  * last 30 seconds. The counts are a polite live region; the sections are not.
  */

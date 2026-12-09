@@ -65,7 +65,7 @@ const contrastOf = (selector: string) => browser.evaluate(contrastSampleExpressi
 
 describe('settings → session context', () => {
   for (const variant of contrastQaVariants.filter((v) => v.density === 'comfortable')) {
-    // Rule: Touch and phone rules and § Accessibility rules (contrast).
+    // Rule: Touch and phone rules and Accessibility rules (contrast; styles/accessibility.css).
     it(`${variant.id}: shows the server's problems, fits the viewport, sized targets, AA text`, () => {
       open()
       applyContrastQaVariant(browser, variant)
@@ -88,7 +88,7 @@ describe('settings → session context', () => {
           expect(rect.height, selector).toBeGreaterThanOrEqual(44)
           expect(rect.width, selector).toBeGreaterThanOrEqual(44)
         }
-        // On desktop Add rule is a `default` Button (web-ui.md § Button sizes): 36px high.
+        // On desktop Add rule is a `default` Button (Button sizes, components/ui/button.tsx): 36px high.
         if (!phone) expect(rectOf('[data-slot="session-context-add-rule"]').height).toBeGreaterThanOrEqual(36)
         for (const selector of ['[data-slot="session-context-problem"]', '[data-slot="session-context-note"]']) {
           const sample = contrastOf(selector)

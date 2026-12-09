@@ -73,7 +73,7 @@ describe('TwinkleBackdrop', () => {
     expect(backdrop?.className).toContain('pointer-events-none')
   })
 
-  // Rule: Accessibility rules (reduced motion).
+  // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
   it('pulses its squares only when motion is allowed', () => {
     const { container } = render(<TwinkleBackdrop />)
     const squares = [...container.querySelectorAll('[data-slot="twinkle-backdrop"] > span')]

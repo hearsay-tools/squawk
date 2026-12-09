@@ -322,7 +322,7 @@ interface EngineRowFacts {
 const WIDE_ORDER = ['runner-pill', 'model-pill', 'effort-pill']
 const COMPACT_ORDER = ['runner-pill', 'effort-pill', 'model-pill']
 
-// Engine pills share the default Button height: 36px from 48rem up, 44px below (web-ui.md § Button sizes).
+// Engine pills share the default Button height: 36px from 48rem up, 44px below (Button sizes, components/ui/button.tsx).
 const pillFloor = (f: EngineRowFacts) => f.innerWidth < 768 ? 44 : 36
 const isWideRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   f !== null && f.boxWidth >= 550 && f.domOrder.join() === WIDE_ORDER.join() && f.oneRow && f.leftToRight && f.modelWidest
