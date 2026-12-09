@@ -101,6 +101,21 @@ test('a deleted source whose importers pass the walk limit runs the full suite',
     { full: 'Deleted source with more than 300 transitive importers: packages/cezar/src/gone.ts' });
 });
 
+test('a glob or brace test key selects each test file it matches', t => {
+  const cwd = fixture(t, {
+    'squeal.config.json': JSON.stringify({ inputs: {
+      'packages/cezar/src/{a,b}.test.ts': ['tools/rules/**'],
+      'packages/cezar/src/c-*.test.ts': ['tools/rules/**'],
+    } }),
+    'packages/cezar/src/a.test.ts': '', 'packages/cezar/src/b.test.ts': '', 'packages/cezar/src/c-one.test.ts': '',
+    'packages/cezar/src/other.test.ts': '',
+  });
+  execFileSync('git', ['init', '-q'], { cwd });
+  execFileSync('git', ['add', '.'], { cwd });
+  assert.deepEqual(classify(['tools/rules/no-x.yml'], cwd),
+    { sources: [], tests: ['packages/cezar/src/a.test.ts', 'packages/cezar/src/b.test.ts', 'packages/cezar/src/c-one.test.ts'] });
+});
+
 test('a snapshot selects its test and a lint baseline selects its declared readers', t => {
   const cwd = repo(t);
   assert.deepEqual(classify(['packages/web/src/__snapshots__/view.test.tsx.snap'], cwd), { sources: [], tests: ['packages/web/src/view.test.tsx'] });

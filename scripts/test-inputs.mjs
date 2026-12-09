@@ -85,10 +85,10 @@ const describeFull = list => `${list[0][0]}: ${list[0][1]}${list.length > 1 ? ` 
 
 // One path's rule: `full` names why it needs the full suite; otherwise
 // `source` marks an import-graph member and `tests` lists the tests it selects.
-function classifyPath(path, { inputs, configuration }) {
+function classifyPath(path, { inputs, configuration, expand }) {
   if (!isPlain(path)) return { full: 'Unusual path' };
   const vitest = inputs.filter(({ test }) => matchesGlob(test, VITEST_TEST));
-  const readers = vitest.filter(({ globs }) => globs.some(glob => matchesGlob(path, glob))).map(({ test }) => test);
+  const readers = vitest.filter(({ globs }) => globs.some(glob => matchesGlob(path, glob))).flatMap(({ test }) => expand(test));
   // Source a setup file imports keeps its import-graph selection, as before.
   if (isSource(path)) return { source: true, tests: readers };
   if (configuration.has(path) || CONFIGURATION.some(glob => matchesGlob(path, glob))) return { full: 'Vitest configuration input' };
@@ -97,7 +97,7 @@ function classifyPath(path, { inputs, configuration }) {
   // A baseline selects its readers only when a test declares the baseline by its exact
   // path: a wildcard such as packages/*/src/**/*.json also matches baselines that test never reads.
   if (path.endsWith('.baseline.json')) {
-    const declared = vitest.filter(({ globs }) => globs.includes(path)).map(({ test }) => test);
+    const declared = vitest.filter(({ globs }) => globs.includes(path)).flatMap(({ test }) => expand(test));
     if (declared.length) return { tests: declared };
   }
   if (path.startsWith('packages/')) return { full: 'Package input outside the import graph' };
@@ -147,11 +147,22 @@ export function testsReaching(cwd, modules) {
   return [...tests].sort();
 }
 
+// An `inputs` key names one test file or a glob of them: a glob key selects each test file it matches.
+function testKeyExpander(cwd) {
+  let tests;
+  return key => {
+    if (!/[*?[{]/.test(key)) return [key];
+    tests ??= execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SOURCE_PATHSPECS],
+      { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(path => matchesGlob(path, VITEST_TEST));
+    return tests.filter(path => matchesGlob(path, key));
+  };
+}
+
 // Classifies changed, non-docs paths. A path may be deleted: deleted source
 // selects its changed importers through the import graph and its unchanged ones,
 // direct or through helpers, through testsReaching.
 export function classify(paths, cwd) {
-  const context = { inputs: readInputs(cwd), configuration: configurationClosure(cwd) };
+  const context = { inputs: readInputs(cwd), configuration: configurationClosure(cwd), expand: testKeyExpander(cwd) };
   const sources = [];
   const tests = new Set();
   const full = [];
