@@ -18,7 +18,7 @@ It extends [Supervisor Cards](2026-12-06-supervisor-cards.md) §5. The card reco
 - **Views from outside the cockpit bundle.** A plugin kind picks a shipped view by id or gets the generic field grid. A sandboxed frame view stays deferred, as in Supervisor Cards "Out of scope" (`VISION.md`: no untrusted React in the cockpit bundle).
 - **A `merge_pr` view.** `merge_pr` keeps the generic field grid. A `pull-request` view can follow on this seam.
 - **New submit values.** The `task-launch` view submits the values `start_task` accepts today. A skill pick, **Plan first**, attachments and completion controls are not added to the card.
-- **The Question tab and the side-pane Question view.** They keep `QuestionView` and `AskCard` as they are.
+- **The Question tab and the side-pane Question view.** They behave as today. `AskCard` gains the two props of Design §2 and no other change.
 - **Sidebar, Tasks and Activity rows.** Card badges and Needs you ordering do not change.
 
 ## Done when
@@ -33,7 +33,7 @@ Verified against `main` at `a0a43df25`:
 - **One generic renderer:** `packages/web/src/components/supervisor-card-stack.tsx:361-482` (`SupervisorCardItem`) draws every kind from `CardField[]` through `CardFieldsGrid` (`:490-552`) and `packages/web/src/components/supervisor-card-fields.tsx:15` (`CardFieldControl`).
 - **Kind checks in the generic code:** `supervisor-card-stack.tsx:92-95` (`isLinkedAskCard`), `:436` (context clamp); `packages/web/src/lib/supervisor-cards.ts:44,55,253` (question lookups and `questionPayloadFields`).
 - **The question card still exists:** `packages/web/src/routes/task-thread/ask-card.tsx:110` (`AskCard`). `packages/web/src/routes/task-thread/decision-zone.tsx:153-166` (`resolveQuestionStackBinding`) draws it in the dock only when the run has no open `question` card; `question-view.tsx:185` draws it in the Question tab.
-- **Two answer paths:** the card route runs `commitAndFinishAskQuestionCard` (`packages/cezar/src/workflows/run/question-card-bridge.ts:345-373`) and holds the wake while another blocking card is open. The ask seam (`packages/web/src/routes/task-thread/ask-answer.ts:178-187`) posts a message or a Continue; `settleQuestionCardOnAskClose` (`question-card-bridge.ts:176`) then closes the card.
+- **Two answer paths:** the card route runs `commitAndFinishAskQuestionCard` (`packages/cezar/src/workflows/run/question-card-bridge.ts:345-373`) and holds the wake while another blocking card is open; for a live native ask it answers at once through `commitDirectAskCard` (`:365-372`). The ask seam (`packages/web/src/routes/task-thread/ask-answer.ts:178-187`) posts a message or a Continue; `settleQuestionCardOnAskClose` (`question-card-bridge.ts:176`) then closes the card.
 - **What `AskCard` needs:** a `ThreadAsk`, the run and an `AskAnswerDelivery` (`ask-card.tsx:110-168`). The Activity drawer loads no ask while the run has a `question` card (`packages/web/src/routes/activity/activity-triage-drawer.tsx:192-204`).
 - **A question card without an ask:** `askSeq` and `askRequestId` are optional on the `question` input (`packages/cezar/src/core/question-card.ts:31-36`); `squawk_action` can create such a card.
 - **Submit label:** `submitButtonLabel` (`packages/web/src/lib/supervisor-cards.ts:150-158`) adds ` & continue` (Supervisor Cards §5, D1).
@@ -64,7 +64,7 @@ export const cardUiDescriptorSchema = z.object({
 ```
 
 - `fields` stays required. It is the submit contract and the fallback view.
-- Built-in kinds: `question` returns `tabLabel: 'Question'`, and `view: { id: 'question' }` only for a card linked to an ask (`askRequestId` is set); `start_task` returns `view: { id: 'task-launch' }`, `tabLabel: 'Start task'` and `submitLabel: 'Start task'`; `manual` returns `view: { id: 'checklist' }`; `merge_pr` returns `tabLabel: 'Merge PR'` and no view.
+- Built-in kinds: `question` returns `tabLabel: 'Question'`, and `view: { id: 'question' }` only for a card linked to an ask (`askRequestId` is set); `start_task` returns `view: { id: 'task-launch' }` and `tabLabel: 'Start task'`, and from slice 3 `submitLabel: 'Start task'`; `manual` returns `view: { id: 'checklist' }`; `merge_pr` returns `tabLabel: 'Merge PR'` and no view.
 - A plugin kind may name any view id the cockpit ships and must fill that view's `props`. `CardKindDefinition` does not change: `describeUi` already returns the descriptor.
 - The server does not check that a view id exists. The cockpit owns the views.
 
@@ -74,12 +74,13 @@ New folder `packages/web/src/components/card-views/`:
 
 ```ts
 export interface CardViewProps<P = unknown> {
-  run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'waits'>
+  run: ApiRun
+  projectId: string | undefined   // the card's project, when it is not the active one
   card: SupervisorCard
   fields: readonly CardField[]
   values: Record<string, unknown>
   setValue(fieldId: string, next: unknown): void
-  submit(): void
+  submit(values?: Record<string, unknown>): void   // default: the dock's values for the card
   submitLabel: string         // submitButtonLabel(card, run.status, ui): carries "& continue"
   dismiss(): void
   busy: boolean
@@ -100,7 +101,7 @@ export interface CardViewDefinition<P = unknown> {
 
 - The registry is a static map built into the bundle: `fields`, `question`, `task-launch`, `checklist`.
 - `cardViewFor(card, ui)` returns the `fields` view when `ui.view` is absent, its id is unknown, or its `props` fail `propsSchema`. An error boundary around `Open` draws the `fields` view when a view throws.
-- The dock owns submit and dismiss calls, in-flight state, errors and resume-refusal notices. A view calls `submit()`; the dock sends the card's `values` to `POST /runs/:id/cards/:cardId/submit`. A view adds no route and no authority.
+- The dock owns submit and dismiss calls, in-flight state, errors and resume-refusal notices. A view calls `submit()`; the dock sends the card's `values`, or the values the view passes, to `POST /runs/:id/cards/:cardId/submit`. A view adds no route and no authority.
 - Form values stay in the dock, by card id, so a card keeps its draft while another card is open.
 - **Submit label:** every view labels its submit button with `submitLabel`. The `& continue` rule of Supervisor Cards §5 and D1 holds in every view; in the `question` view it replaces `Send answer`.
 - **Host data:** a surface gives the dock what a view needs beyond the card through one typed `CardViewHost` value: `{ ask?: ThreadAsk; replyDelivery?: AskAnswerDelivery; onShowOrigin?; stop?; finish? }`. The thread passes its pinned ask and its reply delivery. The Activity drawer loads the ask from the run's history context (it no longer skips that query for a run with a `question` card) and passes no `replyDelivery`.
@@ -111,8 +112,8 @@ Views:
 | View | Kind | Drawn with | Notes |
 | --- | --- | --- | --- |
 | `fields` | fallback, `merge_pr`, plugin kinds | `CardFieldsGrid`, `CardFieldControl` | Today's card, unchanged. |
-| `question` | `question` linked to an ask | `AskCard` | `frame: 'own'`. Keeps the answer draft (`useAnswerDraft`). **Options** answers go through the dock's `submit()` with `questionDraftToValues`, on the card route, so the barrier rule of Supervisor Cards §2 holds. **Write a reply** uses `host.replyDelivery`, the ask seam, as before `hearsay-tools/squawk#5114`. In the thread: `surface="decision-zone"`. In the drawer: `surface="question"`, no **Write a reply**, context above the card, as its `QuestionView` shows a question today. |
-| `task-launch` | `start_task` | `Composer`, `EnginePills`, `DisclosureSummary`, `SwitchRow`, `Button` | `Composer` edits `task`; it gains a prop that hides the attachment button. `EnginePills` edits `engine`. One **Execution settings** disclosure holds text inputs for `title` and `workflow` and `SwitchRow`s for `worktree` and `autonomous`; it is a new small component, not `ExecutionSettings`, which carries base-branch, webhook, completion and access controls the card cannot submit. **Dismiss** and the submit button. Dictation and **Template** stay. No skill pick or **Plan first**. On a phone it keeps the layout of `hearsay-tools/squawk#5197`: the preview row, the pickers and the submit button, with the editor in the bottom sheet. |
+| `question` | `question` linked to an ask | `AskCard` | `frame: 'own'`. Keeps the answer draft (`useAnswerDraft`). `AskCard` gains two optional props: `optionsDelivery`, which replaces `delivery.send` for an **Options** answer, and `sendLabel`, which replaces `Send answer`. The view sets `optionsDelivery` to `submit(questionDraftToValues(fields, draft))` and `sendLabel` to `submitLabel`. So an **Options** answer goes through the card route, and the barrier rule of Supervisor Cards §2 holds (a live native ask is answered at once, as today). **Write a reply** uses `host.replyDelivery`, the ask seam, as before `hearsay-tools/squawk#5114`. In the thread: `surface="decision-zone"`. In the drawer: `surface="question"`, no **Write a reply**, context above the card, as its `QuestionView` shows a question today. |
+| `task-launch` | `start_task` | `Composer`, `EnginePills`, `DisclosureSummary`, `SwitchRow`, `Button` | `Composer` edits `task`; it gains a prop that refuses attachments: no button, and paste and drop stage no file. `EnginePills` edits `engine`. One **Execution settings** disclosure holds text inputs for `title` and `workflow` and `SwitchRow`s for `worktree` and `autonomous`; it is a new small component, not `ExecutionSettings`, which carries base-branch, webhook, completion and access controls the card cannot submit. **Dismiss** and the submit button. Dictation and **Template** stay. No skill pick or **Plan first**. On a phone it keeps the layout of `hearsay-tools/squawk#5197`: the preview row, the pickers and the submit button, with the editor in the bottom sheet. |
 | `checklist` | `manual` | Today's checklist row | `group: 'todo'`. |
 
 The kind checks of §Evidence leave the generic code: the question draft binding, the context clamp and `questionPayloadFields` move into the `question` view. `resolveQuestionStackBinding` goes; the dock draws the `AskCard` through the view.
@@ -152,9 +153,10 @@ Paragraphs of [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 that the sl
 | "Every card renders inside one shared cockpit card shell (header, optional Markdown `context`, body `fields`, controller-derived footer buttons)…" | Moved to this spec §2: the `fields` view keeps that shell; a view with `frame: 'own'` draws its own. Slice 1. |
 | "**`question`:** Agent dynamically supplies 1–4 questions…" | Kept, and gains a pointer to the `question` view. Slice 1. |
 | "**Grouped card stack:** One task renders all open cards in one ordered stack… (showing a barrier counter…)" | Moved to this spec §3: the card dock. The barrier counter text moves to the strip. Slice 2. |
-| "**Phone context:** For every card kind except `question`, a `context` longer than three lines shows three lines on a phone…" | Kept for the `fields` and `task-launch` views; the kind exception becomes "a view with `frame: 'own'`". Slice 2. |
+| "**Phone context:** For every card kind except `question`, a `context` longer than three lines shows three lines on a phone…" | Kept for the `fields` and `checklist` views, and for `task-launch` from slice 3; the kind exception becomes "a view with `frame: 'own'`". Slice 2. |
+| "**`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list (`start_task`: `task`, `title`, `workflow` as detail text fields…)" | Kept; loses "as detail text fields" if `detail` is dropped. Slice 3. |
 | "**`detail` on `text`:** On a phone a detail field is not drawn inline…" | Dropped in slice 3 if no kind uses `detail` after `start_task` moves to the `task-launch` view; else kept. |
-| "**Button copy safety:** …explicit resume label…" | Kept. Enforced by `submitLabel` in `CardViewProps` (§2). |
+| "**Button copy safety:** …explicit resume label (`Done & continue`, `Start & continue`, …)" | Kept. Enforced by `submitLabel` in `CardViewProps` (§2). `Start & continue` becomes `Start task & continue` in slice 3. |
 
 ## Structural checks
 
