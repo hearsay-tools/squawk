@@ -454,7 +454,7 @@ test('the watcher stops the seeding server when up is interrupted during the see
   };
   const seeding = up(f.options({ args: ['--seed=audit'], seeders, starter: starter.identity, readIdentity, watchIntervalMs: 100 }));
   const failed = assert.rejects(seeding, /seed interrupted/);
-  await until(() => started.length === 2, 'the seeding server and its watcher to start');
+  await until(() => stubStarted(f.tmp), 'the seeding server to start');
   // What Ctrl-C or a SIGKILL does to up's process: none of its cleanup runs.
   starter.exit();
   await until(() => !groupAlive(started[0]), 'the watcher to stop the seeding server');
