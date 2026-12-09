@@ -139,12 +139,16 @@ function startStreams(command) {
 const CONTROL_BODY_LIMIT = 16_384
 const control = createServer(async (req, res) => {
   let body = ''
+  let length = 0
+  // Read the request to its end before any answer: an answer sent while the client still sends
+  // can reset the connection, and the client then never sees the 413.
   for await (const part of req) {
-    body += part
-    if (body.length > CONTROL_BODY_LIMIT) {
-      res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `control body over ${CONTROL_BODY_LIMIT} characters` }))
-      return
-    }
+    length += String(part).length
+    if (length <= CONTROL_BODY_LIMIT) body += part
+  }
+  if (length > CONTROL_BODY_LIMIT) {
+    res.writeHead(413, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `control body over ${CONTROL_BODY_LIMIT} characters` }))
+    return
   }
   if (req.method === 'POST') {
     const command = JSON.parse(body || '{}')
