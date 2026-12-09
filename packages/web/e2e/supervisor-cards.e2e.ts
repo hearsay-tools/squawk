@@ -25,27 +25,38 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/su
 const CARD_OPEN: SupervisorCard['phase'] = 'open'
 const ts = (offsetSec: number) => new Date(Date.now() + offsetSec * 1_000).toISOString()
 
-const ids = {
-  barrier: randomUUID(),
-  review: randomUUID(),
-  opOnly: randomUUID(),
-  manualDone: randomUUID(),
-  activityCard: randomUUID(),
-  questionStack: randomUUID(),
-}
-const cardIds = {
-  blk1: randomUUID(),
-  blk2: randomUUID(),
-  op1: randomUUID(),
-  man1: randomUUID(),
-  opOnly: randomUUID(),
-  doneAlways: randomUUID(),
-  doneDismiss: randomUUID(),
-  actCard: randomUUID(),
-  qCard: randomUUID(),
-  qManual: randomUUID(),
-  qStart: randomUUID(),
-}
+const fixtureIds = () => ({
+  run: {
+    barrier: randomUUID(),
+    review: randomUUID(),
+    opOnly: randomUUID(),
+    manualDone: randomUUID(),
+    activityCard: randomUUID(),
+    questionStack: randomUUID(),
+  },
+  card: {
+    blk1: randomUUID(),
+    blk2: randomUUID(),
+    op1: randomUUID(),
+    man1: randomUUID(),
+    opOnly: randomUUID(),
+    doneAlways: randomUUID(),
+    doneDismiss: randomUUID(),
+    actCard: randomUUID(),
+    qCard: randomUUID(),
+    qManual: randomUUID(),
+    qStart: randomUUID(),
+  },
+})
+type FixtureIds = ReturnType<typeof fixtureIds>
+
+// The server is shared by every test in this file, and the tests run in any order
+// (--sequence.shuffle, hearsay-tools/squawk#5155). The read-only tests read `shown`; the tests
+// that submit or dismiss cards change only `live`. `live` is older than `shown` in each tier, so
+// the sidebar's 10-row cut drops `live` rows first.
+const shown = fixtureIds()
+const live = fixtureIds()
+const LIVE_AGE_SEC = 600
 
 const mkCard = (id: string, runId: string, over: Partial<SupervisorCard>): SupervisorCard => ({
   id, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', phase: CARD_OPEN,
@@ -56,6 +67,79 @@ const mkRun = (id: string, title: string, over: Partial<RunRecord>): Partial<Run
   id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude',
   status: RUN_STATUS.done, createdAt: ts(-300), finishedAt: ts(-60), tokensUsed: 0, steps: [], ...over,
 })
+
+/** The six task runs of one fixture set; `age` shifts every timestamp back by that many seconds. */
+function cardRuns(f: FixtureIds, age: number): (Partial<RunRecord> & { id: string })[] {
+  return [
+    mkRun(f.run.barrier, 'Release cutover checklist', {
+      createdAt: ts(-500 - age),
+      cards: [
+        mkCard(f.card.blk1, f.run.barrier, { blocking: true, title: 'Approve database migration plan' }),
+        mkCard(f.card.blk2, f.run.barrier, { blocking: true, title: 'Confirm rollback window' }),
+        mkCard(f.card.op1, f.run.barrier, {
+          kind: 'start_task', authority: 'operator', notify: 'always', title: 'Start post-deploy smoke suite',
+          payload: { task: 'Run post-deploy smoke suite on staging', title: 'Post-deploy smoke suite', workflow: 'quick-task', effort: 'high', worktree: true },
+        }),
+        mkCard(f.card.man1, f.run.barrier, {
+          notify: 'always', title: 'Confirm production DNS cutover',
+          context: 'Verify **staging health** before flipping DNS.',
+          payload: { url: 'https://status.example.com/dns', linkLabel: 'DNS runbook' },
+        }),
+      ],
+    }),
+    mkRun(f.run.review, 'Audit webhook retry headers', { status: RUN_STATUS.review, createdAt: ts(-400 - age) }),
+    mkRun(f.run.opOnly, 'Provision staging queue', {
+      createdAt: ts(-300 - age),
+      cards: [mkCard(f.card.opOnly, f.run.opOnly, {
+        kind: 'start_task', authority: 'operator', title: 'Launch queue worker',
+        payload: { task: 'Bootstrap staging queue worker and verify health checks', title: 'Staging queue worker', workflow: 'quick-task', worktree: false },
+      })],
+    }),
+    mkRun(f.run.manualDone, 'Publish release notes', {
+      createdAt: ts(-200 - age),
+      cards: [
+        mkCard(f.card.doneAlways, f.run.manualDone, { notify: 'always', title: 'Confirm release notes published', payload: { url: 'https://example.com/releases', linkLabel: 'Release notes' } }),
+        mkCard(f.card.doneDismiss, f.run.manualDone, { notify: 'while-open', title: 'Archive old release draft' }),
+      ],
+    }),
+    mkRun(f.run.activityCard, 'Verify billing alerts', {
+      createdAt: ts(-100 - age),
+      cards: [mkCard(f.card.actCard, f.run.activityCard, { notify: 'while-open', title: 'Confirm billing alert routing' })],
+    }),
+    mkRun(f.run.questionStack, 'Cutover decision and checks', {
+      status: RUN_STATUS.waiting,
+      finishedAt: undefined,
+      createdAt: ts(-50 - age),
+      cards: [
+        mkCard(f.card.qCard, f.run.questionStack, {
+          kind: 'question',
+          blocking: true,
+          notify: 'while-open',
+          title: 'Target · Suites · Notes',
+          context: 'Choose the **deployment target**, required test suites, and any cutover note.',
+          payload: {
+            questions: [
+              { id: 'env', header: 'Target', question: 'Which environment should receive this release?', options: [{ label: 'Staging', description: 'Safe soak' }, { label: 'Production', description: 'Live traffic' }] },
+              { id: 'suites', header: 'Suites', question: 'Which verification suites must run?', options: [{ label: 'Unit' }, { label: 'E2E' }, { label: 'Canary' }], multiSelect: true },
+              { id: 'notes', header: 'Notes', question: 'Any rollout notes for the operator?' },
+            ],
+          },
+        }),
+        mkCard(f.card.qManual, f.run.questionStack, {
+          blocking: true,
+          title: 'Confirm on-call engineer acknowledged',
+        }),
+        mkCard(f.card.qStart, f.run.questionStack, {
+          kind: 'start_task',
+          authority: 'operator',
+          notify: 'while-open',
+          title: 'Run post-cutover verification',
+          payload: { task: 'Verify production dashboards and alert rules after cutover', title: 'Post-cutover verification', workflow: 'quick-task', worktree: false },
+        }),
+      ],
+    }),
+  ]
+}
 
 let root: string
 let server: ChildProcess
@@ -80,75 +164,7 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-qm', 'init')
 
-  seedRuns(root, [
-    mkRun(ids.barrier, 'Release cutover checklist', {
-      createdAt: ts(-500),
-      cards: [
-        mkCard(cardIds.blk1, ids.barrier, { blocking: true, title: 'Approve database migration plan' }),
-        mkCard(cardIds.blk2, ids.barrier, { blocking: true, title: 'Confirm rollback window' }),
-        mkCard(cardIds.op1, ids.barrier, {
-          kind: 'start_task', authority: 'operator', notify: 'always', title: 'Start post-deploy smoke suite',
-          payload: { task: 'Run post-deploy smoke suite on staging', title: 'Post-deploy smoke suite', workflow: 'quick-task', effort: 'high', worktree: true },
-        }),
-        mkCard(cardIds.man1, ids.barrier, {
-          notify: 'always', title: 'Confirm production DNS cutover',
-          context: 'Verify **staging health** before flipping DNS.',
-          payload: { url: 'https://status.example.com/dns', linkLabel: 'DNS runbook' },
-        }),
-      ],
-    }),
-    mkRun(ids.review, 'Audit webhook retry headers', { status: RUN_STATUS.review, createdAt: ts(-400) }),
-    mkRun(ids.opOnly, 'Provision staging queue', {
-      createdAt: ts(-300),
-      cards: [mkCard(cardIds.opOnly, ids.opOnly, {
-        kind: 'start_task', authority: 'operator', title: 'Launch queue worker',
-        payload: { task: 'Bootstrap staging queue worker and verify health checks', title: 'Staging queue worker', workflow: 'quick-task', worktree: false },
-      })],
-    }),
-    mkRun(ids.manualDone, 'Publish release notes', {
-      createdAt: ts(-200),
-      cards: [
-        mkCard(cardIds.doneAlways, ids.manualDone, { notify: 'always', title: 'Confirm release notes published', payload: { url: 'https://example.com/releases', linkLabel: 'Release notes' } }),
-        mkCard(cardIds.doneDismiss, ids.manualDone, { notify: 'while-open', title: 'Archive old release draft' }),
-      ],
-    }),
-    mkRun(ids.activityCard, 'Verify billing alerts', {
-      createdAt: ts(-100),
-      cards: [mkCard(cardIds.actCard, ids.activityCard, { notify: 'while-open', title: 'Confirm billing alert routing' })],
-    }),
-    mkRun(ids.questionStack, 'Cutover decision and checks', {
-      status: RUN_STATUS.waiting,
-      finishedAt: undefined,
-      createdAt: ts(-50),
-      cards: [
-        mkCard(cardIds.qCard, ids.questionStack, {
-          kind: 'question',
-          blocking: true,
-          notify: 'while-open',
-          title: 'Target · Suites · Notes',
-          context: 'Choose the **deployment target**, required test suites, and any cutover note.',
-          payload: {
-            questions: [
-              { id: 'env', header: 'Target', question: 'Which environment should receive this release?', options: [{ label: 'Staging', description: 'Safe soak' }, { label: 'Production', description: 'Live traffic' }] },
-              { id: 'suites', header: 'Suites', question: 'Which verification suites must run?', options: [{ label: 'Unit' }, { label: 'E2E' }, { label: 'Canary' }], multiSelect: true },
-              { id: 'notes', header: 'Notes', question: 'Any rollout notes for the operator?' },
-            ],
-          },
-        }),
-        mkCard(cardIds.qManual, ids.questionStack, {
-          blocking: true,
-          title: 'Confirm on-call engineer acknowledged',
-        }),
-        mkCard(cardIds.qStart, ids.questionStack, {
-          kind: 'start_task',
-          authority: 'operator',
-          notify: 'while-open',
-          title: 'Run post-cutover verification',
-          payload: { task: 'Verify production dashboards and alert rules after cutover', title: 'Post-cutover verification', workflow: 'quick-task', worktree: false },
-        }),
-      ],
-    }),
-  ])
+  seedRuns(root, [...cardRuns(shown, 0), ...cardRuns(live, LIVE_AGE_SEC).filter(run => run.id !== live.run.review)])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(root), stdio: 'ignore' }, { deadline })
@@ -169,22 +185,26 @@ describe('Supervisor Cards S1b', () => {
   it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
     browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
     const order = waitForSettledSample(browser, `(() => {
+      const own = new Set(${JSON.stringify(Object.values(shown.run))});
+      const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
       const group = document.querySelector('[data-slot="task-status-group"][data-bucket="Needs you"]');
       if (!group) return null;
-      const rows = [...group.querySelectorAll('[data-task-row="true"]')];
-      if (rows.length < 5) return null;
+      const rows = [...group.querySelectorAll('[data-task-row="true"]')].filter(r => own.has(r.getAttribute('data-run-id')));
+      const sidebarRows = [...document.querySelectorAll('[data-slot="quick-list-bucket"][data-bucket="Needs you"] [data-slot="task-row"]')]
+        .filter(r => own.has(r.getAttribute('data-run-id')));
+      if (rows.length < own.size || sidebarRows.length < own.size) return null;
       return {
         tone: group.getAttribute('data-tone'),
         ids: rows.map(r => r.getAttribute('data-run-id')),
         urgentCount: rows.filter(r => r.getAttribute('data-urgent') === 'true').length,
-        tableBadges: group.querySelectorAll('[data-slot="task-card-badge"]').length,
-        sidebarBadges: document.querySelectorAll('[data-slot="quick-list-bucket"][data-bucket="Needs you"] [data-slot="task-card-badge"]').length,
-        doneDotCount: group.querySelectorAll('[data-status="done"] [data-tone="success"]').length,
+        tableBadges: count(rows, '[data-slot="task-card-badge"]'),
+        sidebarBadges: count(sidebarRows, '[data-slot="task-card-badge"]'),
+        doneDotCount: count(rows.filter(r => r.matches('[data-status="done"]')), '[data-tone="success"]'),
       };
     })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
-    expect(order.ids).toEqual([ids.questionStack, ids.barrier, ids.review, ids.opOnly, ids.activityCard, ids.manualDone])
+    expect(order.ids).toEqual([shown.run.questionStack, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
     expect(order.urgentCount).toBe(6)
     expect(order.tableBadges).toBe(5)
     expect(order.sidebarBadges).toBe(5)
@@ -196,7 +216,7 @@ describe('Supervisor Cards S1b', () => {
 
   it('renders the 3-tier grouped card stack in task thread across desktop and mobile light/dark themes', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.barrier}`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${shown.run.barrier}`)
     const stack = waitForSettledSample(browser, `(() => {
       const el = document.querySelector('[data-slot="supervisor-card-stack"]');
       if (!el) return null;
@@ -240,13 +260,13 @@ describe('Supervisor Cards S1b', () => {
   })
 
   it('dismisses a card and shows resumeRefusal when submitting a notify:always card with no session', () => {
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.manualDone}`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.doneDismiss}"]') !== null`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.manualDone}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.doneDismiss}"]') !== null`)
 
-    browser.click(`[data-card-id="${cardIds.doneDismiss}"] [data-action="card-dismiss"]`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.doneDismiss}"]') === null`)
+    browser.click(`[data-card-id="${live.card.doneDismiss}"] [data-action="card-dismiss"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.doneDismiss}"]') === null`)
 
-    browser.click(`[data-card-id="${cardIds.doneAlways}"] [data-action="card-submit"]`)
+    browser.click(`[data-card-id="${live.card.doneAlways}"] [data-action="card-submit"]`)
     const notice = waitForSettledSample(browser, `document.querySelector('[data-slot="card-resume-notice"]')?.textContent?.trim() ?? null`) as string
     expect(notice).toContain('no resumable agent session')
   })
@@ -254,10 +274,10 @@ describe('Supervisor Cards S1b', () => {
   it('triages and submits an open card inline from the Activity drawer on desktop and mobile', () => {
     browser.setViewport(1280, 800)
     browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
-    const rowSel = `[data-activity-row="${ids.activityCard}"]`
+    const rowSel = `[data-activity-row="${live.run.activityCard}"]`
     browser.waitForFunction(`document.querySelector('${rowSel} [data-slot="activity-triage-trigger"]') !== null`)
     browser.click(`${rowSel} [data-slot="activity-triage-trigger"]`)
-    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${cardIds.actCard}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"] [data-card-id="${live.card.actCard}"]') !== null`)
 
     snap('activity-drawer-desktop-dark', '[data-slot="activity-triage-drawer"]', 'dark')
     snap('activity-drawer-desktop-light', '[data-slot="activity-triage-drawer"]', 'light')
@@ -266,27 +286,27 @@ describe('Supervisor Cards S1b', () => {
     snap('activity-drawer-mobile-dark', '[data-slot="activity-triage-drawer"]', 'dark')
     snap('activity-drawer-mobile-light', '[data-slot="activity-triage-drawer"]', 'light')
 
-    browser.click(`[data-slot="activity-triage-drawer"] [data-card-id="${cardIds.actCard}"] [data-action="card-submit"]`)
+    browser.click(`[data-slot="activity-triage-drawer"] [data-card-id="${live.card.actCard}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="activity-triage-drawer"]') === null`)
     browser.waitForFunction(`document.querySelector('${rowSel}') === null`)
   })
 
   it('submits multi-card blocking barrier in order and launches an edited start_task with provenance header', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.barrier}`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.blk1}"]') !== null`)
-    browser.click(`[data-card-id="${cardIds.blk1}"] [data-action="card-submit"]`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.blk1}"]') === null`)
-    expect(browser.evaluate(`document.querySelector('[data-card-id="${cardIds.blk2}"]') !== null`)).toBe(true)
-    browser.click(`[data-card-id="${cardIds.blk2}"] [data-action="card-submit"]`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.barrier}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.blk1}"]') !== null`)
+    browser.click(`[data-card-id="${live.card.blk1}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.blk1}"]') === null`)
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.blk2}"]') !== null`)).toBe(true)
+    browser.click(`[data-card-id="${live.card.blk2}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
 
     // Edit start_task declarative fields on opOnly and submit to launch a top-level task with proposedByRunId provenance
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.opOnly}`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.opOnly}"] [data-field-id="title"] input') !== null`)
-    browser.fill(`[data-card-id="${cardIds.opOnly}"] [data-field-id="title"] input`, 'Operator-edited queue worker')
-    browser.click(`[data-card-id="${cardIds.opOnly}"] [data-action="card-submit"]`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.opOnly}"]') === null`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.opOnly}`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"] [data-field-id="title"] input') !== null`)
+    browser.fill(`[data-card-id="${live.card.opOnly}"] [data-field-id="title"] input`, 'Operator-edited queue worker')
+    browser.click(`[data-card-id="${live.card.opOnly}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"]') === null`)
 
     // Open the newly created task from Tasks list and verify provenance line + link back
     browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
@@ -311,7 +331,7 @@ describe('Supervisor Cards S1b', () => {
     expect(provenance.text).toContain('Proposed by task')
     expect(provenance.text).toContain('Provision staging queue')
     expect(provenance.text).toContain('approved by operator')
-    expect(provenance.href).toContain(`/tasks/${ids.opOnly}`)
+    expect(provenance.href).toContain(`/tasks/${live.run.opOnly}`)
 
     snap('provenance-desktop-dark', '[data-slot="run-header"]', 'dark')
     snap('provenance-desktop-light', '[data-slot="run-header"]', 'light')
@@ -319,11 +339,11 @@ describe('Supervisor Cards S1b', () => {
 
   it('renders combined question + action card stack with single/multi-select/free-text, zero duplicate chrome, 44px mobile targets, and resolves barrier', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.questionStack}`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${live.run.questionStack}`)
     const initial = waitForSettledSample(browser, `(() => {
       const stack = document.querySelector('[data-slot="supervisor-card-stack"]');
       if (!stack) return null;
-      const qCard = stack.querySelector('[data-card-id="${cardIds.qCard}"]');
+      const qCard = stack.querySelector('[data-card-id="${live.card.qCard}"]');
       if (!qCard) return null;
       return {
         barrier: stack.querySelector('[data-slot="card-barrier-header"]')?.textContent?.trim() ?? null,
@@ -338,20 +358,20 @@ describe('Supervisor Cards S1b', () => {
     expect(initial.groups).toEqual(['card-group-blocking', 'card-group-operator'])
 
     // Interact with single-select, multi-select, and open text fields inside the unified question card
-    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
-    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Staging')))?.getAttribute('aria-pressed') === 'true'`)
-    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Unit'))).click()`)
-    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('Unit')))?.getAttribute('aria-pressed') === 'true'`)
-    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('E2E'))).click()`)
-    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${cardIds.qCard}"] button')].find(b => b.textContent?.includes('E2E')))?.getAttribute('aria-pressed') === 'true'`)
-    browser.fill(`[data-card-id="${cardIds.qCard}"] textarea`, 'Proceed once staging soak is green')
+    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('Staging'))).click()`)
+    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('Staging')))?.getAttribute('aria-pressed') === 'true'`)
+    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('Unit'))).click()`)
+    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('Unit')))?.getAttribute('aria-pressed') === 'true'`)
+    browser.evaluate(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('E2E'))).click()`)
+    browser.waitForFunction(`([...document.querySelectorAll('[data-card-id="${live.card.qCard}"] button')].find(b => b.textContent?.includes('E2E')))?.getAttribute('aria-pressed') === 'true'`)
+    browser.fill(`[data-card-id="${live.card.qCard}"] textarea`, 'Proceed once staging soak is green')
 
     snap('question-stack-desktop-dark', '[data-slot="supervisor-card-stack"]', 'dark')
     snap('question-stack-desktop-light', '[data-slot="supervisor-card-stack"]', 'light')
 
     browser.setViewport(360, 640)
     const mobileCheck = waitForSettledSample(browser, `(() => {
-      const card = document.querySelector('[data-card-id="${cardIds.qCard}"]');
+      const card = document.querySelector('[data-card-id="${live.card.qCard}"]');
       if (!card) return null;
       const controls = [...card.querySelectorAll('button, input, textarea')].map(el => {
         const r = el.getBoundingClientRect();
@@ -371,10 +391,10 @@ describe('Supervisor Cards S1b', () => {
 
     // Submit both blocking cards (question + manual) and verify blocking barrier clears cleanly
     browser.setViewport(1280, 800)
-    browser.click(`[data-card-id="${cardIds.qCard}"] [data-action="card-submit"]`)
-    browser.waitForFunction(`document.querySelector('[data-card-id="${cardIds.qCard}"]') === null`)
-    expect(browser.evaluate(`document.querySelector('[data-card-id="${cardIds.qManual}"]') !== null`)).toBe(true)
-    browser.click(`[data-card-id="${cardIds.qManual}"] [data-action="card-submit"]`)
+    browser.click(`[data-card-id="${live.card.qCard}"] [data-action="card-submit"]`)
+    browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.qCard}"]') === null`)
+    expect(browser.evaluate(`document.querySelector('[data-card-id="${live.card.qManual}"]') !== null`)).toBe(true)
+    browser.click(`[data-card-id="${live.card.qManual}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="card-group-blocking"]') === null`)
   })
 })
