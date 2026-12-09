@@ -3,7 +3,7 @@ import { projectPaths } from '../project-paths.ts';
 import { copyWorkspaceSeed, workspaceSeed } from './workspace-seed.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,26 +17,7 @@ import { identityFileStore } from './identity-file-store.ts';
 import { readIdentityFile, readReceipt } from './workspace-record.ts';
 import { removeOwnedWorkspace } from './workspace-removal.ts';
 import { roots, fixture, durableRun, git, receiptPath, WORKSPACE_TEST_TIMEOUT_MS } from './workspace-fixture.testkit.ts';
-
-/**
- * Hold the current receipt open across `action` and prove it was replaced by rename, not rewritten in place:
- * the held descriptor still reads the old bytes from an unlinked inode while the path reads the new receipt.
- * An inode-number comparison alone is not proof, because the file system may reuse a freed inode.
- */
-async function expectReplacedByRename<T>(path: string, action: () => Promise<T>): Promise<T> {
-  const before = await readFile(path, 'utf8');
-  const held = await open(path, 'r');
-  try {
-    const result = await action();
-    expect(await held.readFile('utf8')).toBe(before);
-    expect((await held.stat()).nlink).toBe(0);
-    expect((await lstat(path)).ino).not.toBe((await held.stat()).ino);
-    expect(await readFile(path, 'utf8')).not.toBe(before);
-    return result;
-  } finally {
-    await held.close();
-  }
-}
+import { expectReplacedByRename } from './receipt-replacement.testkit.ts';
 
 function repositoryState(root: string) {
   return {

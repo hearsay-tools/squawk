@@ -1,6 +1,6 @@
 import '../built-in-run-slots.testkit.ts';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { projectPaths } from '../project-paths.ts';
 import { createOwnedWorkspace, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { liveGitDir } from '../workspaces/workspace-git.ts';
 import { readIdentityFile, readReceipt, receiptLocation } from '../workspaces/workspace-record.ts';
+import { expectReplacedByRename } from '../workspaces/receipt-replacement.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord, type RunStatus } from './store.ts';
 import { isReclaimable, reclaimWorktree, rematerializeReclaimedWorktree, rematerializeReclaimedWorktreeResult, selectReclaimableWorktrees } from './retention.ts';
@@ -281,7 +282,6 @@ describe('rematerializeReclaimedWorktree for receipted plain tasks (E4 S4)', { t
     expect(existsSync(owned.path)).toBe(false);
     const loc = await receiptLocation(root, owned);
     const beforeReceipt = (await readReceipt(loc))!;
-    const beforeIno = lstatSync(loc).ino;
     expect(beforeReceipt.reclaimedAt).toBe(stamp);
     expect(beforeReceipt.branchIdentity).toBeTruthy();
 
@@ -292,7 +292,7 @@ describe('rematerializeReclaimedWorktree for receipted plain tasks (E4 S4)', { t
     store.updateRun(rec.id, { workspaceRemoval: undefined });
 
     // Rematerializes cleanly, writes marker, and atomically replaces receipt.
-    expect(await rematerializeReclaimedWorktree(root, store, rec.id)).toBe(true);
+    expect(await expectReplacedByRename(loc, () => rematerializeReclaimedWorktree(root, store, rec.id))).toBe(true);
     expect(existsSync(join(owned.path, 'work.txt'))).toBe(true);
     expect(store.getRun(rec.id)?.worktreeReclaimedAt).toBeUndefined();
     const newGitDir = await liveGitDir(root, owned);
@@ -301,7 +301,6 @@ describe('rematerializeReclaimedWorktree for receipted plain tasks (E4 S4)', { t
     expect(afterReceipt.gitDir).toBe(newGitDir);
     expect(afterReceipt.reclaimedAt).toBeUndefined();
     expect(afterReceipt.branchIdentity).toEqual(beforeReceipt.branchIdentity);
-    expect(lstatSync(loc).ino).not.toBe(beforeIno);
     expect(await verifyOwnedWorkspace(root, store.getRun(rec.id)!)).toEqual(owned);
   });
 
