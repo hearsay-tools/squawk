@@ -22,7 +22,7 @@ import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-contex
 import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { visibleNavItems, type NavItem } from '@/components/nav-items'
+import { pushedRouteList, visibleNavItems, type NavItem } from '@/components/nav-items'
 import { isTaskPathname, isTaskSessionPathname, isToolsPathname, shellRoute } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
@@ -860,7 +860,7 @@ function MobileWorkspaceScopeButton({ workspace, onTrigger }: {
 /** Mobile chrome (<md): the sidebar's replacement. Its menu button and scope control open `MobileNavDrawer`. */
 function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: {
   label: string | undefined
-  /** Non-null on a pushed screen (a task): the bar swaps its project chrome for back / title /
+  /** Non-null on a pushed screen (a task, a GitHub item): the bar swaps its project chrome for back / title /
    *  actions. `onSlot` receives the element the routed view portals its content into. */
   pushed: { onSlot: (slot: HTMLElement | null) => void } | null
   repo: RepoChip | null
@@ -945,20 +945,23 @@ function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: 
  * Back from a pushed screen, for its Back button and its edge swipe.
  *
  * Back returns to where the user came from when the app has in-app history (react-router's
- * `history.state.idx` counts entries pushed by this session), and falls to the Tasks list when the
- * screen was opened cold — a deep link or a reload — where `navigate(-1)` would leave the app.
+ * `history.state.idx` counts entries pushed by this session), and falls to the screen's own list
+ * (Tasks, or the GitHub list of an issue or a pull request) when the screen was opened cold — a
+ * deep link or a reload — where `navigate(-1)` would leave the app.
  */
 function useShellBack(): () => void {
   const navigate = useNavigate()
+  const { pathname, search } = useLocation()
   return () => {
     const idx = (window.history.state as { idx?: unknown } | null)?.idx
     if (typeof idx === 'number' && idx > 0) navigate(-1)
-    else navigate('/')
+    else navigate(pushedRouteList(pathname, search) ?? '/')
   }
 }
 
 /** The pushed screen's bar: back, then whatever the routed view publishes into the slot (a task's
- *  title, state line and run actions — see `mobile-run-bar.tsx`). */
+ *  title, state line and run actions, a GitHub item's title and its hand-off — see
+ *  `mobile-run-bar.tsx`). */
 function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }) {
   const goBack = useShellBack()
   return (

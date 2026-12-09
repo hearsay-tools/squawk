@@ -156,7 +156,7 @@ export function engineBody(resolved: ResolvedEngine): Pick<CreateRunInput, 'runn
  * `engineBody` plus the per-task agent account, for the start surfaces whose endpoint actually
  * takes one (`POST /api/v1/runs`).
  *
- * Conditional spread, per the HTTP-API rule in AGENTS.md: `agentProfile: undefined` types the key
+ * Conditional spread: `agentProfile: undefined` types the key
  * as always-present while `JSON.stringify` drops it, which the contract-parity tests flag. An
  * untouched pick must put no such key on the wire at all — that is what "follow the project's
  * selection" means, and it is a different request from naming the default account explicitly.

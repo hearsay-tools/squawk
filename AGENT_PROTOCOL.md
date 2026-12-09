@@ -153,9 +153,8 @@ are stable.
     CLI. Mock parity checks only our reading of the wire; it cannot catch a wrong reading
     (hearsay-tools/squawk#4011 merged green, and a live run then found 12 defects). The shipped
     test env (`.ai/scripts/test-env-up.sh`) pins the mock, so do not use it here.
-    - **Isolate.** Build the PR head (`npm run build`). Make an empty folder and set both
-      `HSQ_HOME` and `CEZ_HOME` to it: with `HSQ_HOME` alone, a new home imports the legacy
-      `~/.cezar` and its projects. Unset every other ambient `HSQ_*` and `CEZ_*` variable, the
+    - **Isolate.** Build the PR head (`npm run build`). Make an empty folder and set
+      `HSQ_HOME` to it. Unset every other ambient `HSQ_*` and `CEZ_*` variable, the
       `*_DRY_RUN` pair included. Make a scratch repository (`git init`, one commit) and start the
       built CLI there: `node <checkout>/packages/cezar/dist/hsq.js --port <free port> --no-open`.
       `GET /api/v1/projects` must list only the scratch repository. The runner uses its normal

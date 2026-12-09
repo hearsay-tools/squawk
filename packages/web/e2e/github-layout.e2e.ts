@@ -74,7 +74,7 @@ const ROW_SUMMARY = (number: number) => `(() => {
 
 const DETAIL_PAGE = `(() => {
   const detail = document.querySelector('[data-slot="gh-detail"]');
-  const back = document.querySelector('[data-slot="gh-back"]');
+  const back = document.querySelector(innerWidth < 768 ? '[data-slot="mobile-back"]' : '[data-slot="gh-back"]');
   const body = document.querySelector('[data-route="github"] [data-slot="page-shell-body"]');
   const main = document.querySelector('[data-slot="main"]');
   if (!detail || !back || !body || !document.querySelector('[data-slot="gh-detail-inner"]')) return null;
@@ -113,7 +113,7 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
     expect(waitForSettledSample(browser, DETAIL_PAGE)).toEqual({ fullWidth: true, noList: true, backVisible: true, overflow: false })
     browser.screenshot(`${artifactsDir}/github-detail-page-${view}-${width}-${theme}.png`, { viewport: true })
 
-    browser.click('[data-slot="gh-back"]')
+    browser.click(width < 768 ? '[data-slot="mobile-back"]' : '[data-slot="gh-back"]')
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(view === 'issues' ? '/github' : '/github/prs'))}`)
     expect(waitForSettledSample(browser, SINGLE_COLUMN)).toEqual(SINGLE_COLUMN_OK)
     // Back lands on the row the detail was opened from, still open and in view.
@@ -322,7 +322,7 @@ interface EngineRowFacts {
 const WIDE_ORDER = ['runner-pill', 'model-pill', 'effort-pill']
 const COMPACT_ORDER = ['runner-pill', 'effort-pill', 'model-pill']
 
-// Engine pills share the default Button height: 36px from 48rem up, 44px below (web-ui.md § Button sizes).
+// Engine pills share the default Button height: 36px from 48rem up, 44px below (Button sizes, components/ui/button.tsx).
 const pillFloor = (f: EngineRowFacts) => f.innerWidth < 768 ? 44 : 36
 const isWideRow = (f: EngineRowFacts | null): f is EngineRowFacts =>
   f !== null && f.boxWidth >= 550 && f.domOrder.join() === WIDE_ORDER.join() && f.oneRow && f.leftToRight && f.modelWidest

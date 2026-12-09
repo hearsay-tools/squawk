@@ -592,6 +592,37 @@ describe('the hand-to-agent run (legacy three-way body)', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="gh-row"][data-number="142"] [data-slot="gh-queued-flag"]')).not.toBeNull())
   })
 
+  it('before a run the row holds only the primary action; the hint and the keyboard sentence hide on touch', async () => {
+    stubFetch()
+    await openDetail()
+
+    const row = document.querySelector('[data-slot="gh-handoff-actions"]')!
+    expect([...row.querySelectorAll('a, button')].map((control) => control.textContent)).toEqual(['Run agent on this issue'])
+    expect(screen.queryByRole('link', { name: 'Open in GitHub' })).toBeNull()
+    expect(row.querySelector('[data-action="gh-run"]')?.className).toContain('max-md:w-full')
+    expect(row.querySelector('kbd')?.className).toContain('touch:hidden')
+    expect(document.querySelector('[data-slot="gh-hand"] > p > span')?.className).toContain('touch:hidden')
+    expect(row.querySelector('[data-slot="gh-queued"]')).toBeNull()
+  })
+
+  it('after a run the row offers Back to the list, the task and Run again', async () => {
+    stubFetch()
+    await openDetail()
+    await waitForAgentRunEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Run agent on this issue/ }))
+
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-queued"]')).not.toBeNull())
+    const row = document.querySelector('[data-slot="gh-handoff-actions"]')!
+    expect([...row.querySelectorAll('a, button')].map((control) => control.textContent)).toEqual(['Back to the list', 'Open queued task', 'Run again'])
+    expect(row.querySelector('a[href="/github"]')?.textContent).toBe('Back to the list')
+    expect(row.querySelector('[data-slot="gh-view-run"]')?.getAttribute('href')).toBe('/tasks/run-1')
+    expect(row.querySelector('[data-action="gh-run"]')?.className).toContain('md:ml-auto')
+    expect(row.querySelector('kbd')).toBeNull()
+    // The toast is the only confirmation: the row carries no sentence of its own.
+    expect(row.textContent).not.toContain('Added to the queue')
+  })
+
   it('confirms the hand-off with a toast — the inline affordance is off-screen on a phone', async () => {
     stubFetch()
     await openDetail()

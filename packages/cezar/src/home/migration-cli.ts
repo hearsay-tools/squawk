@@ -36,7 +36,8 @@ export async function runMigrationCommand(argv: string[], env: NodeJS.ProcessEnv
     if (values.help) { console.log(HELP); return 0; }
     const file = values['resolve-legacy'];
     const action = recoveryAction(file, positionals, values['dry-run']);
-    legacy ??= resolveHome({ purpose: 'cli', env, layout: 'legacy' });
+    target ??= resolveHome({ purpose: 'cli', env, layout: 'split' });
+    legacy ??= (await import('./migration-boot.ts')).migrationSource(target, env);
     if (file !== undefined && action) {
       // Migration inspections are report-only. Persist backup-derived resets before resolving them.
       const store = new HomeStore(legacy), path = homeFileLocation(legacy, file).path;
@@ -47,7 +48,6 @@ export async function runMigrationCommand(argv: string[], env: NodeJS.ProcessEnv
       console.log(JSON.stringify({ file, action }, null, 2));
       return 0;
     }
-    target ??= resolveHome({ purpose: 'cli', env, layout: 'split' });
     const { migrateLegacyHome } = await import('./migrate.ts');
     console.log(JSON.stringify(values['dry-run'] ? { dryRun: true, plan: planLegacyMigration(legacy, target) }
       : migrateLegacyHome(legacy, target, { env }), null, 2));

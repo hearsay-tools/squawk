@@ -16,6 +16,6 @@ can report unavailable data without blocking account use. JWT claims are display
 verified authentication evidence. New vendor fields do not automatically enter the response;
 adding one requires an explicit reader change.
 
-Implementation: [account-identity.ts](../../packages/cezar/src/agent-config/account-identity.ts), [agent-profiles.ts](../../packages/contract/src/agent-profiles.ts).
+Implementation: [account-identity.ts](https://github.com/hearsay-tools/squawk/blob/53369e253480387c858c4e44678311c52c9911d0/packages/cezar/src/agent-config/account-identity.ts), [agent-profiles.ts](../../packages/contract/src/agent-profiles.ts).
 
-Coverage: [account-identity.test.ts](../../packages/cezar/src/agent-config/account-identity.test.ts), [agent-profiles-api.test.ts](../../packages/cezar/src/server/agent-profiles-api.test.ts).
+Coverage: [account-identity.test.ts](https://github.com/hearsay-tools/squawk/blob/53369e253480387c858c4e44678311c52c9911d0/packages/cezar/src/agent-config/account-identity.test.ts), [agent-profiles-api.test.ts](../../packages/cezar/src/server/agent-profiles-api.test.ts).

@@ -74,6 +74,33 @@ it('keeps the existing-empty legacy decision and MOVED canary publication', () =
   expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(true);
 });
 
+const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
+
+// An isolated probe that set only HSQ_HOME imported the operator's ~/.cezar (hearsay-tools/squawk#5060).
+it('takes an explicit HSQ_HOME alone as its own source: a fresh home defers its first write and imports nothing', () => {
+  const dir = storeRoot();
+  const env = { HSQ_HOME: join(dir, 'scratch') };
+  mkdirSync(env.HSQ_HOME); // The probe's empty folder.
+  const home = resolveHome({ purpose: 'cli', env, layout: 'split' }); // test-home-read: scratch override.
+  expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).root).toBe(env.HSQ_HOME); // test-home-read: scratch override.
+  prepareOperatorHome(home, 'projects', env);
+  expect(readdirSync(env.HSQ_HOME)).toEqual([]);
+  prepareOperatorHome(home, 'serve', env);
+  expect(readJson(join(home.config, 'install.json'))).toMatchObject({ state: 'committed', migratedFrom: env.HSQ_HOME });
+  expect(existsSync(home.workspaceConfig) ? readJson(home.workspaceConfig) : {}).not.toHaveProperty('projects.0');
+});
+
+it('migrates a one-root legacy home in place when only HSQ_HOME names it', () => {
+  const dir = storeRoot();
+  const env = { HSQ_HOME: join(dir, 'custom') };
+  const legacy = resolveHome({ purpose: 'cli', env, layout: 'legacy' }); // test-home-read: scratch override.
+  mkdirSync(legacy.root); // Intentional pre-migration fixture: a home an old binary wrote with CEZ_HOME.
+  writeFileSync(legacy.workspaceConfig, '{"projects":[{"path":"/srv/repo"}]}'); // Intentional pre-migration fixture.
+  const home = resolveHome({ purpose: 'cli', env, layout: 'split' }); // test-home-read: scratch override.
+  prepareOperatorHome(home, 'serve', env);
+  expect(readJson(home.workspaceConfig)).toMatchObject({ projects: [{ path: '/srv/repo' }] });
+});
+
 it('does not mistake the new nested split directories for a pre-existing legacy install', () => {
   const f = fixture(true);
   f.prepareOperatorHome(f.home, 'serve', f.env);

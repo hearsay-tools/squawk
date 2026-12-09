@@ -1,6 +1,6 @@
 import { WaitForValueError, type AgentBrowser } from './agent-browser'
 
-// The contrast and focus rules these helpers sample: Accessibility rules.
+// The contrast and focus rules these helpers sample: Accessibility rules in styles/accessibility.css.
 
 export interface ContrastSample {
   foreground: string

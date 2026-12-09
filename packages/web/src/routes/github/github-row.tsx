@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { PlayIcon } from 'lucide-react'
 import type { CSSProperties, DragEvent } from 'react'
-import { ArrowRightIcon, CheckIcon } from '@/components/design-icons'
+import { ArrowRightIcon } from '@/components/design-icons'
 import { getGithubComments } from '@/api/client'
 import { queryKeys, useGithubComments } from '@/api/queries'
 import type { GithubItem, ReferenceStatus } from '@open-mercato/cezar-api-client'
@@ -19,6 +19,7 @@ import { REFERENCE_CONFLICT, referenceStatusPresentation } from '@/lib/reference
 import { cn } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 import type { GithubView } from './github'
+import { ItemTaskButton } from './handoff-header-action'
 import { splitTitlePrefix } from './github-row-model'
 import { githubFilterPath, type GithubFilter } from './github-sidebar-model'
 import type { GithubRowTask } from './use-github-row-tasks'
@@ -273,12 +274,7 @@ function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
       </div>
       <div data-slot="gh-row-actions" className="flex flex-wrap items-center gap-2">
         {queuedRunId ? (
-          <Button asChild variant="outline" size="sm">
-            <Link to={`/tasks/${queuedRunId}`} data-action="gh-row-view-task">
-              <CheckIcon size={16} aria-hidden="true" className="size-3.5 text-success" />
-              Open queued task
-            </Link>
-          </Button>
+          <ItemTaskButton runId={queuedRunId} task={null} action="gh-row-view-task" />
         ) : (
           <Button asChild variant="primary" size="sm">
             <Link

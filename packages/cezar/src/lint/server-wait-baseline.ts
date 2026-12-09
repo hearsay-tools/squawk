@@ -41,7 +41,7 @@ export interface Baseline {
 export const baselineTail =
   'Keyed by file, rule and the line text so a moved line does not churn it. ' +
   'This list only shrinks: fix a site, and npm run lint shrinks it; commit this file then. ' +
-  'Rules: AGENTS.md § Validation.';
+  'Why: a test that waits on the wall clock, not on a product signal, flakes on a loaded host.';
 
 export const baselines: readonly Baseline[] = [
 

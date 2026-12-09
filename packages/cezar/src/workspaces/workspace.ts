@@ -69,7 +69,7 @@ const REFLOG_DISABLED_VALUES = new Set(['false', 'no', 'off', '0', '']);
 
 /** Whether plain-task receipt creation can read a per-branch reflog file in `repoRoot`.
  *  Reftable repos and repos with `core.logAllRefUpdates=false` have no readable `logs/refs/heads/`
- *  file, so plain tasks degrade to legacy unreceipted worktrees instead of failing start (AGENTS.md Zero config). */
+ *  file, so plain tasks degrade to legacy unreceipted worktrees instead of failing start. */
 export async function plainReceiptReflogReadable(repoRoot: string): Promise<{ ok: true } | { ok: false; reason: string }> {
   const format = await workspaceGit(repoRoot, ['--no-replace-objects', 'rev-parse', '--show-ref-format']);
   if (format.ok) {

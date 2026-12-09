@@ -808,6 +808,11 @@ jobs:
       - name: Check spec statuses
         run: node .github/scripts/check-spec-status.cjs
 
+      # A relative link in a tracked Markdown file to a missing file or anchor
+      # (hearsay-tools/squawk#5067).
+      - name: Check Markdown links
+        run: node .github/scripts/check-markdown-links.cjs
+
       # The repository's own lint rules and baselines (hearsay-tools/cezarion#2416).
       # This job runs on every change surface, so no test selection can skip them.
       - name: Lint

@@ -10,9 +10,8 @@ const resolveForge = async (root: string) => ({ discoverRepository: (signal?: Ab
 /**
  * `armRepoHandle` is the safety wrapper around the #945 repo lookup, and both of its call sites
  * are fire-and-forget — so a regression here is invisible to every other suite and surfaces only
- * as a boot that dies on a machine without `gh`. `AGENTS.md` makes that the rule it breaks:
- * "a missing dependency, an absent peer, a read-only home: degrade to a smaller working cockpit,
- * never fail the boot."
+ * as a boot that dies on a machine without `gh`. The rule it breaks: a missing dependency, an
+ * absent peer or a read-only home degrades to a smaller working cockpit, and never fails the boot.
  */
 describe('armRepoHandle (#945)', () => {
   afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); discoverRepoHandleMock.mockReset(); });

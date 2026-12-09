@@ -83,7 +83,7 @@ describe('task thread', () => {
     expect(browser.count('[data-slot="assistant-message"] [data-streamdown="heading-2"]')).toBe(1)
   })
 
-  // Rule: Accessibility rules (contrast, focus).
+  // Rule: Accessibility rules (contrast, focus; styles/accessibility.css).
   it('keeps transcript links AA-readable with a permanent affordance and visible focus across the QA matrix', () => {
     const link = '[data-slot="assistant-message"] [data-streamdown="link"]'
     browser.goto(`${baseUrl}${scoped(`/tasks/${RUN_ID}`)}`)

@@ -5,8 +5,10 @@ import { projectWriteRefused } from './server/cockpit-ownership.ts';
 import { gitSync } from './git-command.ts';
 
 /**
- * Keep run data out of the user's repo history; workflows/skills stay committable. Best effort:
- * it never throws. Called before a project's run store opens (#779), so the database and the
+ * Keep run data out of the user's repo history. Best effort: it never throws.
+ * Every file or directory Squawk writes in the project data directory is in `wanted`, unless the
+ * user commits it on purpose: `config.json`, `context.yaml`, `workflows/` and `skills/`. A new
+ * file Squawk writes there gets its line in the same change. Called before a project's run store opens (#779), so the database and the
  * history backups an open creates are ignored even when that open then fails.
  */
 export function ensureDataGitignore(repoRoot: string): void {

@@ -1,8 +1,8 @@
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useLayoutEffect, type ReactNode } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeContext } from '@/api/project-scope-context'
@@ -74,6 +74,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function HistoryProbe() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <p data-testid="location">{location.pathname}</p>
+      <button type="button" onClick={() => navigate(-1)}>Go back</button>
+    </>
+  )
+}
+
 function renderDetail(item: GithubItem, onRunAgent?: () => void, props: Partial<Parameters<typeof GithubItemDetail>[0]> = {}) {
   render(
     <QueryClientProvider client={createQueryClient()}>
@@ -135,6 +146,82 @@ describe('GithubItemDetail outside the GitHub view', () => {
     for (const item of meta.querySelectorAll('[data-slot="meta-line-item"]')) {
       expect(item.className.split(/\s+/)).toEqual(expect.arrayContaining(['flex', 'before:shrink-0']))
     }
+  })
+
+  it('puts the primary action and the page actions on the Back line, and keeps the header free of it', () => {
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, {
+      backLink: { to: '/github/issues' },
+      headerAction: <button type="button">Hand to agent</button>,
+      pageActions: <button type="button">Refresh</button>,
+    })
+    const actions = document.querySelector('[data-slot="gh-back-row"] [data-slot="gh-back-actions"]')!
+    expect([...actions.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Hand to agent', 'Refresh'])
+    expect(document.querySelector('[data-slot="gh-header-action"]')).toBeNull()
+  })
+
+  it('keeps the primary action in the header when there is no Back line', () => {
+    renderDetail({ ...PR_42, kind: 'issue' }, undefined, {
+      headerAction: <button type="button">Hand to agent</button>,
+      pageActions: <button type="button">Refresh</button>,
+    })
+    expect(document.querySelector('[data-slot="gh-back-row"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull()
+    expect(within(document.querySelector('[data-slot="gh-header-action"]') as HTMLElement).getByRole('button', { name: 'Hand to agent' })).toBeTruthy()
+  })
+
+  describe('the sticky Back line', () => {
+    let observe: (entry: Partial<IntersectionObserverEntry>) => void
+
+    beforeEach(() => {
+      class StubObserver {
+        constructor(callback: IntersectionObserverCallback) {
+          observe = (entry) => act(() => callback([entry as IntersectionObserverEntry], this as unknown as IntersectionObserver))
+        }
+        observe() {}
+        disconnect() {}
+      }
+      vi.stubGlobal('IntersectionObserver', StubObserver)
+    })
+
+    const renderLine = () => renderDetail({ ...PR_42, kind: 'issue' }, undefined, {
+      backLink: { to: '/github/issues' },
+      pageActions: <button type="button">Refresh</button>,
+    })
+
+    it('names the item once its heading has scrolled under the line, and drops the name when it returns', () => {
+      renderLine()
+      const row = document.querySelector('[data-slot="gh-back-row"]')!
+      expect(row.querySelector('[data-slot="gh-back-title"]')).toBeNull()
+      expect(row.hasAttribute('data-stuck')).toBe(false)
+
+      observe({ isIntersecting: false, boundingClientRect: { bottom: 10 } as DOMRectReadOnly, rootBounds: { top: 56 } as DOMRectReadOnly })
+      expect(row.querySelector('[data-slot="gh-back-title"]')?.textContent).toBe(`#${PR_42.number}${PR_42.title}`)
+      expect(row.hasAttribute('data-stuck')).toBe(true)
+
+      observe({ isIntersecting: true, boundingClientRect: { bottom: 200 } as DOMRectReadOnly, rootBounds: { top: 56 } as DOMRectReadOnly })
+      expect(row.querySelector('[data-slot="gh-back-title"]')).toBeNull()
+    })
+
+    it('does not name the item while its heading is only below the view', () => {
+      renderLine()
+      observe({ isIntersecting: false, boundingClientRect: { bottom: 900 } as DOMRectReadOnly, rootBounds: { top: 56 } as DOMRectReadOnly })
+      expect(document.querySelector('[data-slot="gh-back-title"]')).toBeNull()
+    })
+  })
+
+  it('replaces the history entry on a PR tab when the subNav asks, so Back skips the tabs', () => {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={['/github/prs', '/github/prs/42']} initialIndex={1}>
+          <GithubItemDetail item={PR_42} colors={{}} backLink={null} subNav={{ filter: null, narrows: '', changes: false, replace: true }} />
+          <HistoryProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('link', { name: 'Changes' }))
+    expect(screen.getByTestId('location').textContent).toBe('/github/prs/42/changes')
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByTestId('location').textContent).toBe('/github/prs')
   })
 
   // hearsay-tools/squawk#5131: on a phone the facts take the full width and Hand to agent wraps

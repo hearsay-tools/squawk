@@ -3,7 +3,7 @@ import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner
 import './github-layout.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { EyeIcon, PlayIcon,  } from 'lucide-react'
-import { CheckIcon, ChevronDownIcon, SparklesIcon, UserRoundIcon, WorkflowIcon, XIcon } from '@/components/design-icons'
+import { ArrowLeftIcon, CheckIcon, ChevronDownIcon, SparklesIcon, UserRoundIcon, WorkflowIcon, XIcon } from '@/components/design-icons'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from '@/lib/project-router'
 
@@ -43,9 +43,11 @@ import {
   skillKeywords,
 } from '@/lib/skills'
 import { isChordSubmit, submitShortcutHint } from '@/lib/use-submit-shortcut'
-import { cn, isHttpUrl } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 
 import { readFollowupPrompt, writeFollowupPrompt } from './hand-to-agent-draft'
+import { ItemTaskButton } from './handoff-header-action'
+import type { GithubRowTask } from './use-github-row-tasks'
 
 /**
  * The detail pane's "Hand this to the agent" panel: the legacy chip walls replaced by
@@ -82,6 +84,8 @@ export function HandToAgent({
   onEngineChange,
   queuedRunId,
   onQueued,
+  listPath,
+  task,
 }: {
   item: GithubItem
   workflows: readonly WorkflowDef[]
@@ -93,9 +97,14 @@ export function HandToAgent({
   /** Which backend runs it (#401) — route state, like the pickers above. */
   engine: EnginePick
   onEngineChange: (engine: EnginePick) => void
-  /** The run already queued from this item, if any — renders the "✓ queued" affordance. */
+  /** The run already queued from this item, if any — the row under the panel then offers its task. */
   queuedRunId: string | null
   onQueued: (url: string, runId: string) => void
+  /** The list the page came from: after a run, "Back to the list" goes there. Absent (the task
+   *  tab) draws no Back button. */
+  listPath?: string | undefined
+  /** The task that names the item, for the task button's state. */
+  task?: GithubRowTask | null | undefined
 }) {
   const queryClient = useQueryClient()
   const uiState = useUiState()
@@ -190,7 +199,7 @@ export function HandToAgent({
       if (created === null) return
       const run = created
       if (run) onQueued(item.url, run.id)
-      // The "✓ queued / View task →" affordance sits BELOW the button, which on a phone is
+      // The task button sits BELOW the button, which on a phone is
       // typically off-screen or behind the keyboard right after the tap — so the hand-off also
       // confirms itself as a toast, the way every other cockpit action does. Unconditional, not
       // mobile-only: a second confirmation costs nothing on desktop, and a viewport-conditional
@@ -310,42 +319,67 @@ export function HandToAgent({
           </span>
         ) : null}
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">{item.kind === 'pr' ? 'PR' : 'Issue'} number and link remain attached to the task. Edit the prompt before starting. Cmd/Ctrl+Enter submits; Enter adds a new line.</p>
+      <p className="text-xs leading-relaxed text-muted-foreground">{item.kind === 'pr' ? 'PR' : 'Issue'} number and link remain attached to the task. Edit the prompt before starting.<span className="touch:hidden"> Cmd/Ctrl+Enter submits; Enter adds a new line.</span></p>
     </section>
-      <div data-slot="gh-handoff-actions" className="mt-[22px] flex flex-wrap items-center gap-2.5">
-        {isHttpUrl(item.url) ? <Button asChild variant="outline"><a href={item.url} target="_blank" rel="noopener noreferrer">Open in GitHub</a></Button> : null}
-        <Button
-          variant="primary"
-          data-action="gh-run"
-          disabled={start.isPending || !resolved.canRun || missingSkills}
-          onClick={() => start.mutate()}
-        >
-          <PlayIcon aria-hidden="true" className="size-3.5" />
-          Run agent on this {kindLabel}
-        </Button>
+      <HandoffActions
+        kindLabel={kindLabel}
+        queuedRunId={queuedRunId}
+        listPath={listPath}
+        task={task ?? null}
+        disabled={start.isPending || !resolved.canRun || missingSkills}
+        onRun={() => start.mutate()}
+      />
+    </>
+  )
+}
+
+/**
+ * The row under the panel. Before a run it holds the one primary action; after a run, Back to the
+ * list (where the page has a list), the item's task, and Run again. Below `md` Back and the task
+ * share a line and Run again takes its own; from `md` Run again sits at the far end.
+ */
+function HandoffActions({ kindLabel, queuedRunId, listPath, task, disabled, onRun }: {
+  kindLabel: string
+  queuedRunId: string | null
+  listPath: string | undefined
+  task: GithubRowTask | null
+  disabled: boolean
+  onRun: () => void
+}) {
+  return (
+    <div data-slot="gh-handoff-actions" className="mt-[22px] flex flex-wrap items-center gap-2.5">
+      {queuedRunId ? (
+        <div data-slot="gh-queued" className="contents">
+          {listPath ? (
+            <Button asChild variant="outline" className="max-md:min-w-0 max-md:flex-1">
+              <Link to={listPath}>
+                <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
+                Back to the list
+              </Link>
+            </Button>
+          ) : null}
+          <ItemTaskButton runId={queuedRunId} task={task?.runId === queuedRunId ? task : null} size="default" slot="gh-view-run" className="max-md:min-w-0 max-md:flex-1" />
+        </div>
+      ) : null}
+      <Button
+        variant={queuedRunId ? 'ghost' : 'primary'}
+        data-action="gh-run"
+        disabled={disabled}
+        onClick={onRun}
+        className={cn('max-md:w-full', queuedRunId && 'md:ml-auto')}
+      >
+        <PlayIcon aria-hidden="true" className="size-3.5" />
+        {queuedRunId ? 'Run again' : `Run agent on this ${kindLabel}`}
+      </Button>
+      {queuedRunId ? null : (
         <kbd
           aria-hidden="true"
-          className="rounded-[5px] border border-b-2 border-border bg-card px-[5px] py-px font-mono text-xs font-medium text-muted-foreground"
+          className="rounded-[5px] border border-b-2 border-border bg-card px-[5px] py-px font-mono text-xs font-medium text-muted-foreground touch:hidden"
         >
           {submitShortcutHint()}
         </kbd>
-        {queuedRunId ? (
-          <>
-            <span data-slot="gh-queued" className="flex items-center gap-1 text-xs font-medium text-success">
-              <CheckIcon size={16} aria-hidden="true" className="size-3.5" />
-              queued
-            </span>
-            <Link
-              to={`/tasks/${queuedRunId}`}
-              data-slot="gh-view-run"
-              className="text-xs font-semibold text-accent-text hover:underline"
-            >
-              View task →
-            </Link>
-          </>
-        ) : null}
-      </div>
-    </>
+      )}
+    </div>
   )
 }
 

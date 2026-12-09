@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeftIcon, ExternalLinkIcon, MessageSquareIcon } from 'lucide-react'
-import { ArrowLeftIcon, ChevronRightIcon } from '@/components/design-icons'
+import { ChevronRightIcon } from '@/components/design-icons'
 import { useMemo, useState, type ReactNode } from 'react'
 
 import { Link } from '@/lib/project-router'
@@ -16,6 +16,7 @@ import type {
 import { RelativeTime, Sha } from '@/components/data-primitives'
 import { Diff, type DiffFileChange } from '@/components/diff'
 import { ChangeCounts } from '@/components/diff/change-counts'
+import { GithubItemBackLink, useBackRow } from '@/components/github-item-back-link'
 import { GithubMergeBox } from '@/components/github-merge-box'
 import { OptionSelect } from '@/components/option-select'
 import { TabLink } from '@/components/tab-link'
@@ -56,30 +57,6 @@ function itemKindWord(kind: GithubItem['kind']): 'pull request' | 'issue' {
 
 function itemHasDiffStat(kind: GithubItem['kind'], additions: number | undefined, deletions: number | undefined): boolean {
   return kind === 'pr' && Boolean(additions || deletions)
-}
-
-/** The detail page's way back to its list; `null` renders nothing. The page's own actions (Set up
- *  automations, Refresh) share its line at the right end, so the page has no empty band above the
- *  pane (hearsay-tools/squawk#4915). */
-export function GithubItemBackLink({ backLink, actions }: { backLink: { to: string } | null; actions?: ReactNode }) {
-  if (!backLink) return null
-  const link = (
-    <Link
-      to={backLink.to}
-      data-slot="gh-back"
-      className={cn('inline-flex min-h-tap items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground', !actions && 'mb-3')}
-    >
-      <ArrowLeftIcon size={16} aria-hidden="true" className="size-3.5" />
-      Back to the list
-    </Link>
-  )
-  if (!actions) return link
-  return (
-    <div data-slot="gh-back-row" className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      {link}
-      {actions}
-    </div>
-  )
 }
 
 /** Compact single-box styling for Streamdown code fences inside GitHub bodies and comments:
@@ -150,21 +127,25 @@ function GithubItemMeta({
   )
 }
 
+/** The PR tabs' state. `replace` swaps the history entry on a pushed phone screen, so its Back
+ *  returns to the list instead of stepping through the tabs. */
+export type GithubItemSubNavState = { filter: GithubFilter | null; narrows: string; changes: boolean; replace?: boolean | undefined }
+
 function GithubItemSubNav({
   item,
   subNav,
   changes,
 }: {
   item: GithubItem
-  subNav: { filter: GithubFilter | null; narrows: string; changes: boolean } | null
+  subNav: GithubItemSubNavState | null
   changes: boolean
 }) {
   if (item.kind !== 'pr') return null
   if (subNav) {
     return (
       <nav aria-label="Pull request detail" className="mt-4 flex border-b border-border">
-        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '', subNav.narrows)} active={!changes}>Conversation</TabLink>
-        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '/changes', subNav.narrows)} active={changes}>Changes</TabLink>
+        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '', subNav.narrows)} active={!changes} replace={subNav.replace}>Conversation</TabLink>
+        <TabLink to={githubFilterPath('prs', subNav.filter, item.number, '/changes', subNav.narrows)} active={changes} replace={subNav.replace}>Changes</TabLink>
       </nav>
     )
   }
@@ -256,16 +237,18 @@ export function GithubItemDetail({
   backLink: { to: string } | null
   /** The PR Conversation/Changes tabs, keeping the list's `?filter=`; `null` renders a
    *  "Files changed" link to the GitHub view instead and always shows the conversation. */
-  subNav: { filter: GithubFilter | null; narrows: string; changes: boolean } | null
+  subNav: GithubItemSubNavState | null
   /** The merge box's "Run agent on this PR" on a conflicting PR; absent renders no button, so a
    *  surface with no agent panel never offers an inert control. */
   onRunAgent?: (() => void) | undefined
   /** Optional context beneath the heading, supplied by the owning surface. */
   afterHeading?: ReactNode
-  /** The primary action, at the right end of the pane's first line (the PR title, the issue's
-   *  `#142 · issue …` line), so it is in view without scrolling. */
+  /** The primary action. With a back link it sits on the Back to the list line, which stays in
+   *  view; without one, at the right end of the pane's first line (the PR title, the issue's
+   *  `#142 · issue …` line). */
   headerAction?: ReactNode
-  /** The owning page's actions, on the Back to the list line; drawn only with a back link. */
+  /** The owning page's actions, on the Back to the list line after the primary action; drawn
+   *  only with a back link. */
   pageActions?: ReactNode
   /** The pane sits straight on the page below `md`, so the page gutter is its only inset. */
   flushOnPhone?: boolean
@@ -292,22 +275,28 @@ export function GithubItemDetail({
       deletions={deletions}
     />
   )
+  const { headingRef, actions: rowActions, title: stickyTitle, inHeader } = useBackRow({ backLink, headerAction, pageActions, item })
   return (
     <article data-slot="gh-detail-inner" className={cn('min-w-0 py-4 md:px-7 md:py-5', flushOnPhone ? 'max-md:px-0' : 'px-4')}>
-      <GithubItemBackLink backLink={backLink} actions={pageActions} />
+      <GithubItemBackLink
+        backLink={backLink}
+        actions={rowActions}
+        sticky
+        title={stickyTitle}
+      />
 
       {/* Below md the card frame goes: a phone has no width for a second inset around the code
        *  and prose of a description. */}
       <div data-slot="gh-description-card" className={item.kind === 'pr' ? 'md:rounded-xl md:border md:border-border md:bg-card md:p-6' : undefined}>
       {item.kind === 'pr' ? (
         <>
-          <GithubItemHeaderRow action={headerAction} className="mb-4">
-            <Heading className="min-w-0 text-[22px] leading-snug font-semibold tracking-tight">#{item.number} {item.title}</Heading>
+          <GithubItemHeaderRow action={inHeader} className="mb-4">
+            <Heading ref={headingRef} className="min-w-0 text-[22px] leading-snug font-semibold tracking-tight">#{item.number} {item.title}</Heading>
           </GithubItemHeaderRow>
           {meta}
         </>
       ) : (
-        <GithubIssueHeader heading={<Heading className="text-[22px] leading-snug font-semibold tracking-tight max-md:order-first md:mt-2">{item.title}</Heading>} action={headerAction}>
+        <GithubIssueHeader heading={<Heading ref={headingRef} className="text-[22px] leading-snug font-semibold tracking-tight max-md:order-first md:mt-2">{item.title}</Heading>} action={inHeader}>
           {meta}
         </GithubIssueHeader>
       )}

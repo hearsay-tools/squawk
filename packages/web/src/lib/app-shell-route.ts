@@ -36,7 +36,7 @@ export type ShellRoute = {
   currentProjectId: string | null
   /** The New task screen. */
   newTask: boolean
-  /** The pushed task screen: its top bar carries back / title / state / run actions. */
+  /** A pushed screen (a task, a GitHub issue or pull request): its top bar carries back and the routed view's title and actions. */
   pushed: boolean
   /** Whether the mobile tab bar shows. */
   showTabBar: boolean
@@ -58,8 +58,8 @@ export function shellRoute(pathname: string, search: string, keyboardOpen: boole
     newTask,
     pushed,
     // The tab bar belongs to list screens (#621): an opened task is a pushed screen whose composer
-    // owns the bottom edge, and while the keyboard is up it would only eat the room the composer
-    // needs. Git's section screens keep it, as every other view's sub-page does
+    // owns the bottom edge, and so is a GitHub item, whose hand-off row ends the page. While the
+    // keyboard is up it would only eat the room a composer needs. Git's section screens keep it, as every other view's sub-page does
     // (hearsay-tools/squawk#4915); their Back to Git sits above the title.
     showTabBar: !pushed && !keyboardOpen,
     // Git's phone index and its repository share ONE pathname (`/git` vs `/git?view=repo`), so the

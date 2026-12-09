@@ -92,7 +92,7 @@ export interface PageShellProps {
 
 /**
  * Canonical header button inside `PageShell`: the `default` button size (`36px` on desktop,
- * `44px` on touch; Button sizes).
+ * `44px` on touch; Button sizes in components/ui/button.tsx).
  */
 export function PageShellActionButton({
   variant = 'outline',

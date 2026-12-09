@@ -107,7 +107,7 @@ describe('ReviewStrip', () => {
     stubFetch()
     renderStrip(<ReviewStrip run={reviewRun({ diffStat: { files: 1, adds: 1, dels: 0 } })} />)
     expect(document.querySelector('[data-slot="review-evidence"]')?.className).toContain('max-md:hidden')
-    // A Button size reaches 44px on touch by itself (Button sizes); the
+    // A Button size reaches 44px on touch by itself (Button sizes in components/ui/button.tsx); the
     // row's floor only covers plain buttons.
     expect(screen.getByRole('button', { name: 'Accept' }).dataset.buttonSize).toBe('sm')
   })

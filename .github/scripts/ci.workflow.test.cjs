@@ -406,6 +406,13 @@ test('preflight typecheck fails an added bare issue citation before every merge 
   assert.ok(index > steps.findIndex((step) => step.name === 'Install pnpm dependencies'), '@babel/parser is installed first');
 });
 
+test('preflight typecheck checks relative Markdown links on every change surface (hearsay-tools/squawk#5067)', () => {
+  const step = workflow().jobs.typecheck.steps.find((s) => s.name === 'Check Markdown links');
+  assert.ok(step, 'expected a Check Markdown links step');
+  assert.equal(step.run, 'node .github/scripts/check-markdown-links.cjs');
+  assert.equal(step.if, undefined, 'PRs, merge groups and pushes');
+});
+
 test('preflight typecheck runs the repository lint on every change surface (hearsay-tools/cezarion#2416)', () => {
   const ci = workflow();
   const steps = ci.jobs.typecheck.steps;

@@ -43,8 +43,8 @@ type HostServices = { [K in HostServiceKey]: Exclude<ServerDeps[K], undefined> }
 export function resolveServerDeps(deps: Pick<ServerDeps, HostServiceKey> & Pick<ServerDeps, 'home'>, bootRoot: string | undefined): HostServices {
   const home = deps.home;
   return {
-    // One adapter per contract-advertised runner; the map is typed over `modelDiscoveryRunnerSchema`
-    // so a runner added to the contract without an adapter fails typecheck.
+    // One adapter per registered runner, built at run time from `knownRunnerIds()`. No typecheck
+    // ties the maps to the contract: `modelDiscoveryRunnerSchema` is the open runner schema.
     skillCatalog: deps.skillCatalog ?? new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() }),
     modelCatalog: deps.modelCatalog ?? new RunnerModelCatalog({ adapters: hostModelCatalogAdapters(bootRoot ?? process.cwd()) }),
     providerAuth: deps.providerAuth ?? new ProviderAuthService(),

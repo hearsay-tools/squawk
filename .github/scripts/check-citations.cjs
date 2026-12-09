@@ -1,5 +1,5 @@
 // Fails a change that adds a bare issue or PR citation (hearsay-tools/cezarion#1310).
-// AGENTS.md § Issue and PR citations requires `owner/repo#N`, because the fork and
+// A citation names `owner/repo#N`, because the fork and
 // upstream trackers reuse numbers. Usage, from the repository root:
 //
 //   node .github/scripts/check-citations.cjs [--base <ref>]   (default origin/main)
@@ -428,7 +428,7 @@ function main(argv) {
     }
   }
   process.stdout.write(`check-citations: ${result.findings.length} bare issue or PR citation(s) added. `
-    + 'Qualify each one (AGENTS.md § Issue and PR citations); a bare #N next to new code is legacy, not a style to copy.\n');
+    + 'Qualify each one as owner/repo#N, because the fork and upstream trackers reuse numbers; a bare #N next to new code is legacy, not a style to copy.\n');
   return 1;
 }
 

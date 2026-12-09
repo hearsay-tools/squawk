@@ -31,7 +31,8 @@ const rows: Row[] = [
   { pathname: '/p/cezarion/git', search: '?view=repo', activeTo: '/git', label: 'Git', projectId: 'cezarion', showTabBar: true, gitRepositoryView: true },
   { pathname: '/git', search: '?view=repo', activeTo: '/git', label: 'Git', projectId: null, showTabBar: true, gitRepositoryView: true },
   { pathname: '/git/branches', activeTo: '/git', label: 'Git', projectId: null, showTabBar: true },
-  { pathname: '/p/cezarion/github/issues/3', activeTo: '/github', label: 'GitHub', projectId: 'cezarion', showTabBar: true },
+  { pathname: '/p/cezarion/github/issues/3', activeTo: '/github', label: 'GitHub', projectId: 'cezarion', showTabBar: false, pushed: true },
+  { pathname: '/github/prs/7/changes', activeTo: '/github', label: 'GitHub', projectId: null, showTabBar: false, pushed: true },
   { pathname: '/p/my%20project/skills', activeTo: '/skills', label: 'Skills', projectId: 'my project', showTabBar: true },
   { pathname: '/tools', activeTo: null, label: null, projectId: null, showTabBar: true },
 ]
