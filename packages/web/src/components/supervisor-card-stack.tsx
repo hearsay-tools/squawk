@@ -448,7 +448,12 @@ function SupervisorCardItem({
       ) : null}
 
       {fields.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+        <div
+          data-slot="card-actions"
+          className="flex flex-wrap items-center justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:-mx-3 max-md:border-t max-md:border-border max-md:bg-card max-md:px-3 max-md:py-2"
+        >
+          {actions}
+        </div>
       ) : null}
 
       {error ? (

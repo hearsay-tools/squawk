@@ -147,7 +147,7 @@ function CardEngineField({
   }, [settled, value, shown.runner, shown.model, shown.effort])
   return (
     <div data-slot="card-engine" className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs font-medium text-foreground">{field.label}</span>
+      <span className="sr-only">{field.label}</span>
       <EnginePills pick={pick} onChange={setPick} disabled={disabled} layout="row" />
     </div>
   )
